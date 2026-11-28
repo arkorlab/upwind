@@ -24,6 +24,40 @@ function parsed(raw: unknown): EdgePointer | undefined {
 }
 
 describe('a pointer read cold for a live request', () => {
+  it('signals only a true cold lookup, after its own KV read has started', async () => {
+    const { pointer } = await seedSite({ document: pprDocument() });
+    const get = vi.fn((key: string) => Promise.resolve(key === KEY ? pointer : null));
+    const bindings = { ...env, EDGE_STATE: { get } as unknown as KVNamespace };
+    const clock = { now: Date.now() };
+    const runtime = standaloneRuntime(env, { memory: createEdgeMemory(() => clock.now) });
+    const reader = createPointerReader<EdgePointer, never>({ parse: parsed });
+    const behind: Promise<void>[] = [];
+    const readsAtStart: number[] = [];
+    const live = {
+      coldStarted() {
+        readsAtStart.push(get.mock.calls.length);
+      },
+      holdRefresh(work: Promise<void>) {
+        behind.push(work);
+      },
+    };
+    await reader.get(bindings, runtime, KEY, live);
+    await reader.get(bindings, runtime, KEY, live);
+    clock.now += PAST_TTL_MS;
+    await reader.get(bindings, runtime, KEY, live);
+    await Promise.all(behind);
+    await reader.reload(bindings, runtime, KEY);
+
+    expect(readsAtStart).toStrictEqual([1]);
+
+    const missing = 'pointer:unknown';
+    const before = get.mock.calls.length;
+    await reader.get(bindings, runtime, missing, live);
+    await reader.get(bindings, runtime, missing, live);
+
+    expect(readsAtStart).toStrictEqual([1, before + 1]);
+  });
+
   it('answers with the pointer whatever its observer does with the read', async () => {
     const { pointer } = await seedSite({ document: pprDocument() });
     await env.EDGE_STATE.put(KEY, JSON.stringify(pointer));

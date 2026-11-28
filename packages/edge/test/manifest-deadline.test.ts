@@ -114,6 +114,117 @@ describe('a cold manifest cannot outlive its backend read budget', () => {
     vi.restoreAllMocks();
   });
 
+  it('admits a matching local copy beside KV without starting the durable hedge after it wins', async () => {
+    const test = await fixture();
+    const { manifestId } = test.site;
+    const read = vi.fn(() => Promise.resolve(test.bytes));
+    const verified = vi.fn();
+    const kept: Promise<void>[] = [];
+    const options = {
+      manifestCopy: { read, verified },
+      keep(work: Promise<void>) {
+        kept.push(work);
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      const result = await getManifest(test.bindings, test.runtime, manifestId, options);
+
+      expect(result.kind).toBe('found');
+      expect(test.get).toHaveBeenCalledBefore(read);
+      expect(verified).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(HEDGE_MS);
+
+      expect(test.getObject).not.toHaveBeenCalled();
+
+      await getManifest(test.bindings, test.runtime, manifestId, options);
+
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(test.get).toHaveBeenCalledTimes(1);
+    } finally {
+      test.release();
+
+      await Promise.all(kept);
+    }
+  });
+
+  it.each([
+    [
+      'found',
+      (test: Awaited<ReturnType<typeof fixture>>) => {
+        test.kv.resolve(test.bytes);
+      },
+      1,
+    ],
+    [
+      'unavailable',
+      (test: Awaited<ReturnType<typeof fixture>>) => {
+        test.kv.reject(new Error('backend unavailable'));
+      },
+      0,
+    ],
+  ] as const)(
+    'lets a regular %s answer cancel a stalled local copy',
+    async (outcome, settle, writes) => {
+      const test = await fixture();
+      const { manifestId } = test.site;
+      const cancelled = vi.fn();
+      const read = (_id: string, signal: AbortSignal): Promise<undefined> => {
+        return new Promise((resolve) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              cancelled();
+              resolve(undefined);
+            },
+            { once: true },
+          );
+        });
+      };
+      const verified = vi.fn();
+      const result = getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read, verified },
+      });
+      settle(test);
+      try {
+        expect((await result).kind).toBe(outcome);
+        expect(cancelled).toHaveBeenCalledTimes(1);
+        expect(verified).toHaveBeenCalledTimes(writes);
+        expect(test.runtime.memory.absentManifests.get(manifestId)).toBeUndefined();
+      } finally {
+        test.release();
+      }
+    },
+  );
+
+  it('rejects different bytes from the local copy and retains the verified regular answer', async () => {
+    const test = await fixture();
+    const { manifestId } = test.site;
+    const wrong = Uint8Array.of(123, 125);
+    const verified = vi.fn();
+    const read = vi.fn(() => Promise.resolve(wrong));
+    const refused = Promise.withResolvers<undefined>();
+    vi.spyOn(console, 'warn').mockImplementation(() => {
+      refused.resolve(undefined);
+    });
+    try {
+      const waiting = getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read, verified },
+      });
+      await refused.promise;
+
+      expect(test.runtime.memory.absentManifests.get(manifestId)).toBeUndefined();
+
+      test.kv.resolve(test.bytes);
+
+      expect((await waiting).kind).toBe('found');
+      expect(verified).toHaveBeenCalledWith(manifestId, test.bytes, expect.anything());
+    } finally {
+      test.release();
+    }
+  });
+
   it.each(['missing', 'stalled'] as const)(
     'falls back to the application when KV stalls and durable is %s',
     async (durable) => {
