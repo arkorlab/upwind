@@ -126,7 +126,17 @@ function boundedBuildTags(manifest: ProjectManifest): ProjectManifest {
 }
 
 /** Try the smaller format only for publishers whose serving and rollback readers understand it. */
-function storedForPublication(manifest: ProjectManifest, compactManifestTables: boolean) {
+function storedForPublication(
+  manifest: ProjectManifest,
+  compactManifestTables: boolean,
+  compactExactPaths: boolean,
+) {
+  if (compactExactPaths) {
+    const exact = compactManifestForStorage(manifest, true);
+    if (exact !== undefined && oversizedManifest(exact.manifest, exact.serialized) === undefined) {
+      return exact;
+    }
+  }
   if (compactManifestTables) {
     const compact = compactManifestForStorage(manifest);
     if (
@@ -142,17 +152,20 @@ function storedForPublication(manifest: ProjectManifest, compactManifestTables: 
 export function fitBuildTags(
   manifest: ProjectManifest,
   compactManifestTables = false,
+  compactExactPaths = false,
 ): {
   readonly manifest: ProjectManifest;
   readonly serialized: string;
 } {
   const bounded = boundedBuildTags(manifest);
-  const stored = storedForPublication(bounded, compactManifestTables);
+  const stored = storedForPublication(bounded, compactManifestTables, compactExactPaths);
   if (oversizedManifest(stored.manifest, stored.serialized) === undefined) {
     return stored;
   }
   const fitted = withoutBuildTags(bounded);
-  return fitted === bounded ? stored : storedForPublication(fitted, compactManifestTables);
+  return fitted === bounded
+    ? stored
+    : storedForPublication(fitted, compactManifestTables, compactExactPaths);
 }
 
 /** A manifest as it is published, and whether its files' headers were left out to fit it. */
@@ -208,15 +221,19 @@ function withoutFileHeaders(manifest: ProjectManifest): ProjectManifest {
 export function fitFileHeaders(
   built: ProjectManifest,
   compactManifestTables = false,
+  compactExactPaths = false,
 ): FittedManifest {
   if (built.staticFileHeaders !== true) {
-    return { ...fitBuildTags(built, compactManifestTables), leftOut: false };
+    return { ...fitBuildTags(built, compactManifestTables, compactExactPaths), leftOut: false };
   }
   const bounded = boundedBuildTags(built);
-  const stored = storedForPublication(bounded, compactManifestTables);
+  const stored = storedForPublication(bounded, compactManifestTables, compactExactPaths);
   return oversizedManifest(stored.manifest, stored.serialized) === undefined
     ? { ...stored, leftOut: false }
-    : { ...fitBuildTags(withoutFileHeaders(built), compactManifestTables), leftOut: true };
+    : {
+        ...fitBuildTags(withoutFileHeaders(built), compactManifestTables, compactExactPaths),
+        leftOut: true,
+      };
 }
 
 /**
@@ -235,6 +252,8 @@ export function routedPages(runtimeCache: boolean | undefined): ServableOptions 
 export interface AssembleManifestInput {
   /** Opt into schema 9 when smaller, after the host's serving and rollback readers support it. */
   readonly compactManifestTables?: boolean | undefined;
+  /** Opt into schema 10 for split exact paths after serving and rollback readers support it. */
+  readonly compactExactPaths?: boolean | undefined;
   readonly bundle: DeploymentBundle;
   /** The bundle of the deployment served just before this one, whose `_next/static` files stay. */
   readonly previous: DeploymentBundle | undefined;
@@ -537,7 +556,7 @@ async function assembleWithin(
     ...gatesOf(bundle),
     ...(cached && { cache: { keySchemaVersion: KEY_SCHEMA_VERSION, scopeId: input.deploymentId } }),
   });
-  const fitted = fitFileHeaders(built, input.compactManifestTables);
+  const fitted = fitFileHeaders(built, input.compactManifestTables, input.compactExactPaths);
   const { manifest, serialized } = fitted;
   const refused = oversizedManifest(manifest, serialized);
   if (refused !== undefined) {

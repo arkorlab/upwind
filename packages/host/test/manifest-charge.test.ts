@@ -595,3 +595,27 @@ describe('the header sets stored on files', () => {
     expect(manifestCharge(unsaid, JSON_BYTES) - plain).toBe(0);
   });
 });
+
+describe('split exact path storage', () => {
+  it('charges the restored split pathname tables even when their serialized spellings were shared', () => {
+    const paths = Array.from({ length: 30 }, (_, i) => `/catalog/"商品"/${i}`);
+    const exactPathnames = Object.fromEntries(paths.map((path) => [path, true as const]));
+    const exactFunctions = Object.fromEntries(paths.map((path) => [path, 'app-2']));
+    const base = manifestOf([]);
+    const split = {
+      ...base,
+      schemaVersion: 9 as const,
+      exactPathnames,
+      exactFunctions,
+      app: { ...base.app, functions: { 'app-2': 'two' } },
+    };
+    const packed = { ...split, schemaVersion: 10 as const };
+    const oldBytes = encodeUtf8(serializeManifest(split)).byteLength;
+    const packedBytes = encodeUtf8(serializeManifest(packed)).byteLength;
+
+    expect(packedBytes).toBeLessThan(oldBytes);
+    expect(manifestCharge(packed, packedBytes)).toBeGreaterThanOrEqual(
+      manifestCharge(split, oldBytes),
+    );
+  });
+});

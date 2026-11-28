@@ -81,3 +81,57 @@ describe('opt-in compact manifest publication', () => {
     expect(optedIn.manifestId).toBe(original.manifestId);
   });
 });
+
+describe('opt-in split exact path publication', () => {
+  it('publishes split exact paths only when the schema-10 writer is enabled', async () => {
+    const input = inputFor(12);
+    const paths = Array.from({ length: 18 }, (_, i) => `/reports/quarterly/summary-${i}`);
+    const placed = paths.map((path) => ({
+      id: path,
+      pathname: path,
+      kind: 'app-page' as const,
+      function: 'app-2',
+    }));
+    const split = {
+      ...input,
+      app: { ...input.app, functions: { 'app-2': 'two' } },
+      bundle: {
+        ...input.bundle,
+        functions: { ...input.bundle.functions, split: { 'app-2': input.bundle.functions.app } },
+        entrypoints: [...input.bundle.entrypoints, ...placed],
+      },
+    };
+    const base = await assembled(split);
+    const v9 = await assembled({ ...split, compactManifestTables: true });
+    const v10 = await assembled({ ...split, compactExactPaths: true });
+    const combined = await assembled({
+      ...split,
+      compactManifestTables: true,
+      compactExactPaths: true,
+    });
+    expect(base.manifest.schemaVersion).toBe(6);
+    expect(v9.manifest.schemaVersion).toBe(9);
+    expect(v10.manifest.schemaVersion).toBe(10);
+    expect(combined.serialized).toBe(v10.serialized);
+    expect(v10.serialized.length).toBeLessThan(v9.serialized.length);
+    expect(parseProjectManifest(v10.serialized)).toStrictEqual({
+      ...v9.manifest,
+      schemaVersion: 10,
+    });
+    expect(v10.manifestId).toBe(await computeManifestId(v10.manifest));
+  });
+
+  it('keeps the enabled base or v9 bytes and digest for an unsplit build', async () => {
+    const input = inputFor(12);
+    for (const compactManifestTables of [false, true]) {
+      const current = await assembled({ ...input, compactManifestTables });
+      const withPaths = await assembled({
+        ...input,
+        compactManifestTables,
+        compactExactPaths: true,
+      });
+      expect(withPaths.serialized).toBe(current.serialized);
+      expect(withPaths.manifestId).toBe(current.manifestId);
+    }
+  });
+});

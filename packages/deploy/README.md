@@ -27,6 +27,11 @@ Hosts can pass `compactManifestTables: true` to `assembleManifest`, `stageDeploy
 tags and segment descriptors can then share entries inside the same manifest. A build that saves
 no bytes keeps its original schema version. Leaving the option unset keeps the earlier writer.
 
+Hosts whose serving and rollback readers also support schema 10 can pass `compactExactPaths: true`.
+A split deployment then stores overlapping exact path and Function placement maps together when
+their UTF-8 representation is smaller. Schema 10 also shares repeated build tags and segments.
+Deployments that gain nothing from packing the paths retain their previously enabled format.
+
 The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
 step. It runs as a Worker or under Node.
 
