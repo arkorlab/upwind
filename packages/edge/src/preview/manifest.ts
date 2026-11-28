@@ -162,6 +162,14 @@ function vouchedManifest(text: string): ProjectManifest {
   return parsed as ProjectManifest;
 }
 
+function decodedManifest(manifestId: string, bytes: RecordBytes): ProjectManifest {
+  // Charge the bytes the deploy's limit counts, independently of the length of the decoded text.
+  const text = decodeUtf8(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  const manifest = SHA256_HEX.test(manifestId) ? vouchedManifest(text) : parseProjectManifest(text);
+  checkManifestContentTypes(manifest);
+  return manifest;
+}
+
 /**
  * Parse stored bytes and hold the manifest; `missing` when they do not parse, which is held as an
  * absence for as long as a manifest that never becomes valid is worth holding (`INVALID_…`).
@@ -174,16 +182,14 @@ function parseStored(
   runtime: EdgeRuntime,
   manifestId: string,
   bytes: RecordBytes,
-  holdAbsence: boolean,
+  admission: { readonly holdAbsence: boolean; readonly local?: ManifestCopy },
 ): Lookup<ProjectManifest> {
+  const { holdAbsence, local } = admission;
   try {
-    // Read as bytes and decoded here, as a read as text is decoded in the binding: it is held at
-    // what a deploy's limit counts, its bytes rather than its characters.
-    const text = decodeUtf8(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
-    const manifest = SHA256_HEX.test(manifestId)
-      ? vouchedManifest(text)
-      : parseProjectManifest(text);
-    checkManifestContentTypes(manifest);
+    const previous = local === undefined ? undefined : runtime.memory.manifests.get(manifestId);
+    const manifest = previous ?? decodedManifest(manifestId, bytes);
+    if (local?.accept?.(manifest) === false) return MISSING;
+    if (previous !== undefined) return { kind: 'found', value: previous };
     return heldOrAnswered(runtime, { manifestId, manifest, bytes: bytes.byteLength }, holdAbsence);
   } catch (error) {
     // A data fact like a missing key (nothing to retry), not a storage failure — so it is held as
@@ -239,7 +245,7 @@ function localRead(
     copy,
     manifestId,
     won: false,
-    admit: (bytes) => held(runtime, manifestId) ?? parseStored(runtime, manifestId, bytes, false),
+    admit: (bytes) => parseStored(runtime, manifestId, bytes, { holdAbsence: false, local: copy }),
   };
 }
 
@@ -296,7 +302,7 @@ async function lookupManifest(
     }
     return raw;
   }
-  const admitted = parseStored(runtime, manifestId, raw.value, holdAbsence);
+  const admitted = parseStored(runtime, manifestId, raw.value, { holdAbsence });
   if (admitted.kind === 'found' && copy?.verified !== undefined) {
     const writing = rememberCopy(copy, manifestId, raw.value, admitted.value);
     options.keep?.(writing);

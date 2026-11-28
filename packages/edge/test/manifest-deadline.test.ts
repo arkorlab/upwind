@@ -1,4 +1,4 @@
-import { serializeManifest } from '@stayingupwind/core/manifest';
+import { type ProjectManifest, serializeManifest } from '@stayingupwind/core/manifest';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -118,10 +118,13 @@ describe('a cold manifest cannot outlive its backend read budget', () => {
     const test = await fixture();
     const { manifestId } = test.site;
     const read = vi.fn(() => Promise.resolve(test.bytes));
+    const accept = vi.fn(
+      (manifest: ProjectManifest) => manifest.projectId === test.site.pointer.projectId,
+    );
     const verified = vi.fn();
     const kept: Promise<void>[] = [];
     const options = {
-      manifestCopy: { read, verified },
+      manifestCopy: { read, accept, verified },
       keep(work: Promise<void>) {
         kept.push(work);
       },
@@ -131,6 +134,7 @@ describe('a cold manifest cannot outlive its backend read budget', () => {
       const result = await getManifest(test.bindings, test.runtime, manifestId, options);
 
       expect(result.kind).toBe('found');
+      expect(accept.mock.calls[0]?.[0]).toBe(test.runtime.memory.manifests.get(manifestId));
       expect(test.get).toHaveBeenCalledBefore(read);
       expect(verified).not.toHaveBeenCalled();
 
@@ -141,6 +145,7 @@ describe('a cold manifest cannot outlive its backend read budget', () => {
       await getManifest(test.bindings, test.runtime, manifestId, options);
 
       expect(read).toHaveBeenCalledTimes(1);
+      expect(accept).toHaveBeenCalledTimes(1);
       expect(test.get).toHaveBeenCalledTimes(1);
     } finally {
       test.release();
@@ -148,6 +153,39 @@ describe('a cold manifest cannot outlive its backend read budget', () => {
       await Promise.all(kept);
     }
   });
+
+  it.each([
+    ['missing', () => null],
+    ['found', (bytes: ArrayBuffer) => bytes],
+  ] as const)(
+    'lets the regular stores report %s after the host declines a digest-valid local copy',
+    async (outcome, regular) => {
+      const test = await fixture();
+      const { manifestId } = test.site;
+      const declined = Promise.withResolvers<undefined>();
+      const accept = vi.fn((manifest: ProjectManifest) => {
+        declined.resolve(undefined);
+        return manifest.projectId === 'different-project';
+      });
+      const read = () => Promise.resolve(test.bytes);
+      const waiting = getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read, accept },
+      });
+      try {
+        await declined.promise;
+
+        expect(test.runtime.memory.manifests.get(manifestId)).toBeUndefined();
+        expect(test.runtime.memory.absentManifests.get(manifestId)).toBeUndefined();
+
+        test.kv.resolve(regular(test.bytes));
+
+        expect((await waiting).kind).toBe(outcome);
+        expect(accept).toHaveBeenCalledTimes(1);
+      } finally {
+        test.release();
+      }
+    },
+  );
 
   it.each([
     [

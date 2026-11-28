@@ -109,6 +109,8 @@ export const SHA256_HEX = /^[\da-f]{64}$/u;
 export interface ManifestCopy {
   /** Return bounded bytes for this digest, releasing outstanding I/O when the signal aborts. */
   read?(manifestId: string, signal: AbortSignal): Promise<RecordBytes | undefined> | undefined;
+  /** Confirm that the decoded local copy belongs to the deployment selected for this request. */
+  accept?(manifest: ProjectManifest): boolean;
   /** The regular stores supplied these bytes and the parsed manifest was admitted to memory. */
   verified?(
     manifestId: string,
