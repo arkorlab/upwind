@@ -28,7 +28,8 @@ export function packExactRouting(manifest: ExactMaps): ExactRouting | undefined 
     const exact = Object.hasOwn(exactPathnames, path);
     shared ||= exact;
     const groups = exact ? packed.pathsWithFunction : packed.functionsOnly;
-    (groups[owner] ??= []).push(path);
+    groups[owner] ??= [];
+    groups[owner].push(path);
   }
   if (!shared) return undefined;
   for (const path of Object.keys(exactPathnames).toSorted(compareCodeUnits)) {
@@ -64,7 +65,7 @@ export function restoreExactRouting(manifest: Record<string, unknown>): Record<s
     Object.hasOwn(manifest, 'exactPathnames') ||
     Object.hasOwn(manifest, 'exactFunctions') ||
     Object.keys(exactRouting).length !== ROUTING_FIELDS.length ||
-    !ROUTING_FIELDS.every((field) => Object.hasOwn(exactRouting, field))
+    ROUTING_FIELDS.some((field) => !Object.hasOwn(exactRouting, field))
   )
     return invalid();
   const app = manifest['app'];

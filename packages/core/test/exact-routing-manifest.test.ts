@@ -20,7 +20,9 @@ const special = '/owner-only';
 const unplaced = '/exact-only';
 function site(reverse = false) {
   const paths = [...shared, unplaced];
-  const functions = [...shared, special].map((path, i) => [path, i % 2 === 0 ? 'app-2' : 'app-3']);
+  const functions = [...shared, special].map(
+    (path, i) => [path, i % 2 === 0 ? 'app-2' : 'app-3'] as const,
+  );
   return buildProjectManifest({
     runId: 'run',
     projectId: 'project',
@@ -48,17 +50,25 @@ describe('split exact path storage', () => {
   it('restores independent membership and ownership with canonical bytes across insertion orders', async () => {
     const candidate = compact();
     const wire = JSON.parse(candidate.serialized) as Record<string, unknown>;
+
     expect(wire).toHaveProperty('exactRouting');
     expect(wire).not.toHaveProperty('exactPathnames');
     expect(wire).not.toHaveProperty('exactFunctions');
     expect(compactManifestForStorage(site(true), true)?.serialized).toBe(candidate.serialized);
+
     const read = parseProjectManifest(candidate.serialized);
+
     expect(read).toStrictEqual({ ...site(), schemaVersion: 10 });
     expect(fromStoredManifest(wire)).toStrictEqual(read);
     expect(serializeManifest(read)).toBe(candidate.serialized);
     await expect(computeManifestId(read)).resolves.toBe(
       await sha256HexOfText(candidate.serialized),
     );
+  });
+
+  it('dispatches exact membership and Function ownership independently after both reads', () => {
+    const candidate = compact();
+    const read = parseProjectManifest(candidate.serialized);
     for (const manifest of [read, candidate.manifest]) {
       expect(functionFor(manifest, new URL('https://example.test/exact-only'), new Headers())).toBe(
         'app',
@@ -90,8 +100,10 @@ describe('split exact path storage', () => {
   ] as const)(
     'keeps the content address previously published by schema %i',
     async (schemaVersion, id) => {
-      const bytes = serializeManifest({ ...site(), schemaVersion });
+      const original = parseProjectManifest(JSON.stringify({ ...site(), schemaVersion }));
+      const bytes = serializeManifest(original);
       const restored = parseProjectManifest(bytes);
+
       expect(serializeManifest(restored)).toBe(bytes);
       await expect(computeManifestId(restored)).resolves.toBe(id);
     },
@@ -113,6 +125,7 @@ describe('split exact path storage', () => {
     { exactFunctions: {} },
   ])('rejects malformed packed routes in both readers', (fields) => {
     const wire = { ...(JSON.parse(compact().serialized) as Record<string, unknown>), ...fields };
+
     expect(() => fromStoredManifest(wire)).toThrow('exactRouting');
     expect(() => parseProjectManifest(JSON.stringify(wire))).toThrow('exactRouting');
   });

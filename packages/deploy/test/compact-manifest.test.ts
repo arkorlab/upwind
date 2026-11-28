@@ -86,12 +86,14 @@ describe('opt-in split exact path publication', () => {
   it('publishes split exact paths only when the schema-10 writer is enabled', async () => {
     const input = inputFor(12);
     const paths = Array.from({ length: 18 }, (_, i) => `/reports/quarterly/summary-${i}`);
-    const placed = paths.map((path) => ({
-      id: path,
-      pathname: path,
-      kind: 'app-page' as const,
-      function: 'app-2',
-    }));
+    const placed = paths.map((path) => {
+      return {
+        id: path,
+        pathname: path,
+        kind: 'app-page' as const,
+        function: 'app-2',
+      };
+    });
     const split = {
       ...input,
       app: { ...input.app, functions: { 'app-2': 'two' } },
@@ -109,6 +111,7 @@ describe('opt-in split exact path publication', () => {
       compactManifestTables: true,
       compactExactPaths: true,
     });
+
     expect(base.manifest.schemaVersion).toBe(6);
     expect(v9.manifest.schemaVersion).toBe(9);
     expect(v10.manifest.schemaVersion).toBe(10);
@@ -130,6 +133,7 @@ describe('opt-in split exact path publication', () => {
         compactManifestTables,
         compactExactPaths: true,
       });
+
       expect(withPaths.serialized).toBe(current.serialized);
       expect(withPaths.manifestId).toBe(current.manifestId);
     }

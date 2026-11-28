@@ -32,7 +32,7 @@ export const EDGE_ISOLATE_BUDGET_BYTES = EDGE_ISOLATE_BUDGET_MIB * MIB;
  * rule, which is more than every one of those took.
  */
 const MANIFEST_JSON_FACTOR = 1.5;
-const NEEDS_JSON_ENCODING = /[^ -~]|["\\]/u;
+const NEEDS_JSON_ENCODING = /[^\u{20}-\u{7E}]|["\\]/u;
 const MANIFEST_OBJECT_BYTES = 80;
 /** The retained pointer for every array position, including positions naming the same tag. */
 const ARRAY_SLOT_BYTES = 8;
