@@ -32,6 +32,14 @@ A split deployment then stores overlapping exact path and Function placement map
 their UTF-8 representation is smaller. Schema 10 also shares repeated build tags and segments.
 Deployments that gain nothing from packing the paths retain their previously enabled format.
 
+Pass `requestManifestViews: true` to the same APIs to publish smaller manifests by request
+type. The document view omits RSC segment entries. The segment view retains those entries
+and omits HTML shell encodings and generated preloads. The whole Flight view omits all
+three. Publication requires a document saving and accounts for the bytes all selected
+digests add to the pointer. Each distinct view is verified in both stores before its
+digest is advertised. The pointer keeps the full manifest ID for validation, placement,
+and fallback. Readers that understand only the full manifest continue to use that ID.
+
 The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
 step. It runs as a Worker or under Node.
 

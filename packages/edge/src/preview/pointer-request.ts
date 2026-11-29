@@ -1,11 +1,22 @@
-import type { ProjectManifest } from '@stayingupwind/core/manifest';
+import type { ManifestViews, ProjectManifest } from '@stayingupwind/core/manifest';
+import {
+  classifyRequest,
+  isWebSocketUpgrade,
+  NEXT_ACTION_HEADER,
+  NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+  RSC_HEADER,
+  VALIDATION_HEADER,
+} from '@stayingupwind/core/request';
+import type { HostCredentials } from '@stayingupwind/host/credentials';
 import type { EdgePointer } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from '../bindings.ts';
+import { classificationReadsCredentials } from '../classification-credentials.ts';
 import type { EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
 import { observeTerminal } from '../handlers/observer.ts';
 import { serviceUnavailableResponse } from '../handlers/responses.ts';
+import { withoutCredentials } from '../handlers/routing-headers.ts';
 import { coloOf, type IncomingRequest } from '../request-context.ts';
 import type { RoutingInput } from '../route.ts';
 import type { StaticFileContext } from '../strategies/context.ts';
@@ -15,7 +26,7 @@ import {
   type ManifestCopy,
   type PolicyLookup,
 } from './manifest.ts';
-import { usableManifest } from './pointer.ts';
+import { pointerView, usableManifest } from './pointer.ts';
 import { manifestStateFromPointer, policyFromPointer, type PreviewState } from './state.ts';
 import { heldBehind, type Lookup, MISSING } from './storage.ts';
 
@@ -35,15 +46,65 @@ export interface PointerReads {
   readonly manifestLookup: Promise<Lookup<ProjectManifest>>;
 }
 
+/** Classify only the wire representation. The loaded manifest still decides routing and admission. */
+export function requestManifestView(
+  request: Pick<Request, 'method' | 'headers'>,
+  url: URL,
+  pointer: EdgePointer,
+  credentials: HostCredentials,
+): keyof ManifestViews | undefined {
+  if (
+    pointer.mode !== 'edge' ||
+    pointer.app === undefined ||
+    request.method !== 'GET' ||
+    request.headers.has(VALIDATION_HEADER) ||
+    isWebSocketUpgrade(request)
+  )
+    return;
+  const headers = classificationReadsCredentials(credentials, false)
+    ? withoutCredentials(request.headers, credentials)
+    : request.headers;
+  if (headers.has(NEXT_ACTION_HEADER)) return;
+  const rsc = headers.get(RSC_HEADER);
+  const segment = headers.get(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER);
+  // A malformed marker or one stripped as a host credential is ambiguous until routing.
+  if (
+    segment === '' ||
+    (rsc !== null && rsc !== '1') ||
+    (headers !== request.headers &&
+      (rsc !== request.headers.get(RSC_HEADER) ||
+        segment !== request.headers.get(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER)))
+  )
+    return;
+  const classified = classifyRequest({
+    method: request.method,
+    headers,
+    url,
+    manifest: undefined,
+    deployment: pointer.deployment,
+  });
+  if (rsc === '1' && segment === null && classified.kind === 'rsc') return 'flight';
+  if (classified.kind !== 'passthrough' || classified.reason !== 'no-manifest') return;
+  return rsc === '1' ? 'segment' : 'document';
+}
+
 /** The policy and the manifest the pointer names, read together; neither rejects. */
 export function startReads(input: {
   readonly env: EdgeBindings;
   readonly ctx: ExecutionContext;
   readonly runtime: EdgeRuntime;
   readonly pointer: EdgePointer;
+  readonly request?: IncomingRequest;
+  readonly url?: URL;
+  readonly host?: Pick<EdgeHost, 'credentials'>;
   readonly manifestCopy?: ManifestCopy | undefined;
 }): PointerReads {
-  const { env, ctx, runtime, pointer } = input;
+  const { env, ctx, runtime, pointer, request, url, host } = input;
+  const views = pointer.manifestViews;
+  const kind =
+    views === undefined || request === undefined || url === undefined || host === undefined
+      ? undefined
+      : requestManifestView(request, url, pointer, host.credentials);
   return {
     policyLookup: getPolicyForPointer(env, runtime, pointer, heldBehind(ctx)),
     manifestLookup:
@@ -52,7 +113,9 @@ export function startReads(input: {
         : getManifest(env, runtime, pointer.manifestId, {
             namedSince: pointer.updatedAt,
             keep: heldBehind(ctx),
-            manifestCopy: input.manifestCopy,
+            manifestCopy:
+              kind === 'document' || views?.document === undefined ? input.manifestCopy : undefined,
+            view: pointerView(pointer, kind),
           }),
   };
 }

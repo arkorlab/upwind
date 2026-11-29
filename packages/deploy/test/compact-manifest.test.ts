@@ -6,8 +6,17 @@ import {
 } from '@stayingupwind/core/manifest';
 import { describe, expect, it } from 'vitest';
 
-import { fixtureBundle, rootPrerender } from '../../core/test/fixtures/bundle.ts';
-import { assembleManifest, type AssembleManifestInput } from '../src/manifest.ts';
+import {
+  fixtureBundle,
+  ROOT_SHELL,
+  ROOT_TREE_SEGMENT,
+  rootPrerender,
+} from '../../core/test/fixtures/bundle.ts';
+import {
+  assembleManifest,
+  type AssembleManifestInput,
+  type PublishedManifestViews,
+} from '../src/manifest.ts';
 
 function inputFor(count: number): AssembleManifestInput {
   const built = fixtureBundle();
@@ -82,27 +91,31 @@ describe('opt-in compact manifest publication', () => {
   });
 });
 
+function splitInput(): AssembleManifestInput {
+  const input = inputFor(12);
+  const paths = Array.from({ length: 18 }, (_, i) => `/reports/quarterly/summary-${i}`);
+  const placed = paths.map((path) => {
+    return {
+      id: path,
+      pathname: path,
+      kind: 'app-page' as const,
+      function: 'app-2',
+    };
+  });
+  return {
+    ...input,
+    app: { ...input.app, functions: { 'app-2': 'two' } },
+    bundle: {
+      ...input.bundle,
+      functions: { ...input.bundle.functions, split: { 'app-2': input.bundle.functions.app } },
+      entrypoints: [...input.bundle.entrypoints, ...placed],
+    },
+  };
+}
+
 describe('opt-in split exact path publication', () => {
   it('publishes split exact paths only when the schema-10 writer is enabled', async () => {
-    const input = inputFor(12);
-    const paths = Array.from({ length: 18 }, (_, i) => `/reports/quarterly/summary-${i}`);
-    const placed = paths.map((path) => {
-      return {
-        id: path,
-        pathname: path,
-        kind: 'app-page' as const,
-        function: 'app-2',
-      };
-    });
-    const split = {
-      ...input,
-      app: { ...input.app, functions: { 'app-2': 'two' } },
-      bundle: {
-        ...input.bundle,
-        functions: { ...input.bundle.functions, split: { 'app-2': input.bundle.functions.app } },
-        entrypoints: [...input.bundle.entrypoints, ...placed],
-      },
-    };
+    const split = splitInput();
     const base = await assembled(split);
     const v9 = await assembled({ ...split, compactManifestTables: true });
     const v10 = await assembled({ ...split, compactExactPaths: true });
@@ -137,5 +150,138 @@ describe('opt-in split exact path publication', () => {
       expect(withPaths.serialized).toBe(current.serialized);
       expect(withPaths.manifestId).toBe(current.manifestId);
     }
+  });
+});
+
+function viewOf(views: PublishedManifestViews | undefined, kind: keyof PublishedManifestViews) {
+  const view = views?.[kind];
+  if (view === undefined) throw new Error(`missing ${kind} view`);
+  return view;
+}
+
+describe('request-specific manifest publication', () => {
+  it('omits only fields outside each request path and keeps the canonical digest unchanged', async () => {
+    const input = {
+      ...inputFor(1),
+      bundle: fixtureBundle(),
+      encodings: new Map(
+        [ROOT_SHELL, ROOT_TREE_SEGMENT].map((ref) => {
+          return [
+            ref.sha256,
+            [
+              { ...ref, sha256: '9'.repeat(64), encoding: 'br' as const },
+              { ...ref, sha256: '8'.repeat(64), encoding: 'gzip' as const, crc32: 0 },
+            ],
+          ];
+        }),
+      ),
+      preloads: { [ROOT_SHELL.sha256]: ['</style.css>; rel=preload; as=style'] },
+    };
+    const original = await assembled(input);
+    const published = await assembled({ ...input, requestManifestViews: true });
+
+    expect(original.manifestViews).toBeUndefined();
+    expect(published.serialized).toBe(original.serialized);
+    expect(published.manifestId).toBe(original.manifestId);
+
+    const root = original.manifest.routes['/'];
+
+    expect(root).toMatchObject({
+      shellEncodings: { br: { encoding: 'br' } },
+      segments: { '/_tree': { encodings: { br: { encoding: 'br' } } } },
+      preloads: ['</style.css>; rel=preload; as=style'],
+    });
+
+    for (const kind of ['document', 'segment', 'flight'] as const) {
+      const view = viewOf(published.manifestViews, kind);
+      const expected = structuredClone(original.manifest);
+      for (const route of Object.values(expected.routes)) {
+        if (kind !== 'segment') delete route.segments;
+        if (kind !== 'document') {
+          delete route.preloads;
+          delete route.shellEncodings;
+        }
+      }
+      const decoded = parseProjectManifest(view.serialized);
+
+      expect(decoded).toStrictEqual(expected);
+      expect(view.serialized).toBe(serializeManifest(decoded));
+      expect(view.id).toBe(await sha256HexOfText(view.serialized));
+    }
+  });
+
+  it.each([
+    { compactManifestTables: true, compactExactPaths: false, version: 9 },
+    { compactManifestTables: true, compactExactPaths: true, version: 10 },
+  ])('preserves schema $version and its routing in RSC views', async (options) => {
+    const input = splitInput();
+    const published = await assembled({
+      ...input,
+      bundle: {
+        ...input.bundle,
+        entrypoints: [...input.bundle.entrypoints, ...fixtureBundle().entrypoints],
+        prerenders: [...input.bundle.prerenders, ...fixtureBundle().prerenders],
+      },
+      ...options,
+      requestManifestViews: true,
+      encodings: new Map([[ROOT_SHELL.sha256, [{ ...ROOT_SHELL, encoding: 'br' }]]]),
+    });
+    const segment = viewOf(published.manifestViews, 'segment');
+    const decoded = parseProjectManifest(segment.serialized);
+    const expected = structuredClone(published.manifest);
+    for (const route of Object.values(expected.routes)) delete route.shellEncodings;
+
+    expect(decoded.schemaVersion).toBe(options.version);
+    expect(decoded).toStrictEqual(expected);
+    expect(segment.serialized).toBe(serializeManifest(decoded));
+  });
+
+  it('keeps the canonical-only pointer when only RSC could save bytes', async () => {
+    const input = inputFor(12);
+    const published = await assembled({
+      ...input,
+      requestManifestViews: true,
+      encodings: new Map([[ROOT_SHELL.sha256, [{ ...ROOT_SHELL, encoding: 'br' }]]]),
+    });
+
+    expect(published.manifest.routes['/docs/page-0']?.shellEncodings?.br).toBeDefined();
+    expect(published.manifestViews).toBeUndefined();
+  });
+
+  it('requires every view to cover the combined pointer overhead', async () => {
+    const input = { ...inputFor(1), bundle: fixtureBundle(), requestManifestViews: true };
+    const published = await assembled({
+      ...input,
+      encodings: new Map([
+        [ROOT_SHELL.sha256, [{ ...ROOT_SHELL, sha256: '9'.repeat(64), encoding: 'br' }]],
+      ]),
+      preloads: { [ROOT_SHELL.sha256]: ['</style.css>; rel=preload; as=style'] },
+    });
+    const document = viewOf(published.manifestViews, 'document');
+    const segment = viewOf(published.manifestViews, 'segment');
+    const encoder = new TextEncoder();
+    const pointerBytes =
+      JSON.stringify({ manifestViews: { document: document.id, segment: segment.id } }).length - 1;
+
+    expect(published.manifestViews?.flight).toBeUndefined();
+    expect(encoder.encode(document.serialized).byteLength + pointerBytes).toBeLessThan(
+      encoder.encode(published.serialized).byteLength,
+    );
+  });
+
+  it('omits unchanged views and ones whose savings do not cover the pointer reference', async () => {
+    const input = { ...inputFor(1), requestManifestViews: true };
+    const tiny = await assembled({
+      ...input,
+      preloads: { [ROOT_SHELL.sha256]: ['</a>; rel=preload; as=style'] },
+    });
+
+    expect(tiny.manifestViews).toBeUndefined();
+
+    const segments = await assembled({ ...input, bundle: fixtureBundle() });
+
+    expect(segments.manifestViews?.segment).toBeUndefined();
+    expect(segments.manifestViews?.document).toBeDefined();
+    expect(segments.manifestViews?.document).toBe(segments.manifestViews?.flight);
   });
 });

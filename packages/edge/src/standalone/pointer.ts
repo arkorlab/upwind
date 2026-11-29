@@ -10,7 +10,13 @@ const UNAVAILABLE: Lookup<never> = { kind: 'unavailable' };
 
 function parsed(raw: unknown): EdgePointer | undefined {
   const pointer = edgePointerSchema.safeParse(raw);
-  return pointer.success ? pointer.data : undefined;
+  if (pointer.success) return pointer.data;
+  // A bad optional digest cannot take a site off its otherwise valid canonical manifest.
+  if (typeof raw === 'object' && raw !== null && 'manifestViews' in raw) {
+    const canonical = edgePointerSchema.safeParse({ ...raw, manifestViews: undefined });
+    if (canonical.success) return canonical.data;
+  }
+  return undefined;
 }
 
 /** The edge's own pointer, as a standalone edge reads one moved in `EDGE_STATE` (`POINTER_KEY`). */

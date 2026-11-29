@@ -1,5 +1,6 @@
 import {
   fromStoredManifest,
+  type ManifestViews,
   parseProjectManifest,
   type ProjectManifest,
   READ_MANIFEST_SCHEMA_VERSIONS,
@@ -88,6 +89,8 @@ export interface ManifestOptions {
    */
   readonly keep?: HoldRefresh | undefined;
   readonly manifestCopy?: ManifestCopy | undefined;
+  /** Only a live pointer can name a representation of its canonical manifest. */
+  readonly view?: ManifestViewRead | undefined;
 }
 
 /**
@@ -249,15 +252,68 @@ function localRead(
   };
 }
 
+/** A pointer's request-specific representation and the identity it must belong to. */
+export interface ManifestViewRead {
+  readonly views: ManifestViews;
+  readonly kind: keyof ManifestViews;
+  readonly accepts: (manifest: ProjectManifest) => boolean;
+}
+
+function heldView(
+  runtime: EdgeRuntime,
+  id: string | undefined,
+  accepts: ManifestViewRead['accepts'],
+): Lookup<ProjectManifest> | undefined {
+  if (id === undefined) return;
+  const value = runtime.memory.manifests.get(id);
+  return value !== undefined && accepts(value) ? { kind: 'found', value } : undefined;
+}
+
+/** Each lookup owns its storage operations. Only verified, parsed results cross requests. */
+async function lookupView(
+  { env, runtime }: { readonly env: EdgeBindings; readonly runtime: EdgeRuntime },
+  canonical: string,
+  options: ManifestOptions,
+  { kind, views, accepts }: ManifestViewRead,
+): Promise<Lookup<ProjectManifest>> {
+  // A whole Flight response needs neither the segment index nor HTML encodings/preloads.
+  // Its own view can be absent when publishing it would save too few bytes.
+  const selected =
+    views[kind] ?? (kind === 'flight' ? (views.document ?? views.segment) : undefined);
+  if (selected === undefined || selected === canonical)
+    return lookupManifest(env, runtime, canonical, options);
+  const compatible =
+    heldView(runtime, canonical, accepts) ??
+    (kind === 'flight'
+      ? (heldView(runtime, views.document, accepts) ?? heldView(runtime, views.segment, accepts))
+      : undefined);
+  if (compatible !== undefined) return compatible;
+  // Hostname copies can supply and retain only the document bytes admitted for this request.
+  const durable =
+    options.manifestCopy === undefined ? options : { ...options, manifestCopy: undefined };
+  const result = await lookupManifest(
+    env,
+    runtime,
+    selected,
+    kind === 'document' ? options : durable,
+  );
+  return result.kind === 'found' && accepts(result.value)
+    ? result
+    : lookupManifest(env, runtime, canonical, durable);
+}
+
 export function getManifest(
   env: EdgeBindings,
   runtime: EdgeRuntime,
   manifestId: string,
   options: ManifestOptions = {},
 ): Promise<Lookup<ProjectManifest>> {
-  return inEdgeSpan(runtime, 'edge.manifest', () =>
-    lookupManifest(env, runtime, manifestId, options),
-  );
+  const { view } = options;
+  return inEdgeSpan(runtime, 'edge.manifest', () => {
+    return view === undefined
+      ? lookupManifest(env, runtime, manifestId, options)
+      : lookupView({ env, runtime }, manifestId, options, view);
+  });
 }
 
 async function lookupManifest(

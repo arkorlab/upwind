@@ -1,14 +1,15 @@
-import { r2ArtifactKey, sha256Hex } from '@stayingupwind/core/artifact';
+import { kvArtifactKey, r2ArtifactKey, sha256Hex } from '@stayingupwind/core/artifact';
 import {
   buildProjectManifest,
   computeManifestId,
   serializeManifest,
 } from '@stayingupwind/core/manifest';
 import { DEFAULT_DELIVERY_POLICY, edgePointerSchema } from '@stayingupwind/host/delivery';
-import { kvManifestKey } from '@stayingupwind/host/storage';
-import { describe, expect, it } from 'vitest';
+import { kvManifestKey, r2ManifestKey } from '@stayingupwind/host/storage';
+import { describe, expect, it, vi } from 'vitest';
 
 import { type DeployTarget, publishDeployment } from '../src/deploy.ts';
+import { requestManifestFields } from '../src/manifest-views.ts';
 import { edgePointerOf } from '../src/pointer.ts';
 
 const GENERATED_AT = '2026-10-24T00:00:00.000Z';
@@ -26,9 +27,11 @@ function storage(values: Map<string, Uint8Array>) {
   };
 }
 
-async function publication(gated: boolean) {
+async function publication(gated: boolean, withSegment = false) {
   const shell = new TextEncoder().encode('<html>the application</html>');
   const sha256 = await sha256Hex(shell);
+  const segment = new TextEncoder().encode('0:["segment"]');
+  const segmentId = await sha256Hex(segment);
   const manifest = buildProjectManifest({
     projectId: 'site',
     runId: 'run_pointer_gate',
@@ -46,6 +49,18 @@ async function publication(gated: boolean) {
           contentType: 'text/html; charset=utf-8',
           encoding: 'identity',
         },
+        ...(withSegment && {
+          segments: {
+            '/_tree': {
+              artifact: {
+                sha256: segmentId,
+                byteLength: segment.byteLength,
+                contentType: 'text/x-component',
+                encoding: 'identity' as const,
+              },
+            },
+          },
+        }),
         headers: { 'content-type': 'text/html; charset=utf-8' },
         prerenderId: PRIVATE_PATH,
       },
@@ -58,13 +73,14 @@ async function publication(gated: boolean) {
   const serialized = serializeManifest(manifest);
   const manifestId = await computeManifestId(manifest);
   const bucket = new Map<string, Uint8Array>([[r2ArtifactKey(sha256), shell]]);
+  if (withSegment) bucket.set(r2ArtifactKey(segmentId), segment);
   const namespace = new Map<string, Uint8Array>();
   const target: DeployTarget = {
     blobs: { uploaded: true, read: () => Promise.resolve(undefined) },
     bucket: storage(bucket),
     edgeState: storage(namespace),
   };
-  return { manifestId, serialized, namespace, target };
+  return { manifest, manifestId, serialized, namespace, target, segment, segmentId };
 }
 
 function parsedPointer(stored: Uint8Array | undefined) {
@@ -124,6 +140,77 @@ describe('both independent gate markers of a freshly published pointer', () => {
       expect(Reflect.get(rebuilt, 'hasGates')).toBe(gated ? true : undefined);
       expect(edgePointerSchema.safeParse({ ...parsed, requiresGate: false }).success).toBe(false);
       expect(edgePointerSchema.safeParse({ ...parsed, hasGates: false }).success).toBe(false);
+    },
+  );
+});
+
+const publishInput = { policy: DEFAULT_DELIVERY_POLICY, now: () => GENERATED_AT_MS };
+
+async function stagedWithViews() {
+  const subject = await publication(true, true);
+  const fields = await requestManifestFields(subject.manifest, subject.serialized, true);
+  const document = fields.manifestViews?.document;
+  if (document === undefined) throw new Error('missing document view');
+  const staged = {
+    ...fields,
+    manifestId: subject.manifestId,
+    serialized: subject.serialized,
+    blobs: [],
+  };
+  return { subject, staged, document };
+}
+
+describe('publication of request-specific manifests', () => {
+  it('writes shared bytes once per store and keeps the canonical segment placement and gate markers', async () => {
+    const { subject, staged, document } = await stagedWithViews();
+    const kvWrites = vi.spyOn(subject.target.edgeState, 'put');
+    const r2Writes = vi.spyOn(subject.target.bucket, 'put');
+    const pointer = await publishDeployment(subject.target, staged, publishInput);
+    const kv = kvManifestKey(document.id);
+    const r2 = r2ManifestKey(document.id);
+
+    expect(pointer.manifestViews).toStrictEqual({ document: document.id, flight: document.id });
+    expect(JSON.stringify(edgePointerSchema.parse(pointer))).toBe(JSON.stringify(pointer));
+    expect(pointer).toMatchObject({
+      manifestId: staged.manifestId,
+      hasGates: true,
+      requiresGate: true,
+    });
+    expect(kvWrites.mock.calls.filter(([key]) => key === kv)).toHaveLength(1);
+    expect(r2Writes.mock.calls.filter(([key]) => key === r2)).toHaveLength(1);
+    expect(new TextDecoder().decode(await subject.target.bucket.get(r2))).toBe(document.serialized);
+    expect(new TextDecoder().decode(await subject.target.edgeState.get(kv))).toBe(
+      document.serialized,
+    );
+    await expect(
+      subject.target.edgeState.get(kvArtifactKey(subject.segmentId)),
+    ).resolves.toStrictEqual(subject.segment);
+  });
+
+  it('refuses to advertise a valid digest under a different request kind', async () => {
+    const { subject, staged, document } = await stagedWithViews();
+    const altered = { ...staged, manifestViews: { ...staged.manifestViews, segment: document } };
+    const writes = vi.spyOn(subject.target.bucket, 'put');
+
+    await expect(publishDeployment(subject.target, altered, publishInput)).rejects.toMatchObject({
+      code: 'bundle_invalid',
+    });
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it.each(['bucket', 'edgeState'] as const)(
+    'verifies every projected object written to %s before returning a pointer',
+    async (store) => {
+      const { subject, staged, document } = await stagedWithViews();
+      const key = store === 'bucket' ? r2ManifestKey(document.id) : kvManifestKey(document.id);
+      const read = subject.target[store].get.bind(subject.target[store]);
+      vi.spyOn(subject.target[store], 'get').mockImplementation((name) =>
+        name === key ? Promise.resolve(new Uint8Array()) : read(name),
+      );
+
+      await expect(publishDeployment(subject.target, staged, publishInput)).rejects.toMatchObject({
+        code: 'bundle_invalid',
+      });
     },
   );
 });
