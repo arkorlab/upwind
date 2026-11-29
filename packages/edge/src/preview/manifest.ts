@@ -5,6 +5,7 @@ import {
   type ProjectManifest,
   READ_MANIFEST_SCHEMA_VERSIONS,
 } from '@stayingupwind/core/manifest';
+import { classifyStaticFile } from '@stayingupwind/core/request';
 import { decodeUtf8 } from '@stayingupwind/core/util';
 import {
   builtinDeliveryPolicy,
@@ -91,6 +92,8 @@ export interface ManifestOptions {
   readonly manifestCopy?: ManifestCopy | undefined;
   /** Only a live pointer can name a representation of its canonical manifest. */
   readonly view?: ManifestViewRead | undefined;
+  /** The requested URL when only a confirmed shipped file can use a resident view. */
+  readonly fileRequest?: URL | undefined;
 }
 
 /**
@@ -252,7 +255,7 @@ function localRead(
   };
 }
 
-/** A plain Next.js static file can use the file tables in any representation. */
+/** A plain resource request may use a resident manifest if its file table admits the URL. */
 export type RequestManifestView = keyof ManifestViews | 'static';
 
 /** A pointer's request-specific representation and the identity it must belong to. */
@@ -276,12 +279,23 @@ function heldCompatible(
   runtime: EdgeRuntime,
   canonical: string,
   { kind, views, accepts }: ManifestViewRead,
+  fileRequest: URL | undefined,
 ): Lookup<ProjectManifest> | undefined {
   const full = heldView(runtime, canonical, accepts);
   if (full !== undefined || (kind !== 'static' && kind !== 'flight')) return full;
   const wider =
     heldView(runtime, views.document, accepts) ?? heldView(runtime, views.segment, accepts);
-  return wider ?? (kind === 'static' ? heldView(runtime, views.flight, accepts) : undefined);
+  if (kind === 'flight') return wider;
+  const candidate = wider ?? heldView(runtime, views.flight, accepts);
+  if (fileRequest === undefined || candidate?.kind !== 'found') return;
+  const manifest = candidate.value;
+  const file = classifyStaticFile({
+    method: 'GET',
+    url: fileRequest,
+    manifest,
+    deployment: manifest.deployment,
+  });
+  return file?.kind === 'static-file' ? candidate : undefined;
 }
 
 /** Each lookup owns its storage operations. Only verified, parsed results cross requests. */
@@ -291,7 +305,7 @@ async function lookupView(
   options: ManifestOptions,
   view: ManifestViewRead,
 ): Promise<Lookup<ProjectManifest>> {
-  const compatible = heldCompatible(runtime, canonical, view);
+  const compatible = heldCompatible(runtime, canonical, view, options.fileRequest);
   if (compatible !== undefined) return compatible;
   const { kind, views, accepts } = view;
   // A static request missing every compatible representation keeps the canonical cold path.

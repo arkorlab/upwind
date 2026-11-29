@@ -3,6 +3,7 @@ import {
   type ProjectManifest,
   type RouteEntry,
   serializeManifest,
+  type StaticFileAssetPrefix,
 } from '@stayingupwind/core/manifest';
 import {
   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
@@ -26,9 +27,17 @@ const CREDENTIALS = { cookies: [], headers: [] };
 const FLIGHT = { [RSC_HEADER]: '1' };
 const SEGMENT = { ...FLIGHT, [NEXT_ROUTER_SEGMENT_PREFETCH_HEADER]: '/tree' };
 
-async function setup(files?: Record<string, string>) {
+async function setup(
+  files?: Record<string, string>,
+  staticFileAssetPrefix?: StaticFileAssetPrefix,
+) {
   const page = pprDocument();
-  const site = await seedSite({ document: page, segments: { '/tree': 'part' }, files });
+  const site = await seedSite({
+    document: page,
+    segments: { '/tree': 'part' },
+    files,
+    staticFileAssetPrefix,
+  });
   const entry = site.manifest.routes['/'];
   assert(entry?.segments !== undefined);
   const document = { ...entry, preloads: ['</style.css>; rel=preload; as=style'] };
@@ -161,6 +170,31 @@ describe('request-specific manifest reads', () => {
     expect(script).toStrictEqual({ status: 200, body: 'chunk bytes' });
     expect(style).toStrictEqual({ status: 200, body: 'style bytes' });
     expect(keys()).toStrictEqual([kvManifestKey(views.document)]);
+  });
+
+  it('reuses a view only for shipped files admitted under a configured prefix or a public path', async () => {
+    const chunk = '/site/_next/static/chunks/main.js';
+    const resource = '/media/site-icon.svg';
+    const prefix = '/assets/v3';
+    const { read, serve, keys, views, full } = await setup(
+      { [chunk]: 'prefixed chunk', [resource]: 'public image' },
+      { basePath: '/site', assetPrefix: prefix },
+    );
+    const fileRequest = (path: string, destination = 'script') =>
+      navigation(path, { headers: { 'sec-fetch-dest': destination, 'sec-fetch-mode': 'no-cors' } });
+    await serve(navigation('/'));
+    const underBase = await serve(fileRequest(chunk));
+    const underPrefix = await serve(fileRequest(`${prefix}/_next/static/chunks/main.js`));
+    const image = await serve(fileRequest(resource, 'image'));
+
+    expect(underBase).toStrictEqual({ status: 200, body: 'prefixed chunk' });
+    expect(underPrefix).toStrictEqual(underBase);
+    expect(image).toStrictEqual({ status: 200, body: 'public image' });
+    expect(keys()).toStrictEqual([kvManifestKey(views.document)]);
+
+    await read(fileRequest('/undeclared/_next/static/chunks/main.js'));
+
+    expect(keys()).toStrictEqual([kvManifestKey(views.document), kvManifestKey(full)]);
   });
 
   it.each([{}, SEGMENT])('reuses a compatible warm representation for Flight', async (headers) => {

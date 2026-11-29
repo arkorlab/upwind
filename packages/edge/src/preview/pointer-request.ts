@@ -51,11 +51,13 @@ export interface PointerReads {
 }
 
 /** A router request or Pages data URL keeps its ordinary representation selection. */
-function plainStaticFile(url: URL, headers: Headers, classified: RequestClass): boolean {
+function mayRequestFile(url: URL, headers: Headers, classified: RequestClass): boolean {
   return (
-    url.pathname.startsWith('/_next/static/') &&
     (classified.kind === 'immutable-asset-candidate' ||
-      (classified.kind === 'passthrough' && classified.reason === 'next-internal')) &&
+      (classified.kind === 'passthrough' &&
+        (classified.reason === 'sec-fetch-dest' ||
+          (classified.reason === 'next-internal' && url.pathname.startsWith('/_next/static/'))))) &&
+    !url.pathname.includes('/_next/data/') &&
     !url.searchParams.has(RSC_CACHE_BUSTING_QUERY) &&
     ROUTER_PROTOCOL_HEADERS.every((name) => !headers.has(name))
   );
@@ -105,7 +107,7 @@ export function requestManifestView(
     manifest: undefined,
     deployment: pointer.deployment,
   });
-  if (plainStaticFile(url, request.headers, classified)) return 'static';
+  if (mayRequestFile(url, request.headers, classified)) return 'static';
   if (rsc === '1' && segment === null && classified.kind === 'rsc') return 'flight';
   if (classified.kind !== 'passthrough' || classified.reason !== 'no-manifest') return;
   return rsc === '1' ? 'segment' : 'document';
@@ -139,6 +141,7 @@ export function startReads(input: {
             manifestCopy:
               kind === 'document' || views === undefined ? input.manifestCopy : undefined,
             view: pointerView(pointer, kind),
+            fileRequest: kind === 'static' ? url : undefined,
           }),
   };
 }
