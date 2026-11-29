@@ -1,9 +1,12 @@
-import type { ManifestViews, ProjectManifest } from '@stayingupwind/core/manifest';
+import type { ProjectManifest } from '@stayingupwind/core/manifest';
 import {
   classifyRequest,
   isWebSocketUpgrade,
   NEXT_ACTION_HEADER,
   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+  type RequestClass,
+  ROUTER_PROTOCOL_HEADERS,
+  RSC_CACHE_BUSTING_QUERY,
   RSC_HEADER,
   VALIDATION_HEADER,
 } from '@stayingupwind/core/request';
@@ -25,6 +28,7 @@ import {
   getPolicyForPointer,
   type ManifestCopy,
   type PolicyLookup,
+  type RequestManifestView,
 } from './manifest.ts';
 import { pointerView, usableManifest } from './pointer.ts';
 import { manifestStateFromPointer, policyFromPointer, type PreviewState } from './state.ts';
@@ -46,13 +50,39 @@ export interface PointerReads {
   readonly manifestLookup: Promise<Lookup<ProjectManifest>>;
 }
 
+/** A router request or Pages data URL keeps its ordinary representation selection. */
+function plainStaticFile(url: URL, headers: Headers, classified: RequestClass): boolean {
+  return (
+    url.pathname.startsWith('/_next/static/') &&
+    (classified.kind === 'immutable-asset-candidate' ||
+      (classified.kind === 'passthrough' && classified.reason === 'next-internal')) &&
+    !url.searchParams.has(RSC_CACHE_BUSTING_QUERY) &&
+    ROUTER_PROTOCOL_HEADERS.every((name) => !headers.has(name))
+  );
+}
+
+/** A malformed marker or one stripped as a host credential needs canonical routing. */
+function ambiguousMarkers(
+  headers: Headers,
+  raw: Headers,
+  rsc: string | null,
+  segment: string | null,
+): boolean {
+  return (
+    segment === '' ||
+    (rsc !== null && rsc !== '1') ||
+    (headers !== raw &&
+      (rsc !== raw.get(RSC_HEADER) || segment !== raw.get(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER)))
+  );
+}
+
 /** Classify only the wire representation. The loaded manifest still decides routing and admission. */
 export function requestManifestView(
   request: Pick<Request, 'method' | 'headers'>,
   url: URL,
   pointer: EdgePointer,
   credentials: HostCredentials,
-): keyof ManifestViews | undefined {
+): RequestManifestView | undefined {
   if (
     pointer.mode !== 'edge' ||
     pointer.app === undefined ||
@@ -67,15 +97,7 @@ export function requestManifestView(
   if (headers.has(NEXT_ACTION_HEADER)) return;
   const rsc = headers.get(RSC_HEADER);
   const segment = headers.get(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER);
-  // A malformed marker or one stripped as a host credential is ambiguous until routing.
-  if (
-    segment === '' ||
-    (rsc !== null && rsc !== '1') ||
-    (headers !== request.headers &&
-      (rsc !== request.headers.get(RSC_HEADER) ||
-        segment !== request.headers.get(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER)))
-  )
-    return;
+  if (ambiguousMarkers(headers, request.headers, rsc, segment)) return;
   const classified = classifyRequest({
     method: request.method,
     headers,
@@ -83,6 +105,7 @@ export function requestManifestView(
     manifest: undefined,
     deployment: pointer.deployment,
   });
+  if (plainStaticFile(url, request.headers, classified)) return 'static';
   if (rsc === '1' && segment === null && classified.kind === 'rsc') return 'flight';
   if (classified.kind !== 'passthrough' || classified.reason !== 'no-manifest') return;
   return rsc === '1' ? 'segment' : 'document';
@@ -114,7 +137,7 @@ export function startReads(input: {
             namedSince: pointer.updatedAt,
             keep: heldBehind(ctx),
             manifestCopy:
-              kind === 'document' || views?.document === undefined ? input.manifestCopy : undefined,
+              kind === 'document' || views === undefined ? input.manifestCopy : undefined,
             view: pointerView(pointer, kind),
           }),
   };

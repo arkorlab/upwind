@@ -1,4 +1,4 @@
-import type { ManifestViews, ProjectManifest } from '@stayingupwind/core/manifest';
+import type { ProjectManifest } from '@stayingupwind/core/manifest';
 import type { EdgePointer } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from '../bindings.ts';
@@ -360,7 +360,7 @@ async function loadPointer<P extends EdgePointer>(at: KeyRead<P>): Promise<Looku
 /** How live reads and document read-ahead verify a physical representation. */
 export function pointerView(
   pointer: EdgePointer,
-  kind: keyof ManifestViews | undefined,
+  kind: ManifestViewRead['kind'] | undefined,
 ): ManifestViewRead | undefined {
   const { app, manifestViews } = pointer;
   if (kind === undefined || app === undefined || manifestViews === undefined) return;

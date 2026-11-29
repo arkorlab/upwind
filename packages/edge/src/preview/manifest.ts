@@ -252,10 +252,13 @@ function localRead(
   };
 }
 
+/** A plain Next.js static file can use the file tables in any representation. */
+export type RequestManifestView = keyof ManifestViews | 'static';
+
 /** A pointer's request-specific representation and the identity it must belong to. */
 export interface ManifestViewRead {
   readonly views: ManifestViews;
-  readonly kind: keyof ManifestViews;
+  readonly kind: RequestManifestView;
   readonly accepts: (manifest: ProjectManifest) => boolean;
 }
 
@@ -269,25 +272,36 @@ function heldView(
   return value !== undefined && accepts(value) ? { kind: 'found', value } : undefined;
 }
 
+function heldCompatible(
+  runtime: EdgeRuntime,
+  canonical: string,
+  { kind, views, accepts }: ManifestViewRead,
+): Lookup<ProjectManifest> | undefined {
+  const full = heldView(runtime, canonical, accepts);
+  if (full !== undefined || (kind !== 'static' && kind !== 'flight')) return full;
+  const wider =
+    heldView(runtime, views.document, accepts) ?? heldView(runtime, views.segment, accepts);
+  return wider ?? (kind === 'static' ? heldView(runtime, views.flight, accepts) : undefined);
+}
+
 /** Each lookup owns its storage operations. Only verified, parsed results cross requests. */
 async function lookupView(
   { env, runtime }: { readonly env: EdgeBindings; readonly runtime: EdgeRuntime },
   canonical: string,
   options: ManifestOptions,
-  { kind, views, accepts }: ManifestViewRead,
+  view: ManifestViewRead,
 ): Promise<Lookup<ProjectManifest>> {
+  const compatible = heldCompatible(runtime, canonical, view);
+  if (compatible !== undefined) return compatible;
+  const { kind, views, accepts } = view;
+  // A static request missing every compatible representation keeps the canonical cold path.
+  if (kind === 'static') return lookupManifest(env, runtime, canonical, options);
   // A whole Flight response needs neither the segment index nor HTML encodings/preloads.
   // Its own view can be absent when publishing it would save too few bytes.
   const selected =
     views[kind] ?? (kind === 'flight' ? (views.document ?? views.segment) : undefined);
   if (selected === undefined || selected === canonical)
     return lookupManifest(env, runtime, canonical, options);
-  const compatible =
-    heldView(runtime, canonical, accepts) ??
-    (kind === 'flight'
-      ? (heldView(runtime, views.document, accepts) ?? heldView(runtime, views.segment, accepts))
-      : undefined);
-  if (compatible !== undefined) return compatible;
   // Hostname copies can supply and retain only the document bytes admitted for this request.
   const durable =
     options.manifestCopy === undefined ? options : { ...options, manifestCopy: undefined };

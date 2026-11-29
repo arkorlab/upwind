@@ -17,17 +17,18 @@ import { assert, describe, expect, it, vi } from 'vitest';
 
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { manifestStateFromPointer } from '../src/preview/state.ts';
-import { requestManifestView, startReads } from '../src/route.ts';
-import { standaloneRuntime } from '../src/standalone/index.ts';
+import { requestManifestView, serveFromPointer, startReads } from '../src/route.ts';
+import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import { standalonePointer } from '../src/standalone/pointer.ts';
-import { navigation, pprDocument, seedSite } from './helpers/site.ts';
+import { htmlResponse, navigation, pprDocument, seedSite } from './helpers/site.ts';
 
 const CREDENTIALS = { cookies: [], headers: [] };
 const FLIGHT = { [RSC_HEADER]: '1' };
 const SEGMENT = { ...FLIGHT, [NEXT_ROUTER_SEGMENT_PREFETCH_HEADER]: '/tree' };
 
-async function setup() {
-  const site = await seedSite({ document: pprDocument(), segments: { '/tree': 'part' } });
+async function setup(files?: Record<string, string>) {
+  const page = pprDocument();
+  const site = await seedSite({ document: page, segments: { '/tree': 'part' }, files });
   const entry = site.manifest.routes['/'];
   assert(entry?.segments !== undefined);
   const document = { ...entry, preloads: ['</style.css>; rel=preload; as=style'] };
@@ -57,9 +58,16 @@ async function setup() {
     manifestViews: views,
     selectedPolicy: 'builtin',
   };
-  const get = vi.fn((key: string) => Promise.resolve(bytes.get(key) ?? null));
+  const get = vi.fn((key: string, options: KVNamespaceGetOptions<'arrayBuffer'>) => {
+    return key.startsWith('manifest:')
+      ? Promise.resolve(bytes.get(key) ?? null)
+      : env.EDGE_STATE.get(key, options);
+  });
   const bindings = { ...env, EDGE_STATE: { get } as unknown as KVNamespace };
-  const runtime = standaloneRuntime(env, { memory: createEdgeMemory(() => Date.now()) });
+  const runtime = standaloneRuntime(env, {
+    memory: createEdgeMemory(() => Date.now()),
+    dispatchApp: () => Promise.resolve(htmlResponse(page.suffix)),
+  });
   async function read(request: ReturnType<typeof navigation>, active: EdgePointer = pointer) {
     const ctx = createExecutionContext();
     const { manifestLookup, policyLookup } = startReads({
@@ -82,8 +90,39 @@ async function setup() {
       cspReportingPath: undefined,
     });
   }
-  const keys = () => get.mock.calls.map(([key]) => key);
-  return { bytes, read, store, get, keys, full, views, pointer, manifest: site.manifest, runtime };
+  async function serve(request: ReturnType<typeof navigation>) {
+    const ctx = createExecutionContext();
+    const response = await serveFromPointer({
+      request,
+      url: new URL(request.url),
+      env: bindings,
+      runtime,
+      ctx,
+      host: standaloneHost(env),
+      pointer,
+      pointerMs: 0,
+      privateDelivery: false,
+      cspReportingPath: undefined,
+    });
+    const body = await response.text();
+    await waitOnExecutionContext(ctx);
+    return { status: response.status, body };
+  }
+  const keys = () =>
+    get.mock.calls.map(([key]) => key).filter((key) => key.startsWith('manifest:'));
+  return {
+    bytes,
+    read,
+    store,
+    serve,
+    get,
+    keys,
+    full,
+    views,
+    pointer,
+    manifest: site.manifest,
+    runtime,
+  };
 }
 
 describe('request-specific manifest reads', () => {
@@ -104,6 +143,25 @@ describe('request-specific manifest reads', () => {
       expect(keys()).toStrictEqual([kvManifestKey(views[kind])]);
     },
   );
+
+  it('serves a navigation and its shipped scripts and styles with one manifest read', async () => {
+    const chunk = '/_next/static/chunks/main.js';
+    const css = '/_next/static/css/14ce8a6d.css';
+    const { serve, keys, views } = await setup({ [chunk]: 'chunk bytes', [css]: 'style bytes' });
+    const html = await serve(navigation('/'));
+    const script = await serve(
+      navigation(chunk, { headers: { 'sec-fetch-dest': 'script', 'sec-fetch-mode': 'no-cors' } }),
+    );
+    const style = await serve(
+      navigation(css, { headers: { 'sec-fetch-dest': 'style', 'sec-fetch-mode': 'no-cors' } }),
+    );
+
+    expect(html.status).toBe(200);
+    expect(html.body).toContain('Hello dynamic');
+    expect(script).toStrictEqual({ status: 200, body: 'chunk bytes' });
+    expect(style).toStrictEqual({ status: 200, body: 'style bytes' });
+    expect(keys()).toStrictEqual([kvManifestKey(views.document)]);
+  });
 
   it.each([{}, SEGMENT])('reuses a compatible warm representation for Flight', async (headers) => {
     const { read, get } = await setup();
@@ -176,6 +234,10 @@ describe('request-specific manifest reads', () => {
       navigation('/', { headers: { ...FLIGHT, [NEXT_ROUTER_SEGMENT_PREFETCH_HEADER]: '' } }),
       navigation('/', { headers: { [NEXT_ROUTER_SEGMENT_PREFETCH_HEADER]: '/tree' } }),
       navigation('/?_rsc=opaque'),
+      navigation('/_next/data/build/page.json'),
+      navigation('/_next/static/chunks/main.js', { headers: FLIGHT }),
+      navigation('/_next/static/chunks/main.js?_rsc=opaque'),
+      navigation('/_next/static/chunks/main.js', { headers: { [VALIDATION_HEADER]: 'candidate' } }),
     ]) {
       expect(
         requestManifestView(request, new URL(request.url), pointer, CREDENTIALS),
