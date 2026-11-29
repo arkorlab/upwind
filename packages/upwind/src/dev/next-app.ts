@@ -8,6 +8,7 @@ import type createNextServer from 'next';
 import { packageVersion } from '../manifest.ts';
 import { installNextResourceCacheLoader } from '../resources/next-cache-loader.ts';
 import { installNextRestartLoader } from './next-restart-loader.ts';
+import { installNextRewriteLoader } from './next-rewrite-loader.ts';
 import { completeNextStartup } from './next-startup.ts';
 import { installWebSocketDev } from './websocket-loader.ts';
 
@@ -73,6 +74,7 @@ export async function startNextApp(options: {
   }
   installNextResourceCacheLoader();
   installNextRestartLoader();
+  installNextRewriteLoader();
   installWebSocketDev();
   const module = (await import(pathToFileURL(entry).href)) as { default: NextFactory };
   const app = module.default({
