@@ -577,7 +577,8 @@ upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 upwind destroy [directory] --yes
 
   -p, --port <port>      Port to listen on, `dev`, `preview` and `start` (default: $PORT, else 3000)
-  -H, --hostname <host>  Hostname to bind, `dev` (default: 127.0.0.1) and `start` (default: 0.0.0.0)
+  -H, --hostname <host>  Hostname to bind, `dev` (default: 127.0.0.1) and `start`
+                         (default: $UPWIND_NODE_HOSTNAME, else 0.0.0.0)
       --target <target>  Build for `cloudflare` (default) or native `node`
       --origin <url>     Trusted public origin, `start` only
       --cache-dir <dir>  Persistent native cache directory, `start` only
@@ -588,8 +589,8 @@ upwind destroy [directory] --yes
       --dry-run          Say what a deploy would do and change nothing, `deploy` only
       --build-only       Build for a deploy and stop, `deploy` only
       --prebuilt         Deploy what --build-only built, `deploy` only
-      --env-file <file>  Secrets for the Functions, for `deploy`, `preview` and `start`; CRON_SECRET,
-                         for `rollback`; may repeat
+      --env-file <file>  Secrets for the Functions, for `deploy` and `preview`; the server's
+                         environment, for `start`; CRON_SECRET, for `rollback`; may repeat
       --keep <n>         Deployments kept to roll back to, `deploy` only (default: 5)
       --message <text>   What the deployment is noted as, `deploy` only
       --reset-cache-key  Give the runtime cache a new key, `deploy` only

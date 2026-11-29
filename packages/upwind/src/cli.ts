@@ -38,7 +38,8 @@ Usage
 
 Options
   -p, --port <port>      Port to listen on, \`dev\`, \`preview\` and \`start\` (default: $PORT, else 3000)
-  -H, --hostname <host>  Hostname to bind, \`dev\` (default: 127.0.0.1) and \`start\` (default: 0.0.0.0)
+  -H, --hostname <host>  Hostname to bind, \`dev\` (default: 127.0.0.1) and \`start\`
+                         (default: $UPWIND_NODE_HOSTNAME, else 0.0.0.0)
       --target <target> Build for \`cloudflare\` (default) or native \`node\`
       --origin <url>    Trusted public origin, \`start\` only
       --cache-dir <dir> Persistent native cache directory, \`start\` only
