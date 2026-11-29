@@ -11,7 +11,7 @@ export interface ByteRange {
 }
 
 /** One range of bytes; several, or another unit, are answered with the whole file. */
-const SINGLE_BYTE_RANGE = /^bytes=(?<start>\d*)-(?<end>\d*)$/u;
+const SINGLE_BYTE_RANGE = /^bytes=(?<start>\d*)-(?<end>\d*)$/iu;
 
 /**
  * Whether an `If-Range` names the answer a range of it would be cut from: its entity tag, compared
