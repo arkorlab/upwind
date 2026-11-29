@@ -569,21 +569,26 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 ```
 upwind dev [directory]
 upwind build [directory]
+upwind start [directory]
 upwind preview [directory]
 upwind deploy [directory]
 upwind deployments [directory]
 upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 upwind destroy [directory] --yes
 
-  -p, --port <port>      Port to listen on, `dev` and `preview` (default: $PORT, else 3000)
-  -H, --hostname <host>  Hostname to bind, `dev` only (default: every interface)
+  -p, --port <port>      Port to listen on, `dev`, `preview` and `start` (default: $PORT, else 3000)
+  -H, --hostname <host>  Hostname to bind, `dev` (default: 127.0.0.1) and `start` (default: 0.0.0.0)
+      --target <target>  Build for `cloudflare` (default) or native `node`
+      --origin <url>     Trusted public origin, `start` only
+      --cache-dir <dir>  Persistent native cache directory, `start` only
+      --keepAliveTimeout <ms>  Idle connection lifetime after an answer, `start` only (default: Node.js's)
       --remote-ai        Enable declared Workers AI bindings, `dev` only
       --check            Ask the build once and stop, rather than serve it, `preview` only
       --crons            Fire the build's cron jobs on their schedules, `preview` only
       --dry-run          Say what a deploy would do and change nothing, `deploy` only
       --build-only       Build for a deploy and stop, `deploy` only
       --prebuilt         Deploy what --build-only built, `deploy` only
-      --env-file <file>  Secrets for the Functions, for `deploy` and `preview`; CRON_SECRET,
+      --env-file <file>  Secrets for the Functions, for `deploy`, `preview` and `start`; CRON_SECRET,
                          for `rollback`; may repeat
       --keep <n>         Deployments kept to roll back to, `deploy` only (default: 5)
       --message <text>   What the deployment is noted as, `deploy` only
