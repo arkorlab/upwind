@@ -125,7 +125,7 @@ describe('native start environment', () => {
     expect(() =>
       startEnvironment(OPTIONS, { UPWIND_NODE_ORIGIN: 'https://file.example/path' }, PROCESS_ENV),
     ).toThrow(
-      'UPWIND_NODE_ORIGIN must be an HTTP(S) origin without a path, like https://app.example; got "https://file.example/path"',
+      'UPWIND_NODE_ORIGIN must be an HTTP(S) origin without a path or credentials, like https://app.example; got "https://file.example/path"',
     );
     expect(() =>
       startEnvironment(OPTIONS, { UPWIND_NODE_ORIGIN: 'example.com' }, PROCESS_ENV),

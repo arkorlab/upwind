@@ -39,20 +39,20 @@ export function checkStartOrigin(
 ): void {
   if (value === undefined) return;
   const origin = URL.parse(value);
-  // Refused without the value: its password would otherwise reach the terminal and its logs.
-  if (origin !== null && (origin.username !== '' || origin.password !== ''))
-    throw new Error(`${source} must be an HTTP(S) origin without credentials`);
   if (
-    origin === null ||
-    !['http:', 'https:'].includes(origin.protocol) ||
-    origin.pathname !== '/' ||
-    origin.search !== '' ||
-    origin.hash !== ''
+    origin !== null &&
+    ['http:', 'https:'].includes(origin.protocol) &&
+    origin.pathname === '/' &&
+    origin.search === '' &&
+    origin.hash === '' &&
+    origin.username === '' &&
+    origin.password === ''
   ) {
-    throw new Error(
-      `${source} must be an HTTP(S) origin without a path, like https://app.example; got ${JSON.stringify(value)}`,
-    );
+    return;
   }
+  const refusal = `${source} must be an HTTP(S) origin without a path or credentials, like https://app.example`;
+  // Credentials need an `@`, parsed or not; such a value is kept from the terminal and its logs.
+  throw new Error(value.includes('@') ? refusal : `${refusal}; got ${JSON.stringify(value)}`);
 }
 
 export function startHostname(value: string): string {

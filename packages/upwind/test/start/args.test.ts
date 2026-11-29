@@ -94,14 +94,18 @@ describe('native commands', () => {
     'names --origin and the value when %s is not an HTTP(S) origin',
     (origin) => {
       expect(() => parseStartRequest(['--origin', origin])).toThrow(
-        `--origin must be an HTTP(S) origin without a path, like https://app.example; got ${JSON.stringify(origin)}`,
+        `--origin must be an HTTP(S) origin without a path or credentials, like https://app.example; got ${JSON.stringify(origin)}`,
       );
     },
   );
 
-  it('keeps credentials out of the --origin error', () => {
-    expect(() => parseStartRequest(['--origin', 'https://user:secret@app.example'])).toThrow(
-      /^--origin must be an HTTP\(S\) origin without credentials$/u,
+  it.each([
+    'https://user:secret@app.example',
+    'https://user:secret@app.example:bad',
+    'user:secret@app.example',
+  ])('keeps a value that may carry credentials out of the --origin error: %s', (origin) => {
+    expect(() => parseStartRequest(['--origin', origin])).toThrow(
+      /^--origin must be an HTTP\(S\) origin without a path or credentials, like https:\/\/app\.example$/u,
     );
   });
 
