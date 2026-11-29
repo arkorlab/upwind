@@ -90,6 +90,21 @@ describe('native commands', () => {
     expect(() => parseStartRequest(['--origin', origin])).toThrow(/port|origin|URL/u);
   });
 
+  it.each(['example.com', 'localhost:3000', '//app.example'])(
+    'names --origin and the value when %s is not an HTTP(S) origin',
+    (origin) => {
+      expect(() => parseStartRequest(['--origin', origin])).toThrow(
+        `--origin must be an HTTP(S) origin without a path, like https://app.example; got ${JSON.stringify(origin)}`,
+      );
+    },
+  );
+
+  it('keeps credentials out of the --origin error', () => {
+    expect(() => parseStartRequest(['--origin', 'https://user:secret@app.example'])).toThrow(
+      /^--origin must be an HTTP\(S\) origin without credentials$/u,
+    );
+  });
+
   it('answers help without reading an invalid runtime environment', () => {
     vi.stubEnv('PORT', 'invalid');
 
