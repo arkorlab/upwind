@@ -28,14 +28,14 @@ until its host provisions Workflow execution; it does not silently omit their cl
 
 ### 日本語
 
-`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録を渡すと、Cloudflare の
-`WorkflowEntrypoint` クラスを Miniflare で実行します。ステップ、スリープ、イベント待機、
-インスタンス操作とローカルストレージを利用でき、リモートリソースの作成や認証情報は不要です。
-通常のページ配信とは独立してクラスをビルドし、SDK のインポートや名前の参照だけでは実行を開始しません。
+`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録情報を渡すと、Cloudflare の
+`WorkflowEntrypoint` クラスを Miniflare で実行できます。ステップの実行、スリープ、イベントの待機、
+インスタンスの操作、ローカルストレージの利用に、リモートリソースの作成や認証情報の設定は不要です。
+クラスはページ配信用のコードとは別にビルドされます。SDK をインポートしたり、名前でワークフローを取得したりするだけでは、実行は始まりません。
 
-`upwind build` 後の `upwind preview` でも、ビルド済みのクラスと `deploy.storage` に宣言した
-KV・R2・D1 をローカルで実行できます。preview のストレージとインスタンス状態は終了時に破棄します。
-コードの変更を反映するには再ビルドしてください。
+`upwind build` 後に `upwind preview` を実行すると、ビルド済みのクラスをローカルで動かせます。
+`deploy.storage` に宣言した KV・R2・D1 も利用できます。プレビューを終了すると、ストレージのデータと
+ワークフローインスタンスの状態は破棄されます。コードの変更を反映するには再ビルドしてください。
 
 ## Workers AI
 
@@ -65,16 +65,16 @@ service binding under the declared name in `this.env`, rather than the account-w
 
 ### 日本語
 
-`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を明示します。通常の開発とビルドでは
-推論を実行できません。実際の Workers AI を使う場合だけ、自分の Cloudflare アカウントの
+`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を指定してください。通常の設定では、
+開発時もビルド時も推論を実行できません。Workers AI で実際に推論を行う場合は、自分の Cloudflare アカウントの
 `CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を設定し、`upwind dev --remote-ai` を実行します。
-推論はそのアカウントへ課金されます。起動時にモデルの呼び出しや自動ログインは行いません。
-接続や認証が失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
+推論にかかる料金は、そのアカウントに請求されます。起動時にモデルを呼び出したり、自動でログインしたりすることはありません。
+接続や認証に失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
 
-SDK は `run(model, inputs)` のみ提供し、第三引数、AI Gateway、外部プロバイダー、私有 LoRA、
-Batch、WebSocket は提供しません。既定アクセサーは AI が一つの場合に選択し、複数の場合は
-`ai(name)` を使います。有料推論をビルドやプリフェッチで実行しないよう、POST Route Handler から
-明示的に呼び出してください。
+SDK が提供するのは `run(model, inputs)` のみです。第 3 引数、AI Gateway、外部プロバイダー、非公開の LoRA、
+Batch、WebSocket には対応していません。AI バインディングが 1 つなら既定のアクセサーで取得できます。
+複数ある場合は `ai(name)` で名前を指定してください。ビルドやプリフェッチの際に有料の推論が実行されないよう、
+推論は POST Route Handler から明示的に呼び出してください。
 
 `upwind dev` runs a Next.js development server behind upwind's own front door.
 
