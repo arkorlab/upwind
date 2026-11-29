@@ -6,7 +6,7 @@ const REWRITE_DESTINATION =
   /const destination = (\(0, [\w$]+\.getRelativeURL\))\(value, initUrl\);/gu;
 
 /** NextURL canonicalizes loopback literals to localhost, but the router's initial URL does not. */
-function bridgeNextRewriteSource(source: string): string {
+export function bridgeNextRewriteSource(source: string): string {
   if ([...source.matchAll(REWRITE_DESTINATION)].length !== 1) {
     throw new Error('upwind: this Next.js router has an unsupported middleware rewrite contract');
   }
