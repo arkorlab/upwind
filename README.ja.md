@@ -9,9 +9,9 @@
 
 # upwind
 
-**Next.js のデプロイ用アダプターと、それが作ったものを配信するランタイム。**
+**Next.js のデプロイ用バンドルを生成するアダプターと、アプリを配信するランタイム。**
 
-いつもの`next build`が、ホストにデプロイするためのバンドルを1つ書き出します。ルーティング表、中身のハッシュを名前にしたすべてのプリレンダーと静的ファイル、そしてコードを動かす Function です。アプリは普通の Next.js のままです。
+いつもの `next build` で、ホストにデプロイできるバンドルを 1 つ生成します。バンドルには、ルーティングテーブル、内容のハッシュを名前にしたプリレンダー済みの出力と静的ファイル、アプリのコードを実行する Function が含まれます。アプリは通常の Next.js のままです。
 
 [![npm の upwind](https://img.shields.io/npm/v/upwind?logo=npm&label=upwind&color=cb3837)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&label=Next.js&color=000000)](#-対応する-nextjs)
@@ -21,10 +21,10 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/ci.yaml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/ci.yaml)
 [![Next.js マトリクス](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/next-matrix.yaml?branch=main&label=Next.js%20matrix&logo=nextdotjs)](https://github.com/arkorlab/upwind/actions/workflows/next-matrix.yaml)
 [![npm provenance](https://img.shields.io/badge/npm-provenance-2ea44f?logo=npm)](https://www.npmjs.com/package/upwind#provenance)
-[![状態: 1.0 の前](https://img.shields.io/badge/%E7%8A%B6%E6%85%8B-1.0_%E3%81%AE%E5%89%8D-orange)](#status)
+[![状態: 1.0 リリース前](https://img.shields.io/badge/%E7%8A%B6%E6%85%8B-1.0_%E3%83%AA%E3%83%AA%E3%83%BC%E3%82%B9%E5%89%8D-orange)](#status)
 [![PR 歓迎](https://img.shields.io/badge/PR-%E6%AD%93%E8%BF%8E-brightgreen)](CONTRIBUTING.md)
 
-[クイックスタート](#-クイックスタート) · [なぜ upwind か](#-なぜ-upwind-なのか) · [Next.js との違い](#-nextjs-単体との違い) · [パッケージ](#-パッケージ) · [よくある質問](#-よくある質問) · [コントリビュート](#-コントリビュート)
+[クイックスタート](#-クイックスタート) · [なぜ upwind なのか](#-なぜ-upwind-なのか) · [Next.js との違い](#-nextjs-単体との違い) · [パッケージ](#-パッケージ) · [よくある質問](#-よくある質問) · [コントリビュート](#-コントリビュート)
 
 [English](README.md) · **日本語**
 
@@ -33,11 +33,11 @@
 <a id="status"></a>
 
 > [!IMPORTANT]
-> **upwind は 1.0 の前です。** デプロイ用バンドルは自身のバージョンを持ち、形が落ち着くまでは変わる前提です。どのリリースにも、1 つ前のマイナーバージョンとの互換レイヤーは含まれません。いちばん役に立つのは、私たちがまだ見たことのないビルドです。アプリで使っているのに upwind がまだ配信できないものを[教えてください](https://github.com/arkorlab/upwind/issues/new)。
+> **upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## ✨ upwind とは
 
-upwind は、Next.js アプリの周りで 2 つの仕事をします。`next build` の結果をデプロイできる形にすることと、開発サーバーの前に玄関を置くことです。玄関は同じポートで待ち受け、upwind 自身のパス（`/__upwind`）には自分で答え、それ以外のリクエストはすべて Next.js に渡します。
+upwind には 2 つの役割があります。`next build` の成果物をデプロイ用にまとめることと、開発時のリクエストを受け付けることです。upwind は開発サーバーと同じポートで待ち受け、upwind 用のパス（`/__upwind`）には直接応答し、それ以外のリクエストはすべて Next.js に渡します。
 
 <table>
 <tr>
@@ -45,21 +45,21 @@ upwind は、Next.js アプリの周りで 2 つの仕事をします。`next bu
 
 **🔨 `upwind build`**
 
-Next.js の [Adapter API](https://nextjs.org/docs/app/api-reference/adapters) を通じて upwind のアダプターを差し込んだ、いつもの `next build` です。1 つのディレクトリーに、`bundle.json`、中身のハッシュを名前にしたプリレンダーと静的ファイルの blob、そしてアプリを配信するFunction（`app` と、`proxy.ts` か `middleware.ts` があれば `middleware`）を書き出します。
+Next.js の [Adapter API](https://nextjs.org/docs/app/api-reference/adapters) で upwind のアダプターを使う以外は、通常の `next build` と同じです。`bundle.json`、内容のハッシュで識別するプリレンダー済みの出力と静的ファイルの blob、アプリを配信する Function（`app` と、`proxy.ts` または `middleware.ts` があれば `middleware`）を 1 つのディレクトリーに書き出します。
 
 </td>
 <td width="33%" valign="top">
 
 **🚪 `upwind dev`**
 
-いつもの Next.js の開発サーバー（Turbopack も HMR もエラーオーバーレイもそのまま）の前に、その玄関を置きます。`/__upwind` には玄関が自分で答えます。本番でプラットフォーム用のパスにエッジが答えるのと同じ役割です。
+upwind がリクエストを受け付け、`/__upwind` には直接応答します。本番環境でエッジがプラットフォーム用のパスを処理するのと同じ役割です。それ以外のリクエストは Next.js の開発サーバーに渡すので、Turbopack、HMR、エラーオーバーレイはそのまま使えます。
 
 </td>
 <td width="33%" valign="top">
 
 **🌱 `pnpm create upwind`**
 
-Tailwind 4 入りの Next.js 16 アプリを、両方のコマンドに配線した状態で書き出し、インストールして最初のコミットまで済ませます。テンプレートは 1 つなので、聞かれるのは置き場所だけです。
+Tailwind 4 を導入し、upwind の開発・ビルドコマンドを設定した Next.js 16 アプリを作成します。依存パッケージのインストールと最初のコミットまで行います。テンプレートは 1 種類で、入力が必要なのは作成先だけです。
 
 </td>
 </tr>
@@ -75,7 +75,7 @@ flowchart TB
 
   subgraph bundle [".arkor/ · 1 つのディレクトリー"]
     direction LR
-    bj["bundle.json"] ~~~ bl["中身のハッシュを<br/>名前にした blob"] ~~~ fa["app Function"] ~~~ fm["middleware Function<br/>（proxy があるとき）"]
+    bj["bundle.json"] ~~~ bl["内容のハッシュで<br/>識別する blob"] ~~~ fa["app Function"] ~~~ fm["middleware Function<br/>（proxy があるとき）"]
   end
 
   subgraph serve ["ホスト（リクエスト時）"]
@@ -90,26 +90,26 @@ flowchart TB
 ```
 
 > [!NOTE]
-> **upwind はディレクトリーを書き出したところで止まります。** `.arkor/` をアップロードし、Function の前でエッジを動かすのは、デプロイを運用するプラットフォーム、つまりホストの仕事です。エッジはストレージからファイルを配信し、それ以外を Function に渡します。このリポジトリーには、そのどちらを行うコードも含まれていません。ホストが実装するもの（バンドルのスキーマ、エッジが読むマニフェスト、エッジと Function が交わす `x-arkor-*` ヘッダー）は [`@stayingupwind/core`](packages/core) に定められています。
+> **upwind が行うのは、デプロイ用バンドルの生成までです。** `.arkor/` をアップロードし、Function の手前でエッジを動かすのは、デプロイを運用するプラットフォーム（ホスト）の役割です。エッジはストレージからファイルを配信し、それ以外のリクエストは Function に渡します。このリポジトリーには、これらのホスト側の処理を行うコードは含まれていません。ホストが従う仕様（バンドルのスキーマ、エッジが読み込むマニフェスト、エッジと Function 間で使う `x-arkor-*` ヘッダー）は [`@stayingupwind/core`](packages/core) で定義しています。
 
 ## 🎯 だれのためのものか
 
-- **アプリを移植せずにデプロイ用バンドルを作りたいNext.jsのチーム。** App Router でも Pages Router でも、Partial Prerendering、`"use cache"`、Server Actions、`next/image`、`next/og`、WebAssembly を使っていても、いつもの `next build` でそのままビルドでき、ホストが配信します。
-- **ビルドそのものを成果物にしたいチーム。** CI が作るのは、中身を読めて、差分を取れて、保管できる 1 つのディレクトリーで、ホストがデプロイするのもそのディレクトリーです。
-- **Next.js を配信したいホストやプラットフォームの開発者。** バンドルはバージョン付きのスキーマ、エッジと Function のあいだのプロトコルは `x-arkor-*` ヘッダーの集まり、Function は [`@stayingupwind/runtime`](packages/runtime) から組み立てられます。`.next/` を読み解く必要はありません。
+- **既存のアプリを移植せずにデプロイ用バンドルを作りたい Next.js のチーム。** App Router、Pages Router のどちらでも、Partial Prerendering、`"use cache"`、Server Actions、`next/image`、`next/og`、WebAssembly を使ったアプリを通常の `next build` でビルドし、ホストから配信できます。
+- **確認や保管がしやすいビルド成果物が必要なチーム。** CI の成果物は 1 つのディレクトリーにまとまります。内容を確認したり、差分を取ったり、保管したりでき、ホストはそのディレクトリーをデプロイします。
+- **Next.js アプリの配信基盤を開発するチーム。** バンドルにはバージョン付きのスキーマがあり、エッジと Function 間の通信には `x-arkor-*` ヘッダーを使います。Function は [`@stayingupwind/runtime`](packages/runtime) を組み込んで生成されます。`.next/` の内部構造を調べる必要はありません。
 
 <details>
 <summary><b>まだ向いていないケース</b></summary>
 
-- **webpack でビルドしている。** 対応していません。[配信できるもの](#-配信できるもの)を見てください。
-- **1コマンドでアプリをビルドしてデプロイしたい。** upwind の役目は、バンドルを書き出すところまでです。上の注記を見てください。
-- **1.0 相当の保証が必要。** [状態についての注記](#status)を見てください。
+- **webpack でビルドしている場合。** webpack には対応していません。[配信できるもの](#-配信できるもの)を参照してください。
+- **1 コマンドでアプリをビルドしてデプロイしたい場合。** upwind が行うのは、バンドルの生成までです。上の注記を参照してください。
+- **1.0 相当の安定性が必要な場合。** [リリース状況についての注記](#status)を参照してください。
 
 </details>
 
 ## 🚀 クイックスタート
 
-**Node.js 24** 以降が必要です。コマンドは pnpm の例ですが、`create-upwind` は npm、Yarn、Bun でもインストールできます（下を参照）。
+**Node.js 24** 以降が必要です。以下では pnpm を使いますが、`create-upwind` は npm、Yarn、Bun でも利用できます。
 
 ```bash
 pnpm create upwind my-app
@@ -125,20 +125,20 @@ pnpm dev
   ✓ Next.js 16.4.6 ready in 1127ms
 ```
 
-<http://localhost:3000> を開いて、`app/page.tsx` を編集してみてください。いつもの Next.js の開発サーバーです。デプロイ用バンドルをビルドするには:
+<http://localhost:3000> を開いて、`app/page.tsx` を編集してみてください。通常の Next.js の開発サーバーと同じように動作します。デプロイ用バンドルを生成するには、次のコマンドを実行してください。
 
 ```bash
-pnpm build   # upwind build: アダプターを差し込んだ、いつもの next build → バンドル
+pnpm build   # upwind build: アダプターを指定して next build を実行し、バンドルを生成
 ```
 
-そのバンドルを、デプロイしたときと同じ構成（前にエッジ、後ろにランタイムキャッシュ）で手元で動かすには:
+エッジとランタイムキャッシュを組み合わせた、デプロイ先と同じ構成でバンドルをローカル実行するには、次のコマンドを使います。
 
 ```bash
-pnpm preview   # upwind preview: ビルドを http://localhost:3000 で配信。ビルドはしない
+pnpm preview   # upwind preview: ビルド済みのバンドルを http://localhost:3000 で配信（再ビルドはしない）
 ```
 
 > [!TIP]
-> <http://localhost:3000/__upwind> を開くと、この `upwind dev` の情報（各バージョン、アドレス、プロジェクトのディレクトリー、解決したアダプター）を確認できます。`/__upwind/health` は Next.js の準備ができたら `200`、それまでは `503` を返すので、サーバーの起動を待つスクリプトに使えます。
+> <http://localhost:3000/__upwind> で、実行中の `upwind dev` の情報（各バージョン、待ち受けアドレス、プロジェクトのディレクトリー、使用するアダプター）を確認できます。`/__upwind/health` は Next.js の準備ができると `200`、それまでは `503` を返します。サーバーの起動を待つスクリプトなどに利用できます。
 
 <details>
 <summary><b>npm、Yarn、Bun を使う場合</b></summary>
@@ -159,19 +159,19 @@ bun create upwind my-app
 ```
 my-app
 ├── .gitignore
-├── AGENTS.md          # Next.js 自身のエージェント向けルールを一字一句そのまま
+├── AGENTS.md          # Next.js のエージェント向けルールをそのまま収録
 ├── app/
 │   ├── globals.css    # @import "tailwindcss";
 │   ├── layout.tsx
 │   └── page.tsx
-├── next.config.ts     # adapterPath を設定。素の `next build` でも同じバンドルになる
+├── next.config.ts     # adapterPath を設定。直接 `next build` を実行しても同じバンドルを生成
 ├── package.json       # "dev": "upwind dev", "build": "upwind build", "preview": "upwind preview"
 ├── postcss.config.mjs
 ├── tsconfig.json
 └── README.md
 ```
 
-`next`、`react`、`react-dom` はアプリ自身の依存です。`upwind` と `@stayingupwind/adapter` は、`create-upwind` 自身と同じバージョンで指定されます。ESLint も `src/` もコンポーネントライブラリーもなく（形は `create-next-app --empty` と同じです）、`start` スクリプトも[意図して](#-よくある質問)置いていません。
+`next`、`react`、`react-dom` はアプリの依存パッケージです。`upwind` と `@stayingupwind/adapter` には、`create-upwind` と同じバージョンが指定されます。ESLint、`src/`、コンポーネントライブラリーは含まれません（構成は `create-next-app --empty` と同じです）。`start` スクリプトを含めていない理由は、[よくある質問](#-よくある質問)を参照してください。
 
 </details>
 
@@ -179,13 +179,13 @@ my-app
 
 [対応範囲](#-対応する-nextjs)の Next.js を使い、Turbopack でビルドしていることが前提です。
 
-1. CLI とアダプターをインストールします:
+1. CLI とアダプターをインストールします。
 
    ```bash
    pnpm add -D upwind @stayingupwind/adapter
    ```
 
-2. `dev` と `build` のスクリプトを upwind のコマンドに置き換えます:
+2. `dev` と `build` のスクリプトを upwind のコマンドに置き換えます。
 
    ```json
    {
@@ -196,7 +196,7 @@ my-app
    }
    ```
 
-3. **推奨:** `next.config.ts` でも `adapterPath` を設定しておくと、素の `next build`（CI から、スクリプトから、upwind を知らない何からでも）が同じバンドルを書き出します:
+3. **推奨:** `next.config.ts` でも `adapterPath` を設定してください。CI やスクリプトなどから `next build` を直接実行した場合も、同じバンドルを生成できます。
 
    ```ts
    import { createRequire } from 'node:module';
@@ -221,14 +221,14 @@ pnpm upwind build --target=node
 pnpm upwind start --port 3000
 ```
 
-Node を明示したビルドは、サーバー、追跡された依存パッケージ、静的ファイルと、単一プロセス用の
+Node をターゲットに指定してビルドすると、サーバー、依存関係の追跡で特定したパッケージ、静的ファイル、単一プロセス用の
 永続キャッシュを `.arkor/node/` に出力します。Cloudflare アカウント、Miniflare、workerd は不要です。
 既定のビルドと Cloudflare へのデプロイは引き続き Workers を使用します。
 
 `.arkor/node/` を別の場所に移動し、その中で `node server.mjs` を実行して起動することもできます。
-ネイティブアドオンは、ビルドした OS とアーキテクチャーに対応したものが含まれます。
-プロキシーの後ろでは `upwind start --origin https://app.example --cache-dir /var/lib/upwind` のように
-公開 origin と永続保存先を指定します。クライアントが送った転送ヘッダーは信頼しません。
+ネイティブアドオンは、ビルド時の OS とアーキテクチャーに対応するものが含まれます。
+プロキシー経由で公開する場合は、`upwind start --origin https://app.example --cache-dir /var/lib/upwind` のように
+公開オリジンと永続キャッシュの保存先を指定してください。クライアントが送信した転送ヘッダーは信頼しません。
 詳細は [Node サーバーのオプションと対応範囲](packages/upwind/README.md#native-nodejs)（英語）を参照してください。
 
 ## 💡 なぜ upwind なのか
@@ -237,7 +237,7 @@ Node を明示したビルドは、サーバー、追跡された依存パッケ
 <tr>
 <td width="50%" valign="top">
 
-**🧩 あなたの Next.js のまま。** フォークでも、独自の API で包むものでもありません。アダプターは Next.js の安定版 Adapter API に差し込まれ、`upwind dev` はプロジェクト自身の Next.js を玄関と同じプロセスで動かします。ページが upwind を import する必要はありません。
+**🧩 プロジェクトの Next.js をそのまま利用。** upwind は Next.js のフォークでも、Next.js を独自の API で包むものでもありません。アダプターは Next.js の安定版 Adapter API を使い、`upwind dev` はプロジェクトの Next.js を同じプロセス内で動かします。ページから upwind をインポートする必要はありません。
 
 </td>
 <td width="50%" valign="top">
@@ -249,48 +249,48 @@ Node を明示したビルドは、サーバー、追跡された依存パッケ
 <tr>
 <td valign="top">
 
-**📦 内容でデプロイ。** プリレンダー済みのシェルと静的ファイルはすべて、中身のハッシュを名前にした blob です。変わっていないファイルはデプロイをまたいで同じ名前のままなので、ホストがアップロードし直す必要はありません。
+**📦 変更されたファイルだけをアップロード。** プリレンダー済みのシェルと静的ファイルはすべて、内容のハッシュを名前にした blob です。内容が変わっていないファイルはデプロイしても同じ名前になるため、ホストが再アップロードする必要はありません。
 
 </td>
 <td valign="top">
 
-**⚡ Partial Prerendering をストレージから。** エッジがルートのプリレンダー済みシェルをすぐに送り、Function は、ビルドがリクエスト時まで残しておいた動的な部分だけを送ります。同じシェルが 2 度送られることはありません。
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**🚦 アプリを起こさずに済む middleware。** `proxy.ts` は独立した小さな Function としてもビルドされるので、エッジが先にそれを動かせます。リダイレクトや応答で済むリクエスト、ストレージ上のファイルへの rewrite で済むリクエストが、アプリを起動する必要はありません。
-
-</td>
-<td valign="top">
-
-**🧮 WebAssembly のコンパイルは 1 度だけ。** `.wasm`はアップロード時にコンパイルされるモジュールとして送られるので、アプリの新しいインスタンスでも最初のリクエストでコンパイルし直す必要はありません。
+**⚡ Partial Prerendering のシェルをストレージから配信。** エッジがルートのプリレンダー済みシェルをすぐに配信し、Function はリクエスト時にレンダリングする動的な部分だけを送信します。同じシェルを 2 度送ることはありません。
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-**🛑 失敗はビルドの中で。** Function はすべて監査されます。サイズ上限を超えていないか、デプロイ先のランタイムが提供すると確認できていないimportはないか、`vm` の呼び出しがバンドルに残っていないか、バンドラーがたどれない読み込みはないか。アップロードで発覚する前に、ビルドが失敗して理由を知らせます。
+**🚦 アプリを起動せずに実行できる middleware。** `proxy.ts` は独立した小さな Function としてもビルドされるため、エッジがアプリより先に実行できます。リダイレクトやレスポンスの返却、ストレージ上のファイルへの rewrite だけで処理できる場合は、アプリを起動しません。
 
 </td>
 <td valign="top">
 
-**🔭 毎日 Next.js と照らし合わせる。** Adapter API だけでは足りない箇所では、アダプターが Next.js 自身の出力にパッチを当てています。そのパッチを毎日、対応範囲の最古のリリースから canary まで、実際の Next.js に対して検査しています。[詳しくは下へ](#-対応する-nextjs)。
+**🧮 WebAssembly のコンパイルは 1 度だけ。** `.wasm` はアップロード時にコンパイルするモジュールとして送られます。アプリの新しいインスタンスでも、最初のリクエストでコンパイルし直す必要はありません。
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-**🩺 何も動かないときにも答える。** `/__upwind` に答えるのはアプリではなく玄関なので、アプリのコンパイル中も、そのコンパイルが失敗している最中も応答します。
+**🛑 問題をビルド時に検出。** すべての Function を検査し、サイズ上限の超過、デプロイ先で利用できると確認できないインポート、バンドルに残った `vm` の呼び出し、バンドラーが追跡できない読み込みがないかを確認します。問題があれば、アップロード前にビルドを失敗させ、理由を表示します。
 
 </td>
 <td valign="top">
 
-**🔏 検証できるリリース。** どのリリースも CI が `main` 上の署名付きタグから公開し、すべてのパッケージに npm の provenance が付いています。
+**🔭 毎日、対応する Next.js で検証。** Adapter API だけでは対応できない箇所には、アダプターが Next.js の出力にパッチを当てます。対応範囲の最も古いリリースから canary まで、実際の Next.js に対してパッチを毎日検証しています。[対応する Next.js を参照](#-対応する-nextjs)してください。
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🩺 アプリの起動前でも応答。** `/__upwind` には upwind が直接応答するため、アプリのコンパイル中やコンパイルに失敗した場合でも利用できます。
+
+</td>
+<td valign="top">
+
+**🔏 検証可能なリリース。** すべてのリリースを CI で `main` 上の署名付きタグから公開し、各パッケージに npm の provenance を付与しています。
 
 </td>
 </tr>
@@ -298,7 +298,7 @@ Node を明示したビルドは、サーバー、追跡された依存パッケ
 <td valign="top">
 
 **💾 設定のいらないストレージ**<br>
-D1 データベース、KV 名前空間、R2 バケットを、デプロイと同じランタイムの上でローカルに動かし、`import db from '@stayingupwind/sdk/db'` で読めます。[詳しくは下へ](#-ストレージ)。
+D1 データベース、KV 名前空間、R2 バケットを、デプロイ先と同じランタイムでローカルでも利用できます。たとえば、`import db from '@stayingupwind/sdk/db'` で D1 にアクセスできます。[ストレージの詳細](#-ストレージ)を参照してください。
 
 </td>
 <td valign="top">
@@ -312,39 +312,39 @@ D1 データベース、KV 名前空間、R2 バケットを、デプロイと�
 
 ## 🆚 Next.js 単体との違い
 
-**upwind は Next.js を置き換えません。あなたの Next.js を動かします。** フレームワークのコピーは持たず、`upwind dev` も `upwind build` もプロジェクトが依存する Next.js を使い、それがなければ起動を拒みます。変わるのはアプリを取り囲むもの、つまり開発中の玄関と、本番でビルドが何になるかです。
+**upwind は、プロジェクトの Next.js を置き換えずに利用します。** Next.js を同梱せず、`upwind dev` と `upwind build` はプロジェクトにインストールされた Next.js を使います。インストールされていなければ実行できません。変わるのは、開発時のリクエストの受け付け方と、本番用のビルド成果物です。
 
-|                                               | Next.js 単体                                       | upwind と組み合わせた Next.js                                                                                                                                                                                                                             |
-| --------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **あなたのコード**                            | App Router、Pages Router、`next.config`            | **同じです。** [対応していないもの](#-配信できるもの)を除けば移植は不要で、upwind から import しなければならないものもありません                                                                                                                          |
-| **開発**                                      | `next dev`                                         | `upwind dev`: 同じ開発サーバーを同じプロセスで。その前に `/__upwind` に答える玄関があります                                                                                                                                                               |
-| **ビルド**                                    | `next build` → `.next/`                            | `upwind build`: 同じ `next build`。そのアダプターが `.arkor/` も書き出します                                                                                                                                                                              |
-| **本番**                                      | `next start`: 常駐する 1 つの Node.js サーバー     | 自前のサーバーはなし。`app` Function（1 つに収まらない大きなアプリは、ホストが分割する場合、ルートが共有するコードに沿って複数に分かれます。proxy があれば `middleware` Function も）が、ホストのエッジの後ろで動きます                                   |
-| **静的ファイルとプリレンダー**                | そのサーバーが配信                                 | 中身のハッシュを名前にした blob を、エッジがストレージから配信                                                                                                                                                                                            |
-| **Partial Prerendering**                      | サーバーがシェルを送り、続けて残りをストリーミング | エッジがストレージからシェルを送り、Function は動的な部分だけを送る                                                                                                                                                                                       |
-| **middleware / `proxy.ts`**                   | サーバーの中で動く                                 | 独立した Function にもなり、エッジがアプリを起こす前に動かせる                                                                                                                                                                                            |
-| **`/_next/image`**                            | サーバーが最適化                                   | エッジが最適化                                                                                                                                                                                                                                            |
-| **キャッシュ**（ISR、`"use cache"`、`fetch`） | メモリーとディスク、または自作の `cacheHandler`    | ホストが保持。キャッシュのモジュールはビルド時に指定します。`upwind build` は upwind のランタイムキャッシュを指定し、`upwind preview` と `upwind deploy` がそれを使って配信します。素の `next build` は何も指定せず、そのバンドルは何もキャッシュしません |
-| **cron ジョブ**                               | —                                                  | `upwind.config.ts` か `vercel.json` の `crons`。ビルド時に検査されます                                                                                                                                                                                    |
-| **ローカルのストレージ**                      | —                                                  | `.upwind/` 以下の D1、KV、R2 を `@stayingupwind/sdk` で読む                                                                                                                                                                                               |
-| **バンドラー**                                | Turbopack か webpack                               | Turbopack                                                                                                                                                                                                                                                 |
+|                                               | Next.js 単体                                       | upwind と組み合わせた Next.js                                                                                                                                                                                                                                      |
+| --------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **アプリのコード**                            | App Router、Pages Router、`next.config`            | **変更は不要です。** [対応していないもの](#-配信できるもの)を除けば、移植や upwind からのインポートは不要です                                                                                                                                                      |
+| **開発**                                      | `next dev`                                         | `upwind dev`: 開発サーバーは同じプロセスで動作し、`/__upwind` には upwind が直接応答します                                                                                                                                                                         |
+| **ビルド**                                    | `next build` → `.next/`                            | `upwind build`: 通常の `next build` を実行し、アダプターが `.arkor/` も生成します                                                                                                                                                                                  |
+| **本番**                                      | `next start`: 常駐する 1 つの Node.js サーバー     | 独自のサーバーは不要です。ホストのエッジの背後で `app` Function が動作し、proxy があれば `middleware` Function も動作します。アプリが 1 つの Function に収まらず、ホストが分割する場合は、ルート間で共有するコードに基づいて分割します                             |
+| **静的ファイルとプリレンダー**                | そのサーバーが配信                                 | エッジが、内容のハッシュを名前にした blob をストレージから配信                                                                                                                                                                                                     |
+| **Partial Prerendering**                      | サーバーがシェルを送り、続けて残りをストリーミング | エッジがストレージからシェルを送り、Function は動的な部分だけを送る                                                                                                                                                                                                |
+| **middleware / `proxy.ts`**                   | サーバーの中で動く                                 | 独立した Function としてもビルドされ、エッジがアプリの起動前に実行可能                                                                                                                                                                                             |
+| **`/_next/image`**                            | サーバーが最適化                                   | エッジが最適化                                                                                                                                                                                                                                                     |
+| **キャッシュ**（ISR、`"use cache"`、`fetch`） | メモリーとディスク、または自作の `cacheHandler`    | ビルド時に指定したモジュールを通じてホストが保持します。`upwind build` は upwind のランタイムキャッシュを指定し、`upwind preview` と `upwind deploy` がそのキャッシュを使います。`next build` を直接実行すると、モジュールが指定されず、キャッシュは利用されません |
+| **cron ジョブ**                               | —                                                  | `upwind.config.ts` か `vercel.json` の `crons`。ビルド時に検査されます                                                                                                                                                                                             |
+| **ローカルのストレージ**                      | —                                                  | `@stayingupwind/sdk` で `.upwind/` 以下の D1、KV、R2 にアクセス                                                                                                                                                                                                    |
+| **バンドラー**                                | Turbopack か webpack                               | Turbopack                                                                                                                                                                                                                                                          |
 
-**やめるときは差分 1 つ。** `package.json` のスクリプトを `next dev` と `next build` に戻し、2 つの devDependencies と `adapterPath` の行を消してください。置き換えが要るのは、`@stayingupwind/sdk` でストレージを読んでいるコードと、`upwind.config.*` に書いた cron だけです。
+**upwind の利用をやめる場合も、変更は 1 つの差分に収まります。** `package.json` のスクリプトを `next dev` と `next build` に戻し、2 つの devDependencies と `adapterPath` の行を削除してください。置き換えが必要なのは、`@stayingupwind/sdk` でストレージにアクセスするコードと、`upwind.config.*` に定義した cron ジョブだけです。
 
 <details>
-<summary><b><code>upwind dev</code> は <code>next dev</code> をどう包んでいるか</b></summary>
+<summary><b><code>upwind dev</code> と <code>next dev</code> の関係</b></summary>
 
 ```mermaid
 flowchart LR
-  client["ブラウザー · curl · ツール"] --> door["upwind dev<br/>ポートを持つ"]
-  door -- "/__upwind · /__upwind/health" --> own["upwind が自分で答える"]
-  door -- "それ以外のすべて" --> nx["Next.js の開発サーバー<br/>同じプロセス · Turbopack · HMR"]
+  client["ブラウザー · curl · ツール"] --> door["upwind dev<br/>ポートで待ち受け"]
+  door -- "/__upwind · /__upwind/health" --> own["upwind が直接応答"]
+  door -- "それ以外のリクエスト" --> nx["Next.js の開発サーバー<br/>同じプロセス · Turbopack · HMR"]
   door -. "WebSocket のアップグレード" .-> nx
 ```
 
-upwind が待ち受け、Next.js はその後ろの同じプロセスで、Next.js がカスタムサーバー向けに文書化しているやり方で起動されます。2 つ目のサーバーも、あいだのプロキシーもありません。Next.js 自身の親プロセスがすることは `upwind dev` もします。バナーを表示し、`next.config` が変わったときや、エラーオーバーレイの再起動ボタンが押されたときには、サーバーを起動し直します。
+upwind がポートで待ち受け、Next.js は同じプロセス内で、公式ドキュメントのカスタムサーバーの手順に従って起動します。別のサーバーや中継用のプロキシーは使いません。`upwind dev` は Next.js の親プロセスと同様に起動バナーを表示し、`next.config` が変更された場合や、エラーオーバーレイの再起動ボタンが押された場合にサーバーを再起動します。
 
-`--port` と `--hostname` 以外の `next dev` のフラグ（`--experimental-https`、`--inspect`、`--turbopack`、`--webpack`）は、黙って無視せずに拒否します。また `/__upwind/…` へのリクエストは、内側から Next.js のルーターに届くこともあります（そこへ rewrite する middleware や、Next.js が自分自身に送るリクエスト）。そのためアダプターがインストールされていれば、Next.js のルーターでもアプリのルートより先にこのプレフィックスを予約し、catch-all ルートが答えてしまわないようにします。素の `next dev` では、送り先の玄関がないので何も予約しません。
+`--port` と `--hostname` 以外の `next dev` のフラグ（`--experimental-https`、`--inspect`、`--turbopack`、`--webpack`）は、無視するのではなくエラーとして扱います。`/__upwind/…` へのリクエストは、middleware による rewrite や Next.js 内部からのリクエストによって、Next.js のルーターに直接届くこともあります。そのため、アダプターがインストールされている場合は、Next.js のルーターでもアプリのルートに照合する前にこのプレフィックスを予約し、catch-all ルートが応答しないようにします。`next dev` を直接実行した場合は、転送先となる upwind がないため、パスを予約しません。
 
 </details>
 
@@ -360,36 +360,36 @@ upwind が待ち受け、Next.js はその後ろの同じプロセスで、Next.
 | ✅  | `proxy.ts` と、非推奨の `middleware.ts`                                     | 独立した Function にもなる                                             |
 | ✅  | `export const runtime = 'edge'` のルート                                    | ビルド時の出力をそのまま配信するか、リクエストごとに全体をレンダリング |
 | ✅  | `next/image`                                                                | エッジで最適化                                                         |
-| ✅  | `next/og`                                                                   | 静的なルートならビルドが、動的なルートなら Function が描く             |
+| ✅  | `next/og`                                                                   | 静的ルートではビルド時に、動的ルートでは Function で生成               |
 | ✅  | WebAssembly                                                                 | アップロード時に 1 度だけコンパイル                                    |
 | ✅  | `instrumentation.ts`、Draft Mode                                            |                                                                        |
 | ✅  | `basePath`、`trailingSlash`、`i18n`                                         |                                                                        |
-| ✅  | 静的エクスポート（`output: 'export'`）                                      | 同じバンドルを、サーバー側を空にして                                   |
-| ✅  | cron ジョブ                                                                 | [`next.config` の隣で宣言](#-定期実行)                                 |
+| ✅  | 静的エクスポート（`output: 'export'`）                                      | サーバー側の成果物を含まない、同じ形式のバンドル                       |
+| ✅  | cron ジョブ                                                                 | [`next.config` と同じディレクトリーで宣言](#-定期実行)                 |
 | ✅  | Workflow SDK（`"use workflow"`、`workflow` 5.x）                            | flow ルートは独立した Function に。World はホストが用意（下を参照）    |
 
-**キャッシュはホストのもので、ビルド時に決まります。** ランタイムはキャッシュの読み書きを、アプリ自作のハンドラーが受け持つもの（下を参照）を除いてすべて、ホストが独自のアダプター（`createAdapter({ cacheHostModule })`）で指定したモジュールに渡します。既定のアダプター自身は何も指定しません。上の手順で実行する `upwind build` が、環境変数で upwind のランタイムキャッシュを指定するので、そのバンドルはキャッシュが結ばれている場所（`upwind preview` の下と、`upwind deploy` でデプロイした先）でキャッシュを保持します。キャッシュが結ばれていない場所と、素の `next build` で作ったバンドルは、ビルドが作ったものを配信し、再検証は行いません。
+**キャッシュはホストが管理し、使用するモジュールはビルド時に指定します。** アプリ独自のハンドラーが処理するもの（下記参照）を除き、ランタイムはキャッシュの読み書きを、ホストが独自のアダプター（`createAdapter({ cacheHostModule })`）で指定したモジュールに委ねます。既定のアダプターではモジュールを指定しません。上の手順の `upwind build` は、環境変数で upwind のランタイムキャッシュを指定します。そのため、キャッシュが接続される環境（`upwind preview` または `upwind deploy` によるデプロイ先）では、バンドルがキャッシュを利用できます。キャッシュが接続されていない環境や、`next build` を直接実行して作ったバンドルでは、ビルド済みの出力を配信し、再検証は行いません。
 
-**アプリ自作のハンドラーは、その隣で動きます。** `cacheHandler` や `cacheHandlers` を設定したビルドでは、それぞれのモジュールを Function に同梱し、そのことを警告で知らせます。ハンドラーを動かす Function のない静的エクスポートでは、何も同梱しません。それぞれが受け持つのは、Next.js がそこで渡すものです。`cacheHandler` はデータキャッシュ（`fetch` と `unstable_cache`）を受け持ちます。Function の上の Next.js はページをそこに置かないので、ページはホストのものです。`cacheHandlers` の各種類は、その種類の `"use cache"` を受け持ちます。`revalidateTag`、`revalidatePath`、`updateTag` は、ホストのキャッシュにもこれまでどおり届きます。ハンドラーは Function の isolate ごとに動くので、メモリーに持つものはその isolate だけのものです。キャッシュを共有するには、どの isolate からも届くストアを使ってください。また、ホストのキャッシュモジュールがキャッシュのほかに行っていることは、自作のハンドラーには行いません。書き込みが応答の終わりまでに届くようには待たず、Next.js が古い値を返したときの裏の再検証も、そのリクエストの処理が続く間しか進みません。ハンドラーが import するものは一緒に同梱しますが、実行時に読むファイルは載せません。また、Function のバンドルは CommonJS なので、最上位で await する ES モジュールは受け付けず、ビルドが失敗します。
+**アプリ独自のハンドラーは Function 内で動作します。** `cacheHandler` や `cacheHandlers` を設定した場合は、ビルド時にそれぞれのモジュールを Function に同梱し、その旨を警告で通知します。静的エクスポートでは、ハンドラーを実行する Function がないため同梱しません。`cacheHandler` は、Next.js が渡すデータキャッシュ（`fetch` と `unstable_cache`）を扱います。Function 上の Next.js はここにページをキャッシュしないため、ページのキャッシュは引き続きホストが管理します。`cacheHandlers` の各ハンドラーは、対応する種類の `"use cache"` を扱います。`revalidateTag`、`revalidatePath`、`updateTag` は、引き続きホストのキャッシュにも適用されます。ハンドラーは Function の isolate ごとに動作するため、メモリー上のデータは他の isolate と共有されません。キャッシュを共有するには、すべての isolate からアクセスできるストアを使用してください。ホストのキャッシュモジュールとは異なり、アプリ独自のハンドラーでは、レスポンスの完了前にキャッシュの書き込みが終わるのを待ちません。Next.js が期限切れの値を返した場合のバックグラウンド再検証も、そのリクエストの処理が続く間に限られます。ハンドラーがインポートする依存関係は同梱しますが、実行時に読み込むファイルは同梱しません。また、Function のバンドルは CommonJS 形式なので、トップレベルで `await` を使う ES モジュールがあるとビルドに失敗します。
 
-**ワークフローの World も同じです。** Workflow SDK を使うビルドは、ワークフローとステップを専用の Function の中で SDK の QuickJS エンジンを使って実行し、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存します。SDK のキューをその Function に届けるのはホストで、訪問者のリクエストがそこに届くことはありません。ホストが用意するものは[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)にあります。
+**ワークフローの World もホストが指定します。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
 
 <details>
 <summary><b>対応していないもの</b></summary>
 
 - **webpack でのビルド。** Turbopack のみです。静的エクスポートはビルドされたコードを含まないので、どのバンドラーのものでも受け付けます。
-- **edge ランタイムのルートの再検証。** その出力は、ビルド時のものをそのまま配信するか、リクエストごとに全体をレンダリングします。
-- **`experimental.optimizeCss`。** ビルドしたスタイルシートを、Function にはないディスクから読もうとします。それが必要な最初のレンダリングが、理由を示して失敗します。
-- **`partialFallback`。** バンドルに記録はしますが、それに基づいては動きません。
+- **edge ランタイムのルートの再検証。** ビルド済みの出力をそのまま配信するか、リクエストごとに全体をレンダリングします。
+- **`experimental.optimizeCss`。** ビルド済みのスタイルシートを、Function では利用できないディスクから読み込もうとするため、読み込みが必要な最初のレンダリングでエラーになり、理由が表示されます。
+- **`partialFallback`。** バンドルには記録しますが、実行時の処理には使いません。
 - **`experimental.runtimeServerDeploymentId`。**
 
-アダプターの README（英語）に、[Next.js から読むすべてのフィールド](packages/adapter/README.md)と、それがバンドルで何になるかの一覧があります。Next.js の出力に当てるパッチの一覧は [`packages/adapter/src/patches/index.ts`](packages/adapter/src/patches/index.ts) にあります。
+アダプターの README（英語）には、[Next.js から読み込むフィールドと、バンドル内での対応関係](packages/adapter/README.md)が記載されています。Next.js の出力に当てるパッチの一覧は [`packages/adapter/src/patches/index.ts`](packages/adapter/src/patches/index.ts) を参照してください。
 
 </details>
 
 ## 💾 ストレージ
 
-アプリは設定を 1 行も書かずに、D1 データベース、KV 名前空間、R2 バケットを使えます。ローカルでは `upwind dev` と `upwind build` が、それらを動かし、データを `.upwind/` に保存して、アプリに提供します。本番では、ホストが割り当てたストレージを Function がアプリに提供します。SDK は、提供されたものをどちらでも同じやり方で読みます。
+D1 データベース、KV 名前空間、R2 バケットは、アプリ側で設定を追加せずに利用できます。ローカルでは `upwind dev` と `upwind build` がこれらのリソースをアプリに提供し、データを `.upwind/` に保存します。本番環境では、Function がホストから割り当てられたストレージをアプリに提供します。どちらの環境でも、SDK から同じコードでアクセスできます。
 
 ```tsx
 import db from '@stayingupwind/sdk/db';
@@ -415,24 +415,24 @@ export default async function Page() {
 | `import kv from '@stayingupwind/sdk/kv'`     | プロジェクトの KV 名前空間（同上）                                  |
 | `import blob from '@stayingupwind/sdk/blob'` | プロジェクトの R2 バケット（同上）                                  |
 | `d1(name)`、`kv(name)`、`blob(name)`         | バインドされた名前で指定するストレージ                              |
-| `published()`                                | 提供されているすべてと、その名前                                    |
+| `published()`                                | 利用できるストレージとバインディング名の一覧                        |
 
-- **1 種類に 1 つなら、名前はいりません。** 提供されている D1 データベースが 1 つだけなら、`db` はそのデータベースを指します。複数あるときは例外を投げて一覧を示すので、`d1('ORDERS')` のように使いたいものを選んでください。
-- **SDKはストレージの型を同梱します。** `@cloudflare/workers-types`の`D1Database`、`KVNamespace`、`R2Bucket`を使うために、プロジェクトの`tsconfig`で何かを設定する必要はありません。
-- **プリレンダー中にも読めます。** SDK をインストールしたプロジェクトでは、`upwind build` がページのプリレンダー中にも同じストレージを提供するので、`generateStaticParams` がスラッグを D1 から読み出せます。そのときプリレンダーは、複数ではなく 1 つのビルドワーカーで行われます。ストレージのディレクトリーを開けるのは、一度に 1 つのランタイムだけだからです。ただしプロジェクトが `experimental.cpus` を自分で指定している場合はその値が使われ、ストレージを読むページは 1 つを除くすべてのワーカーで失敗します。素の `next build` は何も提供せず、SDK は推測で動かずに、その旨をエラーで伝えます。
-- **空から始め直すなら `.upwind/` を消してください。** ローカルだけのデータで、デプロイ先から読まれることはありません。
+- **種類ごとに 1 つなら、名前の指定は不要です。** D1 データベースが 1 つだけの場合、`db` でそのデータベースにアクセスできます。複数ある場合は、利用可能な名前の一覧を含む例外が発生します。`d1('ORDERS')` のように、利用するデータベースを名前で指定してください。
+- **SDK にストレージの型が含まれています。** `@cloudflare/workers-types` の `D1Database`、`KVNamespace`、`R2Bucket` を利用するために、プロジェクトの `tsconfig` を変更する必要はありません。
+- **プリレンダー中もストレージにアクセスできます。** SDK をインストールしたプロジェクトでは、`upwind build` がプリレンダー中も同じストレージを提供するため、`generateStaticParams` で D1 からスラッグを取得できます。ストレージのディレクトリーを同時に開けるランタイムは 1 つだけなので、プリレンダーにはビルドワーカーを 1 つだけ使います。ただし、プロジェクトが `experimental.cpus` を明示している場合はその値が優先され、ストレージにアクセスするページのプリレンダーは、1 つを除くすべてのワーカーで失敗します。`next build` を直接実行した場合はストレージが提供されず、SDK はその旨をエラーで通知します。
+- **ローカルのデータを初期化するには `.upwind/` を削除してください。** ここに保存されるデータはローカル専用で、デプロイ先からは参照されません。
 
 ### Durable Objects
 
-ホストに登録した顧客自身の Durable Object クラスも利用できます。アダプターはクラスごとに
-独立した小さな Worker を作り、SDK の `durableObject(name)` または
-`@stayingupwind/sdk/durable-object` からネイティブな名前空間を取得できます。
+ホストに登録した独自の Durable Object クラスも利用できます。アダプターはクラスごとに
+独立した小さな Worker を生成します。SDK の `durableObject(name)` または
+`@stayingupwind/sdk/durable-object` でネイティブの名前空間にアクセスできます。
 クラスのコードは Next.js の Function に追加されません。ローカルの `upwind dev` と
-`upwind build` には、ホストから取得した `{ name, module, className }` の登録一覧を
-`UPWIND_DURABLE_OBJECTS` の JSON として渡してください。SQLite のデータは `.upwind/` に保存され、
+`upwind build` では、ホストから取得した登録情報 `{ name, module, className }` の一覧を
+JSON 形式で `UPWIND_DURABLE_OBJECTS` に渡してください。SQLite のデータは `.upwind/` に保存され、
 ソース変更による開発サーバーの再起動後も残ります。起動時にはオブジェクトを生成しません。
 クラスとリクエストハンドラーの例は [SDK のガイド](packages/sdk/README.md#durable-objects) にあります。
-ホストが `definitionRevision` を付けた場合は、その正の安全な整数も登録情報に含めてください。
+ホストが `definitionRevision` を指定している場合は、その値（安全に表現できる正の整数）も登録情報に含めてください。
 アダプターは公開前の照合用に値をそのまま返し、クラスのコードや名前空間の識別情報には使いません。
 
 ## ⏰ 定期実行
@@ -444,41 +444,41 @@ export default {
 };
 ```
 
-アダプターは、`next.config` の隣にある `upwind.config.ts`、`upwind.jsonc`、`upwind.json`、`vercel.json` をこの順に探し、最初に見つかった 1 つだけを読みます（ファイルは統合しません）。そのため、`crons` を宣言済みの `vercel.json` はそのまま使えます。スケジュールはすべて Vercel の書式（5 つのフィールド、UTC、`@daily` は不可）で検査されます。実行できないものが 1 つでもあればファイル名を示してビルドを失敗させ、受け付けたものは、ホストが予定どおり実行できるようバンドルに載せます。
+アダプターは、`next.config` と同じディレクトリーで `upwind.config.ts`、`upwind.jsonc`、`upwind.json`、`vercel.json` をこの順に探します。読み込むのは最初に見つかったファイルだけで、複数のファイルを統合することはありません。`crons` を宣言済みの `vercel.json` も使えます。スケジュールはすべて Vercel の書式（5 フィールド、UTC、`@daily` は不可）で検証します。無効なスケジュールが 1 つでもあれば、ファイル名を示してビルドを失敗させます。検証に通ったジョブは、ホストが予定どおり実行できるようバンドルに含めます。
 
 ## 📦 パッケージ
 
-| パッケージ                                   | バージョン                                                                                                                                                 | 説明                                                                                                 |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [`upwind`](packages/upwind)                  | [![upwind](https://img.shields.io/npm/v/upwind?label=&color=cb3837)](https://www.npmjs.com/package/upwind)                                                 | CLI。`upwind dev` と `upwind build`                                                                  |
-| [`create-upwind`](packages/create-upwind)    | [![create-upwind](https://img.shields.io/npm/v/create-upwind?label=&color=cb3837)](https://www.npmjs.com/package/create-upwind)                            | `pnpm create upwind` と、それが書き出すアプリ                                                        |
-| [`@stayingupwind/adapter`](packages/adapter) | [![@stayingupwind/adapter](https://img.shields.io/npm/v/@stayingupwind/adapter?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/adapter) | `next build` の中で動き、バンドルを書き出し、それを配信する Function を組み立てる                    |
-| [`@stayingupwind/runtime`](packages/runtime) | [![@stayingupwind/runtime](https://img.shields.io/npm/v/@stayingupwind/runtime?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/runtime) | デプロイされた Function が動かすコード。アダプターが組み込むもので、手でインストールするものではない |
-| [`@stayingupwind/core`](packages/core)       | [![@stayingupwind/core](https://img.shields.io/npm/v/@stayingupwind/core?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/core)          | 契約そのもの。バンドルのスキーマ、キャッシュの用語、リクエストの分類、エッジと Function のプロトコル |
-| [`@stayingupwind/sdk`](packages/sdk)         | [![@stayingupwind/sdk](https://img.shields.io/npm/v/@stayingupwind/sdk?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/sdk)             | アプリが自分の D1、KV、R2 を設定なしで読むためのもの                                                 |
-| [`@stayingupwind/auth`](packages/auth)       | [![@stayingupwind/auth](https://img.shields.io/npm/v/@stayingupwind/auth?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/auth)          | Better Auth を設定なしで — OAuth プロバイダーが手元にない間は、それも含めて                          |
+| パッケージ                                   | バージョン                                                                                                                                                 | 説明                                                                                              |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [`upwind`](packages/upwind)                  | [![upwind](https://img.shields.io/npm/v/upwind?label=&color=cb3837)](https://www.npmjs.com/package/upwind)                                                 | CLI。`upwind dev` と `upwind build`                                                               |
+| [`create-upwind`](packages/create-upwind)    | [![create-upwind](https://img.shields.io/npm/v/create-upwind?label=&color=cb3837)](https://www.npmjs.com/package/create-upwind)                            | `pnpm create upwind` コマンドとアプリのひな形                                                     |
+| [`@stayingupwind/adapter`](packages/adapter) | [![@stayingupwind/adapter](https://img.shields.io/npm/v/@stayingupwind/adapter?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/adapter) | `next build` で動作し、バンドルとアプリの配信に使う Function を生成                               |
+| [`@stayingupwind/runtime`](packages/runtime) | [![@stayingupwind/runtime](https://img.shields.io/npm/v/@stayingupwind/runtime?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/runtime) | デプロイ先の Function で動作するコード。アダプターが組み込むため、手動インストールは不要          |
+| [`@stayingupwind/core`](packages/core)       | [![@stayingupwind/core](https://img.shields.io/npm/v/@stayingupwind/core?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/core)          | バンドルのスキーマ、キャッシュの用語、リクエストの分類、エッジと Function 間のプロトコルを定義    |
+| [`@stayingupwind/sdk`](packages/sdk)         | [![@stayingupwind/sdk](https://img.shields.io/npm/v/@stayingupwind/sdk?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/sdk)             | アプリに割り当てられた D1、KV、R2 に追加設定なしでアクセス                                        |
+| [`@stayingupwind/auth`](packages/auth)       | [![@stayingupwind/auth](https://img.shields.io/npm/v/@stayingupwind/auth?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/auth)          | Better Auth を追加設定なしで利用可能。開発時に OAuth プロバイダーがなければ upwind が代わりに応答 |
 
-アプリが依存するのはこのうち 2 つ、`upwind` と `@stayingupwind/adapter` です（ストレージを読むなら SDK も、サインインさせるなら auth も）。すべてのパッケージは 1 つのバージョンを共有し、新しいプロジェクトは `create-upwind` 自身のバージョン（`^x.y.z`）でそれらを指定するので、プロジェクトを作るものと動かすものは、同じ世代から始まります。
+アプリの基本の依存パッケージは `upwind` と `@stayingupwind/adapter` です。ストレージにアクセスする場合は SDK、サインイン機能を使う場合は auth も追加します。すべてのパッケージは同じバージョンで公開されます。新規プロジェクトの依存パッケージには `create-upwind` と同じバージョン（`^x.y.z`）が指定されるため、プロジェクトの生成と実行に使うツールのバージョンが揃います。
 
 ## 📐 対応する Next.js
 
-公開済みのリリースが対応するのは **Next.js 16.2 以降の 16 系** です（冒頭の Next.js バッジは、この範囲を npm から読み取って表示しています）。16.2 は Next.js の Adapter API が安定版になったバージョンで、それより前には形の違う実験的なフックしかないため、対応するには別のアダプターが必要です。
+公開済みのリリースは **Next.js 16.2 以降の 16 系** に対応しています（冒頭の Next.js バッジには、npm から取得した対応範囲を表示しています）。Next.js 16.2 で Adapter API が安定版になりました。それより前のバージョンには仕様の異なる実験的なフックしかないため、対応には別のアダプターが必要です。
 
-Adapter API だけでは足りない箇所では、アダプターが Next.js 自身の出力にパッチを当てます。パッチは [`packages/adapter/src/patches/`](packages/adapter/src/patches) の下にあり、どれもバージョン番号を当てにせず、実際の Next.js に対して検査しています:
+Adapter API だけでは対応できない箇所には、アダプターが Next.js の出力にパッチを当てます。パッチは [`packages/adapter/src/patches/`](packages/adapter/src/patches) にあります。バージョン番号だけで判断せず、実際の Next.js を使ってすべてのパッチを検証しています。
 
-| 検査                        | いつ                                     | 何を確かめるか                                                                                                   |
-| --------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:patches`        | すべてのプルリクエスト                   | Next.js の公開パッケージへのパッチが、このリポジトリーがビルドに使う Next.js で、狙った箇所を今も見つけられるか  |
-| `pnpm check:patches:range`  | 毎日                                     | 同じことを、対応範囲のすべてのリリースについて                                                                   |
-| `pnpm check:matrix`         | 毎日（対応範囲の最古と最新のリリースで） | [フィクスチャー](fixtures)を実際に `next build` する。ビルドが _書き出すもの_ へのパッチを検査できるのはこれだけ |
-| `pnpm check:patches:canary` | 毎日（失敗は許容）                       | canary。次の Next.js が何を変えようとしているかの予報（毎日のマトリクスでも canary をビルドする）                |
+| 検査                        | いつ                                     | 何を確かめるか                                                                                                  |
+| --------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:patches`        | すべてのプルリクエスト                   | Next.js の公開パッケージへのパッチが、このリポジトリーがビルドに使う Next.js で、狙った箇所を今も見つけられるか |
+| `pnpm check:patches:range`  | 毎日                                     | 同じことを、対応範囲のすべてのリリースについて                                                                  |
+| `pnpm check:matrix`         | 毎日（対応範囲の最古と最新のリリースで） | [フィクスチャー](fixtures)で実際に `next build` を実行。ビルド成果物に対するパッチも検証                        |
+| `pnpm check:patches:canary` | 毎日（失敗は許容）                       | canary 版で次の Next.js の変更を早期に確認（毎日のマトリクスでも canary をビルド）                              |
 
 ## ❓ よくある質問
 
 <details>
 <summary><b><code>next dev</code> や <code>next build</code> は引き続き使えますか？</b></summary>
 
-使えます。upwind が動かしているのはプロジェクト自身の Next.js だからです。`next.config` に `adapterPath` を設定していれば、素の `next build` も `upwind build` と同じバンドルを書き出します。例外は 2 つです。1 つは、`upwind build` が環境変数で指定するランタイムキャッシュ（[キャッシュ](#-配信できるもの)を参照）。もう 1 つは、プリレンダー中にストレージを読むページです（[ストレージ](#-ストレージ)を参照）。素の `next dev` は、いつもどおりアプリを配信します。ただ玄関がないので、`/__upwind` はありません。
+使えます。upwind はプロジェクトにインストールされた Next.js を使います。`next.config` に `adapterPath` を設定していれば、`next build` を直接実行しても `upwind build` と同じバンドルを生成できます。ただし、`upwind build` が環境変数で指定するランタイムキャッシュ（[キャッシュ](#-配信できるもの)を参照）と、プリレンダー中にストレージにアクセスするページ（[ストレージ](#-ストレージ)を参照）では動作が異なります。`next dev` を直接実行した場合も通常どおりアプリを配信しますが、`/__upwind` は利用できません。
 
 </details>
 
@@ -492,37 +492,37 @@ Node 版では `upwind build --target=node` でビルドし、`"start": "upwind 
 </details>
 
 <details>
-<summary><b><code>/__upwind</code> は誰が読めますか？</b></summary>
+<summary><b><code>/__upwind</code> にアクセスできるのは誰ですか？</b></summary>
 
-開発サーバーの玄関で、次の 4 つのルールを守ります。
+upwind の開発サーバーは、`/__upwind` へのリクエストを次の 4 つのルールに従って処理します。
 
-- `GET` と `HEAD` のみ。
-- `access-control-allow-origin` を付けないので、ほかのオリジンからリクエストは送れても、レスポンスは読めません。
-- `cache-control: no-store`。
-- リクエストが名乗るホスト名がすべて、IP アドレス、`localhost` か `*.localhost`、`--hostname` で指定した名前のいずれかのときだけ答えます。そのため、DNS リバインディングを使うページが同一オリジンを装って、プロジェクトがディスク上のどこにあるかを読み取ることはできません。
+- `GET` と `HEAD` のみ受け付けます。
+- `access-control-allow-origin` ヘッダーを付けないため、別のオリジンからリクエストを送信できても、レスポンスは読み取れません。
+- `cache-control: no-store` を返します。
+- リクエストに含まれるホスト名がすべて、IP アドレス、`localhost`、`*.localhost`、または `--hostname` で指定した名前のいずれかに該当する場合にのみ応答します。そのため、ページが DNS リバインディングで同一オリジンを装っても、ディスク上のプロジェクトの場所を読み取ることはできません。
 
-ただし `next dev` と同じく、指定しなければすべてのネットワークインターフェースで待ち受けるので、このポートに届く人なら誰でも読めます（`projectDir` も含めて）。このマシンだけに限るなら `-H localhost` を付けてください。
+ただし `next dev` と同様に、既定ではすべてのネットワークインターフェースで待ち受けます。このポートに接続できるユーザーは、`projectDir` を含むレスポンスを読み取れます。アクセスをこのマシンに限定するには、`-H localhost` を指定してください。
 
 </details>
 
 <details>
 <summary><b>新しいプロジェクトに <code>AGENTS.md</code> があるのはなぜですか？</b></summary>
 
-Next.js 自身のものを、一字一句そのまま使っています。コーディングエージェントに、この Next.js は学習したものより新しいこと、コードを書く前に `node_modules/next/dist/docs/` のドキュメントを読むことを伝えるブロックです。`create-upwind` は `create-next-app` と同じようにこれを書き（Next.js 16.4 と同じく `AGENTS.md` だけです。それより前のリリースは隣に `CLAUDE.md` も書いていました）、コーディングエージェントが `upwind dev` を動かすと、Next.js がこれを最新にします。`--no-agents-md` を付けるとスキャフォールドには含めませんが、エージェントが最初に `upwind dev` を動かしたときに、`next dev` と同じく書き出されます。ずっと止めておくスイッチは `next.config` の `agentRules: false` で、`upwind dev` も `next dev` もこれに従います。
+Next.js が用意した内容をそのまま使っています。このファイルは、コーディングエージェントに対し、プロジェクトの Next.js が学習済みのバージョンより新しいことを伝え、コードを書く前に `node_modules/next/dist/docs/` のドキュメントを読むよう案内します。`create-upwind` は `create-next-app` と同様にこのファイルを生成します。Next.js 16.4 と同じく生成するのは `AGENTS.md` だけで、それより前のリリースでは `CLAUDE.md` も生成していました。`upwind dev` を実行すると Next.js が内容を最新の状態に更新します。`--no-agents-md` を指定するとプロジェクト作成時には含まれませんが、`next dev` と同様に、最初の `upwind dev` で生成されます。生成を無効にするには、`next.config` で `agentRules: false` を設定してください。`upwind dev` と `next dev` の両方に適用されます。
 
 </details>
 
 ## 🤝 コントリビュート
 
-Issue も質問もプルリクエストも歓迎します。荒削りなものでも構いません。リポジトリーの構成、スタイル、リリースの作り方は [CONTRIBUTING.md](CONTRIBUTING.md)（英語）にあります。
+Issue での報告や質問、プルリクエストを歓迎します。途中段階の提案でも構いません。リポジトリーの構成、コーディングスタイル、リリース手順は [CONTRIBUTING.md](CONTRIBUTING.md)（英語）を参照してください。
 
-| 使える時間       | いちばん助かること                                                                                                                                                                                          |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **5 分**         | [アダプターが読むもの](packages/adapter/README.md)（英語）を読んで、間違い、抜け、アプリには当てはまるのに文書には書かれていないことがあれば、[Issue を開く](https://github.com/arkorlab/upwind/issues/new) |
-| **午後いっぱい** | 小さなプルリクエストを送る。わかりやすいエラーメッセージ、そのコードが防いでいる失敗を名指すコメント、ドキュメントの修正                                                                                    |
-| **継続的に**     | アプリで使っているのに、upwind がまだ配信できないものを教える                                                                                                                                               |
+| 使える時間       | いちばん助かること                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **5 分**         | [アダプターの入力仕様](packages/adapter/README.md)（英語）を読み、誤りや抜け、アプリで使っているのに記載されていない機能があれば、[Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。 |
+| **午後いっぱい** | エラーメッセージの改善、コードが防ぐ具体的な問題を説明するコメント、ドキュメントの修正など、小さなプルリクエストを歓迎します。                                                                                |
+| **継続的に**     | アプリで使っている機能のうち、upwind ではまだ配信できないものがあれば教えてください。                                                                                                                         |
 
-Node 26（リポジトリーの指定は 26.13.1）が必要です。pnpm は、リポジトリーが固定したバージョンを Corepack が取ってきます。
+Node 26（このリポジトリーでは 26.13.1）が必要です。Corepack が、リポジトリーで指定したバージョンの pnpm を取得します。
 
 ```bash
 npm install -g corepack@latest
@@ -541,7 +541,7 @@ pnpm check:deploy-tests
 pnpm check:agent-rules
 ```
 
-最後の 8 つが、CI が実行するもののすべてで、順番も同じです。CI は `pnpm lint` に 8 GB のヒープを与えているので（`NODE_OPTIONS=--max-old-space-size=8192`）、手元でも同じ設定が必要になることがあります。
+CI が実行するのは最後の 8 コマンドで、実行順も同じです。CI は `pnpm lint` のヒープ上限を 8 GB に設定しているため（`NODE_OPTIONS=--max-old-space-size=8192`）、ローカルでも同じ設定が必要になることがあります。
 
 > [!CAUTION]
 > **セキュリティーの問題を見つけたら**、公開の Issue ではなく [security@arkor.ai](mailto:security@arkor.ai) にメールしてください。48 時間以内に受領をお知らせします。
