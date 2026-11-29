@@ -124,7 +124,15 @@ describe('native start environment', () => {
   it('validates the selected origin after precedence is applied', () => {
     expect(() =>
       startEnvironment(OPTIONS, { UPWIND_NODE_ORIGIN: 'https://file.example/path' }, PROCESS_ENV),
-    ).toThrow('origin');
+    ).toThrow(
+      /^UPWIND_NODE_ORIGIN must be an HTTP\(S\) origin without a path or credentials, like https:\/\/app\.example$/u,
+    );
+    expect(() =>
+      startEnvironment(OPTIONS, { UPWIND_NODE_ORIGIN: 'example.com' }, PROCESS_ENV),
+    ).toThrow('UPWIND_NODE_ORIGIN must be an HTTP(S) origin');
+    expect(() => startEnvironment({ ...OPTIONS, origin: 'example.com' }, {}, PROCESS_ENV)).toThrow(
+      '--origin must be an HTTP(S) origin',
+    );
     expect(
       startEnvironment(
         { ...OPTIONS, origin: 'https://flag.example' },

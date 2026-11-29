@@ -30,19 +30,30 @@ export function startKeepAliveTimeout(value: string): number {
   return timeout;
 }
 
-export function checkStartOrigin(value: string | undefined): void {
+/** Where a public origin was given, so that a refusal names the setting to correct. */
+type StartOriginSource = '--origin' | 'UPWIND_NODE_ORIGIN';
+
+export function checkStartOrigin(
+  value: string | undefined,
+  source: StartOriginSource = '--origin',
+): void {
   if (value === undefined) return;
-  const origin = new URL(value);
+  const origin = URL.parse(value);
   if (
-    !['http:', 'https:'].includes(origin.protocol) ||
-    origin.pathname !== '/' ||
-    origin.search !== '' ||
-    origin.hash !== '' ||
-    origin.username !== '' ||
-    origin.password !== ''
+    origin !== null &&
+    ['http:', 'https:'].includes(origin.protocol) &&
+    origin.pathname === '/' &&
+    origin.search === '' &&
+    origin.hash === '' &&
+    origin.username === '' &&
+    origin.password === ''
   ) {
-    throw new Error('the public origin must be an HTTP(S) origin without a path or credentials');
+    return;
   }
+  // The value is never echoed: a mistyped one may hold a secret, and the error reaches logs.
+  throw new Error(
+    `${source} must be an HTTP(S) origin without a path or credentials, like https://app.example`,
+  );
 }
 
 export function startHostname(value: string): string {
@@ -59,7 +70,7 @@ export function startEnvironment(
   const port = options.port ?? startPort(env['PORT']);
   const hostname = startHostname(options.hostname ?? env['UPWIND_NODE_HOSTNAME'] ?? '0.0.0.0');
   const origin = options.origin ?? env['UPWIND_NODE_ORIGIN'];
-  checkStartOrigin(origin);
+  checkStartOrigin(origin, options.origin === undefined ? 'UPWIND_NODE_ORIGIN' : '--origin');
   const cacheDir = path.resolve(
     options.cacheDir ??
       env['UPWIND_NODE_CACHE_DIR'] ??
