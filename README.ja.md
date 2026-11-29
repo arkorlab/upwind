@@ -458,7 +458,7 @@ export default {
 | [`@stayingupwind/sdk`](packages/sdk)         | [![@stayingupwind/sdk](https://img.shields.io/npm/v/@stayingupwind/sdk?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/sdk)             | アプリに割り当てられた D1、KV、R2 に追加設定なしでアクセス                                        |
 | [`@stayingupwind/auth`](packages/auth)       | [![@stayingupwind/auth](https://img.shields.io/npm/v/@stayingupwind/auth?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/auth)          | Better Auth を追加設定なしで利用可能。開発時に OAuth プロバイダーがなければ upwind が代わりに応答 |
 
-アプリの基本の依存パッケージは `upwind` と `@stayingupwind/adapter` です。ストレージにアクセスする場合は SDK、サインイン機能を使う場合は auth も追加します。すべてのパッケージは同じバージョンで公開されます。新規プロジェクトの依存パッケージには `create-upwind` と同じバージョン（`^x.y.z`）が指定されるため、プロジェクトの生成と実行に使うツールのバージョンが揃います。
+アプリの基本の依存パッケージは `upwind` と `@stayingupwind/adapter` です。ストレージにアクセスする場合は SDK、サインイン機能を使う場合は auth も追加します。すべてのパッケージは同じバージョンで公開されます。`create-upwind` は、新規プロジェクトの依存パッケージとして、この 2 つに自身のバージョンを下限とする範囲（`^x.y.z`）を指定します。これにより、プロジェクトの作成と実行に使うツールが同じリリースを基準に揃います。
 
 ## 📐 対応する Next.js
 
