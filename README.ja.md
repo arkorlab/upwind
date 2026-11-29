@@ -508,7 +508,7 @@ upwind の開発サーバーは、`/__upwind` へのリクエストを次の 4 �
 <details>
 <summary><b>新しいプロジェクトに <code>AGENTS.md</code> があるのはなぜですか？</b></summary>
 
-Next.js が用意した内容をそのまま使っています。このファイルは、コーディングエージェントに対し、プロジェクトの Next.js が学習済みのバージョンより新しいことを伝え、コードを書く前に `node_modules/next/dist/docs/` のドキュメントを読むよう案内します。`create-upwind` は `create-next-app` と同様にこのファイルを生成します。Next.js 16.4 と同じく生成するのは `AGENTS.md` だけで、それより前のリリースでは `CLAUDE.md` も生成していました。`upwind dev` を実行すると Next.js が内容を最新の状態に更新します。`--no-agents-md` を指定するとプロジェクト作成時には含まれませんが、`next dev` と同様に、最初の `upwind dev` で生成されます。生成を無効にするには、`next.config` で `agentRules: false` を設定してください。`upwind dev` と `next dev` の両方に適用されます。
+Next.js が用意した内容をそのまま使っています。このファイルは、コーディングエージェントに対し、プロジェクトの Next.js が学習済みのバージョンより新しいことを伝え、コードを書く前に `node_modules/next/dist/docs/` のドキュメントを読むよう案内します。`create-upwind` は `create-next-app` と同様にこのファイルを生成します。Next.js 16.4 と同じく生成するのは `AGENTS.md` だけで、それより前のリリースでは `CLAUDE.md` も生成していました。コーディングエージェントが `upwind dev` を実行すると、Next.js が内容を最新の状態に更新します。`--no-agents-md` を指定するとプロジェクト作成時には含まれませんが、エージェントが初めて `upwind dev` を実行した際に、`next dev` と同様に生成されます。生成を無効にするには、`next.config` で `agentRules: false` を設定してください。`upwind dev` と `next dev` の両方に適用されます。
 
 </details>
 
