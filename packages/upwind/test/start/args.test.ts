@@ -90,20 +90,16 @@ describe('native commands', () => {
     expect(() => parseStartRequest(['--origin', origin])).toThrow(/port|origin|URL/u);
   });
 
-  it.each(['example.com', 'localhost:3000', '//app.example'])(
-    'names --origin and the value when %s is not an HTTP(S) origin',
-    (origin) => {
-      expect(() => parseStartRequest(['--origin', origin])).toThrow(
-        `--origin must be an HTTP(S) origin without a path or credentials, like https://app.example; got ${JSON.stringify(origin)}`,
-      );
-    },
-  );
-
   it.each([
+    'example.com',
+    'localhost:3000',
+    '//app.example',
     'https://user:secret@app.example',
     'https://user:secret@app.example:bad',
     'user:secret@app.example',
-  ])('keeps a value that may carry credentials out of the --origin error: %s', (origin) => {
+    'https://app.example/?token=secret',
+    'https://user:secret%40app.example',
+  ])('names --origin without echoing the refused value: %s', (origin) => {
     expect(() => parseStartRequest(['--origin', origin])).toThrow(
       /^--origin must be an HTTP\(S\) origin without a path or credentials, like https:\/\/app\.example$/u,
     );

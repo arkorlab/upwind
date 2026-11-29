@@ -50,9 +50,10 @@ export function checkStartOrigin(
   ) {
     return;
   }
-  const refusal = `${source} must be an HTTP(S) origin without a path or credentials, like https://app.example`;
-  // Credentials need an `@`, parsed or not; such a value is kept from the terminal and its logs.
-  throw new Error(value.includes('@') ? refusal : `${refusal}; got ${JSON.stringify(value)}`);
+  // The value is never echoed: a mistyped one may hold a secret, and the error reaches logs.
+  throw new Error(
+    `${source} must be an HTTP(S) origin without a path or credentials, like https://app.example`,
+  );
 }
 
 export function startHostname(value: string): string {
