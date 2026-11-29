@@ -9,7 +9,12 @@ import { serviceUnavailableResponse } from '../handlers/responses.ts';
 import { coloOf, type IncomingRequest } from '../request-context.ts';
 import type { RoutingInput } from '../route.ts';
 import type { StaticFileContext } from '../strategies/context.ts';
-import { getManifest, getPolicyForPointer, type PolicyLookup } from './manifest.ts';
+import {
+  getManifest,
+  getPolicyForPointer,
+  type ManifestCopy,
+  type PolicyLookup,
+} from './manifest.ts';
 import { usableManifest } from './pointer.ts';
 import { manifestStateFromPointer, policyFromPointer, type PreviewState } from './state.ts';
 import { heldBehind, type Lookup, MISSING } from './storage.ts';
@@ -36,6 +41,7 @@ export function startReads(input: {
   readonly ctx: ExecutionContext;
   readonly runtime: EdgeRuntime;
   readonly pointer: EdgePointer;
+  readonly manifestCopy?: ManifestCopy | undefined;
 }): PointerReads {
   const { env, ctx, runtime, pointer } = input;
   return {
@@ -46,6 +52,7 @@ export function startReads(input: {
         : getManifest(env, runtime, pointer.manifestId, {
             namedSince: pointer.updatedAt,
             keep: heldBehind(ctx),
+            manifestCopy: input.manifestCopy,
           }),
   };
 }
@@ -59,6 +66,8 @@ export interface PointerRequest {
   readonly runtime: EdgeRuntime;
   readonly host: EdgeHost;
   readonly pointer: EdgePointer;
+  /** Optional local copy for the deployment the host has admitted this request to. */
+  readonly manifestCopy?: ManifestCopy | undefined;
   /** The host's native handler entry, for cumulative document timings (`RequestTimings`). */
   readonly requestStartedAt?: number | undefined;
   /** How long the pointer's lookup took (`RequestTimings`). */

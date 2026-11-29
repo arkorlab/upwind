@@ -50,6 +50,7 @@ export {
   type ContinuationConfig,
   continuationConfigSchema,
   COMPACT_TABLES_SCHEMA_VERSION,
+  EXACT_ROUTING_SCHEMA_VERSION,
   type DynamicRoute,
   dynamicRouteSchema,
   MANIFEST_SCHEMA_VERSION,

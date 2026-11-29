@@ -79,6 +79,8 @@ function holdAbsent(runtime: EdgeRuntime, key: string): Lookup<never> {
 export interface LiveRead<T> {
   readonly holdRefresh: HoldRefresh;
   readonly observer?: T | undefined;
+  /** Called after this request issues its cold KV read, while the pointer is still unknown. */
+  readonly coldStarted?: (() => void) | undefined;
 }
 
 /**
@@ -554,11 +556,22 @@ async function refreshPointer<P extends EdgePointer>(
  */
 async function loadObserved<P extends EdgePointer>(
   at: KeyRead<P>,
-  observer: unknown,
+  live: LiveRead<unknown> | undefined,
 ): Promise<Lookup<P>> {
   const { kind, runtime, key } = at;
   const startedAt = runtime.now();
-  const loaded = await loadPointer(at);
+  const loading = loadPointer(at);
+  if (live?.coldStarted !== undefined) {
+    try {
+      live.coldStarted();
+    } catch (error) {
+      logWarn('the host cold-read hook threw', {
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const loaded = await loading;
+  const observer = live?.observer;
   if (observer !== undefined && kind.observer !== undefined && loaded.kind !== 'unavailable') {
     const read = {
       key,
@@ -628,7 +641,7 @@ export function createPointerReader<P extends EdgePointer, T>(
         if (runtime.memory.absentPointers.get(key) !== undefined) {
           return MISSING;
         }
-        return loadObserved({ kind, env, runtime, key }, live?.observer);
+        return loadObserved({ kind, env, runtime, key }, live);
       }
       if (!cached.stale) {
         return fromMemory(cached.value);
