@@ -23,6 +23,7 @@ import {
   reportSplit,
 } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
+import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
   type BuildConfig,
   configureBuildSourceMaps,
@@ -780,6 +781,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // assets are recognized from the build's own `onMatch` rule instead (see
         // `immutableByBuild`).
         config.supportsImmutableAssets = true;
+        await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') renderInOneProcessForStorage(config);
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);

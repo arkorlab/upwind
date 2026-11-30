@@ -155,6 +155,13 @@ Before 16.4 Next.js turns it off again for a static export, in `finalizeConfig`,
 run, and such an export's hashed names are read off the rule its own server answers them by.
 `next/image` is left as the application configured it: the edge optimizes `/_next/image`.
 
+For production Turbopack builds using Next.js's default browser targets, the adapter replaces
+the built-in client polyfills with a fallback for `URL.canParse`. The supported browsers already
+implement the other methods. This applies to both routers and both deployment targets. The
+adapter checks the installed Next.js polyfill and browser floor before adding the browser alias.
+A production Browserslist configuration or a project alias for `../build/polyfills/polyfill-module`
+takes precedence. An unrecognized Next.js implementation keeps its own polyfills.
+
 The route table goes into the bundle as the build wrote it, collapsed or not. 16.4 collapses it by
 default (`experimental.collapseAdapterRoutes`): a dynamic page and its `.rsc` and per-segment forms
 become one entry whose destination ends in the suffix that matched (`/blog/[slug]$2`), and a run of
