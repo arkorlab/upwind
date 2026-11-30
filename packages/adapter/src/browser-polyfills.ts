@@ -61,11 +61,16 @@ export async function aliasBrowserPolyfills(
 ): Promise<void> {
   if ((process.env['TURBOPACK'] ?? '') === '' || (process.env['NEXT_RSPACK'] ?? '') !== '') return;
   const aliases = config.turbopack?.resolveAlias;
-  // Turbopack matches a parent-relative request only against parent-relative alias keys.
+  const browserModule = `./${outDirName}/${MODULE_FILE}`;
+  // Turbopack resolves an alias's destination through the same map, matching each relative
+  // request only against keys with the same ./ or ../ prefix.
   if (
-    Object.keys(aliases ?? {}).some(
-      (key) => key.startsWith('../') && aliasMatch(key, BOOTSTRAP_IMPORT) !== undefined,
-    )
+    Object.keys(aliases ?? {}).some((key) => {
+      return (
+        (key.startsWith('../') && aliasMatch(key, BOOTSTRAP_IMPORT) !== undefined) ||
+        (key.startsWith('./') && aliasMatch(key, browserModule) !== undefined)
+      );
+    })
   )
     return;
 
@@ -88,6 +93,6 @@ export async function aliasBrowserPolyfills(
   }
   config.turbopack = {
     ...config.turbopack,
-    resolveAlias: { ...aliases, [BOOTSTRAP_IMPORT]: { browser: `./${outDirName}/${MODULE_FILE}` } },
+    resolveAlias: { ...aliases, [BOOTSTRAP_IMPORT]: { browser: browserModule } },
   };
 }

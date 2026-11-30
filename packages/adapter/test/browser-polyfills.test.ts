@@ -116,6 +116,14 @@ describe('the browser polyfill used by a Turbopack build', () => {
     },
   );
 
+  it('keeps the Next.js bootstrap when a project alias would redirect the generated module', async () => {
+    const resolveAlias = { './.arkor/*': { browser: './customer-browser.mjs' } };
+    const config = await configure({ turbopack: { resolveAlias } });
+
+    expect(config.turbopack.resolveAlias).toStrictEqual(resolveAlias);
+    expect(existsSync(path.join(project, shim))).toBe(false);
+  });
+
   it('honors the production Browserslist inherited from a workspace', async () => {
     await writeFile(
       path.join(root, 'package.json'),

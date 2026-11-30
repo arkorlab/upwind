@@ -159,8 +159,9 @@ For production Turbopack builds using Next.js's default browser targets, the ada
 the built-in client polyfills with a fallback for `URL.canParse`. The supported browsers already
 implement the other methods. This applies to both routers and both deployment targets. The
 adapter checks the installed Next.js polyfill and browser floor before adding the browser alias.
-A production Browserslist configuration or a project alias for `../build/polyfills/polyfill-module`
-takes precedence. An unrecognized Next.js implementation keeps its own polyfills.
+A production Browserslist configuration takes precedence, as does a project alias that matches
+the bootstrap import (`../build/polyfills/polyfill-module`) or its generated destination
+(`./.arkor/browser-polyfills.mjs`). An unrecognized Next.js implementation keeps its own polyfills.
 
 The route table goes into the bundle as the build wrote it, collapsed or not. 16.4 collapses it by
 default (`experimental.collapseAdapterRoutes`): a dynamic page and its `.rsc` and per-segment forms

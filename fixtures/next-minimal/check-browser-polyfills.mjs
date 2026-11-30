@@ -13,14 +13,17 @@ const legacy = await readFile(
   require.resolve('next/dist/build/polyfills/polyfill-nomodule.js'),
   'utf8',
 );
+const scriptTypes = new Set(['', 'module', 'text/javascript', 'application/javascript']);
 const obsolete = new Set([
   'Array.prototype.at',
   'Array.prototype.flat',
   'Array.prototype.flatMap',
   'Object.fromEntries',
   'Object.hasOwn',
+  'Promise.prototype.finally',
   'String.prototype.trimEnd',
   'String.prototype.trimStart',
+  'Symbol.prototype.description',
 ]);
 
 function readBlob(ref) {
@@ -32,15 +35,31 @@ function polyfillWrites(source) {
   const writes = [];
   function visit(node) {
     if (node === null || typeof node !== 'object') return;
+    let target;
     if (node.type === 'AssignmentExpression') {
-      const target = source.slice(node.left.start, node.left.end);
-      if (obsolete.has(target) || target === 'URL.canParse') writes.push(target);
+      target = source.slice(node.left.start, node.left.end);
+    } else if (
+      node.type === 'CallExpression' &&
+      source.slice(node.callee.start, node.callee.end) === 'Object.defineProperty'
+    ) {
+      const [receiver, property] = node.arguments;
+      if (receiver && property?.type === 'Literal' && typeof property.value === 'string') {
+        target = `${source.slice(receiver.start, receiver.end)}.${property.value}`;
+      }
     }
+    if (obsolete.has(target) || target === 'URL.canParse') writes.push(target);
     for (const child of Object.values(node)) visit(child);
   }
   visit(parseJs(source, { ecmaVersion: 'latest', sourceType: 'module' }));
   return writes;
 }
+
+// Check that the detector recognizes every shim in the stock module this build replaced.
+const stock = await readFile(
+  require.resolve('next/dist/build/polyfills/polyfill-module.js'),
+  'utf8',
+);
+assert.deepEqual(new Set(polyfillWrites(stock)), new Set([...obsolete, 'URL.canParse']));
 
 // Follow the HTML each router shipped. Its standalone nomodule script is for legacy browsers.
 for (const route of ['/', '/hello']) {
@@ -50,7 +69,7 @@ for (const route of ['/', '/hello']) {
   const scripts = html.querySelectorAll(
     'script[src],link[rel~="modulepreload"][href],link[rel~="preload"][as="script"][href]',
   );
-  const modern = new Set();
+  const modern = new Map();
   let hasNoModule = false;
   for (const script of scripts) {
     const href = script.getAttribute('src') ?? script.getAttribute('href');
@@ -63,14 +82,21 @@ for (const route of ['/', '/hello']) {
       );
       hasNoModule = true;
     } else {
-      modern.add(pathname);
+      // A preload may name the same file as a script. Only the script runs it.
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      const executable = script.tagName === 'SCRIPT' && scriptTypes.has(type);
+      modern.set(pathname, executable || modern.get(pathname) === true);
     }
   }
   assert.ok(hasNoModule, `${route} lost its nomodule script`);
   assert.ok(modern.size > 0, `${route} references no modern scripts`);
   const writes = [];
-  for (const pathname of modern) {
-    writes.push(...polyfillWrites(await readBlob(files.get(pathname))));
+  for (const [pathname, executed] of modern) {
+    const definitions = polyfillWrites(await readBlob(files.get(pathname)));
+    if (definitions.includes('URL.canParse')) {
+      assert.ok(executed, `${route} only preloads the URL.canParse fallback in ${pathname}`);
+    }
+    writes.push(...definitions);
   }
   assert.deepEqual(writes, ['URL.canParse'], `${route} browser polyfill writes`);
 }
