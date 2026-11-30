@@ -28,21 +28,20 @@ import {
   type BuildProjectManifestInput,
   buildProjectManifest,
   compactManifestForStorage,
-  MAX_MANIFEST_BYTES,
   type ProjectManifest,
   type RouteEntry,
   serializeManifest,
   type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import { encodeUtf8 } from '@stayingupwind/core/util';
 import { BuildTagBudget } from '@stayingupwind/host/bundle';
-import { EDGE_ISOLATE_BUDGET_BYTES, manifestCharge } from '@stayingupwind/host/delivery';
 import {
   nextSupportOf,
   nextVersionSupported,
   SUPPORTED_NEXT_RANGE,
 } from '@stayingupwind/host/next-support';
 
+import { oversizedManifest } from './manifest-size.ts';
+import { type PublishedManifestViews, requestManifestFields } from './manifest-views.ts';
 import { routeBodiesOf } from './route-bodies.ts';
 import {
   documentHeaderRule,
@@ -62,35 +61,14 @@ import {
 } from './static-files.ts';
 import { pagesFallbacksOf, staticPagesOf } from './static-pages.ts';
 
+export { oversizedManifest } from './manifest-size.ts';
+export type { PublishedManifestViews } from './manifest-views.ts';
+
 /**
  * The manifest a deployment publishes, assembled from its build: everything the edge answers a
  * hosted route with, and nothing read or written on the way — what it is assembled from is handed
  * in, and storing it is the caller's.
  */
-
-/**
- * Why a manifest is too large to publish, or `undefined` for one that is not: the edge keeps each
- * parsed, within the one budget its isolate holds shells, records and manifests against, and one
- * past `MAX_MANIFEST_BYTES` would take too much of it. Nor one within that, which lists so many
- * small entries that parsed it takes more than the whole budget (`manifestCharge`): no isolate
- * would hold it, and every request of the deployment would be passed through without it, its
- * `_next/` files among them, which its Workers do not carry. What makes it large is the build's —
- * its prerendered routes, files and rules — so the deployment is refused, as a bundle past any
- * other limit is.
- */
-export function oversizedManifest(
-  manifest: ProjectManifest,
-  serialized: string,
-): string | undefined {
-  const bytes = encodeUtf8(serialized).byteLength;
-  if (bytes > MAX_MANIFEST_BYTES) {
-    return `this deployment's manifest comes to ${bytes} bytes; a manifest may be at most ${MAX_MANIFEST_BYTES}, so fewer prerendered routes, files or rules`;
-  }
-  const charge = Math.ceil(manifestCharge(manifest, bytes));
-  return charge > EDGE_ISOLATE_BUDGET_BYTES
-    ? `this deployment's manifest lists so many routes, files, pathnames and rules that the edge would take ${charge} bytes to hold it, past the ${EDGE_ISOLATE_BUDGET_BYTES} an isolate holds everything in, so fewer prerendered routes, files or rules`
-    : undefined;
-}
 
 /**
  * Build membership is an optional improvement, never a reason to reject a previously publishable
@@ -250,6 +228,8 @@ export function routedPages(runtimeCache: boolean | undefined): ServableOptions 
 }
 
 export interface AssembleManifestInput {
+  /** Publish smaller manifests for individual request kinds alongside the canonical one. */
+  readonly requestManifestViews?: boolean | undefined;
   /** Opt into schema 9 when smaller, after the host's serving and rollback readers support it. */
   readonly compactManifestTables?: boolean | undefined;
   /** Opt into schema 10 for split exact paths after serving and rollback readers support it. */
@@ -294,6 +274,7 @@ export type AssembledManifest =
       readonly kind: 'assembled';
       readonly manifest: ProjectManifest;
       readonly manifestId: string;
+      readonly manifestViews?: PublishedManifestViews | undefined;
       /** The manifest as it is stored, which its id is the digest of. */
       readonly serialized: string;
       readonly routes: readonly RouteEntry[];
@@ -564,6 +545,7 @@ async function assembleWithin(
   }
   return {
     kind: 'assembled',
+    ...(await requestManifestFields(manifest, serialized, input.requestManifestViews)),
     manifest,
     manifestId: await sha256HexOfText(serialized),
     serialized,

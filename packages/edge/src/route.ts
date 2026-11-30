@@ -69,7 +69,12 @@ import type { EdgeContext, RequestTimings, StaticFileContext } from './strategie
 import { edgeStrategyRegistry } from './strategies/registry.ts';
 import { answeredUnavailable, terminalObserver } from './terminal-outcome.ts';
 
-export { type PointerReads, type PointerRequest, startReads } from './preview/pointer-request.ts';
+export {
+  type PointerReads,
+  type PointerRequest,
+  requestManifestView,
+  startReads,
+} from './preview/pointer-request.ts';
 
 /**
  * A request whose project is known, from the reads its pointer names to the answer: what is left to

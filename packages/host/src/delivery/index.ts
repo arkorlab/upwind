@@ -14,6 +14,7 @@ export {
   deliveryPolicySchema,
   type EdgePointer,
   edgePointerSchema,
+  manifestViewsSchema,
   type RuntimeCacheSettings,
   runtimeCacheOf,
   runtimeCacheSettingsSchema,

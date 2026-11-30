@@ -93,3 +93,5 @@ export { compactManifestForStorage, fromStoredManifest } from './stored.ts';
 export { findRouteBody } from './route-bodies.ts';
 
 export { findStaticPage, findPagesFallback } from './static-pages.ts';
+
+export type { ManifestViews } from './views.ts';
