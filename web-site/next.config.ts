@@ -36,6 +36,12 @@ const config: NextConfig = {
   ...(onVercel || environmentNamesAdapter
     ? {}
     : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+  turbopack: {
+    resolveAlias: {
+      // Next.js imports this module from its client bootstrap before hydration.
+      '../build/polyfills/polyfill-module': { browser: './src/lib/browser-polyfills.ts' },
+    },
+  },
   experimental: {
     /*
      * The root layout of this site is `app/[locale]/layout.tsx`, because English is served on the
