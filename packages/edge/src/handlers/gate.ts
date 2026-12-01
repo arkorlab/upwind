@@ -58,6 +58,7 @@ import { applyCspReporting } from './csp-reporting-headers.ts';
 import { decodeNonceDocument } from './gate-body-encoding.ts';
 import { askedByProbe, probeOf } from './gate-probe.ts';
 import { headerRulesAsRouted } from './middleware.ts';
+import { inheritPassthroughReason } from './passthrough-response.ts';
 import {
   carriesApplicationCredentials,
   forwardedResponse,
@@ -770,5 +771,5 @@ async function goneOnUnasked(routed: () => Promise<Response>): Promise<Response>
 function unshared(response: Response): Response {
   const admitted = new Response(response.body, response);
   unsharedUnlessPublic(admitted.headers, false);
-  return admitted;
+  return inheritPassthroughReason(response, admitted);
 }

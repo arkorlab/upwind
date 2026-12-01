@@ -57,6 +57,10 @@ step. It runs as a Worker or under Node.
 | `./fingerprint`  | A deployment's fingerprint, which the edge's deployment checks read                                         |
 | `./pointer`      | The pointer that has the edge serve a site from a deployment's manifest                                     |
 
+`staticFilesWithoutHeadersOf(bundle, previous)` returns the file entries and rewrite aliases the
+manifest serves, including retained files from the previous deployment. Use it to inspect routing
+without evaluating the build's configured response headers.
+
 ## Route-gated pointer compatibility
 
 A published manifest that declares route gates produces a version 2 pointer with `hasGates: true`.

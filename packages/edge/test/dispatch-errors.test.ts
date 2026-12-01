@@ -7,6 +7,7 @@ import { dispatchesMade, dispatchesOfFailure, fetchUpstream } from '../src/handl
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import type { EdgeMetric } from '../src/observability/metrics.ts';
 import type { RouteReport } from '../src/reports.ts';
+import { passthroughReasonOf } from '../src/request-context.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import { navigation, pprDocument, seedSite } from './helpers/site.ts';
@@ -48,10 +49,16 @@ describe('synchronous application dispatch failures', () => {
     const points: EdgeMetric[] = [];
     const classified: unknown[] = [];
     const host = standaloneHost(env);
+    const request = new Request('https://site.example/api');
+    const forwarding = {
+      previewDomain: 'example',
+      previewHost: 'site.example',
+      clientIp: undefined,
+    };
     let retried = 0;
     const response = await handlePassthrough({
-      request: new Request('https://site.example/api'),
-      forwarding: { previewDomain: 'example', previewHost: 'site.example', clientIp: undefined },
+      request,
+      forwarding,
       app: APP,
       runtime: standaloneRuntime(env, {
         dispatchApp: () => {
@@ -73,7 +80,16 @@ describe('synchronous application dispatch failures', () => {
       },
       whenGone: () => {
         retried += 1;
-        return Promise.resolve(new Response('replacement'));
+        return handlePassthrough({
+          request,
+          forwarding,
+          app: { deploymentId: 'dpl_replacement', scriptName: 'replacement' },
+          runtime: standaloneRuntime(env, {
+            dispatchApp: () => Promise.resolve(new Response('replacement')),
+          }),
+          host,
+          reason: 'demoted',
+        });
       },
       reason: 'route-not-proved',
       metrics: {
@@ -89,6 +105,7 @@ describe('synchronous application dispatch failures', () => {
     });
 
     expect(response.status).toBe(gone ? 200 : 502);
+    expect(passthroughReasonOf(response)).toBe(gone ? 'demoted' : undefined);
     expect(classified).toStrictEqual([failure]);
     expect(retried).toBe(gone ? 1 : 0);
     expect(points).toHaveLength(1);
