@@ -164,7 +164,7 @@ interface Counted {
 
 function passthroughFor(
   input: ManifestRoutingInput,
-  reason: string,
+  reason?: string,
   middleware?: MiddlewareOutcome & Partial<MiddlewareTiming>,
   { route, waited, capture }: Counted = {},
 ): Promise<Response> {
@@ -204,7 +204,8 @@ function passthroughFor(
       },
     }),
     function: input.state.function,
-    reason,
+    reason: reason ?? safeDiagnosticField(input.state.passthroughReason),
+    pointerReason: reason === undefined ? input.state.passthroughReason : undefined,
     validated: input.state.validated,
     // A capture's answer is the render the Function made for the gate that asked, kept by nobody.
     privateDelivery: capture !== undefined || input.state.privateDelivery,
@@ -520,9 +521,8 @@ function routeWithManifest(
   forwarding: ForwardingContext,
 ): Promise<Response> {
   const { request, url, state } = input;
-  const passthrough = (reason: string): Promise<Response> => passthroughFor(input, reason);
   if (isWebSocketUpgrade(request)) {
-    return passthrough('websocket-upgrade');
+    return passthroughFor(input, 'websocket-upgrade');
   }
   if (state.manifest?.cache !== undefined) {
     transferInvalidations(
@@ -532,8 +532,8 @@ function routeWithManifest(
     );
   }
   if (state.mode !== EDGE_MODE || state.manifest === undefined) {
-    // This pointer field is opaque; internal middleware reasons retain their structured fields.
-    return passthrough(safeDiagnosticField(state.passthroughReason));
+    // The pointer supplies its own opaque reason when the request has no decision of its own.
+    return passthroughFor(input);
   }
   const classifiedHeaders = headersToClassify(
     state.manifest,
@@ -549,18 +549,18 @@ function routeWithManifest(
     deployment: state.manifest.deployment,
   });
   if (!servedAtEdge(classification)) {
-    return passthrough(passthroughReason(classification));
+    return passthroughFor(input, passthroughReason(classification));
   }
   // The asset path fetches the file and answers with it: a `HEAD` of one is the origin's, as it was
   // before `HEAD` was classified with `GET`.
   if (classification.kind === ASSET_CLASS && request.method === 'HEAD') {
-    return passthrough('head');
+    return passthroughFor(input, 'head');
   }
   if (classification.kind === ROUTE_BODY_CLASS && request.method === 'HEAD') {
-    return passthrough('route-body-head');
+    return passthroughFor(input, 'route-body-head');
   }
   if (classification.kind === STATIC_PAGE_CLASS && request.method === 'HEAD') {
-    return passthrough('static-page-head');
+    return passthroughFor(input, 'static-page-head');
   }
   const manifest = state.manifest;
   return afterPolicy(input, (ready) =>

@@ -768,6 +768,7 @@ describe.each(['passthrough', 'disabled'] as const)('opaque reasons in %s pointe
 
       expect(response.status).toBe(200);
       expect(response.headers.get(EDGE_DEBUG_HEADER)).toBe(`passthrough;reason=${example.encoded}`);
+      expect(passthroughReasonOf(response)).toBe(example.reason);
       await expect(response.text()).resolves.toBe('from the Function');
     } finally {
       await waitOnExecutionContext(ctx);

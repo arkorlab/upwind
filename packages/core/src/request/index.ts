@@ -9,6 +9,7 @@ export {
   passesOnEveryAgent,
   runsBoundedHtmlLimitedBots,
   wantsBlockingMetadata,
+  writtenFromList,
 } from './blocking-metadata.ts';
 export {
   acceptsCspNonce,

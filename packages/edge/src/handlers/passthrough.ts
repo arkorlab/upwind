@@ -217,6 +217,8 @@ export interface PassthroughInput {
     | ((invalidated: { readonly value: string; readonly bound: string | null }) => void)
     | undefined;
   readonly reason: string;
+  /** The pointer's own reason, before escaping it for the diagnostic header and metric. */
+  readonly pointerReason?: string | undefined;
   /** The request carried a validation header the edge accepted, so the candidate answered it. */
   readonly validated?: boolean | undefined;
   /**
@@ -716,5 +718,5 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
   applyCspReporting(headers, input.app === undefined ? undefined : input.cspReportingPath);
   // After the response exists, so nothing the client waits for is behind it.
   reportPassthrough(input, input.reason, startedAt, pending);
-  return markPassthrough(response, input.reason);
+  return markPassthrough(response, input.pointerReason ?? input.reason);
 }
