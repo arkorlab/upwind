@@ -28,6 +28,7 @@ import {
   type BuildProjectManifestInput,
   buildProjectManifest,
   compactManifestForStorage,
+  literalDocumentPath,
   type ProjectManifest,
   type RouteEntry,
   serializeManifest,
@@ -411,6 +412,23 @@ function rootRewriteFor(
   return id !== undefined && resumable.has(id) ? { rootRewriteHint: pathname } : {};
 }
 
+/** One prefix pair covers every matching concrete route in the final table. */
+function documentRewriteFor(
+  hint: DeploymentBundle['documentRewriteHint'],
+  routes: readonly RouteEntry[],
+): Pick<BuildProjectManifestInput, 'documentRewriteHint'> {
+  if (hint === undefined) return {};
+  const prefix = `${hint.toPrefix}/`;
+  const usable = routes.some(({ pathname, cache }) => {
+    return (
+      cache?.delivery === 'resume' &&
+      (pathname === hint.toPrefix || pathname.startsWith(prefix)) &&
+      literalDocumentPath(pathname)
+    );
+  });
+  return usable ? { documentRewriteHint: hint } : {};
+}
+
 /**
  * Assemble the manifest from the build: one entry per edge-servable prerender.
  *
@@ -512,6 +530,7 @@ async function assembleWithin(
     ...(middlewareMatchers !== undefined && { middleware: { matchers: middlewareMatchers } }),
     ...routing,
     ...rootRewriteFor(bundle.rootRewriteHint, routes, resumable),
+    ...documentRewriteFor(bundle.documentRewriteHint, routes),
     ...(headerRules.length > 0 && { headerRules }),
     ...(foldedHeaderRules !== undefined && { foldedHeaderRules }),
     // How the deployment's Functions fill a header's `$` references, which is how the edge fills

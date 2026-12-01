@@ -48,6 +48,11 @@ function projectedManifest(
     changed ||= next !== route;
     routes[key] = next;
   }
+  if (kind !== 'document' && manifest.documentRewriteHint !== undefined) {
+    const projected = { ...manifest, routes };
+    delete projected.documentRewriteHint;
+    return projected;
+  }
   return changed ? { ...manifest, routes } : undefined;
 }
 

@@ -1,6 +1,11 @@
 import { canonicalJson, sha256HexOfText } from '../artifact/hash.ts';
 import { MAX_IMMUTABLE_ASSET_BYTES } from '../assets/admission.ts';
-import type { RouteGates, RouterReferences } from '../bundle/carried.ts';
+import {
+  type DocumentRewriteHint,
+  rewriteHintsOf,
+  type RouteGates,
+  type RouterReferences,
+} from '../bundle/carried.ts';
 import type { DeploymentFingerprint } from '../deployment/fingerprint.ts';
 import type { ImagesConfig } from '../images/config.ts';
 import { compareCodeUnits } from '../util/bytes.ts';
@@ -72,6 +77,7 @@ export interface BuildProjectManifestInput {
   readonly staticFiles?: Record<string, StaticFileEntry> | undefined;
   readonly middleware?: { readonly matchers: readonly MiddlewareMatcher[] } | undefined;
   readonly rootRewriteHint?: string | undefined;
+  readonly documentRewriteHint?: DocumentRewriteHint | undefined;
   readonly dynamicRoutes?: readonly DynamicRoute[] | undefined;
   readonly trailingSlash?: boolean | undefined;
   readonly reservedRoutes?: readonly ReservedRoute[] | undefined;
@@ -294,7 +300,7 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     app: input.app,
     ...(input.staticFiles !== undefined && { staticFiles: input.staticFiles }),
     ...(input.middleware !== undefined && { middleware: input.middleware }),
-    ...(input.rootRewriteHint !== undefined && { rootRewriteHint: input.rootRewriteHint }),
+    ...rewriteHintsOf(input),
     ...(input.dynamicRoutes !== undefined && { dynamicRoutes: input.dynamicRoutes }),
     ...(input.trailingSlash === true && { trailingSlash: true }),
     ...(input.reservedRoutes !== undefined && { reservedRoutes: input.reservedRoutes }),

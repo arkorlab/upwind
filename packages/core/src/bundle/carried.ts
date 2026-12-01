@@ -1,4 +1,8 @@
-import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
+import {
+  literalDocumentPath,
+  literalRewritePath,
+  MAX_REWRITE_HINT_CHARS,
+} from '../manifest/rewrite-path.ts';
 import * as z from '../schema/index.ts';
 
 /**
@@ -39,21 +43,35 @@ export const routerReferencesSchema = z.literal('one-pass');
 export type RouterReferences = z.infer<typeof routerReferencesSchema>;
 
 /** A single literal destination for a root rewrite, in the spelling of its request URL. */
-const MAX_REWRITE_HINT_CHARS = 1024;
 export const rootRewriteHintSchema = z
   .string()
   .max(MAX_REWRITE_HINT_CHARS)
-  .refine((pathname) => {
-    const decoded = decodedPath(pathname);
-    return (
-      pathname.startsWith('/') &&
-      pathname !== '/' &&
-      !pathname.includes('//') &&
-      decoded !== undefined &&
-      !/[?#[\]*:\\\p{Cc}]/u.test(decoded) &&
-      requestSpelling(pathname) === pathname
-    );
-  }, 'expected a concrete non-root pathname such as /welcome');
+  .refine(literalRewritePath, 'expected a concrete non-root pathname such as /welcome');
+
+const rewritePrefixSchema = z
+  .string()
+  .refine(
+    (path) => !path.endsWith('/') && literalDocumentPath(path),
+    'expected a concrete non-root path prefix without a trailing slash',
+  );
+export const documentRewriteHintSchema = z
+  .object({ fromPrefix: rewritePrefixSchema, toPrefix: rewritePrefixSchema })
+  .refine(({ fromPrefix, toPrefix }) => fromPrefix !== toPrefix, 'expected distinct path prefixes');
+export type DocumentRewriteHint = z.infer<typeof documentRewriteHintSchema>;
+
+interface RewriteHints {
+  readonly rootRewriteHint?: string | undefined;
+  readonly documentRewriteHint?: DocumentRewriteHint | undefined;
+}
+
+/** The middleware rewrites the project has opted into reading ahead of document navigation. */
+export function rewriteHintsOf(project: RewriteHints): RewriteHints {
+  const { rootRewriteHint, documentRewriteHint } = project;
+  return {
+    ...(rootRewriteHint !== undefined && { rootRewriteHint }),
+    ...(documentRewriteHint !== undefined && { documentRewriteHint }),
+  };
+}
 
 /**
  * The name a build gives a gate, and a host binds one under: a lowercase letter, then lowercase

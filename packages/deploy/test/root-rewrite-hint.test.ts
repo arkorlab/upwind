@@ -44,6 +44,28 @@ async function publish(bundle: DeploymentBundle) {
   return parseProjectManifest(result.serialized);
 }
 
+describe('publication of a document rewrite hint', () => {
+  it('publishes one prefix pair for the concrete resumable member', async () => {
+    const documentRewriteHint = { fromPrefix: '/enter', toPrefix: MEMBER };
+    const manifest = await publish({ ...build(), documentRewriteHint, rootRewriteHint: MEMBER });
+
+    expect(manifest.documentRewriteHint).toStrictEqual(documentRewriteHint);
+    expect(manifest.rootRewriteHint).toBe(MEMBER);
+  });
+
+  it.each(['/absent', '/wel', '/static', '/items'])(
+    'omits a prefix with no matching concrete resumable page under %s',
+    async (toPrefix) => {
+      const manifest = await publish({
+        ...build(),
+        documentRewriteHint: { fromPrefix: '/enter', toPrefix },
+      });
+
+      expect(manifest).not.toHaveProperty('documentRewriteHint');
+    },
+  );
+});
+
 describe('publication of a root rewrite hint', () => {
   it('carries the exact resumable member even when its source route is dynamic', async () => {
     const manifest = await publish({ ...build(), rootRewriteHint: MEMBER });
