@@ -74,6 +74,8 @@ export interface EdgeContext {
    * validation request, which reads no record at all.
    */
   readonly cacheApi: boolean;
+  /** Set only on opted-in public anonymous document navigations. */
+  readonly extendedRecordCopies?: boolean | undefined;
   /**
    * Most bytes of an immutable asset the edge will read in order to measure it, from the manifest's
    * own `assetPolicy`. A subrequest carries no `Content-Length`, so this bounds the read rather than

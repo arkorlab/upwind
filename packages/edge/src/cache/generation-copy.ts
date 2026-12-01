@@ -1,8 +1,10 @@
+import { type DecodedGenerationPack, EXTENDED_RECORD_COPY_MS } from '@stayingupwind/core/cache';
 import { releaseStream, withDeadline } from '@stayingupwind/core/util';
 
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { CacheBody, type RecordBytes } from './cache-body.ts';
+import { copyRegistration, type CopyRegistration } from './record-copy-retention.ts';
 
 /**
  * A data center's copy of a delivery record, kept in the Cache API beside KV.
@@ -30,12 +32,14 @@ const COPY_READ_BUDGET_MS = 100;
 const COPY_REFRESH_FRACTION = 2;
 const KEPT_AT_HEADER = 'x-arkor-kept-at';
 const REVISION_HEADER = 'x-arkor-revision';
+const CONFIRMED_UNTIL_HEADER = 'x-upwind-record-confirmed-until';
 const MS_PER_SECOND = 1000;
 
 /** When a copy was kept, and the revision of the record it is a copy of. */
 export interface CopyStamps {
   readonly keptAt: number;
   readonly revision: number;
+  readonly confirmedUntil?: number | undefined;
 }
 
 /** A record as this data center keeps it: its bytes, when they were kept, and at which revision. */
@@ -91,7 +95,15 @@ async function matchStamped(
     releaseStream(hit.body, 'a record copy without its stamps');
     return undefined;
   }
-  return { hit, stamps: { keptAt, revision } };
+  const confirmedUntil =
+    edge.extendedRecordCopies === true && !edge.privateDelivery
+      ? stampOf(hit.headers.get(CONFIRMED_UNTIL_HEADER))
+      : undefined;
+  return {
+    hit,
+    stamps:
+      confirmedUntil === undefined ? { keptAt, revision } : { keptAt, revision, confirmedUntil },
+  };
 }
 
 async function matchCopy(
@@ -120,7 +132,13 @@ async function matchStamps(edge: EdgeContext, recordKey: string): Promise<CopySt
 
 /** Whether a copy is still young enough to answer, judged on this isolate's clock. */
 function young(edge: EdgeContext, stamps: CopyStamps, maxAgeMs: number): boolean {
-  return edge.runtime.now() - stamps.keptAt < maxAgeMs;
+  const now = edge.runtime.now();
+  return (
+    now - stamps.keptAt < maxAgeMs ||
+    (edge.extendedRecordCopies === true &&
+      stamps.confirmedUntil !== undefined &&
+      now < Math.min(stamps.confirmedUntil, stamps.keptAt + EXTENDED_RECORD_COPY_MS))
+  );
 }
 
 /**
@@ -184,16 +202,27 @@ async function keepCopy(
   recordKey: string,
   record: { readonly bytes: RecordBytes; readonly revision: number },
   maxAgeMs: number,
+  confirmation?: { until: number; tag: string },
 ): Promise<CopyStamps | undefined> {
   try {
     const cache = await caches.open(edge.host.names.recordCache);
-    const stamps = { keptAt: edge.runtime.now(), revision: record.revision };
+    const stamps = {
+      keptAt: edge.runtime.now(),
+      revision: record.revision,
+      confirmedUntil: confirmation?.until,
+    };
+    const lifetime = confirmation === undefined ? maxAgeMs : confirmation.until - stamps.keptAt;
+    if (lifetime <= 0) return undefined;
     const kept = new Response(record.bytes, {
       headers: {
         'content-type': 'application/octet-stream',
-        'cache-control': `max-age=${String(Math.ceil(maxAgeMs / MS_PER_SECOND))}`,
+        'cache-control': `max-age=${String(Math.ceil(lifetime / MS_PER_SECOND))}`,
         [KEPT_AT_HEADER]: String(stamps.keptAt),
         [REVISION_HEADER]: String(stamps.revision),
+        ...(confirmation !== undefined && {
+          'cache-tag': confirmation.tag,
+          [CONFIRMED_UNTIL_HEADER]: String(confirmation.until),
+        }),
       },
     });
     await cache.put(copyRequest(edge, recordKey), kept);
@@ -251,7 +280,11 @@ export function worthKeeping(
   if (copy === undefined || copy.revision < revision) {
     return true;
   }
-  const refreshAfterMs = maxAgeMs / COPY_REFRESH_FRACTION;
+  const life =
+    edge.extendedRecordCopies === true && copy.confirmedUntil !== undefined
+      ? Math.max(maxAgeMs, copy.confirmedUntil - copy.keptAt)
+      : maxAgeMs;
+  const refreshAfterMs = life / COPY_REFRESH_FRACTION;
   return copy.revision === revision && edge.runtime.now() - copy.keptAt >= refreshAfterMs;
 }
 
@@ -270,7 +303,11 @@ export function worthKeeping(
 export async function keepCopyAhead(
   edge: EdgeContext,
   recordKey: string,
-  record: { readonly bytes: RecordBytes; readonly revision: number },
+  record: {
+    readonly bytes: RecordBytes;
+    readonly revision: number;
+    readonly pack?: DecodedGenerationPack;
+  },
   keeping: { readonly maxAgeMs: number; readonly wanted: () => boolean },
 ): Promise<void> {
   const { maxAgeMs, wanted } = keeping;
@@ -278,8 +315,18 @@ export async function keepCopyAhead(
   if (!wanted() || !worthKeeping(edge, now, record.revision, maxAgeMs)) {
     return;
   }
-  const kept = await keepCopy(edge, recordKey, record, maxAgeMs);
-  if (kept !== undefined && !wanted()) {
+  const registration = copyRegistration(edge, record.pack, maxAgeMs);
+  let confirmation: CopyRegistration | undefined;
+  if (registration !== undefined) {
+    const allowed = await registration.confirm();
+    if (allowed === false || !wanted()) return;
+    if (allowed === true) confirmation = registration;
+  }
+  const kept = await keepCopy(edge, recordKey, record, maxAgeMs, confirmation);
+  if (kept === undefined) return;
+  // The old revision could have been purged while its put was still in flight.
+  const stillCurrent = confirmation === undefined || (await confirmation.confirm()) === true;
+  if (!stillCurrent || !wanted()) {
     await dropCopyIfStill(edge, recordKey, maxAgeMs, kept);
   }
 }

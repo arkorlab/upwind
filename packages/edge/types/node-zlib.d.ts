@@ -33,8 +33,14 @@ declare module 'node:zlib' {
   export function createBrotliDecompress(): CompressorStream;
   export function gzipSync(input: Uint8Array): Uint8Array;
   export function deflateSync(input: Uint8Array): Uint8Array;
-  export function brotliCompressSync(input: Uint8Array, options?: BrotliOptions): Uint8Array;
-  export function brotliDecompressSync(input: Uint8Array, options?: BrotliOptions): Uint8Array;
+  export function brotliCompressSync(
+    input: Uint8Array,
+    options?: BrotliOptions,
+  ): Uint8Array<ArrayBuffer>;
+  export function brotliDecompressSync(
+    input: Uint8Array,
+    options?: BrotliOptions,
+  ): Uint8Array<ArrayBuffer>;
   export function gunzipSync(
     input: Uint8Array,
     options?: { readonly finishFlush?: number },

@@ -1,7 +1,8 @@
 import { sha256Hex } from '@stayingupwind/core/artifact';
 import { MAX_MANIFEST_BYTES, type ProjectManifest } from '@stayingupwind/core/manifest';
 import { releaseStream } from '@stayingupwind/core/util';
-import { kvManifestKey, r2ManifestKey } from '@stayingupwind/host/storage';
+import { decodeDocumentManifestBrotli } from '@stayingupwind/host/manifest-brotli';
+import { kvBrotliManifestKey, kvManifestKey, r2ManifestKey } from '@stayingupwind/host/storage';
 
 import type { EdgeBindings } from '../bindings.ts';
 import { CacheBody, type RecordBytes } from '../cache/cache-body.ts';
@@ -151,8 +152,8 @@ async function kvManifest(
   env: EdgeBindings,
   manifestId: string,
   cacheTtl: number,
-  local?: LocalRead,
-): Promise<Lookup<ArrayBuffer>> {
+  read: CopyOptions,
+): Promise<Lookup<RecordBytes>> {
   // The digest is taken inside the lookup, as the durable copy's is: a check that cannot be made
   // is the store's failure, said as one, and never a rejection the race between the stores would
   // carry to the request (`readCopies`).
@@ -160,16 +161,15 @@ async function kvManifest(
     'manifest',
     { manifestId },
     async (active) => {
-      const stored = await env.EDGE_STATE.get(kvManifestKey(manifestId), {
+      const brotli = read.documentEncoding === 'br';
+      const key = brotli ? kvBrotliManifestKey(manifestId) : kvManifestKey(manifestId);
+      const stored = await env.EDGE_STATE.get(key, {
         type: 'arrayBuffer',
         cacheTtl,
       });
-      return stored !== null &&
-        active() &&
-        local?.won !== true &&
-        (await takenUnder(stored, manifestId, 'kv'))
-        ? stored
-        : undefined;
+      if (stored === null || !active() || read.local?.won === true) return;
+      const bytes = brotli ? decodeDocumentManifestBrotli(new Uint8Array(stored)) : stored;
+      return (await takenUnder(bytes, manifestId, 'kv')) ? bytes : undefined;
     },
     MANIFEST_READ_BUDGET_MS,
   );
@@ -177,7 +177,7 @@ async function kvManifest(
 
 /** What the two stores answered: `kv` is left out only when the durable copy won the race. */
 interface StoredCopies {
-  readonly kv: Lookup<ArrayBuffer> | undefined;
+  readonly kv: Lookup<RecordBytes> | undefined;
   /** Left out when it was not asked: KV had the manifest before the mark. */
   readonly durable: Lookup<RecordBytes> | undefined;
 }
@@ -247,7 +247,7 @@ async function readStoredCopies(
     live && read.settled && SHA256_HEX.test(manifestId)
       ? DIGEST_MANIFEST_KV_CACHE_TTL_SECONDS
       : MANIFEST_KV_CACHE_TTL_SECONDS;
-  const kv = kvManifest(env, manifestId, cacheTtl, read.local);
+  const kv = kvManifest(env, manifestId, cacheTtl, read);
   const mark = live ? markAfter(MANIFEST_HEDGE_MS) : undefined;
   const early = await (mark === undefined ? kv : Promise.race([kv, mark.passed]));
   mark?.clear();
@@ -338,6 +338,7 @@ export async function rememberCopy(
 }
 
 interface CopyOptions {
+  readonly documentEncoding: 'br' | undefined;
   readonly live: boolean;
   readonly settled: boolean;
   readonly keep: HoldRefresh | undefined;

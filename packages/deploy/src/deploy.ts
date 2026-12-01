@@ -36,7 +36,11 @@ import {
   unplaceable,
 } from './delivery.ts';
 import { deploymentFingerprintOf } from './fingerprint.ts';
-import { type PublishedManifestViews, storedManifests } from './manifest-views.ts';
+import {
+  publishDocumentEncoding,
+  type PublishedManifestViews,
+  storedManifests,
+} from './manifest-views.ts';
 import {
   assembleManifest,
   oversizedManifest,
@@ -672,7 +676,11 @@ export async function publishDeployment(
     {
       fingerprint: manifest.deployment,
       manifestId: staged.manifestId,
-      manifestViews,
+      manifestViews: await publishDocumentEncoding(
+        target.edgeState,
+        manifestViews,
+        staged.manifestViews?.document,
+      ),
       requiresGate: manifest.gates !== undefined,
       policyId: input.policy.id,
       app: manifest.app,

@@ -11,7 +11,8 @@ import {
   VALIDATION_HEADER,
 } from '@stayingupwind/core/request';
 import type { EdgePointer } from '@stayingupwind/host/delivery';
-import { kvManifestKey } from '@stayingupwind/host/storage';
+import { encodeDocumentManifestBrotli } from '@stayingupwind/host/manifest-brotli';
+import { kvBrotliManifestKey, kvManifestKey, r2ManifestKey } from '@stayingupwind/host/storage';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { assert, describe, expect, it, vi } from 'vitest';
@@ -135,6 +136,60 @@ async function setup(
 }
 
 describe('request-specific manifest reads', () => {
+  it('reads only the advertised Brotli key for HTML, and reuses the decoded view', async () => {
+    const { bytes, keys, read, views, pointer, full } = await setup();
+    const raw = bytes.get(kvManifestKey(views.document));
+    assert(raw !== undefined);
+    const packed = encodeDocumentManifestBrotli(new TextDecoder().decode(raw));
+    assert(packed !== undefined);
+    const key = kvBrotliManifestKey(views.document);
+    bytes.set(key, new Uint8Array(packed).buffer);
+    const active = { ...pointer, manifestViews: { ...views, documentEncoding: 'br' as const } };
+    const state = await read(navigation('/'), active);
+    expect(state.manifestId).toBe(full);
+    expect(state.manifest?.routes['/']?.preloads).toBeDefined();
+    await read(navigation('/'), active);
+    expect(keys()).toStrictEqual([key]);
+  });
+
+  it('reads the ordinary KV bytes for Flight when it shares the document digest', async () => {
+    const { keys, read, views, pointer } = await setup();
+    const state = await read(navigation('/', { headers: FLIGHT }), {
+      ...pointer,
+      manifestViews: { ...views, flight: views.document, documentEncoding: 'br' },
+    });
+    expect(state.mode).toBe('edge');
+    expect(keys()).toStrictEqual([kvManifestKey(views.document)]);
+  });
+
+  it.each(['missing', 'truncated', 'wrong digest'] as const)(
+    'recovers the original document from the bucket when the encoded KV value is %s',
+    async (fault) => {
+      const { bytes, keys, read, views, pointer } = await setup();
+      const raw = bytes.get(kvManifestKey(views.document));
+      assert(raw !== undefined);
+      const key = kvBrotliManifestKey(views.document);
+      if (fault === 'truncated') bytes.set(key, new Uint8Array([0]).buffer);
+      if (fault === 'wrong digest') {
+        const other = encodeDocumentManifestBrotli('other'.repeat(100));
+        assert(other !== undefined);
+        bytes.set(key, new Uint8Array(other).buffer);
+      }
+      const durableKey = r2ManifestKey(views.document);
+      await env.ARTIFACTS.put(durableKey, raw);
+      try {
+        const state = await read(navigation('/'), {
+          ...pointer,
+          manifestViews: { ...views, documentEncoding: 'br' },
+        });
+        expect(state.manifest?.routes['/']?.preloads).toBeDefined();
+        expect(keys()).toStrictEqual([key]);
+      } finally {
+        await env.ARTIFACTS.delete(durableKey);
+      }
+    },
+  );
+
   it.each([
     ['document', {}, false, true],
     ['segment', SEGMENT, true, false],

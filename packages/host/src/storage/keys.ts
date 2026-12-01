@@ -25,6 +25,11 @@ export function kvManifestKey(manifestId: string): string {
   return `manifest:${manifestId}`;
 }
 
+/** A Brotli rendering of the document view, named by its uncompressed JSON digest. */
+export function kvBrotliManifestKey(manifestId: string): string {
+  return `manifest:br:${manifestId}`;
+}
+
 /**
  * Where a manifest's durable copy is kept in the bucket. It is written before the KV entry, and the
  * bucket is consistent where KV is not: it is what a reader falls back to when a data center's KV

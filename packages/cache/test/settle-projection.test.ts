@@ -17,6 +17,11 @@ import { wantedRecords } from '../src/scope/commit-record.ts';
 import { NO_HISTORY, NOTHING_PUBLISHED } from '../src/scope/history.ts';
 import { planInvalidate } from '../src/scope/invalidations.ts';
 import type { BlobStore } from '../src/scope/io.ts';
+import {
+  confirmRecordCopy,
+  deliverRecordCopyPurges,
+  retireRecordCopyRevisions,
+} from '../src/scope/record-copy-purges.ts';
 import { applySchema } from '../src/scope/schema.ts';
 import { applySeedScope, planSeedEntries } from '../src/scope/seed.ts';
 import { countSettleFailures } from '../src/scope/settle-retry.ts';
@@ -186,6 +191,33 @@ async function fixture(storage: DurableObjectStorage, scopeId: string) {
 }
 
 describe('the projection acknowledgment boundary', () => {
+  it('durably retires only registered older revisions and retries a failed hand-off', async () => {
+    await inScope(async (storage, scopeId) => {
+      const { deps, entryId } = await fixture(storage, scopeId);
+      const purge = vi.fn(
+        async (_scopeId: string, _records: readonly { entryId: string; revision: number }[]) => {},
+      );
+      expect(confirmRecordCopy(storage.sql, entryId, 2, NOW)).toBe(false);
+      expect(confirmRecordCopy(storage.sql, entryId, 3, NOW)).toBe(true);
+      expect(confirmRecordCopy(storage.sql, entryId, 3, NOW)).toBe(true);
+      retireRecordCopyRevisions(storage.sql, [{ entryId, kvRevision: 3 }]);
+      expect(await deliverRecordCopyPurges(deps, purge)).toBe('done');
+      expect(purge).not.toHaveBeenCalled();
+
+      storage.sql.exec('UPDATE entries SET record_revision = 4 WHERE entry_id = ?', entryId);
+      const next = { entryId, kvRevision: 4 };
+      storage.transactionSync(() => retireRecordCopyRevisions(storage.sql, [next]));
+      expect(confirmRecordCopy(storage.sql, entryId, 3, NOW)).toBe(false);
+      expect(confirmRecordCopy(storage.sql, entryId, 4, NOW)).toBe(true);
+      purge.mockRejectedValueOnce(new Error('host unavailable'));
+      expect(await deliverRecordCopyPurges(deps, purge)).toBe('failed');
+      expect(await deliverRecordCopyPurges(deps, purge)).toBe('done');
+      expect(await deliverRecordCopyPurges(deps, purge)).toBe('done');
+      expect(purge).toHaveBeenCalledTimes(2);
+      expect(purge).toHaveBeenNthCalledWith(2, scopeId, [{ entryId, revision: 3 }]);
+    });
+  });
+
   it('waits for its record and tag, then acknowledges before history', async () => {
     await inScope(async (storage, scopeId) => {
       const f = await fixture(storage, scopeId);

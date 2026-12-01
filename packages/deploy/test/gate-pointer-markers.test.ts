@@ -5,8 +5,9 @@ import {
   serializeManifest,
 } from '@stayingupwind/core/manifest';
 import { DEFAULT_DELIVERY_POLICY, edgePointerSchema } from '@stayingupwind/host/delivery';
-import { kvManifestKey, r2ManifestKey } from '@stayingupwind/host/storage';
-import { describe, expect, it, vi } from 'vitest';
+import { decodeDocumentManifestBrotli } from '@stayingupwind/host/manifest-brotli';
+import { kvBrotliManifestKey, kvManifestKey, r2ManifestKey } from '@stayingupwind/host/storage';
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import { type DeployTarget, publishDeployment } from '../src/deploy.ts';
 import { requestManifestFields } from '../src/manifest-views.ts';
@@ -169,7 +170,11 @@ describe('publication of request-specific manifests', () => {
     const kv = kvManifestKey(document.id);
     const r2 = r2ManifestKey(document.id);
 
-    expect(pointer.manifestViews).toStrictEqual({ document: document.id, flight: document.id });
+    expect(pointer.manifestViews).toStrictEqual({
+      document: document.id,
+      flight: document.id,
+      documentEncoding: 'br',
+    });
     expect(JSON.stringify(edgePointerSchema.parse(pointer))).toBe(JSON.stringify(pointer));
     expect(pointer).toMatchObject({
       manifestId: staged.manifestId,
@@ -180,6 +185,11 @@ describe('publication of request-specific manifests', () => {
     expect(r2Writes.mock.calls.filter(([key]) => key === r2)).toHaveLength(1);
     expect(new TextDecoder().decode(await subject.target.bucket.get(r2))).toBe(document.serialized);
     expect(new TextDecoder().decode(await subject.target.edgeState.get(kv))).toBe(
+      document.serialized,
+    );
+    const compressed = await subject.target.edgeState.get(kvBrotliManifestKey(document.id));
+    assert(compressed !== undefined);
+    expect(new TextDecoder().decode(decodeDocumentManifestBrotli(compressed))).toBe(
       document.serialized,
     );
     await expect(
@@ -196,6 +206,18 @@ describe('publication of request-specific manifests', () => {
       code: 'bundle_invalid',
     });
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('withholds the pointer when the verified Brotli sidecar is not available yet', async () => {
+    const { subject, staged, document } = await stagedWithViews();
+    const key = kvBrotliManifestKey(document.id);
+    const original = subject.target.edgeState.get.bind(subject.target.edgeState);
+    vi.spyOn(subject.target.edgeState, 'get').mockImplementation((name) =>
+      name === key ? Promise.resolve(undefined) : original(name),
+    );
+    await expect(publishDeployment(subject.target, staged, publishInput)).rejects.toThrow(
+      'does not show what was written to it yet',
+    );
   });
 
   it.each(['bucket', 'edgeState'] as const)(

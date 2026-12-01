@@ -45,7 +45,7 @@ function withRecoveryPermitted(pack: DecodedGenerationPack): DecodedGenerationPa
 export type Origin =
   | { readonly kind: 'kv' | 'authority' }
   /** This data center's copy, whose stamp says which revision it holds. */
-  | { readonly kind: 'copy'; readonly revision: number };
+  | { readonly kind: 'copy'; readonly revision: number; readonly extendedOnly: boolean };
 
 /** A record decoded and held by this isolate, or why it is not held. */
 export type Adoption =
@@ -162,7 +162,12 @@ export async function adoptDecoded(
   const readAt = edge.runtime.now();
   // There is a record, condemned or not: an absence held of it no longer stands.
   edge.runtime.memory.absentRecords.delete(read.recordKey);
-  if (isInvalidated(edge.runtime.memory, pack, edge.app?.deploymentId)) {
+  // An extension-only hit belongs to this anonymous navigation. Other kinds of
+  // requests use the ordinary copy lifetime; sharing it in memory would bypass that check.
+  if (
+    (from.origin.kind === 'copy' && from.origin.extendedOnly) ||
+    isInvalidated(edge.runtime.memory, pack, edge.app?.deploymentId)
+  ) {
     // Answered, not held: a record held is served past its hold however long ago it was read, and an
     // invalidation reached this one (`isInvalidated`) — a read that set out before it was taken in,
     // or one KV or the copy answered from before it. Nothing is put in place, so `read.adopted`

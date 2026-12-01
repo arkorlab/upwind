@@ -1,4 +1,4 @@
-import { SHA256_HEX_LENGTH, sha256HexOfText } from '@stayingupwind/core/artifact';
+import { SHA256_HEX_LENGTH, sha256Hex, sha256HexOfText } from '@stayingupwind/core/artifact';
 import {
   fromStoredManifest,
   type ManifestViews,
@@ -7,13 +7,18 @@ import {
   serializeManifest,
 } from '@stayingupwind/core/manifest';
 import { encodeUtf8 } from '@stayingupwind/core/util';
+import {
+  decodeDocumentManifestBrotli,
+  encodeDocumentManifestBrotli,
+} from '@stayingupwind/host/manifest-brotli';
+import { kvBrotliManifestKey } from '@stayingupwind/host/storage';
 
-import type { StagedDeployment } from './deploy.ts';
+import type { DeployNamespace, StagedDeployment } from './deploy.ts';
 import { oversizedManifest } from './manifest-size.ts';
 import { DeployRefusalError } from './refusal.ts';
 
 const REQUEST_MANIFEST_KINDS = ['document', 'segment', 'flight'] as const;
-type ManifestKind = keyof ManifestViews;
+type ManifestKind = (typeof REQUEST_MANIFEST_KINDS)[number];
 
 interface StoredView {
   readonly id: string;
@@ -21,6 +26,28 @@ interface StoredView {
 }
 
 export type PublishedManifestViews = Partial<Record<ManifestKind, StoredView>>;
+
+/** Advertise the alternate KV key only after its contents expand to the selected document. */
+export async function publishDocumentEncoding(
+  kv: DeployNamespace,
+  views: ManifestViews | undefined,
+  document: StoredView | undefined,
+): Promise<ManifestViews | undefined> {
+  if (document === undefined || views?.document !== document.id) return views;
+  const encoded = encodeDocumentManifestBrotli(document.serialized);
+  if (encoded === undefined) return views;
+  const key = kvBrotliManifestKey(document.id);
+  await kv.put(key, encoded);
+  const stored = await kv.get(key);
+  if (stored === undefined)
+    throw new Error(`${key} does not show what was written to it yet; publish it again`);
+  if ((await sha256Hex(decodeDocumentManifestBrotli(stored))) !== document.id) {
+    throw new DeployRefusalError(`${key} does not hold what was written to it`, {
+      code: 'bundle_invalid',
+    });
+  }
+  return { ...views, documentEncoding: 'br' };
+}
 
 function projectedRoute(route: RouteEntry, kind: ManifestKind): RouteEntry {
   const dropSegments = kind !== 'segment' && route.segments !== undefined;
@@ -113,7 +140,7 @@ export async function storedManifests(
     });
   }
   const expected = await requestViewsOf(manifest, staged.serialized);
-  const ids: Partial<Record<keyof ManifestViews, string>> = {};
+  const ids: Partial<Record<ManifestKind, string>> = {};
   for (const kind of REQUEST_MANIFEST_KINDS) {
     const candidate = staged.manifestViews[kind];
     if (candidate === undefined) continue;

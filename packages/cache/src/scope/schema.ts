@@ -12,6 +12,14 @@
 
 /** Applied in order (`applySchema`); each statement is idempotent. */
 const STATEMENTS: readonly string[] = [
+  // A confirmed copy may be retained by any number of data centers. Its exact revision
+  // stays owed to the host until delivery succeeds or every granted copy has expired.
+  `CREATE TABLE IF NOT EXISTS record_copy_interests (
+    entry_id TEXT NOT NULL, revision INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    obsolete INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(entry_id, revision)
+  )`,
+  `CREATE INDEX IF NOT EXISTS record_copy_obsolete ON record_copy_interests(obsolete, entry_id, revision)`,
+  `CREATE INDEX IF NOT EXISTS record_copy_expiry ON record_copy_interests(expires_at)`,
   `CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

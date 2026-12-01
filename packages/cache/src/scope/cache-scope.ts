@@ -38,6 +38,7 @@ import {
   readHead,
   resolveEntry,
 } from './reads.ts';
+import { confirmRecordCopy, type RecordCopyPurger } from './record-copy-purges.ts';
 import { isRepairPending, type RepairPending } from './repair-jobs.ts';
 import { RepairRunner } from './repair-runner.ts';
 import {
@@ -107,6 +108,11 @@ const UNKNOWN = { empty: { kind: 'unknown' } } as const;
  */
 const SEED = { seed: { kind: 'conflict', reason: 'the scope is retired' }, atOnce: true } as const;
 export class CacheScope extends DurableObject<CacheBindings> {
+  /** A host that can purge revision tags in every enabled zone supplies this sink. */
+  static readonly recordCopyPurgerOf: (env: CacheBindings) => RecordCopyPurger | undefined = () =>
+    undefined;
+  readonly #recordCopyPurger: RecordCopyPurger | undefined;
+
   /** The history a host keeps of each scope, made as each object is (`history.ScopeHistory`): none here. */
   static readonly historyOf: history.HistoryFactory = () => history.NO_HISTORY;
   readonly #mutations = new ScopeQueue();
@@ -136,6 +142,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
   constructor(ctx: DurableObjectState, env: CacheBindings) {
     super(ctx, env);
     this.#history = new.target.historyOf(env, () => this.#faults);
+    this.#recordCopyPurger = new.target.recordCopyPurgerOf(env);
     this.#scope = new ScopeContext(ctx, this.#history);
     this.#pipeline = new MutationPipeline({
       storage: this.ctx.storage,
@@ -189,6 +196,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
       sql: this.#sql,
       ...this.#scope.identity,
       kv: kvSink(this.env.CACHE_STATE, faults),
+      recordCopyPurger: this.#recordCopyPurger,
       blobs: this.#blobs(),
       history: this.#history,
       log: this.#log,
@@ -617,6 +625,12 @@ export class CacheScope extends DurableObject<CacheBindings> {
     return this.#scope.tables
       ? recordAnswers.readCurrentRecord(this.#deps(), entry, after)
       : undefined;
+  }
+
+  /** Record interest at the authority before an edge writes a long-lived copy of this revision. */
+  confirmRecordCopy(entryId: string, revision: number): boolean {
+    if (this.#recordCopyPurger === undefined) throw new Error('record copy purging unavailable');
+    return this.#scope.tables && confirmRecordCopy(this.#sql, entryId, revision, Date.now());
   }
 
   readEntry(entryId: string, now: number): Contract.ReadEntryResult {

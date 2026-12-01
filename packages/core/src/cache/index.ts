@@ -1,3 +1,6 @@
+/** Maximum lifetime of an authority-confirmed, individually purgeable document copy. */
+export const EXTENDED_RECORD_COPY_MS = 30 * 60_000;
+
 export {
   compactCacheArtifact,
   compactPackArtifact,

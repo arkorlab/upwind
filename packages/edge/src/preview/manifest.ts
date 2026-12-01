@@ -256,7 +256,7 @@ function localRead(
 }
 
 /** A plain resource request may use a resident manifest if its file table admits the URL. */
-export type RequestManifestView = keyof ManifestViews | 'static';
+export type RequestManifestView = Exclude<keyof ManifestViews, 'documentEncoding'> | 'static';
 
 /** A pointer's request-specific representation and the identity it must belong to. */
 export interface ManifestViewRead {
@@ -324,6 +324,7 @@ async function lookupView(
     runtime,
     selected,
     kind === 'document' ? options : durable,
+    kind === 'document' ? views.documentEncoding : undefined,
   );
   return result.kind === 'found' && accepts(result.value)
     ? result
@@ -349,6 +350,7 @@ async function lookupManifest(
   runtime: EdgeRuntime,
   manifestId: string,
   options: ManifestOptions,
+  documentEncoding?: 'br',
 ): Promise<Lookup<ProjectManifest>> {
   const holdAbsence = options.holdAbsence ?? true;
   const cached = held(runtime, manifestId);
@@ -369,6 +371,7 @@ async function lookupManifest(
   const copies = await readCopies(env, runtime, manifestId, {
     live: options.live ?? holdAbsence,
     settled,
+    documentEncoding,
     keep: options.keep,
     local: localRead(runtime, manifestId, copy),
   });

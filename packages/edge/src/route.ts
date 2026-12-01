@@ -2,6 +2,7 @@ import type { AppRuntime, ProjectManifest } from '@stayingupwind/core/manifest';
 import { MIDDLEWARE_DONE_HEADER } from '@stayingupwind/core/paas';
 import {
   classifyRequest,
+  isAnonymousDocumentNavigation,
   isWebSocketUpgrade,
   type ForwardingContext,
   PatternBudgetExceededError,
@@ -283,6 +284,14 @@ function edgeContextFor(
     cspStrictDynamic: state.cspStrictDynamic,
     cspReportingPath: state.cspReportingPath,
     cacheApi: state.cacheApi,
+    extendedRecordCopies:
+      state.cacheApiRetention === 'extended' &&
+      state.cacheApi &&
+      !state.validated &&
+      !state.privateDelivery &&
+      host.recordCopies !== undefined &&
+      isAnonymousDocumentNavigation(request.method, request.headers) &&
+      !host.credentials.headers.some((name) => request.headers.has(name)),
     privateDelivery: state.privateDelivery,
     assetMaxBytes: manifest.assetPolicy.maxBytes,
     projectId: state.projectId,
