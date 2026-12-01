@@ -181,6 +181,7 @@ async function copyStampsNow(
   edge: EdgeContext,
   recordKey: string,
   maxAgeMs: number,
+  allowConfirmed: boolean,
 ): Promise<CopyStamps | undefined> {
   try {
     const stamps = await withDeadline(
@@ -188,7 +189,7 @@ async function copyStampsNow(
       COPY_READ_BUDGET_MS,
       'record copy stamps read',
     );
-    return stamps !== undefined && young(edge.runtime.now(), stamps, maxAgeMs, true)
+    return stamps !== undefined && young(edge.runtime.now(), stamps, maxAgeMs, allowConfirmed)
       ? stamps
       : undefined;
   } catch (error) {
@@ -263,7 +264,8 @@ export async function dropCopyIf(
   maxAgeMs: number,
   condemned: (now: CopyStamps) => boolean,
 ): Promise<void> {
-  const now = await copyStampsNow(edge, recordKey, maxAgeMs);
+  const allowConfirmed = edge.extendedRecordCopies === true && !edge.privateDelivery;
+  const now = await copyStampsNow(edge, recordKey, maxAgeMs, allowConfirmed);
   if (now !== undefined && condemned(now)) {
     await dropCopy(edge, recordKey);
   }
@@ -316,7 +318,7 @@ export async function keepCopyAhead(
   keeping: { readonly maxAgeMs: number; readonly wanted: () => boolean },
 ): Promise<void> {
   const { maxAgeMs, wanted } = keeping;
-  const now = await copyStampsNow(edge, recordKey, maxAgeMs);
+  const now = await copyStampsNow(edge, recordKey, maxAgeMs, true);
   if (!wanted() || !worthKeeping(edge, now, record.revision, maxAgeMs)) {
     return;
   }
@@ -324,7 +326,10 @@ export async function keepCopyAhead(
   let confirmation: CopyRegistration | undefined;
   if (registration !== undefined) {
     const allowed = await registration.confirm();
-    if (allowed === false || !wanted()) return;
+    if (allowed === false || !wanted()) {
+      await dropCopyIf(edge, recordKey, maxAgeMs, (held) => held.revision <= record.revision);
+      return;
+    }
     if (allowed === true) confirmation = registration;
   }
   if (

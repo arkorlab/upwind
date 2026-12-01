@@ -155,7 +155,8 @@ describe('giving up a record copy after its existing read deadline', () => {
       },
       runtime: { ...test.edge.runtime, now: () => now },
     };
-    const recordKey = 'extended-retention';
+    const key = { scopeId: 'scope-copy', entryId: 'entry-copy' };
+    const recordKey = kvGenerationKey(key.scopeId, key.entryId);
     const request = new Request(recordCopyUrl(edge.host.names.cacheKeyHost, recordKey));
     await test.cache.delete(request);
     const bytes = new Uint8Array(await record(false));
@@ -187,6 +188,14 @@ describe('giving up a record copy after its existing read deadline', () => {
       );
       expect(put).toHaveBeenCalledTimes(1);
       expect(await readCopy(flight, recordKey, MAX_AGE_MS)).toBeUndefined();
+      await env.CACHE_STATE.delete(recordKey);
+      const load = await readGeneration(flight, key, {
+        ...DEFAULT_RUNTIME_CACHE_SETTINGS,
+        generations: 'on',
+        cacheApiMaxAgeMs: MAX_AGE_MS,
+      });
+      expect(load.kind).toBe('none');
+      await waitOnExecutionContext(flight.ctx);
       expect(await readCopy(edge, recordKey, MAX_AGE_MS)).toBeDefined();
       now += 14 * 60_000;
       expect(await readCopy(edge, recordKey, MAX_AGE_MS)).toBeUndefined();
@@ -235,6 +244,38 @@ describe('giving up a record copy after its existing read deadline', () => {
       }
     },
   );
+
+  it('removes a retained copy when renewal discovers it was superseded', async () => {
+    const test = await fixture();
+    let now = NOW;
+    const confirmRevision = vi.fn(async () => true);
+    const edge = {
+      ...test.edge,
+      extendedRecordCopies: true,
+      host: {
+        ...test.edge.host,
+        recordCopies: { cacheTagOf: () => 'scope-entry-r3', confirmRevision },
+      },
+      runtime: { ...test.edge.runtime, now: () => now },
+    };
+    const recordKey = 'changed-before-renewal';
+    const bytes = new Uint8Array(await record(false));
+    const decoded = decodeGenerationPack(bytes);
+    if (decoded.kind !== 'ok') throw new Error('invalid fixture');
+    const renew = () =>
+      keepCopyAhead(
+        edge,
+        recordKey,
+        { bytes, revision: 3, pack: decoded.pack },
+        { maxAgeMs: MAX_AGE_MS, wanted: () => true },
+      );
+    await renew();
+    now += 16 * 60_000;
+    expect(await readCopy(edge, recordKey, MAX_AGE_MS)).toBeDefined();
+    confirmRevision.mockResolvedValueOnce(false);
+    await renew();
+    expect(await readCopy(edge, recordKey, MAX_AGE_MS)).toBeUndefined();
+  });
 
   it('withdraws a retained revision when the authority superseded it during its put', async () => {
     const test = await fixture();

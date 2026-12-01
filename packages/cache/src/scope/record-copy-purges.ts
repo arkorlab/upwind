@@ -56,32 +56,32 @@ export function retireRecordCopyRevisions(
   );
 }
 
-/** Background settle: a restart or failed hand-off leaves the same revisions owed to the alarm. */
+/** The alarm retries obsolete revisions until every granted copy has exceeded its lifetime. */
 export async function deliverRecordCopyPurges(
   deps: SettleDeps,
   purge: RecordCopyPurger,
 ): Promise<'done' | 'more' | 'failed'> {
-  const { sql } = deps;
-  sql.exec('DELETE FROM record_copy_interests WHERE expires_at <= ?', deps.now());
-  const copies = sql
-    .exec<RecordCopyRevision & Record<string, SqlStorageValue>>(
-      'SELECT entry_id AS entryId, revision FROM record_copy_interests WHERE obsolete = 1 ORDER BY entry_id, revision LIMIT ?',
-      BATCH,
-    )
-    .toArray();
-  if (copies.length === 0) return 'done';
   try {
+    const { sql } = deps;
+    sql.exec('DELETE FROM record_copy_interests WHERE expires_at <= ?', deps.now());
+    const copies = sql
+      .exec<RecordCopyRevision & Record<string, SqlStorageValue>>(
+        'SELECT entry_id AS entryId, revision FROM record_copy_interests WHERE obsolete = 1 ORDER BY entry_id, revision LIMIT ?',
+        BATCH,
+      )
+      .toArray();
+    if (copies.length === 0) return 'done';
     await deps.continueSoon(PURGE_WATCHDOG_MS);
     await purge(deps.scopeId, copies);
-  } catch (error) {
-    deps.log.warn('record copy purge handoff failed', { detail: detailOf(error) });
-    return 'failed';
-  }
-  sql.exec(
-    `DELETE FROM record_copy_interests WHERE (entry_id,revision) IN
+    sql.exec(
+      `DELETE FROM record_copy_interests WHERE (entry_id,revision) IN
      (SELECT json_extract(value,'$.entryId'),json_extract(value,'$.revision') FROM json_each(?))
      AND obsolete = 1`,
-    JSON.stringify(copies),
-  );
-  return copies.length === BATCH ? 'more' : 'done';
+      JSON.stringify(copies),
+    );
+    return copies.length === BATCH ? 'more' : 'done';
+  } catch (error) {
+    deps.log.warn('record copy purge failed', { detail: detailOf(error) });
+    return 'failed';
+  }
 }

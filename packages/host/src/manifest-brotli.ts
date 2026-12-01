@@ -1,5 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- Worker consumers need the native module declarations without importing Node globals.
-/// <reference path="./manifest-zlib.d.ts" />
 // eslint-disable-next-line no-restricted-imports, import-x/no-nodejs-modules -- this storage codec runs in Node and in Workers with native Brotli support.
 import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 

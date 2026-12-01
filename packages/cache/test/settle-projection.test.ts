@@ -17,11 +17,8 @@ import { wantedRecords } from '../src/scope/commit-record.ts';
 import { NO_HISTORY, NOTHING_PUBLISHED } from '../src/scope/history.ts';
 import { planInvalidate } from '../src/scope/invalidations.ts';
 import type { BlobStore } from '../src/scope/io.ts';
-import {
-  confirmRecordCopy,
-  deliverRecordCopyPurges,
-  retireRecordCopyRevisions,
-} from '../src/scope/record-copy-purges.ts';
+import { acknowledge } from '../src/scope/projection-records.ts';
+import { confirmRecordCopy, deliverRecordCopyPurges } from '../src/scope/record-copy-purges.ts';
 import { applySchema } from '../src/scope/schema.ts';
 import { applySeedScope, planSeedEntries } from '../src/scope/seed.ts';
 import { countSettleFailures } from '../src/scope/settle-retry.ts';
@@ -203,14 +200,14 @@ describe('the projection acknowledgment boundary', () => {
       expect(confirmRecordCopy(storage.sql, entryId, 2, NOW)).toBe(false);
       expect(confirmRecordCopy(storage.sql, entryId, 3, NOW)).toBe(true);
       expect(confirmRecordCopy(storage.sql, entryId, 3, NOW)).toBe(true);
-      retireRecordCopyRevisions(storage.sql, [{ entryId, kvRevision: 3 }]);
+      expect(acknowledge(deps, [{ entryId, kvRevision: 3 }])).toEqual(new Set([entryId]));
       expect(await deliverRecordCopyPurges(deps, purge)).toBe('done');
       expect(purge).not.toHaveBeenCalled();
       expect(continueSoon).not.toHaveBeenCalled();
 
       storage.sql.exec('UPDATE entries SET record_revision = 4 WHERE entry_id = ?', entryId);
       const next = { entryId, kvRevision: 4 };
-      storage.transactionSync(() => retireRecordCopyRevisions(storage.sql, [next]));
+      expect(acknowledge(deps, [next])).toEqual(new Set([entryId]));
       expect(confirmRecordCopy(storage.sql, entryId, 3, NOW)).toBe(false);
       expect(confirmRecordCopy(storage.sql, entryId, 4, NOW)).toBe(true);
       purge.mockRejectedValueOnce(new Error('host unavailable'));

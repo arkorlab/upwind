@@ -16,6 +16,7 @@ declare module 'node:zlib' {
   interface BrotliOptions {
     readonly params?: Record<number, number>;
     readonly finishFlush?: number;
+    readonly maxOutputLength?: number;
   }
   /** A compressor as a Node stream: written to, flushed, ended; its output arrives as `data`. */
   interface CompressorStream {
