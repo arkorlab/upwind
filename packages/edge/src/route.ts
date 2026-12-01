@@ -284,6 +284,7 @@ function edgeContextFor(
     cspStrictDynamic: state.cspStrictDynamic,
     cspReportingPath: state.cspReportingPath,
     cacheApi: state.cacheApi,
+    cacheApiRetention: state.cacheApiRetention,
     extendedRecordCopies:
       state.cacheApiRetention === 'extended' &&
       state.cacheApi &&

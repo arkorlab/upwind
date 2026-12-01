@@ -74,6 +74,8 @@ export interface EdgeContext {
    * validation request, which reads no record at all.
    */
   readonly cacheApi: boolean;
+  /** A project with extended retention preserves document copies on other request kinds as well. */
+  readonly cacheApiRetention?: 'extended' | undefined;
   /** Set only on opted-in public anonymous document navigations. */
   readonly extendedRecordCopies?: boolean | undefined;
   /**

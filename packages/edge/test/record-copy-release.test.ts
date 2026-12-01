@@ -148,6 +148,7 @@ describe('giving up a record copy after its existing read deadline', () => {
     let now = NOW;
     const edge = {
       ...test.edge,
+      cacheApiRetention: 'extended' as const,
       extendedRecordCopies: true,
       host: {
         ...test.edge.host,
@@ -197,8 +198,21 @@ describe('giving up a record copy after its existing read deadline', () => {
       expect(load.kind).toBe('none');
       await waitOnExecutionContext(flight.ctx);
       expect(await readCopy(edge, recordKey, MAX_AGE_MS)).toBeDefined();
-      now += 14 * 60_000;
-      expect(await readCopy(edge, recordKey, MAX_AGE_MS)).toBeUndefined();
+      const expired = { ...edge, runtime: { ...edge.runtime, now: () => NOW + 30 * 60_000 } };
+      expect(await readCopy(expired, recordKey, MAX_AGE_MS)).toBeUndefined();
+
+      const standard = { ...flight, cacheApiRetention: undefined };
+      await keepCopyAhead(
+        standard,
+        recordKey,
+        { bytes, revision: 3, pack: decoded.pack },
+        { maxAgeMs: MAX_AGE_MS, wanted: () => true },
+      );
+      expect(put).toHaveBeenCalledTimes(2);
+      expect(put.mock.calls[1]?.[1].headers.has('cache-tag')).toBe(false);
+      expect(await readCopy(standard, recordKey, MAX_AGE_MS)).toBeDefined();
+      now += MAX_AGE_MS;
+      expect(await readCopy(standard, recordKey, MAX_AGE_MS)).toBeUndefined();
     } finally {
       await test.cache.delete(request);
     }
@@ -214,6 +228,7 @@ describe('giving up a record copy after its existing read deadline', () => {
       let now = NOW;
       const edge = {
         ...test.edge,
+        cacheApiRetention: 'extended' as const,
         extendedRecordCopies: true,
         host: {
           ...test.edge.host,
@@ -251,6 +266,7 @@ describe('giving up a record copy after its existing read deadline', () => {
     const confirmRevision = vi.fn(async () => true);
     const edge = {
       ...test.edge,
+      cacheApiRetention: 'extended' as const,
       extendedRecordCopies: true,
       host: {
         ...test.edge.host,
@@ -285,6 +301,7 @@ describe('giving up a record copy after its existing read deadline', () => {
       .mockResolvedValueOnce(false);
     const edge = {
       ...test.edge,
+      cacheApiRetention: 'extended' as const,
       extendedRecordCopies: true,
       host: {
         ...test.edge.host,

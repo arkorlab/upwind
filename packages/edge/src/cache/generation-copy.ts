@@ -95,7 +95,10 @@ async function matchStamped(
     releaseStream(hit.body, 'a record copy without its stamps');
     return undefined;
   }
-  const confirmedUntil = stampOf(hit.headers.get(CONFIRMED_UNTIL_HEADER));
+  const confirmedUntil =
+    edge.cacheApiRetention === 'extended'
+      ? stampOf(hit.headers.get(CONFIRMED_UNTIL_HEADER))
+      : undefined;
   return {
     hit,
     stamps:
