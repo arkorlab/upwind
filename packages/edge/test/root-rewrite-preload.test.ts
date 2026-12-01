@@ -140,7 +140,7 @@ describe('a declared document rewrite can start a record read beside middleware'
 
     expect(response.status).toBe(307);
     expect(trace).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ usedForDocument: false, source: 'none' }),
+      expect.objectContaining({ abandoned: true, source: 'none' }),
     );
   });
 

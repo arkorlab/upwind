@@ -385,7 +385,7 @@ export async function loadGeneration(
     const sample = sampleDocumentRecord(edge, key);
     if (sample !== undefined) {
       const load = readGeneration(edge, key, settings, { ...options, documentSample: sample });
-      sample.document(true);
+      sample.routed('selected');
       sample.observe(load);
       return load;
     }

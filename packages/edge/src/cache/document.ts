@@ -464,7 +464,7 @@ export async function serveCachedDocument(incoming: CachedDocumentInput): Promis
     startRecordRead(incoming.edge, incoming.key, incoming.settings, buildForRead(incoming));
   const input = read.shell === undefined ? incoming : withShellAccounting(incoming);
   const { edge, key } = input;
-  read.sample?.document(true);
+  read.sample?.routed('selected');
   const load = await read.load;
   const memberLoad = await memberInHand(edge, input.member, load);
   // The two reads ran side by side, and a member's read in hand was waited for after the class

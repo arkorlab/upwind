@@ -189,7 +189,7 @@ function abandon(edge: EdgeContext, preload: Preload | undefined): void {
     abandonShellRead(edge, preload.read);
     return;
   }
-  preload.read.sample?.document(false);
+  preload.read.sample?.routed('abandoned');
   edge.ctx.waitUntil(preload.read.load);
   if (preload.read.shell !== undefined) {
     abandonShellRead(edge, preload.read.shell);

@@ -407,7 +407,7 @@ function streamReads() {
 
 function documentRead(test: Awaited<ReturnType<typeof fixture>>, edge = test.edge) {
   const read = startRecordRead(edge, KEY, test.settings, undefined);
-  read.sample?.document(true);
+  read.sample?.routed('selected');
   return read.load;
 }
 
@@ -471,7 +471,7 @@ describe('sampled foreground document record reads', () => {
       kvMs: 20,
       bytes: current.bytes.byteLength,
       outcome: 'bytes',
-      usedForDocument: true,
+      abandoned: false,
       source: 'kv',
     });
 
@@ -517,7 +517,7 @@ describe('sampled foreground document record reads', () => {
           bytes: bytes.byteLength,
           outcome: 'bytes',
           source: 'kv',
-          usedForDocument: true,
+          abandoned: false,
         }),
       );
 
@@ -567,7 +567,7 @@ describe('sampled foreground document record reads', () => {
       bytes: 0,
       outcome: 'none',
       source: 'none',
-      usedForDocument: true,
+      abandoned: false,
     });
 
     await waitOnExecutionContext(test.edge.ctx);
@@ -600,7 +600,7 @@ describe('sampled foreground document record reads', () => {
       kvMs: 0,
       bytes: 0,
       outcome: 'none',
-      usedForDocument: true,
+      abandoned: false,
       source: 'cache-api',
     });
   });
@@ -646,7 +646,7 @@ describe('sampled foreground document record reads', () => {
       kvMs: failure === 'timeout' ? 2000 : 47,
       bytes: 2,
       outcome: failure === 'timeout' ? 'timeout' : 'failed',
-      usedForDocument: true,
+      abandoned: false,
       source: 'unavailable',
     });
     expect(test.edge.runtime.memory.generations.get(RECORD_KEY)).toBeUndefined();

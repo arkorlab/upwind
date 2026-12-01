@@ -29,10 +29,12 @@ import {
   buildProjectManifest,
   compactManifestForStorage,
   documentRewriteEntry,
+  literalDocumentPath,
   literalDocumentRequestPath,
   type ProjectManifest,
   type RouteEntry,
   serializeManifest,
+  spellsPrefixOf,
   type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
 import { BuildTagBudget } from '@stayingupwind/host/bundle';
@@ -413,7 +415,7 @@ function rootRewriteFor(
   return id !== undefined && resumable.has(id) ? { rootRewriteHint: pathname } : {};
 }
 
-/** Keep the hint only if its configured spelling reaches a concrete document in the final table. */
+/** Whether the configured prefix can lead to a concrete resumable document in the final table. */
 function checkDocumentRewriteHint(manifest: ProjectManifest): void {
   const hint = manifest.documentRewriteHint;
   if (hint === undefined) return;
@@ -431,6 +433,16 @@ function checkDocumentRewriteHint(manifest: ProjectManifest): void {
     const suffix = spelling.split('/').slice(prefixSegments);
     const requested = [hint.toPrefix, ...suffix].join('/');
     if (documentRewriteEntry(manifest, requested) !== undefined) return;
+    // An exact key may shadow this spelling while another spelling of the suffix reaches the
+    // decoded member. Leave that choice to the request; the configured prefix stays fixed.
+    if (
+      name !== requested &&
+      name === route.pathname &&
+      name.length > prefix.length &&
+      literalDocumentPath(requested) &&
+      spellsPrefixOf(manifest.spelledPrefix, requested, name)
+    )
+      return;
   }
   delete manifest.documentRewriteHint;
 }

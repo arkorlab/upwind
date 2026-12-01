@@ -69,11 +69,11 @@ export interface DocumentRecordTiming {
   readonly bytes: number;
   readonly outcome: 'bytes' | 'none' | 'failed' | 'timeout';
   /**
-   * True when the document response decision consumed the lookup, including a miss or failure
-   * that handed rendering to the Function. False when routing discarded a predicted read.
-   * KV can finish behind a winning local copy; its elapsed time then extends past that decision.
+   * True when routing discarded an early lookup. False when the document decision consumed
+   * the result, including a miss or failure that handed rendering to the Function.
+   * KV can finish behind a winning local copy, extending its elapsed time past that decision.
    */
-  readonly usedForDocument: boolean;
+  readonly abandoned: boolean;
   /** The foreground record lookup's result. A copy may have already answered while KV ran. */
   readonly source: 'kv' | 'cache-api' | 'memory' | 'unavailable' | 'unusable' | 'none';
 }

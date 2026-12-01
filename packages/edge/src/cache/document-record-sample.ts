@@ -19,7 +19,7 @@ export class DocumentRecordSample {
   #reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   #outcome: Outcome | undefined;
   #source: DocumentRecordTiming['source'] | undefined;
-  #usedForDocument: boolean | undefined;
+  #abandoned: boolean | undefined;
   #bytes = 0;
 
   constructor(now: () => number, report: (timing: DocumentRecordTiming) => void) {
@@ -37,7 +37,7 @@ export class DocumentRecordSample {
       this.#endedAt === undefined ||
       this.#outcome === undefined ||
       this.#source === undefined ||
-      this.#usedForDocument === undefined
+      this.#abandoned === undefined
     ) {
       return;
     }
@@ -51,7 +51,7 @@ export class DocumentRecordSample {
         bytes: this.#bytes,
         outcome: this.#outcome,
         source: this.#source,
-        usedForDocument: this.#usedForDocument,
+        abandoned: this.#abandoned,
       });
     } catch {
       // Losing a diagnostic must preserve the existing response and background copy confirmation.
@@ -135,9 +135,9 @@ export class DocumentRecordSample {
   }
 
   /** A guess may finish before middleware either uses or abandons it. */
-  document(used: boolean): void {
-    if (this.#usedForDocument !== undefined) return;
-    this.#usedForDocument = used;
+  routed(decision: 'selected' | 'abandoned'): void {
+    if (this.#abandoned !== undefined) return;
+    this.#abandoned = decision === 'abandoned';
     this.#publish();
   }
 

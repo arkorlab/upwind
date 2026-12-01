@@ -1,8 +1,12 @@
 import { type DeploymentBundle, deploymentBundleSchema } from '@stayingupwind/core/bundle';
-import { parseProjectManifest } from '@stayingupwind/core/manifest';
+import {
+  documentRewriteEntry,
+  findRouteEntry,
+  parseProjectManifest,
+} from '@stayingupwind/core/manifest';
 import { describe, expect, it } from 'vitest';
 
-import { fixtureBundle, rootPrerender } from '../../core/test/fixtures/bundle.ts';
+import { fixtureBundle, rootPrerender, staticPrerender } from '../../core/test/fixtures/bundle.ts';
 import { assembleManifest } from '../src/manifest.ts';
 
 const ROUTE = '/[language]';
@@ -85,6 +89,41 @@ describe('publication of a document rewrite hint', () => {
       );
     },
   );
+
+  it('keeps alternative suffix spellings that can reach a shadowed resumable member', async () => {
+    const member = '/guides/café';
+    const shadow = '/guides/caf%C3%A9';
+    const bundle = build(member);
+    const withShadow = {
+      ...bundle,
+      prerenders: [
+        ...bundle.prerenders,
+        {
+          ...staticPrerender(),
+          id: shadow,
+          pathname: shadow,
+          route: shadow,
+          parentOutputId: shadow,
+        },
+      ],
+      entrypoints: [
+        ...bundle.entrypoints,
+        { id: shadow, pathname: shadow, kind: 'app-page' as const },
+      ],
+    };
+    const documentRewriteHint = { fromPrefix: '/start', toPrefix: '/guides' };
+    const manifest = await publish({ ...withShadow, documentRewriteHint });
+    const fixed = await publish({
+      ...withShadow,
+      documentRewriteHint: { fromPrefix: '/start', toPrefix: shadow },
+    });
+
+    expect(findRouteEntry(manifest, shadow)?.pathname).toBe(shadow);
+    expect(documentRewriteEntry(manifest, shadow)).toBeUndefined();
+    expect(documentRewriteEntry(manifest, '/guides/caf%c3%a9')?.pathname).toBe(member);
+    expect(manifest.documentRewriteHint).toStrictEqual(documentRewriteHint);
+    expect(fixed).not.toHaveProperty('documentRewriteHint');
+  });
 
   it.each(['/guides/a%2Fb', '/guides/a%252Fb', '/guides/%5Bslug%5D'])(
     'omits the prefix when the only descendant is ambiguous: %s',
