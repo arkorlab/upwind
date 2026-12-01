@@ -28,9 +28,13 @@ import {
   type BuildProjectManifestInput,
   buildProjectManifest,
   compactManifestForStorage,
+  documentRewriteEntry,
+  literalDocumentPath,
+  literalDocumentRequestPath,
   type ProjectManifest,
   type RouteEntry,
   serializeManifest,
+  spellsPrefixOf,
   type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
 import { BuildTagBudget } from '@stayingupwind/host/bundle';
@@ -411,6 +415,38 @@ function rootRewriteFor(
   return id !== undefined && resumable.has(id) ? { rootRewriteHint: pathname } : {};
 }
 
+/** Whether the configured prefix can lead to a concrete resumable document in the final table. */
+function checkDocumentRewriteHint(manifest: ProjectManifest): void {
+  const hint = manifest.documentRewriteHint;
+  if (hint === undefined) return;
+  const target = decodeURIComponent(hint.toPrefix);
+  const prefix = `${target}/`;
+  const prefixSegments = hint.toPrefix.split('/').length;
+  for (const route of Object.values(manifest.routes)) {
+    if (route.cache?.delivery !== 'resume') continue;
+    const spelling = literalDocumentRequestPath(route.pathname);
+    if (spelling === undefined) continue;
+    const name = decodeURIComponent(spelling);
+    if (name !== target && !name.startsWith(prefix)) continue;
+    // Keep the configured prefix as written. A decoded match alone would admit an escaped
+    // base path or locale that the router requires the request to spell literally.
+    const suffix = spelling.split('/').slice(prefixSegments);
+    const requested = [hint.toPrefix, ...suffix].join('/');
+    if (documentRewriteEntry(manifest, requested) !== undefined) return;
+    // An exact key may shadow this spelling while another spelling of the suffix reaches the
+    // decoded member. Leave that choice to the request; the configured prefix stays fixed.
+    if (
+      name !== requested &&
+      name === route.pathname &&
+      name.length > prefix.length &&
+      literalDocumentPath(requested) &&
+      spellsPrefixOf(manifest.spelledPrefix, requested, name)
+    )
+      return;
+  }
+  delete manifest.documentRewriteHint;
+}
+
 /**
  * Assemble the manifest from the build: one entry per edge-servable prerender.
  *
@@ -512,6 +548,7 @@ async function assembleWithin(
     ...(middlewareMatchers !== undefined && { middleware: { matchers: middlewareMatchers } }),
     ...routing,
     ...rootRewriteFor(bundle.rootRewriteHint, routes, resumable),
+    documentRewriteHint: bundle.documentRewriteHint,
     ...(headerRules.length > 0 && { headerRules }),
     ...(foldedHeaderRules !== undefined && { foldedHeaderRules }),
     // How the deployment's Functions fill a header's `$` references, which is how the edge fills
@@ -537,6 +574,7 @@ async function assembleWithin(
     ...gatesOf(bundle),
     ...(cached && { cache: { keySchemaVersion: KEY_SCHEMA_VERSION, scopeId: input.deploymentId } }),
   });
+  checkDocumentRewriteHint(built);
   const fitted = fitFileHeaders(built, input.compactManifestTables, input.compactExactPaths);
   const { manifest, serialized } = fitted;
   const refused = oversizedManifest(manifest, serialized);

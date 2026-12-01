@@ -12,6 +12,7 @@ import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
 import { buildWasInvalidated } from './build-invalidated.ts';
 import { condemnedIn } from './condemned.ts';
 import { decideGeneration, type GenerationDecision } from './decision.ts';
+import { type DocumentRecordSample, sampleDocumentRecord } from './document-record-sample.ts';
 import { followRegeneration, readAbsentRecordBehind } from './generation-current.ts';
 import { heldGeneration, readReplacementBehind, readServedAgain } from './generation-hold.ts';
 import { type GenerationKey, type GenerationLoad, readGeneration } from './generation-loader.ts';
@@ -54,6 +55,7 @@ import {
  * read beside it.
  */
 export interface RecordRead {
+  readonly sample?: DocumentRecordSample | undefined;
   readonly load: Promise<GenerationLoad>;
   /**
    * The build's shell, read beside a record this isolate holds nothing of, for a read that ends in
@@ -87,7 +89,14 @@ export function startRecordRead(
   if (held !== undefined) {
     return { load: Promise.resolve(held), shell: undefined };
   }
-  const load = readGeneration(edge, key, settings);
+  const sample = sampleDocumentRecord(edge, key);
+  const load = readGeneration(
+    edge,
+    key,
+    settings,
+    sample === undefined ? undefined : { documentSample: sample },
+  );
+  sample?.observe(load);
   // Nor while reads the request keeps past its answer are still out (`keptReadsOut`): a pointer's
   // refresh, a policy's, the slower of a manifest's two copies. Beside them, the shell's two would
   // take the last of the six requests a Worker may have waiting for headers, which the record's
@@ -96,7 +105,7 @@ export function startRecordRead(
     build === undefined || keptReadsOut(edge.ctx)
       ? undefined
       : loadShell(build.entry.shell, build.resolved.shell, edge);
-  return { load, shell };
+  return { load, shell, sample };
 }
 
 /** A record answers: the build's shell read beside it is left to finish, into memory. */
@@ -455,6 +464,7 @@ export async function serveCachedDocument(incoming: CachedDocumentInput): Promis
     startRecordRead(incoming.edge, incoming.key, incoming.settings, buildForRead(incoming));
   const input = read.shell === undefined ? incoming : withShellAccounting(incoming);
   const { edge, key } = input;
+  read.sample?.routed('selected');
   const load = await read.load;
   const memberLoad = await memberInHand(edge, input.member, load);
   // The two reads ran side by side, and a member's read in hand was waited for after the class

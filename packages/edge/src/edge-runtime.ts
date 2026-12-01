@@ -58,11 +58,37 @@ interface DeliveryTracing {
   startActiveSpan<T>(name: string, operation: (span: Pick<Span, 'end' | 'isTraced'>) => T): T;
 }
 
+/** Wall-clock intervals for one foreground document record read selected by the host. */
+export interface DocumentRecordTiming {
+  /** KV get until the first nonempty chunk, including any wait for the stream handle. */
+  readonly firstByteMs?: number | undefined;
+  /** First nonempty chunk through EOF. Absent on failures, misses and empty streams. */
+  readonly bodyMs?: number | undefined;
+  /** KV get through EOF, absence, failure or the existing deadline, before record validation. */
+  readonly kvMs: number;
+  readonly bytes: number;
+  readonly outcome: 'bytes' | 'none' | 'failed' | 'timeout';
+  /**
+   * True when routing discarded an early lookup. False when the document decision consumed
+   * the result, including a miss or failure that handed rendering to the Function.
+   * KV can finish behind a winning local copy, extending its elapsed time past that decision.
+   */
+  readonly abandoned: boolean;
+  /** The foreground record lookup's result. A copy may have already answered while KV ran. */
+  readonly source: 'kv' | 'cache-api' | 'memory' | 'unavailable' | 'unusable' | 'none';
+}
+
 /** What the edge reaches out with on a request; tests replace fetch, time, dispatch and the rest. */
 export interface EdgeRuntime {
   readonly fetchImpl: FetchImpl;
   readonly now: () => number;
   readonly memory: EdgeMemory;
+  /**
+   * Set only on requests the host samples. The host selects eligible methods and headers;
+   * a cold foreground document lookup for those requests reports here, including a shell-less
+   * member's own lookup. Whole Flight and background refreshes are separate reads.
+   */
+  readonly traceDocumentRecord?: ((timing: DocumentRecordTiming) => void) | undefined;
   /** Native Workers tracing for hosts that enable delivery spans. */
   readonly tracing?: DeliveryTracing | undefined;
   /**

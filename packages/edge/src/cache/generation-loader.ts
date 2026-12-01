@@ -10,6 +10,7 @@ import { inEdgeSpan } from '../observability/spans.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import type { RecordBytes } from './cache-body.ts';
 import { isInvalidated, transferInvalidations } from './condemned.ts';
+import type { DocumentRecordSample } from './document-record-sample.ts';
 import {
   type Adoption,
   adoptDecoded,
@@ -91,16 +92,22 @@ type KvAnswer =
  * KV cannot cancel this binding read. Late bytes/null and rejections are consumed here, before
  * any caller can note an answer, adopt bytes or change a copy. A failed read preserves held state.
  */
-function askKv(edge: EdgeContext, recordKey: string): Promise<KvAnswer> {
+function askKv(
+  edge: EdgeContext,
+  recordKey: string,
+  sample: DocumentRecordSample | undefined,
+): Promise<KvAnswer> {
   return new Promise((resolve, reject) => {
     let finished = false;
     const timer = setTimeout(() => {
+      sample?.finish('timeout');
       failed(new Error('delivery record read timed out'));
     }, RECORD_READ_BUDGET_MS);
     function finish(answer: KvAnswer): void {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
+      sample?.finish(answer.kind);
       resolve(answer);
     }
     function failed(error: unknown): void {
@@ -122,10 +129,11 @@ function askKv(edge: EdgeContext, recordKey: string): Promise<KvAnswer> {
     // The binding can throw before returning its Promise, as a host-provided shell read can.
     // eslint-disable-next-line sonarjs/no-try-promise
     try {
-      const operation = edge.env.CACHE_STATE.get(recordKey, {
-        type: 'arrayBuffer',
-        cacheTtl: KV_CACHE_TTL_SECONDS,
-      });
+      const binding = edge.env.CACHE_STATE;
+      const operation =
+        sample === undefined
+          ? binding.get(recordKey, { type: 'arrayBuffer', cacheTtl: KV_CACHE_TTL_SECONDS })
+          : sample.read(binding, recordKey, KV_CACHE_TTL_SECONDS);
       // Both outcomes settle this owner; a following catch would add another observer.
       // eslint-disable-next-line unicorn/prefer-then-catch
       void operation.then((bytes) => {
@@ -631,7 +639,7 @@ async function readStoredGeneration(
 ): Promise<GenerationLoad> {
   const startedAt = edge.runtime.now();
   const recordKey = kvGenerationKey(key.scopeId, key.entryId);
-  const kv = askKv(edge, recordKey);
+  const kv = askKv(edge, recordKey, options.documentSample);
   const maxAgeMs = copyMaxAgeMs(edge, settings);
   const heldAtStart = edge.runtime.memory.generations.get(recordKey);
   const heldRevision = heldAtStart?.pack.header.revision;

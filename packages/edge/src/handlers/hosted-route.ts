@@ -1,4 +1,5 @@
 import {
+  documentRewriteEntry,
   type ProjectManifest,
   rootRewriteEntry,
   type RouteEntry,
@@ -7,6 +8,7 @@ import {
   BYPASS_COOKIE_NAMES,
   bypassForHolds,
   hasBypassCookie,
+  isAnonymousDocumentNavigation,
   PREFETCH_HINT_HEADERS,
   RSC_HEADER,
 } from '@stayingupwind/core/request';
@@ -14,7 +16,12 @@ import { type HostCredentials, withoutHostCredentials } from '@stayingupwind/hos
 import { runtimeCacheOf } from '@stayingupwind/host/delivery';
 
 import type { GenerationKey } from '../cache/generation-loader.ts';
-import { type RewriteSeen, rewriteSeenKey, routeSuspectKey } from '../memory/caches.ts';
+import {
+  MAX_REMEMBERED_PATHNAME_CHARS,
+  type RewriteSeen,
+  rewriteSeenKey,
+  routeSuspectKey,
+} from '../memory/caches.ts';
 import { isDemoted } from '../preview/pointer.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import type { HostedDocumentInput } from './hosted-document.ts';
@@ -133,31 +140,59 @@ export function offTheEdge(
   return edge.runtime.memory.suspects.get(key) === true ? 'suspect' : undefined;
 }
 
-/** A cold root can overlap one record read with middleware, which still decides what is served. */
-export function rootHintTarget(
-  input: HostedDocumentInput,
-  seen: RewriteSeen | undefined,
-): { readonly entry: RouteEntry; readonly pathname: string; readonly guessed: true } | undefined {
-  const { manifest, classification, request, edge } = input;
+/** A prefix predicts only a concrete, individually indexed page with a resumable generation. */
+function prefixHintEntry(input: HostedDocumentInput): RouteEntry | undefined {
+  const { manifest, url, request, edge } = input;
+  const hint = manifest.documentRewriteHint;
+  const { pathname } = url;
   if (
-    seen !== undefined ||
-    manifest.rootRewriteHint === undefined ||
-    input.url.pathname !== '/' ||
-    classification.kind !== 'passthrough' ||
-    classification.reason !== 'route-not-proved' ||
-    request.method !== 'GET' ||
-    request.headers.get('sec-fetch-dest') !== 'document' ||
-    request.headers.get('sec-fetch-mode') !== 'navigate' ||
-    PREFETCH_HINT_HEADERS.some((header) => request.headers.has(header))
+    hint === undefined ||
+    pathname.length > MAX_REMEMBERED_PATHNAME_CHARS ||
+    edge.privateDelivery ||
+    (pathname !== hint.fromPrefix && !pathname.startsWith(`${hint.fromPrefix}/`))
   )
     return undefined;
 
-  const entry = rootRewriteEntry(manifest);
+  if (
+    !isAnonymousDocumentNavigation(request.method, request.headers) ||
+    edge.host.credentials.headers.some((name) => request.headers.has(name))
+  )
+    return undefined;
+  return documentRewriteEntry(manifest, hint.toPrefix + pathname.slice(hint.fromPrefix.length));
+}
+
+/** The existing root hint admits navigations whose middleware can choose a locale from a cookie. */
+function rootHintEntry({ request, manifest }: HostedDocumentInput): RouteEntry | undefined {
+  const { headers } = request;
+  return request.method === 'GET' &&
+    headers.get('sec-fetch-dest') === 'document' &&
+    headers.get('sec-fetch-mode') === 'navigate' &&
+    PREFETCH_HINT_HEADERS.every((name) => !headers.has(name))
+    ? rootRewriteEntry(manifest)
+    : undefined;
+}
+
+/** A cold navigation can overlap one record read with middleware, which still decides what is served. */
+export function rewriteHintTarget(
+  input: HostedDocumentInput,
+  seen: RewriteSeen | undefined,
+): { readonly entry: RouteEntry; readonly pathname: string; readonly guessed: true } | undefined {
+  const { manifest, classification, edge } = input;
+  const pathname = input.url.pathname;
+  if (
+    seen !== undefined ||
+    (pathname === '/' ? manifest.rootRewriteHint : manifest.documentRewriteHint) === undefined ||
+    classification.kind !== 'passthrough' ||
+    classification.reason !== 'route-not-proved'
+  )
+    return undefined;
+
+  const entry = pathname === '/' ? rootHintEntry(input) : prefixHintEntry(input);
   if (entry === undefined || offTheEdge(edge, entry) !== undefined) return undefined;
   if (generationKeyOf(input, entry) === undefined) return undefined;
   // Claim before starting the read. Even if middleware redirects every visitor, concurrent and
   // subsequent requests share the same bound as a learned rewrite (one memo lifetime).
-  edge.runtime.memory.rewritesSeen.set(rewriteSeenKey(edge.manifestId, '/'), {
+  edge.runtime.memory.rewritesSeen.set(rewriteSeenKey(edge.manifestId, pathname), {
     kind: 'hint-attempted',
   });
   return { entry, pathname: entry.pathname, guessed: true };

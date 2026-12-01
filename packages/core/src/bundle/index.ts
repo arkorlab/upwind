@@ -58,7 +58,10 @@ export {
   type WorkflowSpec,
 } from './schema.ts';
 export {
+  type DocumentRewriteHint,
+  documentRewriteHintSchema,
   gateNameSchema,
+  rewriteHintsOf,
   rootRewriteHintSchema,
   type RouteGates,
   routeGatesSchema,
