@@ -1,10 +1,12 @@
 import { sha256Hex } from '@stayingupwind/core/artifact';
 import {
   decodeGenerationPack,
+  deriveEntry,
   encodeGenerationPack,
   kvGenerationKey,
   policyFromBuild,
 } from '@stayingupwind/core/cache';
+import type { ProjectManifest } from '@stayingupwind/core/manifest';
 import {
   DEFAULT_DELIVERY_POLICY,
   DEFAULT_RUNTIME_CACHE_SETTINGS,
@@ -13,8 +15,10 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { startRecordRead } from '../src/cache/document.ts';
 import { readGeneration } from '../src/cache/generation-loader.ts';
-import { createEdgeMemory } from '../src/memory/caches.ts';
+import type { DocumentRecordTiming, EdgeRuntime } from '../src/edge-runtime.ts';
+import { createEdgeMemory, memberEntryKey } from '../src/memory/caches.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import type { EdgeContext } from '../src/strategies/context.ts';
@@ -58,7 +62,10 @@ async function record(revision = 3) {
   return { bytes: bytes.buffer, pack: decoded.pack };
 }
 
-async function fixture(copies = false) {
+async function fixture(
+  copies = false,
+  overrides: Partial<Pick<EdgeRuntime, 'now' | 'dispatchApp' | 'traceDocumentRecord'>> = {},
+) {
   const document = pprDocument();
   const site = await seedSite({ document });
   const settings = {
@@ -82,6 +89,7 @@ async function fixture(copies = false) {
     now: () => NOW,
     memory: createEdgeMemory(() => NOW),
     dispatchApp: () => Promise.resolve(htmlResponse(document.suffix)),
+    ...overrides,
   });
   // A build shell already in hand must not wait forever for a separate generation lookup.
   runtime.memory.shells.set(
@@ -117,8 +125,11 @@ async function fixture(copies = false) {
   return { edge, settings, site, manifest, document, match };
 }
 
-function serve(test: Awaited<ReturnType<typeof fixture>>) {
-  const request = navigation('/');
+function serve(
+  test: Awaited<ReturnType<typeof fixture>>,
+  request = navigation('/'),
+  manifest: ProjectManifest = test.manifest,
+) {
   return serveFromPointer(
     {
       request,
@@ -133,7 +144,7 @@ function serve(test: Awaited<ReturnType<typeof fixture>>) {
       cspReportingPath: undefined,
     },
     {
-      manifestLookup: Promise.resolve({ kind: 'found', value: test.manifest }),
+      manifestLookup: Promise.resolve({ kind: 'found', value: manifest }),
       policyLookup: Promise.resolve({ kind: 'found', source: 'exact', policy: test.edge.policy }),
     },
   );
@@ -381,4 +392,327 @@ describe('a delivery record KV wait has a deadline', () => {
 
     await waitOnExecutionContext(test.edge.ctx);
   });
+});
+
+// Read the actual KV binding through the overload selected for a sampled document request.
+function streamReads() {
+  const records: {
+    get(
+      key: string,
+      options: { type: 'stream'; cacheTtl?: number },
+    ): Promise<ReadableStream<Uint8Array> | null>;
+  } = env.CACHE_STATE;
+  return vi.spyOn(records, 'get');
+}
+
+function documentRead(test: Awaited<ReturnType<typeof fixture>>, edge = test.edge) {
+  const read = startRecordRead(edge, KEY, test.settings, undefined);
+  read.sample?.routed('selected');
+  return read.load;
+}
+
+function setInitialRecord(
+  kind: string,
+  edge: EdgeContext,
+  current: Awaited<ReturnType<typeof record>>,
+): void {
+  if (kind === 'recent kv') edge.runtime.memory.kvAnswered.set(RECORD_KEY, true);
+  else if (kind === 'held')
+    edge.runtime.memory.generations.set(
+      RECORD_KEY,
+      { pack: current.pack, readAt: NOW, bytes: current.bytes.byteLength },
+      current.bytes.byteLength,
+    );
+}
+
+function prepareMemberId(
+  edge: EdgeContext,
+  id: 'derive' | 'known',
+  memo: string,
+  entryId: string,
+): void {
+  if (id === 'known') edge.runtime.memory.memberEntries.set(memo, entryId);
+}
+
+describe('sampled foreground document record reads', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('times nonempty bytes through EOF on one KV read and serves the checked record', async () => {
+    let time = NOW;
+    const trace = vi.fn<(timing: DocumentRecordTiming) => void>();
+    const test = await fixture(false, { now: () => time, traceDocumentRecord: trace });
+    const current = await record();
+    const first = new Uint8Array(current.bytes, 0, 1);
+    const rest = new Uint8Array(current.bytes, 1);
+    const chunks = [new Uint8Array(), first, rest];
+    const get = streamReads().mockResolvedValue(
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            time += 5;
+            const chunk = chunks.shift();
+            if (chunk === undefined) controller.close();
+            else controller.enqueue(chunk);
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    );
+    const value = await serve(test, navigation('/', { headers: { cookie: 'locale=en' } }));
+
+    await expect(value.text()).resolves.toBe(new TextDecoder().decode(RECORD_HTML));
+    expect(get).toHaveBeenCalledExactlyOnceWith(RECORD_KEY, { type: 'stream', cacheTtl: 30 });
+    expect(trace).toHaveBeenCalledExactlyOnceWith({
+      firstByteMs: 10,
+      bodyMs: 10,
+      kvMs: 20,
+      bytes: current.bytes.byteLength,
+      outcome: 'bytes',
+      abandoned: false,
+      source: 'kv',
+    });
+
+    await waitOnExecutionContext(test.edge.ctx);
+  });
+
+  it.each([
+    { id: 'derive', method: 'GET' },
+    { id: 'known', method: 'GET' },
+    { id: 'known', method: 'HEAD' },
+  ] as const)(
+    'honors a host-selected $method lookup for a shell-less member ($id ID)',
+    async ({ id, method }) => {
+      const trace = vi.fn();
+      const test = await fixture(false, { traceDocumentRecord: trace });
+      const scopeId = KEY.scopeId;
+      const route = '/[slug]';
+      const pathname = '/member';
+      const { entryId } = await deriveEntry(scopeId, { kind: 'app-page', route, pathname });
+      const { pack } = await record();
+      const bytes = encodeGenerationPack(
+        { ...pack.header, entryId, route, pathname },
+        pack.html,
+        pack.postponed,
+      );
+      const recordKey = kvGenerationKey(scopeId, entryId);
+      await env.CACHE_STATE.put(recordKey, bytes);
+      const manifest: ProjectManifest = {
+        ...test.manifest,
+        dynamicRoutes: [{ sourceRegex: '^/member$', members: { route, kind: 'app-page' } }],
+      };
+      const get = vi.spyOn(env.CACHE_STATE, 'get');
+      prepareMemberId(test.edge, id, memberEntryKey(scopeId, route, pathname), entryId);
+      const request = navigation(pathname, { method, headers: { cookie: 'locale=en' } });
+      const value = await serve(test, request, manifest);
+
+      await expect(value.text()).resolves.toBe(
+        method === 'HEAD' ? '' : new TextDecoder().decode(RECORD_HTML),
+      );
+      expect(get).toHaveBeenCalledExactlyOnceWith(recordKey, { type: 'stream', cacheTtl: 30 });
+      expect(trace).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          bytes: bytes.byteLength,
+          outcome: 'bytes',
+          source: 'kv',
+          abandoned: false,
+        }),
+      );
+
+      await waitOnExecutionContext(test.edge.ctx);
+    },
+  );
+
+  it('waits for a shell-less member miss before handing the document to the Function', async () => {
+    let time = NOW;
+    const trace = vi.fn();
+    const fallback = '<p>rendered the missing member</p>';
+    const dispatch = vi.fn(() => Promise.resolve(htmlResponse(fallback)));
+    const test = await fixture(false, {
+      now: () => time,
+      traceDocumentRecord: trace,
+      dispatchApp: dispatch,
+    });
+    const manifest: ProjectManifest = {
+      ...test.manifest,
+      dynamicRoutes: [
+        { sourceRegex: '^/missing$', members: { route: '/[slug]', kind: 'app-page' } },
+      ],
+    };
+    const entered = Promise.withResolvers<undefined>();
+    const result = Promise.withResolvers<null>();
+    const get = streamReads().mockImplementation(() => {
+      entered.resolve(undefined);
+      return result.promise;
+    });
+    const response = serve(test, navigation('/missing'), manifest);
+    await entered.promise;
+    try {
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(trace).not.toHaveBeenCalled();
+    } finally {
+      time += 37;
+      result.resolve(null);
+    }
+
+    await expect((await response).text()).resolves.toBe(fallback);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(trace).toHaveBeenCalledExactlyOnceWith({
+      firstByteMs: undefined,
+      bodyMs: undefined,
+      kvMs: 37,
+      bytes: 0,
+      outcome: 'none',
+      source: 'none',
+      abandoned: false,
+    });
+
+    await waitOnExecutionContext(test.edge.ctx);
+  });
+
+  it('reports the copy winning without holding its response for the KV stream', async () => {
+    const trace = vi.fn();
+    const test = await fixture(true, { traceDocumentRecord: trace });
+    const current = await record();
+
+    test.match.mockResolvedValue(
+      new Response(current.bytes, {
+        headers: { 'x-arkor-kept-at': String(NOW), 'x-arkor-revision': '3' },
+      }),
+    );
+
+    const pending = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+    streamReads().mockReturnValue(pending.promise);
+    const read = await documentRead(test);
+
+    expect(read.kind === 'generation' && read.source).toBe('cache-api');
+    expect(trace).not.toHaveBeenCalled();
+
+    pending.resolve(null);
+    await waitOnExecutionContext(test.edge.ctx);
+
+    expect(trace).toHaveBeenCalledExactlyOnceWith({
+      firstByteMs: undefined,
+      bodyMs: undefined,
+      kvMs: 0,
+      bytes: 0,
+      outcome: 'none',
+      abandoned: false,
+      source: 'cache-api',
+    });
+  });
+
+  it.each(['error', 'timeout'] as const)('bounds a partial stream on %s', async (failure) => {
+    const trace = vi.fn();
+    const test = await fixture(false, { now: () => Date.now(), traceDocumentRecord: trace });
+    const stalled = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const cancel = vi.fn();
+    let sent = false;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          if (sent) {
+            stalled.resolve(undefined);
+            await release.promise;
+            if (failure === 'error') controller.error(new Error('stream failed'));
+          } else {
+            sent = true;
+            controller.enqueue(new Uint8Array([1, 2]));
+          }
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    );
+    const get = streamReads().mockResolvedValue(stream);
+    vi.useFakeTimers();
+    const loading = documentRead(test);
+    await stalled.promise;
+    await vi.advanceTimersByTimeAsync(47);
+    release.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(2001);
+    const load = await loading;
+
+    expect(load.kind).toBe('unavailable');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledTimes(failure === 'timeout' ? 1 : 0);
+    expect(trace).toHaveBeenCalledExactlyOnceWith({
+      firstByteMs: 0,
+      bodyMs: undefined,
+      kvMs: failure === 'timeout' ? 2000 : 47,
+      bytes: 2,
+      outcome: failure === 'timeout' ? 'timeout' : 'failed',
+      abandoned: false,
+      source: 'unavailable',
+    });
+    expect(test.edge.runtime.memory.generations.get(RECORD_KEY)).toBeUndefined();
+  });
+
+  it('releases a stream handle that arrives after the read timed out', async () => {
+    const trace = vi.fn();
+    const test = await fixture(false, { traceDocumentRecord: trace });
+    const cancel = vi.fn();
+    const pending = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+    streamReads().mockReturnValue(pending.promise);
+    vi.useFakeTimers();
+    const loading = documentRead(test);
+    await vi.advanceTimersByTimeAsync(2001);
+    const load = await loading;
+
+    expect(load.kind).toBe('unavailable');
+    expect(trace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ outcome: 'timeout', bytes: 0, firstByteMs: undefined }),
+    );
+
+    pending.resolve(new ReadableStream({ cancel }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('delivery record read timed out');
+    expect(trace).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates the complete streamed body and isolates a throwing trace sink', async () => {
+    const trace = vi.fn(() => {
+      throw new Error('observer unavailable');
+    });
+    const test = await fixture(false, { traceDocumentRecord: trace });
+    const current = await record();
+    const changed = new Uint8Array(current.bytes);
+    changed[changed.byteLength - 1] = 0;
+    streamReads().mockResolvedValue(new Response(changed).body);
+    const load = await documentRead(test);
+
+    expect(load.kind).toBe('unusable');
+    expect(trace).toHaveBeenCalledTimes(1);
+    expect(test.edge.runtime.memory.generations.get(RECORD_KEY)).toBeUndefined();
+  });
+
+  it.each(['background', 'recent kv', 'held', 'validation'] as const)(
+    'keeps a %s read on the normal KV path',
+    async (kind) => {
+      const trace = vi.fn();
+      const test = await fixture(true, { traceDocumentRecord: trace });
+      const current = await record();
+      setInitialRecord(kind, test.edge, current);
+      const kv = holdKv();
+      kv.pending.resolve(current.bytes);
+      const edge = { ...test.edge, validated: kind === 'validation' };
+      const settings = { ...test.settings, holdMs: 0 };
+      await (kind === 'background'
+        ? readGeneration(edge, KEY, settings)
+        : documentRead({ ...test, settings }, edge));
+
+      expect(kv.get).toHaveBeenCalledExactlyOnceWith(RECORD_KEY, {
+        type: 'arrayBuffer',
+        cacheTtl: 30,
+      });
+      expect(trace).not.toHaveBeenCalled();
+
+      await waitOnExecutionContext(test.edge.ctx);
+    },
+  );
 });

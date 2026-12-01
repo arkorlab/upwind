@@ -1,5 +1,6 @@
 import { artifactRefSchema, sha256HexSchema, shellEncodingsSchema } from '../artifact/artifact.ts';
 import {
+  documentRewriteHintSchema,
   rootRewriteHintSchema,
   routeGatesSchema,
   routeHasSchema,
@@ -637,6 +638,8 @@ const projectFields = {
   middleware: middlewareConfigSchema.optional(),
   /** A concrete, resumable document the build proved for a speculative root rewrite read. */
   rootRewriteHint: rootRewriteHintSchema.optional(),
+  /** Optional segment prefixes for preparing a generated document while middleware runs. */
+  documentRewriteHint: documentRewriteHintSchema.optional(),
   /**
    * The application's dynamic routes in Next.js's own order, so a pathname no exact route names
    * can still be served the shell of the class it belongs to — and only when Next.js itself

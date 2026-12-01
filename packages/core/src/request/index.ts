@@ -25,6 +25,7 @@ export {
   classifyRequest,
   classifyStaticFile,
   hasBypassCookie,
+  isAnonymousDocumentNavigation,
   type PassthroughReason,
   type RequestClass,
 } from './classify.ts';

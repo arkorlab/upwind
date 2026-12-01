@@ -193,12 +193,13 @@ the project's own (`src/project-config.ts`). Four names are looked for directly 
 **the first that exists is the whole of the configuration**; they are not merged, because merging
 means deciding which file wins a key neither meant to share.
 
-| Read              | Bundle field             | Held to                                                                                                                                                                           |
-| ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crons[]`         | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
-| `functions.split` | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
-| `rootRewriteHint` | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                        |
-| anything else     | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
+| Read                  | Bundle field             | Held to                                                                                                                                                                           |
+| --------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crons[]`             | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
+| `functions.split`     | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
+| `rootRewriteHint`     | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                        |
+| `documentRewriteHint` | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                            |
+| anything else         | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
 
 When middleware commonly rewrites `/` to a partially prerendered page, set
 `"rootRewriteHint": "/welcome"` in `upwind.json` to let the edge prepare that page while
@@ -206,6 +207,17 @@ middleware runs. The pathname must match the published page exactly, including a
 trailing slash. A concrete page generated from a dynamic route qualifies. Publication omits the
 hint if this build has no resumable page at that pathname. Middleware still chooses the response
 on each request, including redirects and rewrites to other pages.
+
+When middleware commonly rewrites a group of pages, set
+`"documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" }`.
+Use two distinct, concrete, non-root path prefixes in request URL spelling, each without a trailing
+slash. They match whole segments and preserve the remaining path. For example, a browser opening
+`/guides/setup` can start reading the generated document for `/en/guides/setup` while middleware
+runs. Only anonymous HTML `GET` navigations qualify. The edge skips prefetches and requests carrying
+cookies, authorization headers, or a host-defined credential header. The destination must be a
+concrete, resumable page in the build. When the source
+already resolves to a generated page, including through a dynamic route, the edge uses its existing
+document read. Middleware still determines the response, including redirects.
 
 An `upwind.config.ts` is evaluated by Node itself — type stripping, no build step, erasable syntax
 only — and may export a function, so what a project declares can be computed. A file that will not

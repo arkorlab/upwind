@@ -1,6 +1,7 @@
 import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
 import { testWithin } from '../request/pattern-budget.ts';
 import { builtNameOf } from './built-names.ts';
+import { literalDocumentPath } from './rewrite-path.ts';
 import type { DynamicRoute, ProjectManifest, RouteEntry } from './schema.ts';
 import { spellsPrefixOf } from './spelled-prefix.ts';
 
@@ -127,6 +128,15 @@ function memberKey(
   return other !== undefined && Object.hasOwn(record, other) ? other : undefined;
 }
 
+/** The exact page key the router would select before dynamic route matching. */
+function exactRouteKey(manifest: ProjectManifest, pathname: string): string | undefined {
+  const named =
+    manifest.routeBodies === undefined && manifest.staticPages === undefined
+      ? manifest.routes
+      : manifest.exactPathnames;
+  return named === undefined ? undefined : pageKeyOf(named, pathname, manifest);
+}
+
 /**
  * Exact-match route lookup (case-sensitive, no trailing-slash normalization), of the pathname as
  * the request spelled it and then as Next.js finds the page it asks for (`pageKeyOf`). A route is
@@ -137,12 +147,22 @@ export function findRouteEntry(
   manifest: ProjectManifest,
   pathname: string,
 ): RouteEntry | undefined {
-  const named =
-    manifest.routeBodies === undefined && manifest.staticPages === undefined
-      ? manifest.routes
-      : manifest.exactPathnames;
-  const key = named === undefined ? undefined : pageKeyOf(named, pathname, manifest);
+  const key = exactRouteKey(manifest, pathname);
   return key === undefined ? undefined : manifest.routes[key];
+}
+
+/** The concrete resumable page a literal prefix substitution names, including an escaped UTF-8 name. */
+export function documentRewriteEntry(
+  manifest: ProjectManifest,
+  pathname: string,
+): RouteEntry | undefined {
+  // Reject escaped separators before pageKeyOf: the literal and built names cannot disagree on
+  // segment boundaries, so the lookup never has to consult dynamic patterns to choose between them.
+  if (!literalDocumentPath(pathname)) return undefined;
+  const key = exactRouteKey(manifest, pathname);
+  if (key === undefined || !Object.hasOwn(manifest.routes, key)) return undefined;
+  const entry = manifest.routes[key];
+  return entry?.pathname === key && entry.cache?.delivery === 'resume' ? entry : undefined;
 }
 
 /** The concrete, proved page configured as the likely destination of middleware at the root. */
