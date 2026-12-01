@@ -54,6 +54,10 @@
       "types": "./dist/logs.d.ts",
       "default": "./dist/logs.js"
     },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
     "./websocket": {
       "types": "./dist/websocket.d.ts",
       "default": "./dist/websocket.js"

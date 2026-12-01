@@ -1,5 +1,30 @@
 # @stayingupwind/sdk
 
+## Report a caught browser exception
+
+Call `captureException` where browser code handles a failure that the host should know about.
+For example, report a failed save and let the user retry:
+
+```ts
+import { captureException } from '@stayingupwind/sdk/errors';
+
+try {
+  await saveChanges();
+} catch (error) {
+  captureException(error);
+  showRetryButton();
+}
+```
+
+The function forwards the original value to the host's installed reporter. It returns `void`.
+You can import it during server rendering. Calls are a no-op in environments without a reporter,
+including local development on an unsupported host. The host controls delivery and sampling.
+
+Browser hosts can install a synchronous `(error: unknown) => void` function on `globalThis`
+at `Symbol.for('@stayingupwind/errors/captureException/v1')`. The SDK reads the function when
+called, so installing it after the module loads works. The wrapper catches failures in the host
+reporter and leaves the application's own error handling in control.
+
 ## Custom Context for runtime logs
 
 Use `@stayingupwind/sdk/logs` in server code to associate your own identifiers with an
@@ -196,15 +221,16 @@ it the same way in both places.
 
 ## What there is
 
-| Import                                           | What it is                                                |
-| ------------------------------------------------ | --------------------------------------------------------- |
-| `import db from '@stayingupwind/sdk/db'`         | the project's D1 database, if exactly one is published    |
-| `import kv from '@stayingupwind/sdk/kv'`         | the project's KV namespace, likewise                      |
-| `import blob from '@stayingupwind/sdk/blob'`     | the project's R2 bucket, likewise                         |
-| `d1(name)`, `kv(name)`, `blob(name)`             | storage by the name it was bound under                    |
-| `service(name)`                                  | a private service by its published binding name           |
-| `published()`                                    | everything published, and the names it is published under |
-| `setLogContext()` from `@stayingupwind/sdk/logs` | developer-defined identifiers for runtime logs            |
+| Import                                                | What it is                                                |
+| ----------------------------------------------------- | --------------------------------------------------------- |
+| `import db from '@stayingupwind/sdk/db'`              | the project's D1 database, if exactly one is published    |
+| `import kv from '@stayingupwind/sdk/kv'`              | the project's KV namespace, likewise                      |
+| `import blob from '@stayingupwind/sdk/blob'`          | the project's R2 bucket, likewise                         |
+| `d1(name)`, `kv(name)`, `blob(name)`                  | storage by the name it was bound under                    |
+| `service(name)`                                       | a private service by its published binding name           |
+| `published()`                                         | everything published, and the names it is published under |
+| `setLogContext()` from `@stayingupwind/sdk/logs`      | developer-defined identifiers for runtime logs            |
+| `captureException()` from `@stayingupwind/sdk/errors` | a caught exception sent to the browser host's reporter    |
 
 The default exports are lazy: nothing is resolved until the first time one is used, because a
 module is evaluated before there is any storage to be. Everything else is a plain function.
