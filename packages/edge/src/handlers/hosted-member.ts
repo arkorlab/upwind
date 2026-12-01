@@ -6,7 +6,12 @@ import {
   type ProjectManifest,
   type RequestHeaderRules,
 } from '@stayingupwind/core/manifest';
-import { type RequestClass, RSC_HEADER, wantsBlockingMetadata } from '@stayingupwind/core/request';
+import {
+  isAnonymousDocumentNavigation,
+  type RequestClass,
+  RSC_HEADER,
+  wantsBlockingMetadata,
+} from '@stayingupwind/core/request';
 import { type ResolvedPolicy, runtimeCacheOf } from '@stayingupwind/host/delivery';
 
 import { serveCachedDocument } from '../cache/document.ts';
@@ -160,7 +165,17 @@ async function serveOwnRecord(
   // the route's parameters (Next.js 16.4): every member that shares them is served the one record,
   // resumed for its own pathname.
   const keyed = memberEntryPathname(member.members, pathname);
-  const read = startMemberRead(edge, settings, { scopeId, route, kind, pathname: keyed });
+  const mainDocument =
+    edge.runtime.traceDocumentRecord !== undefined &&
+    !edge.privateDelivery &&
+    input.classification.kind !== RSC_PAYLOAD &&
+    isAnonymousDocumentNavigation(input.request.method, input.request.headers);
+  const read = startMemberRead(
+    edge,
+    settings,
+    { scopeId, route, kind, pathname: keyed },
+    mainDocument,
+  );
   const loaded = read.held ?? (await read.pending);
   if (loaded === undefined) {
     return unserved();

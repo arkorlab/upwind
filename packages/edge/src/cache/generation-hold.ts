@@ -4,7 +4,7 @@ import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { transferInvalidations } from './condemned.ts';
-import type { DocumentRecordSample } from './document-record-sample.ts';
+import { type DocumentRecordSample, sampleDocumentRecord } from './document-record-sample.ts';
 import { readCurrentBehind } from './generation-current.ts';
 import { readGeneration } from './generation-loader.ts';
 import { lookAtScopeBehind } from './scope-signal.ts';
@@ -372,12 +372,23 @@ export async function loadGeneration(
   edge: EdgeContext,
   key: GenerationKey,
   settings: RuntimeCacheSettings,
-  options: LoadOptions = {},
+  options: LoadOptions & { readonly mainDocument?: boolean } = {},
 ): Promise<GenerationLoad> {
   const startedAt = edge.runtime.now();
   const held = heldGeneration(edge, key, settings, options);
   if (held !== undefined) {
     return { ...held, lookupMs: edge.runtime.now() - startedAt };
+  }
+  // A shell-less member's own HTML record is the settled document lookup. Only start a
+  // sample after checking both holds, so their background refreshes never inherit one.
+  if (options.mainDocument === true) {
+    const sample = sampleDocumentRecord(edge, key);
+    if (sample !== undefined) {
+      const load = readGeneration(edge, key, settings, { ...options, documentSample: sample });
+      sample.document(true);
+      sample.observe(load);
+      return load;
+    }
   }
   return readGeneration(edge, key, settings, options);
 }

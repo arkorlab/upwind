@@ -210,10 +210,12 @@ on each request, including redirects and rewrites to other pages.
 
 When middleware commonly rewrites a group of pages, set
 `"documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" }`.
-The prefixes match whole path segments and preserve the remaining path. For example, a navigation
-to `/guides/setup` can start reading the generated document for `/en/guides/setup` while middleware
-runs. Middleware still determines the response, including redirects. The hint applies to anonymous
-HTML navigations whose predicted destination is a concrete, resumable page in the build.
+Use two distinct, concrete, non-root path prefixes in request URL spelling, each without a trailing
+slash. They match whole segments and preserve the remaining path. For example, an anonymous HTML
+navigation to `/guides/setup` can start reading the generated document for `/en/guides/setup` while
+middleware runs. The destination must be a concrete, resumable page in the build. When the source
+already resolves to a generated page, including through a dynamic route, the edge uses its existing
+document read. Middleware still determines the response, including redirects.
 
 An `upwind.config.ts` is evaluated by Node itself — type stripping, no build step, erasable syntax
 only — and may export a function, so what a project declares can be computed. A file that will not

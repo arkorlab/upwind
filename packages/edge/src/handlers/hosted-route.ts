@@ -1,5 +1,5 @@
 import {
-  literalDocumentPath,
+  documentRewriteEntry,
   type ProjectManifest,
   rootRewriteEntry,
   type RouteEntry,
@@ -153,16 +153,12 @@ function prefixHintEntry(input: HostedDocumentInput): RouteEntry | undefined {
   )
     return undefined;
 
-  const target = hint.toPrefix + pathname.slice(hint.fromPrefix.length);
   if (
-    !Object.hasOwn(manifest.routes, target) ||
-    !literalDocumentPath(target) ||
     !isAnonymousDocumentNavigation(request.method, request.headers) ||
     edge.host.credentials.headers.some((name) => request.headers.has(name))
   )
     return undefined;
-  const entry = manifest.routes[target];
-  return entry?.pathname === target && entry.cache?.delivery === 'resume' ? entry : undefined;
+  return documentRewriteEntry(manifest, hint.toPrefix + pathname.slice(hint.fromPrefix.length));
 }
 
 /** The existing root hint admits navigations whose middleware can choose a locale from a cookie. */

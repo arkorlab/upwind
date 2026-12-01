@@ -28,7 +28,7 @@ import {
   type BuildProjectManifestInput,
   buildProjectManifest,
   compactManifestForStorage,
-  literalDocumentPath,
+  literalDocumentName,
   type ProjectManifest,
   type RouteEntry,
   serializeManifest,
@@ -418,13 +418,13 @@ function documentRewriteFor(
   routes: readonly RouteEntry[],
 ): Pick<BuildProjectManifestInput, 'documentRewriteHint'> {
   if (hint === undefined) return {};
-  const prefix = `${hint.toPrefix}/`;
+  const target = literalDocumentName(hint.toPrefix);
+  if (target === undefined) return {};
+  const prefix = `${target}/`;
   const usable = routes.some(({ pathname, cache }) => {
-    return (
-      cache?.delivery === 'resume' &&
-      (pathname === hint.toPrefix || pathname.startsWith(prefix)) &&
-      literalDocumentPath(pathname)
-    );
+    if (cache?.delivery !== 'resume') return false;
+    const name = literalDocumentName(pathname);
+    return name !== undefined && (name === target || name.startsWith(prefix));
   });
   return usable ? { documentRewriteHint: hint } : {};
 }

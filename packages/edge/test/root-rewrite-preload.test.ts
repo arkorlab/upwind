@@ -46,6 +46,7 @@ async function fixture(
     routes: {
       [target]: {
         ...entry,
+        prerenderId: 'guide-document',
         ...(record && {
           cache: { entryId, kind: 'app-page' as const, delivery: 'resume' as const },
         }),
@@ -143,10 +144,11 @@ describe('a declared document rewrite can start a record read beside middleware'
     );
   });
 
-  it.each(HINTS)(
+  it.each([...HINTS, { path: '/manual/caf%C3%A9', target: '/en/manual/café' }])(
     'reuses the record lookup when middleware rewrites $path to $target',
     async (hint) => {
       const test = await fixture(hint);
+      const written = new URL(hint.target, REDIRECT).pathname;
       const decision = Promise.withResolvers<Response>();
 
       test.middleware.mockReturnValue(decision.promise);
@@ -159,7 +161,7 @@ describe('a declared document rewrite can start a record read beside middleware'
 
         expect(test.shell).not.toHaveBeenCalled();
       } finally {
-        decision.resolve(new Response(null, { headers: { 'x-middleware-rewrite': hint.target } }));
+        decision.resolve(new Response(null, { headers: { 'x-middleware-rewrite': written } }));
       }
       const response = await request;
 
@@ -170,7 +172,8 @@ describe('a declared document rewrite can start a record read beside middleware'
       expect(test.middleware).toHaveBeenCalledTimes(1);
       expect(test.memory.rewritesSeen.get(test.memo)).toMatchObject({
         kind: 'served',
-        pathname: hint.target,
+        route: hint.target,
+        pathname: written,
       });
 
       await waitOnExecutionContext(test.ctx);
@@ -290,6 +293,20 @@ describe('a declared document rewrite can start a record read beside middleware'
     { path: '/manual/a%2Fb', target: '/en/manual/a%2Fb' },
   ])('skips a prefix guess from $path to $target', async (hint) => {
     const test = await fixture(hint);
+
+    await test.serve();
+
+    expect(test.reads).not.toHaveBeenCalled();
+    expect(test.memory.rewritesSeen.get(test.memo)).toBeUndefined();
+
+    await waitOnExecutionContext(test.ctx);
+  });
+
+  it('leaves a miskeyed concrete route out of the prefix hint', async () => {
+    const target = '/en/manual/café';
+    const test = await fixture({ path: '/manual/caf%C3%A9', target });
+
+    test.routes[target] = { ...test.routes[target]!, pathname: '/en/manual/other' };
 
     await test.serve();
 

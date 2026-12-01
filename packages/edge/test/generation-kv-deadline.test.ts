@@ -1,10 +1,12 @@
 import { sha256Hex } from '@stayingupwind/core/artifact';
 import {
   decodeGenerationPack,
+  deriveEntry,
   encodeGenerationPack,
   kvGenerationKey,
   policyFromBuild,
 } from '@stayingupwind/core/cache';
+import type { ProjectManifest } from '@stayingupwind/core/manifest';
 import {
   DEFAULT_DELIVERY_POLICY,
   DEFAULT_RUNTIME_CACHE_SETTINGS,
@@ -16,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startRecordRead } from '../src/cache/document.ts';
 import { readGeneration } from '../src/cache/generation-loader.ts';
 import type { DocumentRecordTiming, EdgeRuntime } from '../src/edge-runtime.ts';
-import { createEdgeMemory } from '../src/memory/caches.ts';
+import { createEdgeMemory, memberEntryKey } from '../src/memory/caches.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import type { EdgeContext } from '../src/strategies/context.ts';
@@ -123,8 +125,11 @@ async function fixture(
   return { edge, settings, site, manifest, document, match };
 }
 
-function serve(test: Awaited<ReturnType<typeof fixture>>) {
-  const request = navigation('/');
+function serve(
+  test: Awaited<ReturnType<typeof fixture>>,
+  request = navigation('/'),
+  manifest: ProjectManifest = test.manifest,
+) {
   return serveFromPointer(
     {
       request,
@@ -139,7 +144,7 @@ function serve(test: Awaited<ReturnType<typeof fixture>>) {
       cspReportingPath: undefined,
     },
     {
-      manifestLookup: Promise.resolve({ kind: 'found', value: test.manifest }),
+      manifestLookup: Promise.resolve({ kind: 'found', value: manifest }),
       policyLookup: Promise.resolve({ kind: 'found', source: 'exact', policy: test.edge.policy }),
     },
   );
@@ -420,6 +425,15 @@ function setInitialRecord(
     );
 }
 
+function prepareMemberId(
+  edge: EdgeContext,
+  id: 'derive' | 'known',
+  memo: string,
+  entryId: string,
+): void {
+  if (id === 'known') edge.runtime.memory.memberEntries.set(memo, entryId);
+}
+
 describe('sampled foreground document record reads', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -463,6 +477,46 @@ describe('sampled foreground document record reads', () => {
 
     await waitOnExecutionContext(test.edge.ctx);
   });
+
+  it.each(['derive', 'known'] as const)(
+    'samples the only HTML lookup for a shell-less member (%s ID)',
+    async (id) => {
+      const trace = vi.fn();
+      const test = await fixture(false, { traceDocumentRecord: trace });
+      const scopeId = KEY.scopeId;
+      const route = '/[slug]';
+      const pathname = '/member';
+      const { entryId } = await deriveEntry(scopeId, { kind: 'app-page', route, pathname });
+      const { pack } = await record();
+      const bytes = encodeGenerationPack(
+        { ...pack.header, entryId, route, pathname },
+        pack.html,
+        pack.postponed,
+      );
+      const recordKey = kvGenerationKey(scopeId, entryId);
+      await env.CACHE_STATE.put(recordKey, bytes);
+      const manifest: ProjectManifest = {
+        ...test.manifest,
+        dynamicRoutes: [{ sourceRegex: '^/member$', members: { route, kind: 'app-page' } }],
+      };
+      const get = vi.spyOn(env.CACHE_STATE, 'get');
+      prepareMemberId(test.edge, id, memberEntryKey(scopeId, route, pathname), entryId);
+      const value = await serve(test, navigation(pathname), manifest);
+
+      await expect(value.text()).resolves.toBe(new TextDecoder().decode(RECORD_HTML));
+      expect(get).toHaveBeenCalledExactlyOnceWith(recordKey, { type: 'stream', cacheTtl: 30 });
+      expect(trace).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          bytes: bytes.byteLength,
+          outcome: 'bytes',
+          source: 'kv',
+          usedForDocument: true,
+        }),
+      );
+
+      await waitOnExecutionContext(test.edge.ctx);
+    },
+  );
 
   it('reports the copy winning without holding its response for the KV stream', async () => {
     const trace = vi.fn();
