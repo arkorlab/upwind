@@ -1,3 +1,6 @@
+/** Thirty minutes for an authority-confirmed, individually purgeable document copy. */
+export const EXTENDED_RECORD_COPY_MS = 1_800_000;
+
 export {
   compactCacheArtifact,
   compactPackArtifact,

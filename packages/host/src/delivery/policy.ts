@@ -324,6 +324,7 @@ export const manifestViewsSchema = z.object({
   document: sha256HexSchema.optional(),
   segment: sha256HexSchema.optional(),
   flight: sha256HexSchema.optional(),
+  documentEncoding: z.literal('br').optional(),
 });
 
 /**
@@ -395,6 +396,8 @@ export const edgePointerSchema = z
      * host's own record of the project, so no path that builds a pointer can drop it.
      */
     cacheApi: z.boolean().optional(),
+    /** A host able to retire copies by revision can retain confirmed public document records longer. */
+    cacheApiRetention: z.literal('extended').optional(),
     /**
      * The Workers the deployment runs as. Named here as well as in the manifest so a pointer whose
      * manifest cannot be read still knows where to send everything.

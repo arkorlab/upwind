@@ -1,4 +1,4 @@
-import { SHA256_HEX_LENGTH, sha256HexOfText } from '@stayingupwind/core/artifact';
+import { SHA256_HEX_LENGTH, sha256Hex, sha256HexOfText } from '@stayingupwind/core/artifact';
 import {
   fromStoredManifest,
   type ManifestViews,
@@ -7,13 +7,18 @@ import {
   serializeManifest,
 } from '@stayingupwind/core/manifest';
 import { encodeUtf8 } from '@stayingupwind/core/util';
+import {
+  decodeDocumentManifestBrotli,
+  encodeDocumentManifestBrotli,
+} from '@stayingupwind/host/manifest-brotli';
+import { kvBrotliManifestKey } from '@stayingupwind/host/storage';
 
-import type { StagedDeployment } from './deploy.ts';
+import type { DeployNamespace, StagedDeployment } from './deploy.ts';
 import { oversizedManifest } from './manifest-size.ts';
 import { DeployRefusalError } from './refusal.ts';
 
 const REQUEST_MANIFEST_KINDS = ['document', 'segment', 'flight'] as const;
-type ManifestKind = keyof ManifestViews;
+type ManifestKind = (typeof REQUEST_MANIFEST_KINDS)[number];
 
 interface StoredView {
   readonly id: string;
@@ -21,6 +26,63 @@ interface StoredView {
 }
 
 export type PublishedManifestViews = Partial<Record<ManifestKind, StoredView>>;
+
+/**
+ * The marker is on every request's pointer, even when a Flight request shares the raw document.
+ * Keep the admitted raw projections usable if their savings cannot cover the extra field.
+ */
+export function encodePublishedDocumentView(
+  canonical: string,
+  views: PublishedManifestViews,
+): Uint8Array<ArrayBuffer> | undefined {
+  if (views.document === undefined) return;
+  const ids: Partial<Record<ManifestKind, string>> = {};
+  let largestView = 0;
+  for (const kind of REQUEST_MANIFEST_KINDS) {
+    const view = views[kind];
+    if (view === undefined) continue;
+    ids[kind] = view.id;
+    // Flight uses the raw document when it has no projection of its own.
+    if (kind !== 'document' || views.flight === undefined) {
+      largestView = Math.max(largestView, encodeUtf8(view.serialized).byteLength);
+    }
+  }
+  const pointerBytes =
+    JSON.stringify({ manifestViews: { ...ids, documentEncoding: 'br' } }).length - 1;
+  const budget = encodeUtf8(canonical).byteLength - pointerBytes;
+  if (largestView >= budget) return;
+  const encoded = encodeDocumentManifestBrotli(views.document.serialized);
+  return encoded !== undefined && encoded.byteLength < budget ? encoded : undefined;
+}
+
+/** Advertise the alternate KV key only after its contents expand to the selected document. */
+export async function publishDocumentEncoding(
+  kv: DeployNamespace,
+  views: ManifestViews | undefined,
+  staged: Pick<StagedDeployment, 'manifestViews' | 'serialized'>,
+): Promise<ManifestViews | undefined> {
+  const projections = staged.manifestViews;
+  if (projections?.document === undefined || views?.document !== projections.document.id)
+    return views;
+  const { document } = projections;
+  try {
+    const encoded = encodePublishedDocumentView(staged.serialized, projections);
+    if (encoded === undefined) return views;
+    const key = kvBrotliManifestKey(document.id);
+    await kv.put(key, encoded);
+    const stored = await kv.get(key);
+    if (
+      stored !== undefined &&
+      (await sha256Hex(decodeDocumentManifestBrotli(stored))) === document.id
+    ) {
+      return { ...views, documentEncoding: 'br' };
+    }
+  } catch {
+    // Raw views have already been verified in both stores and are independently usable.
+    return views;
+  }
+  return views;
+}
 
 function projectedRoute(route: RouteEntry, kind: ManifestKind): RouteEntry {
   const dropSegments = kind !== 'segment' && route.segments !== undefined;
@@ -113,7 +175,7 @@ export async function storedManifests(
     });
   }
   const expected = await requestViewsOf(manifest, staged.serialized);
-  const ids: Partial<Record<keyof ManifestViews, string>> = {};
+  const ids: Partial<Record<ManifestKind, string>> = {};
   for (const kind of REQUEST_MANIFEST_KINDS) {
     const candidate = staged.manifestViews[kind];
     if (candidate === undefined) continue;

@@ -137,7 +137,12 @@ async function adoptCurrentRecord(
         !isInvalidated(edge.runtime.memory, decoded.pack, edge.app?.deploymentId)
       );
     };
-    await keepCopyAhead(edge, recordKey, { bytes, revision }, { maxAgeMs, wanted });
+    await keepCopyAhead(
+      edge,
+      recordKey,
+      { bytes, revision, pack: decoded.pack },
+      { maxAgeMs, wanted },
+    );
   }
   return revision;
 }

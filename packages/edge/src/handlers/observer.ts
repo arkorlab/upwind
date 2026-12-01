@@ -230,6 +230,9 @@ export function gateObservation(original: EdgeHost): {
     get scopeSignals() {
       return original.scopeSignals;
     },
+    get recordCopies() {
+      return original.recordCopies;
+    },
     get gates() {
       return original.gates;
     },

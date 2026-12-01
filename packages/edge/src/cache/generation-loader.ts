@@ -375,7 +375,11 @@ async function dropSeen(edge: EdgeContext, read: BesideRead, seen: number): Prom
  * taken away.
  */
 async function holdCopy(edge: EdgeContext, read: CopiedRead, copy: RecordCopy): Promise<void> {
-  const adopted = await adopt(edge, read, copy.bytes, { kind: 'copy', revision: copy.revision });
+  const adopted = await adopt(edge, read, copy.bytes, {
+    kind: 'copy',
+    revision: copy.revision,
+    extendedOnly: edge.runtime.now() - copy.keptAt >= read.maxAgeMs,
+  });
   if (adopted.kind === 'unusable') {
     await dropCopyIfStill(edge, read.recordKey, read.maxAgeMs, copy);
   }
@@ -443,7 +447,11 @@ async function fromCopy(
   read: CopiedRead,
   copy: RecordCopy,
 ): Promise<CopyOutcome> {
-  const adopted = await adopt(edge, read, copy.bytes, { kind: 'copy', revision: copy.revision });
+  const adopted = await adopt(edge, read, copy.bytes, {
+    kind: 'copy',
+    revision: copy.revision,
+    extendedOnly: edge.runtime.now() - copy.keptAt >= read.maxAgeMs,
+  });
   switch (adopted.kind) {
     case 'unusable': {
       return { kind: 'unusable' };
@@ -484,7 +492,11 @@ async function confirmWith(
     // Kept again from the copy's own bytes: the same record as KV's, and the ones an isolate held
     // to their digests before it kept them, where KV's were only decoded here for their revision.
     if (worthKeeping(edge, copy, revision, read.maxAgeMs)) {
-      await keepLatest(edge, read, { bytes: copy.bytes, revision, pack: decoded.pack });
+      const copyBytes = copy.bytes instanceof Uint8Array ? copy.bytes : new Uint8Array(copy.bytes);
+      const verified = decodeGenerationPack(copyBytes);
+      if (verified.kind === 'ok') {
+        await keepLatest(edge, read, { bytes: copy.bytes, revision, pack: verified.pack });
+      }
     }
     return;
   }

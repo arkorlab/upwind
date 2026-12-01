@@ -11,6 +11,7 @@ import { resolvePolicy } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from './bindings.ts';
 import { transferInvalidations } from './cache/condemned.ts';
+import { wantsExtendedRecordCopies } from './cache/record-copy-retention.ts';
 import { manifestForClassification, servedAtEdge } from './classification.ts';
 import type { EdgeHost } from './edge-host.ts';
 import type { EdgeRuntime } from './edge-runtime.ts';
@@ -69,12 +70,8 @@ import type { EdgeContext, RequestTimings, StaticFileContext } from './strategie
 import { edgeStrategyRegistry } from './strategies/registry.ts';
 import { answeredUnavailable, terminalObserver } from './terminal-outcome.ts';
 
-export {
-  type PointerReads,
-  type PointerRequest,
-  requestManifestView,
-  startReads,
-} from './preview/pointer-request.ts';
+export type { PointerReads, PointerRequest } from './preview/pointer-request.ts';
+export { requestManifestView, startReads } from './preview/pointer-request.ts';
 
 /**
  * A request whose project is known, from the reads its pointer names to the answer: what is left to
@@ -283,6 +280,8 @@ function edgeContextFor(
     cspStrictDynamic: state.cspStrictDynamic,
     cspReportingPath: state.cspReportingPath,
     cacheApi: state.cacheApi,
+    cacheApiRetention: state.cacheApiRetention,
+    extendedRecordCopies: wantsExtendedRecordCopies(input),
     privateDelivery: state.privateDelivery,
     assetMaxBytes: manifest.assetPolicy.maxBytes,
     projectId: state.projectId,

@@ -449,7 +449,8 @@ function changesSettings(served: EdgePointer | null, next: EdgePointer): boolean
       (next.cspNonce === true &&
         ((served.cspNonceMode ?? 'enforce') !== (next.cspNonceMode ?? 'enforce') ||
           (served.cspStrictDynamic === true) !== (next.cspStrictDynamic === true))) ||
-      served.cacheApi !== next.cacheApi)
+      served.cacheApi !== next.cacheApi ||
+      served.cacheApiRetention !== next.cacheApiRetention)
   );
 }
 

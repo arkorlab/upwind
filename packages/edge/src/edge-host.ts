@@ -97,6 +97,13 @@ export interface EdgeHost {
    * as before.
    */
   readonly scopeSignals?: ScopeSignalSource | undefined;
+  /** Configured only where the cache authority purges retained record revisions from this zone. */
+  readonly recordCopies?:
+    | {
+        cacheTagOf(scopeId: string, entryId: string, revision: number): string;
+        confirmRevision(scopeId: string, entryId: string, revision: number): Promise<boolean>;
+      }
+    | undefined;
   /**
    * The gates of the routes a deployment declares one for. Absent, a request of such a route is
    * answered that its gate is unavailable — never as though it had none. A deployment that declares

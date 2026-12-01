@@ -5,8 +5,9 @@ import {
   serializeManifest,
 } from '@stayingupwind/core/manifest';
 import { DEFAULT_DELIVERY_POLICY, edgePointerSchema } from '@stayingupwind/host/delivery';
-import { kvManifestKey, r2ManifestKey } from '@stayingupwind/host/storage';
-import { describe, expect, it, vi } from 'vitest';
+import { decodeDocumentManifestBrotli } from '@stayingupwind/host/manifest-brotli';
+import { kvBrotliManifestKey, kvManifestKey, r2ManifestKey } from '@stayingupwind/host/storage';
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import { type DeployTarget, publishDeployment } from '../src/deploy.ts';
 import { requestManifestFields } from '../src/manifest-views.ts';
@@ -51,7 +52,7 @@ async function publication(gated: boolean, withSegment = false) {
         },
         ...(withSegment && {
           segments: {
-            '/_tree': {
+            '/_tree/route-group/deeply-nested-section-layout': {
               artifact: {
                 sha256: segmentId,
                 byteLength: segment.byteLength,
@@ -169,7 +170,11 @@ describe('publication of request-specific manifests', () => {
     const kv = kvManifestKey(document.id);
     const r2 = r2ManifestKey(document.id);
 
-    expect(pointer.manifestViews).toStrictEqual({ document: document.id, flight: document.id });
+    expect(pointer.manifestViews).toStrictEqual({
+      document: document.id,
+      flight: document.id,
+      documentEncoding: 'br',
+    });
     expect(JSON.stringify(edgePointerSchema.parse(pointer))).toBe(JSON.stringify(pointer));
     expect(pointer).toMatchObject({
       manifestId: staged.manifestId,
@@ -187,6 +192,17 @@ describe('publication of request-specific manifests', () => {
     ).resolves.toStrictEqual(subject.segment);
   });
 
+  it('stores the verified Brotli bytes for the admitted document', async () => {
+    const { subject, staged, document } = await stagedWithViews();
+    await publishDeployment(subject.target, staged, publishInput);
+    const compressed = await subject.target.edgeState.get(kvBrotliManifestKey(document.id));
+    assert(compressed !== undefined);
+
+    expect(new TextDecoder().decode(decodeDocumentManifestBrotli(compressed))).toBe(
+      document.serialized,
+    );
+  });
+
   it('refuses to advertise a valid digest under a different request kind', async () => {
     const { subject, staged, document } = await stagedWithViews();
     const altered = { ...staged, manifestViews: { ...staged.manifestViews, segment: document } };
@@ -197,6 +213,35 @@ describe('publication of request-specific manifests', () => {
     });
     expect(writes).not.toHaveBeenCalled();
   });
+
+  it.each(['write fails', 'read fails', 'missing', 'invalid'] as const)(
+    'publishes verified raw views when the optional Brotli sidecar %s',
+    async (fault) => {
+      const { subject, staged, document } = await stagedWithViews();
+      const key = kvBrotliManifestKey(document.id);
+      const { edgeState } = subject.target;
+      const get = edgeState.get.bind(edgeState);
+      const put = edgeState.put.bind(edgeState);
+      vi.spyOn(edgeState, 'put').mockImplementation((name, bytes) => {
+        return name === key && fault === 'write fails'
+          ? Promise.reject(new Error(fault))
+          : put(name, bytes);
+      });
+      vi.spyOn(edgeState, 'get').mockImplementation((name) => {
+        if (name !== key) return get(name);
+        if (fault === 'read fails') return Promise.reject(new Error(fault));
+        return Promise.resolve(fault === 'invalid' ? new Uint8Array([0]) : undefined);
+      });
+
+      const pointer = await publishDeployment(subject.target, staged, publishInput);
+
+      expect(pointer.manifestViews).toStrictEqual({ document: document.id, flight: document.id });
+
+      const raw = await get(kvManifestKey(document.id));
+
+      expect(new TextDecoder().decode(raw)).toBe(document.serialized);
+    },
+  );
 
   it.each(['bucket', 'edgeState'] as const)(
     'verifies every projected object written to %s before returning a pointer',

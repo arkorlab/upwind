@@ -15,6 +15,7 @@ import {
 import {
   assembleManifest,
   type AssembleManifestInput,
+  encodePublishedDocumentView,
   type PublishedManifestViews,
 } from '../src/manifest.ts';
 
@@ -288,6 +289,31 @@ describe('request-specific manifest publication', () => {
     expect(encoder.encode(document.serialized).byteLength + pointerBytes).toBeLessThan(
       encoder.encode(published.serialized).byteLength,
     );
+  });
+
+  it('keeps the raw views when the extra Brotli field exceeds the pointer budget', () => {
+    const document = { id: 'a'.repeat(64), serialized: 'x'.repeat(256) };
+    const segment = { id: 'b'.repeat(64), serialized: 'y'.repeat(512) };
+    const views = { document, segment };
+    const ids = { document: document.id, segment: segment.id };
+    const rawOverhead = JSON.stringify({ manifestViews: ids }).length - 1;
+    const brOverhead =
+      JSON.stringify({ manifestViews: { ...ids, documentEncoding: 'br' } }).length - 1;
+    const canonical = (extra: number): string => segment.serialized + 'x'.repeat(extra);
+
+    expect(encodePublishedDocumentView(canonical(rawOverhead + 1), views)).toBeUndefined();
+    expect(encodePublishedDocumentView(canonical(brOverhead), views)).toBeUndefined();
+    expect(encodePublishedDocumentView(canonical(brOverhead + 1), views)).toBeDefined();
+  });
+
+  it('charges the raw document only when Flight also fetches that representation', () => {
+    const document = { id: 'a'.repeat(64), serialized: 'x'.repeat(1024) };
+    const flight = { id: 'b'.repeat(64), serialized: 'y'.repeat(256) };
+    const canonical = document.serialized + 'x'.repeat(100);
+
+    expect(encodePublishedDocumentView(canonical, { document })).toBeUndefined();
+    expect(encodePublishedDocumentView(canonical, { document, flight: document })).toBeUndefined();
+    expect(encodePublishedDocumentView(canonical, { document, flight })).toBeDefined();
   });
 
   it('omits unchanged views and ones whose savings do not cover the pointer reference', async () => {
