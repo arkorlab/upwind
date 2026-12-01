@@ -10,7 +10,7 @@ import type { EdgeHost } from '../src/edge-host.ts';
 import { observationOf } from '../src/handlers/passthrough-observer.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import type { EdgeMetric } from '../src/observability/metrics.ts';
-import type { IncomingRequest } from '../src/request-context.ts';
+import { type IncomingRequest, passthroughReasonOf } from '../src/request-context.ts';
 import {
   type CopyRequestBody,
   type ObservePassthrough,
@@ -627,16 +627,17 @@ describe('the routing a host composes', () => {
    * origin the middleware rewrote to (Codex, upwind#179).
    */
   it.each([
-    ['the Function', middlewareNext, 'passthrough;reason=route-not-proved'],
-    ['the middleware', sizedHead, 'passthrough;reason=middleware'],
-    ['the origin the middleware rewrote to', rewriteAway, 'passthrough;reason=external-rewrite'],
-  ])('keeps the length of an answer to HEAD from %s', async (_, middleware, edge) => {
+    ['the Function', middlewareNext, 'route-not-proved'],
+    ['the middleware', sizedHead, 'middleware'],
+    ['the origin the middleware rewrote to', rewriteAway, 'external-rewrite'],
+  ])('keeps the length of an answer to HEAD from %s', async (_, middleware, reason) => {
     const response = await headThroughMiddleware('/api/hello', middleware);
 
     expect({
       status: response.status,
       length: response.headers.get('content-length'),
       edge: response.headers.get('x-arkor-edge'),
-    }).toStrictEqual({ status: 200, length: '12', edge });
+    }).toStrictEqual({ status: 200, length: '12', edge: `passthrough;reason=${reason}` });
+    expect(passthroughReasonOf(response)).toBe(reason);
   });
 });

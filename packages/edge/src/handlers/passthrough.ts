@@ -36,6 +36,7 @@ import { laterHeaderRules, layConfiguredOver } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
+import { markPassthrough } from './passthrough-response.ts';
 import {
   anonymousRequest,
   badGatewayResponse,
@@ -715,5 +716,5 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
   applyCspReporting(headers, input.app === undefined ? undefined : input.cspReportingPath);
   // After the response exists, so nothing the client waits for is behind it.
   reportPassthrough(input, input.reason, startedAt, pending);
-  return response;
+  return markPassthrough(response, input.reason);
 }

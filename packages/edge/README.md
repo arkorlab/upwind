@@ -55,5 +55,5 @@ step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
 | `./observability/{logger,metrics}`                 | Structured logging, and the measurements of each answer an observer is told                                                              |
 | `./handlers/{csp-nonce,layered-clients,responses}` | A document's CSP nonce, the clients sent a second brotli layer, and the edge's own responses                                             |
 | `./strategies/{asset-upstream,context}`            | How an asset is fetched and kept, and what every strategy is handed for a request                                                        |
-| `./request-context`                                | What the edge knows of a request before any handler looks at it                                                                          |
+| `./request-context`                                | Request forwarding facts and the routing reason for a passthrough response                                                               |
 | `./internal/*`                                     | Every module by its file path, `.ts` included (`./internal/cache/decision.ts`), for suites and for a host that composes the parts itself |

@@ -53,7 +53,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EdgeHost } from '../src/edge-host.ts';
 import { gatedEntryOf } from '../src/handlers/gate-shell.ts';
 import { createEdgeMemory, type EdgeMemory } from '../src/memory/caches.ts';
-import type { IncomingRequest } from '../src/request-context.ts';
+import { type IncomingRequest, passthroughReasonOf } from '../src/request-context.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import {
@@ -496,6 +496,7 @@ describe('a pass its gate asks nothing beside', () => {
     expect(response.status).toBe(STATUS.ok);
     expect(body).toBe(RECORD_HTML);
     expect(response.headers.get(EDGE_DEBUG_HEADER)).toMatch(/;src=gen-memory;/u);
+    expect(passthroughReasonOf(response)).toBeUndefined();
     expect(recordReads).toBeGreaterThan(0);
     expect(dispatched).toStrictEqual([]);
   });
@@ -731,6 +732,7 @@ describe('a capture its gate asks for beside a pass', () => {
     expect(response.headers.get('content-type')).toBe(CAPTURE_CONTENT_TYPE);
     expect(response.headers.get('cache-control')).toBe(PRIVATE);
     expect(response.headers.get(EDGE_DEBUG_HEADER)).toBe('passthrough;reason=gate-capture');
+    expect(passthroughReasonOf(response)).toBe('gate-capture');
     expect(dispatched.map(({ method, pathname }) => `${method} ${pathname}`)).toStrictEqual([
       'GET /posts/abc',
     ]);

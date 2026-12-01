@@ -28,6 +28,7 @@ import { createEdgeMemory } from '../src/memory/caches.ts';
 import type { EdgeMetric } from '../src/observability/metrics.ts';
 import type { PolicyLookup } from '../src/preview/manifest.ts';
 import type { Lookup } from '../src/preview/storage.ts';
+import { passthroughReasonOf } from '../src/request-context.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import { navigation, pprDocument, seedSite } from './helpers/site.ts';
@@ -834,7 +835,13 @@ describe('the dispatches a passthrough records', () => {
           },
         },
       },
-      whenGone: () => Promise.resolve(new Response('replacement')),
+      whenGone: () => {
+        return Promise.resolve(
+          new Response('replacement', {
+            headers: { [EDGE_DEBUG_HEADER]: 'passthrough;reason=bot' },
+          }),
+        );
+      },
       reason: 'route-not-proved',
       metrics: {
         projectId: 'project-counted',
@@ -849,6 +856,11 @@ describe('the dispatches a passthrough records', () => {
     });
 
     expect(response.status).toBe(example.status);
+    expect(passthroughReasonOf(response)).toBe(
+      example.kind === 'answered' || example.kind === 'redispatched'
+        ? 'route-not-proved'
+        : undefined,
+    );
     expect(calls).toHaveLength(example.sent);
     expect(points).toHaveLength(1);
     expect(points[0]?.subrequests).toBe(6 + example.sent);
