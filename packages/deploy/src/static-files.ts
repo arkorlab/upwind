@@ -320,7 +320,7 @@ export function staticFilesWithHeadersOf(
   patterns: BuildPatternMatcher = new BuildPatternBudget(),
   headerPatterns: BuildPatternMatcher = new BuildPatternBudget(),
 ): { readonly files: Record<string, StaticFileEntry>; readonly fileHeaders: FileHeadersOutcome } {
-  return withStoredHeaders(filesOf(bundle, previous, patterns), bundle, {
+  return withStoredHeaders(staticFilesWithoutHeadersOf(bundle, previous, patterns), bundle, {
     headerPatterns,
     prefixedSpelling: assetPrefixSpelling(bundle, previous),
   });
@@ -424,11 +424,14 @@ function withStoredHeaders(
   return { files: stored, fileHeaders: { kind: 'stored', files: storing } };
 }
 
-/** The files the manifest serves (`staticFilesOf`), before what the rules set on them. */
-function filesOf(
+/**
+ * The manifest's file entries before evaluating configured response headers. Includes rewrite
+ * aliases and files carried from the previous deployment under the same rules as publication.
+ */
+export function staticFilesWithoutHeadersOf(
   bundle: DeploymentBundle,
   previous: DeploymentBundle | undefined,
-  patterns: BuildPatternMatcher,
+  patterns: BuildPatternMatcher = new BuildPatternBudget(),
 ): Record<string, StaticFileEntry> {
   const prefix = staticFileAssetPrefixOf(bundle);
   const requestKeys = staticFileRequestKeysOf(bundle, previous);

@@ -16,7 +16,11 @@ import {
   fitFileHeaders,
   oversizedManifest,
 } from '../src/manifest.ts';
-import { staticFilesOf, staticFilesWithHeadersOf } from '../src/static-files.ts';
+import {
+  staticFilesOf,
+  staticFilesWithHeadersOf,
+  staticFilesWithoutHeadersOf,
+} from '../src/static-files.ts';
 
 /**
  * What a deploy stores on each file of a build with `i18n`, whose rules of `next.config` the edge
@@ -103,6 +107,22 @@ function entries(options: FixtureBundleOptions): Record<string, StaticFileEntry>
 }
 
 describe("the files of a build's manifest, with the headers its rules set on them", () => {
+  it('lists the files of a localized build without reading its configured headers', () => {
+    const bundle = fixtureBundle({
+      i18n: true,
+      headerRules: [
+        {
+          ...EVERY_LOCALIZED_PATH,
+          get headers(): Record<string, string> {
+            throw new Error('the inventory read a header rule');
+          },
+        },
+      ],
+    });
+
+    expect(staticFilesWithoutHeadersOf(bundle, undefined)).toStrictEqual(entries({}));
+  });
+
   it('carry what the unconditional rules of an i18n build set on each', () => {
     const files = entries({ i18n: true, headerRules: [EVERY_LOCALIZED_PATH, NEXT_STATIC] });
 
