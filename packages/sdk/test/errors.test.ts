@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { captureException } from '../src/errors.ts';
 
@@ -9,8 +9,12 @@ function unavailable(): never {
 }
 
 describe('captureException', () => {
+  beforeEach(() => {
+    vi.stubGlobal(slot, undefined);
+  });
+
   afterEach(() => {
-    Reflect.deleteProperty(globalThis, slot);
+    vi.unstubAllGlobals();
   });
 
   it('does not read the host reporter when imported during server rendering', async () => {
