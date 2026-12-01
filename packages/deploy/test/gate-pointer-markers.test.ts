@@ -208,17 +208,32 @@ describe('publication of request-specific manifests', () => {
     expect(writes).not.toHaveBeenCalled();
   });
 
-  it('withholds the pointer when the verified Brotli sidecar is not available yet', async () => {
-    const { subject, staged, document } = await stagedWithViews();
-    const key = kvBrotliManifestKey(document.id);
-    const original = subject.target.edgeState.get.bind(subject.target.edgeState);
-    vi.spyOn(subject.target.edgeState, 'get').mockImplementation((name) =>
-      name === key ? Promise.resolve(undefined) : original(name),
-    );
-    await expect(publishDeployment(subject.target, staged, publishInput)).rejects.toThrow(
-      'does not show what was written to it yet',
-    );
-  });
+  it.each(['write fails', 'read fails', 'missing', 'invalid'] as const)(
+    'publishes verified raw views when the optional Brotli sidecar %s',
+    async (fault) => {
+      const { subject, staged, document } = await stagedWithViews();
+      const key = kvBrotliManifestKey(document.id);
+      const { edgeState } = subject.target;
+      const get = edgeState.get.bind(edgeState);
+      const put = edgeState.put.bind(edgeState);
+      vi.spyOn(edgeState, 'put').mockImplementation((name, bytes) =>
+        name === key && fault === 'write fails'
+          ? Promise.reject(new Error(fault))
+          : put(name, bytes),
+      );
+      vi.spyOn(edgeState, 'get').mockImplementation((name) => {
+        if (name !== key) return get(name);
+        if (fault === 'read fails') return Promise.reject(new Error(fault));
+        return Promise.resolve(fault === 'invalid' ? new Uint8Array([0]) : undefined);
+      });
+
+      const pointer = await publishDeployment(subject.target, staged, publishInput);
+      expect(pointer.manifestViews).toStrictEqual({ document: document.id, flight: document.id });
+      expect(new TextDecoder().decode(await get(kvManifestKey(document.id)))).toBe(
+        document.serialized,
+      );
+    },
+  );
 
   it.each(['bucket', 'edgeState'] as const)(
     'verifies every projected object written to %s before returning a pointer',

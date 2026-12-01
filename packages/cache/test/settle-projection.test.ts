@@ -193,7 +193,10 @@ async function fixture(storage: DurableObjectStorage, scopeId: string) {
 describe('the projection acknowledgment boundary', () => {
   it('durably retires only registered older revisions and retries a failed hand-off', async () => {
     await inScope(async (storage, scopeId) => {
-      const { deps, entryId } = await fixture(storage, scopeId);
+      const f = await fixture(storage, scopeId);
+      const continueSoon = vi.fn(async (_delayMs?: number) => {});
+      const deps = { ...f.deps, continueSoon };
+      const { entryId } = f;
       const purge = vi.fn(
         async (_scopeId: string, _records: readonly { entryId: string; revision: number }[]) => {},
       );
@@ -203,6 +206,7 @@ describe('the projection acknowledgment boundary', () => {
       retireRecordCopyRevisions(storage.sql, [{ entryId, kvRevision: 3 }]);
       expect(await deliverRecordCopyPurges(deps, purge)).toBe('done');
       expect(purge).not.toHaveBeenCalled();
+      expect(continueSoon).not.toHaveBeenCalled();
 
       storage.sql.exec('UPDATE entries SET record_revision = 4 WHERE entry_id = ?', entryId);
       const next = { entryId, kvRevision: 4 };
@@ -211,6 +215,8 @@ describe('the projection acknowledgment boundary', () => {
       expect(confirmRecordCopy(storage.sql, entryId, 4, NOW)).toBe(true);
       purge.mockRejectedValueOnce(new Error('host unavailable'));
       expect(await deliverRecordCopyPurges(deps, purge)).toBe('failed');
+      expect(continueSoon).toHaveBeenCalledWith(5 * 60_000);
+      expect(continueSoon).toHaveBeenCalledBefore(purge);
       expect(await deliverRecordCopyPurges(deps, purge)).toBe('done');
       expect(await deliverRecordCopyPurges(deps, purge)).toBe('done');
       expect(purge).toHaveBeenCalledTimes(2);

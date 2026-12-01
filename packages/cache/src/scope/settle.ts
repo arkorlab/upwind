@@ -77,7 +77,7 @@ export interface SettleDeps {
    * answered, so that the rest is owed to that alarm even if the object is reset — a deploy, say —
    * before the run is over; the object keeps running the rest otherwise.
    */
-  readonly continueSoon: () => Promise<void>;
+  readonly continueSoon: (delayMs?: number) => Promise<void>;
   /**
    * Where the run says how long what its change's answer waits on took (`Timing`): a data write's,
    * which its answer says, whether or not the write committed anything (`settlePending`).

@@ -95,10 +95,7 @@ async function matchStamped(
     releaseStream(hit.body, 'a record copy without its stamps');
     return undefined;
   }
-  const confirmedUntil =
-    edge.extendedRecordCopies === true && !edge.privateDelivery
-      ? stampOf(hit.headers.get(CONFIRMED_UNTIL_HEADER))
-      : undefined;
+  const confirmedUntil = stampOf(hit.headers.get(CONFIRMED_UNTIL_HEADER));
   return {
     hit,
     stamps:
@@ -130,15 +127,18 @@ async function matchStamps(edge: EdgeContext, recordKey: string): Promise<CopySt
   return stamped.stamps;
 }
 
-/** Whether a copy is still young enough to answer, judged on this isolate's clock. */
-function young(edge: EdgeContext, stamps: CopyStamps, maxAgeMs: number): boolean {
-  const now = edge.runtime.now();
-  return (
-    now - stamps.keptAt < maxAgeMs ||
-    (edge.extendedRecordCopies === true &&
-      stamps.confirmedUntil !== undefined &&
-      now < Math.min(stamps.confirmedUntil, stamps.keptAt + EXTENDED_RECORD_COPY_MS))
-  );
+/** A write inspects the full lease even when its request may only serve the short lifetime. */
+function confirmedThrough(stamps: CopyStamps): number {
+  return Math.min(stamps.confirmedUntil ?? 0, stamps.keptAt + EXTENDED_RECORD_COPY_MS);
+}
+
+function young(
+  now: number,
+  stamps: CopyStamps,
+  maxAgeMs: number,
+  allowConfirmed: boolean,
+): boolean {
+  return now - stamps.keptAt < maxAgeMs || (allowConfirmed && now < confirmedThrough(stamps));
 }
 
 /**
@@ -160,7 +160,10 @@ export async function readCopy(
       COPY_READ_BUDGET_MS,
       'record copy read',
     );
-    return copy !== undefined && young(edge, copy, maxAgeMs) ? copy : undefined;
+    const allowConfirmed = edge.extendedRecordCopies === true && !edge.privateDelivery;
+    return copy !== undefined && young(edge.runtime.now(), copy, maxAgeMs, allowConfirmed)
+      ? copy
+      : undefined;
   } catch (error) {
     reading.stop();
     logWarn('record copy read failed', { key: recordKey, detail: errorDetail(error) });
@@ -185,7 +188,9 @@ async function copyStampsNow(
       COPY_READ_BUDGET_MS,
       'record copy stamps read',
     );
-    return stamps !== undefined && young(edge, stamps, maxAgeMs) ? stamps : undefined;
+    return stamps !== undefined && young(edge.runtime.now(), stamps, maxAgeMs, true)
+      ? stamps
+      : undefined;
   } catch (error) {
     logWarn('record copy read failed', { key: recordKey, detail: errorDetail(error) });
     return undefined;
@@ -280,10 +285,10 @@ export function worthKeeping(
   if (copy === undefined || copy.revision < revision) {
     return true;
   }
-  const life =
-    edge.extendedRecordCopies === true && copy.confirmedUntil !== undefined
-      ? Math.max(maxAgeMs, copy.confirmedUntil - copy.keptAt)
-      : maxAgeMs;
+  const until = confirmedThrough(copy);
+  if (edge.runtime.now() < until && (edge.extendedRecordCopies !== true || edge.privateDelivery))
+    return false;
+  const life = Math.max(maxAgeMs, until - copy.keptAt);
   const refreshAfterMs = life / COPY_REFRESH_FRACTION;
   return copy.revision === revision && edge.runtime.now() - copy.keptAt >= refreshAfterMs;
 }
@@ -322,6 +327,12 @@ export async function keepCopyAhead(
     if (allowed === false || !wanted()) return;
     if (allowed === true) confirmation = registration;
   }
+  if (
+    confirmation === undefined &&
+    now?.revision === record.revision &&
+    edge.runtime.now() < confirmedThrough(now)
+  )
+    return;
   const kept = await keepCopy(edge, recordKey, record, maxAgeMs, confirmation);
   if (kept === undefined) return;
   // The old revision could have been purged while its put was still in flight.

@@ -34,19 +34,23 @@ export async function publishDocumentEncoding(
   document: StoredView | undefined,
 ): Promise<ManifestViews | undefined> {
   if (document === undefined || views?.document !== document.id) return views;
-  const encoded = encodeDocumentManifestBrotli(document.serialized);
-  if (encoded === undefined) return views;
-  const key = kvBrotliManifestKey(document.id);
-  await kv.put(key, encoded);
-  const stored = await kv.get(key);
-  if (stored === undefined)
-    throw new Error(`${key} does not show what was written to it yet; publish it again`);
-  if ((await sha256Hex(decodeDocumentManifestBrotli(stored))) !== document.id) {
-    throw new DeployRefusalError(`${key} does not hold what was written to it`, {
-      code: 'bundle_invalid',
-    });
+  try {
+    const encoded = encodeDocumentManifestBrotli(document.serialized);
+    if (encoded === undefined) return views;
+    const key = kvBrotliManifestKey(document.id);
+    await kv.put(key, encoded);
+    const stored = await kv.get(key);
+    if (
+      stored !== undefined &&
+      (await sha256Hex(decodeDocumentManifestBrotli(stored))) === document.id
+    ) {
+      return { ...views, documentEncoding: 'br' };
+    }
+  } catch {
+    // Raw views have already been verified in both stores and are independently usable.
+    return views;
   }
-  return { ...views, documentEncoding: 'br' };
+  return views;
 }
 
 function projectedRoute(route: RouteEntry, kind: ManifestKind): RouteEntry {

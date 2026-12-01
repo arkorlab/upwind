@@ -204,7 +204,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
       transaction: (body) => this.ctx.storage.transactionSync(body),
       sliceMs: this.#limits.projectionSliceMs,
       othersWaiting: () => this.#waiting > 0,
-      continueSoon: () => this.#armAlarm(Date.now()),
+      continueSoon: (delayMs = 0) => this.#armAlarm(Date.now() + delayMs),
     };
   }
 

@@ -163,11 +163,9 @@ describe('request-specific manifest reads', () => {
   });
 
   it.each(['missing', 'truncated', 'wrong digest'] as const)(
-    'recovers the original document from the bucket when the encoded KV value is %s',
+    'recovers the raw KV document when the encoded value is %s',
     async (fault) => {
       const { bytes, keys, read, views, pointer } = await setup();
-      const raw = bytes.get(kvManifestKey(views.document));
-      assert(raw !== undefined);
       const key = kvBrotliManifestKey(views.document);
       if (fault === 'truncated') bytes.set(key, new Uint8Array([0]).buffer);
       if (fault === 'wrong digest') {
@@ -175,20 +173,34 @@ describe('request-specific manifest reads', () => {
         assert(other !== undefined);
         bytes.set(key, new Uint8Array(other).buffer);
       }
-      const durableKey = r2ManifestKey(views.document);
-      await env.ARTIFACTS.put(durableKey, raw);
-      try {
-        const state = await read(navigation('/'), {
-          ...pointer,
-          manifestViews: { ...views, documentEncoding: 'br' },
-        });
-        expect(state.manifest?.routes['/']?.preloads).toBeDefined();
-        expect(keys()).toStrictEqual([key]);
-      } finally {
-        await env.ARTIFACTS.delete(durableKey);
-      }
+      const state = await read(navigation('/'), {
+        ...pointer,
+        manifestViews: { ...views, documentEncoding: 'br' },
+      });
+      expect(state.manifest?.routes['/']?.preloads).toBeDefined();
+      expect(keys()).toStrictEqual([key, kvManifestKey(views.document)]);
     },
   );
+
+  it('recovers the durable view when both KV copies are missing', async () => {
+    const { bytes, keys, read, views, pointer } = await setup();
+    const rawKey = kvManifestKey(views.document);
+    const raw = bytes.get(rawKey);
+    assert(raw !== undefined);
+    bytes.delete(rawKey);
+    const durableKey = r2ManifestKey(views.document);
+    await env.ARTIFACTS.put(durableKey, raw);
+    try {
+      const state = await read(navigation('/'), {
+        ...pointer,
+        manifestViews: { ...views, documentEncoding: 'br' },
+      });
+      expect(state.manifest?.routes['/']?.preloads).toBeDefined();
+      expect(keys()).toStrictEqual([kvBrotliManifestKey(views.document), rawKey]);
+    } finally {
+      await env.ARTIFACTS.delete(durableKey);
+    }
+  });
 
   it.each([
     ['document', {}, false, true],

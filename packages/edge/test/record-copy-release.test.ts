@@ -176,7 +176,19 @@ describe('giving up a record copy after its existing read deadline', () => {
       expect(
         await readCopy({ ...edge, extendedRecordCopies: false }, recordKey, MAX_AGE_MS),
       ).toBeUndefined();
-      now += 22 * 60_000;
+      now += 8 * 60_000;
+      // A Flight visit can neither serve the old document copy nor replace it with a short one.
+      const flight = { ...edge, extendedRecordCopies: false };
+      await keepCopyAhead(
+        flight,
+        recordKey,
+        { bytes, revision: 3, pack: decoded.pack },
+        { maxAgeMs: MAX_AGE_MS, wanted: () => true },
+      );
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(await readCopy(flight, recordKey, MAX_AGE_MS)).toBeUndefined();
+      expect(await readCopy(edge, recordKey, MAX_AGE_MS)).toBeDefined();
+      now += 14 * 60_000;
       expect(await readCopy(edge, recordKey, MAX_AGE_MS)).toBeUndefined();
     } finally {
       await test.cache.delete(request);

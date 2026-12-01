@@ -152,7 +152,7 @@ async function kvManifest(
   env: EdgeBindings,
   manifestId: string,
   cacheTtl: number,
-  read: CopyOptions,
+  read: Pick<CopyOptions, 'documentEncoding' | 'local'> & { readonly budgetMs?: number },
 ): Promise<Lookup<RecordBytes>> {
   // The digest is taken inside the lookup, as the durable copy's is: a check that cannot be made
   // is the store's failure, said as one, and never a rejection the race between the stores would
@@ -171,7 +171,7 @@ async function kvManifest(
       const bytes = brotli ? decodeDocumentManifestBrotli(new Uint8Array(stored)) : stored;
       return (await takenUnder(bytes, manifestId, 'kv')) ? bytes : undefined;
     },
-    MANIFEST_READ_BUDGET_MS,
+    read.budgetMs ?? MANIFEST_READ_BUDGET_MS,
   );
 }
 
@@ -247,14 +247,16 @@ async function readStoredCopies(
     live && read.settled && SHA256_HEX.test(manifestId)
       ? DIGEST_MANIFEST_KV_CACHE_TTL_SECONDS
       : MANIFEST_KV_CACHE_TTL_SECONDS;
-  const kv = kvManifest(env, manifestId, cacheTtl, read);
+  const compressed = read.documentEncoding === 'br';
+  const kvDeadline = compressed ? Date.now() + MANIFEST_READ_BUDGET_MS : 0;
+  const primary = kvManifest(env, manifestId, cacheTtl, read);
   const mark = live ? markAfter(MANIFEST_HEDGE_MS) : undefined;
-  const early = await (mark === undefined ? kv : Promise.race([kv, mark.passed]));
+  const early = await (mark === undefined ? primary : Promise.race([primary, mark.passed]));
   mark?.clear();
   if (read.local?.won === true) {
-    return { kv: await kv, durable: undefined };
+    return { kv: await primary, durable: undefined };
   }
-  if (early !== PAST_THE_MARK) {
+  if (early !== PAST_THE_MARK && (early.kind === 'found' || !compressed)) {
     return {
       kv: early,
       durable:
@@ -264,8 +266,25 @@ async function readStoredCopies(
     };
   }
   const durable = durableManifest(env, runtime, manifestId, read.local);
+  let durableWon = false;
+  // The raw view and its sidecar propagate separately. Only a confirmed sidecar failure
+  // warrants the extra KV read; it races the durable copy inside KV's original deadline.
+  async function rawAfterSidecarMiss(): Promise<Lookup<RecordBytes>> {
+    const sidecar = await primary;
+    if (sidecar.kind === 'found' || durableWon || read.local?.won === true) return sidecar;
+    const budgetMs = kvDeadline - Date.now();
+    if (budgetMs <= 0) return sidecar;
+    const raw = await kvManifest(env, manifestId, cacheTtl, {
+      documentEncoding: undefined,
+      local: read.local,
+      budgetMs,
+    });
+    return raw.kind === 'missing' ? sidecar : raw;
+  }
+  const kv = compressed ? rawAfterSidecarMiss() : primary;
   const first = await Promise.race([answerFrom('kv', kv), answerFrom('durable', durable)]);
   if (first.answer.kind === 'found') {
+    durableWon = first.from === 'durable';
     read.keep?.(ended(first.from === 'kv' ? durable : kv));
     return first.from === 'kv'
       ? { kv: first.answer, durable: undefined }

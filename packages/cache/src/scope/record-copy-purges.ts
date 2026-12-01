@@ -15,6 +15,8 @@ export type RecordCopyPurger = (
 ) => Promise<void>;
 
 const BATCH = 100;
+// Recover a hand-off interrupted by a reset, within the lease and independently of hourly maintenance.
+const PURGE_WATCHDOG_MS = 5 * 60_000;
 // Covers clock skew between the authority granting a copy and the edge expiring it.
 const EXPIRY_GRACE_MS = 60_000;
 
@@ -69,6 +71,7 @@ export async function deliverRecordCopyPurges(
     .toArray();
   if (copies.length === 0) return 'done';
   try {
+    await deps.continueSoon(PURGE_WATCHDOG_MS);
     await purge(deps.scopeId, copies);
   } catch (error) {
     deps.log.warn('record copy purge handoff failed', { detail: detailOf(error) });
