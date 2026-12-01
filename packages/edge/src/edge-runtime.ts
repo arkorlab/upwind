@@ -68,7 +68,11 @@ export interface DocumentRecordTiming {
   readonly kvMs: number;
   readonly bytes: number;
   readonly outcome: 'bytes' | 'none' | 'failed' | 'timeout';
-  /** Whether document routing consumed this lookup; middleware may abandon an early read. */
+  /**
+   * True when the document response decision consumed the lookup, including a miss or failure
+   * that handed rendering to the Function. False when routing discarded a predicted read.
+   * KV can finish behind a winning local copy; its elapsed time then extends past that decision.
+   */
   readonly usedForDocument: boolean;
   /** The foreground record lookup's result. A copy may have already answered while KV ran. */
   readonly source: 'kv' | 'cache-api' | 'memory' | 'unavailable' | 'unusable' | 'none';
@@ -79,7 +83,11 @@ export interface EdgeRuntime {
   readonly fetchImpl: FetchImpl;
   readonly now: () => number;
   readonly memory: EdgeMemory;
-  /** Set only on requests the host samples. Called once per measured cold document lookup. */
+  /**
+   * Set only on requests the host samples. The host selects eligible methods and headers;
+   * a cold foreground document lookup for those requests reports here, including a shell-less
+   * member's own lookup. Whole Flight and background refreshes are separate reads.
+   */
   readonly traceDocumentRecord?: ((timing: DocumentRecordTiming) => void) | undefined;
   /** Native Workers tracing for hosts that enable delivery spans. */
   readonly tracing?: DeliveryTracing | undefined;

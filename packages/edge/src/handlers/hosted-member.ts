@@ -6,12 +6,7 @@ import {
   type ProjectManifest,
   type RequestHeaderRules,
 } from '@stayingupwind/core/manifest';
-import {
-  isAnonymousDocumentNavigation,
-  type RequestClass,
-  RSC_HEADER,
-  wantsBlockingMetadata,
-} from '@stayingupwind/core/request';
+import { type RequestClass, RSC_HEADER, wantsBlockingMetadata } from '@stayingupwind/core/request';
 import { type ResolvedPolicy, runtimeCacheOf } from '@stayingupwind/host/delivery';
 
 import { serveCachedDocument } from '../cache/document.ts';
@@ -166,10 +161,7 @@ async function serveOwnRecord(
   // resumed for its own pathname.
   const keyed = memberEntryPathname(member.members, pathname);
   const mainDocument =
-    edge.runtime.traceDocumentRecord !== undefined &&
-    !edge.privateDelivery &&
-    input.classification.kind !== RSC_PAYLOAD &&
-    isAnonymousDocumentNavigation(input.request.method, input.request.headers);
+    edge.runtime.traceDocumentRecord !== undefined && input.classification.kind !== RSC_PAYLOAD;
   const read = startMemberRead(
     edge,
     settings,

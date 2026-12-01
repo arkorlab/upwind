@@ -64,7 +64,7 @@ async function record(revision = 3) {
 
 async function fixture(
   copies = false,
-  overrides: Partial<Pick<EdgeRuntime, 'now'>> & Pick<EdgeRuntime, 'traceDocumentRecord'> = {},
+  overrides: Partial<Pick<EdgeRuntime, 'now' | 'dispatchApp' | 'traceDocumentRecord'>> = {},
 ) {
   const document = pprDocument();
   const site = await seedSite({ document });
@@ -461,7 +461,7 @@ describe('sampled foreground document record reads', () => {
         { highWaterMark: 0 },
       ),
     );
-    const value = await serve(test);
+    const value = await serve(test, navigation('/', { headers: { cookie: 'locale=en' } }));
 
     await expect(value.text()).resolves.toBe(new TextDecoder().decode(RECORD_HTML));
     expect(get).toHaveBeenCalledExactlyOnceWith(RECORD_KEY, { type: 'stream', cacheTtl: 30 });
@@ -478,9 +478,13 @@ describe('sampled foreground document record reads', () => {
     await waitOnExecutionContext(test.edge.ctx);
   });
 
-  it.each(['derive', 'known'] as const)(
-    'samples the only HTML lookup for a shell-less member (%s ID)',
-    async (id) => {
+  it.each([
+    { id: 'derive', method: 'GET' },
+    { id: 'known', method: 'GET' },
+    { id: 'known', method: 'HEAD' },
+  ] as const)(
+    'honors a host-selected $method lookup for a shell-less member ($id ID)',
+    async ({ id, method }) => {
       const trace = vi.fn();
       const test = await fixture(false, { traceDocumentRecord: trace });
       const scopeId = KEY.scopeId;
@@ -501,9 +505,12 @@ describe('sampled foreground document record reads', () => {
       };
       const get = vi.spyOn(env.CACHE_STATE, 'get');
       prepareMemberId(test.edge, id, memberEntryKey(scopeId, route, pathname), entryId);
-      const value = await serve(test, navigation(pathname), manifest);
+      const request = navigation(pathname, { method, headers: { cookie: 'locale=en' } });
+      const value = await serve(test, request, manifest);
 
-      await expect(value.text()).resolves.toBe(new TextDecoder().decode(RECORD_HTML));
+      await expect(value.text()).resolves.toBe(
+        method === 'HEAD' ? '' : new TextDecoder().decode(RECORD_HTML),
+      );
       expect(get).toHaveBeenCalledExactlyOnceWith(recordKey, { type: 'stream', cacheTtl: 30 });
       expect(trace).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
@@ -517,6 +524,54 @@ describe('sampled foreground document record reads', () => {
       await waitOnExecutionContext(test.edge.ctx);
     },
   );
+
+  it('waits for a shell-less member miss before handing the document to the Function', async () => {
+    let time = NOW;
+    const trace = vi.fn();
+    const fallback = '<p>rendered the missing member</p>';
+    const dispatch = vi.fn(() => Promise.resolve(htmlResponse(fallback)));
+    const test = await fixture(false, {
+      now: () => time,
+      traceDocumentRecord: trace,
+      dispatchApp: dispatch,
+    });
+    const manifest: ProjectManifest = {
+      ...test.manifest,
+      dynamicRoutes: [
+        { sourceRegex: '^/missing$', members: { route: '/[slug]', kind: 'app-page' } },
+      ],
+    };
+    const entered = Promise.withResolvers<undefined>();
+    const result = Promise.withResolvers<null>();
+    const get = streamReads().mockImplementation(() => {
+      entered.resolve(undefined);
+      return result.promise;
+    });
+    const response = serve(test, navigation('/missing'), manifest);
+    await entered.promise;
+    try {
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(trace).not.toHaveBeenCalled();
+    } finally {
+      time += 37;
+      result.resolve(null);
+    }
+
+    await expect((await response).text()).resolves.toBe(fallback);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(trace).toHaveBeenCalledExactlyOnceWith({
+      firstByteMs: undefined,
+      bodyMs: undefined,
+      kvMs: 37,
+      bytes: 0,
+      outcome: 'none',
+      source: 'none',
+      usedForDocument: true,
+    });
+
+    await waitOnExecutionContext(test.edge.ctx);
+  });
 
   it('reports the copy winning without holding its response for the KV stream', async () => {
     const trace = vi.fn();
@@ -552,15 +607,17 @@ describe('sampled foreground document record reads', () => {
 
   it.each(['error', 'timeout'] as const)('bounds a partial stream on %s', async (failure) => {
     const trace = vi.fn();
-    const test = await fixture(false, { traceDocumentRecord: trace });
+    const test = await fixture(false, { now: () => Date.now(), traceDocumentRecord: trace });
     const stalled = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
     const cancel = vi.fn();
     let sent = false;
     const stream = new ReadableStream<Uint8Array>(
       {
-        pull(controller) {
+        async pull(controller) {
           if (sent) {
             stalled.resolve(undefined);
+            await release.promise;
             if (failure === 'error') controller.error(new Error('stream failed'));
           } else {
             sent = true;
@@ -575,6 +632,8 @@ describe('sampled foreground document record reads', () => {
     vi.useFakeTimers();
     const loading = documentRead(test);
     await stalled.promise;
+    await vi.advanceTimersByTimeAsync(47);
+    release.resolve(undefined);
     await vi.advanceTimersByTimeAsync(2001);
     const load = await loading;
 
@@ -584,7 +643,7 @@ describe('sampled foreground document record reads', () => {
     expect(trace).toHaveBeenCalledExactlyOnceWith({
       firstByteMs: 0,
       bodyMs: undefined,
-      kvMs: 0,
+      kvMs: failure === 'timeout' ? 2000 : 47,
       bytes: 2,
       outcome: failure === 'timeout' ? 'timeout' : 'failed',
       usedForDocument: true,

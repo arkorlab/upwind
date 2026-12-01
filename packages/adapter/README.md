@@ -211,9 +211,11 @@ on each request, including redirects and rewrites to other pages.
 When middleware commonly rewrites a group of pages, set
 `"documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" }`.
 Use two distinct, concrete, non-root path prefixes in request URL spelling, each without a trailing
-slash. They match whole segments and preserve the remaining path. For example, an anonymous HTML
-navigation to `/guides/setup` can start reading the generated document for `/en/guides/setup` while
-middleware runs. The destination must be a concrete, resumable page in the build. When the source
+slash. They match whole segments and preserve the remaining path. For example, a browser opening
+`/guides/setup` can start reading the generated document for `/en/guides/setup` while middleware
+runs. Only anonymous HTML `GET` navigations qualify. The edge skips prefetches and requests carrying
+cookies, authorization headers, or a host-defined credential header. The destination must be a
+concrete, resumable page in the build. When the source
 already resolves to a generated page, including through a dynamic route, the edge uses its existing
 document read. Middleware still determines the response, including redirects.
 

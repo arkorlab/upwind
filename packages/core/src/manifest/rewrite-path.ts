@@ -23,13 +23,13 @@ export function literalDocumentPath(pathname: string): boolean {
   );
 }
 
-/** The decoded name shared by a literal request prefix and a concrete route key at publication. */
-export function literalDocumentName(pathname: string): string | undefined {
-  if (literalDocumentPath(pathname)) return decodedPath(pathname);
+/** The literal request spelling of a concrete document's route key at publication. */
+export function literalDocumentRequestPath(pathname: string): string | undefined {
+  if (literalDocumentPath(pathname)) return pathname;
   const requested = requestSpelling(pathname);
   // Next.js can name a page with literal Unicode. A URL may escape that name, but it must not
   // resolve away part of the path or turn a backslash into a segment boundary.
   return literalDocumentPath(requested) && decodedPath(requested) === pathname
-    ? pathname
+    ? requested
     : undefined;
 }

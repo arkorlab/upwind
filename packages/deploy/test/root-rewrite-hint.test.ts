@@ -9,8 +9,7 @@ const ROUTE = '/[language]';
 const MEMBER = '/welcome';
 
 /** The build emitted a concrete member as well as a complete static page. */
-function build(member = MEMBER) {
-  const bundle = fixtureBundle();
+function build(member = MEMBER, bundle = fixtureBundle()) {
   return {
     ...bundle,
     entrypoints: [...bundle.entrypoints, { id: ROUTE, pathname: ROUTE, kind: 'app-page' as const }],
@@ -65,6 +64,27 @@ describe('publication of a document rewrite hint', () => {
     expect(manifest.routes[member]?.cache?.delivery).toBe('resume');
     expect(manifest.documentRewriteHint).toStrictEqual(documentRewriteHint);
   });
+
+  it.each([
+    { toPrefix: '/b%61se/en/guides', published: false },
+    { toPrefix: '/b%61se', published: false },
+    { toPrefix: '/base/%65n/guides', published: false },
+    { toPrefix: '/base/en/gu%69des', published: true },
+    { toPrefix: '/base/en/guides', published: true },
+  ])(
+    'checks the configured spelling of $toPrefix against the router',
+    async ({ toPrefix, published }) => {
+      const member = '/base/en/guides/café';
+      const bundle = build(member, fixtureBundle({ basePath: '/base', i18n: true }));
+      const documentRewriteHint = { fromPrefix: '/start', toPrefix };
+      const manifest = await publish({ ...bundle, documentRewriteHint });
+
+      expect(manifest.routes[member]?.cache?.delivery).toBe('resume');
+      expect(manifest.documentRewriteHint).toStrictEqual(
+        published ? documentRewriteHint : undefined,
+      );
+    },
+  );
 
   it.each(['/guides/a%2Fb', '/guides/a%252Fb', '/guides/%5Bslug%5D'])(
     'omits the prefix when the only descendant is ambiguous: %s',

@@ -379,8 +379,8 @@ export async function loadGeneration(
   if (held !== undefined) {
     return { ...held, lookupMs: edge.runtime.now() - startedAt };
   }
-  // A shell-less member's own HTML record is the settled document lookup. Only start a
-  // sample after checking both holds, so their background refreshes never inherit one.
+  // A shell-less member's lookup decides whether the edge or the Function answers, even
+  // on a miss. Start its sample after both hold checks so background refreshes inherit none.
   if (options.mainDocument === true) {
     const sample = sampleDocumentRecord(edge, key);
     if (sample !== undefined) {

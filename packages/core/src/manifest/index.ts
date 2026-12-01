@@ -39,7 +39,7 @@ export { functionFor, functionScript } from './functions.ts';
 export { gateFor, type RouteGate } from './gates.ts';
 export { documentRewriteEntry } from './page-keys.ts';
 export { parsePreloads, serializePreloads } from './preloads.ts';
-export { literalDocumentName, literalDocumentPath } from './rewrite-path.ts';
+export { literalDocumentPath, literalDocumentRequestPath } from './rewrite-path.ts';
 export {
   type AppRuntime,
   appRuntimeSchema,
