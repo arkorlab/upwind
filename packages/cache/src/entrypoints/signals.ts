@@ -62,10 +62,10 @@ export function cacheSignals(authority: AuthorityHost): CacheSignalsClass {
       if (
         typeof scopeId !== 'string' ||
         typeof entryId !== 'string' ||
-        revision < 0 ||
         !isScopeId(scopeId) ||
         !isId(ENTRY_ID_PREFIX, entryId) ||
-        !Number.isSafeInteger(revision)
+        !Number.isSafeInteger(revision) ||
+        revision < 0
       )
         return false;
       return scopeStub(this.env, scopeId, authority.locationHint).confirmRecordCopy(
