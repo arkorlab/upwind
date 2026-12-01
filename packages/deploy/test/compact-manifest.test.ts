@@ -306,6 +306,16 @@ describe('request-specific manifest publication', () => {
     expect(encodePublishedDocumentView(canonical(brOverhead + 1), views)).toBeDefined();
   });
 
+  it('charges the raw document only when Flight also fetches that representation', () => {
+    const document = { id: 'a'.repeat(64), serialized: 'x'.repeat(1024) };
+    const flight = { id: 'b'.repeat(64), serialized: 'y'.repeat(256) };
+    const canonical = document.serialized + 'x'.repeat(100);
+
+    expect(encodePublishedDocumentView(canonical, { document })).toBeUndefined();
+    expect(encodePublishedDocumentView(canonical, { document, flight: document })).toBeUndefined();
+    expect(encodePublishedDocumentView(canonical, { document, flight })).toBeDefined();
+  });
+
   it('omits unchanged views and ones whose savings do not cover the pointer reference', async () => {
     const input = { ...inputFor(1), requestManifestViews: true };
     const tiny = await assembled({

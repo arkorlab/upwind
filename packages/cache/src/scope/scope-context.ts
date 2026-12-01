@@ -19,11 +19,6 @@ export class ScopeContext {
     this.#hydrateBuildId();
   }
 
-  confirmRecordCopy(entryId: string, revision: number): boolean {
-    if (this.recordCopyPurger === undefined) throw new Error('record copy purging unavailable');
-    return this.tables && confirmRecordCopy(this.#ctx.storage.sql, entryId, revision, Date.now());
-  }
-
   #hydrateBuildId(): void {
     if (!this.tables || this.#buildId !== undefined) return;
     const scope = readScope(this.#ctx.storage.sql);
@@ -64,6 +59,11 @@ export class ScopeContext {
       packSchemaVersion: this.packSchemaVersion,
       repairNamespace: this.repairNamespace,
     };
+  }
+
+  confirmRecordCopy(entryId: string, revision: number): boolean {
+    if (this.recordCopyPurger === undefined) throw new Error('record copy purging unavailable');
+    return this.tables && confirmRecordCopy(this.#ctx.storage.sql, entryId, revision, Date.now());
   }
 
   /** A first seed persisted its scope row before any settle can project its generations. */

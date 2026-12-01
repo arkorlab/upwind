@@ -42,12 +42,17 @@ export function encodePublishedDocumentView(
     const view = views[kind];
     if (view === undefined) continue;
     ids[kind] = view.id;
-    largestView = Math.max(largestView, encodeUtf8(view.serialized).byteLength);
+    // Flight uses the raw document when it has no projection of its own.
+    if (kind !== 'document' || views.flight === undefined) {
+      largestView = Math.max(largestView, encodeUtf8(view.serialized).byteLength);
+    }
   }
   const pointerBytes =
     JSON.stringify({ manifestViews: { ...ids, documentEncoding: 'br' } }).length - 1;
-  if (largestView + pointerBytes >= encodeUtf8(canonical).byteLength) return;
-  return encodeDocumentManifestBrotli(views.document.serialized);
+  const budget = encodeUtf8(canonical).byteLength - pointerBytes;
+  if (largestView >= budget) return;
+  const encoded = encodeDocumentManifestBrotli(views.document.serialized);
+  return encoded !== undefined && encoded.byteLength < budget ? encoded : undefined;
 }
 
 /** Advertise the alternate KV key only after its contents expand to the selected document. */
