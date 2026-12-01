@@ -61,11 +61,11 @@ export function cacheSignals(authority: AuthorityHost): CacheSignalsClass {
     async confirmRecordCopy(scopeId: string, entryId: string, revision: number): Promise<boolean> {
       if (
         typeof scopeId !== 'string' ||
-        !isScopeId(scopeId) ||
         typeof entryId !== 'string' ||
+        revision < 0 ||
+        !isScopeId(scopeId) ||
         !isId(ENTRY_ID_PREFIX, entryId) ||
-        !Number.isSafeInteger(revision) ||
-        revision < 0
+        !Number.isSafeInteger(revision)
       )
         return false;
       return scopeStub(this.env, scopeId, authority.locationHint).confirmRecordCopy(

@@ -676,11 +676,7 @@ export async function publishDeployment(
     {
       fingerprint: manifest.deployment,
       manifestId: staged.manifestId,
-      manifestViews: await publishDocumentEncoding(
-        target.edgeState,
-        manifestViews,
-        staged.manifestViews?.document,
-      ),
+      manifestViews: await publishDocumentEncoding(target.edgeState, manifestViews, staged),
       requiresGate: manifest.gates !== undefined,
       policyId: input.policy.id,
       app: manifest.app,

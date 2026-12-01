@@ -97,6 +97,7 @@ describe('deliveryPolicySchema', () => {
       'cspNonceMode',
       'cspStrictDynamic',
       'cacheApi',
+      'cacheApiRetention',
       'app',
       'hasGates',
       'demotedRoutes',

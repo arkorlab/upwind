@@ -27,15 +27,41 @@ interface StoredView {
 
 export type PublishedManifestViews = Partial<Record<ManifestKind, StoredView>>;
 
+/**
+ * The marker is on every request's pointer, even when a Flight request shares the raw document.
+ * Keep the admitted raw projections usable if their savings cannot cover the extra field.
+ */
+export function encodePublishedDocumentView(
+  canonical: string,
+  views: PublishedManifestViews,
+): Uint8Array<ArrayBuffer> | undefined {
+  if (views.document === undefined) return;
+  const ids: Partial<Record<ManifestKind, string>> = {};
+  let largestView = 0;
+  for (const kind of REQUEST_MANIFEST_KINDS) {
+    const view = views[kind];
+    if (view === undefined) continue;
+    ids[kind] = view.id;
+    largestView = Math.max(largestView, encodeUtf8(view.serialized).byteLength);
+  }
+  const pointerBytes =
+    JSON.stringify({ manifestViews: { ...ids, documentEncoding: 'br' } }).length - 1;
+  if (largestView + pointerBytes >= encodeUtf8(canonical).byteLength) return;
+  return encodeDocumentManifestBrotli(views.document.serialized);
+}
+
 /** Advertise the alternate KV key only after its contents expand to the selected document. */
 export async function publishDocumentEncoding(
   kv: DeployNamespace,
   views: ManifestViews | undefined,
-  document: StoredView | undefined,
+  staged: Pick<StagedDeployment, 'manifestViews' | 'serialized'>,
 ): Promise<ManifestViews | undefined> {
-  if (document === undefined || views?.document !== document.id) return views;
+  const projections = staged.manifestViews;
+  if (projections?.document === undefined || views?.document !== projections.document.id)
+    return views;
+  const { document } = projections;
   try {
-    const encoded = encodeDocumentManifestBrotli(document.serialized);
+    const encoded = encodePublishedDocumentView(staged.serialized, projections);
     if (encoded === undefined) return views;
     const key = kvBrotliManifestKey(document.id);
     await kv.put(key, encoded);

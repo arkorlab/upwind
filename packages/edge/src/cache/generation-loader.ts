@@ -492,8 +492,8 @@ async function confirmWith(
     // Kept again from the copy's own bytes: the same record as KV's, and the ones an isolate held
     // to their digests before it kept them, where KV's were only decoded here for their revision.
     if (worthKeeping(edge, copy, revision, read.maxAgeMs)) {
-      const bytes = copy.bytes instanceof Uint8Array ? copy.bytes : new Uint8Array(copy.bytes);
-      const verified = decodeGenerationPack(bytes);
+      const copyBytes = copy.bytes instanceof Uint8Array ? copy.bytes : new Uint8Array(copy.bytes);
+      const verified = decodeGenerationPack(copyBytes);
       if (verified.kind === 'ok') {
         await keepLatest(edge, read, { bytes: copy.bytes, revision, pack: verified.pack });
       }

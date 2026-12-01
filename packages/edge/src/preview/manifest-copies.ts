@@ -226,6 +226,12 @@ async function answerFrom<F extends 'kv' | 'durable', T extends RecordBytes>(
   return { from, answer: await read };
 }
 
+function kvCacheTtl(manifestId: string, { live, settled }: CopyOptions): number {
+  return live && settled && SHA256_HEX.test(manifestId)
+    ? DIGEST_MANIFEST_KV_CACHE_TTL_SECONDS
+    : MANIFEST_KV_CACHE_TTL_SECONDS;
+}
+
 /**
  * KV's copy, and the durable one when KV has none or is slow.
  *
@@ -243,10 +249,7 @@ async function readStoredCopies(
   read: CopyOptions,
 ): Promise<StoredCopies> {
   const { live } = read;
-  const cacheTtl =
-    live && read.settled && SHA256_HEX.test(manifestId)
-      ? DIGEST_MANIFEST_KV_CACHE_TTL_SECONDS
-      : MANIFEST_KV_CACHE_TTL_SECONDS;
+  const cacheTtl = kvCacheTtl(manifestId, read);
   const compressed = read.documentEncoding === 'br';
   const kvDeadline = compressed ? Date.now() + MANIFEST_READ_BUDGET_MS : 0;
   const primary = kvManifest(env, manifestId, cacheTtl, read);
@@ -256,22 +259,17 @@ async function readStoredCopies(
   if (read.local?.won === true) {
     return { kv: await primary, durable: undefined };
   }
-  if (early !== PAST_THE_MARK && (early.kind === 'found' || !compressed)) {
-    return {
-      kv: early,
-      durable:
-        early.kind === 'found'
-          ? undefined
-          : await durableManifest(env, runtime, manifestId, read.local),
-    };
+  if (early !== PAST_THE_MARK && early.kind === 'found') {
+    return { kv: early, durable: undefined };
   }
   const durable = durableManifest(env, runtime, manifestId, read.local);
+  if (!compressed && early !== PAST_THE_MARK) return { kv: early, durable: await durable };
   let durableWon = false;
   // The raw view and its sidecar propagate separately. Only a confirmed sidecar failure
   // warrants the extra KV read; it races the durable copy inside KV's original deadline.
   async function rawAfterSidecarMiss(): Promise<Lookup<RecordBytes>> {
     const sidecar = await primary;
-    if (sidecar.kind === 'found' || durableWon || read.local?.won === true) return sidecar;
+    if (durableWon || sidecar.kind === 'found' || read.local?.won === true) return sidecar;
     const budgetMs = kvDeadline - Date.now();
     if (budgetMs <= 0) return sidecar;
     const raw = await kvManifest(env, manifestId, cacheTtl, {

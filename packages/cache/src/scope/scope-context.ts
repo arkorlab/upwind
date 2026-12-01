@@ -1,5 +1,6 @@
 import type { ScopeHistory } from './history.ts';
 import { initializeScope, scopeName } from './mutations.ts';
+import { confirmRecordCopy, type RecordCopyPurger } from './record-copy-purges.ts';
 import { readScope } from './state.ts';
 
 /** Table presence and the immutable build identity travel together for this object instance. */
@@ -8,12 +9,19 @@ export class ScopeContext {
   #buildId: string | undefined;
   #packSchemaVersion: 1 | 2 = 1;
   #repairNamespace: string | undefined;
+  readonly recordCopyPurger: RecordCopyPurger | undefined;
   tables: boolean;
 
-  constructor(ctx: DurableObjectState, history: ScopeHistory) {
+  constructor(ctx: DurableObjectState, history: ScopeHistory, recordCopyPurger?: RecordCopyPurger) {
     this.#ctx = ctx;
+    this.recordCopyPurger = recordCopyPurger;
     this.tables = initializeScope(ctx.storage.sql, Date.now(), history);
     this.#hydrateBuildId();
+  }
+
+  confirmRecordCopy(entryId: string, revision: number): boolean {
+    if (this.recordCopyPurger === undefined) throw new Error('record copy purging unavailable');
+    return this.tables && confirmRecordCopy(this.#ctx.storage.sql, entryId, revision, Date.now());
   }
 
   #hydrateBuildId(): void {

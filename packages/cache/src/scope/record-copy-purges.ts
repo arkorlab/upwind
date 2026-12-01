@@ -16,7 +16,7 @@ export type RecordCopyPurger = (
 
 const BATCH = 100;
 // Recover a hand-off interrupted by a reset, within the lease and independently of hourly maintenance.
-const PURGE_WATCHDOG_MS = 5 * 60_000;
+const PURGE_WATCHDOG_MS = 300_000;
 // Covers clock skew between the authority granting a copy and the edge expiring it.
 const EXPIRY_GRACE_MS = 60_000;
 
@@ -65,7 +65,7 @@ export async function deliverRecordCopyPurges(
     const { sql } = deps;
     sql.exec('DELETE FROM record_copy_interests WHERE expires_at <= ?', deps.now());
     const copies = sql
-      .exec<RecordCopyRevision & Record<string, SqlStorageValue>>(
+      .exec<Record<string, SqlStorageValue> & RecordCopyRevision>(
         'SELECT entry_id AS entryId, revision FROM record_copy_interests WHERE obsolete = 1 ORDER BY entry_id, revision LIMIT ?',
         BATCH,
       )

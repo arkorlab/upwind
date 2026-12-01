@@ -210,8 +210,10 @@ async function keepCopy(
   edge: EdgeContext,
   recordKey: string,
   record: { readonly bytes: RecordBytes; readonly revision: number },
-  maxAgeMs: number,
-  confirmation?: { until: number; tag: string },
+  {
+    maxAgeMs,
+    confirmation,
+  }: { readonly maxAgeMs: number; readonly confirmation: CopyRegistration | undefined },
 ): Promise<CopyStamps | undefined> {
   try {
     const cache = await caches.open(edge.host.names.recordCache);
@@ -341,7 +343,7 @@ export async function keepCopyAhead(
     edge.runtime.now() < confirmedThrough(now)
   )
     return;
-  const kept = await keepCopy(edge, recordKey, record, maxAgeMs, confirmation);
+  const kept = await keepCopy(edge, recordKey, record, { maxAgeMs, confirmation });
   if (kept === undefined) return;
   // The old revision could have been purged while its put was still in flight.
   const stillCurrent = confirmation === undefined || (await confirmation.confirm()) === true;

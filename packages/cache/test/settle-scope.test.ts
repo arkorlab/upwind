@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CacheScope } from '../src/scope/cache-scope.ts';
 import { NO_HISTORY, NOTHING_PUBLISHED } from '../src/scope/history.ts';
+import type { RecordCopyPurger } from '../src/scope/record-copy-purges.ts';
 import { scopeStub } from '../src/scope/stub.ts';
 
 const NOW = 1_800_000_000_000;
@@ -27,9 +28,7 @@ describe('a scope whose host records history', () => {
     const scopeId = createId('dpl');
     const stub = scopeStub(env, scopeId);
     const entryId = createId('ent');
-    const purge = vi.fn(
-      async (_scopeId: string, _records: readonly { entryId: string; revision: number }[]) => {},
-    );
+    const purge = vi.fn<RecordCopyPurger>(() => Promise.resolve());
     class PurgingScope extends CacheScope {
       static override readonly recordCopyPurgerOf = () => purge;
     }
@@ -62,6 +61,7 @@ describe('a scope whose host records history', () => {
         throw new Error('purge interrupted');
       });
       await scope.alarm();
+
       expect(purge).toHaveBeenCalledTimes(1);
       expect(armed).toBeGreaterThan(0);
       expect(armed).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
@@ -70,11 +70,12 @@ describe('a scope whose host records history', () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const scope = new PurgingScope(state, env);
       await scope.alarm();
+
       expect(purge).toHaveBeenCalledTimes(2);
       expect(purge).toHaveBeenLastCalledWith(scopeId, [{ entryId, revision: 3 }]);
       expect(
         state.storage.sql.exec('SELECT revision FROM record_copy_interests').toArray(),
-      ).toEqual([]);
+      ).toStrictEqual([]);
     });
   });
 

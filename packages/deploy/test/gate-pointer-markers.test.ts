@@ -52,7 +52,7 @@ async function publication(gated: boolean, withSegment = false) {
         },
         ...(withSegment && {
           segments: {
-            '/_tree': {
+            '/_tree/route-group/deeply-nested-section-layout': {
               artifact: {
                 sha256: segmentId,
                 byteLength: segment.byteLength,
@@ -187,14 +187,20 @@ describe('publication of request-specific manifests', () => {
     expect(new TextDecoder().decode(await subject.target.edgeState.get(kv))).toBe(
       document.serialized,
     );
-    const compressed = await subject.target.edgeState.get(kvBrotliManifestKey(document.id));
-    assert(compressed !== undefined);
-    expect(new TextDecoder().decode(decodeDocumentManifestBrotli(compressed))).toBe(
-      document.serialized,
-    );
     await expect(
       subject.target.edgeState.get(kvArtifactKey(subject.segmentId)),
     ).resolves.toStrictEqual(subject.segment);
+  });
+
+  it('stores the verified Brotli bytes for the admitted document', async () => {
+    const { subject, staged, document } = await stagedWithViews();
+    await publishDeployment(subject.target, staged, publishInput);
+    const compressed = await subject.target.edgeState.get(kvBrotliManifestKey(document.id));
+    assert(compressed !== undefined);
+
+    expect(new TextDecoder().decode(decodeDocumentManifestBrotli(compressed))).toBe(
+      document.serialized,
+    );
   });
 
   it('refuses to advertise a valid digest under a different request kind', async () => {
@@ -216,11 +222,11 @@ describe('publication of request-specific manifests', () => {
       const { edgeState } = subject.target;
       const get = edgeState.get.bind(edgeState);
       const put = edgeState.put.bind(edgeState);
-      vi.spyOn(edgeState, 'put').mockImplementation((name, bytes) =>
-        name === key && fault === 'write fails'
+      vi.spyOn(edgeState, 'put').mockImplementation((name, bytes) => {
+        return name === key && fault === 'write fails'
           ? Promise.reject(new Error(fault))
-          : put(name, bytes),
-      );
+          : put(name, bytes);
+      });
       vi.spyOn(edgeState, 'get').mockImplementation((name) => {
         if (name !== key) return get(name);
         if (fault === 'read fails') return Promise.reject(new Error(fault));
@@ -228,10 +234,12 @@ describe('publication of request-specific manifests', () => {
       });
 
       const pointer = await publishDeployment(subject.target, staged, publishInput);
+
       expect(pointer.manifestViews).toStrictEqual({ document: document.id, flight: document.id });
-      expect(new TextDecoder().decode(await get(kvManifestKey(document.id)))).toBe(
-        document.serialized,
-      );
+
+      const raw = await get(kvManifestKey(document.id));
+
+      expect(new TextDecoder().decode(raw)).toBe(document.serialized);
     },
   );
 
