@@ -4,6 +4,7 @@ import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { transferInvalidations } from './condemned.ts';
+import type { DocumentRecordSample } from './document-record-sample.ts';
 import { readCurrentBehind } from './generation-current.ts';
 import { readGeneration } from './generation-loader.ts';
 import { lookAtScopeBehind } from './scope-signal.ts';
@@ -85,6 +86,8 @@ export interface HeldGeneration {
 }
 
 export interface LoadOptions {
+  /** Owned by a sampled foreground document read. */
+  readonly documentSample?: DocumentRecordSample | undefined;
   /**
    * Hold a record's absence for the hold as well as its presence. For an entry that may have no
    * record at all — a member's own, beside the class shell's — asking KV on every request would

@@ -58,11 +58,29 @@ interface DeliveryTracing {
   startActiveSpan<T>(name: string, operation: (span: Pick<Span, 'end' | 'isTraced'>) => T): T;
 }
 
+/** Wall-clock intervals for one foreground document record read selected by the host. */
+export interface DocumentRecordTiming {
+  /** KV get until the first nonempty chunk, including any wait for the stream handle. */
+  readonly firstByteMs?: number | undefined;
+  /** First nonempty chunk through EOF. Absent on failures, misses and empty streams. */
+  readonly bodyMs?: number | undefined;
+  /** KV get through EOF, absence, failure or the existing deadline, before record validation. */
+  readonly kvMs: number;
+  readonly bytes: number;
+  readonly outcome: 'bytes' | 'none' | 'failed' | 'timeout';
+  /** Whether document routing consumed this lookup; middleware may abandon an early read. */
+  readonly usedForDocument: boolean;
+  /** The foreground record lookup's result. A copy may have already answered while KV ran. */
+  readonly source: 'kv' | 'cache-api' | 'memory' | 'unavailable' | 'unusable' | 'none';
+}
+
 /** What the edge reaches out with on a request; tests replace fetch, time, dispatch and the rest. */
 export interface EdgeRuntime {
   readonly fetchImpl: FetchImpl;
   readonly now: () => number;
   readonly memory: EdgeMemory;
+  /** Set only on requests the host samples. Called once per measured cold document lookup. */
+  readonly traceDocumentRecord?: ((timing: DocumentRecordTiming) => void) | undefined;
   /** Native Workers tracing for hosts that enable delivery spans. */
   readonly tracing?: DeliveryTracing | undefined;
   /**

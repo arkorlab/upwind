@@ -4,36 +4,47 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { EdgeRuntime } from '../src/edge-runtime.ts';
 import { createEdgeMemory, rewriteSeenKey } from '../src/memory/caches.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import { kvShellStrategy } from '../src/strategies/shell-kv.ts';
 import { htmlResponse, navigation, pprDocument, seedSite } from './helpers/site.ts';
 
-const TARGET = '/guide';
+const PREFIX = { fromPrefix: '/manual', toPrefix: '/en/manual' };
+const ROOT = { path: '/', target: '/guide' };
+const NESTED = {
+  path: '/manual/getting-started/install',
+  target: '/en/manual/getting-started/install',
+};
+const HINTS = [ROOT, { path: PREFIX.fromPrefix, target: PREFIX.toPrefix }, NESTED];
 const SCOPE = 'scope_root_hint';
 const REDIRECT = 'https://site.example/welcome';
 
-async function fixture(record = true) {
+async function fixture(
+  { path: source, target } = ROOT,
+  record = true,
+  traceDocumentRecord?: EdgeRuntime['traceDocumentRecord'],
+) {
   const document = pprDocument();
   const site = await seedSite({
     document,
-    pathname: TARGET,
+    pathname: target,
     files: { '/guide.txt': 'text guide' },
   });
   const { entryId } = await deriveEntry(SCOPE, {
     kind: 'app-page',
-    route: TARGET,
-    pathname: TARGET,
+    route: target,
+    pathname: target,
   });
-  const entry = site.manifest.routes[TARGET]!;
+  const entry = site.manifest.routes[target]!;
   const manifest = {
     ...site.manifest,
-    rootRewriteHint: TARGET,
+    ...(source === '/' ? { rootRewriteHint: target } : { documentRewriteHint: PREFIX }),
     middleware: { matchers: [{ sourceRegex: '^/.*$' }] },
     cache: { scopeId: SCOPE, keySchemaVersion: 1 as const },
     routes: {
-      [TARGET]: {
+      [target]: {
         ...entry,
         ...(record && {
           cache: { entryId, kind: 'app-page' as const, delivery: 'resume' as const },
@@ -47,12 +58,13 @@ async function fixture(record = true) {
   const memory = createEdgeMemory(Date.now);
   const runtime = standaloneRuntime(env, {
     memory,
+    traceDocumentRecord,
     dispatchApp: (script) =>
       script === 'middleware' ? middleware() : Promise.resolve(htmlResponse(document.suffix)),
   });
   const host = standaloneHost(env);
   const ctx = createExecutionContext();
-  function serve(path = '/', init: RequestInit = {}) {
+  function serve(path = source, init: RequestInit = {}) {
     const request = navigation(path, init);
     return serveFromPointer(
       {
@@ -85,17 +97,29 @@ async function fixture(record = true) {
   const reads = vi.spyOn(kv, 'get').mockResolvedValue(null);
   const shell = vi.spyOn(kvShellStrategy, 'getShell');
   const key = kvGenerationKey(SCOPE, entryId);
-  const memo = rewriteSeenKey(site.manifestId, '/');
-  return { serve, ctx, document, reads, key, shell, middleware, memory, memo };
+  const memo = rewriteSeenKey(site.manifestId, source);
+  return {
+    serve,
+    ctx,
+    document,
+    reads,
+    key,
+    shell,
+    middleware,
+    memory,
+    memo,
+    routes: manifest.routes,
+  };
 }
 
-describe('a declared root rewrite can start a record read beside middleware', () => {
+describe('a declared document rewrite can start a record read beside middleware', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('reuses the record lookup when middleware confirms the target', async () => {
-    const test = await fixture();
+  it('marks a completed prediction abandoned when middleware later redirects', async () => {
+    const trace = vi.fn();
+    const test = await fixture(NESTED, true, trace);
     const decision = Promise.withResolvers<Response>();
 
     test.middleware.mockReturnValue(decision.promise);
@@ -103,69 +127,116 @@ describe('a declared root rewrite can start a record read beside middleware', ()
     const request = test.serve();
     try {
       await vi.waitFor(() => {
-        expect(test.reads).toHaveBeenCalledWith(test.key, expect.anything());
+        expect(test.reads).toHaveBeenCalledWith(test.key, { type: 'stream', cacheTtl: 30 });
       });
 
-      expect(test.shell).not.toHaveBeenCalled();
+      expect(trace).not.toHaveBeenCalled();
     } finally {
-      decision.resolve(new Response(null, { headers: { 'x-middleware-rewrite': TARGET } }));
+      decision.resolve(Response.redirect(REDIRECT, 307));
     }
     const response = await request;
-
-    await expect(response.text()).resolves.toBe(test.document.shellText + test.document.suffixText);
-    expect(test.reads).toHaveBeenCalledTimes(1);
-    expect(test.middleware).toHaveBeenCalledTimes(1);
-    expect(test.memory.rewritesSeen.get(test.memo)).toMatchObject({
-      kind: 'served',
-      pathname: TARGET,
-    });
-
     await waitOnExecutionContext(test.ctx);
+
+    expect(response.status).toBe(307);
+    expect(trace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ usedForDocument: false, source: 'none' }),
+    );
   });
 
-  it('returns redirects during a pending read and tries the hint only once', async () => {
-    const test = await fixture();
-    const pending = Promise.withResolvers<ArrayBuffer | null>();
+  it.each(HINTS)(
+    'reuses the record lookup when middleware rewrites $path to $target',
+    async (hint) => {
+      const test = await fixture(hint);
+      const decision = Promise.withResolvers<Response>();
 
-    test.reads.mockReturnValue(pending.promise);
+      test.middleware.mockReturnValue(decision.promise);
 
-    try {
-      const responses = await Promise.all([test.serve(), test.serve()]);
+      const request = test.serve();
+      try {
+        await vi.waitFor(() => {
+          expect(test.reads).toHaveBeenCalledWith(test.key, expect.anything());
+        });
 
-      expect(
-        responses.map((response) => [response.status, response.headers.get('location')]),
-      ).toStrictEqual([
-        [307, REDIRECT],
-        [307, REDIRECT],
-      ]);
+        expect(test.shell).not.toHaveBeenCalled();
+      } finally {
+        decision.resolve(new Response(null, { headers: { 'x-middleware-rewrite': hint.target } }));
+      }
+      const response = await request;
+
+      await expect(response.text()).resolves.toBe(
+        test.document.shellText + test.document.suffixText,
+      );
+      expect(test.reads).toHaveBeenCalledTimes(1);
+      expect(test.middleware).toHaveBeenCalledTimes(1);
+      expect(test.memory.rewritesSeen.get(test.memo)).toMatchObject({
+        kind: 'served',
+        pathname: hint.target,
+      });
+
+      await waitOnExecutionContext(test.ctx);
+    },
+  );
+
+  it.each(HINTS)(
+    'returns redirects for $path during a pending read and tries the hint once',
+    async (hint) => {
+      const test = await fixture(hint);
+      const pending = Promise.withResolvers<ArrayBuffer | null>();
+
+      test.reads.mockReturnValue(pending.promise);
+
+      test.middleware.mockResolvedValue(
+        new Response(null, {
+          status: 307,
+          headers: { location: REDIRECT, 'set-cookie': 'locale=ja; Path=/' },
+        }),
+      );
+
+      try {
+        const responses = await Promise.all([test.serve(), test.serve()]);
+
+        expect(
+          responses.map((response) => [response.status, response.headers.get('location')]),
+        ).toStrictEqual([
+          [307, REDIRECT],
+          [307, REDIRECT],
+        ]);
+        expect(responses[0].headers.get('set-cookie')).toContain('locale=ja');
+        expect(test.reads).toHaveBeenCalledTimes(1);
+        expect(test.shell).not.toHaveBeenCalled();
+        expect(test.memory.rewritesSeen.get(test.memo)).toStrictEqual({ kind: 'hint-attempted' });
+      } finally {
+        pending.resolve(null);
+        await waitOnExecutionContext(test.ctx);
+      }
+    },
+  );
+
+  it.each(HINTS)(
+    'serves the file middleware selects in place of $target and remembers it',
+    async (hint) => {
+      const test = await fixture(hint);
+
+      test.middleware.mockResolvedValue(
+        new Response(null, {
+          headers: {
+            'x-middleware-rewrite': '/guide.txt',
+            'set-cookie': 'language=manual; Path=/',
+          },
+        }),
+      );
+
+      const response = await test.serve();
+
+      await expect(response.text()).resolves.toBe('text guide');
+      expect(response.headers.get('set-cookie')).toContain('language=manual');
       expect(test.reads).toHaveBeenCalledTimes(1);
       expect(test.shell).not.toHaveBeenCalled();
-      expect(test.memory.rewritesSeen.get(test.memo)).toStrictEqual({ kind: 'hint-attempted' });
-    } finally {
-      pending.resolve(null);
+      expect(test.memory.rewritesSeen.get(test.memo)).toStrictEqual({ kind: 'unserved' });
+
       await waitOnExecutionContext(test.ctx);
-    }
-  });
-
-  it('serves a different file selected by middleware and remembers the outcome', async () => {
-    const test = await fixture();
-
-    test.middleware.mockResolvedValue(
-      new Response(null, {
-        headers: { 'x-middleware-rewrite': '/guide.txt', 'set-cookie': 'language=manual; Path=/' },
-      }),
-    );
-
-    const response = await test.serve();
-
-    await expect(response.text()).resolves.toBe('text guide');
-    expect(response.headers.get('set-cookie')).toContain('language=manual');
-    expect(test.reads).toHaveBeenCalledTimes(1);
-    expect(test.shell).not.toHaveBeenCalled();
-    expect(test.memory.rewritesSeen.get(test.memo)).toStrictEqual({ kind: 'unserved' });
-
-    await waitOnExecutionContext(test.ctx);
-  });
+    },
+  );
 
   it.each([
     { path: '/', init: { method: 'HEAD' } },
@@ -191,8 +262,83 @@ describe('a declared root rewrite can start a record read beside middleware', ()
     },
   );
 
+  it.each([
+    { headers: { cookie: 'locale=ja' } },
+    { headers: { authorization: 'Bearer token' } },
+    { headers: { 'proxy-authorization': 'Basic secret' } },
+    { headers: { rsc: '1' } },
+    { headers: { purpose: 'prefetch' } },
+    { method: 'HEAD' },
+  ] satisfies RequestInit[])(
+    'leaves the prefix hint unclaimed for $headers $method',
+    async (init) => {
+      const test = await fixture(NESTED);
+
+      await test.serve(NESTED.path, init);
+
+      expect(test.reads).not.toHaveBeenCalled();
+      expect(test.memory.rewritesSeen.get(test.memo)).toBeUndefined();
+
+      await waitOnExecutionContext(test.ctx);
+    },
+  );
+
+  it.each([
+    { path: '/manuals', target: '/en/manuals' },
+    { path: '/manual/section', target: '/en/manual/[section]' },
+    { path: '/manual/[section]', target: '/en/manual/[section]' },
+    { path: '/manual/a%2Fb', target: '/en/manual/a%2Fb' },
+  ])('skips a prefix guess from $path to $target', async (hint) => {
+    const test = await fixture(hint);
+
+    await test.serve();
+
+    expect(test.reads).not.toHaveBeenCalled();
+    expect(test.memory.rewritesSeen.get(test.memo)).toBeUndefined();
+
+    await waitOnExecutionContext(test.ctx);
+  });
+
+  it('prefers a previously observed destination for the same source path', async () => {
+    const test = await fixture(NESTED);
+    const pathname = '/ja/manual/getting-started/install';
+    const entry = test.routes[NESTED.target]!;
+    const { entryId } = await deriveEntry(SCOPE, { kind: 'app-page', route: pathname, pathname });
+
+    test.routes[pathname] = { ...entry, pathname, cache: { ...entry.cache!, entryId } };
+
+    test.memory.rewritesSeen.set(test.memo, { kind: 'served', route: pathname, pathname });
+
+    await test.serve();
+
+    expect(test.reads).toHaveBeenCalledExactlyOnceWith(
+      kvGenerationKey(SCOPE, entryId),
+      expect.anything(),
+    );
+    expect(test.shell).not.toHaveBeenCalled();
+
+    await waitOnExecutionContext(test.ctx);
+  });
+
+  it('falls back to the confirmed page when a guessed record cannot be read', async () => {
+    const test = await fixture(NESTED);
+
+    test.reads.mockRejectedValue(new Error('KV unavailable'));
+
+    test.middleware.mockResolvedValue(
+      new Response(null, { headers: { 'x-middleware-rewrite': NESTED.target } }),
+    );
+
+    const response = await test.serve();
+
+    await expect(response.text()).resolves.toBe(test.document.shellText + test.document.suffixText);
+    expect(test.reads).toHaveBeenCalledTimes(1);
+
+    await waitOnExecutionContext(test.ctx);
+  });
+
   it('starts no shell read for a target without a generation entry', async () => {
-    const test = await fixture(false);
+    const test = await fixture(ROOT, false);
 
     await test.serve();
 

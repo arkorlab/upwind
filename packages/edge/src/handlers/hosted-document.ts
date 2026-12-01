@@ -27,7 +27,12 @@ import type { GenerationKey } from '../cache/generation-loader.ts';
 import { type MemberRead, startMemberRead, upgradesMember } from '../cache/member.ts';
 import { partialFallbackInHand } from '../cache/partial-fallback.ts';
 import { allowAnotherAsk, shouldAsk } from '../cache/regenerate.ts';
-import { memberEntryKey, type RewriteSeen, rewriteSeenKey } from '../memory/caches.ts';
+import {
+  MAX_REMEMBERED_PATHNAME_CHARS,
+  memberEntryKey,
+  type RewriteSeen,
+  rewriteSeenKey,
+} from '../memory/caches.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
 import { withJudgedRules } from './configured-headers.ts';
@@ -41,7 +46,7 @@ import {
   middlewareRequestsFlight,
   offTheEdge,
   requestAsLeft,
-  rootHintTarget,
+  rewriteHintTarget,
 } from './hosted-route.ts';
 import { serveHostedFile, shippedFileAt } from './hosted-static-file.ts';
 import {
@@ -184,6 +189,7 @@ function abandon(edge: EdgeContext, preload: Preload | undefined): void {
     abandonShellRead(edge, preload.read);
     return;
   }
+  preload.read.sample?.document(false);
   edge.ctx.waitUntil(preload.read.load);
   if (preload.read.shell !== undefined) {
     abandonShellRead(edge, preload.read.shell);
@@ -286,12 +292,6 @@ function preloadTarget(
 const UNSERVED: RewriteSeen = { kind: 'unserved' };
 
 /**
- * The longest pathname the rewrite memo remembers, as asked for or as rewritten to. Far longer than
- * any page's, and short enough that a memo full of them is a few megabytes.
- */
-const MAX_REMEMBERED_PATHNAME_CHARS = 1024;
-
-/**
  * Remember what the middleware did with the document's pathname: the route it rewrote the request
  * onto, or that it rewrote it onto none the edge serves. A request on the route its URL names that
  * it left there needs no guess, and forgets one. A request on no route that it left there changes
@@ -386,7 +386,7 @@ export async function routeHostedDocument(input: HostedDocumentInput): Promise<R
   // out is let go, and that read stays useful for the next request that lands on the route. A
   // `HEAD` reads nothing ahead, and nor does a route already off the edge, demoted or suspect
   // (`preloadTarget`).
-  const target = preloadTarget(input, seen) ?? rootHintTarget(input, seen);
+  const target = preloadTarget(input, seen) ?? rewriteHintTarget(input, seen);
   const preload = target === undefined ? undefined : preloadFor(input, target);
   const accounted =
     preload === undefined || (preload.kind === 'generation' && preload.read.shell === undefined)
