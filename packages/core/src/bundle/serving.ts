@@ -106,6 +106,9 @@ function primaryPrerenderIds(prerenders: readonly Prerender[]): ReadonlySet<stri
  * Is this output a document the build rendered, rather than a route handler's response or one of
  * the outputs that travel beside a document?
  *
+ * For unclassified outputs, the entrypoint kind identifies routes that render documents, and the
+ * primary output of each such group is its document.
+ *
  * Next.js 16.5 also classifies a page's whole Flight payload, which can be complete and static.
  * Its blob records the Flight media type, even when the HTML page itself has a .rsc suffix.
  * A blocking output can lack a blob, in which case its group identifies the primary.
