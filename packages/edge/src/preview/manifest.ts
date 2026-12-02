@@ -246,7 +246,7 @@ function localRead(
   manifestId: string,
   copy: ManifestCopy | undefined,
 ): LocalRead | undefined {
-  if (copy?.read === undefined) return;
+  if (copy === undefined || (copy.read === undefined && copy.prefetched === undefined)) return;
   return {
     copy,
     manifestId,

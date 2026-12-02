@@ -468,6 +468,7 @@ async function fromCopy(
         source: 'cache-api',
         lookupMs,
       } as const;
+      read.options.documentSample?.copySelected(copy.keptAt, read.startedAt, read.maxAgeMs);
       return { kind: 'served', load };
     }
   }

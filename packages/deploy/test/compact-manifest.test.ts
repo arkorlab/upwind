@@ -16,6 +16,7 @@ import {
   assembleManifest,
   type AssembleManifestInput,
   encodePublishedDocumentView,
+  preferNonceDocument,
   type PublishedManifestViews,
 } from '../src/manifest.ts';
 
@@ -193,15 +194,13 @@ describe('request-specific manifest publication', () => {
       preloads: ['</style.css>; rel=preload; as=style'],
     });
 
-    for (const kind of ['document', 'segment', 'flight'] as const) {
+    for (const kind of ['document', 'nonceDocument', 'segment', 'flight'] as const) {
       const view = viewOf(published.manifestViews, kind);
       const expected = structuredClone(original.manifest);
       for (const route of Object.values(expected.routes)) {
         if (kind !== 'segment') delete route.segments;
-        if (kind !== 'document') {
-          delete route.preloads;
-          delete route.shellEncodings;
-        }
+        if (kind === 'segment' || kind === 'flight') delete route.preloads;
+        if (kind !== 'document') delete route.shellEncodings;
       }
       const decoded = parseProjectManifest(view.serialized);
 
@@ -240,10 +239,14 @@ describe('request-specific manifest publication', () => {
       ),
     });
     const document = viewOf(published.manifestViews, 'document');
+    const nonceDocument = viewOf(published.manifestViews, 'nonceDocument');
     const segment = viewOf(published.manifestViews, 'segment');
     const flight = viewOf(published.manifestViews, 'flight');
 
     expect(parseProjectManifest(document.serialized).documentRewriteHint).toStrictEqual(
+      documentRewriteHint,
+    );
+    expect(parseProjectManifest(nonceDocument.serialized).documentRewriteHint).toStrictEqual(
       documentRewriteHint,
     );
     expect(flight.serialized).not.toContain('documentRewriteHint');
@@ -258,7 +261,7 @@ describe('request-specific manifest publication', () => {
     expect(segment.serialized).toBe(serializeManifest(decoded));
   });
 
-  it('keeps the canonical-only pointer when only RSC could save bytes', async () => {
+  it('admits a nonce document when ordinary documents still need the canonical bytes', async () => {
     const input = inputFor(12);
     const published = await assembled({
       ...input,
@@ -267,7 +270,24 @@ describe('request-specific manifest publication', () => {
     });
 
     expect(published.manifest.routes['/docs/page-0']?.shellEncodings?.br).toBeDefined();
-    expect(published.manifestViews).toBeUndefined();
+    expect(Object.keys(published.manifestViews ?? {})).toStrictEqual(['nonceDocument']);
+
+    const nonce = viewOf(published.manifestViews, 'nonceDocument');
+
+    expect(
+      parseProjectManifest(nonce.serialized).routes['/docs/page-0']?.shellEncodings,
+    ).toBeUndefined();
+  });
+
+  it('compares the verified representations including pointer overhead', () => {
+    const document = { id: 'a'.repeat(64), serialized: 'd'.repeat(1000) };
+    const nonceDocument = { id: 'b'.repeat(64), serialized: 'n'.repeat(500) };
+    const views = { document, nonceDocument };
+
+    expect(preferNonceDocument(document.serialized, views, 100)).toBe(false);
+    expect(preferNonceDocument(document.serialized, views, 100, 100)).toBe(false);
+    expect(preferNonceDocument(document.serialized, views, 100, 99)).toBe(true);
+    expect(preferNonceDocument('c'.repeat(501), { nonceDocument })).toBe(false);
   });
 
   it('requires every view to cover the combined pointer overhead', async () => {

@@ -106,10 +106,19 @@ const DIGEST_MANIFEST_KV_CACHE_TTL_SECONDS = 86_400;
 const MANIFEST_HEDGE_MS = 50;
 export const SHA256_HEX = /^[\da-f]{64}$/u;
 
-/** An admitted request's optional copy of an immutable manifest in its own data center. */
-export interface ManifestCopy {
+interface ManifestCandidate {
   /** Return bounded bytes for this digest, releasing outstanding I/O when the signal aborts. */
   read?(manifestId: string, signal: AbortSignal): Promise<RecordBytes | undefined> | undefined;
+}
+interface PrefetchedCandidate extends ManifestCandidate {
+  /** The candidate passed digest, identity and memory admission and won the foreground race. */
+  used?(): void;
+}
+
+/** An admitted request's optional copies of an immutable manifest. */
+export interface ManifestCopy extends ManifestCandidate {
+  /** A second candidate whose storage request the host started before the pointer was known. */
+  prefetched?: PrefetchedCandidate;
   /** Confirm that the decoded local copy belongs to the deployment selected for this request. */
   accept?(manifest: ProjectManifest): boolean;
   /** The regular stores supplied these bytes and the parsed manifest was admitted to memory. */
@@ -300,41 +309,52 @@ async function withLocalCopy(
 ): Promise<StoredCopies | { readonly local: ProjectManifest }> {
   const { copy, manifestId } = local;
   const controller = new AbortController();
-  const candidate = boundedLookup(
-    'local-manifest',
-    { manifestId },
-    async (active) => {
-      const bytes = await copy.read?.(manifestId, controller.signal);
-      if (
-        bytes === undefined ||
-        !active() ||
-        controller.signal.aborted ||
-        bytes.byteLength > MAX_MANIFEST_BYTES
-      ) {
-        return;
-      }
-      return (await takenUnder(bytes, manifestId, 'local')) ? bytes : undefined;
-    },
-    MANIFEST_READ_BUDGET_MS,
-    () => {
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(MANIFEST_READ_BUDGET_MS)]);
+  const hit = Promise.withResolvers<{ bytes: RecordBytes; source: PrefetchedCandidate }>();
+  async function candidate(source: PrefetchedCandidate): Promise<void> {
+    const result = await boundedLookup(
+      'local-manifest',
+      { manifestId },
+      async (active) => {
+        const bytes = await source.read?.(manifestId, signal);
+        if (
+          bytes === undefined ||
+          !active() ||
+          signal.aborted ||
+          bytes.byteLength > MAX_MANIFEST_BYTES
+        )
+          return;
+        return (await takenUnder(bytes, manifestId, 'local')) ? bytes : undefined;
+      },
+      MANIFEST_READ_BUDGET_MS,
+    );
+    if (!signal.aborted && result.kind === 'found') hit.resolve({ bytes: result.value, source });
+  }
+  const reads: Promise<void>[] = [];
+  if (copy.read !== undefined) reads.push(candidate(copy));
+  if (copy.prefetched !== undefined) reads.push(candidate(copy.prefetched));
+  // A miss or an invalid hint cannot settle the race. The regular stores can always finish it,
+  // even on failure, without waiting for either optional candidate.
+  try {
+    const first = await Promise.race([stored, hit.promise]);
+    if ('kv' in first) return first;
+    const admitted = local.admit(first.bytes);
+    if (admitted.kind !== 'found') {
       controller.abort();
-    },
-  );
-  const first = await Promise.race([stored, candidate]);
-  if ('kv' in first) {
-    controller.abort();
-    keep?.(ended(candidate));
-    return first;
-  }
-  if (first.kind === 'found') {
-    const admitted = local.admit(first.value);
-    if (admitted.kind === 'found') {
-      local.won = true;
-      keep?.(ended(stored));
-      return { local: admitted.value };
+      return await stored;
     }
+    local.won = true;
+    keep?.(ended(stored));
+    try {
+      first.source.used?.();
+    } catch {
+      // An observer cannot change which verified manifest is served.
+    }
+    return { local: admitted.value };
+  } finally {
+    controller.abort();
+    keep?.(ended(Promise.allSettled(reads)));
   }
-  return stored;
 }
 
 /** A host's local cache write cannot fail the manifest read that supplied it. */

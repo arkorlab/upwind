@@ -37,7 +37,7 @@ import {
 } from './delivery.ts';
 import { deploymentFingerprintOf } from './fingerprint.ts';
 import {
-  publishDocumentEncoding,
+  publishDocumentViews,
   type PublishedManifestViews,
   storedManifests,
 } from './manifest-views.ts';
@@ -620,6 +620,32 @@ async function manifestOf(
   return manifest;
 }
 
+async function storeBucketManifest(
+  bucket: DeployBucket,
+  id: string,
+  serialized: string,
+): Promise<void> {
+  const key = r2ManifestKey(id);
+  await bucket.put(key, serialized, { contentType: 'application/json' });
+  await readBack((name) => bucket.get(name), key, {
+    sha256: id,
+    byteLength: encodeUtf8(serialized).byteLength,
+  });
+}
+
+async function storeNamespaceManifest(
+  kv: DeployNamespace,
+  id: string,
+  serialized: string,
+): Promise<void> {
+  const key = kvManifestKey(id);
+  await kv.put(key, serialized);
+  await readBack((name) => kv.get(name), key, {
+    sha256: id,
+    byteLength: encodeUtf8(serialized).byteLength,
+  });
+}
+
 /**
  * Publish a staged deployment: the manifest stored, every shell it names placed, then the manifest
  * where the edge reads it — and the pointer that sends the site's requests to it, under its policy,
@@ -650,33 +676,32 @@ export async function publishDeployment(
   if (oversized !== undefined) {
     throw new DeployRefusalError(oversized, { code: 'backend_unsupported' });
   }
-  const { objects, manifestViews } = await storedManifests(manifest, staged);
+  const stored = await storedManifests(manifest, staged);
   await requireBlobs(target, staged.blobs, manifest);
-  for (const [id, serialized] of objects) {
-    const key = r2ManifestKey(id);
-    await target.bucket.put(key, serialized, { contentType: 'application/json' });
-    await readBack((name) => target.bucket.get(name), key, {
-      sha256: id,
-      byteLength: encodeUtf8(serialized).byteLength,
-    });
+  for (const [id, serialized] of stored.objects) {
+    await storeBucketManifest(target.bucket, id, serialized);
   }
   for (const shell of placements) {
     await placeShell(target, input.policy.shell.backend, shell);
   }
-  for (const [id, serialized] of objects) {
-    const key = kvManifestKey(id);
-    await target.edgeState.put(key, serialized);
-    await readBack((name) => target.edgeState.get(name), key, {
-      sha256: id,
-      byteLength: encodeUtf8(serialized).byteLength,
-    });
+  for (const [id, serialized] of stored.objects) {
+    await storeNamespaceManifest(target.edgeState, id, serialized);
   }
+  const manifestViews = await publishDocumentViews(
+    target.edgeState,
+    stored,
+    input.cspNonce === true,
+    async ({ id, serialized }) => {
+      await storeBucketManifest(target.bucket, id, serialized);
+      await storeNamespaceManifest(target.edgeState, id, serialized);
+    },
+  );
   return edgePointerOf(
     { projectId: manifest.projectId, originHost: manifest.origin.host },
     {
       fingerprint: manifest.deployment,
       manifestId: staged.manifestId,
-      manifestViews: await publishDocumentEncoding(target.edgeState, manifestViews, staged),
+      manifestViews,
       requiresGate: manifest.gates !== undefined,
       policyId: input.policy.id,
       app: manifest.app,

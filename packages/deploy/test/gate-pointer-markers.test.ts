@@ -28,11 +28,13 @@ function storage(values: Map<string, Uint8Array>) {
   };
 }
 
-async function publication(gated: boolean, withSegment = false) {
+async function publication(gated: boolean, withSegment = false, withEncodings = false) {
   const shell = new TextEncoder().encode('<html>the application</html>');
   const sha256 = await sha256Hex(shell);
   const segment = new TextEncoder().encode('0:["segment"]');
   const segmentId = await sha256Hex(segment);
+  const rendering = new TextEncoder().encode('compressed shell fixture');
+  const renderingId = await sha256Hex(rendering);
   const manifest = buildProjectManifest({
     projectId: 'site',
     runId: 'run_pointer_gate',
@@ -50,6 +52,16 @@ async function publication(gated: boolean, withSegment = false) {
           contentType: 'text/html; charset=utf-8',
           encoding: 'identity',
         },
+        ...(withEncodings && {
+          shellEncodings: {
+            br: {
+              sha256: renderingId,
+              byteLength: rendering.byteLength,
+              contentType: 'text/html',
+              encoding: 'br' as const,
+            },
+          },
+        }),
         ...(withSegment && {
           segments: {
             '/_tree/route-group/deeply-nested-section-layout': {
@@ -75,6 +87,7 @@ async function publication(gated: boolean, withSegment = false) {
   const manifestId = await computeManifestId(manifest);
   const bucket = new Map<string, Uint8Array>([[r2ArtifactKey(sha256), shell]]);
   if (withSegment) bucket.set(r2ArtifactKey(segmentId), segment);
+  if (withEncodings) bucket.set(r2ArtifactKey(renderingId), rendering);
   const namespace = new Map<string, Uint8Array>();
   const target: DeployTarget = {
     blobs: { uploaded: true, read: () => Promise.resolve(undefined) },
@@ -162,6 +175,42 @@ async function stagedWithViews() {
 }
 
 describe('publication of request-specific manifests', () => {
+  it('changes only the document slot with the nonce policy and falls back if its verified copy is unavailable', async () => {
+    const subject = await publication(false, false, true);
+    const fields = await requestManifestFields(subject.manifest, subject.serialized, true);
+    const nonce = fields.manifestViews?.nonceDocument;
+    assert(nonce !== undefined);
+    const staged = {
+      ...fields,
+      manifestId: subject.manifestId,
+      serialized: subject.serialized,
+      blobs: [],
+    };
+    const off = await publishDeployment(subject.target, staged, publishInput);
+    const on = await publishDeployment(subject.target, staged, {
+      ...publishInput,
+      cspNonce: true,
+      cspNonceMode: 'report-only',
+    });
+
+    expect(off.manifestViews).toBeUndefined();
+    expect(on.manifestId).toBe(off.manifestId);
+    expect(on.manifestViews).toStrictEqual({ document: nonce.id, documentEncoding: 'br' });
+    expect(on.cspNonceMode).toBe('report-only');
+
+    const get = subject.target.edgeState.get.bind(subject.target.edgeState);
+    vi.spyOn(subject.target.edgeState, 'get').mockImplementation((key) =>
+      key === kvManifestKey(nonce.id) ? Promise.resolve(undefined) : get(key),
+    );
+    const retry = await publishDeployment(subject.target, staged, {
+      ...publishInput,
+      cspNonce: true,
+    });
+
+    expect(retry.manifestViews).toBeUndefined();
+    expect(retry.cspNonce).toBe(true);
+  });
+
   it('writes shared bytes once per store and keeps the canonical segment placement and gate markers', async () => {
     const { subject, staged, document } = await stagedWithViews();
     const kvWrites = vi.spyOn(subject.target.edgeState, 'put');
@@ -212,6 +261,20 @@ describe('publication of request-specific manifests', () => {
       code: 'bundle_invalid',
     });
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('ignores an unverified nonce candidate and keeps the verified document', async () => {
+    const { subject, staged, document } = await stagedWithViews();
+    const nonceDocument = { id: staged.manifestId, serialized: staged.serialized };
+    const pointer = await publishDeployment(
+      subject.target,
+      { ...staged, manifestViews: { ...staged.manifestViews, nonceDocument } },
+      { ...publishInput, cspNonce: true },
+    );
+
+    expect(pointer.cspNonce).toBe(true);
+    expect(pointer.manifestViews?.document).toBe(document.id);
+    expect(pointer.manifestViews?.documentEncoding).toBe('br');
   });
 
   it.each(['write fails', 'read fails', 'missing', 'invalid'] as const)(
