@@ -483,7 +483,7 @@ export default {
 
 アダプターは、`next.config` と同じディレクトリーで `upwind.config.ts`、`upwind.jsonc`、`upwind.json`、`vercel.json` をこの順に探します。読み込むのは最初に見つかったファイルだけで、複数のファイルを統合することはありません。`crons` を宣言済みの `vercel.json` も使えます。スケジュールはすべて [Vercel の 5 フィールド cron 形式](https://vercel.com/docs/schedules/cron-jobs)（UTC、`@daily` は不可）で検証します。無効なスケジュールが 1 つでもあれば、ファイル名を示してビルドを失敗させます。検証に通ったジョブは、ホストがスケジュールを実行できるようバンドルに含めます。
 
-Cloudflare では、`upwind deploy` がエッジ Worker の [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) にスケジュールを設定します。発火ごとに、設定したパスへ GET を送り、`x-vercel-cron-schedule` ヘッダーを付けます。`CRON_SECRET` が `deploy.secrets` に指定され、値もある場合は `Authorization: Bearer <CRON_SECRET>` も付けます。トリガーの変更が反映されるまで最大 15 分かかることがあります。`upwind preview --crons` を指定すると、配信中にビルドのスケジュールをローカルで実行します。プレビューでは既定で実行しません。ほかのホストでは独自のスケジューラーが必要です。ネイティブ Node.js ターゲットは cron ジョブに対応していません。
+Cloudflare では、`upwind deploy` がエッジ Worker の [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) にスケジュールを設定します。発火ごとに、設定したパスへ GET を送り、`x-vercel-cron-schedule` ヘッダーを付けます。`deploy.secrets` に `CRON_SECRET` が含まれ、デプロイ環境に値がある場合、またはいずれかの `--env-file` で設定されている場合は、`Authorization: Bearer <CRON_SECRET>` も付けます。トリガーの変更が反映されるまで最大 15 分かかることがあります。`upwind preview --crons` を指定すると、配信中にビルドのスケジュールをローカルで実行します。プレビューでは既定で実行しません。ほかのホストでは独自のスケジューラーが必要です。ネイティブ Node.js ターゲットは cron ジョブに対応していません。
 
 ## 📦 パッケージ
 
