@@ -28,7 +28,14 @@ import {
   staticResponse,
 } from './serve.ts';
 import { staticFileResponse } from './static-file.ts';
-import { hasGoRuntime, entrypointKindOf, findShell, isClassShell, type Store } from './store.ts';
+import {
+  hasGoRuntime,
+  getStore,
+  entrypointKindOf,
+  findShell,
+  isClassShell,
+  type Store,
+} from './store.ts';
 
 export { afterRouting, staticFileResponse } from './static-file.ts';
 
@@ -333,11 +340,11 @@ export async function rscFromBuild(
  */
 async function notFoundEntry(
   input: RoutedInput,
-  store: Store,
+  basePath: string,
 ): Promise<{ readonly entry: Entry; readonly route: string } | undefined> {
   for (const name of [NOT_FOUND_ENTRY_ID, NOT_FOUND_PAGE]) {
-    const route = `${store.manifest.config.basePath}${name}`;
-    if (hasGoRuntime && store.goRoutes?.has(route) === true) continue;
+    const route = `${basePath}${name}`;
+    if (hasGoRuntime && getStore().goRoutes?.has(route) === true) continue;
     const entry = await entryFor(input, route);
     if (entry !== undefined) {
       return { entry, route };
@@ -404,7 +411,7 @@ async function lastNotFound(
 export async function notFound(input: RoutedInput, store: Store, at: URL): Promise<Response> {
   const { basePath } = store.manifest.config;
   const rsc = isRscRequest(input.request);
-  const rendered = await notFoundEntry(input, store);
+  const rendered = await notFoundEntry(input, basePath);
   // A draft asks to be answered by a render rather than by what the build put away, which is
   // something to ask only of a build that kept the code to render with. A static export kept none
   // — and neither did any build whose not-found is a file and nothing else — so the document it

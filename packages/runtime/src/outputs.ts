@@ -11,7 +11,6 @@ import { notFound, rscFromBuild } from './documents.ts';
 import { deferredEntryFor, type Entry, entryFor } from './entries.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
 import { type GenerationSource, serveFromGeneration, speculative } from './generations.ts';
-import { serveGoRoute } from './go-route.ts';
 import { isMetadataOnlyRscRequest } from './incoming.ts';
 import { notFoundData } from './pages-not-found.ts';
 import { rscRepresentation } from './representations.ts';
@@ -28,7 +27,7 @@ import {
   withCacheState,
 } from './serve.ts';
 import { hasGoRuntime, findShell, generationPathname, isClassShell, type Store } from './store.ts';
-import { renderedBy } from './with-body.ts';
+import { renderedBy, serveGoRoute } from './with-body.ts';
 
 /**
  * The outputs of an entry beside its document, which the Function answers itself: a Pages Router
