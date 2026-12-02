@@ -516,7 +516,9 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       {
         ...scriptWorker(WORKERS.edge, edge),
         // Live compression reads `node:zlib`, which the runtime has under this flag.
-        compatibilityFlags: ['nodejs_compat'],
+        compatibilityFlags: bundle.entrypoints.some((entry) => entry.runtime === 'go')
+          ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
+          : ['nodejs_compat'],
         // Each name the site is reached by, a check's among them, as a deployed edge lists its own.
         bindings: { HOSTNAMES: names.hostnames, POINTER_KEY },
         kvNamespaces: { EDGE_STATE: STORES.edgeState, CACHE_STATE: STORES.cacheState },

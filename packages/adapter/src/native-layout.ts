@@ -12,7 +12,7 @@ import {
   buildAppFunction,
   layOutAppFunctions,
   runtimeManifestJson,
-  partsOf,
+  contextForRoutes,
   type AppFunctions,
   type FunctionsContext,
 } from './app-functions.ts';
@@ -22,7 +22,7 @@ import { INSTRUMENTATION_NATIVE_OWNER } from './native-addon-entries.ts';
 import type { NativeLoad } from './native-loads.ts';
 import { buildNodeFunction, type NodeFunctionFiles } from './node-function.ts';
 import type { PlanBudget } from './plan.ts';
-import { carriesBlob, everyFunction, placedEntrypoints } from './split.ts';
+import { everyFunction, placedEntrypoints } from './split.ts';
 
 /** Preserve the existing module and Pages Router units, including shared middleware/error hooks. */
 export function nativeRouteOwners(
@@ -85,8 +85,13 @@ export async function nativeFunctionLayout<
     readonly weighOnly: boolean;
   },
 ): Promise<AppFunctions<M>> {
-  const every = everyFunction(context.ctx.config.basePath);
+  const every = everyFunction(context.ctx.config.basePath, manifest.entrypoints);
   const native = nativeRouteOwners(context.routes, options.loads, every);
+  if (manifest.entrypoints.some((entry) => entry.runtime === 'go' && native.has(entry.id))) {
+    throw new AuditError(
+      'A shared native dependency would move a Go/Wasm entrypoint out of its Worker',
+    );
+  }
   const workers = context.routes.filter((route) => !native.has(route.id) || every.has(route.id));
   const workerOwns = workers.some((route) => !every.has(route.id));
   if (!workerOwns) {
@@ -109,19 +114,7 @@ export async function nativeFunctionLayout<
     };
   }
   const workerIds = new Set(workers.map((route) => route.id));
-  const pieces = partsOf(context, { name: PRIMARY_FUNCTION, routes: workerIds });
-  const known = new Set(context.routes.map((route) => route.id));
-  const workerContext: FunctionsContext = {
-    ...context,
-    routes: workers,
-    modules: workers.flatMap((route) => (route.module === undefined ? [] : [route.module])),
-    edgeEntries: workers.flatMap((route) => (route.edge === undefined ? [] : [route.edge])),
-    chunks: [...new Set(workers.flatMap((route) => route.chunks))],
-    wasm: [...new Set(workers.flatMap((route) => route.wasm))],
-    files: { ...context.files, app: pieces.files },
-    manifests: pieces.manifests,
-    shipped: context.shipped.filter((blob) => carriesBlob(blob, workerIds, known)),
-  };
+  const workerContext = contextForRoutes(context, workerIds);
   const planned = await layOutAppFunctions(workerContext, manifest, options.budget, {
     weighOnly: options.weighOnly,
     reservedFunctions: 1,

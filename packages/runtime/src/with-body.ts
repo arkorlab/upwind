@@ -6,14 +6,15 @@ import { nowMs } from './cache/clock.ts';
 import { currentGeneration } from './cache/current.ts';
 import { postponedOf } from './documents.ts';
 import { isDraftRequest } from './draft.ts';
-import { type Entry, entryFor } from './entries.ts';
+import { type Entry, entryFor, goHandlerOf } from './entries.ts';
 import { failureAnswer } from './error-pages.ts';
 import { descriptorFor } from './generations.ts';
 import { possibleServerAction } from './methods.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
 import type { Resolved } from './outputs.ts';
-import { baseRequestMeta, invokeEntry, type RoutedInput } from './serve.ts';
+import { baseRequestMeta, invokeEntry, notFoundResponse, type RoutedInput } from './serve.ts';
 import {
+  hasGoRuntime,
   completedShell,
   entrypointKindOf,
   findShell,
@@ -158,6 +159,9 @@ export async function serveWithBody(
   store: Store,
   resolved: Resolved,
 ): Promise<Response | undefined> {
+  if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
+    return serveGoRoute(input, resolved);
+  }
   const rendered = await renderedBy(input, store, resolved);
   if (rendered === undefined) {
     return undefined;
@@ -178,4 +182,11 @@ export async function serveWithBody(
     run: input.run,
     onFailure,
   });
+}
+
+/** Go app routes are always dynamic. Each generated entry selects a handler by its build-time id. */
+export async function serveGoRoute(input: RoutedInput, resolved: Resolved): Promise<Response> {
+  const handler = await goHandlerOf(input, resolved.route);
+  if (handler === undefined) return notFoundResponse();
+  return invokeEntry(input, { kind: 'edge', handler }, resolved.url);
 }

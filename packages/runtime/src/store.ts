@@ -64,7 +64,11 @@ interface RouteShells {
   readonly patterns: readonly { pattern: RegExp; prerender: Prerender }[];
 }
 
+/** Bundled as a constant so ordinary builds omit the Go dispatch path entirely. */
+export const hasGoRuntime = typeof __UPWIND_GO_ROUTES__ === 'undefined' || __UPWIND_GO_ROUTES__;
+
 export interface Store {
+  readonly goRoutes?: ReadonlySet<string>;
   readonly manifest: RuntimeManifest;
   readonly prerendersById: ReadonlyMap<string, Prerender>;
   readonly prerendersByPathname: ReadonlyMap<string, Prerender>;
@@ -408,6 +412,13 @@ export function getStore(): Store {
   const absent = new Set<string>();
   shared.store = {
     manifest,
+    ...(hasGoRuntime && {
+      goRoutes: new Set(
+        manifest.entrypoints
+          .filter((entry) => entry.kind === 'app-route' && entry.runtime === 'go')
+          .map((entry) => entry.pathname),
+      ),
+    }),
     prerendersById,
     prerendersByPathname,
     shellsByRoute: buildShells(

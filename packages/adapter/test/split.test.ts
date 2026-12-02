@@ -12,6 +12,7 @@ import {
   carriesBlob,
   checkSplitOptions,
   everyFunction,
+  isolateGoRoutes,
   manifestsOf,
   placedEntrypoints,
   placementsOf,
@@ -54,6 +55,15 @@ function blob(routes: string[]): ShippedBlob {
 }
 
 describe('the budgets a build splits on', () => {
+  it('isolates Go on capable hosts before size-budget opt-in and respects a project opt-out', () => {
+    const host = { split: { ...HOST, projects: 'opted-in' as const } };
+
+    expect(isolateGoRoutes(host, undefined)).toBe(true);
+    expect(isolateGoRoutes(host, false)).toBe(false);
+    expect(isolateGoRoutes({ splitRouting: true }, undefined)).toBe(true);
+    expect(isolateGoRoutes(undefined, true)).toBe(false);
+  });
+
   it('are none where the host offers no split, whatever the project asks', () => {
     expect(splitBudget(undefined, true)).toBeUndefined();
     expect(splitBudget(undefined, { maxCodeMiB: 1 })).toBeUndefined();
@@ -133,7 +143,12 @@ describe('what each Function of a plan holds', () => {
   });
 
   it('gives every Function the routes every Function carries', () => {
-    const second = routesOf(plan[1] ?? planned('app-2', []), routes, placements, everyFunction(''));
+    const second = routesOf(
+      plan[1] ?? planned('app-2', []),
+      routes,
+      placements,
+      everyFunction('', []),
+    );
 
     expect([...second].toSorted((a, b) => a.localeCompare(b, 'en'))).toStrictEqual([
       '/_middleware',
@@ -150,7 +165,7 @@ describe('what each Function of a plan holds', () => {
       planned('app-2', ['/docs/b']),
       based,
       new Map([['/docs/b', 'app-2']]),
-      everyFunction('/docs'),
+      everyFunction('/docs', []),
     );
 
     expect([...second].toSorted((a, b) => a.localeCompare(b, 'en'))).toStrictEqual([
@@ -159,7 +174,7 @@ describe('what each Function of a plan holds', () => {
       '/docs/404',
       '/docs/b',
     ]);
-    expect(everyFunction('/docs').has('/_not-found')).toBe(false);
+    expect(everyFunction('/docs', []).has('/_not-found')).toBe(false);
   });
 
   it('carries a blob where a route that names it is, and one no route names everywhere', () => {
@@ -296,7 +311,7 @@ describe('a plan of routes that import linked packages', () => {
           { file: chunkB, bytes: 50 * 1024 },
         ],
       ),
-      every: everyFunction(''),
+      every: everyFunction('', []),
       base: [],
       projectDir,
       distDir,
@@ -360,7 +375,7 @@ async function manifestApplication(): Promise<SplitInput> {
         { file: chunkB, bytes: 50 * 1024 },
       ],
     ),
-    every: everyFunction(''),
+    every: everyFunction('', []),
     base: [],
     projectDir,
     distDir,
@@ -420,7 +435,7 @@ async function bothRuntimes(): Promise<SplitInput> {
         { file: shared, bytes: 2 * MIB, edge: true },
       ],
     ),
-    every: everyFunction(''),
+    every: everyFunction('', []),
     base: [],
     projectDir,
     distDir,

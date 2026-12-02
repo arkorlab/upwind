@@ -138,6 +138,35 @@ function group(pathnames: readonly string[], sourceRoute = '/r'): Outputs['prere
 }
 
 describe('collectEntrypoints', () => {
+  it('routes a Go output by its prefixed pathname and packages only the Wasm bridge', () => {
+    const pathname = '/docs/api/[id]';
+    const build = outputs({
+      appRoutes: [
+        {
+          ...route({ pathname, id: '/api/[id]', filePath: '/project/.next/server/go-routes' }),
+          type: AdapterOutputType.APP_ROUTE,
+          runtime: 'go',
+          assets: { 'native.json': '/project/.next/server/app/api/[id]/route.native.json' },
+        },
+      ],
+    });
+    const filePath = '/project/.arkor/work/go-routes/entry-0.mjs';
+    const wasmPath = '/project/.arkor/work/go-routes/routes.wasm';
+    const collected = collectEntrypoints(build, new Map([[pathname, { filePath, wasmPath }]]));
+
+    expect(collected.entrypoints).toStrictEqual([
+      { id: pathname, pathname, kind: 'app-route', runtime: 'go' },
+    ]);
+    expect(collected.modules).toStrictEqual([{ id: pathname, filePath }]);
+    expect(collected.wasm).toStrictEqual([wasmPath]);
+    expect(collected.routes[0]).toMatchObject({
+      wasm: [wasmPath],
+      chunks: [],
+    });
+    expect(collected.routes[0]?.assets).toStrictEqual({ 'routes.wasm': wasmPath });
+    expect(() => collectEntrypoints(build)).toThrow('no compiled Go/Wasm handler');
+  });
+
   it('names one entry per built module and its traced server chunks', () => {
     const chunk = '/project/.next/server/chunks/ssr/[root]__1.js';
     const collected = collectEntrypoints(

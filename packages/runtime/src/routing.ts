@@ -37,7 +37,7 @@ import {
 import { appRouteParameters, routeQuery, spelledParameters } from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { HTTP_OK } from './serve.ts';
-import { entrypointKindOf, type Store } from './store.ts';
+import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
 /**
  * The bundle's routing tables in the shape `@next/routing` takes, what it hands back, and what
@@ -723,6 +723,14 @@ export function resolvedOf(
   const unescaped = escapedNameOf(store, route) ?? route;
   const page = store.slashSpellings.get(unescaped) ?? unescaped;
   const requestPathname = withoutTrailingSlash(target.pathname);
+  if (hasGoRuntime && store.goRoutes?.has(page) === true) {
+    // A Go handler receives the final destination; it cannot reapply a Next.js rewrite.
+    return {
+      route: page,
+      pathname: requestPathname,
+      url: `${target.pathname}${queryString(renderQuery(target.query))}`,
+    };
+  }
   const params = appRouteParameters(store, page, requestPathname);
   const spelled =
     params === undefined ? spelledParameters(store, page, requestPathname) : undefined;

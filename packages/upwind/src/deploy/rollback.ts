@@ -376,6 +376,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
   const scripts = await shippedWorkers();
   const crons = rollbackCrons(kept.bundle.crons, input.cronSecret);
   const edge = await uploadEdgeVersion({
+    goRoutes: kept.bundle.entrypoints.some((entry) => entry.runtime === 'go'),
     scope,
     names,
     stores: input.stores,

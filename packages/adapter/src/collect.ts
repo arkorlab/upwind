@@ -19,6 +19,12 @@ import { type BlobStore, contentTypeFor } from './blobs.ts';
 import type { EdgeEntry } from './edge.ts';
 import { exists } from './fs.ts';
 import type { EntryModule } from './function.ts';
+import {
+  workerRouteOutput,
+  type GoRouteModule,
+  type GoRouteOutput,
+  type RouteOutput,
+} from './go-route-output.ts';
 import { pageBodyOmission, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { segmentPathOf, withBasePath } from './segments.ts';
 
@@ -57,15 +63,11 @@ type Loosened<T, K extends PropertyKey> = T extends unknown
  */
 export type BuildContext = Omit<NextBuildContext, 'outputs' | 'routing'> & {
   readonly routing: Loosened<NextBuildContext['routing'], 'middlewareMatchers'>;
-  readonly outputs: Omit<NextBuildContext['outputs'], 'prerenders'> & {
+  readonly outputs: Omit<NextBuildContext['outputs'], 'appRoutes' | 'prerenders'> & {
+    readonly appRoutes: (AdapterOutput['APP_ROUTE'] | GoRouteOutput)[];
     readonly prerenders: Loosened<NextBuildContext['outputs']['prerenders'][number], 'route'>[];
   };
 };
-type RouteOutput =
-  | AdapterOutput['APP_PAGE']
-  | AdapterOutput['APP_ROUTE']
-  | AdapterOutput['PAGES']
-  | AdapterOutput['PAGES_API'];
 
 const RSC_SUFFIX = '.rsc';
 
@@ -233,7 +235,10 @@ export interface RouteCode {
  * handler, not a module the Function can require — so it is collected apart, into the Function's edge
  * bundle, and marked in the bundle so that nothing tries to resume it.
  */
-export function collectEntrypoints(outputs: BuildContext['outputs']): {
+export function collectEntrypoints(
+  outputs: BuildContext['outputs'],
+  goModules?: ReadonlyMap<string, GoRouteModule>,
+): {
   entrypoints: Entrypoint[];
   sourcePages: SourcePage[];
   modules: EntryModule[];
@@ -263,7 +268,8 @@ export function collectEntrypoints(outputs: BuildContext['outputs']): {
     ...outputs.pages,
     ...outputs.pagesApi,
   ];
-  for (const output of all) {
+  for (const buildOutput of all) {
+    const output = workerRouteOutput(buildOutput, goModules);
     if (output.pathname.endsWith(RSC_SUFFIX)) {
       continue;
     }
@@ -273,7 +279,7 @@ export function collectEntrypoints(outputs: BuildContext['outputs']): {
       id,
       kind: entrypointKind(output),
       pathname: id,
-      ...(edge && { runtime: 'edge' as const }),
+      ...(output.runtime !== 'nodejs' && { runtime: output.runtime }),
     });
     // An id is one module, so the first output to name it is the one that says where it came
     // from. An empty source page is not recorded at all: the bundle holds a path or nothing, and

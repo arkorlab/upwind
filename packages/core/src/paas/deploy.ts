@@ -10,10 +10,12 @@
  * path, and a deploy's build also leaves its prefetch segments out of them for the edge to answer
  * (`UPWIND_UNSHIPPED_OUTPUTS_ENV`). Either leaves the large bodies of its completed pages to the
  * host's bundle storage where a Function could not be uploaded with them
- * (`UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV`). Unset — a plain `next build` — and the default export
- * is configured with nothing, as it always was.
+ * (`UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV`).
  */
 export const UPWIND_CACHE_HOST_MODULE_ENV = 'UPWIND_CACHE_HOST_MODULE';
+
+/** The CLI sets this to `1` when the deployment target can route to split Workers. */
+export const UPWIND_BUILD_SPLIT_ROUTING_ENV = 'UPWIND_BUILD_SPLIT_ROUTING';
 
 /** Which outputs the build leaves out of its Functions, beside a cache host named above. */
 export const UPWIND_UNSHIPPED_OUTPUTS_ENV = 'UPWIND_UNSHIPPED_OUTPUTS';

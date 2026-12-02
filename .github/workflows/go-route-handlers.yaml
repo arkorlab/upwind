@@ -1,0 +1,56 @@
+name: Go Route Handlers
+
+on:
+  pull_request:
+    paths:
+      - 'packages/adapter/**'
+      - 'packages/core/**'
+      - 'packages/edge/**'
+      - 'packages/local/**'
+      - 'packages/upwind/**'
+      - 'packages/runtime/**'
+      - 'tools/next-matrix/**'
+      - 'fixtures/next-go-routes/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/go-route-handlers.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-route-handlers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workerd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: go test ./packages/adapter/src/go-routes/...
+        env:
+          GO111MODULE: 'off'
+      - run: go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./packages/adapter/src/go-http
+        env:
+          GO111MODULE: 'off'
+          GOOS: js
+          GOARCH: wasm
+      - run: pnpm --filter @stayingupwind/adapter build
+      - run: pnpm check:matrix --versions 16.5.0-rc.5 --fixture next-go-routes
+      - run: pnpm check:matrix --versions 16.5.0-rc.5 --fixture next-go-routes-single

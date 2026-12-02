@@ -127,6 +127,7 @@ async function bundleNode(
       define: {
         'process.env.NODE_ENV': '"production"',
         __ARKOR_FUNCTION_KIND__: jsLiteral(input.kind),
+        __UPWIND_GO_ROUTES__: jsLiteral(input.goRoutes === true),
         __ARKOR_FUNCTION_NAME__: jsLiteral(input.name ?? input.kind),
         __ARKOR_WORKFLOW_SDK__: 'false',
         __dirname: '"/bundle"',

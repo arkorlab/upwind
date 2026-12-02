@@ -231,6 +231,36 @@ Node をターゲットに指定してビルドすると、サーバー、依存
 公開オリジンと永続キャッシュの保存先を指定してください。クライアントが送信した転送ヘッダーは信頼しません。
 詳細は [Node サーバーのオプションと対応範囲](packages/upwind/README.md#native-nodejs)（英語）を参照してください。
 
+### Workers で Go Route Handler を実行する
+
+Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし、
+`app/**/route.go` を追加します。ビルド環境には Go 1.24 以降を用意し、
+`next build` の前にアプリの Go 依存モジュールを取得してください。[Next.js の Go Route Handler 仕様][go-route-ref]
+
+アダプターは Adapter API の出力から Go ルートを特定し、`GOOS=js GOARCH=wasm` 向けにコンパイルします。
+複数の app Worker にルーティングできるホストでは、Go と JavaScript が混在するアプリの Wasm を専用 Worker に配置し、
+JavaScript ルートが独立して起動できるようにします。middleware と rewrite の適用後、
+選択されたハンドラーには転送先の URL とリクエスト本文が `net/http` を通じて届きます。
+`http.Flusher` で処理の途中から応答を送れます。Go の実行状態はリクエストごとに独立します。
+ルートのディレクトリには Go ソースを置き、アセンブリとそのヘッダーは別の Go パッケージからインポートしてください。
+同梱ファイルには `go:embed` を使ってください。
+`ParseMultipartForm` はメモリ上限を超えたファイルをリクエスト専用の `/tmp` に退避できます。
+この一時ファイルも Worker のメモリを使います。大きなアップロードを逐次処理するには
+`MultipartReader` を使ってください。
+
+Workers では同名のリクエストヘッダーが結合される場合があります。ヘッダーの値は UTF-8 で、
+受信時に不正なバイト列があると workerd が置換文字（U+FFFD）に変換します。
+Go のレスポンスヘッダーに不正な UTF-8 が含まれると、ヘッダーを送信する前にエラーになります。
+Worker には待ち受けソケットがないため、`r.RemoteAddr` は空文字列となり、
+リクエストコンテキストに TCP のローカルアドレスは入りません。
+
+Go の Wasm ランチャーは引数と環境変数に 8 KiB を確保します。
+固定の 32 バイトに加え、各環境変数は 8 バイトのポインターと、
+末尾の NUL を含めて 8 バイト単位に切り上げた `name=value` 文字列を使います。
+合計が 8,192 バイト以上になると起動時にエラーになります。
+
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+
 ## 💡 なぜ upwind なのか
 
 <table>
