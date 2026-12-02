@@ -26,6 +26,17 @@ func TestCatchAll(t *testing.T) {
 	}
 }
 
+func TestRequiredCatchAllRejectsMissingAndEmptySegments(t *testing.T) {
+	handler := Handler("/files/[...parts]", map[string]http.HandlerFunc{"GET": func(http.ResponseWriter, *http.Request) { t.Fatal("handler invoked without a complete match") }})
+	for _, path := range []string{"/files", "/files/", "/files/a//b"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", path, w.Code)
+		}
+	}
+}
+
 func TestRoutingAndMethods(t *testing.T) {
 	handler := Handler("/base/items/[id]", map[string]http.HandlerFunc{"GET": func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Method", r.Method) }})
 	for _, tc := range []struct {

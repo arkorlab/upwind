@@ -153,8 +153,14 @@ const MIDDLEWARE_ENTRY_ID = '/_middleware';
  * `basePath` as Next.js names every output and the runtime looks them up — and the middleware,
  * which a Function runs itself whenever the edge did not.
  */
-export function everyFunction(basePath: string): ReadonlySet<string> {
-  return new Set([MIDDLEWARE_ENTRY_ID, ...ERROR_PAGES.map((page) => `${basePath}${page}`)]);
+export function everyFunction(
+  basePath: string,
+  entries: readonly Entrypoint[],
+): ReadonlySet<string> {
+  const shared = new Set([MIDDLEWARE_ENTRY_ID, ...ERROR_PAGES.map((page) => `${basePath}${page}`)]);
+  // A Go Route Handler can have the same pathname as a fallback document. Only its owner ships it.
+  for (const entry of entries) if (entry.runtime === 'go') shared.delete(entry.id);
+  return shared;
 }
 
 /** The Pages Router's kinds: its pages travel together (`unitsOf`). */

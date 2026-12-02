@@ -162,8 +162,8 @@ describe('collectEntrypoints', () => {
     expect(collected.routes[0]).toMatchObject({
       wasm: [wasmPath],
       chunks: [],
-      assets: { 'routes.wasm': wasmPath },
     });
+    expect(collected.routes[0]?.assets).toStrictEqual({ 'routes.wasm': wasmPath });
     expect(() => collectEntrypoints(build)).toThrow('no compiled Go/Wasm handler');
   });
 

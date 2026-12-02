@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"syscall/js"
+	"unicode/utf8"
 )
 
 type promiseResult struct {
@@ -33,6 +34,7 @@ func waitForJS(promise js.Value) (js.Value, error) {
 }
 
 type workerBody struct {
+	ctx      context.Context
 	exchange js.Value
 	chunk    js.Value
 	offset   int
@@ -40,6 +42,9 @@ type workerBody struct {
 }
 
 func (body *workerBody) Read(dst []byte) (int, error) {
+	if err := body.ctx.Err(); err != nil {
+		return 0, err
+	}
 	if len(dst) == 0 {
 		return 0, nil
 	}
@@ -49,6 +54,9 @@ func (body *workerBody) Read(dst []byte) (int, error) {
 		}
 		next, err := waitForJS(body.exchange.Call("read"))
 		if err != nil {
+			if canceled := body.ctx.Err(); canceled != nil {
+				return 0, canceled
+			}
 			return 0, err
 		}
 		if next.Get("done").Bool() {
@@ -85,8 +93,8 @@ func (w *workerWriter) WriteHeader(status int) {
 	if w.status != 0 {
 		return
 	}
-	if status < 100 || status > 999 {
-		panic("invalid HTTP response status")
+	if status < 100 || status > 599 {
+		panic("HTTP response status outside the Worker range of 100–599")
 	}
 	// The Fetch response API can express only the final response.
 	if status < 200 {
@@ -110,6 +118,11 @@ func (w *workerWriter) commit(first []byte) {
 	fields := make([]any, 0, len(w.sealed))
 	for key, values := range w.sealed {
 		for _, value := range values {
+			// workerd exposes UTF-8 header values, including non-ASCII text. An
+			// invalid Go byte string would be silently changed by syscall/js.
+			if !utf8.ValidString(value) {
+				panic("Go response header contains invalid UTF-8")
+			}
 			fields = append(fields, []any{key, value})
 		}
 	}
@@ -121,10 +134,14 @@ func (w *workerWriter) commit(first []byte) {
 func (w *workerWriter) Flush() { w.commit(nil) }
 
 func (w *workerWriter) Write(data []byte) (int, error) {
-	w.commit(data)
+	if len(data) == 0 {
+		w.WriteHeader(http.StatusOK)
+		return 0, nil
+	}
 	if w.status == http.StatusNoContent || w.status == http.StatusNotModified {
 		return 0, http.ErrBodyNotAllowed
 	}
+	w.commit(data)
 	if w.method == http.MethodHead || w.status == http.StatusResetContent {
 		return len(data), nil
 	}
@@ -132,7 +149,10 @@ func (w *workerWriter) Write(data []byte) (int, error) {
 	const chunkSize = 32 * 1024
 	written := 0
 	for written < len(data) {
-		n := min(chunkSize, len(data)-written)
+		n := len(data) - written
+		if n > chunkSize {
+			n = chunkSize
+		}
 		chunk := js.Global().Get("Uint8Array").New(n)
 		js.CopyBytesToJS(chunk, data[written:written+n])
 		if _, err := waitForJS(w.exchange.Call("write", chunk)); err != nil {
@@ -155,7 +175,7 @@ func runGoRoutes(routes map[string]http.Handler) {
 	x.Call("onCancel", onCancel)
 	var body io.ReadCloser = http.NoBody
 	if x.Get("hasBody").Bool() {
-		body = &workerBody{exchange: x}
+		body = &workerBody{ctx: ctx, exchange: x}
 	}
 	defer body.Close()
 	method := x.Get("method").String()

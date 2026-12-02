@@ -18,6 +18,11 @@ func GET(w http.ResponseWriter, r *http.Request) {
 func write(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Set-Cookie", "first=1; Path=/")
 	w.Header().Add("Set-Cookie", "second=2; Path=/")
+	if text := r.Header.Get("X-Wire-Text"); text != "" {
+		w.Header().Set("X-Go-Text", "café雪")
+		io.WriteString(w, text)
+		return
+	}
 	w.Header().Set("X-Method", r.Method)
 	w.Header().Set("X-Go-Proxy", r.Header.Get("X-Go-Proxy"))
 	w.Header().Set("X-Target", r.URL.String())

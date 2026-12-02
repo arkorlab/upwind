@@ -23,7 +23,7 @@ export function separateGoRouteIds(
 ): ReadonlySet<string> | undefined {
   if (context.isolateGoRoutes !== true || context.goRoutes !== true) return undefined;
   const go = new Set(entries.filter((entry) => entry.runtime === 'go').map((entry) => entry.id));
-  const every = everyFunction(context.ctx.config.basePath);
+  const every = everyFunction(context.ctx.config.basePath, entries);
   const globalError = `${context.ctx.config.basePath}/_global-error`;
   const mixed = context.routes.some(
     ({ id }) => !go.has(id) && !every.has(id) && id !== globalError,
@@ -77,8 +77,7 @@ export async function goFunctionLayout<
     entrypoints: placedEntrypoints(manifest.entrypoints, placements),
   };
   const json = runtimeManifestJson(runtimeManifest);
-  const every = new Set(everyFunction(context.ctx.config.basePath));
-  for (const id of go) every.delete(id);
+  const every = everyFunction(context.ctx.config.basePath, manifest.entrypoints);
   const built = [];
   for (const worker of planned.built) {
     if (planned.built.length === 1) {

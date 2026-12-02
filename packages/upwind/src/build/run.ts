@@ -4,7 +4,11 @@ import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { UPWIND_CACHE_HOST_MODULE_ENV, UPWIND_LOCAL_RESOURCES_ENV } from '@stayingupwind/core/paas';
+import {
+  UPWIND_BUILD_SPLIT_ROUTING_ENV,
+  UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_LOCAL_RESOURCES_ENV,
+} from '@stayingupwind/core/paas';
 
 import { prepareAuth } from '../auth/prepare.ts';
 import { cacheHostModuleFor } from '../deploy/cache-host.ts';
@@ -231,7 +235,7 @@ async function buildAdapterEnv(
     (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
   return {
     [ADAPTER_PATH_ENV]: adapter,
-    ...(own && { UPWIND_BUILD_SPLIT_ROUTING: '1' }),
+    ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
     ...(await cacheHostEnv(projectDir, adapter, run)),
   };

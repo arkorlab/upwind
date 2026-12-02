@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
+import { get, type IncomingMessage } from 'node:http';
 import { connect } from 'node:net';
 import path from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
+import { gunzipSync } from 'node:zlib';
 
 import { type DeploymentBundle, PRIMARY_FUNCTION } from '@stayingupwind/core/bundle';
 import { functionFor } from '@stayingupwind/core/manifest';
 
 import { logLines } from './failure-log.ts';
 import { functionWorker } from './function-worker.ts';
+import { verifyGoMultipart } from './go-routes-multipart.ts';
 import { withNativeGoApp } from './go-routes-native.ts';
 import { workerSpec } from './worker-function.ts';
 
@@ -15,6 +19,7 @@ const OK = 200;
 const ACCEPTED = 202;
 const NO_CONTENT = 204;
 const METHOD_NOT_ALLOWED = 405;
+const NOT_FOUND = 404;
 const TIMEOUT_MS = 15_000;
 const LOG_POLL_MS = 25;
 const CANCEL_TIMEOUT_MS = 5000;
@@ -29,6 +34,24 @@ function request(origin: URL, pathname: string, init?: RequestInit): Promise<Res
     signal: AbortSignal.timeout(TIMEOUT_MS),
     ...init,
   });
+}
+
+/** Node's HTTP client leaves the wire encoding intact. Decoding exactly once must recover the text. */
+async function verifyGzip(origin: URL, pathname: string): Promise<void> {
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    get(
+      new URL(PREFIX + pathname, origin),
+      {
+        headers: { 'accept-encoding': 'gzip' },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+      resolve,
+    ).once('error', reject);
+  });
+  assert.equal(response.statusCode, OK, pathname);
+  assert.equal(response.headers['content-encoding'], 'gzip', pathname);
+  const compressed = await buffer(response);
+  assert.equal(gunzipSync(compressed).toString(), 'first\nlast\n', pathname);
 }
 
 /** A TCP reset after a flush is an unambiguous disconnect. A FIN can be a client half-close. */
@@ -73,8 +96,25 @@ function item(id: string, pathname: string, query: string, origin: URL) {
   };
 }
 
+/** Exercise the native handler's path matching and parameter normalization. */
+async function verifyParameterPaths(origin: URL): Promise<void> {
+  const pathname = '/api/items/AbC';
+  const matched = await request(origin, pathname);
+  assert.equal(matched.status, OK);
+  assert.deepEqual(await matched.json(), item('AbC', PREFIX + pathname, '', origin));
+  const markedPath = '/api/items/_NEXTSEP_Name';
+  const marked = await request(origin, markedPath);
+  assert.equal(marked.status, OK);
+  assert.deepEqual(await marked.json(), item('Name', PREFIX + markedPath, '', origin));
+  const unmatched = await request(origin, '/API/ITEMS/AbC');
+  assert.equal(unmatched.status, NOT_FOUND);
+  await unmatched.body?.cancel();
+}
+
 /** Run the same assertions against the Next.js router (native executable) and the emitted Worker. */
 async function verify(origin: URL): Promise<void> {
+  await verifyGoMultipart(new URL(`${PREFIX}/api/upload/`, origin));
+  await verifyParameterPaths(origin);
   for (const pathname of [PLAIN, '/api/js']) {
     const plain = await request(origin, pathname);
     assert.equal(plain.status, OK, pathname);
@@ -99,6 +139,7 @@ async function verify(origin: URL): Promise<void> {
   assert.deepEqual(await files.json(), ['a/b', 'c']);
   const optional = await request(origin, '/api/optional');
   assert.equal(optional.status, OK);
+  assert.equal(optional.headers.get('content-type'), 'application/json');
   assert.equal(await optional.json(), null);
   const present = await request(origin, '/api/optional/a/b');
   assert.deepEqual(await present.json(), ['a', 'b']);
@@ -124,6 +165,8 @@ async function verify(origin: URL): Promise<void> {
   assert.equal(options.headers.get('allow'), 'GET, HEAD, OPTIONS');
   const refused = await request(origin, PLAIN, { method: 'PATCH' });
   assert.equal(refused.status, METHOD_NOT_ALLOWED);
+  // As in native Next.js, automatic OPTIONS returns Allow and 405 does not.
+  assert.equal(refused.headers.get('allow'), null);
   await refused.arrayBuffer();
 
   // Two overlapping requests must keep both their body and their dynamic path parameters.
@@ -140,11 +183,28 @@ async function verify(origin: URL): Promise<void> {
 
   // Avoid transport compression coalescing the two native Go flushes.
   const headers = { 'accept-encoding': 'identity' };
-  const stream = await request(origin, '/api/stream', { headers });
+  await verifyGzip(origin, '/api/encoded');
+  await verifyGzip(origin, '/coded-rewrite');
+  const stream = await request(origin, '/api/stream?headers', { headers });
+  assert.equal(stream.headers.get('x-flush-state'), 'before first write');
   assert.equal(await stream.text(), 'first\nlast\n');
   // This handler flushes once, then waits for cancellation. A buffered bridge cannot return this chunk.
   await disconnectAfterFlush(origin);
   assert.equal(await (await request(origin, PLAIN)).text(), 'hello');
+}
+
+// Node fetch exposes wire bytes as Latin-1 code units; workerd exposes UTF-8 text to the handler.
+async function verifyHeaderBytes(origin: URL): Promise<void> {
+  const expected = Buffer.from('café雪');
+  const wire = expected.toString('latin1');
+  const response = await request(origin, '/api/items/headers', {
+    method: 'POST',
+    headers: { 'x-wire-text': wire },
+  });
+  assert.equal(response.status, OK);
+  assert.equal(response.headers.get('x-go-text'), wire);
+  assert.deepEqual(response.headers.getSetCookie(), COOKIES);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), expected);
 }
 
 export async function singleGoRoutesHold(
@@ -166,7 +226,9 @@ export async function singleGoRoutesHold(
     ],
   });
   try {
-    await verify(await runtime.unsafeGetDirectURL('go-routes'));
+    const origin = await runtime.unsafeGetDirectURL('go-routes');
+    await verify(origin);
+    await verifyHeaderBytes(origin);
     await cancellationLogged(log.lines);
     return [];
   } finally {
@@ -219,6 +281,7 @@ export async function goRoutesHold(
       PRIMARY_FUNCTION,
     );
     await verify(stack.url);
+    await verifyHeaderBytes(stack.url);
     const probe = new URL(`/function/${PRIMARY_FUNCTION}`, stack.backstage);
     probe.searchParams.set('path', '/site/api/plain');
     const handedOff = await fetch(probe, { signal: AbortSignal.timeout(TIMEOUT_MS) });

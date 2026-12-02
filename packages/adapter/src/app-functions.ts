@@ -496,7 +496,7 @@ export async function layOutAppFunctions<
     return whole;
   }
   const { middleware, hook, ctx } = context;
-  const every = everyFunction(ctx.config.basePath);
+  const every = everyFunction(ctx.config.basePath, runtimeManifest.entrypoints);
   const plan = await planSplit({
     routes: context.routes,
     shipped: context.shipped,

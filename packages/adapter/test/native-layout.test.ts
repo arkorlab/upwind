@@ -393,6 +393,54 @@ describe('native Function reserved layout', () => {
     ).rejects.toThrow('move a Go/Wasm entrypoint out of its Worker');
   });
 
+  it.each([false, true])(
+    'keeps Go status paths out of the native owner (JS Worker: %s)',
+    async (hasJS) => {
+      const paths = ['/404', '/500'];
+      const routes = [
+        ...paths.map((id) => route(id)),
+        route('/native'),
+        route('/_not-found', 'app-page'),
+        ...(hasJS ? [route('/js')] : []),
+      ];
+      const input = manifest(routes);
+      const entrypoints = input.entrypoints.map((entry) =>
+        paths.includes(entry.id) ? { ...entry, runtime: 'go' as const } : entry,
+      );
+      const result = await nativeFunctionLayout(
+        { ...context(routes), goRoutes: true, isolateGoRoutes: true },
+        { ...input, entrypoints },
+        { budget: undefined, loads: load('/native'), weighOnly: false },
+      );
+      const nodeInputs = vi
+        .mocked(buildNodeFunction)
+        .mock.calls.map(([part]) => part.entries.map(({ id }) => id));
+      const workers = vi
+        .mocked(buildFunction)
+        .mock.calls.slice(-(result.built.length - 1))
+        .map(([part]) => part.entries.map(({ id }) => id));
+
+      expect(nodeInputs).toStrictEqual([['/native', '/_not-found']]);
+      expect(workers).toStrictEqual([
+        ...(hasJS ? [['/_not-found', '/js']] : []),
+        ['/404', '/500', '/_not-found'],
+      ]);
+      expect(
+        result.runtimeManifest.entrypoints.filter((entry) => paths.includes(entry.id)),
+      ).toStrictEqual(
+        paths.map((id) => {
+          return {
+            id,
+            pathname: id,
+            kind: 'app-route',
+            runtime: 'go',
+            ...(hasJS && { function: 'app-2' }),
+          };
+        }),
+      );
+    },
+  );
+
   it('passes computed trusted config to both final build backends without adding it to runtime data', async () => {
     const routes = [route('/worker'), route('/native')];
     const own = context(routes);

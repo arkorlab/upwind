@@ -44,23 +44,34 @@ func TestCompileModule(t *testing.T) {
 	put(t, base, "sdk/go.mod", "module next/go\n\ngo 1.21\n")
 	put(t, base, "sdk/proxy/sdk.go", "package proxy\nconst Name = \"proxy\"\n")
 	put(t, base, "src/app/internal/msg/msg.go", "package msg\nconst Label = \"ok\"\n")
+	put(t, base, "dep/value_wasm.go", "package dep\nfunc Value() int64\n")
+	put(t, base, "dep/value.h", "#define VALUE 42\n")
+	put(t, base, "dep/value_wasm.s", `#include "textflag.h"
+#include "value.h"
+TEXT ·Value(SB),NOSPLIT,$0-8
+	Get SP
+	I64Const $VALUE
+	I64Store ret+0(FP)
+	RET
+`)
 	const dir = "src/app/(group)/posts/[...slug]/"
 	put(t, base, dir+"route.go", `package route
 import ("net/http"; _ "embed")
-//go:embed files/*
+//go:embed files
 var label string
 func GET(w http.ResponseWriter,r *http.Request){ w.Write([]byte(label+message()+ParamValues(r,"slug")[0])) }
 `)
+	put(t, base, dir+"aliases.go", "package route\nvar dispatch int\ntype dispatch_ struct{}\n")
 	put(t, base, dir+"helper_js.go", `//go:build !amd64.v1
 
 package route
-import ("example.com/site/src/app/internal/msg"; "next/go/proxy")
-func message() string { return msg.Label + proxy.Name }
+import ("example.com/site/src/app/internal/msg"; "example.com/site/dep"; "fmt"; "next/go/proxy")
+func message() string { return fmt.Sprint(msg.Label, proxy.Name, dep.Value()) }
 // A method in a sibling is not registered by Next.js.
 func DELETE() {}
 `)
 	put(t, base, dir+"helper_linux.go", "package route\nfunc invalid(){ doesNotCompile() }\n")
-	put(t, base, dir+"files/note.txt", "embedded")
+	put(t, base, dir+"files/vendor/note.txt", "embedded")
 	put(t, base, "src/app/internal/hidden/route.go", `package route
 import "net/http"
 func POST(w http.ResponseWriter,r *http.Request){}
@@ -111,7 +122,9 @@ func TestConflictingModules(t *testing.T) {
 func TestNestedWorkspaceModule(t *testing.T) {
 	root := t.TempDir()
 	app := filepath.Join(root, "apps", "site")
-	put(t, root, "go.mod", "module example.com/monorepo\n\ngo 1.24\n")
+	// Next.js can emit these routes from a Go 1.18 application. The overlaid
+	// packages inherit this language version even under a newer toolchain.
+	put(t, root, "go.mod", "module example.com/monorepo\n\ngo 1.18\n")
 	put(t, root, "shared/message.go", "package shared\nconst Message = \"one\"\n")
 	put(t, app, "app/route.go", `package route
 import ("net/http"; "example.com/monorepo/shared")
@@ -119,5 +132,37 @@ func GET(w http.ResponseWriter, r *http.Request){w.Write([]byte(shared.Message))
 `)
 	if _, err := buildFixture(t, app, root, route{"/", "/", "/route"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFindModuleStopsAtEquivalentBoundary(t *testing.T) {
+	outside := t.TempDir()
+	put(t, outside, "go.mod", "module example.com/outside\n")
+	root := filepath.Join(outside, "root")
+	dir := filepath.Join(root, "app")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Rel also considers differently cased drive paths equivalent on Windows.
+	boundary := root + string(filepath.Separator)
+	if runtime.GOOS == "windows" {
+		boundary = strings.ToUpper(boundary)
+	}
+	if got, err := findModule(dir, boundary); err != nil || got != "" {
+		t.Fatalf("expected no module inside root, got %q, %v", got, err)
+	}
+	put(t, root, "go.mod", "module example.com/inside\n")
+	if got, err := findModule(dir, boundary); err != nil || got != root {
+		t.Fatalf("failed to include root module: %q, %v", got, err)
+	}
+}
+
+func TestGoRouteAssemblyDiagnostic(t *testing.T) {
+	base := t.TempDir()
+	put(t, base, "app/route.go", "package route\nimport \"net/http\"\nfunc GET(w http.ResponseWriter, r *http.Request){}\n")
+	put(t, base, "app/value_wasm.s", "// target-specific route sibling\n")
+	_, err := buildFixture(t, base, base, route{"/", "/", "/route"})
+	if err == nil || !strings.Contains(err.Error(), "value_wasm.s") || !strings.Contains(err.Error(), "imported Go package") {
+		t.Fatalf("unexpected diagnostic: %v", err)
 	}
 }

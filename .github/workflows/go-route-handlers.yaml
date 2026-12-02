@@ -5,6 +5,9 @@ on:
     paths:
       - 'packages/adapter/**'
       - 'packages/core/**'
+      - 'packages/edge/**'
+      - 'packages/local/**'
+      - 'packages/upwind/**'
       - 'packages/runtime/**'
       - 'tools/next-matrix/**'
       - 'fixtures/next-go-routes/**'
@@ -43,6 +46,11 @@ jobs:
       - run: go test ./packages/adapter/src/go-routes/...
         env:
           GO111MODULE: 'off'
+      - run: go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./packages/adapter/src/go-http
+        env:
+          GO111MODULE: 'off'
+          GOOS: js
+          GOARCH: wasm
       - run: pnpm --filter @stayingupwind/adapter build
       - run: pnpm check:matrix --versions 16.5.0-rc.5 --fixture next-go-routes
       - run: pnpm check:matrix --versions 16.5.0-rc.5 --fixture next-go-routes-single

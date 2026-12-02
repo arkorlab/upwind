@@ -85,7 +85,7 @@ export async function nativeFunctionLayout<
     readonly weighOnly: boolean;
   },
 ): Promise<AppFunctions<M>> {
-  const every = everyFunction(context.ctx.config.basePath);
+  const every = everyFunction(context.ctx.config.basePath, manifest.entrypoints);
   const native = nativeRouteOwners(context.routes, options.loads, every);
   if (manifest.entrypoints.some((entry) => entry.runtime === 'go' && native.has(entry.id))) {
     throw new AuditError(

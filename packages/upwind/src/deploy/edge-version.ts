@@ -50,7 +50,7 @@ export interface EdgeVersionInput {
   readonly stores: Pick<ProjectStores, 'bucket' | 'cacheState' | 'edgeState'>;
   readonly script: WorkerScript;
   /** Forward a client disconnect to the running Go handler through its service binding. */
-  readonly goRoutes?: boolean;
+  readonly goRoutes: boolean;
   readonly pointer: string;
   readonly app: AppRuntime;
   /** Every hostname the edge is reached on, comma-separated. */
@@ -163,10 +163,9 @@ export async function uploadEdgeVersion(input: EdgeVersionInput): Promise<EdgeVe
   const form = shippedForm(input.script.script, {
     compatibility_date: COMPATIBILITY_DATE,
     // The edge compresses live responses with `node:zlib` and cancels external rewrites on disconnect.
-    compatibility_flags:
-      input.goRoutes === true
-        ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
-        : ['nodejs_compat', 'enable_request_signal'],
+    compatibility_flags: input.goRoutes
+      ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
+      : ['nodejs_compat', 'enable_request_signal'],
     bindings: bindingsOf(input),
     annotations: { 'workers/tag': tag, 'workers/message': input.message },
     ...(input.keepSecrets && { keep_bindings: ['secret_text'] }),

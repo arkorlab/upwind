@@ -49,6 +49,9 @@ export async function compileGoRoutes(options: {
       GOFLAGS: '',
       GOTOOLCHAIN: 'local',
       GOPROXY: 'off',
+      // Go can place a direct private-module lookup ahead of the disabled proxy.
+      GOPRIVATE: '',
+      GONOPROXY: '',
       GOSUMDB: 'off',
       CGO_ENABLED: '0',
     };

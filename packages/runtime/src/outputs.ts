@@ -8,9 +8,10 @@ import {
 import { isWebSocketUpgrade, MIDDLEWARE_PREFETCH_HEADER } from '@stayingupwind/core/request';
 
 import { notFound, rscFromBuild } from './documents.ts';
-import { deferredEntryFor, type Entry, entryFor, goHandlerOf } from './entries.ts';
+import { deferredEntryFor, type Entry, entryFor } from './entries.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
 import { type GenerationSource, serveFromGeneration, speculative } from './generations.ts';
+import { serveGoRoute } from './go-route.ts';
 import { isMetadataOnlyRscRequest } from './incoming.ts';
 import { notFoundData } from './pages-not-found.ts';
 import { rscRepresentation } from './representations.ts';
@@ -194,13 +195,6 @@ export async function servePagesData(
     const answer = await invokeEntry(input, entry, target.url);
     return renderLeft ? answeredAtMiss(answer) : answer;
   });
-}
-
-/** Go app routes are always dynamic. Each generated entry selects a handler by its build-time id. */
-export async function serveGoRoute(input: RoutedInput, resolved: Resolved): Promise<Response> {
-  const handler = await goHandlerOf(input, resolved.route);
-  if (handler === undefined) return notFoundResponse();
-  return invokeEntry(input, { kind: 'edge', handler }, resolved.url);
 }
 
 /**

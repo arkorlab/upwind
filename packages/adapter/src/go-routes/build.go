@@ -187,10 +187,11 @@ func findModule(dir, boundary string) (string, error) {
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return "", err
 		}
-		if dir == boundary {
+		if rel == "." {
 			return "", nil
 		}
 		dir = filepath.Dir(dir)
+		rel = filepath.Dir(rel)
 	}
 }
 
@@ -249,6 +250,9 @@ func (c *compiler) addRoute(output route, dir, dispatch string) (string, error) 
 	if pkg.Name == "main" || !slices.Contains(pkg.GoFiles, "route.go") {
 		return "", errors.New("expected route.go in a non-main package buildable for js/wasm")
 	}
+	if len(pkg.SFiles) != 0 {
+		return "", fmt.Errorf("assembly beside route.go is unsupported (%s); move the assembly and its headers to an imported Go package", strings.Join(pkg.SFiles, ", "))
+	}
 	relative, err := filepath.Rel(c.originalRoot, dir)
 	if err != nil {
 		return "", err
@@ -281,27 +285,27 @@ func (c *compiler) addRoute(output route, dir, dispatch string) (string, error) 
 	if err := c.addEmbeds(dir, alias, pkg.EmbedPatterns); err != nil {
 		return "", err
 	}
-	methods, err := readMethods(filepath.Join(dir, "route.go"))
+	declarations, err := routeDeclarations(dir, pkg.GoFiles)
 	if err != nil {
 		return "", err
 	}
-	source := fmt.Sprintf(`package %s
+	source := fmt.Sprintf(`package %[1]s
 
 import (
-	"net/http"
-	dispatch %q
+	%[2]s "net/http"
+	%[3]s %[4]q
 )
 
-func ParamValues(r *http.Request, name string) []string {
-	return dispatch.ParamValues(r, name)
+func ParamValues(r *%[2]s.Request, name string) []string {
+	return %[3]s.ParamValues(r, name)
 }
 
-func NextInternalGoHandler() http.Handler {
-	return dispatch.Handler(%q, map[string]http.HandlerFunc{
-		%s
+func NextInternalGoHandler() %[2]s.Handler {
+	return %[3]s.Handler(%[5]q, map[string]%[2]s.HandlerFunc{
+		%[6]s
 	})
 }
-`, pkg.Name, dispatch, output.Pathname, methods)
+`, pkg.Name, declarations.alias("http"), declarations.alias("dispatch"), dispatch, output.Pathname, declarations.methods.String())
 	if err := c.generate(path.Join(alias, "zz_next_route_handler.go"), source); err != nil {
 		return "", err
 	}
@@ -321,23 +325,55 @@ func NextInternalGoHandler() http.Handler {
 	return alias, nil
 }
 
-func readMethods(file string) (string, error) {
-	source, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
-	if err != nil {
-		return "", err
+type declarations struct {
+	names   map[string]bool
+	methods strings.Builder
+}
+
+func (d *declarations) alias(name string) string {
+	for d.names[name] {
+		name += "_"
 	}
-	var table strings.Builder
-	for _, decl := range source.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil {
-			continue
+	return name
+}
+
+func routeDeclarations(dir string, files []string) (*declarations, error) {
+	d := &declarations{names: make(map[string]bool)}
+	for _, name := range files {
+		source, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
 		}
-		switch name := fn.Name.Name; name {
-		case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
-			table.WriteString(strconv.Quote(name) + ":" + name + ",")
+		for _, decl := range source.Decls {
+			switch node := decl.(type) {
+			case *ast.GenDecl:
+				for _, spec := range node.Specs {
+					switch s := spec.(type) {
+					case *ast.TypeSpec:
+						d.names[s.Name.Name] = true
+					case *ast.ValueSpec:
+						for _, id := range s.Names {
+							d.names[id.Name] = true
+						}
+					}
+				}
+			case *ast.FuncDecl:
+				if node.Recv != nil {
+					continue
+				}
+				id := node.Name.Name
+				d.names[id] = true
+				if name != "route.go" {
+					continue
+				}
+				switch id {
+				case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
+					d.methods.WriteString(strconv.Quote(id) + ":" + id + ",")
+				}
+			}
 		}
 	}
-	return table.String(), nil
+	return d, nil
 }
 
 func (c *compiler) addEmbeds(dir, alias string, patterns []string) error {
@@ -368,7 +404,7 @@ func (c *compiler) addEmbeds(dir, alias string, patterns []string) error {
 					if name != match && !strings.HasPrefix(pattern, "all:") && (strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "_")) {
 						return fs.SkipDir
 					}
-					if entry.Name() == ".git" || entry.Name() == ".hg" || entry.Name() == ".svn" || entry.Name() == ".bzr" || entry.Name() == "vendor" {
+					if entry.Name() == ".git" || entry.Name() == ".hg" || entry.Name() == ".svn" || entry.Name() == ".bzr" {
 						return fs.SkipDir
 					}
 					if _, err := fs.Stat(tree, path.Join(name, "go.mod")); err == nil {

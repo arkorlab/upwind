@@ -15,6 +15,7 @@
 /** The patch names more than one of the lists below spells, kept in one place. */
 const FETCH_CACHE_WAIT_UNTIL = 'fetch-cache-wait-until';
 const GRAPH_MANIFESTS = 'graph-manifests';
+const LOAD_MANIFEST = 'load-manifest';
 const RESOURCE_CACHE_BRIDGE = 'resource-cache-bridge';
 const TURBOPACK_RUNTIME = 'turbopack-runtime';
 /** The same runtime chunk's roots, rewritten wherever the runtime is (`patches/turbopack-root.ts`). */
@@ -43,7 +44,7 @@ const PACKAGE_PATCHES = [
   GRAPH_MANIFESTS,
   'hanging-input-abort',
   'instrumentation',
-  'load-manifest',
+  LOAD_MANIFEST,
   'resume-cache-limit',
   'task-timers',
 ] as const;
@@ -86,7 +87,7 @@ export function namesIn(expected: readonly Expected[]): string[] {
   return expected.flatMap((one) => (typeof one === 'string' ? [one] : [...one]));
 }
 
-const GO_ROUTE_PATCHES = ['load-manifest', TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
+const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
 
 export const FIXTURE_COVERAGE = {
   'next-go-routes-single': {

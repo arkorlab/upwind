@@ -34,7 +34,9 @@ const COMPILE_RUN = `(0, _vm.compileFunction)(content, [
     });`;
 const VM_REQUIRE = 'const _vm = require("vm");';
 const LEFTOVERS = [
-  /\b(?:runInNewContext|compileFunction)\s*[,()]/u,
+  // 16.5 mentions runInNewContext in a standalone comment explaining why it switched.
+  /^(?![ \t]*\/\/).*\b(?:runInNewContext|compileFunction)\b/mu,
+  /\b_vm\b/u,
   'require("vm")',
   "require('vm')",
   'node:vm',

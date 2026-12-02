@@ -5,7 +5,9 @@ import (
 	"example.com/next-go-routes/internal/message"
 )
 
-//go:embed hello.txt
+// The native compiler embeds nested asset directories named vendor.
+//
+//go:embed assets
 var greeting string
 
 func text() string { return message.Text(greeting) }

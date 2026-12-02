@@ -1,11 +1,13 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { promisify } from 'node:util';
+
+import { run } from './command.ts';
 
 const STARTUP_MS = 30_000;
 const BUILD_MS = 180_000;
+const SHUTDOWN_MS = 5000;
 
 /** Build without an adapter: Next.js uses a different Go entrypoint under `next start`. */
 export async function withNativeGoApp(
@@ -13,18 +15,14 @@ export async function withNativeGoApp(
   check: (origin: URL) => Promise<void>,
 ): Promise<void> {
   const next = path.join(project, 'node_modules/next/dist/bin/next');
-  const env = { ...process.env, UPWIND_GO_ORACLE: '1', NEXT_ADAPTER_PATH: '' };
-  await promisify(execFile)(process.execPath, [next, 'build'], {
-    cwd: project,
-    env,
-    timeout: BUILD_MS,
-  });
+  const env = { UPWIND_GO_ORACLE: '1', NEXT_ADAPTER_PATH: '', NEXT_TELEMETRY_DISABLED: '1' };
+  await run(process.execPath, [next, 'build'], project, { env, timeout: BUILD_MS });
   const server = spawn(
     process.execPath,
     [next, 'start', '--hostname', '127.0.0.1', '--port', '0'],
     {
       cwd: project,
-      env,
+      env: { ...process.env, ...env },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
   );
@@ -49,7 +47,14 @@ export async function withNativeGoApp(
     if (server.exitCode === null && server.signalCode === null) {
       const exit = once(server, 'close');
       server.kill();
-      await exit;
+      const timer = setTimeout(() => {
+        server.kill('SIGKILL');
+      }, SHUTDOWN_MS);
+      try {
+        await exit;
+      } finally {
+        clearTimeout(timer);
+      }
     }
   }
 }

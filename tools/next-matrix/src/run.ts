@@ -1,9 +1,7 @@
-import { execFile } from 'node:child_process';
 import { cp, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 
 import {
   type DeploymentBundle,
@@ -11,6 +9,7 @@ import {
   type WorkerFunctionSpec as FunctionSpec,
 } from '@stayingupwind/core/bundle';
 
+import { BUILD_TIMEOUT_MS, run } from './command.ts';
 import {
   type Expected,
   FIXTURE_COVERAGE,
@@ -46,18 +45,12 @@ import { websocketHolds } from './websocket.ts';
  * fails at the first request that needs what was not rewritten.
  */
 
-const execFileAsync = promisify(execFile);
-
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const FIXTURES = path.join(ROOT, 'fixtures');
 const ADAPTER = path.join(ROOT, 'packages', 'adapter', 'dist', 'index.js');
 const REGISTRY = 'https://registry.npmjs.org';
 const MANIFEST = 'package.json';
 const MINUTE_MS = 60_000;
-/** 15 minutes: a fixture builds in a couple on a cold npm cache, and a hung one takes for ever. */
-const BUILD_TIMEOUT_MS = 900_000;
-/** 64 MiB. `next build` is talkative, and Rolldown repeats a plugin's error once per bundle. */
-const OUTPUT_LIMIT = 67_108_864;
 /** How much of a failed command's output is worth showing when nothing better can be found in it. */
 const TAIL_LINES = 20;
 /** The tags whose meaning is "whatever it is today", which is what the matrix means to check. */
@@ -326,20 +319,6 @@ interface Outcome {
   readonly problems: readonly string[];
 }
 
-async function run(
-  command: string,
-  args: readonly string[],
-  cwd: string,
-  env: Readonly<Record<string, string>> = {},
-): Promise<void> {
-  await execFileAsync(command, [...args], {
-    cwd,
-    timeout: BUILD_TIMEOUT_MS,
-    maxBuffer: OUTPUT_LIMIT,
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1', ...env },
-  });
-}
-
 /** What a failed `execFile` rejected with: an `Error`, with the child's two streams hung off it. */
 interface CommandFailure {
   readonly killed?: boolean;
@@ -528,9 +507,11 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     // one is a shell script on Unix and a `.cmd` on Windows, and `execFile` runs neither without
     // a shell. The file below is the same JavaScript both of them end up running.
     await run(process.execPath, [nextBin(installDir), 'build'], app, {
-      NEXT_ADAPTER_PATH:
-        fixture.adapterFile === undefined ? ADAPTER : path.join(app, fixture.adapterFile),
-      ...(fixture.adapterFile !== undefined && { UPWIND_MATRIX_ADAPTER: ADAPTER }),
+      env: {
+        NEXT_ADAPTER_PATH:
+          fixture.adapterFile === undefined ? ADAPTER : path.join(app, fixture.adapterFile),
+        ...(fixture.adapterFile !== undefined && { UPWIND_MATRIX_ADAPTER: ADAPTER }),
+      },
     });
     // These releases are known to carry the replaceable bootstrap. An unknown upstream
     // implementation stays intact until the adapter has checked its browser requirements.

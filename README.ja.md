@@ -233,11 +233,33 @@ Node をターゲットに指定してビルドすると、サーバー、依存
 
 ### Workers で Go Route Handler を実行する
 
-Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし、[Next.js の Go Route Handler 仕様](https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx)に沿って `app/**/route.go` を追加します。ビルド環境には Go 1.24 以降を用意し、`next build` の前に Go の依存モジュールを取得してください。
+Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし、
+`app/**/route.go` を追加します。ビルド環境には Go 1.24 以降を用意し、
+`next build` の前にアプリの Go 依存モジュールを取得してください。[Next.js の Go Route Handler 仕様][go-route-ref]
 
-Cloudflare 向けビルドでは、アダプターが Next.js の出力から Go ルートを特定し、ソースを `js/wasm` 向けにコンパイルします。複数の app Worker にルーティングできるホストでは、Go と JavaScript が混在するアプリの Wasm を専用 Worker に配置し、JavaScript ルートが独立して起動できるようにします。ルーターは middleware と rewrite の適用後にハンドラーを選び、転送先の URL とリクエスト本文を Go の `net/http` に渡します。`http.Flusher` を使えば、処理の途中で応答の先頭を送れます。Go の実行状態はリクエストごとに独立します。アプリのパッケージには `GOOS=js GOARCH=wasm` でビルドできるものを使い、同梱ファイルには `go:embed` を使ってください。Go コンパイラーはビルド時に必要です。
+アダプターは Adapter API の出力から Go ルートを特定し、`GOOS=js GOARCH=wasm` 向けにコンパイルします。
+複数の app Worker にルーティングできるホストでは、Go と JavaScript が混在するアプリの Wasm を専用 Worker に配置し、
+JavaScript ルートが独立して起動できるようにします。middleware と rewrite の適用後、
+選択されたハンドラーには転送先の URL とリクエスト本文が `net/http` を通じて届きます。
+`http.Flusher` で処理の途中から応答を送れます。Go の実行状態はリクエストごとに独立します。
+ルートのディレクトリには Go ソースを置き、アセンブリとそのヘッダーは別の Go パッケージからインポートしてください。
+同梱ファイルには `go:embed` を使ってください。
+`ParseMultipartForm` はメモリ上限を超えたファイルをリクエスト専用の `/tmp` に退避できます。
+この一時ファイルも Worker のメモリを使います。大きなアップロードを逐次処理するには
+`MultipartReader` を使ってください。
 
-リクエストヘッダーは Workers の Fetch API に従い、同名ヘッダーの値が結合される場合があります。Worker には待ち受けソケットがないため、`r.RemoteAddr` は空文字列となり、リクエストコンテキストには TCP のローカルアドレスが入りません。標準の Go WebAssembly ランチャーでは、引数、環境変数、各文字列のポインターが合計 8 KiB の領域を共有します。アプリの実行時環境がこの上限を超えるとエラーになります。
+Workers では同名のリクエストヘッダーが結合される場合があります。ヘッダーの値は UTF-8 で、
+受信時に不正なバイト列があると workerd が置換文字（U+FFFD）に変換します。
+Go のレスポンスヘッダーに不正な UTF-8 が含まれると、ヘッダーを送信する前にエラーになります。
+Worker には待ち受けソケットがないため、`r.RemoteAddr` は空文字列となり、
+リクエストコンテキストに TCP のローカルアドレスは入りません。
+
+Go の Wasm ランチャーは引数と環境変数に 8 KiB を確保します。
+固定の 32 バイトに加え、各環境変数は 8 バイトのポインターと、
+末尾の NUL を含めて 8 バイト単位に切り上げた `name=value` 文字列を使います。
+合計が 8,192 バイト以上になると起動時にエラーになります。
+
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ## 💡 なぜ upwind なのか
 

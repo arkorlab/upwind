@@ -68,6 +68,8 @@ func capture(pattern, encoded []string) (map[string][]string, int) {
 	if len(values) != 0 {
 		return nil, http.StatusNotFound
 	}
+	// Next.js removes its separator prefix from decoded parameter values. The request URL
+	// retains the original spelling, including when a client supplied the prefix.
 	for _, segments := range params {
 		for i := range segments {
 			segments[i] = strings.TrimPrefix(segments[i], "_NEXTSEP_")
@@ -122,6 +124,11 @@ func Handler(pathname string, methods map[string]http.HandlerFunc) http.Handler 
 			}
 		}
 		if method := methods[r.Method]; method != nil {
+			defer func() {
+				if r.MultipartForm != nil {
+					r.MultipartForm.RemoveAll()
+				}
+			}()
 			method(w, r)
 		} else {
 			w.WriteHeader(http.StatusMethodNotAllowed)

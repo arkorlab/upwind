@@ -1,3 +1,5 @@
+import { installTemporaryFiles } from './temporary-files.mjs';
+
 export function serveGoRoute(Go, module, routeId, request, environment = {}) {
   const headersReady = Promise.withResolvers();
   const cancellation = new AbortController();
@@ -8,10 +10,10 @@ export function serveGoRoute(Go, module, routeId, request, environment = {}) {
   let isInputClosed = false;
   let isCommitted = false;
   let keepStreamAlive;
-  const closeInput = async () => {
+  const closeInput = async (reason) => {
     if (isInputClosed) return;
     isInputClosed = true;
-    const closed = inputReader ? inputReader.cancel() : request.body?.cancel();
+    const closed = inputReader ? inputReader.cancel(reason) : request.body?.cancel(reason);
     try {
       await closed;
     } catch {
@@ -24,7 +26,7 @@ export function serveGoRoute(Go, module, routeId, request, environment = {}) {
     if (cancellation.signal.aborted) return;
     clearInterval(keepStreamAlive);
     cancellation.abort(error);
-    void closeInput();
+    void closeInput(error);
     responseController?.error(error);
     pendingWrite?.reject(error);
     pendingWrite = undefined;
@@ -54,7 +56,14 @@ export function serveGoRoute(Go, module, routeId, request, environment = {}) {
               responseController = controller;
             },
           });
-      const response = new Response(stream, { headers, status });
+      // Go's ResponseWriter has already encoded the bytes under this Content-Encoding.
+      const coding = headers.get('content-encoding');
+      const isEncoded = coding !== null && coding.trim().toLowerCase() !== 'identity';
+      const response = new Response(stream, {
+        headers,
+        status,
+        ...(isEncoded && { encodeBody: 'manual' }),
+      });
       if (stream) {
         // An SSE handler may wait only for r.Context().Done(). workerd treats a pending JS
         // promise with no outstanding I/O as hung, even with a listener on Request.signal.
@@ -76,10 +85,14 @@ export function serveGoRoute(Go, module, routeId, request, environment = {}) {
       cancelGo = callback;
       if (cancellation.signal.aborted) callback();
     },
-    read() {
-      if (isInputClosed || !request.body) return Promise.resolve({ done: true });
+    async read() {
+      cancellation.signal.throwIfAborted();
+      if (isInputClosed || !request.body) return { done: true };
       inputReader ??= request.body.getReader();
-      return inputReader.read();
+      const result = await inputReader.read();
+      // Canceling the reader on disconnect resolves an outstanding read with done: true.
+      cancellation.signal.throwIfAborted();
+      return result;
     },
     routeId,
     url: request.url,
@@ -175,6 +188,7 @@ async function runGo(Go, module, exchange, environment, lifetime) {
       if (!go.exited) return Reflect.apply(invoke, this, arguments_);
     };
   };
+  const closeFiles = installTemporaryFiles(scope.fs ?? {}, lifetime.signal);
   let exitCode = 0;
   go.exit = (code) => {
     exitCode = code;
@@ -182,6 +196,7 @@ async function runGo(Go, module, exchange, environment, lifetime) {
   try {
     await go.run(new WebAssembly.Instance(module, go.importObject));
   } finally {
+    closeFiles();
     for (const timer of timers) clearTimeout(timer);
   }
   if (exitCode !== 0) throw new Error('Go route exited with status ' + exitCode);

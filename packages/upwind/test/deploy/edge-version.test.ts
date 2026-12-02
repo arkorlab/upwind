@@ -47,6 +47,7 @@ function inputOf(
 ): EdgeVersionInput {
   return {
     scope: scopeOf(fake),
+    goRoutes: false,
     names: NAMES,
     stores: { edgeState: 'kv-edge', cacheState: 'kv-cache', bucket: NAMES.artifactsBucket },
     script: { role: 'edge', script: SCRIPT, sha256: sha256Of(SCRIPT) },

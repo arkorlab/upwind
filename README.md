@@ -233,11 +233,30 @@ See the [native server options and supported features](packages/upwind/README.md
 
 ### Go Route Handlers on Workers
 
-With Next.js `16.5.0-rc.5` and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` as described in the [Next.js Go Route Handler reference](https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx). Install Go 1.24 or newer for the build and make module dependencies available to the Go toolchain before running `next build`.
+With Next.js `16.5.0-rc.5` and Turbopack, enable `experimental.goRoutes` and add
+an `app/**/route.go`. Install Go 1.24 or newer and make the app’s Go dependencies
+available before running `next build`. [Next.js Go Route Handler reference][go-route-ref]
 
-For the Cloudflare target, the adapter uses the Go routes in Next.js's build output to compile their source for `js/wasm`. On hosts that support routing to separate app Workers, mixed apps keep the Go module in a dedicated Worker so JavaScript routes can start independently. The router selects a handler after middleware and rewrites. Go receives the destination URL and request body through `net/http`; `http.Flusher` can send the start of a response while the handler continues writing. Each request owns its Go execution state. Application packages must build for `GOOS=js GOARCH=wasm`. Use `go:embed` for bundled files. The Go compiler is needed only at build time.
+The adapter compiles the Go routes identified by the Adapter API for `GOOS=js GOARCH=wasm`.
+On hosts that route to separate app Workers, a mixed app keeps its Go module in a dedicated Worker
+so JavaScript routes can start independently. After middleware and rewrites, the selected handler
+receives the destination URL and request body through `net/http`. It can use `http.Flusher` to
+start a response while it continues writing. Each request has its own Go execution state.
+Keep assembly and its headers in an imported Go package. The route directory accepts Go source files.
+Use `go:embed` for bundled files. `ParseMultipartForm` can spill uploads to request-local,
+memory-backed files in `/tmp`. These files count toward Worker memory. Use `MultipartReader`
+to stream large uploads.
 
-Incoming headers follow the Workers Fetch API, which can combine repeated field values. The Worker has no listening socket, so `r.RemoteAddr` is empty and the request context has no TCP local address. The standard Go WebAssembly launcher reserves 8 KiB in total for the program arguments, environment strings and their pointers. The adapter reports an error if the app’s runtime environment exceeds that budget.
+Workers can combine repeated request header values. Header values use UTF-8. Workerd replaces
+invalid incoming byte sequences with U+FFFD. Invalid UTF-8 in a Go response header fails before
+the Worker sends the headers. The Worker has no listening socket, so `r.RemoteAddr` is empty
+and the request context has no local TCP address.
+
+Go's Wasm launcher reserves 8 KiB for arguments and the environment. The startup layout includes
+32 bytes of fixed overhead, an 8-byte pointer for each environment entry, and its NUL-terminated
+`name=value` string rounded up to 8 bytes. A layout of 8,192 bytes or more fails at startup.
+
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ## 💡 Why upwind
 

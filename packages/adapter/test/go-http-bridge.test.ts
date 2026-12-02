@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 interface Exchange {
   routeId: string;
   commit(status: number, headers: readonly (readonly [string, string])[]): void;
+  read(): Promise<ReadableStreamReadResult<Uint8Array>>;
   write(chunk: Uint8Array): Promise<void>;
   onCancel(callback: () => void): void;
 }
@@ -116,6 +117,54 @@ describe('the Go Worker HTTP exchange', () => {
     await Promise.all([aborted.promise, closed.promise]);
   });
 
+  it('rejects pending and subsequent reads when a partially consumed upload is aborted', async () => {
+    const ready = Promise.withResolvers<Exchange>();
+    const ended = Promise.withResolvers<undefined>();
+    const cancelUpload = vi.fn();
+    const cancelGo = vi.fn();
+    const controller = new AbortController();
+    const request = new Request('https://example.test/', {
+      method: 'POST',
+      body: new ReadableStream({
+        start(stream) {
+          stream.enqueue(Uint8Array.of(1));
+        },
+        cancel: cancelUpload,
+      }),
+      duplex: 'half',
+      signal: controller.signal,
+    } as RequestInit);
+    const response = serveGoRoute(
+      program(async (exchange) => {
+        exchange.onCancel(cancelGo);
+        ready.resolve(exchange);
+        await ended.promise;
+      }),
+      emptyModule,
+      'upload',
+      request,
+    );
+    const exchange = await ready.promise;
+    const first = await exchange.read();
+
+    expect(first.value).toStrictEqual(Uint8Array.of(1));
+
+    const pending = exchange.read();
+    const reason = new Error('upload disconnected');
+    controller.abort(reason);
+
+    try {
+      await expect(response).rejects.toBe(reason);
+      await expect(pending).rejects.toBe(reason);
+      await expect(exchange.read()).rejects.toBe(reason);
+      expect(cancelGo).toHaveBeenCalledExactlyOnceWith();
+      expect(cancelUpload).toHaveBeenCalledExactlyOnceWith(reason);
+      expect(request.body?.locked).toBe(false);
+    } finally {
+      ended.resolve(undefined);
+    }
+  });
+
   it('returns redirect responses to the Go client to apply its redirect and header policies', async () => {
     using transport = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(null, {
@@ -143,7 +192,7 @@ describe('the Go Worker HTTP exchange', () => {
     expect(answer.headers.get('location')).toBe('https://other.example.test/');
   });
 
-  it('validates the actual UTF-8 environment and pointer sizes at the toolchain boundary', async () => {
+  it('rejects an environment whose estimated startup layout reaches 8 KiB', async () => {
     const guest = program((exchange) => {
       exchange.commit(204, []);
       return Promise.resolve();
