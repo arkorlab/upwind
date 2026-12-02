@@ -121,7 +121,7 @@ export interface ManifestCopy extends ManifestCandidate {
   prefetched?: PrefetchedCandidate;
   /** Confirm that the decoded local copy belongs to the deployment selected for this request. */
   accept?(manifest: ProjectManifest): boolean;
-  /** The regular stores supplied these bytes and the parsed manifest was admitted to memory. */
+  /** Verified bytes from a regular store or the prefetched candidate were admitted to memory. */
   verified?(
     manifestId: string,
     bytes: RecordBytes,
@@ -345,6 +345,11 @@ async function withLocalCopy(
     }
     local.won = true;
     keep?.(ended(stored));
+    // A prefetched win can replace an outdated data-center copy with the verified document.
+    if (first.source === copy.prefetched && copy.verified !== undefined) {
+      const writing = rememberCopy(copy, manifestId, first.bytes, admitted.value);
+      keep?.(writing);
+    }
     try {
       first.source.used?.();
     } catch {

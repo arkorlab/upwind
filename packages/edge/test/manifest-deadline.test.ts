@@ -169,14 +169,16 @@ describe('a cold manifest cannot outlive its backend read budget', () => {
       return waiting.promise;
     });
     const prefetched = { read: vi.fn(() => Promise.resolve(test.bytes)), used: vi.fn() };
+    const verified = vi.fn();
     try {
       const result = await getManifest(test.bindings, test.runtime, manifestId, {
-        manifestCopy: { read, prefetched },
+        manifestCopy: { read, prefetched, verified },
       });
 
       expect(result.kind).toBe('found');
       expect(test.get).toHaveBeenCalledBefore(prefetched.read);
       expect(prefetched.used).toHaveBeenCalledTimes(1);
+      expect(verified).toHaveBeenCalledWith(manifestId, test.bytes, expect.anything());
       expect(read.mock.calls[0]?.[1].aborted).toBe(true);
       expect(test.getObject).not.toHaveBeenCalled();
     } finally {
