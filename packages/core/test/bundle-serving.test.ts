@@ -8,6 +8,7 @@ import { prefetchSegments, routePagesData, routePayloads } from '../src/bundle/s
 import {
   cacheablePrerenders,
   completePrerenders,
+  documentPrerenders,
   dynamicRouting,
   edgeServablePrerenders,
   edgeServedRewrites,
@@ -742,6 +743,74 @@ function finishedRootUnder(basePath: string): DeploymentBundle {
 }
 
 describe('routePayloads', () => {
+  // Next.js 16.5 gives the Flight output the same page classification as its HTML document.
+  it.each([
+    ['/', '/index.rsc'],
+    ['/static', '/static.rsc'],
+    ['/manual.rsc', '/manual.rsc.rsc'],
+  ])('serves %s as the document and %s as its router payload', (pathname, flightPath) => {
+    const document = {
+      ...staticPrerender(),
+      id: pathname,
+      pathname,
+      route: pathname,
+      parentOutputId: pathname,
+    };
+    const flight = payloadTwin(pathname, {
+      id: flightPath,
+      pathname: flightPath,
+      routeType: 'page',
+      response: 'complete',
+      compute: 'static',
+    });
+    const bundle = { ...fixtureBundle(), prerenders: [document, flight] };
+
+    expect(ids(edgeServablePrerenders(bundle, { complete: true }))).toStrictEqual([pathname]);
+    expect(payloads(bundle, { complete: true })).toStrictEqual([[pathname, flightPath]]);
+  });
+
+  it('serves every concrete HTML page in a shared dynamic route group', () => {
+    const group = { route: '/items/[id]', parentOutputId: '/items/[id]', groupId: 2 };
+    const prerenders = ['/items/a', '/items/longer'].flatMap((pathname) => {
+      return [
+        { ...staticPrerender(), ...group, id: pathname, pathname },
+        payloadTwin(pathname, {
+          ...group,
+          routeType: 'page',
+          response: 'complete',
+          compute: 'static',
+          body: { ...ROOT_RSC, contentType: 'Text/X-Component; charset=utf-8' },
+        }),
+      ];
+    });
+    const bundle = { ...fixtureBundle(), prerenders };
+
+    expect(ids(edgeServablePrerenders(bundle, { complete: true }))).toStrictEqual([
+      '/items/a',
+      '/items/longer',
+    ]);
+    expect(payloads(bundle, { complete: true })).toStrictEqual([
+      ['/items/a', '/items/a.rsc'],
+      ['/items/longer', '/items/longer.rsc'],
+    ]);
+  });
+
+  it('recognizes a classified fallback document when both it and its Flight output are bodiless', () => {
+    const route = '/items/[id]';
+    const flight = payloadTwin(route, {
+      routeType: 'fallback',
+      response: 'empty',
+      compute: 'blocking',
+      body: undefined,
+    });
+    const document = { ...flight, id: route, pathname: route, htmlSize: 0 };
+    const prerenders = [flight, document];
+    const isDocument = documentPrerenders(prerenders, fixtureBundle().entrypoints);
+
+    expect(isDocument(document)).toBe(true);
+    expect(isDocument(flight)).toBe(false);
+  });
+
   it('answers for a page the build finished, from the twin it wrote beside the document', () => {
     expect(payloads(withPayload(), { complete: true })).toStrictEqual([['/static', '/static.rsc']]);
     expect(payloads(withPayload({ basePath: '/app' }), { complete: true })).toStrictEqual([
