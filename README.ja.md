@@ -237,6 +237,9 @@ Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし�
 `app/**/route.go` を追加します。ビルド環境には Go 1.24 以降を用意し、
 `next build` の前にアプリの Go 依存モジュールを取得してください。[Next.js の Go Route Handler 仕様][go-route-ref]
 
+[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。
+レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
+
 アダプターは Adapter API の出力から Go ルートを特定し、`GOOS=js GOARCH=wasm` 向けにコンパイルします。
 複数の app Worker にルーティングできるホストでは、Go と JavaScript が混在するアプリの Wasm を専用 Worker に配置し、
 JavaScript ルートが独立して起動できるようにします。middleware と rewrite の適用後、

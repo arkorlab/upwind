@@ -237,6 +237,9 @@ With Next.js `16.5.0-rc.5` and Turbopack, enable `experimental.goRoutes` and add
 an `app/**/route.go`. Install Go 1.24 or newer and make the app’s Go dependencies
 available before running `next build`. [Next.js Go Route Handler reference][go-route-ref]
 
+Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go.
+The response headers identify the Go version and compilation target.
+
 The adapter compiles the Go routes identified by the Adapter API for `GOOS=js GOARCH=wasm`.
 On hosts that route to separate app Workers, a mixed app keeps its Go module in a dedicated Worker
 so JavaScript routes can start independently. After middleware and rewrites, the selected handler
