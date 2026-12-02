@@ -15,7 +15,7 @@ function keepLocation(event: SubmitEvent<HTMLFormElement>) {
 export default function LanguageChoice({ locale }: { locale: Locale }) {
   return (
     <form action={`/language/${locale}`} method="post" onSubmit={keepLocation}>
-      <button type="submit" lang={locale}>
+      <button type="submit" className="segmented-item" lang={locale}>
         {locale === 'en' ? 'English' : '日本語'}
       </button>
     </form>
