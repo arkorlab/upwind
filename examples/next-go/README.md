@@ -30,6 +30,7 @@ curl --get --data-urlencode 'seed=東京' \
 Native development shows your local target. The target on Arkor is `js/wasm`.
 Input is trimmed and must contain 1 to 64 Unicode code points. An empty or oversized seed returns
 HTTP 400. To run the local production build, use `pnpm build` followed by `pnpm start`.
+Run `pnpm test` to check the Go handler and language routing.
 
 ## Deploy on Arkor
 

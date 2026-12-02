@@ -30,6 +30,7 @@ curl --get --data-urlencode 'seed=東京' \
 ローカル開発では手元のコンパイル対象が、Arkor 上では `js/wasm` が返ります。
 入力の長さは前後の空白を除いて 1〜64 Unicode コードポイントです。空入力や上限を超えた入力には
 HTTP 400 を返します。本番ビルドは `pnpm build` のあとに `pnpm start` で試せます。
+`pnpm test` で Go ハンドラーと言語ルーティングのテストを実行できます。
 
 ## Arkor にデプロイする
 

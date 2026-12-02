@@ -1,2 +1,7 @@
+node_modules/
+.next/
+.arkor/
+.upwind/
+*.tsbuildinfo
 next-env.d.ts
 .env*.local

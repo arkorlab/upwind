@@ -1,6 +1,6 @@
 import type { NextRequest, NextResponse } from 'next/server';
 
-import { localeCookie, type Locale } from './locale';
+import { localeCookie, type Locale } from './locale.ts';
 
 export function rememberLocale(response: NextResponse, request: NextRequest, locale: Locale): void {
   response.cookies.set(localeCookie, locale, {

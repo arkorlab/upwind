@@ -2,6 +2,7 @@ package identicon
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/png"
 	"net/http"
@@ -58,8 +59,12 @@ func TestSeedBoundaries(t *testing.T) {
 	}
 	for _, seed := range []string{"", " \t　", "\xff", strings.Repeat("a", 65), strings.Repeat("🌱", 65)} {
 		w := requestIcon(seed)
-		if w.Code != http.StatusBadRequest || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != `{"error":"invalid_seed"}` {
+		if w.Code != http.StatusBadRequest || w.Header().Get("Content-Type") != "application/json" {
 			t.Fatalf("invalid seed %q returned %d, %v, %q", seed, w.Code, w.Header(), w.Body.String())
+		}
+		var payload map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || payload["error"] != "invalid_seed" {
+			t.Fatalf("invalid seed %q returned %q", seed, w.Body.String())
 		}
 	}
 }

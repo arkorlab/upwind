@@ -1,7 +1,7 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server.js';
 
-import { localeCookie, preferredLocale } from './lib/locale';
-import { rememberLocale } from './lib/locale-cookie';
+import { rememberLocale } from './lib/locale-cookie.ts';
+import { localeCookie, preferredLocale } from './lib/locale.ts';
 
 // The English home page and the Japanese permalink are both prerendered.
 // Wake the proxy on the home page only if the request might need a redirect.
@@ -29,9 +29,10 @@ export function proxy(request: NextRequest): NextResponse {
     // prefetch headers distinguish opening a document from a speculative fetch.
     const documentNavigation =
       request.method === 'GET' &&
-      request.headers.get('accept')?.includes('text/html') &&
-      !request.headers.get('sec-purpose')?.includes('prefetch') &&
-      request.headers.get('purpose') !== 'prefetch';
+      request.headers.get('accept')?.toLowerCase().includes('text/html') &&
+      !['sec-purpose', 'purpose', 'x-moz'].some((name) =>
+        request.headers.get(name)?.toLowerCase().includes('prefetch'),
+      );
     if (documentNavigation) {
       rememberLocale(response, request, 'en');
     }

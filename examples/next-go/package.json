@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test": "go test ./... && node --test tests/*.test.mjs"
   },
   "dependencies": {
     "next": "16.5.0-rc.5",
