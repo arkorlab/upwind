@@ -1,6 +1,10 @@
 import type { DynamicRoute, HeaderRule, ReservedRoute } from '../manifest/schema.ts';
 import { mayHoldForDocument } from '../request/conditions.ts';
-import { BEHAVIORAL_RESPONSE_HEADERS, CONTENT_DISPOSITION_HEADER } from '../request/constants.ts';
+import {
+  BEHAVIORAL_RESPONSE_HEADERS,
+  CONTENT_DISPOSITION_HEADER,
+  RSC_CONTENT_TYPE,
+} from '../request/constants.ts';
 import { filterShellResponseHeaders, rendersInline } from '../request/headers.ts';
 import { isInternalPage, nextNamespaceRoutes } from './base-path.ts';
 import { filesystemPagesOf } from './filesystem-pages.ts';
@@ -64,9 +68,8 @@ function dispatchDestination(rule: Route): string | undefined {
  * about any spelling: a route whose own last segment happens to read like a suffix is still the
  * shortest thing in its own group.
  *
- * Which matters for a build that says nothing else. Next.js classifies the primary of each group
- * from 16.3 on (`routeType`) and leaves the siblings unclassified; before that it classifies
- * nothing, and this is what stands in its place. On a build that does classify, the two agree.
+ * Next.js versions before 16.3 leave the outputs unclassified. Their group still identifies the
+ * document and the data that travels with it.
  */
 export function primaryPrerenders(
   prerenders: readonly Prerender[],
@@ -103,9 +106,9 @@ function primaryPrerenderIds(prerenders: readonly Prerender[]): ReadonlySet<stri
  * Is this output a document the build rendered, rather than a route handler's response or one of
  * the outputs that travel beside a document?
  *
- * Next.js says so itself from 16.3 on. Before that it says nothing, and the same question is asked
- * of what a bundle carries either way: the entrypoint for the route says whether the code behind it
- * renders a document at all, and the group says which of its outputs is the document.
+ * Next.js 16.5 also classifies a page's whole Flight payload, which can be complete and static.
+ * Its blob records the Flight media type, even when the HTML page itself has a .rsc suffix.
+ * A blocking output can lack a blob, in which case its group identifies the primary.
  */
 export function documentPrerenders(
   prerenders: readonly Prerender[],
@@ -115,7 +118,10 @@ export function documentPrerenders(
   const primaries = primaryPrerenderIds(prerenders);
   return (prerender) => {
     if (prerender.routeType !== undefined) {
-      return prerender.routeType !== 'route';
+      if (prerender.routeType === 'route') return false;
+      if (prerender.body === undefined) return primaries.has(prerender.id);
+      const [mediaType] = prerender.body.contentType.split(';', 1);
+      return mediaType?.trim().toLowerCase() !== RSC_CONTENT_TYPE;
     }
     return DOCUMENT_KINDS.has(kinds.get(prerender.route) ?? '') && primaries.has(prerender.id);
   };
@@ -269,9 +275,7 @@ function generationIn(
       !rewritten.has(requestedPathname(bundle, prerender.pathname)) &&
       !edgeRuntime.has(prerender.route) &&
       !(isTemplate(prerender.pathname) && pages.has(prerender.route)) &&
-      // A page's own shell: exact, or the class shell of a dynamic route. Where a build classifies
-      // its outputs that is every `routeType` but `route`, and where it does not it is read off the
-      // outputs themselves — `documentPrerenders` says how.
+      // A page's own shell: exact, or the class shell of a dynamic route.
       isDocument(prerender) &&
       prerender.body !== undefined &&
       (prerender.initialStatus === undefined || prerender.initialStatus === HTTP_OK)
