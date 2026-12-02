@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/great-wave.webp" width="100%" alt="葛飾北斎《富嶽三十六景 神奈川沖浪裏》部分、モノクロ">
+<img src=".github/assets/banner.webp" width="100%" alt="Upwind: The Open-source Next.js Adapter。葛飾北斎《神奈川沖浪裏》に倣った波から、Arkor のイルカ Oddphin が跳ねている">
 
 # Upwind
 
@@ -513,7 +513,7 @@ pnpm check:agent-rules
 
 ## ライセンス
 
-[MIT ライセンス](LICENSE-MIT)と [Apache License, Version 2.0](LICENSE-APACHE) のどちらかを選んで利用できます。ただし、Oddphin のアートワークはどちらのライセンスの対象にも含まれません。その旨と、Next.js から取り込んでいるもの、その条件は [NOTICE](NOTICE) にあります。
+[MIT ライセンス](LICENSE-MIT)と [Apache License, Version 2.0](LICENSE-APACHE) のどちらかを選んで利用できます。ただし、Oddphin のアートワークと冒頭のバナー画像は、どちらのライセンスの対象にも含まれません。その旨と、Next.js から取り込んでいるもの、その条件は [NOTICE](NOTICE) にあります。
 
 <div align="center">
 

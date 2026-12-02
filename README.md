@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/great-wave.webp" width="100%" alt="Katsushika Hokusai, The Great Wave off Kanagawa, from Thirty-six Views of Mount Fuji (detail, monochrome)">
+<img src=".github/assets/banner.webp" width="100%" alt="Upwind: The Open-source Next.js Adapter. Oddphin, Arkor's dolphin, leaps from a wave drawn after Hokusai's The Great Wave off Kanagawa.">
 
 # Upwind
 
@@ -513,7 +513,7 @@ This is a useful local preflight, not an exact CI transcript. CI shards lint and
 
 ## License
 
-Licensed under either of the [MIT license](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option, except for the Oddphin artwork, which neither license covers. The [NOTICE](NOTICE) says so, and what is included from Next.js and under which terms.
+Licensed under either of the [MIT license](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option, except for the Oddphin artwork and the banner at the top, which neither license covers. The [NOTICE](NOTICE) says so, and what is included from Next.js and under which terms.
 
 <div align="center">
 
