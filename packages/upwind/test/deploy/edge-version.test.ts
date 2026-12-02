@@ -86,6 +86,7 @@ describe("the edge's version for a deployment", () => {
   it('forwards the client abort signal to Go deployments', async () => {
     const fake = fakeCloudflare();
     await uploadEdgeVersion({ ...inputOf(fake, createId('dpl')), goRoutes: true });
+
     expect(newest(fake).metadata).toMatchObject({
       compatibility_flags: ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough'],
     });

@@ -3,7 +3,8 @@ import { connect } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import type { DeploymentBundle } from '@stayingupwind/core/bundle';
+import { type DeploymentBundle, PRIMARY_FUNCTION } from '@stayingupwind/core/bundle';
+import { functionFor } from '@stayingupwind/core/manifest';
 
 import { logLines } from './failure-log.ts';
 import { functionWorker } from './function-worker.ts';
@@ -210,7 +211,22 @@ export async function goRoutesHold(
     },
   });
   try {
+    // The edge cannot predict the Go destination of this mutation. The first Worker routes it,
+    // then returns 421 with the body and the proxy result for the Go owner to consume.
+    const alias = new URL('/site/alias/abc?tag=x', stack.url);
+    assert.equal(
+      functionFor(stack.manifest, alias, new Headers(), 'POST') ?? PRIMARY_FUNCTION,
+      PRIMARY_FUNCTION,
+    );
     await verify(stack.url);
+    const probe = new URL(`/function/${PRIMARY_FUNCTION}`, stack.backstage);
+    probe.searchParams.set('path', '/site/api/plain');
+    const handedOff = await fetch(probe, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    assert.equal(
+      handedOff.headers.get('x-arkor-edge')?.split(';').includes(`fn=${PRIMARY_FUNCTION}`),
+      true,
+    );
+    assert.equal(await handedOff.text(), 'hello');
     await cancellationLogged(lines);
     return [];
   } finally {
