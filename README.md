@@ -102,14 +102,14 @@ flowchart TB
 <summary><b>Not a fit yet if…</b></summary>
 
 - **you build with webpack.** It is not supported; see [what it serves](#-what-it-serves).
-- **you deploy somewhere other than a Cloudflare account of your own.** That is the one place `upwind deploy` deploys to — with custom domains attached by hand, and no cron jobs yet; anywhere else needs a host that takes the bundle. See the note above.
+- **you deploy somewhere other than a Cloudflare account of your own.** `upwind deploy` targets that account, supports the declared cron jobs, and leaves custom-domain attachment to you; elsewhere, a host needs to take the bundle and provide scheduling. See the note above.
 - **you need 1.0 guarantees.** See [the status note](#status).
 
 </details>
 
 ## 🚀 Quick start
 
-You need **Node.js 24** or later. The commands use pnpm; `create-upwind` also installs with npm, Yarn or Bun (below).
+You need **Node.js 24.10** or later. The commands use pnpm; `create-upwind` also installs with npm, Yarn or Bun (below).
 
 ```bash
 pnpm create upwind my-app
@@ -487,13 +487,15 @@ export default {
 };
 ```
 
-The adapter looks for `upwind.config.ts`, `upwind.jsonc`, `upwind.json` and `vercel.json` beside `next.config`, in that order, and reads only the first it finds — the files are not merged — so a `vercel.json` that already declares `crons` works as it is. Every schedule is checked against Vercel's dialect: five fields, in UTC, with no `@daily`. Anything it cannot run fails the build, with the file named; what it accepts is carried into the bundle for the host to run on schedule.
+The adapter looks for `upwind.config.ts`, `upwind.jsonc`, `upwind.json` and `vercel.json` beside `next.config`, in that order, and reads only the first it finds — the files are not merged — so a `vercel.json` that already declares `crons` works as it is. Every schedule is checked against [Vercel's five-field cron dialect](https://vercel.com/docs/schedules/cron-jobs), in UTC and without `@daily`. Anything it cannot run fails the build, with the file named; accepted schedules are carried into the bundle for a host to schedule.
+
+For Cloudflare, `upwind deploy` sets these schedules as [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) on the edge Worker. Each firing sends a GET to the configured path with the `x-vercel-cron-schedule` header and, when `CRON_SECRET` is named in `deploy.secrets` and has a value, an `Authorization: Bearer <CRON_SECRET>` header. Trigger changes can take up to 15 minutes to propagate. `upwind preview --crons` fires the build's schedules locally while serving; previews do not fire them by default. Other hosts need their own scheduler, and the native Node target does not support cron jobs.
 
 ## 📦 Packages
 
 | Package                                      | Version                                                                                                                                                    | What it is                                                                                                 |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [`upwind`](packages/upwind)                  | [![upwind](https://img.shields.io/npm/v/upwind?label=&color=cb3837)](https://www.npmjs.com/package/upwind)                                                 | The CLI: `upwind dev` and `upwind build`                                                                   |
+| [`upwind`](packages/upwind)                  | [![upwind](https://img.shields.io/npm/v/upwind?label=&color=cb3837)](https://www.npmjs.com/package/upwind)                                                 | The CLI for development, builds, previews, native Node serving, and Cloudflare deployment management       |
 | [`create-upwind`](packages/create-upwind)    | [![create-upwind](https://img.shields.io/npm/v/create-upwind?label=&color=cb3837)](https://www.npmjs.com/package/create-upwind)                            | `pnpm create upwind`, and the app it writes                                                                |
 | [`@stayingupwind/adapter`](packages/adapter) | [![@stayingupwind/adapter](https://img.shields.io/npm/v/@stayingupwind/adapter?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/adapter) | Runs inside `next build`, writes the bundle, and builds the Functions that serve it                        |
 | [`@stayingupwind/runtime`](packages/runtime) | [![@stayingupwind/runtime](https://img.shields.io/npm/v/@stayingupwind/runtime?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/runtime) | The code a deployment's Functions run — bundled into them by the adapter, never installed by hand          |
@@ -509,12 +511,12 @@ The published release supports **Next.js 16.2 and later 16.x** (the Next.js badg
 
 Where the Adapter API is not enough, the adapter patches Next.js's own output. The patches live under [`packages/adapter/src/patches/`](packages/adapter/src/patches), and each one is checked against Next.js itself rather than trusted by version number:
 
-| Check                       | Runs                                              | What it answers                                                                                                            |
-| --------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:patches`        | on every pull request                             | the patches to Next.js's published package still find what they look for, in the Next.js this repository builds against    |
-| `pnpm check:patches:range`  | daily                                             | the same, for every release in the supported range                                                                         |
-| `pnpm check:matrix`         | daily, with the range's oldest and newest release | a real `next build` of [the fixtures](fixtures) — the only check that reaches the patches aimed at what the build _writes_ |
-| `pnpm check:patches:canary` | daily, and allowed to fail                        | the canary, as a forecast of what the next Next.js is about to change; the daily matrix builds it too                      |
+| Check                       | Runs                                                                       | What it answers                                                                                                            |
+| --------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:patches`        | on every pull request                                                      | the patches to Next.js's published package still find what they look for, in the Next.js this repository builds against    |
+| `pnpm check:patches:range`  | daily                                                                      | the same, for every release in the supported range                                                                         |
+| `pnpm check:matrix`         | daily, with the range's oldest and newest releases and the canary forecast | a real `next build` of [the fixtures](fixtures) — the only check that reaches the patches aimed at what the build _writes_ |
+| `pnpm check:patches:canary` | daily, and allowed to fail                                                 | the canary, as a forecast of what the next Next.js is about to change; the daily matrix builds it too                      |
 
 ## ❓ FAQ
 
@@ -574,17 +576,17 @@ git clone https://github.com/arkorlab/upwind.git
 cd upwind
 pnpm install
 
+pnpm build
 pnpm typecheck
 pnpm lint
 pnpm format
 pnpm knip
-pnpm build
 pnpm check:patches
 pnpm check:deploy-tests
 pnpm check:agent-rules
 ```
 
-The last eight are exactly what CI runs, in the order it runs them. CI gives `pnpm lint` an 8 GB heap (`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
+This is a useful local preflight, not an exact CI transcript: CI shards lint and Vitest, splits deploy-contract checks across jobs, and also checks vocabulary, Durable Objects, Cloudflare Workflows, and AI. The Next.js range and fixture matrix run in a separate daily workflow. CI gives lint an 8 GB heap (`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
 
 > [!CAUTION]
 > **Found a security issue?** Email [security@arkor.ai](mailto:security@arkor.ai) rather than opening a public issue. We acknowledge within 48 hours.
