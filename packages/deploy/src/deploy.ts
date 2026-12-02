@@ -676,7 +676,7 @@ export async function publishDeployment(
   if (oversized !== undefined) {
     throw new DeployRefusalError(oversized, { code: 'backend_unsupported' });
   }
-  const stored = await storedManifests(manifest, staged);
+  const stored = await storedManifests(manifest, staged, input.cspNonce === true);
   await requireBlobs(target, staged.blobs, manifest);
   for (const [id, serialized] of stored.objects) {
     await storeBucketManifest(target.bucket, id, serialized);
@@ -690,7 +690,6 @@ export async function publishDeployment(
   const manifestViews = await publishDocumentViews(
     target.edgeState,
     stored,
-    input.cspNonce === true,
     async ({ id, serialized }) => {
       await storeBucketManifest(target.bucket, id, serialized);
       await storeNamespaceManifest(target.edgeState, id, serialized);

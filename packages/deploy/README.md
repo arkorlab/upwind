@@ -40,9 +40,11 @@ digests add to the pointer. Each distinct view is verified in both stores before
 digest is advertised. The pointer keeps the full manifest ID for validation, placement,
 and fallback. Readers that understand only the full manifest continue to use that ID.
 
-For a CSP nonce policy the publisher can choose a smaller document view that omits
-precompressed shell references. The edge rewrites these documents per response. The view
-keeps HTML preloads and document rewrites, and uses the same document slot on the pointer.
+With `requestManifestViews: true` and `cspNonce: true`, publication automatically selects
+a document view that omits precompressed shell references when its verified encoding and
+pointer together use fewer bytes than the normal document and its pointer. The edge rewrites
+these documents per response. The view keeps HTML preloads and document rewrites, and uses
+the same document slot on the pointer.
 
 The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
 step. It runs as a Worker or under Node.

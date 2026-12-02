@@ -10,7 +10,7 @@ import { kvBrotliManifestKey, kvManifestKey, r2ManifestKey } from '@stayingupwin
 import { assert, describe, expect, it, vi } from 'vitest';
 
 import { type DeployTarget, publishDeployment } from '../src/deploy.ts';
-import { requestManifestFields } from '../src/manifest-views.ts';
+import { publishDocumentViews, requestManifestFields } from '../src/manifest-views.ts';
 import { edgePointerOf } from '../src/pointer.ts';
 
 const GENERATED_AT = '2026-10-24T00:00:00.000Z';
@@ -175,6 +175,44 @@ async function stagedWithViews() {
 }
 
 describe('publication of request-specific manifests', () => {
+  it('leaves both stores free of nonce manifests when the policy is off', async () => {
+    const subject = await publication(false, false, true);
+    const fields = await requestManifestFields(subject.manifest, subject.serialized, true);
+    const nonce = fields.manifestViews?.nonceDocument;
+    assert(nonce !== undefined);
+    const pointer = await publishDeployment(
+      subject.target,
+      { ...fields, manifestId: subject.manifestId, serialized: subject.serialized, blobs: [] },
+      publishInput,
+    );
+
+    expect(pointer.manifestViews).toBeUndefined();
+    await expect(subject.target.bucket.get(r2ManifestKey(nonce.id))).resolves.toBeUndefined();
+    expect(subject.namespace.has(kvManifestKey(nonce.id))).toBe(false);
+    expect(subject.namespace.has(kvBrotliManifestKey(nonce.id))).toBe(false);
+  });
+
+  it('skips the nonce raw and encoded writes when the compressed normal view wins', async () => {
+    const serialized = 'ordinary'.repeat(100);
+    const document = { id: await sha256Hex(new TextEncoder().encode(serialized)), serialized };
+    const nonceText = JSON.stringify(Array.from({ length: 100 }, (_, index) => index));
+    const nonceDocument = {
+      id: await sha256Hex(new TextEncoder().encode(nonceText)),
+      serialized: nonceText,
+    };
+    const values = new Map<string, Uint8Array>();
+    const writeRaw = vi.fn<() => Promise<void>>();
+    const pointer = await publishDocumentViews(
+      storage(values),
+      { canonical: serialized.repeat(2), objects: new Map(), views: { document, nonceDocument } },
+      writeRaw,
+    );
+
+    expect(pointer).toStrictEqual({ document: document.id, documentEncoding: 'br' });
+    expect(writeRaw).not.toHaveBeenCalled();
+    expect(values.has(kvBrotliManifestKey(nonceDocument.id))).toBe(false);
+  });
+
   it('changes only the document slot with the nonce policy and falls back if its verified copy is unavailable', async () => {
     const subject = await publication(false, false, true);
     const fields = await requestManifestFields(subject.manifest, subject.serialized, true);
@@ -209,6 +247,31 @@ describe('publication of request-specific manifests', () => {
 
     expect(retry.manifestViews).toBeUndefined();
     expect(retry.cspNonce).toBe(true);
+  });
+
+  it('selects the verified raw nonce view when its encoded sidecar is corrupt', async () => {
+    const subject = await publication(false, false, true);
+    const fields = await requestManifestFields(subject.manifest, subject.serialized, true);
+    const nonce = fields.manifestViews?.nonceDocument;
+    assert(nonce !== undefined);
+    const { edgeState } = subject.target;
+    const get = edgeState.get.bind(edgeState);
+    vi.spyOn(edgeState, 'get').mockImplementation(async (key) => {
+      const bytes = await get(key);
+      return bytes !== undefined && key === kvBrotliManifestKey(nonce.id)
+        ? new Uint8Array(bytes.byteLength)
+        : bytes;
+    });
+    const pointer = await publishDeployment(
+      subject.target,
+      { ...fields, manifestId: subject.manifestId, serialized: subject.serialized, blobs: [] },
+      { ...publishInput, cspNonce: true },
+    );
+
+    const raw = await get(kvManifestKey(nonce.id));
+
+    expect(pointer.manifestViews).toStrictEqual({ document: nonce.id });
+    expect(new TextDecoder().decode(raw)).toBe(nonce.serialized);
   });
 
   it('writes shared bytes once per store and keeps the canonical segment placement and gate markers', async () => {

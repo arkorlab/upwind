@@ -19,7 +19,6 @@ import { DeployRefusalError } from './refusal.ts';
 
 const REQUEST_MANIFEST_KINDS = ['document', 'segment', 'flight'] as const;
 type ManifestKind = (typeof REQUEST_MANIFEST_KINDS)[number];
-const PUBLICATION_KINDS = [...REQUEST_MANIFEST_KINDS, 'nonceDocument'] as const;
 type DocumentKind = 'document' | 'nonceDocument';
 
 interface StoredView {
@@ -89,22 +88,22 @@ export function encodePublishedDocumentView(
   const budget =
     encodeUtf8(canonical).byteLength - pointerBytes(selectedIds(views, documentKind, true));
   if (largestView >= budget) return;
-  const encoded = encodeDocumentManifestBrotli(document.serialized);
-  return encoded !== undefined && encoded.byteLength < budget ? encoded : undefined;
+  try {
+    const encoded = encodeDocumentManifestBrotli(document.serialized);
+    return encoded !== undefined && encoded.byteLength < budget ? encoded : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Advertise the alternate KV key only after its contents expand to the selected document. */
 async function publishDocumentEncoding(
   kv: DeployNamespace,
-  canonical: string,
-  views: PublishedManifestViews,
-  kind: DocumentKind,
+  document: StoredView | undefined,
+  encoded: Uint8Array<ArrayBuffer> | undefined,
 ): Promise<number | undefined> {
-  const document = views[kind];
-  if (document === undefined) return;
+  if (document === undefined || encoded === undefined) return;
   try {
-    const encoded = encodePublishedDocumentView(canonical, views, kind);
-    if (encoded === undefined) return;
     const key = kvBrotliManifestKey(document.id);
     await kv.put(key, encoded);
     const stored = await kv.get(key);
@@ -168,6 +167,7 @@ function projectedManifest(
 async function requestViewsOf(
   manifest: ProjectManifest,
   canonical: string,
+  includeNonce: boolean,
 ): Promise<PublishedManifestViews | undefined> {
   const canonicalBytes = encodeUtf8(canonical).byteLength;
   const views: PublishedManifestViews = {};
@@ -207,10 +207,12 @@ async function requestViewsOf(
     await admit('segment');
     await admit('flight');
   }
-  try {
-    await admit('nonceDocument');
-  } catch {
-    // This alternative only replaces a document that the publisher can already serve.
+  if (includeNonce) {
+    try {
+      await admit('nonceDocument');
+    } catch {
+      // This alternative only replaces a document that the publisher can already serve.
+    }
   }
   return distinct.size === 0 ? undefined : views;
 }
@@ -221,10 +223,22 @@ interface StoredManifests {
   readonly views?: PublishedManifestViews;
 }
 
+function matchesStagedView(
+  expected: StoredView | undefined,
+  candidate: StoredView | undefined,
+): expected is StoredView {
+  return (
+    expected !== undefined &&
+    expected.id === candidate?.id &&
+    expected.serialized === candidate.serialized
+  );
+}
+
 /** Only projections of the verified canonical bytes may be advertised under a request kind. */
 export async function storedManifests(
   manifest: ProjectManifest,
   staged: Pick<StagedDeployment, 'manifestId' | 'serialized' | 'manifestViews'>,
+  cspNonce: boolean,
 ): Promise<StoredManifests> {
   const objects = new Map([[staged.manifestId, staged.serialized]]);
   const canonical = staged.serialized;
@@ -239,22 +253,25 @@ export async function storedManifests(
       code: 'bundle_invalid',
     });
   }
-  const expected = await requestViewsOf(manifest, canonical);
+  const includeNonce = cspNonce && nonceDocument !== undefined;
+  if (document === undefined && !includeNonce) return { canonical, objects };
+  const expected = await requestViewsOf(manifest, canonical, includeNonce);
   const views: PublishedManifestViews = {};
-  for (const kind of PUBLICATION_KINDS) {
+  for (const kind of REQUEST_MANIFEST_KINDS) {
     const candidate = candidates[kind];
     if (candidate === undefined) continue;
     const view = expected?.[kind];
-    if (view?.id !== candidate.id || candidate.serialized !== view.serialized) {
-      if (kind === 'nonceDocument') continue;
+    if (!matchesStagedView(view, candidate)) {
       throw new DeployRefusalError(
         `staged ${kind} manifest differs from the canonical projection`,
         { code: 'bundle_invalid' },
       );
     }
     views[kind] = view;
-    if (kind !== 'nonceDocument') objects.set(view.id, view.serialized);
+    objects.set(view.id, view.serialized);
   }
+  const nonce = expected?.nonceDocument;
+  if (matchesStagedView(nonce, nonceDocument)) views.nonceDocument = nonce;
   return { canonical, objects, views };
 }
 
@@ -262,14 +279,23 @@ export async function storedManifests(
 export async function publishDocumentViews(
   kv: DeployNamespace,
   { canonical, objects, views }: StoredManifests,
-  cspNonce: boolean,
   writeRaw: (document: StoredView) => Promise<void>,
 ): Promise<ManifestViews | undefined> {
   if (views === undefined) return;
-  const documentBytes = await publishDocumentEncoding(kv, canonical, views, 'document');
+  const documentBytes = await publishDocumentEncoding(
+    kv,
+    views.document,
+    encodePublishedDocumentView(canonical, views),
+  );
   const normal = selectedIds(views, 'document', documentBytes !== undefined);
   const { nonceDocument } = views;
-  if (nonceDocument === undefined) return normal;
+  if (nonceDocument === undefined || nonceDocument.id === views.document?.id) return normal;
+  const encoded = encodePublishedDocumentView(canonical, views, 'nonceDocument');
+  const preferEncoded =
+    encoded !== undefined &&
+    preferNonceDocument(canonical, views, documentBytes, encoded.byteLength);
+  const preferRaw = preferNonceDocument(canonical, views, documentBytes);
+  if (!preferEncoded && !preferRaw) return normal;
   if (!objects.has(nonceDocument.id)) {
     try {
       await writeRaw(nonceDocument);
@@ -277,9 +303,10 @@ export async function publishDocumentViews(
       return normal;
     }
   }
-  const nonceBytes = await publishDocumentEncoding(kv, canonical, views, 'nonceDocument');
-  if (!cspNonce || !preferNonceDocument(canonical, views, documentBytes, nonceBytes)) return normal;
-  return selectedIds(views, 'nonceDocument', nonceBytes !== undefined);
+  if (preferEncoded && (await publishDocumentEncoding(kv, nonceDocument, encoded)) !== undefined) {
+    return selectedIds(views, 'nonceDocument', true);
+  }
+  return preferRaw ? selectedIds(views, 'nonceDocument', false) : normal;
 }
 
 /** Keep projection construction and the pointer field off the default publication path. */
@@ -289,6 +316,6 @@ export async function requestManifestFields(
   enabled: boolean | undefined,
 ): Promise<{ manifestViews?: PublishedManifestViews }> {
   if (enabled !== true) return {};
-  const manifestViews = await requestViewsOf(manifest, serialized);
+  const manifestViews = await requestViewsOf(manifest, serialized, true);
   return manifestViews === undefined ? {} : { manifestViews };
 }
