@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: next-go-example-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   example:
     runs-on: ubuntu-latest
@@ -35,4 +39,9 @@ jobs:
           cache: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - name: Run the Go handler tests as WebAssembly
+        run: go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...
+        env:
+          GOOS: js
+          GOARCH: wasm
       - run: pnpm build

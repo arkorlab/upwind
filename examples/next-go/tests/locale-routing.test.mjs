@@ -12,9 +12,10 @@ const { POST } = await import('../app/language/[locale]/route.ts');
 test('the compiled Next proxy matcher covers the locale entry URLs only', () => {
   const headers = { 'accept-language': 'ja-JP' };
   const cookies = { locale: 'ja' };
-  for (const url of ['/', '/en']) {
-    assert.equal(unstable_doesMiddlewareMatch({ config, url, headers, cookies }), true, url);
-  }
+  assert.equal(unstable_doesMiddlewareMatch({ config, url: '/en' }), true);
+  assert.equal(unstable_doesMiddlewareMatch({ config, url: '/' }), false);
+  assert.equal(unstable_doesMiddlewareMatch({ config, url: '/', headers }), true);
+  assert.equal(unstable_doesMiddlewareMatch({ config, url: '/', cookies }), true);
   for (const url of ['/ja', '/en/unknown', '/api/identicon', '/_next/static/chunks/app.js']) {
     assert.equal(unstable_doesMiddlewareMatch({ config, url, headers, cookies }), false, url);
   }
