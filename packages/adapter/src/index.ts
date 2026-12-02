@@ -37,7 +37,6 @@ import {
   type BuildContext,
   bundleRouting,
   bypassTokenOf,
-  collectEntrypoints,
   deploymentId,
   edgeEntryOf,
   imagesConfig,
@@ -59,6 +58,7 @@ import { exists } from './fs.ts';
 import { dependencyRecord } from './function-report.ts';
 import { type BuiltFunction, type EntryModule, middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
+import { collectWorkerEntrypoints } from './go-route-modules.ts';
 import { instrumentationOf, writeClientInstrumentation } from './instrumentation.ts';
 import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
@@ -68,7 +68,12 @@ import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
-import { buildSplitBudget, checkSplitOptions, type SplitOptions } from './split.ts';
+import {
+  buildSplitBudget,
+  checkSplitOptions,
+  type FunctionRoutingOptions,
+  isolateGoRoutes,
+} from './split.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type TracedFile, tracedFiles } from './traced-files.ts';
@@ -206,7 +211,7 @@ async function onBuildComplete(
   // has no route module in the Function, and the middleware Function has none either, so nothing
   // there would ever read one: shipping them would be bytes in a Function that never opens them.
   const manifests = exported ? [] : await collectManifests(ctx.projectDir, ctx.distDir, id);
-  const collected = collectEntrypoints(workflow.outputs);
+  const collected = await collectWorkerEntrypoints(ctx, workflow.outputs, outDir);
   const { entrypoints, sourcePages, edgeEntries } = collected;
   const { prerenders, ...pageBodies } = await collectPageBodies({
     outputs: ctx.outputs,
@@ -298,6 +303,7 @@ async function onBuildComplete(
     cacheHandlers,
     middleware: { output: middleware, ...middlewareParts },
     ...collected,
+    isolateGoRoutes: isolateGoRoutes(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,
@@ -680,8 +686,8 @@ export interface AdapterOptions {
   /**
    * How the application's routes are spread across app Functions.
    *
-   * Left out, every route is in one Function, as it always was, and a Function past Cloudflare's
-   * limit fails the build. `split` lets a large application run as several instead: the build makes
+   * A host with split routing places a mixed application's Go routes in a dedicated Worker.
+   * `split` additionally lets a large application run as several Workers by size: the build makes
    * the one Function and weighs it, and when it is past `maxMiB` — or its code is past
    * `maxCodeMiB`, which is what a Function's start is spent compiling — it plans the routes into as
    * few Functions as fit those budgets, putting routes that share their code together, and builds
@@ -695,7 +701,7 @@ export interface AdapterOptions {
    * `x-arkor-routed` it was answered with and the body it got back. A project can turn the split
    * off, or tighten the budgets, in its own configuration file (`functions.split`).
    */
-  readonly functions?: { readonly split?: SplitOptions | undefined } | undefined;
+  readonly functions?: FunctionRoutingOptions | undefined;
 }
 
 /**

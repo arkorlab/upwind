@@ -218,6 +218,25 @@ export async function cacheHostEnv(
   };
 }
 
+async function buildAdapterEnv(
+  projectDir: string,
+  adapter: string | undefined,
+  native: boolean,
+  run: BuildRun,
+): Promise<Record<string, string>> {
+  if (adapter === undefined) return { [ADAPTER_PATH_ENV]: '' };
+  if (native) return { [ADAPTER_PATH_ENV]: adapter };
+  // The CLI's Workers deploy and preview both route to the owning app Function.
+  const own =
+    (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
+  return {
+    [ADAPTER_PATH_ENV]: adapter,
+    ...(own && { UPWIND_BUILD_SPLIT_ROUTING: '1' }),
+    ...(run.forDeploy !== true && storageEnv(projectDir)),
+    ...(await cacheHostEnv(projectDir, adapter, run)),
+  };
+}
+
 /** The project's own `next build`, with the adapter named; what it exits with. */
 export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Promise<number> {
   const inherited = run.env ?? process.env;
@@ -265,14 +284,7 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   // storage is published for an adapter to bind, and a build with no adapter has nothing to bind it.
   //
   // And the runtime cache's host, for the adapter to bundle into every Function (`cacheHostEnv`).
-  const adapterEnv =
-    adapter === undefined
-      ? { [ADAPTER_PATH_ENV]: '' }
-      : {
-          [ADAPTER_PATH_ENV]: adapter,
-          ...(!native && run.forDeploy !== true && storageEnv(options.projectDir)),
-          ...(!native && (await cacheHostEnv(options.projectDir, adapter, run))),
-        };
+  const adapterEnv = await buildAdapterEnv(options.projectDir, adapter, native, run);
   // Before the child, because the route it mounts has to be on disk when Next.js reads `app`. This
   // runs for a Vercel build too: what that build must not have is upwind's adapter and upwind's
   // storage, and a route the project would need either way is neither of those — leaving it out

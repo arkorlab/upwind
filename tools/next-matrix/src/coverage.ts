@@ -86,7 +86,21 @@ export function namesIn(expected: readonly Expected[]): string[] {
   return expected.flatMap((one) => (typeof one === 'string' ? [one] : [...one]));
 }
 
+const GO_ROUTE_PATCHES = ['load-manifest', TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
+
 export const FIXTURE_COVERAGE = {
+  'next-go-routes-single': {
+    sourceFixture: 'next-go-routes',
+    proofVersion: '16.5.0-rc.5',
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-go-routes': {
+    adapterFile: ADAPTER_FILE,
+    proofVersion: '16.5.0-rc.5',
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
   'next-websocket': {
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'websocket-response'],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'websocket-response'],

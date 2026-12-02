@@ -21,8 +21,24 @@ const TARGET = /\/next\/dist\/server\/load-manifest\.external\.js$/u;
 const EVAL_READ = "content = (0, _fs.readFileSync)(/* turbopackIgnore: true */ path, 'utf8');";
 const EVAL_READ_SITES = 2;
 const EVAL_RUN = '(0, _vm.runInNewContext)(content, contextObject);';
+// 16.5 evaluates the script with a function whose globalThis and process are separate arguments.
+const COMPILE_RUN = `(0, _vm.compileFunction)(content, [
+        'globalThis',
+        'process'
+    ], {
+        filename: path
+    })(manifestGlobal, {
+        env: {
+            NEXT_DEPLOYMENT_ID: process.env.NEXT_DEPLOYMENT_ID
+        }
+    });`;
 const VM_REQUIRE = 'const _vm = require("vm");';
-const LEFTOVERS = ['runInNewContext', 'require("vm")', "require('vm')", 'node:vm'];
+const LEFTOVERS = [
+  /\b(?:runInNewContext|compileFunction)\s*[,()]/u,
+  'require("vm")',
+  "require('vm')",
+  'node:vm',
+];
 
 export const loadManifestPatch: Patch = {
   name: NAME,
@@ -30,6 +46,7 @@ export const loadManifestPatch: Patch = {
   // One file of Next.js's own, and no copy of it anywhere else.
   reaches: ['module'],
   apply(source, file) {
+    const compiled = source.includes(COMPILE_RUN);
     const result = new Rewrite(NAME, file, source)
       .replace(
         EVAL_READ,
@@ -38,8 +55,10 @@ export const loadManifestPatch: Patch = {
         'the manifest read',
       )
       .replace(
-        EVAL_RUN,
-        'Object.assign(contextObject, JSON.parse(content));',
+        compiled ? COMPILE_RUN : EVAL_RUN,
+        compiled
+          ? 'manifestGlobal = JSON.parse(content); delete manifestGlobal.process;'
+          : 'Object.assign(contextObject, JSON.parse(content));',
         1,
         'the manifest evaluation',
       )

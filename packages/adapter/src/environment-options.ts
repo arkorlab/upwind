@@ -23,6 +23,7 @@ const UNSHIPPED_BODY_RANGE = { minBytes: MIB, maxBytes: READER_MAX_MIB * MIB } a
  * Functions beside it.
  */
 interface EnvironmentOptions {
+  readonly functions?: { readonly splitRouting: true };
   readonly cacheHostModule?: string;
   readonly unshippedOutputs?: 'prefetch-segments';
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies;
@@ -61,13 +62,16 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
  * with `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` set to `none`.
  */
 export function environmentOptions(): EnvironmentOptions {
+  const routing: EnvironmentOptions =
+    process.env['UPWIND_BUILD_SPLIT_ROUTING'] === '1' ? { functions: { splitRouting: true } } : {};
   const cacheHostModule = process.env[UPWIND_CACHE_HOST_MODULE_ENV];
   if (cacheHostModule === undefined || cacheHostModule === '') {
-    return {};
+    return routing;
   }
   const unshipped = process.env[UPWIND_UNSHIPPED_OUTPUTS_ENV];
   const bodies = unshippedPrerenderBodies();
   return {
+    ...routing,
     cacheHostModule,
     ...(unshipped === 'prefetch-segments' && { unshippedOutputs: unshipped }),
     ...(bodies !== undefined && { unshippedPrerenderBodies: bodies }),

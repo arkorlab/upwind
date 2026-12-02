@@ -231,6 +231,14 @@ Use `upwind start --origin https://app.example --cache-dir /var/lib/upwind` behi
 the configured origin is trusted, while client-supplied forwarding headers are discarded.
 See the [native server options and supported features](packages/upwind/README.md#native-nodejs).
 
+### Go Route Handlers on Workers
+
+With Next.js `16.5.0-rc.5` and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` as described in the [Next.js Go Route Handler reference](https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx). Install Go 1.24 or newer for the build and make module dependencies available to the Go toolchain before running `next build`.
+
+For the Cloudflare target, the adapter uses the Go routes in Next.js's build output to compile their source for `js/wasm`. On hosts that support routing to separate app Workers, mixed apps keep the Go module in a dedicated Worker so JavaScript routes can start independently. The router selects a handler after middleware and rewrites. Go receives the destination URL and request body through `net/http`; `http.Flusher` can send the start of a response while the handler continues writing. Each request owns its Go execution state. Application packages must build for `GOOS=js GOARCH=wasm`. Use `go:embed` for bundled files. The Go compiler is needed only at build time.
+
+Incoming headers follow the Workers Fetch API, which can combine repeated field values. The Worker has no listening socket, so `r.RemoteAddr` is empty and the request context has no TCP local address. The standard Go WebAssembly launcher reserves 8 KiB in total for the program arguments, environment strings and their pointers. The adapter reports an error if the app’s runtime environment exceeds that budget.
+
 ## 💡 Why upwind
 
 <table>

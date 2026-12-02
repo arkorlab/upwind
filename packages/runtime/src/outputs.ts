@@ -8,7 +8,7 @@ import {
 import { isWebSocketUpgrade, MIDDLEWARE_PREFETCH_HEADER } from '@stayingupwind/core/request';
 
 import { notFound, rscFromBuild } from './documents.ts';
-import { deferredEntryFor, type Entry, entryFor } from './entries.ts';
+import { deferredEntryFor, type Entry, entryFor, goHandlerOf } from './entries.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
 import { type GenerationSource, serveFromGeneration, speculative } from './generations.ts';
 import { isMetadataOnlyRscRequest } from './incoming.ts';
@@ -26,7 +26,7 @@ import {
   staticResponse,
   withCacheState,
 } from './serve.ts';
-import { findShell, generationPathname, isClassShell, type Store } from './store.ts';
+import { hasGoRuntime, findShell, generationPathname, isClassShell, type Store } from './store.ts';
 import { renderedBy } from './with-body.ts';
 
 /**
@@ -196,6 +196,13 @@ export async function servePagesData(
   });
 }
 
+/** Go app routes are always dynamic. Each generated entry selects a handler by its build-time id. */
+export async function serveGoRoute(input: RoutedInput, resolved: Resolved): Promise<Response> {
+  const handler = await goHandlerOf(input, resolved.route);
+  if (handler === undefined) return notFoundResponse();
+  return invokeEntry(input, { kind: 'edge', handler }, resolved.url);
+}
+
 /**
  * A route handler: served from its current generation when the build rendered it, whole; run
  * for the request otherwise, as a handler that reads the request has to be.
@@ -205,6 +212,9 @@ export async function serveRouteHandler(
   store: Store,
   resolved: Resolved,
 ): Promise<Response> {
+  if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
+    return serveGoRoute(input, resolved);
+  }
   const entry = await entryFor(input, resolved.route);
   if (entry === undefined) {
     return notFoundResponse();

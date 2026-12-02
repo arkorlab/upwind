@@ -54,6 +54,19 @@ export interface SplitOptions {
   readonly projects?: 'all' | 'opted-in' | undefined;
 }
 
+/** Routing support for hosts with or without JS size budgets. */
+export interface FunctionRoutingOptions {
+  readonly splitRouting?: boolean | undefined;
+  readonly split?: SplitOptions | undefined;
+}
+
+export function isolateGoRoutes(
+  host: FunctionRoutingOptions | undefined,
+  project: ProjectSplit | undefined,
+): boolean {
+  return project !== false && (host?.split !== undefined || host?.splitRouting === true);
+}
+
 /** The host's options, refused at configuration rather than at the end of a build. */
 export function checkSplitOptions(options: SplitOptions | undefined): void {
   if (options === undefined) {
@@ -530,7 +543,7 @@ export function placedEntrypoints(
  * it cannot place.
  */
 export function routesOf(
-  planned: PlannedFunction,
+  planned: Pick<PlannedFunction, 'name'>,
   routes: readonly RouteCode[],
   placements: ReadonlyMap<string, string>,
   every: ReadonlySet<string>,
@@ -637,7 +650,7 @@ export function buildSplitBudget(
   const asked = project.split !== undefined && project.split !== false;
   if (asked && options.functions?.split === undefined) {
     console.warn(
-      `@stayingupwind/adapter: ${project.file ?? 'the project'} asks for functions.split, which this host does not offer: every route stays in one Function`,
+      `@stayingupwind/adapter: ${project.file ?? 'the project'} asks for functions.split, but this host has no size-based split budgets`,
     );
   }
   return splitBudget(options.functions?.split, project.split);

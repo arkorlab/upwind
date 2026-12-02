@@ -11,9 +11,10 @@ import { failureAnswer } from './error-pages.ts';
 import { descriptorFor } from './generations.ts';
 import { possibleServerAction } from './methods.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
-import type { Resolved } from './outputs.ts';
+import { type Resolved, serveGoRoute } from './outputs.ts';
 import { baseRequestMeta, invokeEntry, type RoutedInput } from './serve.ts';
 import {
+  hasGoRuntime,
   completedShell,
   entrypointKindOf,
   findShell,
@@ -158,6 +159,9 @@ export async function serveWithBody(
   store: Store,
   resolved: Resolved,
 ): Promise<Response | undefined> {
+  if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
+    return serveGoRoute(input, resolved);
+  }
   const rendered = await renderedBy(input, store, resolved);
   if (rendered === undefined) {
     return undefined;

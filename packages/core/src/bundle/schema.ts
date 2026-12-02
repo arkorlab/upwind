@@ -233,13 +233,8 @@ export const entrypointSchema = z.object({
   kind: entrypointKindSchema,
   /** URL pathname as Next.js routes it (the source page for dynamic routes, e.g. `/[locale]`). */
   pathname: z.string().startsWith('/'),
-  /**
-   * Present only on a route the build put on Next.js's deprecated edge runtime. Such a route is
-   * answered by a Web handler the Function loads from its own bundle, and — this is what the field
-   * is read for — it cannot resume a postponed shell: Next.js's edge template renders with
-   * `postponed: undefined`, so nothing it renders is the rest of a document.
-   */
-  runtime: z.literal('edge').optional(),
+  /** Edge entries use Next.js's Web handler. Go app routes use the compiled WebAssembly handler. */
+  runtime: z.enum(['edge', 'go']).optional(),
   /**
    * The app Function this route's code is in, when the build split the routes across more than
    * one: a key of `functions.split`. Absent for a route of the first, `app` — which is every route

@@ -18,6 +18,7 @@ import {
   type FixtureName,
 } from './coverage.ts';
 import { externalOutputHolds } from './external-output.ts';
+import { goRoutesHold, singleGoRoutesHold } from './go-routes.ts';
 import { instrumentationHolds } from './instrumentation.ts';
 import { largePrerenderHolds } from './large-prerender.ts';
 import { checkFixtureVersions, selectFixtures } from './selection.ts';
@@ -268,6 +269,8 @@ async function workflowHolds(
 
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */
 const HOLDS: Readonly<Record<FixtureName, Holds>> = {
+  'next-go-routes': goRoutesHold,
+  'next-go-routes-single': singleGoRoutesHold,
   'next-websocket': websocketHolds,
   'next-edge-instrumentation-baseline': instrumentationHolds,
   'next-edge-instrumentation': instrumentationHolds,
@@ -441,7 +444,11 @@ async function checkOutput(fixture: Fixture, app: string): Promise<string[]> {
     const first = parsed.error.issues[0];
     return [`bundle.json does not parse: ${first?.path.join('.') ?? ''} ${first?.message ?? ''}`];
   }
-  const dependencies = (await readJson(path.join(out, 'dependencies.json'))) as Dependencies;
+  // Split builds also write the placement plan beside the per-Function patch reports.
+  const report = (await readJson(path.join(out, 'dependencies.json'))) as Dependencies;
+  const dependencies = Object.fromEntries(
+    Object.entries(report).filter(([name]) => name !== 'plan'),
+  );
   const { applied, inChunks } = patchesApplied(dependencies, fixture.buildDirectory);
   const problems = [
     ...fixture.expected.flatMap((patch) => firedOnce(patch, applied, 'applied to nothing')),
