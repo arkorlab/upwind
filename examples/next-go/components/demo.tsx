@@ -7,7 +7,7 @@ const repository = 'https://github.com/arkorlab/upwind';
 const copy = {
   en: {
     title: 'Identicon Studio',
-    lead: 'Turn a name or a few words into a pixel icon. A Go handler in this Next.js app draws the PNG on Arkor.',
+    lead: 'A Next.js app with a Route Handler written in Go (WASM). Type any word to make a symmetric pixel icon.',
     home: 'Arkor home',
     sample: 'Sample',
     languages: 'Display language',
@@ -15,8 +15,9 @@ const copy = {
     source: 'View Go source',
     deploy: 'Deploy to Arkor',
     guide: 'https://www.arkor.dev/docs/deployments/git',
-    about: 'Powered by upwind',
-    description: 'The open-source adapter that runs this Next.js app on Cloudflare Workers.',
+    about: 'Powered by Upwind',
+    description:
+      'This app is built with Upwind, the open-source Next.js adapter, and hosted on Arkor (which runs on Cloudflare Workers).',
     star: 'Star upwind on GitHub',
   },
   ja: {

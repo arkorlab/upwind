@@ -8,7 +8,7 @@ import '../globals.css';
 export const metadata: Metadata = {
   title: 'アイコン工房 · Arkor で動く Go',
   description:
-    '名前や好きな言葉を、左右対称のピクセルアイコンに。Arkor 上の Next.js アプリが Go で PNG 画像を描きます。',
+    'Go言語製 Route Handler (WASM) を持つNext.js アプリです。好きな言葉を入力して、左右対称のピクセルアイコンを作りましょう。',
 };
 
 export default function JapaneseLayout({ children }: { children: ReactNode }) {
