@@ -39,7 +39,7 @@ In development, Upwind puts a front door in front of the dev server: a thin laye
 - **`upwind start`** serves a build made with `--target=node` as [a plain Node.js server](#on-nodejs).
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"darkMode": true, "background": "#121212", "primaryColor": "#1f1f1f", "primaryTextColor": "#f8f8f8", "primaryBorderColor": "#424242", "nodeTextColor": "#f8f8f8", "textColor": "#f8f8f8", "lineColor": "#7a7a7a", "secondaryColor": "#1f1f1f", "tertiaryColor": "#121212", "clusterBkg": "#121212", "clusterBorder": "#292929", "titleColor": "#f8f8f8", "edgeLabelBackground": "#1f1f1f"}}}%%
 flowchart TB
   subgraph build ["upwind build · local or CI"]
     direction LR
@@ -258,7 +258,7 @@ A host of another kind can take `.arkor/` instead, and provide the scheduling. W
 <summary><b>How <code>upwind dev</code> wraps <code>next dev</code></b></summary>
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"darkMode": true, "background": "#121212", "primaryColor": "#1f1f1f", "primaryTextColor": "#f8f8f8", "primaryBorderColor": "#424242", "nodeTextColor": "#f8f8f8", "textColor": "#f8f8f8", "lineColor": "#7a7a7a", "secondaryColor": "#1f1f1f", "tertiaryColor": "#121212", "clusterBkg": "#121212", "clusterBorder": "#292929", "titleColor": "#f8f8f8", "edgeLabelBackground": "#1f1f1f"}}}%%
 flowchart LR
   client["browser · curl · tools"] --> door["upwind dev<br/>holds the port"]
   door -- "/__upwind<br/>/__upwind/health" --> own["answered by Upwind"]

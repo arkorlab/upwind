@@ -39,7 +39,7 @@ Upwind は、Next.js 公式の [Adapter API](https://nextjs.org/docs/app/api-ref
 - **`upwind start`** は、`--target=node` でビルドしたアプリを[通常の Node.js サーバー](#nodejs-で動かす)として配信します。
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"darkMode": true, "background": "#121212", "primaryColor": "#1f1f1f", "primaryTextColor": "#f8f8f8", "primaryBorderColor": "#424242", "nodeTextColor": "#f8f8f8", "textColor": "#f8f8f8", "lineColor": "#7a7a7a", "secondaryColor": "#1f1f1f", "tertiaryColor": "#121212", "clusterBkg": "#121212", "clusterBorder": "#292929", "titleColor": "#f8f8f8", "edgeLabelBackground": "#1f1f1f"}}}%%
 flowchart TB
   subgraph build ["upwind build · 手元や CI で"]
     direction LR
@@ -258,7 +258,7 @@ Cloudflare 以外でも、ホストが `.arkor/` を受け入れ、スケジュ�
 <summary><b><code>upwind dev</code> と <code>next dev</code> の関係</b></summary>
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"darkMode": true, "background": "#121212", "primaryColor": "#1f1f1f", "primaryTextColor": "#f8f8f8", "primaryBorderColor": "#424242", "nodeTextColor": "#f8f8f8", "textColor": "#f8f8f8", "lineColor": "#7a7a7a", "secondaryColor": "#1f1f1f", "tertiaryColor": "#121212", "clusterBkg": "#121212", "clusterBorder": "#292929", "titleColor": "#f8f8f8", "edgeLabelBackground": "#1f1f1f"}}}%%
 flowchart LR
   client["ブラウザー · curl · ツール"] --> door["upwind dev<br/>ポートで待ち受け"]
   door -- "/__upwind<br/>/__upwind/health" --> own["Upwind が直接応答"]
