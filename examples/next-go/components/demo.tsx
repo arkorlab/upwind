@@ -21,7 +21,7 @@ const copy = {
   },
   ja: {
     title: 'アイコン工房',
-    lead: '名前や好きな言葉を、左右対称のピクセルアイコンに。Arkor 上の Next.js アプリが Go で PNG 画像を描きます。',
+    lead: 'Go言語製 Route Handler (WASM) を持つNext.js アプリです。好きな言葉を入力して、左右対称のピクセルアイコンを作りましょう。',
     home: 'Arkor のホーム',
     sample: 'サンプル',
     languages: '表示言語',
@@ -29,9 +29,9 @@ const copy = {
     source: 'Go のソースを見る',
     deploy: 'Arkor にデプロイする',
     guide: 'https://www.arkor.dev/ja/docs/deployments/git',
-    about: 'upwind で動いています',
+    about: 'Powered by Upwind',
     description:
-      'この Next.js アプリを Cloudflare Workers で動かす、オープンソースのアダプターです。',
+      'このアプリはオープンソースのNext.js Adapter「Upwind」でビルドし、Arkor (内部的にCloudflare Workers を利用) にホストしています。',
     star: 'GitHub で upwind にスターを付ける',
   },
 } as const;
