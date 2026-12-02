@@ -51,7 +51,8 @@ func GET(w http.ResponseWriter, r *http.Request) {
 func render(seed string) *image.Paletted {
 	hash := sha256.Sum256([]byte(seed))
 	ink := inkColors[int(hash[len(hash)-1])%len(inkColors)]
-	palette := color.Palette{color.RGBA{0xfb, 0xf8, 0xef, 0xff}, ink}
+	// A white ground, as the page frames the icon in a white tile in either colour scheme.
+	palette := color.Palette{color.RGBA{0xff, 0xff, 0xff, 0xff}, ink}
 	side := (gridSize + 2) * cellSize
 	icon := image.NewPaletted(image.Rect(0, 0, side, side), palette)
 	fill := image.NewUniform(ink)
