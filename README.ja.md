@@ -37,7 +37,7 @@
 
 ## ✨ upwind とは
 
-upwind には 2 つの役割があります。`next build` の成果物をデプロイ用にまとめることと、開発時のリクエストを受け付けることです。upwind は開発サーバーと同じポートで待ち受け、upwind 用のパス（`/__upwind`）には直接応答し、それ以外のリクエストはすべて Next.js に渡します。
+upwind は Next.js アプリのビルドをデプロイ用バンドルにまとめ、開発時には Next.js の開発サーバーの前でリクエストを受け付けます。CLI からはバンドルのローカルプレビューや Cloudflare へのデプロイ、ネイティブ Node.js 向けのビルドと実行もできます。開発時は開発サーバーと同じポートで待ち受け、`/__upwind` には直接応答し、それ以外のリクエストを Next.js に渡します。
 
 <table>
 <tr>
@@ -86,30 +86,32 @@ flowchart TB
   end
 
   build --> bundle
-  bundle -- "ホストがアップロード" --> serve
+  bundle -- "upwind deploy またはホストがアップロード" --> serve
 ```
 
 > [!NOTE]
-> **upwind が行うのは、デプロイ用バンドルの生成までです。** `.arkor/` をアップロードし、Function の手前でエッジを動かすのは、デプロイを運用するプラットフォーム（ホスト）の役割です。エッジはストレージからファイルを配信し、それ以外のリクエストは Function に渡します。このリポジトリーには、これらのホスト側の処理を行うコードは含まれていません。ホストが従う仕様（バンドルのスキーマ、エッジが読み込むマニフェスト、エッジと Function 間で使う `x-arkor-*` ヘッダー）は [`@stayingupwind/core`](packages/core) で定義しています。
+> **upwind は Cloudflare へのデプロイも行います。** `upwind deploy` はアプリをビルドして `.arkor/` を自分が管理する Cloudflare アカウントにアップロードし、エッジを Function の前段に、ランタイムキャッシュを背後に配置します。新しいデプロイが応答できることを確認してから切り替えます。`upwind preview` は同じ構成でローカルに配信し、デプロイは行いません。`upwind deployments` でデプロイ一覧を確認でき、`upwind rollback` で以前のデプロイに戻し、`upwind destroy` で `deploy` が作成したものを削除できます。カスタムドメインの関連付けは自分で行います。[upwind の README](packages/upwind/README.md#upwind-deploy)を参照してください。
+>
+> Cloudflare 以外でも、ホストがこのバンドルを受け入れ、必要なエッジと Function を実装すればデプロイできます。ホストが実装する契約（バンドルのスキーマ、エッジが読むマニフェスト、エッジと Function 間の `x-arkor-*` ヘッダー）は [`@stayingupwind/core`](packages/core) で定義しています。
 
 ## 🎯 だれのためのものか
 
 - **既存のアプリを移植せずにデプロイ用バンドルを作りたい Next.js のチーム。** App Router、Pages Router のどちらでも、Partial Prerendering、`"use cache"`、Server Actions、`next/image`、`next/og`、WebAssembly を使ったアプリを通常の `next build` でビルドし、ホストから配信できます。
-- **確認や保管がしやすいビルド成果物が必要なチーム。** CI の成果物は 1 つのディレクトリーにまとまります。内容を確認したり、差分を取ったり、保管したりでき、ホストはそのディレクトリーをデプロイします。
+- **確認や保管がしやすいビルド成果物が必要なチーム。** CI の成果物は 1 つのディレクトリーにまとまります。内容を確認したり、差分を取ったり、保管したりでき、`upwind deploy` で Cloudflare に、または別のホストでデプロイできます。
 - **Next.js アプリの配信基盤を開発するチーム。** バンドルにはバージョン付きのスキーマがあり、エッジと Function 間の通信には `x-arkor-*` ヘッダーを使います。Function は [`@stayingupwind/runtime`](packages/runtime) を組み込んで生成されます。`.next/` の内部構造を調べる必要はありません。
 
 <details>
 <summary><b>まだ向いていないケース</b></summary>
 
 - **webpack でビルドしている場合。** webpack には対応していません。[配信できるもの](#-配信できるもの)を参照してください。
-- **1 コマンドでアプリをビルドしてデプロイしたい場合。** upwind が行うのは、バンドルの生成までです。上の注記を参照してください。
+- **自分が管理する Cloudflare アカウント以外にデプロイする場合。** `upwind deploy` はそのアカウントを対象とし、宣言した cron ジョブをサポートします。カスタムドメインの関連付けは自分で行います。それ以外のホストでは、バンドルを受け取ってスケジュール実行を提供するホストが必要です。上の注記を参照してください。
 - **1.0 相当の安定性が必要な場合。** [リリース状況についての注記](#status)を参照してください。
 
 </details>
 
 ## 🚀 クイックスタート
 
-**Node.js 24** 以降が必要です。以下では pnpm を使いますが、`create-upwind` は npm、Yarn、Bun でも利用できます。
+**Node.js 24.10** 以降が必要です。以下では pnpm を使いますが、`create-upwind` は npm、Yarn、Bun でも利用できます。
 
 ```bash
 pnpm create upwind my-app
@@ -407,6 +409,8 @@ upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 **ワークフローの World もホストが指定します。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
 
+**Cloudflare Workflows は別途サポートしています。** アダプターは分離されたネイティブクラスの成果物を生成し、SDK はスコープ付きのインスタンス操作を提供します。`upwind dev` と `upwind preview` では Miniflare 上で実行できます。ホスト環境での実行とリソース分離は、対応するホストが提供します。[アダプター仕様](packages/adapter/README.md#cloudflare-workflows)を参照してください。
+
 <details>
 <summary><b>対応していないもの</b></summary>
 
@@ -477,13 +481,15 @@ export default {
 };
 ```
 
-アダプターは、`next.config` と同じディレクトリーで `upwind.config.ts`、`upwind.jsonc`、`upwind.json`、`vercel.json` をこの順に探します。読み込むのは最初に見つかったファイルだけで、複数のファイルを統合することはありません。`crons` を宣言済みの `vercel.json` も使えます。スケジュールはすべて Vercel の書式（5 フィールド、UTC、`@daily` は不可）で検証します。無効なスケジュールが 1 つでもあれば、ファイル名を示してビルドを失敗させます。検証に通ったジョブは、ホストが予定どおり実行できるようバンドルに含めます。
+アダプターは、`next.config` と同じディレクトリーで `upwind.config.ts`、`upwind.jsonc`、`upwind.json`、`vercel.json` をこの順に探します。読み込むのは最初に見つかったファイルだけで、複数のファイルを統合することはありません。`crons` を宣言済みの `vercel.json` も使えます。スケジュールはすべて [Vercel の 5 フィールド cron 形式](https://vercel.com/docs/schedules/cron-jobs)（UTC、`@daily` は不可）で検証します。無効なスケジュールが 1 つでもあれば、ファイル名を示してビルドを失敗させます。検証に通ったジョブは、ホストがスケジュールを実行できるようバンドルに含めます。
+
+Cloudflare では、`upwind deploy` がエッジ Worker の [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) にスケジュールを設定します。発火ごとに、設定したパスへ GET を送り、`x-vercel-cron-schedule` ヘッダーを付けます。`CRON_SECRET` が `deploy.secrets` に指定され、値もある場合は `Authorization: Bearer <CRON_SECRET>` も付けます。トリガーの変更が反映されるまで最大 15 分かかることがあります。`upwind preview --crons` を指定すると、配信中にビルドのスケジュールをローカルで実行します。プレビューでは既定で実行しません。ほかのホストでは独自のスケジューラーが必要です。ネイティブ Node.js ターゲットは cron ジョブに対応していません。
 
 ## 📦 パッケージ
 
 | パッケージ                                   | バージョン                                                                                                                                                 | 説明                                                                                              |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| [`upwind`](packages/upwind)                  | [![upwind](https://img.shields.io/npm/v/upwind?label=&color=cb3837)](https://www.npmjs.com/package/upwind)                                                 | CLI。`upwind dev` と `upwind build`                                                               |
+| [`upwind`](packages/upwind)                  | [![upwind](https://img.shields.io/npm/v/upwind?label=&color=cb3837)](https://www.npmjs.com/package/upwind)                                                 | 開発、ビルド、プレビュー、ネイティブ Node.js 実行、Cloudflare デプロイ管理を行う CLI              |
 | [`create-upwind`](packages/create-upwind)    | [![create-upwind](https://img.shields.io/npm/v/create-upwind?label=&color=cb3837)](https://www.npmjs.com/package/create-upwind)                            | `pnpm create upwind` コマンドとアプリのひな形                                                     |
 | [`@stayingupwind/adapter`](packages/adapter) | [![@stayingupwind/adapter](https://img.shields.io/npm/v/@stayingupwind/adapter?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/adapter) | `next build` で動作し、バンドルとアプリの配信に使う Function を生成                               |
 | [`@stayingupwind/runtime`](packages/runtime) | [![@stayingupwind/runtime](https://img.shields.io/npm/v/@stayingupwind/runtime?label=&color=cb3837)](https://www.npmjs.com/package/@stayingupwind/runtime) | デプロイ先の Function で動作するコード。アダプターが組み込むため、手動インストールは不要          |
@@ -499,12 +505,12 @@ export default {
 
 Adapter API だけでは対応できない箇所には、アダプターが Next.js の出力にパッチを当てます。パッチは [`packages/adapter/src/patches/`](packages/adapter/src/patches) にあります。バージョン番号だけで判断せず、実際の Next.js を使ってすべてのパッチを検証しています。
 
-| 検査                        | いつ                                     | 何を確かめるか                                                                                                  |
-| --------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:patches`        | すべてのプルリクエスト                   | Next.js の公開パッケージへのパッチが、このリポジトリーがビルドに使う Next.js で、狙った箇所を今も見つけられるか |
-| `pnpm check:patches:range`  | 毎日                                     | 同じことを、対応範囲のすべてのリリースについて                                                                  |
-| `pnpm check:matrix`         | 毎日（対応範囲の最古と最新のリリースで） | [フィクスチャー](fixtures)で実際に `next build` を実行。ビルド成果物に対するパッチも検証                        |
-| `pnpm check:patches:canary` | 毎日（失敗は許容）                       | canary 版で次の Next.js の変更を早期に確認（毎日のマトリクスでも canary をビルド）                              |
+| 検査                        | いつ                                                   | 何を確かめるか                                                                                                  |
+| --------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:patches`        | すべてのプルリクエスト                                 | Next.js の公開パッケージへのパッチが、このリポジトリーがビルドに使う Next.js で、狙った箇所を今も見つけられるか |
+| `pnpm check:patches:range`  | 毎日                                                   | 同じことを、対応範囲のすべてのリリースについて                                                                  |
+| `pnpm check:matrix`         | 毎日（対応範囲の最古・最新リリースと canary の予測版） | [フィクスチャー](fixtures)で実際に `next build` を実行。ビルド成果物に対するパッチも検証                        |
+| `pnpm check:patches:canary` | 毎日（失敗は許容）                                     | canary 版で次の Next.js の変更を早期に確認（毎日のマトリクスでも canary をビルド）                              |
 
 ## ❓ よくある質問
 
@@ -564,17 +570,17 @@ git clone https://github.com/arkorlab/upwind.git
 cd upwind
 pnpm install
 
+pnpm build
 pnpm typecheck
 pnpm lint
 pnpm format
 pnpm knip
-pnpm build
 pnpm check:patches
 pnpm check:deploy-tests
 pnpm check:agent-rules
 ```
 
-CI が実行するのは最後の 8 コマンドで、実行順も同じです。CI は `pnpm lint` のヒープ上限を 8 GB に設定しているため（`NODE_OPTIONS=--max-old-space-size=8192`）、ローカルでも同じ設定が必要になることがあります。
+これはローカルで実行できる事前確認の一例で、CI の実行順そのものではありません。CI では lint と Vitest を複数の shard に分け、デプロイ契約のチェックも複数のジョブに分けて実行します。また、用語、Durable Objects、Cloudflare Workflows、AI のチェックも行います。Next.js の対応範囲とフィクスチャーのマトリクスは、別の毎日実行ワークフローで確認します。CI は lint に 8 GB のヒープを割り当てるため（`NODE_OPTIONS=--max-old-space-size=8192`）、ローカルでも同じ設定が必要になることがあります。
 
 > [!CAUTION]
 > **セキュリティーの問題を見つけたら**、公開の Issue ではなく [security@arkor.ai](mailto:security@arkor.ai) にメールしてください。48 時間以内に受領をお知らせします。
