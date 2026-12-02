@@ -74,6 +74,8 @@ export interface DocumentRecordTiming {
    * KV can finish behind a winning local copy, extending its elapsed time past that decision.
    */
   readonly abandoned: boolean;
+  /** A selected Cache API result already older than its standard retention at request start. */
+  readonly usedExtendedRetention?: true;
   /** The foreground record lookup's result. A copy may have already answered while KV ran. */
   readonly source: 'kv' | 'cache-api' | 'memory' | 'unavailable' | 'unusable' | 'none';
 }

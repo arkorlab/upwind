@@ -20,6 +20,7 @@ export class DocumentRecordSample {
   #outcome: Outcome | undefined;
   #source: DocumentRecordTiming['source'] | undefined;
   #abandoned: boolean | undefined;
+  #extendedCopy = false;
   #bytes = 0;
 
   constructor(now: () => number, report: (timing: DocumentRecordTiming) => void) {
@@ -52,6 +53,11 @@ export class DocumentRecordSample {
         outcome: this.#outcome,
         source: this.#source,
         abandoned: this.#abandoned,
+        ...(this.#extendedCopy &&
+          !this.#abandoned &&
+          this.#source === 'cache-api' && {
+            usedExtendedRetention: true,
+          }),
       });
     } catch {
       // Losing a diagnostic must preserve the existing response and background copy confirmation.
@@ -132,6 +138,11 @@ export class DocumentRecordSample {
     this.#outcome = outcome;
     if (outcome === 'timeout') releaseStream(this.#reader, TIMED_OUT);
     this.#publish();
+  }
+
+  /** Count only copies that already needed a confirmed lease when the lookup started. */
+  copySelected(keptAt: number, readStartedAt: number, standardMaxAgeMs: number): void {
+    this.#extendedCopy = readStartedAt - keptAt >= standardMaxAgeMs;
   }
 
   /** A guess may finish before middleware either uses or abandons it. */

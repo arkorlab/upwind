@@ -66,7 +66,11 @@ import {
 import { pagesFallbacksOf, staticPagesOf } from './static-pages.ts';
 
 export { oversizedManifest } from './manifest-size.ts';
-export { encodePublishedDocumentView, type PublishedManifestViews } from './manifest-views.ts';
+export {
+  encodePublishedDocumentView,
+  preferNonceDocument,
+  type PublishedManifestViews,
+} from './manifest-views.ts';
 
 /**
  * The manifest a deployment publishes, assembled from its build: everything the edge answers a

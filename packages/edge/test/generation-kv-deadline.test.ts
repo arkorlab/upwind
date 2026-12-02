@@ -29,7 +29,10 @@ const KEY = { scopeId: 'scope-deadline', entryId: 'entry-deadline' };
 const RECORD_KEY = kvGenerationKey(KEY.scopeId, KEY.entryId);
 const RECORD_HTML = new TextEncoder().encode('<html><body>current generation</body></html>');
 
-async function record(revision = 3) {
+async function record(
+  revision = 3,
+  policy = policyFromBuild({ initialRevalidate: 60, initialExpiration: 600 }),
+) {
   const bytes = encodeGenerationPack(
     {
       schemaVersion: 1,
@@ -43,7 +46,7 @@ async function record(revision = 3) {
       pathname: '/',
       cacheTimestamp: NOW,
       producedAt: NOW,
-      policy: policyFromBuild({ initialRevalidate: 60, initialExpiration: 600 }),
+      policy,
       status: 200,
       headers: { 'content-type': 'text/html' },
       tags: [],
@@ -573,37 +576,50 @@ describe('sampled foreground document record reads', () => {
     await waitOnExecutionContext(test.edge.ctx);
   });
 
-  it('reports the copy winning without holding its response for the KV stream', async () => {
-    const trace = vi.fn();
-    const test = await fixture(true, { traceDocumentRecord: trace });
-    const current = await record();
+  it.each([false, true])(
+    'reports the winning copy while KV is pending (extended: %s)',
+    async (extended) => {
+      const trace = vi.fn();
+      const test = await fixture(true, { traceDocumentRecord: trace, now: () => NOW + 2000 });
+      const current = await record(3, policyFromBuild({ initialRevalidate: false }));
 
-    test.match.mockResolvedValue(
-      new Response(current.bytes, {
-        headers: { 'x-arkor-kept-at': String(NOW), 'x-arkor-revision': '3' },
-      }),
-    );
+      test.match.mockResolvedValue(
+        new Response(current.bytes, {
+          headers: {
+            'x-arkor-kept-at': String(extended ? NOW : NOW + 2000),
+            'x-arkor-revision': '3',
+            ...(extended && { 'x-upwind-record-confirmed-until': String(NOW + 10_000) }),
+          },
+        }),
+      );
 
-    const pending = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
-    streamReads().mockReturnValue(pending.promise);
-    const read = await documentRead(test);
+      const pending = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+      streamReads().mockReturnValue(pending.promise);
+      const read = await documentRead(
+        test,
+        extended
+          ? { ...test.edge, extendedRecordCopies: true, cacheApiRetention: 'extended' }
+          : test.edge,
+      );
 
-    expect(read.kind === 'generation' && read.source).toBe('cache-api');
-    expect(trace).not.toHaveBeenCalled();
+      expect(read.kind === 'generation' && read.source).toBe('cache-api');
+      expect(trace).not.toHaveBeenCalled();
 
-    pending.resolve(null);
-    await waitOnExecutionContext(test.edge.ctx);
+      pending.resolve(null);
+      await waitOnExecutionContext(test.edge.ctx);
 
-    expect(trace).toHaveBeenCalledExactlyOnceWith({
-      firstByteMs: undefined,
-      bodyMs: undefined,
-      kvMs: 0,
-      bytes: 0,
-      outcome: 'none',
-      abandoned: false,
-      source: 'cache-api',
-    });
-  });
+      expect(trace).toHaveBeenCalledExactlyOnceWith({
+        firstByteMs: undefined,
+        bodyMs: undefined,
+        kvMs: 0,
+        bytes: 0,
+        outcome: 'none',
+        abandoned: false,
+        source: 'cache-api',
+        ...(extended && { usedExtendedRetention: true }),
+      });
+    },
+  );
 
   it.each(['error', 'timeout'] as const)('bounds a partial stream on %s', async (failure) => {
     const trace = vi.fn();

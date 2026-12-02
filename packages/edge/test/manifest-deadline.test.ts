@@ -154,6 +154,61 @@ describe('a cold manifest cannot outlive its backend read budget', () => {
     }
   });
 
+  it('uses the verified prefetched bytes while the local copy and regular store are pending', async () => {
+    const test = await fixture();
+    const { manifestId } = test.site;
+    const waiting = Promise.withResolvers<undefined>();
+    const read = vi.fn((_id: string, signal: AbortSignal) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          waiting.resolve(undefined);
+        },
+        { once: true },
+      );
+      return waiting.promise;
+    });
+    const prefetched = { read: vi.fn(() => Promise.resolve(test.bytes)), used: vi.fn() };
+    const verified = vi.fn();
+    try {
+      const result = await getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read, prefetched, verified },
+      });
+
+      expect(result.kind).toBe('found');
+      expect(test.get).toHaveBeenCalledBefore(prefetched.read);
+      expect(prefetched.used).toHaveBeenCalledTimes(1);
+      expect(verified).toHaveBeenCalledWith(manifestId, test.bytes, expect.anything());
+      expect(read.mock.calls[0]?.[1].aborted).toBe(true);
+      expect(test.getObject).not.toHaveBeenCalled();
+    } finally {
+      test.release();
+    }
+  });
+
+  it('retains the local candidate when the prefetched bytes fail the selected digest', async () => {
+    const test = await fixture();
+    const { manifestId } = test.site;
+    const local = Promise.withResolvers<ArrayBuffer>();
+    const refused = Promise.withResolvers<undefined>();
+    vi.spyOn(console, 'warn').mockImplementation(() => {
+      refused.resolve(undefined);
+    });
+    const prefetched = { read: () => Promise.resolve(Uint8Array.of(123, 125)), used: vi.fn() };
+    try {
+      const result = getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read: () => local.promise, prefetched },
+      });
+      await refused.promise;
+      local.resolve(test.bytes);
+
+      expect((await result).kind).toBe('found');
+      expect(prefetched.used).not.toHaveBeenCalled();
+    } finally {
+      test.release();
+    }
+  });
+
   it.each([
     ['missing', () => null],
     ['found', (bytes: ArrayBuffer) => bytes],
