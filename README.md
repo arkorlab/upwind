@@ -307,7 +307,7 @@ The adapter's README lists [every field it reads from Next.js](packages/adapter/
 
 ### Caching
 
-**The cache is the host's, and it is chosen at build time.** The runtime hands every cache read and write — except those your own handlers take (below) — to a module the host names in an adapter of its own, `createAdapter({ cacheHostModule })`. The default adapter names none. `upwind build` names Upwind's runtime cache to it through the environment, so its bundle keeps a cache wherever one is bound: under `upwind preview`, and when deployed by `upwind deploy`. Where none is bound, and in a bundle from a plain `next build`, the app serves what the build produced and revalidates nothing.
+**The cache is the host's, and it is chosen at build time.** The runtime hands every cache read and write — except those your own handlers take (below) — to a module the host names in an adapter of its own, `createAdapter({ cacheHostModule })`. The default adapter names none. `upwind build` names Upwind's runtime cache to it through the environment, so its bundle keeps a cache wherever one is bound: under `upwind preview`, and when deployed by `upwind deploy`. Where none is bound, and in a bundle from a plain `next build` with the default adapter, the app serves what the build produced and revalidates nothing.
 
 **Your own handlers run inside the Function.** A build that configures `cacheHandler` or `cacheHandlers` bundles each module into the Function, and says so in a warning. A static export has no Function to run one, so it bundles none.
 
@@ -513,7 +513,7 @@ This is a useful local preflight, not an exact CI transcript. CI shards lint and
 
 ## License
 
-Licensed under either of the [MIT license](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option. The [NOTICE](NOTICE) says what is included from Next.js, and under which terms.
+Licensed under either of the [MIT license](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option, except for the Oddphin artwork, which neither license covers. The [NOTICE](NOTICE) says so, and what is included from Next.js and under which terms.
 
 <div align="center">
 
