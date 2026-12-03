@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
 
@@ -9,6 +9,7 @@ import { parseSync } from 'oxc-parser';
 import { exists } from '../fs.ts';
 import { adapterRoot } from '../native/adapter-root.ts';
 import { recordCargoConfigInputs } from './cargo-config.ts';
+import { ensureBuildDirectory, withCargoTarget } from './cargo-target.ts';
 import { publishGeneration } from './generation.ts';
 import { type CargoInputs, prepareCargoLinks, watchedCargoInputs } from './symlink-inputs.ts';
 import { writeWasmImports } from './wasm-imports.ts';
@@ -82,12 +83,6 @@ function recordManifestErrors(error: unknown, cwd: string, inputs: Set<string>):
       )?.[1];
     if (file !== undefined && path.basename(file) === MANIFEST) inputs.add(path.resolve(cwd, file));
   }
-}
-
-async function ensureBuildDirectory(directory: string): Promise<void> {
-  await mkdir(directory, { recursive: true });
-  if (!(await lstat(directory)).isDirectory())
-    throw new Error(`Rust route build path must be a directory: ${directory}`);
 }
 
 /** Keep Cargo's fingerprints on a no-op rebuild, and publish complete files to parallel builds. */
@@ -345,21 +340,11 @@ function routeExports(glue: string, source: string): Map<string, string> {
 async function buildRoute(
   options: RustRouteOptions,
   { inputs, assets, sources }: CargoInputs,
-  linkCache: string | null,
+  intermediate: string,
   target: string,
 ): Promise<Pick<CompiledRustRoute, 'modulePath' | 'wasmPath' | 'methods'>> {
   const source = path.resolve(options.sourcePath);
   const output = path.resolve(options.outputDir);
-  // Cargo can reuse intermediate artifacts across routes and simultaneous invocations.
-  // Each invocation owns its final .wasm and .d until bindgen has consumed those exact bytes.
-  let intermediate = path.join(path.dirname(output), 'cargo-build');
-  if (linkCache !== null) {
-    const root = path.join(output, 'linked-cargo');
-    await ensureBuildDirectory(root);
-    const directory = path.join(root, linkCache);
-    await ensureBuildDirectory(directory);
-    intermediate = path.join(directory, 'build');
-  }
   await ensureBuildDirectory(intermediate);
   const manifest = await routeManifest(source, output);
   sources.add(manifest);
@@ -485,16 +470,23 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
     if (development) await recordCargoConfigInputs(options.projectDir, configs);
     let links = await prepareCargoLinks(output, [source, ...configs]);
     for (let attempt = 0; attempt < MAX_LINK_ATTEMPTS; attempt++) {
-      tracked = trackedInputs();
-      const target = await mkdtemp(path.join(output, 'cargo-target-'));
-      try {
-        const built = await buildRoute(options, tracked, links.cache, target);
-        const { retry, ...watched } = await watchedCargoInputs(output, tracked, links, development);
-        if (retry === undefined) return { ...built, ...watched };
-        links = retry;
-      } finally {
-        await rm(target, { recursive: true, force: true });
+      const current = trackedInputs();
+      tracked = current;
+      let directory = output;
+      let intermediate = path.join(path.dirname(output), 'cargo-build');
+      if (links.cache !== null) {
+        const root = path.join(output, 'linked-cargo');
+        await ensureBuildDirectory(root);
+        directory = path.join(root, links.cache);
+        await ensureBuildDirectory(directory);
+        intermediate = path.join(directory, 'build');
       }
+      const built = await withCargoTarget(path.join(directory, 'targets'), TARGET, (target) =>
+        buildRoute(options, current, intermediate, target),
+      );
+      const { retry, ...watched } = await watchedCargoInputs(output, tracked, links, development);
+      if (retry === undefined) return { ...built, ...watched };
+      links = retry;
     }
     throw new Error(`${source}: Cargo input links kept changing during compilation`);
   } catch (error) {

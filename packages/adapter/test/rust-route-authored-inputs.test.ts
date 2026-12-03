@@ -155,6 +155,8 @@ describe('rust route source and dependency edits', () => {
     await writeFile(target, '');
     await writeFile(source, 'GET');
     const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    const finalAttempt = 17;
+    const finishAttempt = Promise.withResolvers<undefined>();
     let armed = false;
     let rewrites = 0;
     compiler.mockImplementation(async ({ sourcePath, outputDir }) => {
@@ -162,9 +164,7 @@ describe('rust route source and dependency edits', () => {
         if (armed) {
           rewrites += 1;
           await writeFile(target, String(rewrites));
-          // The healthy route has already published for this pass. Save the new handler while
-          // the last allowed build of its failing sibling is still running.
-          if (rewrites === 17) await writeFile(source, 'POST');
+          if (rewrites === finalAttempt) await finishAttempt.promise;
           await delay(20);
         }
         throw Object.assign(new Error('rewrote build source'), {
@@ -181,21 +181,30 @@ describe('rust route source and dependency edits', () => {
         wasmPath: path.join(outputDir, 'route.wasm'),
       };
     });
-    await start();
-    await vi.waitFor(() => {
-      expect(compiler.mock.calls.filter(([options]) => options.sourcePath === other)).toHaveLength(
-        2,
-      );
-    });
-    await delay(120);
+    const initial = await prepareRustRoutes(project, extensions, true);
+    // Arming before watch registration makes its first check the start of the retry sequence.
+    // An edit racing that initial check could instead count as the first source retry.
     armed = true;
-    await writeFile(target, 'start');
+    close = watchRustRoutes(project, extensions, initial);
+    try {
+      // Wait for the failing sibling to reach its last Cargo call before saving the healthy route.
+      // Its publication timeout should cover that save, independently of the preceding builds.
+      await vi.waitFor(
+        () => {
+          expect(rewrites).toBe(finalAttempt);
+        },
+        { timeout: 20_000 },
+      );
+      await writeFile(source, 'POST');
+    } finally {
+      finishAttempt.resolve(undefined);
+    }
     await expectMethod('POST');
     await delay(200);
 
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(rewrites).toBe(17);
-  }, 12_000);
+    expect(rewrites).toBe(finalAttempt);
+  }, 30_000);
 
   it('bounds a newly discovered route that rewrites itself before Cargo can publish its metadata', async () => {
     await rm(source);

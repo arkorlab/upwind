@@ -343,7 +343,7 @@ pub fn get(_request: Request, params: js_sys::Object) -> Result<Response, JsValu
 }
 ```
 
-The single-file handler uses Rust 2024 and requires Rust 1.85 or later. The `cargo install --locked` command below needs Rust 1.88 or later to build the pinned wasm-bindgen CLI and its dependencies. Cargo 1.91 or later also reuses compiled dependencies across route builds. [Rust 2024](https://blog.rust-lang.org/releases/1.85.0/) · [Cargo build directory](https://doc.rust-lang.org/cargo/reference/config.html#buildbuild-dir)
+The single-file handler uses Rust 2024 and requires Rust 1.85 or later. The `cargo install --locked` command below needs Rust 1.88 or later to build the pinned wasm-bindgen CLI and its dependencies. Successive builds of the same route reuse compiled dependencies. Cargo 1.91 or later can also share those dependencies across routes. [Rust 2024](https://blog.rust-lang.org/releases/1.85.0/) · [Cargo build directory](https://doc.rust-lang.org/cargo/reference/config.html#buildbuild-dir)
 
 After installing the tools, run `upwind dev` and request `/api/hello/Ada`. The same handler ships with `upwind build`.
 
