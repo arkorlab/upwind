@@ -271,6 +271,36 @@ describe('a prerender’s bypassFor, as the edge judges it', () => {
   });
 
   /**
+   * Next.js 16.5 spells its own list without the `+` of its Google patterns (`html-bots.js`), and
+   * writes that into the condition and the config: judged as the list all the same, uncompiled, so
+   * a long agent is judged rather than passed on — under an empty list, which names Next.js's own,
+   * under the list recorded, and read off the condition of a manifest that records none.
+   */
+  it('judges the condition Next.js 16.5 writes from its own list by the list', () => {
+    const list = NEXT_LIST.replace(
+      String.raw`[\w-]+-Google|Google-[\w-]+`,
+      String.raw`[\w-]-Google|Google-[\w-]`,
+    );
+    const written = `.*(?:${list}).*`;
+    const long = `Mozilla/5.0 ${'x'.repeat(600)}`;
+
+    expect(list).not.toBe(NEXT_LIST);
+
+    for (const manifest of [manifestUnder(''), manifestUnder(list), recordingNone(written)]) {
+      const named = bypassForHolds(
+        crawlerCondition(written),
+        url,
+        agent('twitterbot/1.0'),
+        manifest,
+      );
+
+      expect(named).toBe(true);
+      expect(bypassForHolds(crawlerCondition(written), url, agent(long), manifest)).toBe(false);
+      expect(passesOnEveryAgent(crawlerCondition(written), manifest)).toBe(false);
+    }
+  });
+
+  /**
    * A list the edge will not run is run in neither place, and any agent may be one it names: a
    * shell resumed for such a visitor would be resumed with the blocking metadata tree. Every agent
    * is passed on, the one Next.js would stream to with that list included — a render the Worker
