@@ -217,12 +217,18 @@ async function keepCopy(
 ): Promise<CopyStamps | undefined> {
   try {
     const cache = await caches.open(edge.host.names.recordCache);
+    const keptAt = edge.runtime.now();
+    // A confirmation may have used up the extra lifetime before the write could start.
+    const lease =
+      confirmation !== undefined && confirmation.until > keptAt + maxAgeMs
+        ? confirmation
+        : undefined;
     const stamps = {
-      keptAt: edge.runtime.now(),
+      keptAt,
       revision: record.revision,
-      confirmedUntil: confirmation?.until,
+      confirmedUntil: lease?.until,
     };
-    const lifetime = confirmation === undefined ? maxAgeMs : confirmation.until - stamps.keptAt;
+    const lifetime = lease === undefined ? maxAgeMs : lease.until - keptAt;
     if (lifetime <= 0) return undefined;
     const kept = new Response(record.bytes, {
       headers: {
@@ -230,9 +236,9 @@ async function keepCopy(
         'cache-control': `max-age=${String(Math.ceil(lifetime / MS_PER_SECOND))}`,
         [KEPT_AT_HEADER]: String(stamps.keptAt),
         [REVISION_HEADER]: String(stamps.revision),
-        ...(confirmation !== undefined && {
-          'cache-tag': confirmation.tag,
-          [CONFIRMED_UNTIL_HEADER]: String(confirmation.until),
+        ...(lease !== undefined && {
+          'cache-tag': lease.tag,
+          [CONFIRMED_UNTIL_HEADER]: String(lease.until),
         }),
       },
     });
@@ -330,6 +336,8 @@ export async function keepCopyAhead(
   const registration = copyRegistration(edge, record.pack, maxAgeMs);
   let confirmation: CopyRegistration | undefined;
   if (registration !== undefined) {
+    // The existing lease can already reach this generation's revalidation or expiry.
+    if (now?.revision === record.revision && confirmedThrough(now) >= registration.until) return;
     const allowed = await registration.confirm();
     if (allowed === false || !wanted()) {
       await dropCopyIf(edge, recordKey, maxAgeMs, (held) => held.revision <= record.revision);
