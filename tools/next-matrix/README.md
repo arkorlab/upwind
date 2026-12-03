@@ -13,6 +13,8 @@ checks the lazy entry, bundled code and VFS mount together.
 The `next-webpack` fixture builds with `next build --webpack`. Miniflare requests a Pages SSR page,
 an App Router handler and a Pages API handler that each load a lazy server chunk, and a PPR page.
 Two visitors receive the build's shell bytes followed by HTML containing their own request header.
+During the first request, the dynamic component waits for a fetch that the test intercepts.
+The test reads the complete shell from the response stream before letting the fetch return.
 Pull-request CI runs both fixtures with the installed Next.js version.
 
 The instrumentation fixtures compile Edge middleware, an Edge route and a Node route with host
