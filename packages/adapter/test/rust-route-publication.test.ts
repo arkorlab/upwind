@@ -15,11 +15,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  prepareRustRoutes,
-  readRustSourcePages,
-  RUST_ROUTE_ENTRY,
-} from '../src/rust-routes/entries.ts';
+import { prepareRustRoutes, RUST_ROUTE_ENTRY } from '../src/rust-routes/entries.ts';
 
 vi.mock(import('node:fs/promises'), async (importOriginal) => {
   const fs = await importOriginal();
@@ -80,7 +76,6 @@ describe('rust wrapper publication', () => {
 
     expect(scan.sourcePages).toStrictEqual([]);
     await expect(stat(entry)).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
   });
 
   it('compiles the latest source after a replacement races its atomic rename', async () => {
@@ -246,7 +241,6 @@ describe('rust wrapper publication', () => {
 
     expect(scan.sourcePages).toStrictEqual(['/route']);
     await expect(stat(entry, { bigint: true })).resolves.toMatchObject(newer.identity);
-    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set(['/route']));
   });
 
   it.each(['authored', 'another generated inode'])(
@@ -297,7 +291,6 @@ describe('rust wrapper publication', () => {
   async function expectOriginalDirectory() {
     await expect(readFile(path.join(entry, 'page.js'), 'utf8')).resolves.toBe(content);
     await expect(readdir(path.dirname(entry))).resolves.toStrictEqual([RUST_ROUTE_ENTRY]);
-    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
   }
 
   it('keeps a directory that replaced a wrapper before discovery', async () => {

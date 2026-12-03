@@ -15,19 +15,37 @@ export function webpackRustAssetDigest(distDir: string, file: string): string | 
   return /^[\da-f]{64}\/([\da-f]{64})\.wasm\.bin$/u.exec(relative)?.[1];
 }
 
+function ownedWebpackRustAssets(
+  distDir: string,
+  sourcePage: string,
+  assets: Readonly<Record<string, string>>,
+): Set<string> {
+  const key = rustRouteKey(sourcePage);
+  return new Set(
+    Object.values(assets).filter((file) => {
+      return (
+        file.endsWith('.wasm.bin') &&
+        path.basename(path.dirname(file)) === key &&
+        webpackRustAssetDigest(distDir, file) !== undefined
+      );
+    }),
+  );
+}
+
+export function hasTracedWebpackRustAsset(
+  distDir: string,
+  sourcePage: string,
+  assets: Readonly<Record<string, string>>,
+): boolean {
+  return ownedWebpackRustAssets(distDir, sourcePage, assets).size > 0;
+}
+
 export function tracedWebpackRustAsset(
   distDir: string,
   sourcePage: string,
   assets: Readonly<Record<string, string>>,
 ): string {
-  const key = rustRouteKey(sourcePage);
-  const files = new Set(Object.values(assets));
-  const [file, ...others] = [...files].filter((candidate) => {
-    return (
-      path.basename(path.dirname(candidate)) === key &&
-      webpackRustAssetDigest(distDir, candidate) !== undefined
-    );
-  });
+  const [file, ...others] = ownedWebpackRustAssets(distDir, sourcePage, assets);
   if (file === undefined || others.length > 0)
     throw new Error(
       `@stayingupwind/adapter: expected one Webpack Wasm asset for Rust route ${sourcePage}`,

@@ -4,7 +4,11 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { rustRouteKey, tracedWebpackRustAsset } from '../src/rust-routes/webpack-assets.ts';
+import {
+  hasTracedWebpackRustAsset,
+  rustRouteKey,
+  tracedWebpackRustAsset,
+} from '../src/rust-routes/webpack-assets.ts';
 import {
   arkorWasmGlobal,
   collectWasm,
@@ -45,6 +49,27 @@ describe('wasmCollector', () => {
     await writeFile(full, bytes);
     return full;
   }
+
+  it('recognizes only Webpack binaries emitted under the traced route’s own key', () => {
+    const source = '/(handlers)/api/[id]/route';
+    const root = path.join(dir, 'server/chunks/upwind-rust-wasm');
+    const key = rustRouteKey(source);
+    const binary = path.join(root, key, `${ADD_SHA}.wasm.bin`);
+    const unrelated = {
+      otherRoute: path.join(root, rustRouteKey('/other/route'), `${ADD_SHA}.wasm.bin`),
+      ordinary: path.join(root, key, `${ADD_SHA}.wasm`),
+      wrongRoot: path.join(dir, 'public', key, `${ADD_SHA}.wasm.bin`),
+      invalidDigest: path.join(root, key, 'bindings_bg.wasm.bin'),
+    };
+
+    expect(hasTracedWebpackRustAsset(dir, source, unrelated)).toBe(false);
+    expect(hasTracedWebpackRustAsset(dir, source, { ...unrelated, binary })).toBe(true);
+
+    const ambiguous = { binary, second: path.join(root, key, `${'a'.repeat(64)}.wasm.bin`) };
+
+    expect(hasTracedWebpackRustAsset(dir, source, ambiguous)).toBe(true);
+    expect(() => tracedWebpackRustAsset(dir, source, ambiguous)).toThrow('expected one Webpack');
+  });
 
   it('publishes only the Webpack binary traced to the Rust route, outside the Turbopack loader table', async () => {
     const route = '/api/[name]/route';

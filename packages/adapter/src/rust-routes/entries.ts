@@ -186,34 +186,6 @@ async function discover(directory: string, segment: string, discovery: Discovery
   }
 }
 
-/** Resolve ownership from the files that Next actually routes. An independently running
- * preparation cannot republish a stale process-wide snapshot after a newer scan finishes. */
-export async function readRustSourcePages(
-  projectDir: string,
-  distDir = path.join(projectDir, '.next'),
-  extensions: readonly string[] = ['tsx', 'ts', 'jsx', 'js'],
-): Promise<ReadonlySet<string>> {
-  const pages = new Set<string>();
-  const app = await findRustAppDir(projectDir);
-  if (app === undefined) return pages;
-  const routes: RustRouteDirectory[] = [];
-  await discover(app, '', { directories: new Set(), routes, distDir, extensions });
-  for (const route of routes) {
-    if (!route.source || !route.entry || route.conflict !== undefined) continue;
-    const owned = await openOwnedEntry(path.join(route.directory, RUST_ROUTE_ENTRY));
-    if (owned === undefined) continue;
-    try {
-      // The source can be removed while inspecting the wrapper.
-      if ((await lstat(path.join(route.directory, SOURCE))).isFile()) pages.add(route.sourcePage);
-    } catch (error) {
-      if (!missing(error)) throw error;
-    } finally {
-      await owned.handle.close();
-    }
-  }
-  return pages;
-}
-
 export interface PreparedEntry {
   readonly modulePath: string | undefined;
   readonly inventory: GenerationInventory;

@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { watchRustRoutes } from '../src/rust-routes/development.ts';
 import {
   prepareRustRoutes,
-  readRustSourcePages,
   RUST_ROUTE_ENTRY,
   RUST_ROUTES_DIR,
 } from '../src/rust-routes/entries.ts';
@@ -57,7 +56,6 @@ describe('rust App Router entries', () => {
     const scan = await prepareRustRoutes(project, extensions, false);
 
     expect(scan.sourcePages).toStrictEqual(['/(shop)/.well-known/_api/[id]/route']);
-    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set(scan.sourcePages));
 
     const content = await readFile(entry, 'utf8');
 
@@ -80,7 +78,6 @@ describe('rust App Router entries', () => {
     await prepareRustRoutes(project, extensions, false);
 
     await expect(stat(entry)).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
   });
 
   it('does not resurrect a route removed while another build is compiling its wrapper', async () => {
@@ -603,19 +600,15 @@ describe('rust App Router entries', () => {
       // Moving an entire subtree delivers only the directory event to the existing app watcher.
       await rename(staged, segment);
       await vi.waitFor(async () => {
-        await expect(readRustSourcePages(project)).resolves.toStrictEqual(
-          new Set([`/${RUST_ROUTE_ENTRY}/route`]),
+        await expect(readFile(path.join(segment, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+          'function POST(',
         );
       });
 
-      await expect(readFile(path.join(segment, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
-        'function POST(',
-      );
-
       await rename(segment, staged);
-      await vi.waitFor(async () => {
-        await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
-      });
+      const final = await prepareRustRoutes(project, extensions, false);
+
+      expect(final.sourcePages).toStrictEqual([]);
     } finally {
       await close();
     }

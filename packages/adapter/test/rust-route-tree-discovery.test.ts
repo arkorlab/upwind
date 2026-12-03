@@ -1,4 +1,4 @@
-import { watch } from 'node:fs';
+import { existsSync, watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureRustRoutes, watchRustRoutes } from '../src/rust-routes/development.ts';
 import {
   prepareRustRoutes,
-  readRustSourcePages,
   RUST_ROUTE_ENTRY,
   RUST_ROUTE_EXTENSION,
 } from '../src/rust-routes/entries.ts';
@@ -146,13 +145,14 @@ describe('rust App Router directory discovery', () => {
         finish.resolve(undefined);
       }
       await vi.waitFor(
-        async () => {
-          const expected =
-            operation === 'added'
-              ? ['/added/route', '/old/route', '/z-broken/route']
-              : ['/z-broken/route'];
+        () => {
+          const published = ['added', 'old', 'z-broken'].filter((name) =>
+            existsSync(path.join(app, name, RUST_ROUTE_ENTRY)),
+          );
 
-          await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set(expected));
+          expect(published).toStrictEqual(
+            operation === 'added' ? ['added', 'old', 'z-broken'] : ['z-broken'],
+          );
           expect(warn).toHaveBeenCalledTimes(1);
         },
         { timeout: 5000 },
