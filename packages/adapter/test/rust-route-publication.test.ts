@@ -1,5 +1,15 @@
 import type * as fsPromises from 'node:fs/promises';
-import { link, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -119,5 +129,85 @@ describe('rust wrapper publication', () => {
 
     await expect(prepare()).rejects.toThrow('replaced');
     await expect(readFile(entry, 'utf8')).resolves.toBe(authored);
+  });
+
+  const content = 'export default function Page() {return null}';
+  async function replaceWithDirectory() {
+    await rm(entry);
+    await mkdir(entry);
+    await writeFile(path.join(entry, 'page.js'), content);
+  }
+
+  async function expectOriginalDirectory() {
+    await expect(readFile(path.join(entry, 'page.js'), 'utf8')).resolves.toBe(content);
+    await expect(readdir(path.dirname(entry))).resolves.toStrictEqual([RUST_ROUTE_ENTRY]);
+    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
+  }
+
+  it('keeps a directory that replaced a wrapper before discovery', async () => {
+    await prepare();
+    await rm(source);
+    await replaceWithDirectory();
+    const scan = await prepare();
+
+    expect(scan.sourcePages).toStrictEqual([]);
+
+    await expectOriginalDirectory();
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps a directory in place when POSIX rename refuses to replace a reserved file',
+    async () => {
+      const fs = await realFs();
+      await prepare();
+      await rm(source);
+      vi.mocked(rename).mockImplementationOnce(async (file, detached) => {
+        await replaceWithDirectory();
+        await fs.rename(file, detached);
+      });
+      const scan = await prepare();
+
+      expect(scan.sourcePages).toStrictEqual([]);
+
+      await expectOriginalDirectory();
+    },
+  );
+
+  async function allowDirectoryRename(installReplacement?: () => Promise<void>) {
+    const fs = await realFs();
+    await prepare();
+    await rm(source);
+    vi.mocked(rename).mockImplementationOnce(async (file, detached) => {
+      await replaceWithDirectory();
+      // Win32 allows a directory to replace the reserved file. Reproduce this on POSIX too.
+      await rm(detached);
+      await fs.rename(file, detached);
+      await installReplacement?.();
+    });
+  }
+
+  it('restores access to the exact directory on a filesystem that moves it over a file', async () => {
+    await allowDirectoryRename();
+
+    await expect(prepare()).rejects.toThrow('remove the recovery junction');
+    await expect(readFile(path.join(entry, 'page.js'), 'utf8')).resolves.toBe(content);
+  });
+
+  it('retains both versions if a third writer occupies the displaced directory name', async () => {
+    const latest = 'export function POST() {}';
+    await allowDirectoryRename(() => writeFile(entry, latest));
+
+    await expect(prepare()).rejects.toThrow('Check');
+    await expect(readFile(entry, 'utf8')).resolves.toBe(latest);
+
+    const parent = path.dirname(entry);
+    const siblings = await readdir(parent);
+    const preserved = siblings.find((name) => name.startsWith('_upwind-recovery-'));
+
+    expect(preserved).toBeDefined();
+
+    const page = path.join(parent, preserved!, 'page.js');
+
+    await expect(readFile(page, 'utf8')).resolves.toBe(content);
   });
 });

@@ -17,11 +17,12 @@ import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import { jsLiteral } from '../codegen.ts';
 import { isUnder } from '../fs.ts';
+import { detachEntry, preserveDisplacedDirectory } from './detach-entry.ts';
 import {
   collectDependencyDirectories,
+  directoryInputs,
   discoverableAppDirectory,
   fileStamp,
-  watchPathUnavailable,
 } from './watch-paths.ts';
 
 // A compound extension is recognized by Next.js without making *every* .rs file in pages/ a page.
@@ -260,6 +261,7 @@ interface PreparedEntry {
   readonly failed: boolean;
   readonly content: string;
   readonly inputs: ReadonlySet<string>;
+  readonly assetInputs: readonly string[];
   readonly directoryInputs: readonly string[];
 }
 
@@ -283,24 +285,13 @@ interface PrepareOptions {
 }
 
 /** Cargo may know local path dependencies even when its first build produced no artifact. */
-function failedCompilerInputs(error: unknown): string[] {
-  if (!(error instanceof Error) || !('inputs' in error) || !Array.isArray(error.inputs)) return [];
-  return error.inputs.filter(
+function failedCompilerInputs(error: unknown, field: 'inputs' | 'assetInputs'): string[] {
+  if (!(error instanceof Error)) return [];
+  const paths: unknown = Reflect.get(error, field);
+  if (!Array.isArray(paths)) return [];
+  return paths.filter(
     (input: unknown): input is string => typeof input === 'string' && path.isAbsolute(input),
   );
-}
-
-/** Cargo's depfile can name a directory verbatim for build.rs rerun-if-changed directives. */
-async function directoryInputs(files: ReadonlySet<string>): Promise<string[]> {
-  const directories: string[] = [];
-  for (const file of files) {
-    try {
-      if ((await lstat(file)).isDirectory()) directories.push(file);
-    } catch (error) {
-      if (!watchPathUnavailable(error)) throw error;
-    }
-  }
-  return directories;
 }
 
 async function compileEntry(
@@ -312,6 +303,7 @@ async function compileEntry(
   const outputDir = path.join(options.cache, hash(route.sourcePage));
   await cacheDirectory(outputDir, true);
   let body: string;
+  let assetInputs: readonly string[];
   let failed = false;
   const inputs = new Set([sourcePath]);
   try {
@@ -323,13 +315,15 @@ async function compileEntry(
       development: options.development,
     });
     for (const input of built.inputs) inputs.add(input);
+    assetInputs = built.assetInputs ?? [];
     body = wrapper(route.directory, built.modulePath, built.methods);
   } catch (error) {
     if (!options.development) throw error;
     failed = true;
     // An unsuccessful build can lack its dependency trace. Keep just this handler's known inputs.
     if (prior !== undefined) for (const input of prior.inputs) inputs.add(input);
-    for (const input of failedCompilerInputs(error)) inputs.add(input);
+    for (const input of failedCompilerInputs(error, 'inputs')) inputs.add(input);
+    assetInputs = retainedAssetInputs(error, prior);
     const message = error instanceof Error ? error.message : String(error);
     console.error(`@stayingupwind/adapter: ${sourcePath}: ${message}`);
     body = `throw new Error(${jsLiteral(message)});\nexport function GET() {}\n`;
@@ -337,9 +331,16 @@ async function compileEntry(
   return {
     content: `${GENERATED}${hash(body)}\n${body}`,
     inputs,
+    assetInputs,
     failed,
     directoryInputs: options.development ? await directoryInputs(inputs) : [],
   };
+}
+
+function retainedAssetInputs(error: unknown, prior: PreparedEntry | undefined): string[] {
+  const assets = new Set(prior?.assetInputs);
+  for (const input of failedCompilerInputs(error, 'assetInputs')) assets.add(input);
+  return [...assets];
 }
 
 /** An editor or another config process may have changed the entry while Cargo was compiling. */
@@ -401,18 +402,21 @@ async function removeOrphan(
   const replaced = new ChangedRustRouteError(
     `${file} was replaced before the stale wrapper could be removed`,
   );
-  const detached = path.join(path.dirname(file), `.upwind-${randomUUID()}.tmp`);
+  const detached = path.join(path.dirname(file), `_upwind-recovery-${randomUUID()}`);
   let inode: bigint;
   try {
-    inode = (await lstat(file, { bigint: true })).ino;
+    const current = await lstat(file, { bigint: true });
+    if (!current.isFile()) throw replaced;
+    inode = current.ino;
     if (published?.file === file && (published.content !== previous || published.inode !== inode))
       throw replaced;
-    await rename(file, detached);
+    if (!(await detachEntry(file, detached))) throw replaced;
   } catch (error) {
     if (missing(error)) return;
     throw error;
   }
   const info = await lstat(detached, { bigint: true });
+  if (info.isDirectory()) return preserveDisplacedDirectory(file, detached);
   if (info.ino === inode && info.isFile() && (await readFile(detached, 'utf8')) === previous) {
     await rm(detached);
     return;

@@ -72,3 +72,16 @@ async function collectSourceDirectory(input: string, scan: RustRouteScan): Promi
     if (!watchPathUnavailable(error)) throw error;
   }
 }
+
+/** Cargo's depfile can name a directory verbatim for build.rs rerun-if-changed directives. */
+export async function directoryInputs(files: ReadonlySet<string>): Promise<string[]> {
+  const directories: string[] = [];
+  for (const file of files) {
+    try {
+      if ((await lstat(file)).isDirectory()) directories.push(file);
+    } catch (error) {
+      if (!watchPathUnavailable(error)) throw error;
+    }
+  }
+  return directories;
+}

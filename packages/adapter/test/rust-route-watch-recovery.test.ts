@@ -166,4 +166,55 @@ describe('rust route input watches', () => {
       expect(compiler.mock.calls.length).toBeGreaterThan(attempts);
     });
   });
+
+  it.each(['last successful build', 'first failed build'])(
+    'recovers a build script when a new file appears beside an asset from its %s',
+    async (trace) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const script = path.join(project, 'crate', 'build.rs');
+      const config = path.join(project, 'cargo-home', 'config.toml');
+      const banner = path.join(path.dirname(input), 'banner.txt');
+      await mkdir(path.dirname(script));
+      await mkdir(path.dirname(config));
+      await writeFile(config, '');
+      await writeFile(script, trace === 'first failed build' ? 'banner' : 'base');
+      compiler.mockImplementation(async ({ outputDir }) => {
+        const needsBanner = (await readFile(script, 'utf8')) === 'banner';
+        const inputs = [source, script, input, config];
+        let method;
+        try {
+          method = await readFile(needsBanner ? banner : input, 'utf8');
+        } catch {
+          const error = new Error('build script is missing the banner');
+          if (trace === 'first failed build')
+            Object.assign(error, { inputs, assetInputs: [input] });
+          throw error;
+        }
+        return {
+          modulePath: path.join(outputDir, 'route.mjs'),
+          wasmPath: path.join(outputDir, 'route.wasm'),
+          methods: [method],
+          inputs: needsBanner ? [...inputs, banner] : inputs,
+          assetInputs: needsBanner ? [input, banner] : [input],
+        };
+      });
+      const initial = await prepareRustRoutes(project, extensions, true);
+      close = watchRustRoutes(project, extensions, initial);
+      await writeFile(script, 'banner');
+      await vi.waitFor(async () => {
+        await expect(readFile(path.join(app, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+          'build script is missing the banner',
+        );
+      });
+      await delay(150);
+      const before = compiler.mock.calls.length;
+      await writeFile(path.join(path.dirname(config), '.global-cache-journal'), '');
+      await delay(150);
+
+      expect(compiler).toHaveBeenCalledTimes(before);
+
+      await writeFile(banner, 'POST');
+      await expectMethod('POST');
+    },
+  );
 });

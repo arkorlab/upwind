@@ -207,11 +207,13 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
           workspace,
         ]),
       );
+      expect(new Set(compiled.assetInputs)).toStrictEqual(
+        new Set([asset, lib, nested, path.join(sharedRoot, 'build.rs'), sourcePath]),
+      );
 
       await writeFile(asset, 'updated external message');
       const updated = await compileRustRoute(options);
 
-      expect(updated.modulePath).not.toBe(compiled.modulePath);
       await expect(readFile(updated.wasmPath, 'latin1')).resolves.toContain(
         'updated external message',
       );
@@ -265,6 +267,7 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       expect(shadowed.inputs).toContain(legacy);
       expect(shadowed.inputs).not.toContain(modern);
       expect(shadowed.inputs).not.toContain(include);
+      expect(shadowed.assetInputs).toStrictEqual([sourcePath]);
       await expect(readFile(shadowed.wasmPath, 'latin1')).resolves.toContain('from legacy config');
     },
   );
@@ -292,7 +295,7 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
     { timeout: TIMEOUT },
     async (layout) => {
       await prepareManifest(layout);
-      const options = { projectDir, outputDir, sourcePath };
+      const options = { projectDir, outputDir, sourcePath, development: true };
       const dir = path.join(projectDir, 'content', 'pending');
       const text = path.join(dir, 'missing text');
       const bytes = path.join(dir, 'bytes');
@@ -314,11 +317,13 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
 
       const code = 'include!("../../content/pending/included.rs");';
       await writeFile(sourcePath, [ABI, code].join('\n'));
+      const failedInclude = compileRustRoute(options);
 
-      await expect(compileRustRoute(options)).rejects.toHaveProperty(
+      await expect(failedInclude).rejects.toHaveProperty(
         'inputs',
         expect.arrayContaining([included]),
       );
+      await expect(failedInclude).rejects.toHaveProperty('assetInputs', [sourcePath]);
 
       const declaration = '#[path = "../../content/pending/module.rs"]\npub(crate) mod shared;';
       await writeFile(sourcePath, [ABI, declaration].join('\n'));

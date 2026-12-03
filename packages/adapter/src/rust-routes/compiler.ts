@@ -1,6 +1,16 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -30,6 +40,7 @@ interface CompiledRustRoute {
   readonly wasmPath: string;
   readonly methods: string[];
   readonly inputs: string[];
+  readonly assetInputs?: string[];
 }
 
 interface CargoMessage {
@@ -296,7 +307,8 @@ async function publish(staging: string, output: string): Promise<string> {
 async function buildRoute(
   options: RustRouteOptions,
   inputs: Set<string>,
-): Promise<Omit<CompiledRustRoute, 'inputs'>> {
+  assets: Set<string>,
+): Promise<Pick<CompiledRustRoute, 'modulePath' | 'wasmPath' | 'methods'>> {
   const source = path.resolve(options.sourcePath);
   const output = path.resolve(options.outputDir);
   await ensureBuildDirectory(output);
@@ -347,7 +359,7 @@ async function buildRoute(
     ));
   } catch (error) {
     if (error instanceof Error) {
-      await recordDiagnostics(error, workspaceManifest, inputs);
+      await recordDiagnostics(error, workspaceManifest, assets);
       await recordLocalTargets(manifest, exec.cwd, inputs);
     }
     throw error;
@@ -357,7 +369,7 @@ async function buildRoute(
   // Cargo's final depfile already omits registry sources. Included files and build-script inputs
   // can live outside every package, especially in a monorepo.
   const dependencies = await sourceInputs(wasm);
-  for (const file of dependencies) inputs.add(path.resolve(target, file));
+  for (const file of dependencies) assets.add(path.resolve(target, file));
   const staging = await mkdtemp(path.join(output, 'bindgen-'));
   try {
     await run(
@@ -401,17 +413,40 @@ async function buildRoute(
 }
 
 export async function compileRustRoute(options: RustRouteOptions): Promise<CompiledRustRoute> {
-  const inputs = new Set([path.resolve(options.sourcePath)]);
+  const assets = new Set([path.resolve(options.sourcePath)]);
+  const inputs = new Set<string>();
   const output = path.resolve(options.outputDir);
   const intermediate = path.join(path.dirname(output), 'cargo-build');
-  const watchFiles = (): string[] =>
-    [...inputs].filter((file) => !isUnder(output, file) && !isUnder(intermediate, file));
+  async function watchFiles(): Promise<Pick<CompiledRustRoute, 'inputs' | 'assetInputs'>> {
+    for (const file of assets) inputs.add(file);
+    const files = [...inputs].filter((file) => {
+      return (
+        file !== output &&
+        file !== intermediate &&
+        !isUnder(output, file) &&
+        !isUnder(intermediate, file)
+      );
+    });
+    if (options.development !== true) return { inputs: files };
+    // A build script may fail before Cargo can report a new asset beside a previously read file.
+    // Configuration, manifests and absent diagnostic paths remain exact watches.
+    const assetInputs: string[] = [];
+    for (const file of files) {
+      if (!assets.has(file) || [LOCKFILE, MANIFEST].includes(path.basename(file))) continue;
+      try {
+        if ((await stat(file)).isFile()) assetInputs.push(file);
+      } catch {
+        // A missing or inaccessible input still has an exact watch for repair.
+      }
+    }
+    return { inputs: files, assetInputs };
+  }
   try {
     if (options.development === true) await recordCargoConfigInputs(options.projectDir, inputs);
-    const built = await buildRoute(options, inputs);
-    return { ...built, inputs: watchFiles() };
+    const built = await buildRoute(options, inputs, assets);
+    return { ...built, ...(await watchFiles()) };
   } catch (error) {
-    if (error instanceof Error) Object.assign(error, { inputs: watchFiles() });
+    if (error instanceof Error) Object.assign(error, await watchFiles());
     throw error;
   }
 }

@@ -68,7 +68,7 @@ export function watchRustRoutes(
   const suspended = new Set<string>();
   const retryAttempts = new Map<string, number>();
   const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const failedCrateRoots = new Set<string>();
+  let failedInputParents = new Set<string>();
   const unregisteredDirectories = new Set<string>();
   let wantedDirectories = new Set<string>();
   let missingBranches = new Set<string>();
@@ -89,7 +89,7 @@ export function watchRustRoutes(
           name === CARGO_MANIFEST ||
           name === 'Cargo.lock')) ||
       (hasFailedRoutes &&
-        (app || scan.recoveryDirectories.has(directory) || failedCrateRoots.has(directory)))
+        (app || scan.recoveryDirectories.has(directory) || failedInputParents.has(directory)))
     );
   }
 
@@ -150,6 +150,20 @@ export function watchRustRoutes(
     }
   }
 
+  function repairParents(next: RustRouteScan): Set<string> {
+    const parents = new Set<string>();
+    for (const entry of next.entries.values()) {
+      if (!entry.failed) continue;
+      for (const input of entry.inputs) {
+        if (path.basename(input) === CARGO_MANIFEST) parents.add(path.dirname(input));
+      }
+      // A build.rs failure can omit a new file beside one of its previously traced assets.
+      // Keep configuration-only parents (including Cargo home) limited to their exact inputs.
+      for (const asset of entry.assetInputs) parents.add(path.dirname(asset));
+    }
+    return parents;
+  }
+
   function invalidateExpandedDirectories(next: RustRouteScan): boolean {
     const recoveryExpanded = [...next.recoveryDirectories].some(
       (dir) => !scan.recoveryDirectories.has(dir),
@@ -157,15 +171,15 @@ export function watchRustRoutes(
     const addedInputs = [...next.inputDirectories].filter((dir) => !scan.inputDirectories.has(dir));
     for (const dir of addedInputs) changedPaths?.add(dir);
     hasFailedRoutes = false;
-    failedCrateRoots.clear();
+    const previousParents = failedInputParents;
+    failedInputParents = repairParents(next);
     for (const [source, entry] of next.entries) {
       if (!entry.failed) continue;
       hasFailedRoutes = true;
-      for (const input of entry.inputs) {
-        if (path.basename(input) === CARGO_MANIFEST) failedCrateRoots.add(path.dirname(input));
-      }
       if (recoveryExpanded) changedPaths?.add(source);
     }
+    // A repair could have landed during the failed compile, before these parents accepted it.
+    for (const dir of failedInputParents) if (!previousParents.has(dir)) return true;
     return recoveryExpanded || addedInputs.length > 0;
   }
 
