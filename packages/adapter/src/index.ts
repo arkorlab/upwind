@@ -201,7 +201,7 @@ async function onBuildComplete(
   // has no route module in the Function, and the middleware Function has none either, so nothing
   // there would ever read one: shipping them would be bytes in a Function that never opens them.
   const manifests = exported ? [] : await collectManifests(ctx.projectDir, ctx.distDir, id);
-  const collected = await collectWorkerEntrypoints(ctx, workflow.outputs, outDir);
+  const collected = await collectWorkerEntrypoints(ctx, workflow.outputs, outDir, bundler);
   const { entrypoints, sourcePages, edgeEntries } = collected;
   const { prerenders, ...pageBodies } = await collectPageBodies({
     outputs: ctx.outputs,

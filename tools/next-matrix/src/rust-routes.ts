@@ -104,7 +104,7 @@ async function waitForBody(origin: URL, pathname: string, expected: string): Pro
 }
 
 /** Begin with only JavaScript, add the first Rust routes, then edit one without restarting. */
-async function verifyDev(project: string): Promise<void> {
+async function verifyDev(project: string, bundler?: 'webpack'): Promise<void> {
   const adapter = path.join(
     fileURLToPath(new URL('../../..', import.meta.url)),
     'packages/adapter/dist/index.js',
@@ -117,7 +117,8 @@ async function verifyDev(project: string): Promise<void> {
   }
   await rename(routes, parked);
   try {
-    await withNextServer(project, 'dev', { NEXT_ADAPTER_PATH: adapter }, async (origin) => {
+    const args = bundler === 'webpack' ? (['dev', '--webpack'] as const) : (['dev'] as const);
+    await withNextServer(project, args, { NEXT_ADAPTER_PATH: adapter }, async (origin) => {
       assert.equal(await (await request(origin, '/api/js')).text(), 'hello');
       const missing = await request(origin, PLAIN);
       assert.equal(missing.status, NOT_FOUND);
@@ -162,15 +163,16 @@ async function verifyStack(out: string): Promise<void> {
   }
 }
 
-/** The fixture only imports precompiled modules. A surviving Turbopack file loader can break
- * one chunk even when the copy exercised by the first request was rewritten successfully. */
+/** Check every shipped chunk for a surviving filesystem loader or request-time Wasm compiler. */
 async function verifyWasmModules(spec: FunctionSpec, out: string): Promise<void> {
   const { modules } = workerSpec(spec);
   assert.ok(modules.some((module) => module.type === 'wasm'));
   for (const module of modules) {
+    assert.ok(!module.name.endsWith('.wasm.bin'), module.name);
     if (module.type !== 'commonjs' && module.type !== 'esm') continue;
     const code = await readFile(path.join(out, 'blobs', module.blob.sha256), 'utf8');
     assert.doesNotMatch(code, /WebAssembly\.(?:compile|instantiate)Streaming\(/u, module.name);
+    assert.doesNotMatch(code, /__UPWIND_PRECOMPILED_RUST_WASM__|upwind-rust-wasm\//u, module.name);
   }
 }
 
@@ -178,6 +180,7 @@ export async function rustRoutesHold(
   bundle: DeploymentBundle,
   _dependencies: unknown,
   out: string,
+  bundler?: 'webpack',
 ): Promise<string[]> {
   const rust = bundle.entrypoints.filter((entry) => entry.sourceLanguage === 'rust');
   assert.equal(rust.length, RUST_ROUTES);
@@ -192,7 +195,7 @@ export async function rustRoutesHold(
   assert.ok(js);
   assert.equal(js.function, undefined);
   await verifyStack(out);
-  await verifyDev(path.dirname(out));
+  await verifyDev(path.dirname(out), bundler);
   return [];
 }
 

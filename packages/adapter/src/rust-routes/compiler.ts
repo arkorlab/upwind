@@ -20,6 +20,7 @@ import { parseSync } from 'oxc-parser';
 import { exists, isUnder } from '../fs.ts';
 import { adapterRoot } from '../native/adapter-root.ts';
 import { recordCargoConfigInputs } from './cargo-config.ts';
+import { writeWasmImports } from './wasm-imports.ts';
 
 const run = promisify(execFile);
 const MANIFEST = 'Cargo.toml';
@@ -473,12 +474,11 @@ async function buildRoute(
     );
     const methods = routeExports(await readFile(path.join(staging, 'bindings.js'), 'utf8'), source);
     const exports = [...methods].map(([method, name]) => `${name} as ${method}`).join(', ');
-    // A Next.js project can set "type": "commonjs"; bindgen emits ESM, including optional snippets.
-    await writeFile(path.join(staging, 'package.json'), '{"type":"module"}\n');
+    await writeWasmImports(staging);
     await writeFile(
       path.join(staging, 'route.mjs'),
       [
-        'import wasm from "./bindings_bg.wasm?module";',
+        'import wasm from "#upwind-rust-wasm";',
         'import { initSync } from "./bindings.js";',
         'initSync({ module: wasm });',
         `export { ${exports} } from "./bindings.js";`,

@@ -328,7 +328,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ### Rust Route Handler
 
-Upwind では、Turbopack を使う App Router に `route.rs` を置けます。例えば、`app/api/hello/[name]/route.rs`（または `src/app` 配下の同じパス）に次の関数を書きます。
+Upwind では、App Router に `route.rs` を置けます。既定のバンドラーは Turbopack です。Workers 向けの試験的な Webpack ビルドを使う場合は、ルートのランタイムを既定の Node.js にして `next build --webpack` を実行します。例えば、`app/api/hello/[name]/route.rs`（または `src/app` 配下の同じパス）に次の関数を書きます。
 
 ```rust
 use wasm_bindgen::prelude::*;

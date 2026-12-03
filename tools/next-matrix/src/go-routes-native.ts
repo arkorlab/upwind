@@ -13,5 +13,5 @@ export async function withNativeGoApp(
   const next = path.join(project, 'node_modules/next/dist/bin/next');
   const env = { UPWIND_GO_ORACLE: '1', NEXT_ADAPTER_PATH: '', NEXT_TELEMETRY_DISABLED: '1' };
   await run(process.execPath, [next, 'build'], project, { env, timeout: BUILD_MS });
-  await withNextServer(project, 'start', env, check);
+  await withNextServer(project, ['start'], env, check);
 }

@@ -124,6 +124,7 @@ type Holds = (
   bundle: DeploymentBundle,
   dependencies: Dependencies,
   out: string,
+  bundler?: FixtureCoverage['bundler'],
 ) => string[] | Promise<string[]>;
 
 interface Fixture extends FixtureCoverage {
@@ -271,6 +272,7 @@ const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-go-routes': goRoutesHold,
   'next-rust-routes': rustRoutesHold,
   'next-rust-routes-single': singleRustRoutesHold,
+  'next-rust-routes-webpack': rustRoutesHold,
   'next-go-routes-single': singleGoRoutesHold,
   'next-websocket': websocketHolds,
   'next-edge-instrumentation-baseline': instrumentationHolds,
@@ -446,7 +448,7 @@ async function checkOutput(fixture: Fixture, app: string): Promise<string[]> {
       firedOnce(patch, inChunks, 'rewrote nothing this build wrote'),
     ),
   ];
-  return [...problems, ...(await fixture.holds(parsed.data, dependencies, out))];
+  return [...problems, ...(await fixture.holds(parsed.data, dependencies, out, fixture.bundler))];
 }
 
 /**

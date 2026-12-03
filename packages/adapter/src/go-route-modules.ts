@@ -12,6 +12,7 @@ import {
 } from './go-routes/compiler.ts';
 import { adapterRoot } from './native/adapter-root.ts';
 import { readRustSourcePages } from './rust-routes/entries.ts';
+import { withWebpackRustAssets } from './rust-routes/webpack-assets.ts';
 
 interface GoInputs {
   readonly routes: readonly GoRouteSource[];
@@ -91,6 +92,7 @@ export async function collectWorkerEntrypoints(
   ctx: BuildContext,
   outputs: BuildContext['outputs'],
   outDir: string,
+  bundler?: 'webpack' | 'turbopack',
 ): Promise<ReturnType<typeof collectEntrypoints> & { goRoutes?: true; goProxy?: GoProxyModule }> {
   const middleware = outputs.middleware;
   let goProxy: GoProxyModule | undefined;
@@ -113,8 +115,6 @@ export async function collectWorkerEntrypoints(
     (route): route is GoRouteOutput => route.runtime === 'go',
   );
   const rust = await readRustSourcePages(ctx.projectDir);
-  if (goProxy === undefined && routes.length === 0)
-    return collectEntrypoints(outputs, undefined, rust);
   const app =
     routes.length === 0
       ? undefined
@@ -123,8 +123,11 @@ export async function collectWorkerEntrypoints(
           ctx,
           outDir,
         );
+  const collected = collectEntrypoints(outputs, app?.entries, rust);
   return {
-    ...collectEntrypoints(outputs, app?.entries, rust),
+    ...(bundler === 'webpack' && rust.size > 0
+      ? withWebpackRustAssets(collected, ctx.distDir)
+      : collected),
     ...(app !== undefined && { goRoutes: true }),
     ...(goProxy !== undefined && { goProxy }),
   };

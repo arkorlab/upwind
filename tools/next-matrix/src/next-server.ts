@@ -9,14 +9,14 @@ const SHUTDOWN_MS = 5000;
 /** Run the project's own Next.js and wait for its actual bound address. */
 export async function withNextServer(
   project: string,
-  command: 'dev' | 'start',
+  args: readonly ['dev' | 'start', ...string[]],
   env: Readonly<Record<string, string>>,
   check: (origin: URL) => Promise<void>,
 ): Promise<void> {
   const next = path.join(project, 'node_modules/next/dist/bin/next');
   const server = spawn(
     process.execPath,
-    [next, command, '--hostname', '127.0.0.1', '--port', '0'],
+    [next, ...args, '--hostname', '127.0.0.1', '--port', '0'],
     {
       cwd: project,
       env: { ...process.env, ...env },
@@ -31,11 +31,11 @@ export async function withNextServer(
           const local = /Local:\s+(http:\/\/127\.0\.0\.1:\d+)/u.exec(line)?.[1];
           if (local !== undefined) return new URL(local);
         }
-        throw new Error(`next ${command} exited before reporting its local address`);
+        throw new Error(`next ${args.join(' ')} exited before reporting its local address`);
       })(),
       (async (): Promise<never> => {
         await once(AbortSignal.timeout(STARTUP_MS), 'abort');
-        throw new Error(`next ${command} did not report a local address`);
+        throw new Error(`next ${args.join(' ')} did not report a local address`);
       })(),
     ]);
     await check(origin);

@@ -1,11 +1,13 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { rustRouteKey, tracedWebpackRustAsset } from '../src/rust-routes/webpack-assets.ts';
 import {
   arkorWasmGlobal,
+  collectWasm,
   WasmCollector,
   wasmChunks,
   wasmEntrySource,
@@ -43,6 +45,32 @@ describe('wasmCollector', () => {
     await writeFile(full, bytes);
     return full;
   }
+
+  it('publishes only the Webpack binary traced to the Rust route, outside the Turbopack loader table', async () => {
+    const route = '/api/[name]/route';
+    const output = path.join(dir, 'server/chunks/upwind-rust-wasm', rustRouteKey(route));
+    await mkdir(output, { recursive: true });
+    const binary = path.join(output, `${ADD_SHA}.wasm.bin`);
+    await writeFile(binary, ADD);
+    const unrelated = await file('other.wasm', OTHER);
+    const assets = { binary, alias: binary, unrelated };
+
+    expect(tracedWebpackRustAsset(dir, route, assets)).toBe(binary);
+    expect(() => tracedWebpackRustAsset(dir, '/other/route', assets)).toThrow(
+      'expected one Webpack Wasm',
+    );
+
+    const { collector, chunks } = await collectWasm(dir, [binary], []);
+
+    expect(collector.modules.map(({ sha256, globals }) => ({ sha256, globals }))).toStrictEqual([
+      { sha256: ADD_SHA, globals: [arkorWasmGlobal(ADD_SHA)] },
+    ]);
+    expect(chunks).toStrictEqual([]);
+
+    await writeFile(binary, OTHER);
+
+    await expect(collectWasm(dir, [binary], [])).rejects.toThrow('digest mismatch');
+  });
 
   it('ships a module only once something reads it, and never one nothing does', async () => {
     const collector = new WasmCollector();

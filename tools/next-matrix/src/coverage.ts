@@ -138,6 +138,14 @@ export const FIXTURE_COVERAGE = {
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
+  'next-rust-routes-webpack': {
+    sourceFixture: 'next-rust-routes',
+    adapterFile: ADAPTER_FILE,
+    bundler: 'webpack',
+    proofVersions: ['16.5.0'],
+    expected: [WEBPACK_RUNTIME],
+    chunks: [WEBPACK_RUNTIME],
+  },
   'next-websocket': {
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'websocket-response'],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'websocket-response'],

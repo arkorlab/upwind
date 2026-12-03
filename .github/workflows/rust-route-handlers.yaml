@@ -57,3 +57,4 @@ jobs:
       - run: pnpm --filter @stayingupwind/adapter build
       - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes
       - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes-single
+      - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes-webpack
