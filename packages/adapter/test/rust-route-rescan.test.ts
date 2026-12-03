@@ -23,6 +23,7 @@ vi.mock(import('../src/rust-routes/compiler.ts'), () => {
     compileRustRoute: async ({ sourcePath, outputDir }) => {
       return {
         modulePath: path.join(outputDir, 'route.mjs'),
+        inventory: { directories: [], files: ['route.mjs'] },
         wasmPath: path.join(outputDir, 'route.wasm'),
         methods: [await readFile(sourcePath, 'utf8')],
         inputs: [sourcePath],

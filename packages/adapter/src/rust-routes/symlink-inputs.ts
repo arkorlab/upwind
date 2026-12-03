@@ -19,7 +19,7 @@ interface LinkState {
 
 interface CargoLinks {
   readonly targets: Map<string, string>;
-  readonly links: Map<string, string>;
+  readonly links: Map<string, { target: string; device: string; inode: string; changed: string }>;
   readonly graph: string;
   readonly components: Set<string>;
 }
@@ -57,13 +57,23 @@ async function targetOf(
  * intermediate links and the exact destination of a dangling link. No directory is enumerated. */
 async function cargoLinks(files: readonly string[]): Promise<CargoLinks> {
   const targets = new Map<string, string>();
-  const links = new Map<string, string>();
+  const links: CargoLinks['links'] = new Map();
   const checked = new Set<string>();
   async function linkAt(file: string): Promise<string | undefined> {
-    if (checked.has(file)) return links.get(file);
+    if (checked.has(file)) return links.get(file)?.target;
     checked.add(file);
     try {
-      links.set(file, await readlink(file));
+      const target = await readlink(file);
+      // A build can read a different destination even if the original link is restored.
+      // Reading a link changes neither its inode nor its change time.
+      const info = await lstat(file, { bigint: true });
+      if (info.isSymbolicLink())
+        links.set(file, {
+          target,
+          device: info.dev.toString(),
+          inode: info.ino.toString(),
+          changed: info.ctimeNs.toString(),
+        });
     } catch (error) {
       // Regular and missing components are common, including optional Cargo configs.
       const code = (error as NodeJS.ErrnoException).code;
@@ -72,7 +82,7 @@ async function cargoLinks(files: readonly string[]): Promise<CargoLinks> {
       )
         throw error;
     }
-    return links.get(file);
+    return links.get(file)?.target;
   }
   for (const file of files) {
     const target = await targetOf(file, linkAt);
@@ -217,17 +227,11 @@ export async function prepareCargoLinks(
   // An invalid stored path invalidates its fingerprint. Invalid caller-supplied paths still
   // reach Cargo so its source diagnostic remains available to the development watcher.
   const start = known ?? (await usableLinks(seeds)) ?? (await cargoLinks([]));
-  if (!previous && (previous === null || start.links.size > 0))
-    return linkPlan(file, previous, start);
-  let cache = previous?.cache ?? null;
-  if (previous && start.graph !== previous.graph) {
-    cache = createHash('sha256')
-      .update(previous.cache ?? 'initial')
-      .update(previous.graph)
-      .update(start.graph)
-      .digest('hex');
-  }
-  return linkPlan(file, previous, start, cache);
+  if (start.graph === previous?.graph) return linkPlan(file, previous, start, previous.cache);
+  if (previous === undefined && start.links.size === 0)
+    return linkPlan(file, previous, start, null);
+  // Until a graph is published, each build owns its generation and can discard it on failure.
+  return linkPlan(file, previous, start);
 }
 
 export interface CargoInputs {

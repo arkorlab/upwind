@@ -1,7 +1,5 @@
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-
-import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import { jsLiteral } from '../codegen.ts';
 import { isUnder } from '../fs.ts';
@@ -13,9 +11,8 @@ import {
   removeOrphan,
   replaceEntry,
   signedWrapper,
-  withStagedFile,
 } from './detach-entry.ts';
-import { hasGeneratedModule } from './generation.ts';
+import { completeGeneration, type GenerationInventory } from './generation.ts';
 import {
   collectDependencyDirectories,
   consumesRustInput,
@@ -30,7 +27,6 @@ export const RUST_ROUTE_EXTENSION = 'upwind-rust.js';
 export const RUST_ROUTE_ENTRY = `route.${RUST_ROUTE_EXTENSION}`;
 export const RUST_ROUTES_DIR = '.upwind/rust-routes';
 const SOURCE = 'route.rs';
-const ENTRY_LIST = 'entries.json';
 
 function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -46,19 +42,7 @@ async function sourceStamp(file: string): Promise<string> {
   throw new ChangedRustRouteError(`${file} was moved while preparing the route`);
 }
 
-async function optionalFile(file: string): Promise<string | undefined> {
-  try {
-    if (!(await lstat(file)).isFile())
-      throw new Error(`@stayingupwind/adapter: ${file} must be a regular file`);
-    return await readFile(file, 'utf8');
-  } catch (error) {
-    if (missing(error)) return undefined;
-    throw error;
-  }
-}
-
-/** A cache path can originate in the app checkout. Never follow its symlinks to write a wrapper
- * generation or remove a stale manifest from another project. */
+/** Cache directories from the checkout must not redirect generated output to another project. */
 async function cacheDirectory(directory: string, required: boolean): Promise<boolean> {
   try {
     if ((await lstat(directory)).isDirectory()) return true;
@@ -67,20 +51,6 @@ async function cacheDirectory(directory: string, required: boolean): Promise<boo
     if (!missing(error)) throw error;
   }
   return false;
-}
-
-export async function readRustSourcePages(projectDir: string): Promise<ReadonlySet<string>> {
-  const cache = path.join(projectDir, RUST_ROUTES_DIR);
-  if (!(await cacheDirectory(path.dirname(cache), false)) || !(await cacheDirectory(cache, false)))
-    return new Set();
-  const file = path.join(cache, ENTRY_LIST);
-  const text = await optionalFile(file);
-  if (text === undefined) return new Set();
-  const pages: unknown = JSON.parse(text);
-  if (!Array.isArray(pages) || pages.some((page) => typeof page !== 'string')) {
-    throw new Error(`@stayingupwind/adapter: invalid Rust route list in ${file}`);
-  }
-  return new Set<string>(pages);
 }
 
 /** Next.js gives the project-root app directory precedence over src/app. */
@@ -216,8 +186,37 @@ async function discover(directory: string, segment: string, discovery: Discovery
   }
 }
 
+/** Resolve ownership from the files that Next actually routes. An independently running
+ * preparation cannot republish a stale process-wide snapshot after a newer scan finishes. */
+export async function readRustSourcePages(
+  projectDir: string,
+  distDir = path.join(projectDir, '.next'),
+  extensions: readonly string[] = ['tsx', 'ts', 'jsx', 'js'],
+): Promise<ReadonlySet<string>> {
+  const pages = new Set<string>();
+  const app = await findRustAppDir(projectDir);
+  if (app === undefined) return pages;
+  const routes: RustRouteDirectory[] = [];
+  await discover(app, '', { directories: new Set(), routes, distDir, extensions });
+  for (const route of routes) {
+    if (!route.source || !route.entry || route.conflict !== undefined) continue;
+    const owned = await openOwnedEntry(path.join(route.directory, RUST_ROUTE_ENTRY));
+    if (owned === undefined) continue;
+    try {
+      // The source can be removed while inspecting the wrapper.
+      if ((await lstat(path.join(route.directory, SOURCE))).isFile()) pages.add(route.sourcePage);
+    } catch (error) {
+      if (!missing(error)) throw error;
+    } finally {
+      await owned.handle.close();
+    }
+  }
+  return pages;
+}
+
 export interface PreparedEntry {
   readonly modulePath: string | undefined;
+  readonly inventory: GenerationInventory;
   readonly sourceStamp: string;
   readonly failed: boolean;
   readonly content: string;
@@ -272,6 +271,7 @@ async function compileEntry(
   const outputDir = path.join(options.cache, rustRouteKey(route.sourcePage));
   await cacheDirectory(outputDir, true);
   let modulePath: string | undefined;
+  let inventory: GenerationInventory = { directories: [], files: [] };
   let body: string;
   let assetInputs: readonly string[];
   let failed = false;
@@ -289,6 +289,7 @@ async function compileEntry(
     sourceInputs = built.sourceInputs ?? [];
     assetInputs = built.assetInputs ?? [];
     modulePath = built.modulePath;
+    inventory = built.inventory;
     body = wrapper(route.directory, modulePath, built.methods);
   } catch (error) {
     if (!options.development) throw error;
@@ -304,6 +305,7 @@ async function compileEntry(
   }
   return {
     modulePath,
+    inventory,
     content: signedWrapper(body),
     inputs,
     sourceInputs,
@@ -333,7 +335,10 @@ async function reusableEntry(
   if (cached.failed && refresh?.healthyOnly === true) return true;
   if ((cached.failed && refresh?.directoryScan !== true) || consumesRustInput(cached, changes))
     return false;
-  return cached.modulePath === undefined || (await hasGeneratedModule(cached.modulePath));
+  return (
+    cached.modulePath === undefined ||
+    (await completeGeneration(path.dirname(cached.modulePath), cached.inventory))
+  );
 }
 
 async function preparedEntry(
@@ -362,6 +367,23 @@ async function preparedEntry(
   });
 }
 
+function reportRouteConflict(
+  source: string,
+  conflict: string,
+  options: PrepareOptions,
+  scan: RustRouteScan,
+): void {
+  const error = new Error(
+    `@stayingupwind/adapter: ${source} conflicts with ${path.basename(conflict)}`,
+  );
+  if (!options.development) throw error;
+  // Watch both files so removing either declaration enables the surviving route.
+  scan.inputs.add(source);
+  scan.inputs.add(conflict);
+  scan.sourceInputs.add(source);
+  console.error('@stayingupwind/adapter: cannot prepare Rust route:', error);
+}
+
 async function prepareEntry(
   route: RustRouteDirectory,
   options: PrepareOptions,
@@ -379,10 +401,8 @@ async function prepareEntry(
         await removeOrphan(file, previous, options, options.published);
         if (!route.source) await checkSourceAbsent(source);
       }
-      if (route.source)
-        throw new Error(
-          `@stayingupwind/adapter: ${path.join(route.directory, SOURCE)} conflicts with ${route.conflict}`,
-        );
+      if (route.conflict !== undefined && route.source)
+        reportRouteConflict(source, path.join(route.directory, route.conflict), options, scan);
       return;
     }
     const built = await preparedEntry(route, options, previous);
@@ -394,23 +414,6 @@ async function prepareEntry(
     for (const input of built.sourceInputs) scan.sourceInputs.add(input);
   } finally {
     await previous?.handle.close();
-  }
-}
-
-async function writeManifest(
-  cache: string,
-  pages: readonly string[],
-  existingCache: boolean,
-): Promise<void> {
-  const file = path.join(cache, ENTRY_LIST);
-  if (pages.length === 0) {
-    if (existingCache) await rm(file, { force: true });
-    return;
-  }
-  const json = `${JSON.stringify(pages.toSorted(compareCodeUnits))}\n`;
-  if ((await optionalFile(file)) !== json) {
-    await mkdir(cache, { recursive: true });
-    await withStagedFile(file, json, (temporary) => rename(temporary, file));
   }
 }
 
@@ -427,7 +430,9 @@ function refreshFor(
   const sameDirectories =
     discovery.directories.size === previous.directories.size &&
     [...discovery.directories].every((dir) => previous.directories.has(dir));
-  const sources = discovery.routes.filter(({ source }) => source);
+  const sources = discovery.routes.filter(
+    ({ source, conflict }) => source && conflict === undefined,
+  );
   const sameRoutes =
     sources.length === previous.entries.size &&
     sources.every(({ directory }) => previous.entries.has(path.join(directory, SOURCE)));
@@ -468,12 +473,12 @@ async function prepareOnce(
   const existingCache =
     (await cacheDirectory(path.dirname(cache), required)) &&
     (await cacheDirectory(cache, required));
+  if (required && !existingCache) await mkdir(cache, { recursive: true });
   const reuse = refreshFor(discovery, refresh, existingCache);
   for (const route of routes) {
     await prepareEntry(route, { projectDir, cache, development, refresh: reuse, published }, scan);
   }
   if (development) await collectDependencyDirectories(scan);
-  await writeManifest(cache, scan.sourcePages, existingCache);
   return scan;
 }
 

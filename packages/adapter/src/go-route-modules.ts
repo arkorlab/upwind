@@ -11,7 +11,7 @@ import {
   type GoRouteSource,
 } from './go-routes/compiler.ts';
 import { adapterRoot } from './native/adapter-root.ts';
-import { readRustSourcePages } from './rust-routes/entries.ts';
+import { readRustSourcePages, RUST_ROUTE_EXTENSION } from './rust-routes/entries.ts';
 import { withWebpackRustAssets } from './rust-routes/webpack-assets.ts';
 
 interface GoInputs {
@@ -114,7 +114,10 @@ export async function collectWorkerEntrypoints(
   const routes = outputs.appRoutes.filter(
     (route): route is GoRouteOutput => route.runtime === 'go',
   );
-  const rust = await readRustSourcePages(ctx.projectDir);
+  // Only a build that registered the compound extension could have routed a Rust wrapper.
+  const rust = ctx.config.pageExtensions.includes(RUST_ROUTE_EXTENSION)
+    ? await readRustSourcePages(ctx.projectDir, ctx.distDir, ctx.config.pageExtensions)
+    : new Set<string>();
   const app =
     routes.length === 0
       ? undefined

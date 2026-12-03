@@ -10,6 +10,7 @@ import {
 } from './entries.ts';
 import {
   appDeclaration,
+  appWatchDirectories,
   changedRouteConsumers,
   conventionalBuildDirectory,
   directoryIdentity,
@@ -17,10 +18,13 @@ import {
   existingDirectory,
   generatedEntryStagingFile,
   generatedTree,
+  hasFailedRustRoute,
   hasRegularFile,
   inputStamp,
   repairParents,
   requiresInputCheck,
+  routeMembershipChanged,
+  rustWatchDirectories,
   sourceInput,
   trackedInputConfirmations,
   watchPathUnavailable,
@@ -60,6 +64,11 @@ export function watchRustRoutes(
   type RefreshReason = keyof typeof REFRESH_PRIORITY;
   type FileReason = Exclude<RefreshReason, 'tree'>;
   let pending: RefreshReason | undefined;
+  let pendingTree = false;
+  const observedSources = new Map<string, boolean>();
+  const appCandidates = new Set(
+    ['app', 'src', 'src/app'].map((name) => path.join(projectDir, name)),
+  );
   const eventsDuringBuild = new Map<string, boolean>();
   const probedPaths = new Map<string, 'present' | 'removed' | 'restored'>();
   let probing = false;
@@ -186,7 +195,7 @@ export function watchRustRoutes(
     const full =
       name === CARGO_MANIFEST || name === CARGO_LOCK || (!tracked && name.endsWith('.rs'));
     recordEvent(file, full, tracked || declaration);
-    if (declaration) schedule('tree');
+    if (declaration) schedule('tree', routeMembershipChanged(file, event, scan, observedSources));
   }
 
   function checkBuildEvents(): void {
@@ -230,6 +239,10 @@ export function watchRustRoutes(
       return;
     }
     const file = path.join(directory, name);
+    if (event === 'rename' && scan.directories.size === 0 && appCandidates.has(file)) {
+      schedule('tree');
+      return;
+    }
     if (missingBranches.has(file)) {
       for (const dir of suspended) resetRetry(dir);
       scheduleFullRefresh();
@@ -255,13 +268,7 @@ export function watchRustRoutes(
 
     const previousParents = failedInputParents;
     failedInputParents = repairParents(next);
-    hasFailedRoutes = false;
-    for (const entry of next.entries.values()) {
-      if (entry.failed) {
-        hasFailedRoutes = true;
-        break;
-      }
-    }
+    hasFailedRoutes = hasFailedRustRoute(next);
     // A failed build can newly declare an output directory on every run. Install its watches,
     // but charge the automatic registration check to the same budget as other in-flight changes.
     for (const dir of addedInputs) queueFile(dir, false, hasFailedRoutes ? 'probe' : 'input');
@@ -413,8 +420,9 @@ export function watchRustRoutes(
 
   function updateWatchers(next: RustRouteScan, independentMoves?: ReadonlySet<string>): void {
     const expanded = invalidateExpandedDirectories(next);
+    const appWatches = appWatchDirectories(projectDir, next);
     const previousAppWatches = new Map(
-      [...next.directories].map((dir) => [dir, watchers.get(dir)?.watcher]),
+      [...appWatches].map((dir) => [dir, watchers.get(dir)?.watcher]),
     );
     // An input can be edited after Cargo reads it but before its first parent watch is installed.
     // Re-read newly covered file inputs once. Route sources have a separate publication stamp.
@@ -427,17 +435,11 @@ export function watchRustRoutes(
       );
     });
     scan = next;
+    observedSources.clear();
     for (const dir of unregisteredDirectories) {
       if (next.directories.has(dir) || !existingDirectory(dir)) unregisteredDirectories.delete(dir);
     }
-    wantedDirectories = new Set([
-      ...next.directories,
-      ...next.recoveryDirectories,
-      ...next.inputDirectories,
-    ]);
-    for (const input of next.inputs) {
-      if (!generatedTree(input, next)) wantedDirectories.add(path.dirname(input));
-    }
+    wantedDirectories = rustWatchDirectories(next, appWatches);
     const attached = bindWantedDirectories();
     checkAppWatches(previousAppWatches, independentMoves);
     checkRegisteredInputs(uncovered, attached);
@@ -459,6 +461,7 @@ export function watchRustRoutes(
     };
     invalidateAll = false;
     pending = undefined;
+    pendingTree = false;
     changedPaths = new Set();
     try {
       const next = await prepareRustRoutes(projectDir, extensions, true, { refresh: batch });
@@ -486,14 +489,14 @@ export function watchRustRoutes(
 
   function startRefresh(): void {
     timer = undefined;
-    let healthyOnly = false;
+    let healthyOnly = sourceRetries === undefined;
     if (pending === 'source') {
       if (sourceRetries === MAX_SOURCE_RETRIES || sourceRetries === undefined) {
         // A failing build can rewrite its own source at the same time that a developer edits a
         // healthy sibling. Keep the successful consumers of this batch responsive, including
         // consumers of a shared Cargo input, without invoking the failing producer again.
         const consumers = changedRouteConsumers(scan, changedPaths);
-        healthyOnly = consumers.healthy;
+        healthyOnly = pendingTree || consumers.healthy;
         if (sourceRetries !== undefined && consumers.failed) {
           sourceRetries = undefined;
           console.warn(
@@ -520,10 +523,11 @@ export function watchRustRoutes(
     timer.unref();
   }
 
-  function schedule(reason: RefreshReason): void {
+  function schedule(reason: RefreshReason, structural = reason === 'tree'): void {
     // A failing build script can leave a different real output on every invocation. Bound
     // the whole chain, including probes separated by directory-only discovery passes.
     if (reason === 'probe' && remainingProbes === 0) return;
+    if (structural) pendingTree = true;
     if (pending === undefined || REFRESH_PRIORITY[reason] > REFRESH_PRIORITY[pending])
       pending = reason;
     schedulePending();
@@ -563,7 +567,7 @@ export async function configureRustRoutes(
   const scan = await prepareRustRoutes(projectDir, extensions, development, {
     distDir: config.distDir,
   });
-  if (scan.sourcePages.length === 0 && (!development || scan.directories.size === 0)) return;
+  if (!development && scan.sourcePages.length === 0) return;
   if (!extensions.includes(RUST_ROUTE_EXTENSION)) {
     config.pageExtensions = [...extensions, RUST_ROUTE_EXTENSION];
   }

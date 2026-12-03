@@ -5,7 +5,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { compileRustRoute } from '../src/rust-routes/compiler.ts';
 import { watchRustRoutes } from '../src/rust-routes/development.ts';
 import {
   prepareRustRoutes,
@@ -13,8 +12,9 @@ import {
   RUST_ROUTE_ENTRY,
   RUST_ROUTES_DIR,
 } from '../src/rust-routes/entries.ts';
+import type { FixtureCompiler } from './fixtures/rust-compiler-output.ts';
 
-const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
+const compiler = vi.hoisted(() => vi.fn<FixtureCompiler>());
 vi.mock(import('../src/rust-routes/compiler.ts'), async () => {
   const { withCompilerOutput } = await import('./fixtures/rust-compiler-output.ts');
   return { compileRustRoute: withCompilerOutput(compiler) };
@@ -266,17 +266,35 @@ describe('rust App Router entries', () => {
     const dependency = path.join(project, 'local-crate', 'src', 'lib.rs');
     await mkdir(path.dirname(dependency), { recursive: true });
     await writeFile(dependency, 'invalid Rust');
-    compiler.mockRejectedValueOnce(
-      Object.assign(new Error('invalid local crate'), { inputs: [dependency] }),
-    );
+    const valid = 'pub const ANSWER: u8 = 42;';
+    let failures = 0;
+    compiler.mockImplementation(async ({ outputDir }) => {
+      if ((await readFile(dependency, 'utf8')) !== valid) {
+        failures += 1;
+        throw Object.assign(new Error(`invalid local crate, attempt ${failures}`), {
+          inputs: [dependency],
+        });
+      }
+      return {
+        methods: ['GET'],
+        inputs: [dependency],
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+      };
+    });
     const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
     try {
       const scan = await prepareRustRoutes(project, extensions, true);
       const close = watchRustRoutes(project, extensions, scan);
       try {
-        await expect(readFile(entry, 'utf8')).resolves.toContain('invalid local crate');
+        // Wait until the initial check of the newly attached input has published its error.
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain(
+            'invalid local crate, attempt 2',
+          );
+        });
 
-        await writeFile(dependency, 'pub const ANSWER: u8 = 42;');
+        await writeFile(dependency, valid);
         await vi.waitFor(async () => {
           await expect(readFile(entry, 'utf8')).resolves.toContain(
             'function GET(request, context)',

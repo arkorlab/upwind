@@ -1,10 +1,11 @@
-import { type BigIntStats, lstatSync, readdirSync, statSync } from 'node:fs';
+import { type BigIntStats, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { isUnder } from '../fs.ts';
 import type { PreparedEntry, RustRouteScan } from './entries.ts';
 
+const CARGO_MANIFEST = 'Cargo.toml';
 const BUILD_DIRECTORIES = new Set(['.arkor', '.git', '.next', '.upwind', 'node_modules']);
 const UNAVAILABLE_WATCH_PATH = new Set(['EACCES', 'ENOENT', 'ENOTDIR', 'EPERM']);
 // publish() writes a randomUUID()-named sibling before linking or renaming it into place.
@@ -37,6 +38,42 @@ export function existingDirectory(file: string): boolean {
     // Permissions and parent directories can change between the event and lstat.
     return false;
   }
+}
+
+/** A Pages Router project can acquire either app root after startup. Watch only project-local
+ * parents and only for their candidate children, even if src is a symlink. */
+export function appWatchDirectories(projectDir: string, scan: RustRouteScan): Iterable<string> {
+  if (scan.directories.size > 0) return scan.directories;
+  const src = path.join(projectDir, 'src');
+  try {
+    if (
+      directoryIdentity(src) !== undefined &&
+      isUnder(realpathSync(projectDir), realpathSync(src))
+    )
+      return [projectDir, src];
+  } catch {
+    // A moved src directory is rediscovered from the project root.
+  }
+  return [projectDir];
+}
+
+/** An atomic save can rename the same source on every failed build. Only a change in route
+ * membership needs independent discovery after the source retry limit. */
+export function routeMembershipChanged(
+  file: string,
+  event: string,
+  scan: RustRouteScan,
+  observed: Map<string, boolean>,
+): boolean {
+  if (event !== 'rename') return false;
+  const name = path.basename(file);
+  // Native route and page declarations can introduce or remove a conflict. Cargo's files
+  // affect compilation but do not change which directory owns the route.
+  if (name !== 'route.rs') return name !== CARGO_MANIFEST && name !== 'Cargo.lock';
+  const present = inputStamp(file) !== undefined;
+  const previous = observed.get(file) ?? scan.entries.has(file);
+  observed.set(file, present);
+  return previous !== present;
 }
 
 export function inputStamp(input: string): string | undefined {
@@ -110,13 +147,31 @@ export function repairParents(next: RustRouteScan): Set<string> {
   for (const entry of next.entries.values()) {
     if (!entry.failed) continue;
     for (const input of entry.inputs) {
-      if (path.basename(input) === 'Cargo.toml') parents.add(path.dirname(input));
+      if (path.basename(input) === CARGO_MANIFEST) parents.add(path.dirname(input));
     }
     // A build.rs failure can omit a new file beside one of its previously traced assets.
     // Keep configuration-only parents (including Cargo home) limited to their exact inputs.
     for (const asset of entry.assetInputs) parents.add(path.dirname(asset));
   }
   return parents;
+}
+
+export function hasFailedRustRoute(scan: RustRouteScan): boolean {
+  for (const entry of scan.entries.values()) if (entry.failed) return true;
+  return false;
+}
+
+/** Watch each source/input parent so replacing a file atomically keeps its watcher alive. */
+export function rustWatchDirectories(
+  scan: RustRouteScan,
+  appDirectories: Iterable<string>,
+): Set<string> {
+  const directories = new Set([...scan.recoveryDirectories, ...scan.inputDirectories]);
+  for (const dir of appDirectories) directories.add(dir);
+  for (const input of scan.inputs) {
+    if (!generatedTree(input, scan)) directories.add(path.dirname(input));
+  }
+  return directories;
 }
 
 export function watchPathUnavailable(error: unknown): boolean {
@@ -146,7 +201,7 @@ export function appDeclaration(
   if (name === 'route.rs') return true;
   if (!scan.entries.has(path.join(directory, 'route.rs'))) return false;
   return (
-    name === 'Cargo.toml' ||
+    name === CARGO_MANIFEST ||
     name === 'Cargo.lock' ||
     name === 'route.go' ||
     extensions.some((extension) => name === `page.${extension}` || name === `route.${extension}`)
