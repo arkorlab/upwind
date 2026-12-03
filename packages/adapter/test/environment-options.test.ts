@@ -27,6 +27,21 @@ describe("the default export's options", () => {
     expect(environmentOptions()).toStrictEqual({ functions: { splitRouting: true } });
   });
 
+  it('offers size budgets to opted-in deployments on a host that can route split Functions', () => {
+    vi.stubEnv('UPWIND_BUILD_SPLIT_ROUTING', '');
+    vi.stubEnv('UPWIND_DEPLOY_FUNCTION_SPLIT', '1');
+    vi.stubEnv('UPWIND_CACHE_HOST_MODULE', HOST);
+
+    expect(environmentOptions().functions).toBeUndefined();
+
+    vi.stubEnv('UPWIND_BUILD_SPLIT_ROUTING', '1');
+
+    expect(environmentOptions().functions).toStrictEqual({
+      splitRouting: true,
+      split: { maxMiB: 40, maxCodeMiB: 20, projects: 'opted-in' },
+    });
+  });
+
   it('are the cache host a deploy names, and what it leaves out of a Function beside it', () => {
     vi.stubEnv('UPWIND_CACHE_HOST_MODULE', HOST);
 

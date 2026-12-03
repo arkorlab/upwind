@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_DEPLOY_FUNCTION_SPLIT_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
 } from '@stayingupwind/core/paas';
 
@@ -236,6 +237,7 @@ async function buildAdapterEnv(
   return {
     [ADAPTER_PATH_ENV]: adapter,
     ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
+    ...(own && run.forDeploy === true && { [UPWIND_DEPLOY_FUNCTION_SPLIT_ENV]: '1' }),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
     ...(await cacheHostEnv(projectDir, adapter, run)),
   };

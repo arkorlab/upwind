@@ -1,16 +1,21 @@
 import {
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_DEPLOY_FUNCTION_SPLIT_ENV,
   UPWIND_UNSHIPPED_OUTPUTS_ENV,
   UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV,
 } from '@stayingupwind/core/paas';
 
 import type { UnshippedPrerenderBodies } from './page-bodies.ts';
+import type { FunctionRoutingOptions } from './split.ts';
 
 const KIB = 1024;
 const MIB = KIB * KIB;
 /** The most the host's reader returns whole (`createBundleBlobReader`), in MiB. */
 const READER_MAX_MIB = 32;
+
+/** Size budgets for projects that opt in to splitting on a standalone Workers deploy. */
+const DEPLOY_SPLIT = { maxMiB: 40, maxCodeMiB: 20, projects: 'opted-in' } as const;
 
 /**
  * The completed page bodies a build beside a named cache host may leave to the host's bundle
@@ -24,7 +29,7 @@ const UNSHIPPED_BODY_RANGE = { minBytes: MIB, maxBytes: READER_MAX_MIB * MIB } a
  * outputs left out of the Functions.
  */
 interface EnvironmentOptions {
-  readonly functions?: { readonly splitRouting: true };
+  readonly functions?: FunctionRoutingOptions;
   readonly cacheHostModule?: string;
   readonly unshippedOutputs?: 'prefetch-segments';
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies;
@@ -55,15 +60,20 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
 
 /**
  * The CLI declares split routing so the default adapter can give Go handlers their own Worker
- * in a mixed app. Independently, a named cache host can serve prefetch segments and completed
- * page bodies from bundle storage. Its `createBundleBlobReader` handles bodies that would put a
- * Function over its size limit. Hosts without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV`
- * to `none`.
+ * in a mixed app. A deploy also offers size-based splitting. A named cache host can serve prefetch
+ * segments and completed page bodies from bundle storage. Its `createBundleBlobReader` handles
+ * bodies that would put a Function over its size limit. Hosts without a reader set
+ * `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`.
  */
 export function environmentOptions(): EnvironmentOptions {
   const routing: EnvironmentOptions =
     process.env[UPWIND_BUILD_SPLIT_ROUTING_ENV] === '1'
-      ? { functions: { splitRouting: true } }
+      ? {
+          functions: {
+            splitRouting: true,
+            ...(process.env[UPWIND_DEPLOY_FUNCTION_SPLIT_ENV] === '1' && { split: DEPLOY_SPLIT }),
+          },
+        }
       : {};
   const cacheHostModule = process.env[UPWIND_CACHE_HOST_MODULE_ENV];
   if (cacheHostModule === undefined || cacheHostModule === '') {
