@@ -51,6 +51,7 @@
     "next-16-4-3": "npm:next@16.4.3",
     "next-16-4-4": "npm:next@16.4.4",
     "next-16-4-5": "npm:next@16.4.5",
+    "next-16-4-6": "npm:next@16.4.6",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
