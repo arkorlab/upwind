@@ -64,7 +64,7 @@ export const DURABLE_OBJECT_BUNDLE_VERSION = 5;
 export const DURABLE_OBJECT_SPLIT_BUNDLE_VERSION = 6;
 
 /** Declarations, class Functions and version must all describe the same namespace capabilities.
- * Workflow versions may carry either kind of object alongside their required Workflow classes.
+ * Workflow and Go Proxy versions can carry either kind of registered object.
  */
 export function durableObjectBundleIssue(
   bundle: {
@@ -72,7 +72,7 @@ export function durableObjectBundleIssue(
     readonly durableObjects?: readonly DurableObjectDeclaration[] | undefined;
     readonly functions: { readonly durableObjects?: Readonly<Record<string, unknown>> | undefined };
   },
-  workflowVersion = false,
+  allowsOptionalObjects = false,
 ): string | undefined {
   const declarations = bundle.durableObjects ?? [];
   const functions = Object.keys(bundle.functions.durableObjects ?? {});
@@ -88,7 +88,7 @@ export function durableObjectBundleIssue(
     bundle.v,
   );
   if (
-    (!workflowVersion &&
+    (!allowsOptionalObjects &&
       (objectVersion !== carriesObjects || containerVersion !== carriesContainers)) ||
     declarations.length !== functions.length ||
     declarations.some(
@@ -97,6 +97,6 @@ export function durableObjectBundleIssue(
     (!carriesObjects &&
       (bundle.durableObjects !== undefined || bundle.functions.durableObjects !== undefined))
   )
-    return 'Durable Object declarations and Functions must match, at bundle version 5 through 10; Containers require 7 through 10';
+    return 'Durable Object declarations and Functions must match, at bundle version 5 through 10 or 13/14; Containers require 7 through 10 or 13/14';
   return undefined;
 }

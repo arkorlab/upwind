@@ -289,6 +289,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 | `next/og`                                                         | Drawn by the build, or by the Function where the route is dynamic                  |
 | WebAssembly                                                       | Compiled once, at upload                                                           |
 | Go Route Handlers (experimental)                                  | Compiled to WebAssembly ([below](#go-route-handlers))                              |
+| Go Proxy (experimental)                                           | Dedicated Worker, with support for conditional [matchers](#go-proxy-on-workers)    |
 | `instrumentation.ts`, Draft Mode                                  |                                                                                    |
 | `basePath`, `trailingSlash`, `i18n`                               |                                                                                    |
 | Static export (`output: 'export'`)                                | The same bundle, with the server parts empty                                       |
@@ -342,6 +343,54 @@ The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARC
 </details>
 
 [go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+
+### Go Proxy on Workers
+
+With Next.js `16.5.0` (also tested with `16.5.0-rc.5` and `16.5.0-rc.6`), enable `experimental.goRoutes` and place
+`proxy.go` beside the App Router's `app` directory, in the project root or in `src`.
+The same Turbopack and Go toolchain requirements apply. A Proxy can run on its own or
+alongside Go Route Handlers. This Proxy adds a response header to account pages.
+
+```go
+package proxy
+
+import (
+	"net/http"
+	"next/go/proxy"
+)
+
+var Config = proxy.Config{Matcher: []proxy.Matcher{{Source: "/account/:path*"}}}
+
+func Proxy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("x-account-page", "1")
+	proxy.Next(w)
+}
+```
+
+Go runs in a dedicated Worker. A path matcher limits which requests pay its startup cost.
+Path matching follows the Adapter API router's case-insensitive default. For example,
+the matcher above also runs on `/ACCOUNT/settings`. Next.js 16.5.0's `next start` matches pathname case.
+Omitting the matcher runs the Proxy on every eligible path. For a conditional matcher,
+a small JavaScript handler checks `Has` and `Missing` on candidate paths before invoking Go.
+Apps without a Go Proxy keep their existing Workers and routing.
+
+When a query key appears more than once, a matcher with a `Value` tests its last value,
+as in Next.js. Go's `r.URL.Query().Get` and JavaScript's `URLSearchParams.get` read the first.
+For authorization that depends on a query parameter, match the path and check all values
+inside the Proxy so the authorization check runs for every request to that path.
+
+A Go Proxy that returns `300 Multiple Choices` with a `Location` header keeps its response body,
+as it does in Next.js’s native Adapter API executable. The Go transport in `next start` discards that body.
+
+Workers can combine repeated request header fields. When a header used in a Proxy condition
+has an ambiguous combined value, the request receives HTTP 400. This includes comma-separated
+values in a single ordinary condition header, such as `Accept-Language: en-US, en;q=0.9`
+when the matcher tests `Accept-Language`. Repeated occurrences of a condition cookie
+are also rejected. In an app with both Go features, Go Route Handlers apply these checks
+even when the Proxy is skipped. The Workers target supports all-Worker apps; a Go Proxy cannot
+be used with app functions that require a native Node.js container.
+[Next.js Go Proxy reference](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
+· [Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
 
 ## Storage
 

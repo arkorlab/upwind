@@ -1,5 +1,6 @@
 import {
   type Entrypoint,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
   ONE_PASS_SPLIT_BUNDLE_VERSION,
   type Prerender,
 } from '@stayingupwind/core/bundle';
@@ -60,7 +61,7 @@ export async function goFunctionLayout<
   const placements = new Map([...go].map((id) => [id, 'app-2']));
   const initial: M = {
     ...manifest,
-    v: ONE_PASS_SPLIT_BUNDLE_VERSION,
+    v: context.hasGoProxy === true ? GO_PROXY_SPLIT_BUNDLE_VERSION : ONE_PASS_SPLIT_BUNDLE_VERSION,
     entrypoints: placedEntrypoints(manifest.entrypoints, placements),
   };
   const planned = await layOutAppFunctions({ ...js, isolateGoRoutes: false }, initial, budget, {

@@ -1,0 +1,10 @@
+package gate
+
+import (
+	"net/http"
+	"next/go/proxy"
+)
+
+var Config = proxy.Config{Matcher: []proxy.Matcher{{Source: "/probe/:path*"}}}
+
+func Proxy(w http.ResponseWriter, r *http.Request) { respond(w, r) }

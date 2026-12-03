@@ -10,6 +10,7 @@ import {
   isNodeContainerFunction,
   type WorkerFunctionSpec,
 } from '@stayingupwind/core/bundle';
+import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 
 import { authLayout } from '../auth/layout.ts';
 import type { DeploySettings } from './config.ts';
@@ -207,6 +208,13 @@ function clashing(settings: DeploySettings): string[] {
 /** What Cloudflare would refuse of a Function, or take and break: its size, its variables, a module's name. */
 function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   const problems: string[] = [];
+  if (
+    bundle.middleware?.runtime === 'go' &&
+    (input.secrets.has(GO_PROXY_BINDING) ||
+      input.settings.storage.some((store) => store.name === GO_PROXY_BINDING))
+  ) {
+    problems.push(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
+  }
   const variables =
     HOST_VARIABLES + input.secrets.size + (input.settings.storage.length > 0 ? 1 : 0);
   if (variables > MAX_WORKER_VARIABLES) {
@@ -218,6 +226,7 @@ function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   if (bundle.functions.middleware !== undefined) {
     specs.push(['middleware', bundle.functions.middleware]);
   }
+  if (bundle.functions.goProxy !== undefined) specs.push(['goProxy', bundle.functions.goProxy]);
   for (const [name, candidate] of specs) {
     const spec = workerCliFunction(candidate);
     if (spec.modules.some((module) => module.name === METADATA_PART)) {

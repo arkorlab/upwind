@@ -37,6 +37,11 @@ import {
   workerFunctionSchema,
 } from './function-contract.ts';
 import { gateIssues } from './gate-conditions.ts';
+import {
+  GO_PROXY_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
+  isGoProxyBundleVersion,
+} from './go-proxy-version.ts';
 import { workerClassIssues } from './worker-classes.ts';
 
 export { type BlobRef, blobRefSchema } from './blob.ts';
@@ -114,6 +119,7 @@ const SPLIT_VERSIONS: ReadonlySet<number> = new Set([
   CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
   CONTAINER_SPLIT_BUNDLE_VERSION,
   DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
   NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION,
   ONE_PASS_SPLIT_BUNDLE_VERSION,
   SPLIT_BUNDLE_VERSION,
@@ -126,6 +132,8 @@ const ONE_PASS_VERSIONS: ReadonlySet<number> = new Set([
   CONTAINER_SPLIT_BUNDLE_VERSION,
   DURABLE_OBJECT_BUNDLE_VERSION,
   DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
+  GO_PROXY_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
   NATIVE_FUNCTION_BUNDLE_VERSION,
   NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION,
   ONE_PASS_BUNDLE_VERSION,
@@ -272,7 +280,7 @@ export type SourcePage = z.infer<typeof sourcePageSchema>;
 
 export const prerenderRouteTypeSchema = z.enum(['route', 'fallback', 'shell', 'page']);
 export const prerenderResponseSchema = z.enum(['empty', 'initial', 'complete']);
-export const prerenderComputeSchema = z.enum(['blocking', 'resuming', 'static']);
+export const prerenderComputeSchema = z.enum(['blocking', 'dynamic', 'resuming', 'static']);
 
 /**
  * A prerendered response, or the reusable shell of one. `body` is the bytes the build produced
@@ -472,6 +480,8 @@ const bundleSchema = z.object({
     CONTAINER_SPLIT_BUNDLE_VERSION,
     NATIVE_FUNCTION_BUNDLE_VERSION,
     NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION,
+    GO_PROXY_BUNDLE_VERSION,
+    GO_PROXY_SPLIT_BUNDLE_VERSION,
   ]),
   deploymentId: deploymentIdSchema,
   nextVersion: z.string().min(1),
@@ -486,7 +496,7 @@ const bundleSchema = z.object({
   /**
    * How this deployment's Functions fill a header's `$` references (`routerReferencesSchema`), so
    * that what the edge answers for them carries the values the Function would have given it. Said
-   * by a bundle of version 3 through 12, and by no other: absent from a
+   * by a bundle of version 3 through 14, and by no other: absent from a
    * bundle an earlier adapter wrote, whose Functions route with the router before.
    */
   routerReferences: routerReferencesSchema.optional(),
@@ -534,7 +544,9 @@ const bundleSchema = z.object({
   /** Host registrations; their code is carried separately from the Next.js Functions. */
   durableObjects: durableObjectDeclarationsSchema.optional(),
   cloudflareWorkflows: cloudflareWorkflowDeclarationsSchema.optional(),
-  middleware: z.object({ matchers: z.array(routeSchema) }).optional(),
+  middleware: z
+    .object({ matchers: z.array(routeSchema), runtime: z.literal('go').optional() })
+    .optional(),
   /**
    * The Workflow SDK, when the project uses it (`withWorkflow` from `workflow/next`): the route its
    * queue delivers to, and the SDK it was built with. That route is answered by the workflow
@@ -554,6 +566,8 @@ const bundleSchema = z.object({
     /** The application's code: every route's, or — when `split` is there — the first group's. */
     app: functionSchema,
     middleware: workerFunctionSchema.optional(),
+    /** Private Go guest behind the middleware that evaluates conditional matchers. */
+    goProxy: workerFunctionSchema.optional(),
     /**
      * The app Functions after the first, by name, when the build split the routes across them
      * (`SPLIT_BUNDLE_VERSION`). Each carries its own routes' code and prerendered bodies, and every
@@ -640,7 +654,7 @@ function splitIssues(bundle: DeploymentBundle): string[] {
   }
   if (SPLIT_VERSIONS.has(bundle.v) !== names.length > 0) {
     issues.push(
-      `a split bundle must use version 2, 4, 6, 8, 10 or 12, and only such a bundle does`,
+      `a split bundle must use version 2, 4, 6, 8, 10, 12 or 14, and only such a bundle does`,
     );
   }
   if (names.length + 1 > MAX_APP_FUNCTIONS) {
@@ -706,13 +720,26 @@ export const deploymentBundleSchema = bundleSchema
     if (ONE_PASS_VERSIONS.has(bundle.v) !== (bundle.routerReferences !== undefined)) {
       ctx.addIssue({
         code: 'custom',
-        message: `a bundle says how its Functions fill a header's references at version 3 through 12, and only such a bundle does`,
+        message: `a bundle says how its Functions fill a header's references at version 3 through 14, and only such a bundle does`,
       });
     }
   })
   .superRefine((bundle, ctx) => {
     // One without the other is a bundle a host cannot act on: a route with no Function to deliver
     // to, or a Function nothing says how to reach.
+    if (isGoProxyBundleVersion(bundle.v) !== (bundle.middleware?.runtime === 'go')) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Go Proxy requires bundle version 13 or 14, and only a Go Proxy uses those versions',
+      });
+    }
+    if (bundle.middleware?.runtime === 'go' && bundle.functions.middleware === undefined) {
+      ctx.addIssue({ code: 'custom', message: 'Go Proxy requires a middleware Function' });
+    }
+    if (bundle.functions.goProxy !== undefined && bundle.middleware?.runtime !== 'go') {
+      ctx.addIssue({ code: 'custom', message: 'a private Go Proxy guest requires Go middleware' });
+    }
     if ((bundle.workflow === undefined) !== (bundle.functions.workflow === undefined)) {
       ctx.addIssue({
         code: 'custom',
