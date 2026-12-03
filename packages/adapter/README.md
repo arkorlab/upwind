@@ -133,7 +133,8 @@ the bundle at all, so no consumer can come to depend on it by accident.
 | `outputs.prerenders[].fallback.filePath`, `postponedState`                                                                                       | `body`, `postponed` (blobs)                                                                                                          | runtime and control (shell and resume)                                                                                                                                                                        |
 | `outputs.prerenders[].pathname`, read against `routing.rsc.prefetchSegmentDirSuffix` and `prefetchSegmentSuffix`                                 | `segmentPath`                                                                                                                        | the host (which router prefetches it can answer from its own storage, `prefetchSegments`)                                                                                                                     |
 | `outputs.prerenders[].fallback.initialStatus`, `initialHeaders`                                                                                  | same names                                                                                                                           | runtime and control (the shell's status and headers)                                                                                                                                                          |
-| `outputs.prerenders[].parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `bypassFor`, `partialFallback`   | same names                                                                                                                           | recorded                                                                                                                                                                                                      |
+| `outputs.prerenders[].parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `partialFallback`                | same names                                                                                                                           | recorded                                                                                                                                                                                                      |
+| `outputs.prerenders[].config.bypassFor`                                                                                                          | `bypassFor`; a condition on the request's method left out (below)                                                                    | edge and runtime (a request any one holds for is rendered, not answered from the prerender); control (carried to the manifest)                                                                                |
 | `outputs.prerenders[].parentFallbackMode`                                                                                                        | same name                                                                                                                            | runtime (a member of a `fallback: false` route is resolved by its own name, since its dynamic matcher fires only for a draft)                                                                                 |
 | `outputs.prerenders[].fallback.initialRevalidate`, `initialExpiration`; `config.allowHeader`                                                     | same names                                                                                                                           | the host (the lifetime it seeds a build's generation with); runtime (the headers a regeneration may see)                                                                                                      |
 | `outputs.prerenders[].config.bypassToken`                                                                                                        | `bypassToken`, once for the build                                                                                                    | runtime (a request whose `__prerender_bypass` carries it is in draft mode, and is rendered rather than answered from the build or the cache)                                                                  |
@@ -170,6 +171,24 @@ fallback shells one entry whose destination begins with the prefix that matched 
 The Functions route with it as it is. Where a page has to be named — the edge's shell for a dynamic
 route, the Function a split route is in — `@stayingupwind/core` reads each such entry back into the
 ones it replaced (`pageRoutes`), which name their pages as every release before 16.4 did.
+
+## Capabilities declared to Next.js
+
+From 16.5, `next build` asks the adapter what the deployment supports (`getCapabilities`), once,
+before it writes the outputs; an earlier release never asks, and builds as it always has. The
+adapter answers the same on both targets:
+
+- `supportsPrerenderMethodBypass`. An App Router page's prerender is then bypassed on
+  `{ type: 'method', value: 'POST' }` in place of the two conditions that say a request is a
+  Server Action's (a `next-action` header, a `multipart/form-data` body); a route handler's keeps
+  the two. The adapter leaves that condition out of the bundle rather than carry it, and a
+  prerender left with none carries no `bypassFor`. Nothing here serves a prerender to a request of
+  any method but `GET` and `HEAD`: the edge hands every other one to the Function before it looks a
+  route up, and the Function hands it to the route's handler. A condition on `POST` would never
+  hold where `bypassFor` is asked, and carried, it would be a condition type a host or edge from
+  before it refuses. A `GET` that carries either header is served the prerender, as Next.js serves
+  it once it writes the method. A condition on `GET` or `HEAD` would bypass the prerender for every
+  request it is served to, and a build that writes one is refused.
 
 ## The development server
 

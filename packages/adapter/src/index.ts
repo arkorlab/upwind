@@ -15,7 +15,7 @@ import {
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
 import { SECURITY_RELEASE_URL, securityFloorOf } from '@stayingupwind/core/next';
-import type { AdapterOutput, NextAdapter } from 'next';
+import type { AdapterOutput, NextAdapter, NextAdapterCapabilities } from 'next';
 
 import {
   type AppFunctions,
@@ -744,6 +744,12 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
   return {
     name: 'upwind',
+    // Asked once by Next.js 16.5, after `modifyConfig` and before it writes the outputs, and read
+    // only as it returns: an answer that is a promise says nothing. A release before it never asks.
+    // `supportsPrerenderMethodBypass` has an App Router page's prerender bypassed on `POST` in place
+    // of a Server Action's header and a multipart body, a condition the bundle leaves out
+    // (`carriedBypassFor`): no prerender is served to anything but a read, on either target.
+    getCapabilities: (): NextAdapterCapabilities => ({ supportsPrerenderMethodBypass: true }),
     async modifyConfig(config, context) {
       const { phase } = context;
       const projectDir = projectDirOf(context);
