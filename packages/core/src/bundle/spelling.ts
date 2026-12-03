@@ -101,12 +101,25 @@ function narrowerClass(prerender: ClassedPrerender): boolean {
  *
  * Every other prerender is reached through its route's entrypoint — through the dynamic routes,
  * the first that holds of it and lands on a name winning.
+ *
+ * A narrower class is a document (`isDocument`, `documentPrerenders`). Next.js 16.5 classifies a
+ * page's whole Flight payload as it classifies the page (`getRscPrerenderClassification`,
+ * `build/adapter/build-complete.ts`), so the payload beside a shell or a fallback is one too, and
+ * its name — the shell's, `.rsc` added — has as many segments as the route: read as a class, the
+ * payload of every route's own template became a name of its own, which no earlier build named.
+ * The other two kinds read nothing that classification changes — a `_next/data` pathname, and
+ * the route's `parentFallbackMode`, which a member's payload carries as its document does — and
+ * name a payload as they always did.
  */
-export function resolvedByName(prerender: ClassedPrerender, basePath: string): boolean {
+export function resolvedByName<P extends ClassedPrerender>(
+  prerender: P,
+  basePath: string,
+  isDocument: (prerender: P) => boolean,
+): boolean {
   return (
     isPagesDataPathname(basePath, prerender.pathname) ||
     prerender.parentFallbackMode === false ||
-    narrowerClass(prerender)
+    (narrowerClass(prerender) && isDocument(prerender))
   );
 }
 

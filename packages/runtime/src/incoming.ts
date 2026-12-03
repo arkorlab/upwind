@@ -11,9 +11,9 @@ import {
   compiledBoundedHtmlLimitedBots,
   isBotUserAgent,
   isHtmlLimitedBotUserAgent,
+  isNextOwnList,
   longestAffordable,
   MAX_TESTED_USER_AGENT_LENGTH,
-  NEXT_HTML_LIMITED_BOTS,
   NEXT_ROUTER_PREFETCH_HEADER,
   NEXT_ROUTER_STATE_TREE_HEADER,
   patternCost,
@@ -265,14 +265,15 @@ function botsEntryOf(pattern: string): CompiledBotsEntry {
  * application's `htmlLimitedBots` names, tested as Next.js tests it — case-insensitive, anywhere in
  * the value (`shouldServeStreamingMetadata`, `server/lib/streaming-metadata.ts`) — or one on
  * Next.js's own list when the build recorded no pattern, or an empty one, which Next.js reads as
- * none (`htmlLimitedBots || HTML_LIMITED_BOT_UA_RE_STRING`) rather than as naming everyone.
+ * none (`htmlLimitedBots || HTML_LIMITED_BOT_UA_RE_STRING`) rather than as naming everyone. That
+ * list, recorded in either version's spelling (`isNextOwnList`), is read without being compiled.
  */
 export function wantsBlockingMetadata(request: Request, pattern: string | undefined): boolean {
   const userAgent = request.headers.get('user-agent');
   if (userAgent === null || userAgent === '') {
     return false;
   }
-  if (pattern === undefined || pattern === '' || pattern === NEXT_HTML_LIMITED_BOTS) {
+  if (pattern === undefined || pattern === '' || isNextOwnList(pattern)) {
     return isHtmlLimitedBotUserAgent(userAgent);
   }
   const entry = botsEntryOf(pattern);

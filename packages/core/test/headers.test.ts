@@ -183,6 +183,18 @@ describe('filterShellResponseHeaders', () => {
 
     expect(out['supports-loading-mode']).toBe('credentialed-prerender');
   });
+
+  /**
+   * Next.js 16.5 marks a document whose prelude went out without its metadata, which the platform
+   * reads to keep a visitor that needs a complete head off the shell.
+   */
+  it('keeps the mark of a prelude without its metadata', () => {
+    const out = filterShellResponseHeaders(
+      new Headers({ 'content-type': 'text/html', 'X-Next-Prelude-Metadata': '0' }),
+    );
+
+    expect(out['x-next-prelude-metadata']).toBe('0');
+  });
 });
 
 describe('filterStoredResponseHeaders', () => {

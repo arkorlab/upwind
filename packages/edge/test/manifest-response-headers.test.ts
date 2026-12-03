@@ -93,6 +93,21 @@ async function fileWithType(contentType: string) {
   return { site, manifest };
 }
 
+describe('the mark of a prelude without its metadata', () => {
+  /**
+   * Next.js 16.5 marks a document whose prelude went out without its metadata
+   * (`x-next-prelude-metadata: 0`), and a shell is replayed with it as Next.js answers with it.
+   */
+  it('is replayed with the document it was recorded on', () => {
+    const headers = replayedDocumentHeaders(
+      { 'content-type': 'text/html; charset=utf-8', 'x-next-prelude-metadata': '0' },
+      { headers: {}, conditioned: false },
+    );
+
+    expect(headers.get('x-next-prelude-metadata')).toBe('0');
+  });
+});
+
 describe('manifest response header validation', () => {
   it('enumerates each distinct route header map once per validation', () => {
     const manifest = manifestWith({}, undefined);

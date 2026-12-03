@@ -8,8 +8,9 @@ import { unsentCookieNames } from '../../host/src/splice/cookies.ts';
  * The edge lets a resume repeat the cookies a middleware set on the shell (`@stayingupwind/host`,
  * `splice/cookies.ts`): Next.js hands them to the render and writes them back on its response. How
  * it writes them back is Next.js's to decide, so this asks the Next.js the repository builds with —
- * its own `NextResponse` for the middleware, its own request store for the render — and an upgrade
- * that writes them otherwise fails here, rather than sending a route's shell off the edge.
+ * its own `NextResponse` for the middleware, its own request store for the render — and a 16.4
+ * release beside it: an upgrade that writes them otherwise fails here, rather than sending a route's
+ * shell off the edge.
  */
 
 interface MiddlewareCookies {
@@ -26,16 +27,60 @@ interface NextResponseClass {
   next(init?: { readonly headers?: Record<string, string> }): MiddlewareResponse;
 }
 
+/** A middleware, answering with the release's own `NextResponse`. */
+type Middleware = (NextResponse: NextResponseClass) => MiddlewareResponse;
+
 type CreateRequestStore = (...args: unknown[]) => { readonly mutableCookies: unknown };
 
-const require = createRequire(import.meta.url);
-const { NextResponse } = require('next/dist/server/web/spec-extension/response.js') as {
+/** The request's headers as Node.js reads them, the middleware's cookies among them. */
+type RequestHeaders = Readonly<Record<string, string>>;
+
+interface ResponseModule {
   readonly NextResponse: NextResponseClass;
-};
-const { createRequestStoreForRender } =
-  require('next/dist/server/async-storage/request-store.js') as {
-    readonly createRequestStoreForRender: CreateRequestStore;
-  };
+}
+
+interface RequestStoreModule {
+  readonly createRequestStoreForRender: CreateRequestStore;
+}
+
+/** A Next.js release: its middleware's response, and the request store its render writes from. */
+interface Release extends RequestStoreModule, ResponseModule {
+  /** What the release's render gives its request store for the request's headers. */
+  readonly given: (headers: RequestHeaders) => unknown;
+}
+
+function asRelease(
+  { NextResponse }: ResponseModule,
+  { createRequestStoreForRender }: RequestStoreModule,
+  given: Release['given'],
+): Release {
+  return { NextResponse, createRequestStoreForRender, given };
+}
+
+const require = createRequire(import.meta.url);
+
+/**
+ * Since 16.5 the render hands its store the request's headers (vercel/next.js#100333), and before
+ * it the request they are read off: the same object either way, so what is written back is too.
+ */
+const RELEASES = [
+  [
+    'the repository’s Next.js',
+    asRelease(
+      require('next/dist/server/web/spec-extension/response.js') as ResponseModule,
+      require('next/dist/server/async-storage/request-store.js') as RequestStoreModule,
+      (headers) => headers,
+    ),
+  ],
+  [
+    'Next.js 16.4',
+    asRelease(
+      require('next-16-4-5/dist/server/web/spec-extension/response.js') as ResponseModule,
+      require('next-16-4-5/dist/server/async-storage/request-store.js') as RequestStoreModule,
+      (headers) => ({ headers }),
+    ),
+  ],
+] as const;
 
 const MIDDLEWARE_AT = Date.parse('2026-09-26T08:00:00.400Z');
 /** A resume starts after the middleware ran, over a second boundary for `Expires` to move. */
@@ -43,13 +88,13 @@ const RESUMED_AT = MIDDLEWARE_AT + 1500;
 const DAY_MS = 86_400_000;
 
 /** What the render writes back of the cookies it was handed, as Next.js's request store does. */
-function writtenBack(forwarded: string | null): string[] {
+function writtenBack(release: Release, forwarded: string | null): string[] {
   if (forwarded === null) {
     return [];
   }
   let written: string[] = [];
-  const store = createRequestStoreForRender(
-    { headers: { 'x-middleware-set-cookie': forwarded } },
+  const store = release.createRequestStoreForRender(
+    release.given({ 'x-middleware-set-cookie': forwarded }),
     undefined,
     { pathname: '/', search: '' },
     {},
@@ -73,13 +118,16 @@ function writtenBack(forwarded: string | null): string[] {
  * The middleware's cookies as the visitor got them, what the render was handed of them, and what
  * the resume answers with.
  */
-function resume(middleware: () => MiddlewareResponse): {
+function resume(
+  release: Release,
+  middleware: Middleware,
+): {
   readonly sent: string[];
   readonly handed: string;
   readonly set: string[];
 } {
   vi.setSystemTime(MIDDLEWARE_AT);
-  const response = middleware();
+  const response = middleware(release.NextResponse);
   const visitor = new Headers();
   for (const [name, value] of response.headers) {
     if (name !== 'x-middleware-set-cookie') {
@@ -88,14 +136,12 @@ function resume(middleware: () => MiddlewareResponse): {
   }
   vi.setSystemTime(RESUMED_AT);
   const handed = response.headers.get('x-middleware-set-cookie');
-  return { sent: visitor.getSetCookie(), handed: handed ?? '', set: writtenBack(handed) };
+  return { sent: visitor.getSetCookie(), handed: handed ?? '', set: writtenBack(release, handed) };
 }
-
-type Middleware = () => MiddlewareResponse;
 
 /** A middleware that sets one cookie. */
 function setting(name: string, value: string, options?: Record<string, unknown>): Middleware {
-  return () => {
+  return (NextResponse) => {
     const response = NextResponse.next();
     response.cookies.set(name, value, options);
     return response;
@@ -104,7 +150,7 @@ function setting(name: string, value: string, options?: Record<string, unknown>)
 
 /** A middleware that deletes one. */
 function deleting(name: string): Middleware {
-  return () => {
+  return (NextResponse) => {
     const response = NextResponse.next();
     response.cookies.delete(name);
     return response;
@@ -112,15 +158,15 @@ function deleting(name: string): Middleware {
 }
 
 /** A middleware that passes a raw `Set-Cookie` of its own, and sets one beside it. */
-function raw(): MiddlewareResponse {
+function raw(NextResponse: NextResponseClass): MiddlewareResponse {
   const response = NextResponse.next({ headers: { 'set-cookie': 'raw=1' } });
   response.cookies.set('b', '2');
   return response;
 }
 
 /** A middleware that appends a raw `Set-Cookie` after it set one: the render is not handed it. */
-function rawAfter(): MiddlewareResponse {
-  const response = setting('b', '2')();
+function rawAfter(NextResponse: NextResponseClass): MiddlewareResponse {
+  const response = setting('b', '2')(NextResponse);
   response.headers.append('set-cookie', 'raw=1');
   return response;
 }
@@ -129,7 +175,7 @@ function rawAfter(): MiddlewareResponse {
  * A middleware that sets two, each written back otherwise than it was sent, the first with a date:
  * the header the render reads them from joins them with a comma, and the date has one of its own.
  */
-function twoWithADate(): MiddlewareResponse {
+function twoWithADate(NextResponse: NextResponseClass): MiddlewareResponse {
   const response = NextResponse.next();
   response.cookies.set('next', '%2Faccount', { expires: new Date(MIDDLEWARE_AT + DAY_MS) });
   response.cookies.set('token', '', { maxAge: 0 });
@@ -137,13 +183,13 @@ function twoWithADate(): MiddlewareResponse {
 }
 
 /** A middleware that sets one for the render only, taking it off the visitor's response. */
-function renderOnly(): MiddlewareResponse {
-  const response = setting('b', '2')();
+function renderOnly(NextResponse: NextResponseClass): MiddlewareResponse {
+  const response = setting('b', '2')(NextResponse);
   response.headers.delete('set-cookie');
   return response;
 }
 
-describe('the cookies a middleware set, as the render writes them back', () => {
+describe.each(RELEASES)('the cookies a middleware set, as %s writes them back', (_, release) => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -172,7 +218,7 @@ describe('the cookies a middleware set, as the render writes them back', () => {
     ['two, the first with a date', twoWithADate],
   ])('lets the resume repeat %s', (_label, middleware) => {
     vi.useFakeTimers();
-    const { sent, handed, set } = resume(middleware);
+    const { sent, handed, set } = resume(release, middleware);
 
     expect(set.length).toBeGreaterThan(0);
     expect(unsentCookieNames(set, sent, handed)).toStrictEqual([]);
@@ -185,7 +231,7 @@ describe('the cookies a middleware set, as the render writes them back', () => {
    */
   it('refuses the raw one written back to the root from a page below it', () => {
     vi.useFakeTimers();
-    const { sent, handed, set } = resume(raw);
+    const { sent, handed, set } = resume(release, raw);
 
     expect(unsentCookieNames(set, sent, handed, '/account/page')).toStrictEqual(['raw']);
     expect(unsentCookieNames(set, sent, handed, '/account')).toStrictEqual([]);
@@ -197,7 +243,7 @@ describe('the cookies a middleware set, as the render writes them back', () => {
    */
   it('refuses a copy written back to the decoded path of the one sent', () => {
     vi.useFakeTimers();
-    const { sent, handed, set } = resume(setting('a', 'b', { path: '/a%2Fb' }));
+    const { sent, handed, set } = resume(release, setting('a', 'b', { path: '/a%2Fb' }));
 
     expect(sent).toStrictEqual(['a=b; Path=/a%2Fb']);
     expect(set).toStrictEqual(['a=b; Path=/a/b']);
@@ -207,7 +253,7 @@ describe('the cookies a middleware set, as the render writes them back', () => {
   /** Every one written back is one the visitor got: nothing of the raw one comes back. */
   it('hands the render only what the middleware set through its cookies', () => {
     vi.useFakeTimers();
-    const { sent, set } = resume(rawAfter);
+    const { sent, set } = resume(release, rawAfter);
 
     expect(sent).toStrictEqual(['b=2; Path=/', 'raw=1']);
     expect(set).toStrictEqual(['b=2; Path=/']);
@@ -215,7 +261,7 @@ describe('the cookies a middleware set, as the render writes them back', () => {
 
   it('still refuses a cookie the render was handed and the visitor never got', () => {
     vi.useFakeTimers();
-    const { sent, handed, set } = resume(renderOnly);
+    const { sent, handed, set } = resume(release, renderOnly);
 
     expect(sent).toStrictEqual([]);
     expect(unsentCookieNames(set, sent, handed)).toStrictEqual(['b']);

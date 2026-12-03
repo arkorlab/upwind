@@ -417,6 +417,8 @@ export function getStore(): Store {
   const staticFiles = new Map(manifest.staticFiles.map((file) => [file.pathname, file]));
   // At most one entry for each blob the manifest names.
   const absent = new Set<string>();
+  // Read once for the shells and for the names the router resolves exactly (`routerPathnames`).
+  const isDocument = documentPrerenders(manifest.prerenders, manifest.entrypoints);
   shared.store = {
     manifest,
     ...(hasGoRuntime && {
@@ -428,12 +430,9 @@ export function getStore(): Store {
     }),
     prerendersById,
     prerendersByPathname,
-    shellsByRoute: buildShells(
-      manifest.prerenders,
-      documentPrerenders(manifest.prerenders, manifest.entrypoints),
-    ),
+    shellsByRoute: buildShells(manifest.prerenders, isDocument),
     staticFiles,
-    ...namedExactly(manifest),
+    ...namedExactly(manifest, isDocument),
     dynamicRoutes: routerDynamicRoutes(manifest),
     renderedPages: renderedPages(manifest),
     readBlob(sha256) {
