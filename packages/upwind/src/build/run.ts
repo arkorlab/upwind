@@ -234,10 +234,15 @@ async function buildAdapterEnv(
   // The CLI's Workers deploy and preview both route to the owning app Function.
   const own =
     (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
+  // A deploy may explicitly name the same adapter the CLI would select.
+  const deploySplit =
+    run.forDeploy === true &&
+    (run.extraEnv?.[ADAPTER_PATH_ENV] ?? adapter) ===
+      resolveFromProject(projectDir, ADAPTER_PACKAGE);
   return {
     [ADAPTER_PATH_ENV]: adapter,
-    ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
-    ...(own && run.forDeploy === true && { [UPWIND_DEPLOY_FUNCTION_SPLIT_ENV]: '1' }),
+    ...((own || deploySplit) && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
+    ...(deploySplit && { [UPWIND_DEPLOY_FUNCTION_SPLIT_ENV]: '1' }),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
     ...(await cacheHostEnv(projectDir, adapter, run)),
   };

@@ -39,6 +39,13 @@ describe('the split routing available to a CLI build', () => {
       await expect(spawnBuild({ projectDir, target: 'node' }, run)).resolves.toBe(0);
       await expect(capabilities()).resolves.toStrictEqual({});
 
+      vi.stubEnv(
+        ADAPTER_PATH_ENV,
+        path.join(projectDir, 'node_modules/@stayingupwind/adapter/index.js'),
+      );
+      await expect(spawnBuild({ projectDir }, { ...run, forDeploy: true })).resolves.toBe(0);
+      await expect(capabilities()).resolves.toStrictEqual({ routing: '1', deploySplit: '1' });
+
       vi.stubEnv(ADAPTER_PATH_ENV, '/another/adapter.js');
 
       await expect(spawnBuild({ projectDir }, run)).resolves.toBe(0);

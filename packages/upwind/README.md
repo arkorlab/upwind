@@ -424,7 +424,8 @@ account, and says what a deploy would make there, changing nothing.
   storage published while pages prerender: a deployment's pages are never rendered from a
   development database. `--build-only` builds and stops, for a job that holds no credentials;
   `--prebuilt` deploys what that build left, in a job that does.
-- **Large apps can split by route.** Set `{ "functions": { "split": true } }` in `upwind.json`.
+- **Large apps can split by route.** Enable `functions.split` in the project's Upwind configuration
+  (for example, `{ "functions": { "split": true } }` in `upwind.json`).
   If the app Function exceeds 40 MiB in total or 20 MiB of code, the build groups routes that
   share code into separate Workers where possible. To lower either threshold, use an object such
   as `"split": { "maxMiB": 30, "maxCodeMiB": 15 }`. See [how the adapter groups routes](../adapter/README.md#a-large-application-split-across-functions).
