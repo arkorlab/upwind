@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,6 +25,10 @@ pub async fn get(_request: Request, params: js_sys::Object) -> Result<Response, 
 pub fn post(request: Request) -> Result<Response, JsValue> {
     Response::new_with_opt_readable_stream(request.body().as_ref())
 }`;
+
+async function expectWasmText(wasm: string, expected: string): Promise<void> {
+  await expect(readFile(wasm, 'latin1')).resolves.toContain(expected);
+}
 
 // The Rust workflow installs the same compiler, target and bindgen CLI used by a published build.
 describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', () => {
@@ -411,6 +415,99 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       await writeFile(external, dependency);
 
       await expect(compileRustRoute(options)).resolves.toHaveProperty('methods', ['GET', 'POST']);
+    },
+  );
+
+  it(
+    'tracks symlink chains and rebuilds an older retargeted Cargo input without changing its mtime',
+    { timeout: TIMEOUT * 2 },
+    async () => {
+      const root = path.dirname(sourcePath);
+      const links = path.join(projectDir, 'links');
+      const shared = path.join(projectDir, 'shared');
+      const directoryLink = path.join(root, 'content');
+      const pointer = path.join(links, 'message');
+      const input = path.join(directoryLink, 'message');
+      const first = path.join(shared, 'first');
+      const second = path.join(shared, 'older');
+      const missing = path.join(shared, 'missing');
+      await mkdir(links);
+      await mkdir(shared);
+      await mkdir(directoryLink);
+      await writeFile(input, 'original regular file');
+      await symlink(path.relative(links, first), pointer);
+      await writeFile(first, 'initial symlink contents');
+      await utimes(first, 1, 1);
+      await writeFile(second, 'older target contents');
+      await utimes(second, 1, 1);
+      await writeFile(
+        sourcePath,
+        ABI.replace('name.as_deref()', 'Some(include_str!("content/message"))'),
+      );
+      const options = { projectDir: path.dirname(root), sourcePath, outputDir, development: true };
+      // Start with a production cache: a later dev or production build can reuse this checkout.
+      const original = await compileRustRoute({ ...options, development: false });
+
+      await expectWasmText(original.wasmPath, 'original regular file');
+
+      await rename(directoryLink, path.join(root, 'saved-content'));
+      await symlink(links, directoryLink, 'dir');
+      const compiled = await compileRustRoute(options);
+
+      expect(compiled.inputs).toStrictEqual(
+        expect.arrayContaining([input, directoryLink, pointer, first]),
+      );
+
+      await expectWasmText(compiled.wasmPath, 'initial symlink contents');
+
+      await writeFile(first, 'edited physical contents');
+      const updated = await compileRustRoute(options);
+
+      await expectWasmText(updated.wasmPath, 'edited physical contents');
+
+      // A failed build may return before Cargo emits its depfile. Keep the last successful
+      // input list to detect a retarget while the manifest is being repaired.
+      const invalidManifest = path.join(root, 'Cargo.toml');
+      await writeFile(invalidManifest, '[package');
+
+      await expect(compileRustRoute(options)).rejects.toThrow(/unclosed table/u);
+
+      const pending = path.join(links, 'pending');
+      await symlink(path.relative(links, second), pending);
+      await rename(pending, pointer);
+      await rm(invalidManifest);
+      const moved = await compileRustRoute(options);
+      const production = await compileRustRoute({ ...options, development: false });
+
+      expect({
+        input: moved.inputs.filter((file) => file === first || file === second),
+        production: production.modulePath,
+      }).toStrictEqual({ input: [second], production: moved.modulePath });
+
+      await expectWasmText(moved.wasmPath, 'older target contents');
+
+      // Revisit a layout after somebody replaced its inactive file with older new bytes.
+      await writeFile(pending, 'replacement in historical layout');
+      await utimes(pending, 1, 1);
+      await rename(pending, first);
+      await symlink(path.relative(links, first), pending);
+      await rename(pending, pointer);
+      const revisited = await compileRustRoute({ ...options, development: false });
+
+      await expectWasmText(revisited.wasmPath, 'replacement in historical layout');
+
+      await symlink(path.relative(links, missing), pending);
+      await rename(pending, pointer);
+
+      await expect(compileRustRoute(options)).rejects.toHaveProperty(
+        'inputs',
+        expect.arrayContaining([input, directoryLink, pointer, missing]),
+      );
+
+      await writeFile(missing, 'repaired symlink contents');
+      const repaired = await compileRustRoute(options);
+
+      await expectWasmText(repaired.wasmPath, 'repaired symlink contents');
     },
   );
 

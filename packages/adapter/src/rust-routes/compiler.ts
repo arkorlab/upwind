@@ -1,25 +1,16 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  lstat,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
 
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { parseSync } from 'oxc-parser';
 
-import { exists, isUnder } from '../fs.ts';
+import { exists } from '../fs.ts';
 import { adapterRoot } from '../native/adapter-root.ts';
 import { recordCargoConfigInputs } from './cargo-config.ts';
+import { type CargoInputs, prepareCargoLinks, watchedCargoInputs } from './symlink-inputs.ts';
 import { writeWasmImports } from './wasm-imports.ts';
 
 const run = promisify(execFile);
@@ -383,17 +374,23 @@ async function publish(staging: string, output: string): Promise<string> {
 
 async function buildRoute(
   options: RustRouteOptions,
-  inputs: Set<string>,
-  assets: Set<string>,
-  sources: Set<string>,
+  { inputs, assets, sources }: CargoInputs,
+  linkCache: string | null,
 ): Promise<Pick<CompiledRustRoute, 'modulePath' | 'wasmPath' | 'methods'>> {
   const source = path.resolve(options.sourcePath);
   const output = path.resolve(options.outputDir);
-  await ensureBuildDirectory(output);
   // Cargo keeps intermediate crate artifacts separate from final library outputs. Reuse common
   // dependencies across the project's routes while each route owns its final .wasm and .d files.
-  const intermediate = path.join(path.dirname(output), 'cargo-build');
-  const target = path.join(output, 'target');
+  let intermediate = path.join(path.dirname(output), 'cargo-build');
+  let target = path.join(output, 'target');
+  if (linkCache !== null) {
+    const root = path.join(output, 'linked-cargo');
+    await ensureBuildDirectory(root);
+    const directory = path.join(root, linkCache);
+    await ensureBuildDirectory(directory);
+    intermediate = path.join(directory, 'build');
+    target = path.join(directory, 'target');
+  }
   await Promise.all([ensureBuildDirectory(intermediate), ensureBuildDirectory(target)]);
   const manifest = await routeManifest(source, output);
   sources.add(manifest);
@@ -509,42 +506,18 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
   const inputs = new Set<string>();
   const sources = options.development === true ? new Set(assets) : inputs;
   const output = path.resolve(options.outputDir);
-  const intermediate = path.join(path.dirname(output), 'cargo-build');
-  async function watchFiles(): Promise<
-    Pick<CompiledRustRoute, 'inputs' | 'assetInputs' | 'sourceInputs'>
-  > {
-    if (sources !== inputs) for (const file of sources) inputs.add(file);
-    for (const file of assets) inputs.add(file);
-    const files = [...inputs].filter((file) => {
-      return (
-        file !== output &&
-        file !== intermediate &&
-        !isUnder(output, file) &&
-        !isUnder(intermediate, file)
-      );
-    });
-    if (options.development !== true) return { inputs: files };
-    // A build script may fail before Cargo can report a new asset beside a previously read file.
-    // Configuration, manifests and absent diagnostic paths remain exact watches.
-    const assetInputs: string[] = [];
-    for (const file of files) {
-      if (!assets.has(file) || [LOCKFILE, MANIFEST].includes(path.basename(file))) continue;
-      try {
-        if ((await stat(file)).isFile()) assetInputs.push(file);
-      } catch {
-        // A missing or inaccessible input still has an exact watch for repair.
-      }
-    }
-    // Cargo identifies package targets and manifests independently of a build script's
-    // rerun directives. Only those declarations qualify for repeated source-edit retries.
-    return { inputs: files, assetInputs, sourceInputs: files.filter((file) => sources.has(file)) };
-  }
+  const tracked = { inputs, assets, sources };
+  let links: Awaited<ReturnType<typeof prepareCargoLinks>> | undefined;
+  const watchFiles = (save: boolean) =>
+    watchedCargoInputs(output, tracked, save ? links : undefined, options.development === true);
   try {
+    await ensureBuildDirectory(output);
     if (options.development === true) await recordCargoConfigInputs(options.projectDir, inputs);
-    const built = await buildRoute(options, inputs, assets, sources);
-    return { ...built, ...(await watchFiles()) };
+    links = await prepareCargoLinks(output);
+    const built = await buildRoute(options, tracked, links.cache);
+    return { ...built, ...(await watchFiles(true)) };
   } catch (error) {
-    if (error instanceof Error) Object.assign(error, await watchFiles());
+    if (error instanceof Error) Object.assign(error, await watchFiles(false));
     throw error;
   }
 }

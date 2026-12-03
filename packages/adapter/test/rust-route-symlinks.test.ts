@@ -1,0 +1,76 @@
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { compileRustRoute } from '../src/rust-routes/compiler.ts';
+import { prepareCargoLinks, watchedCargoInputs } from '../src/rust-routes/symlink-inputs.ts';
+
+describe('rust development symlink inputs', () => {
+  let project: string;
+  let output: string;
+
+  beforeEach(async () => {
+    project = await mkdtemp(path.join(tmpdir(), 'rust-links-'));
+    output = path.join(project, 'cache', 'route');
+    await mkdir(output, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(project, { recursive: true, force: true });
+  });
+
+  it('keeps the physical target of a declared Cargo source exact and outside sibling recovery', async () => {
+    const source = path.join(project, 'lib.rs');
+    const middle = path.join(project, 'pointer');
+    const real = path.join(project, 'source.rs');
+    await writeFile(real, '');
+    await symlink(real, middle);
+    await symlink(middle, source);
+    const files = {
+      inputs: new Set<string>(),
+      assets: new Set([source]),
+      sources: new Set([source]),
+    };
+    const result = await watchedCargoInputs(output, files, await prepareCargoLinks(output), true);
+
+    expect(new Set(result.inputs)).toStrictEqual(new Set([middle, real, source]));
+    expect(new Set(result.sourceInputs)).toStrictEqual(new Set([real, source]));
+    expect(result.assetInputs).toStrictEqual([source]);
+  });
+
+  it('refuses a symlink in the generated state or a private Cargo build directory', async () => {
+    const outside = path.join(project, 'outside');
+    const source = path.join(project, 'route.rs');
+    const state = path.join(output, 'cargo-links.json');
+    await mkdir(outside);
+    const authored = path.join(outside, 'authored');
+    await writeFile(authored, 'preserve');
+    await symlink(authored, state);
+
+    await expect(prepareCargoLinks(output)).rejects.toThrow('regular file');
+    await expect(readFile(authored, 'utf8')).resolves.toBe('preserve');
+
+    await rm(state);
+    await writeFile(source, '');
+    const files = {
+      inputs: new Set<string>(),
+      assets: new Set([source]),
+      sources: new Set([source]),
+    };
+    await watchedCargoInputs(output, files, await prepareCargoLinks(output), true);
+    await rm(source);
+    await symlink(authored, source);
+    await symlink(outside, path.join(output, 'linked-cargo'), 'dir');
+
+    await expect(
+      compileRustRoute({
+        projectDir: project,
+        outputDir: output,
+        sourcePath: source,
+        development: true,
+      }),
+    ).rejects.toThrow('Rust route build path must be a directory');
+  });
+});

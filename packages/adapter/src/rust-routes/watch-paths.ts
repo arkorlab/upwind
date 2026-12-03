@@ -1,4 +1,4 @@
-import { type BigIntStats, readdirSync } from 'node:fs';
+import { type BigIntStats, lstatSync, readdirSync, statSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -7,8 +7,73 @@ import type { RustRouteScan } from './entries.ts';
 
 const BUILD_DIRECTORIES = new Set(['.arkor', '.git', '.next', '.upwind', 'node_modules']);
 const UNAVAILABLE_WATCH_PATH = new Set(['EACCES', 'ENOENT', 'ENOTDIR', 'EPERM']);
+// publish() writes a randomUUID()-named sibling before linking or renaming it into place.
+const ENTRY_TEMPORARY =
+  /^\.upwind-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.tmp$/u;
+const ENTRY_RECOVERY =
+  /^_upwind-recovery-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u;
+export function generatedEntryStagingFile(name: string): boolean {
+  return ENTRY_TEMPORARY.test(name) || ENTRY_RECOVERY.test(name);
+}
+
 export function fileStamp(info: BigIntStats | undefined): string | undefined {
   return info?.isFile() === true ? `${info.ino}/${info.ctimeNs}/${info.size}` : undefined;
+}
+
+export function directoryIdentity(directory: string): string | undefined {
+  try {
+    const info = statSync(directory, { bigint: true, throwIfNoEntry: false });
+    if (info?.isDirectory() === true) return `${info.dev}/${info.ino}`;
+  } catch {
+    // An inaccessible or moved directory can be watched from its closest surviving ancestor.
+  }
+  return undefined;
+}
+
+export function existingDirectory(file: string): boolean {
+  try {
+    return lstatSync(file, { throwIfNoEntry: false })?.isDirectory() === true;
+  } catch {
+    // Permissions and parent directories can change between the event and lstat.
+    return false;
+  }
+}
+
+export function inputStamp(input: string): string | undefined {
+  try {
+    const info = lstatSync(input, { bigint: true, throwIfNoEntry: false });
+    if (info?.isSymbolicLink() === true) return `link/${info.ino}/${info.ctimeNs}`;
+    return info?.isDirectory() === true ? `dir/${info.ino}/${info.ctimeNs}` : fileStamp(info);
+  } catch {
+    return undefined;
+  }
+}
+
+export function requiresInputCheck(input: string, scan: RustRouteScan): boolean {
+  const entry = scan.entries.get(input);
+  return entry === undefined || inputStamp(input) !== entry.sourceStamp;
+}
+
+export function sourceInput(file: string, scan: RustRouteScan): boolean {
+  // A new route can invalidate its own source stamp before its first Cargo graph is published.
+  return (
+    scan.sourceInputs.has(file) ||
+    (path.basename(file) === 'route.rs' && scan.directories.has(path.dirname(file)))
+  );
+}
+
+export function repairParents(next: RustRouteScan): Set<string> {
+  const parents = new Set<string>();
+  for (const entry of next.entries.values()) {
+    if (!entry.failed) continue;
+    for (const input of entry.inputs) {
+      if (path.basename(input) === 'Cargo.toml') parents.add(path.dirname(input));
+    }
+    // A build.rs failure can omit a new file beside one of its previously traced assets.
+    // Keep configuration-only parents (including Cargo home) limited to their exact inputs.
+    for (const asset of entry.assetInputs) parents.add(path.dirname(asset));
+  }
+  return parents;
 }
 
 export function watchPathUnavailable(error: unknown): boolean {

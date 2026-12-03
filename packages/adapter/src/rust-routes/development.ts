@@ -1,4 +1,4 @@
-import { type FSWatcher, lstatSync, statSync, watch } from 'node:fs';
+import { type FSWatcher, watch } from 'node:fs';
 import path from 'node:path';
 
 import { isUnder } from '../fs.ts';
@@ -10,10 +10,16 @@ import {
 } from './entries.ts';
 import {
   conventionalBuildDirectory,
+  directoryIdentity,
   discoverableAppDirectory,
-  fileStamp,
+  existingDirectory,
+  generatedEntryStagingFile,
   generatedTree,
   hasRegularFile,
+  inputStamp,
+  repairParents,
+  requiresInputCheck,
+  sourceInput,
   watchPathUnavailable,
 } from './watch-paths.ts';
 
@@ -24,46 +30,9 @@ const FIRST_WATCH_RETRY_MS = 200;
 const WATCH_RETRY_FACTOR = 4;
 const MAX_WATCH_RETRIES = 3;
 const MAX_SPECULATIVE_PROBES = 3;
-// publish() writes a randomUUID()-named sibling before linking or renaming it into place.
-const ENTRY_TEMPORARY =
-  /^\.upwind-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.tmp$/u;
-const ENTRY_RECOVERY =
-  /^_upwind-recovery-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u;
+const MAX_SOURCE_RETRIES = 16;
+const REFRESH_PRIORITY = { tree: 0, probe: 1, input: 2, source: 3 } as const;
 const sessions = new Map<string, () => void>();
-
-function directoryIdentity(directory: string): string | undefined {
-  try {
-    const info = statSync(directory, { bigint: true, throwIfNoEntry: false });
-    if (info?.isDirectory() === true) return `${info.dev}/${info.ino}`;
-  } catch {
-    // An inaccessible or moved directory can be watched from its closest surviving ancestor.
-  }
-  return undefined;
-}
-
-function existingDirectory(file: string): boolean {
-  try {
-    return lstatSync(file, { throwIfNoEntry: false })?.isDirectory() === true;
-  } catch {
-    // Permissions and parent directories can change between the event and lstat.
-    return false;
-  }
-}
-
-function inputStamp(input: string): string | undefined {
-  try {
-    const info = lstatSync(input, { bigint: true, throwIfNoEntry: false });
-    if (info?.isSymbolicLink() === true) return `link/${info.ino}/${info.ctimeNs}`;
-    return info?.isDirectory() === true ? `dir/${info.ino}/${info.ctimeNs}` : fileStamp(info);
-  } catch {
-    return undefined;
-  }
-}
-
-function requiresInputCheck(input: string, scan: RustRouteScan): boolean {
-  const entry = scan.entries.get(input);
-  return entry === undefined || inputStamp(input) !== entry.sourceStamp;
-}
 
 /** Next watches the generated JS. Rust sources and Cargo's other inputs can be outside that
  * module graph; watch their directories so an editor replacing a file atomically is observed. */
@@ -85,12 +54,14 @@ export function watchRustRoutes(
   let hasFailedRoutes = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let refreshTask: Promise<void> | undefined;
-  type RefreshReason = 'input' | 'probe' | 'tree';
+  type RefreshReason = keyof typeof REFRESH_PRIORITY;
+  type FileReason = Exclude<RefreshReason, 'tree'>;
   let pending: RefreshReason | undefined;
   const eventsDuringBuild = new Map<string, boolean>();
   const probedPaths = new Map<string, 'present' | 'removed' | 'restored'>();
   let probing = false;
   let remainingProbes = MAX_SPECULATIVE_PROBES;
+  let sourceRetries: number | undefined = 0;
   let exactBeforeEdit = new Set(initial.inputs);
   let idleDirectoryMoves = new Set<string>();
   const probeEvents = new Map<string, string | undefined>();
@@ -114,10 +85,7 @@ export function watchRustRoutes(
     if (scan.generatedDirectories.includes(file)) return true;
     if (name === RUST_ROUTE_ENTRY && scan.directories.has(directory)) return true;
     if (scan.inputs.has(file)) return false;
-    if (
-      (ENTRY_TEMPORARY.test(name) || ENTRY_RECOVERY.test(name)) &&
-      scan.entries.has(path.join(directory, 'route.rs'))
-    )
+    if (generatedEntryStagingFile(name) && scan.entries.has(path.join(directory, 'route.rs')))
       return true;
     // Ordinary files can share any of Cargo's conventional output directory names. A removed file
     // may also have been atomically replaced by an editor; invalidate when its type is unknown.
@@ -154,6 +122,7 @@ export function watchRustRoutes(
 
   function beginEdit(): void {
     remainingProbes = MAX_SPECULATIVE_PROBES;
+    sourceRetries = 0;
     exactBeforeEdit = new Set(scan.inputs);
     probedPaths.clear();
     probeEvents.clear();
@@ -175,7 +144,7 @@ export function watchRustRoutes(
     );
   }
 
-  function queueFile(file: string, full: boolean, reason: 'input' | 'probe'): void {
+  function queueFile(file: string, full: boolean, reason: FileReason): void {
     if (reason === 'probe' && remainingProbes === 0) return;
     if (full) changedPaths = undefined;
     else changedPaths?.add(file);
@@ -199,12 +168,14 @@ export function watchRustRoutes(
   // A previously declared file may be the user's actual repair, even on the last automatic
   // attempt. Grant it one confirmation per edit. Files reported by this build cannot extend
   // that finite set, and several file changes coalesce into a single refresh.
-  function trackedReason(file: string, stamp: string | undefined): 'input' | 'probe' {
+  function trackedReason(file: string, stamp: string | undefined): FileReason {
+    if (!hasFailedRoutes) return 'input';
     // Cargo identifies manifests and local target sources separately from arbitrary data in
     // rerun-if-changed. Keep a genuine save of one of those sources responsive during any build.
     const changedSource =
-      scan.sourceInputs.has(file) && (!probeEvents.has(file) || probeEvents.get(file) !== stamp);
-    return !hasFailedRoutes || changedSource || exactBeforeEdit.delete(file) ? 'input' : 'probe';
+      sourceInput(file, scan) && (!probeEvents.has(file) || probeEvents.get(file) !== stamp);
+    if (changedSource) return 'source';
+    return exactBeforeEdit.delete(file) ? 'input' : 'probe';
   }
 
   function recordEvent(file: string, full: boolean, tracked: boolean): void {
@@ -235,7 +206,11 @@ export function watchRustRoutes(
       if (!probedPaths.has(file) && !scan.inputs.has(file)) probeEvents.delete(file);
     for (const [file, full] of eventsDuringBuild) {
       const stamp = inputStamp(file);
-      if (scan.inputs.has(file) || scan.inputDirectories.has(path.dirname(file))) {
+      if (
+        scan.inputs.has(file) ||
+        scan.inputDirectories.has(path.dirname(file)) ||
+        sourceInput(file, scan)
+      ) {
         queueFile(file, full, trackedReason(file, stamp));
       } else if (needsProbe(file, stamp)) {
         queueFile(file, full, 'probe');
@@ -280,20 +255,6 @@ export function watchRustRoutes(
       return;
     }
     changedFile(directory, file, event, name);
-  }
-
-  function repairParents(next: RustRouteScan): Set<string> {
-    const parents = new Set<string>();
-    for (const entry of next.entries.values()) {
-      if (!entry.failed) continue;
-      for (const input of entry.inputs) {
-        if (path.basename(input) === CARGO_MANIFEST) parents.add(path.dirname(input));
-      }
-      // A build.rs failure can omit a new file beside one of its previously traced assets.
-      // Keep configuration-only parents (including Cargo home) limited to their exact inputs.
-      for (const asset of entry.assetInputs) parents.add(path.dirname(asset));
-    }
-    return parents;
   }
 
   function invalidateExpandedDirectories(next: RustRouteScan): boolean {
@@ -496,7 +457,6 @@ export function watchRustRoutes(
   }
 
   async function refresh(): Promise<void> {
-    timer = undefined;
     probing = pending === 'probe';
     if (probing) remainingProbes -= 1;
     const independentMoves = idleDirectoryMoves;
@@ -507,7 +467,9 @@ export function watchRustRoutes(
     try {
       const next = await prepareRustRoutes(projectDir, extensions, true, { refresh: batch });
       if (!closed) updateWatchers(next, independentMoves);
+      if (!hasFailedRoutes) sourceRetries = 0;
     } catch (error) {
+      hasFailedRoutes = true;
       // A conflict or filesystem error may have interrupted this batch before all consumers ran.
       // Keep the next edit conservative without retrying a persistent error in a loop.
       changedPaths = undefined;
@@ -526,12 +488,31 @@ export function watchRustRoutes(
     schedule(reason);
   }
 
+  function startRefresh(): void {
+    timer = undefined;
+    if (pending === 'source') {
+      if (sourceRetries === MAX_SOURCE_RETRIES) {
+        sourceRetries = undefined;
+        console.warn(
+          `@stayingupwind/adapter: Rust sources kept changing during failed builds in ${projectDir}. Automatic retries paused. Write build outputs to OUT_DIR, then save an input to retry.`,
+        );
+      }
+      if (sourceRetries === undefined) {
+        // Discard this whole batch, including tree notifications from the same writes. The
+        // next idle edit rediscovers the graph and starts a new sequence of retries.
+        pending = undefined;
+        changedPaths = undefined;
+        return;
+      }
+      sourceRetries += 1;
+    }
+    refreshTask = refresh();
+  }
+
   function schedulePending(): void {
     if (closed || pending === undefined || refreshTask !== undefined) return;
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      refreshTask = refresh();
-    }, DEBOUNCE_MS);
+    timer = setTimeout(startRefresh, DEBOUNCE_MS);
     timer.unref();
   }
 
@@ -539,7 +520,8 @@ export function watchRustRoutes(
     // A failing build script can leave a different real output on every invocation. Bound
     // the whole chain, including probes separated by directory-only discovery passes.
     if (reason === 'probe' && remainingProbes === 0) return;
-    if (reason === 'input' || pending === undefined || pending === 'tree') pending = reason;
+    if (pending === undefined || REFRESH_PRIORITY[reason] > REFRESH_PRIORITY[pending])
+      pending = reason;
     schedulePending();
   }
 

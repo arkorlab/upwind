@@ -352,7 +352,9 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 
 Export the methods you implement (`get`, `head`, `options`, `post`, `put`, `patch`, `delete`). A handler can be async and receives the Fetch request and the App Router parameters. Next.js supplies the default HEAD and OPTIONS responses. To stream an upload or response, pass the body's `ReadableStream` through. For additional dependencies, place a `Cargo.toml` beside the route with `[lib]` pointing to `route.rs`, `crate-type = ["cdylib"]`, and commit the package or workspace lockfile. The single-file example uses Upwind's locked dependencies.
 
-During `next dev`, saves to `route.rs`, local Cargo manifests and Cargo target sources (including build scripts) trigger a rebuild even while another route is compiling. If a failed build script repeatedly creates or rewrites data files in the source tree, automatic retries stop. Save again after the build activity stops to retry. Write build artifacts to `OUT_DIR` and declare external inputs with `cargo::rerun-if-changed`. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#outputs-of-the-build-script)
+During `next dev`, saves to `route.rs`, local Cargo manifests and Cargo target sources (including build scripts) trigger a rebuild even while another route is compiling. Automatic retries are bounded when a failed build writes into the source tree. After 16 consecutive retries triggered by changes to Cargo sources during failed builds, the watcher logs a warning and pauses. Save an input once the builds stop to retry. Write build artifacts to `OUT_DIR` and declare external inputs with `cargo::rerun-if-changed`. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#outputs-of-the-build-script)
+
+Changing the destination of a tracked symlink creates a fresh Cargo cache under `.upwind/rust-routes/<route>/linked-cargo/`, alongside caches from earlier builds.
 
 In an existing project, add these lines to `.gitignore` to exclude compiled modules and generated entries. The last line keeps an App Router directory named `route.upwind-rust.js` under version control.
 

@@ -18,9 +18,9 @@ const config: KnipConfig = {
       // CI invokes the pinned official native fixture control directly.
       entry: ['tools/native-addon-next-ci.mts'],
     },
-    // Native host templates are bundled by path; their Function import is generated per build.
+    // The native server and the Rust route's Webpack loader are loaded by generated paths.
     'packages/adapter': {
-      entry: ['src/native/server.ts'],
+      entry: ['src/native/server.ts', 'src/rust-routes/webpack-wasm-loader.mjs'],
       ignoreDependencies: ['arkor'],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement

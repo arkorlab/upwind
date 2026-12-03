@@ -86,6 +86,129 @@ describe('rust route source and dependency edits', () => {
     await expectMethod('PUT');
   }, 12_000);
 
+  it.each(['identical bytes', 'changing bytes'])(
+    'stops a failed build that rewrites a Cargo target with %s and recovers after an idle edit',
+    async (contents) => {
+      const target = path.join(project, 'src', 'bin', 'schema_tool.rs');
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, '// generated');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+      let generate = false;
+      let rewrites = 0;
+      compiler.mockImplementation(async ({ outputDir }) => {
+        if ((await readFile(source, 'utf8')) === 'POST') {
+          return {
+            methods: ['POST'],
+            inputs: [target],
+            sourceInputs: [target],
+            modulePath: path.join(outputDir, 'route.mjs'),
+            wasmPath: path.join(outputDir, 'route.wasm'),
+          };
+        }
+        if (generate) {
+          rewrites += 1;
+          await writeFile(
+            target,
+            contents === 'identical bytes' ? '// generated' : String(rewrites),
+          );
+        }
+        throw Object.assign(new Error('missing schema'), {
+          inputs: [target],
+          sourceInputs: [target],
+        });
+      });
+      await start();
+      await vi.waitFor(() => {
+        expect(compiler).toHaveBeenCalledTimes(2);
+      });
+      await delay(100);
+      generate = true;
+      await writeFile(source, 'start');
+      await vi.waitFor(
+        () => {
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining('OUT_DIR'));
+        },
+        { timeout: 10_000 },
+      );
+      const stopped = rewrites;
+      await delay(200);
+
+      expect(rewrites).toBe(stopped);
+      expect(stopped).toBeGreaterThanOrEqual(16);
+      expect(stopped).toBeLessThanOrEqual(17);
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      await writeFile(source, 'POST');
+      await expectMethod('POST');
+    },
+    15_000,
+  );
+
+  it('bounds a newly discovered route that rewrites itself before Cargo can publish its metadata', async () => {
+    await rm(source);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    let rewrites = 0;
+    compiler.mockImplementation(async ({ outputDir }) => {
+      if ((await readFile(source, 'utf8')) === 'POST') {
+        return {
+          methods: ['POST'],
+          inputs: [source],
+          modulePath: path.join(outputDir, 'route.mjs'),
+          wasmPath: path.join(outputDir, 'route.wasm'),
+        };
+      }
+      rewrites += 1;
+      await writeFile(source, String(rewrites));
+      throw new Error('rewrote source');
+    });
+    await start();
+    await writeFile(source, 'start');
+    await vi.waitFor(
+      () => {
+        expect(warn, `source rewrites: ${rewrites}`).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 10_000 },
+    );
+    const stopped = rewrites;
+    await delay(200);
+
+    expect(rewrites).toBe(stopped);
+
+    await writeFile(source, 'POST');
+    await expectMethod('POST');
+  }, 15_000);
+
+  it('keeps a series of successful builds responsive beyond the failed-build limit', async () => {
+    const script = path.join(project, 'build.rs');
+    await writeFile(script, 'GET');
+    let editing = false;
+    let saves = 0;
+    compiler.mockImplementation(async ({ outputDir }) => {
+      const method = await readFile(script, 'utf8');
+      if (editing && saves < 20) {
+        saves += 1;
+        await writeFile(script, saves === 20 ? 'POST' : String(saves));
+        await delay(10);
+      }
+      return {
+        methods: [method === 'POST' ? 'POST' : 'GET'],
+        inputs: [script],
+        sourceInputs: [script],
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+      };
+    });
+    await start();
+    await vi.waitFor(() => {
+      expect(compiler).toHaveBeenCalledTimes(2);
+    });
+    editing = true;
+    await writeFile(script, 'start');
+    await expectMethod('POST');
+
+    expect(saves).toBe(20);
+  }, 12_000);
+
   it.each(['route.rs', 'Cargo.toml', 'custom-build.rs'])(
     'keeps the last of a series of %s saves during another route’s failing builds',
     async (filename) => {
