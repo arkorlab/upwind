@@ -19,6 +19,7 @@ import {
   assertNodeManifestPendingSdkContext,
   prepareNodeManifestSdkTerminalScope,
 } from '../src/node-manifest-sdk-terminal.ts';
+import * as releases from '../src/node-next-release.ts';
 import { pagesConjunctionChainFixture } from './fixtures/node-manifest-pages-conjunction-chain.ts';
 
 async function rootBinding(directory: string, distDir: string) {
@@ -231,6 +232,27 @@ describe('private Pages handler source integration', () => {
       'changed original proof or metadata field',
     );
     expect(calls).toBe(0);
+  });
+
+  it('refuses a release whose getHandler no reviewed reference was compiled with, naming it', async () => {
+    const own = await pending(directory);
+    const latest = releases.NATIVE_NEXT_RELEASES.at(-1);
+    const original = releases.nativeNextReleaseAt;
+    const handler = 'dist/server/route-modules/pages/pages-handler.js';
+    const pinned = NODE_MANIFEST_HANDLER_PROFILES.flatMap((profile) =>
+      profile.sources.filter((pin) => pin.relative === handler).map((pin) => pin.sha256),
+    );
+    assert(latest?.version === '16.5.0', 'Expected 16.5.0 as the newest release');
+    // Only the handler context reads the package as 16.5.0; every reference pins 16.4's handler.
+    vi.spyOn(releases, 'nativeNextReleaseAt').mockImplementation((root) =>
+      root === own.own.root ? latest : original(root),
+    );
+
+    expect(pinned).toHaveLength(NODE_MANIFEST_HANDLER_PROFILES.length);
+    expect(pinned).not.toContain(latest.source(handler));
+    await expect(proveNodeManifests(own.input, own.own.graph)).rejects.toThrow(
+      'Unproved Pages handler for Next.js 16.5.0: no reviewed getHandler reference was compiled with it yet; refusing helper member',
+    );
   });
 
   it('refuses an unqualified compiled getHandler even when its complete actual route chain is present', async () => {

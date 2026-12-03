@@ -37,10 +37,14 @@ const ENTRIES = [
 function boot(file: string, runtimeFile: string, id: number): string {
   return `var R=require(${jsLiteral(path.posix.relative(path.posix.dirname(file), runtimeFile))})(${jsLiteral(path.posix.relative(DIST, file))});R.c("server/chunks/app.js");R.m(${id});module.exports=R.m(${id}).exports;`;
 }
-/** Each release's production runtime snapshot: 16.4.4's installs no strict factory table. */
+/**
+ * Each release's production runtime snapshot: 16.4.4's installs no strict factory table, and
+ * 16.5.0's installs one again, as 16.4.3's does.
+ */
 const RUNTIMES = {
   '16.4.3': 'fixtures/node-runtime/production.txt',
   '16.4.4': 'fixtures/node-runtime-16.4.4/production.txt',
+  '16.5.0': 'fixtures/node-runtime-16.5.0/production.txt',
 } as const;
 type Release = keyof typeof RUNTIMES;
 async function runtime(file: string, prefix: string, release: Release = '16.4.3'): Promise<string> {
@@ -383,7 +387,7 @@ describe('owned mixed runtime cohort', () => {
 
   const NESTED = 'module.exports=[[1,(ctx)=>{ctx.v(42);}],9,(ctx)=>{ctx.v(43);}];';
 
-  it.each(['16.4.3', '16.4.4'] as const)(
+  it.each(['16.4.3', '16.4.4', '16.5.0'] as const)(
     'leaves a nested array alone in a CommonJS source no %s runtime loads',
     async (release) => {
       const input = await fixture(release);
@@ -399,7 +403,7 @@ describe('owned mixed runtime cohort', () => {
     },
   );
 
-  it.each(['16.4.3', '16.4.4'] as const)(
+  it.each(['16.4.3', '16.4.4', '16.5.0'] as const)(
     'leaves a nested chunk alone that a %s runtime can look up but never installs',
     async (release) => {
       const input = await fixture(release);
@@ -422,11 +426,16 @@ describe('owned mixed runtime cohort', () => {
     },
   );
 
-  it('reads a leading strict factory table where the 16.4.3 runtime installs it', async () => {
-    const input = edit(await fixture(), CHUNK, () => NESTED);
+  it.each(['16.4.3', '16.5.0'] as const)(
+    'reads a leading strict factory table where the %s runtime installs it',
+    async (release) => {
+      const input = edit(await fixture(release), CHUNK, () => NESTED);
+      const prepared = prepare(input);
 
-    expect(prepare(input).graphs).toHaveLength(1);
-  });
+      expect(prepared.graphs).toHaveLength(1);
+      expect(prepared.cohort?.strictFactoryTables).toBe(true);
+    },
+  );
 
   it('refuses a leading strict factory table the 16.4.4 runtime would not install', async () => {
     const input = edit(await fixture('16.4.4'), CHUNK, () => NESTED);
