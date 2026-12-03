@@ -391,7 +391,9 @@ export async function keepCopyAhead(
   const kept = await keepCopy(edge, recordKey, record, { maxAgeMs, confirmation });
   if (kept === undefined) return;
   // The old revision could have been purged while its put was still in flight.
-  const stillCurrent = confirmation === undefined || (await confirmation.confirm()) === true;
+  const confirmed = confirmation === undefined ? true : await confirmation.confirm();
+  // An unavailable check can preserve the ordinary lifetime only if the write used it.
+  const stillCurrent = confirmed ?? kept.confirmedUntil === undefined;
   if (!stillCurrent || !wanted()) {
     await dropCopyIfStill(edge, recordKey, maxAgeMs, kept);
   }

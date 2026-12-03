@@ -179,6 +179,17 @@ async function retentionFixture(recordKey: string, timing: RecordTiming = UNBOUN
   };
 }
 
+function mockPostWriteConfirmation(
+  held: Awaited<ReturnType<typeof retentionFixture>>,
+  outcome: 'confirmed' | 'unavailable' | 'superseded',
+): void {
+  if (outcome === 'unavailable') {
+    held.confirmRevision.mockRejectedValueOnce(new Error('authority unavailable'));
+  } else {
+    held.confirmRevision.mockResolvedValueOnce(outcome === 'confirmed');
+  }
+}
+
 describe('giving up a record copy after its existing read deadline', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -310,32 +321,37 @@ describe('giving up a record copy after its existing read deadline', () => {
     }
   });
 
-  it('preserves the full ordinary lifetime when confirmation uses up the extension', async () => {
-    const held = await retentionFixture(CONFIRMED_RECORD_KEY, {});
-    try {
-      held.advance(58_500);
-      held.confirmRevision.mockImplementationOnce(() => {
-        held.advance(600);
-        return Promise.resolve(true);
-      });
-      await held.keep();
+  it.each(['confirmed', 'unavailable', 'superseded'] as const)(
+    'honors a %s post-write check when confirmation used up the extension',
+    async (outcome) => {
+      const held = await retentionFixture(CONFIRMED_RECORD_KEY, {});
+      try {
+        held.advance(58_500);
+        held.confirmRevision.mockImplementationOnce(() => {
+          held.advance(600);
+          return Promise.resolve(true);
+        });
+        mockPostWriteConfirmation(held, outcome);
+        await held.keep();
 
-      const headers = held.put.mock.calls[0]?.[1].headers;
+        const headers = held.put.mock.calls[0]?.[1].headers;
 
-      expect(headers?.get('cache-control')).toBe('max-age=1');
-      expect(headers?.has('cache-tag')).toBe(false);
+        expect(headers?.get('cache-control')).toBe('max-age=1');
+        expect(headers?.has('cache-tag')).toBe(false);
+        expect(held.confirmRevision).toHaveBeenCalledTimes(2);
 
-      held.advance(MAX_AGE_MS - 1);
+        held.advance(MAX_AGE_MS - 1);
 
-      await expect(held.read()).resolves.toBeDefined();
+        expect((await held.read()) !== undefined).toBe(outcome !== 'superseded');
 
-      held.advance(1);
+        held.advance(1);
 
-      await expect(held.read()).resolves.toBeUndefined();
-    } finally {
-      await held.clear();
-    }
-  });
+        await expect(held.read()).resolves.toBeUndefined();
+      } finally {
+        await held.clear();
+      }
+    },
+  );
 
   it('preserves a confirmed HTML copy when a Flight visit cannot reuse it', async () => {
     const held = await retentionFixture(CONFIRMED_RECORD_KEY);
@@ -421,14 +437,18 @@ describe('giving up a record copy after its existing read deadline', () => {
     await expect(held.read()).resolves.toBeUndefined();
   });
 
-  it('withdraws a retained revision when the authority superseded it during its put', async () => {
-    const held = await retentionFixture('changed-during-put');
-    held.confirmRevision.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await held.keep();
+  it.each(['superseded', 'unavailable'] as const)(
+    'withdraws an extended lease when the post-write check is %s',
+    async (outcome) => {
+      const held = await retentionFixture('changed-during-put');
+      held.confirmRevision.mockResolvedValueOnce(true);
+      mockPostWriteConfirmation(held, outcome);
+      await held.keep();
 
-    expect(held.confirmRevision).toHaveBeenCalledTimes(2);
-    await expect(held.read()).resolves.toBeUndefined();
-  });
+      expect(held.confirmRevision).toHaveBeenCalledTimes(2);
+      await expect(held.read()).resolves.toBeUndefined();
+    },
+  );
 
   it.each([
     ['high surrogate in scope', 'scope-\u{D800}', 'entry'],
