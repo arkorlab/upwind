@@ -1,4 +1,7 @@
+import { withDeadline } from '@stayingupwind/core/util';
+
 import { logWarn } from '../observability/logger.ts';
+import { heldBehind } from '../preview/storage.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import {
   type PrefetchedDocumentRecord,
@@ -7,11 +10,40 @@ import {
 } from './document-record-prefetch.ts';
 import type { DocumentRecordSample } from './document-record-sample.ts';
 
+const PREFETCH_HEAD_START_MS = 100;
+interface CompetingRead {
+  readonly record: PrefetchedDocumentRecord;
+  readonly taking: Promise<ArrayBuffer | undefined>;
+}
+
 /** What KV said: the record's bytes, that it holds none, or nothing at all, because it threw. */
 export type KvAnswer =
   | { readonly kind: 'bytes'; readonly bytes: ArrayBuffer }
   | { readonly kind: 'none' }
   | { readonly kind: 'failed'; readonly detail: string };
+
+async function acceptNative(
+  operation: Promise<ArrayBuffer | null>,
+  finish: (answer: KvAnswer) => void,
+  failed: (error: unknown) => void,
+): Promise<void> {
+  try {
+    const bytes = await operation;
+    finish(bytes === null ? { kind: 'none' } : { kind: 'bytes', bytes });
+  } catch (error) {
+    failed(error);
+  }
+}
+
+async function acceptVerified(
+  competing: CompetingRead,
+  finish: (answer: KvAnswer, winner: PrefetchedDocumentRecord) => void,
+  unavailable: () => void,
+): Promise<void> {
+  const bytes = await competing.taking;
+  if (bytes === undefined || competing.record.signal.aborted) unavailable();
+  else finish({ kind: 'bytes', bytes }, competing.record);
+}
 
 /**
  * Bound the existing KV wait with one settlement observer, without another race/await stage.
@@ -22,19 +54,30 @@ export function askKv(
   edge: EdgeContext,
   recordKey: string,
   sample: DocumentRecordSample | undefined,
-  budgetMs = RECORD_READ_BUDGET_MS,
+  options?: { readonly budgetMs: number; readonly competing?: CompetingRead | undefined },
 ): Promise<KvAnswer> {
+  const competing = options?.competing;
   return new Promise((resolve, reject) => {
     let finished = false;
+    let predictionEnded = competing === undefined;
+    let nativeFailure: { error: unknown } | undefined;
     const timer = setTimeout(() => {
-      sample?.finish('timeout');
-      failed(new Error('delivery record read timed out'));
-    }, budgetMs);
-    function finish(answer: KvAnswer): void {
+      if (nativeFailure === undefined) {
+        sample?.finish('timeout');
+        failed(new Error('delivery record read timed out'));
+      } else failed(nativeFailure.error);
+    }, options?.budgetMs ?? RECORD_READ_BUDGET_MS);
+    function finish(answer: KvAnswer, winner?: PrefetchedDocumentRecord): void {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      sample?.finish(answer.kind);
+      if (winner !== undefined && answer.kind === 'bytes') {
+        winner.selected();
+        sample?.prefetched(winner.timings, answer.bytes.byteLength);
+      } else {
+        competing?.record.cancel();
+        sample?.finish(answer.kind);
+      }
       resolve(answer);
     }
     function failed(error: unknown): void {
@@ -53,24 +96,47 @@ export function askKv(
         );
       }
     }
+    function nativeFailed(error: unknown): void {
+      // A transport failure permits the earlier read to answer until the same shared deadline.
+      if (predictionEnded) failed(error);
+      else nativeFailure = { error };
+    }
+    if (competing !== undefined) {
+      void acceptVerified(competing, finish, () => {
+        predictionEnded = true;
+        if (nativeFailure !== undefined) failed(nativeFailure.error);
+      }).catch(failed);
+    }
     // The binding can throw before returning its Promise, as a host-provided shell read can.
-    // eslint-disable-next-line sonarjs/no-try-promise
     try {
       const binding = edge.env.CACHE_STATE;
       const operation =
         sample === undefined
           ? binding.get(recordKey, { type: 'arrayBuffer', cacheTtl: RECORD_KV_CACHE_TTL_SECONDS })
           : sample.read(binding, recordKey, RECORD_KV_CACHE_TTL_SECONDS);
-      // Both outcomes settle this owner; a following catch would add another observer.
-      // eslint-disable-next-line unicorn/prefer-then-catch
-      void operation.then((bytes) => {
-        finish(bytes === null ? { kind: 'none' } : { kind: 'bytes', bytes });
-        return null;
-      }, failed);
+      const native = acceptNative(operation, finish, nativeFailed);
+      if (competing !== undefined) {
+        // The native binding can outlive a response won by the earlier, verified read.
+        heldBehind(edge.ctx)(native);
+      }
     } catch (error) {
-      failed(error);
+      nativeFailed(error);
     }
   });
+}
+
+async function verifiedBytes(
+  edge: EdgeContext,
+  recordKey: string,
+  prefetch: PrefetchedDocumentRecord,
+) {
+  let bytes: ArrayBuffer | undefined;
+  try {
+    bytes = await prefetch.take(edge, recordKey);
+  } catch {
+    // A failed prediction has no authority; the regular KV result still owns the lookup.
+  }
+  return bytes;
 }
 
 export async function selectedKv(
@@ -80,18 +146,23 @@ export async function selectedKv(
   sample: DocumentRecordSample | undefined,
 ): Promise<KvAnswer> {
   const start = edge.runtime.now();
+  const taking = verifiedBytes(edge, recordKey, prefetch);
   let bytes: ArrayBuffer | undefined;
+  let competing: CompetingRead | undefined;
   try {
-    bytes = await prefetch.take(edge, recordKey);
+    bytes = await withDeadline(taking, PREFETCH_HEAD_START_MS, 'document record prefetch');
   } catch {
-    // A failed speculative verification cannot bypass the ordinary lookup.
+    // A late positive may still save the first byte while ordinary KV is waiting for headers.
+    competing = { record: prefetch, taking };
   }
   if (bytes === undefined) {
     const remaining = RECORD_READ_BUDGET_MS - (edge.runtime.now() - start);
-    if (remaining > 0) return askKv(edge, recordKey, sample, remaining);
+    if (remaining > 0) return askKv(edge, recordKey, sample, { budgetMs: remaining, competing });
+    prefetch.cancel();
     sample?.finish('timeout');
     return { kind: 'failed', detail: 'delivery record read timed out' };
   }
+  prefetch.selected();
   sample?.prefetched(prefetch.timings, bytes.byteLength);
   return { kind: 'bytes', bytes };
 }

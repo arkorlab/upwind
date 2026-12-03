@@ -156,6 +156,11 @@ export class PrefetchedDocumentRecord {
     return this.#used;
   }
 
+  /** The ordinary loader selected these verified bytes before a competing KV answer. */
+  selected(): void {
+    this.#used = true;
+  }
+
   get timings(): TransferTiming {
     const { startedAt, firstByteAt, endedAt } = this.#ownership.transfer;
     return { startedAt, firstByteAt, endedAt };
@@ -222,7 +227,6 @@ export class PrefetchedDocumentRecord {
     // Recheck cancellation after the asynchronous digest operations.
     if (!this.available) return;
     this.#decoded = decoded;
-    this.#used = true;
     return bytes;
   }
 }

@@ -102,6 +102,8 @@ export class DocumentRecordSample {
   }
 
   async read(kv: KVNamespace, key: string, cacheTtl: number): Promise<ArrayBuffer | null> {
+    // The ordinary binding may start after a speculative transfer was given a head start.
+    this.#startedAt = this.#now();
     const stream: ReadableStream<Uint8Array> | null = await kv.get(key, {
       type: 'stream',
       cacheTtl,
@@ -136,6 +138,7 @@ export class DocumentRecordSample {
     times: { startedAt: number; firstByteAt: number | undefined; endedAt: number | undefined },
     byteLength: number,
   ): void {
+    releaseStream(this.#reader, 'verified document record selected');
     this.#startedAt = times.startedAt;
     this.#firstByteAt = times.firstByteAt;
     this.#eofAt = times.endedAt;
