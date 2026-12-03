@@ -192,6 +192,8 @@ A build is one directory, `.arkor/`. Upwind can deploy it to Cloudflare, build t
 
 `upwind deploy` deploys to a Cloudflare account of your own. It builds the app, uploads `.arkor/`, puts the edge in front of its Functions and the runtime cache behind them, and switches the site to the new deployment once it answers. It also schedules the app's [cron jobs](#scheduled-work). Attaching a custom domain is left to you.
 
+To let the deploy build split a large app's routes across Workers, set `functions.split` to `true` in the project's Upwind configuration.
+
 - `upwind preview` serves a build the same way on your machine, and deploys nothing.
 - `upwind deployments` lists what is deployed.
 - `upwind rollback` goes back to an earlier deployment.
