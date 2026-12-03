@@ -43,7 +43,7 @@ In development, Upwind puts a front door in front of the dev server: a thin laye
 flowchart TB
   subgraph build ["upwind build · local or CI"]
     direction LR
-    app["Your Next.js app"] --> nb["next build · Turbopack"]
+    app["Your Next.js app"] --> nb["next build"]
     nb -- "Adapter API" --> ad["@stayingupwind/adapter"]
   end
 
@@ -72,7 +72,6 @@ flowchart TB
 <details>
 <summary><b>Not a fit yet if…</b></summary>
 
-- **You build with webpack.** It is not supported; see [Not supported](#not-supported).
 - **You deploy somewhere `upwind deploy` does not go.** It targets a Cloudflare account of your own, schedules the declared cron jobs, and leaves attaching a custom domain to you. Elsewhere you need a host that takes the bundle and provides scheduling, or the [Node.js target](#on-nodejs), which runs no cron jobs.
 - **You need 1.0 guarantees.** See [the status note](#status).
 
@@ -147,7 +146,7 @@ my-app
 
 ### Add Upwind to an existing app
 
-Your app needs Next.js in [the supported range](#which-nextjs), built with Turbopack.
+Your app needs Next.js in [the supported range](#which-nextjs).
 
 1. Install the CLI and the adapter:
 
@@ -183,6 +182,8 @@ Your app needs Next.js in [the supported range](#which-nextjs), built with Turbo
    In a CommonJS `next.config.js`, `require.resolve('@stayingupwind/adapter')` does the same. If the same app also deploys to Vercel, set `adapterPath` only when the `VERCEL` environment variable is unset: an adapter named in `next.config` takes over the build on Vercel too. [The CLI's README](packages/upwind/README.md#on-vercel) shows the conditional form.
 
 4. Add `.arkor/`, which a build writes, and `.upwind/`, where local storage is kept, to `.gitignore`.
+
+To use Webpack, configure `adapterPath` as shown above and run `pnpm exec next build --webpack`. Upwind supports static exports and offers experimental support for SSR and PPR pages on Cloudflare Workers using Next.js's default Node.js route runtime.
 
 ## Deploy
 
@@ -250,7 +251,7 @@ A host of another kind can take `.arkor/` instead, and provide the scheduling. W
 | **Cache** (ISR, `"use cache"`, `fetch`) | In memory and on disk, or a `cacheHandler` you write | Kept by the host, through a cache module named when the bundle is built ([Caching](#caching))                                                                                                                                                                             |
 | **Cron jobs**                           | —                                                    | `crons` in `upwind.config.ts` or `vercel.json`, checked at build time                                                                                                                                                                                                     |
 | **Local storage**                       | —                                                    | D1, KV and R2 under `.upwind/`, read through `@stayingupwind/sdk`                                                                                                                                                                                                         |
-| **Bundler**                             | Turbopack or webpack                                 | Turbopack                                                                                                                                                                                                                                                                 |
+| **Bundler**                             | Turbopack or webpack                                 | Turbopack by default. Webpack supports static exports and experimental Node.js-runtime SSR and PPR on Workers.                                                                                                                                                            |
 
 **Leaving takes one diff.** Put `next dev` and `next build` back in `package.json`, and remove the two devDependencies and the `adapterPath` line. What you would have to replace is code that reads storage through `@stayingupwind/sdk`, and any crons in `upwind.config.*`.
 
@@ -298,7 +299,6 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 
 ### Not supported
 
-- **webpack builds.** Turbopack only; a static export is taken from any bundler, since it carries no built code.
 - **Revalidating a route on the edge runtime.** Its outputs are served as built, or rendered in full on each request.
 - **`experimental.optimizeCss`.** It reads built stylesheets off a disk a Function does not have; the first render that needs it fails, and says why.
 - **`partialFallback`.** Recorded in the bundle, not acted on.
