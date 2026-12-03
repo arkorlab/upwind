@@ -2,16 +2,23 @@ import { type FSWatcher, lstatSync, statSync, watch } from 'node:fs';
 import path from 'node:path';
 
 import {
-  conventionalBuildDirectory,
-  generatedTree,
   prepareRustRoutes,
   RUST_ROUTE_ENTRY,
   RUST_ROUTE_EXTENSION,
   type RustRouteScan,
-  watchPathUnavailable,
 } from './entries.ts';
+import {
+  conventionalBuildDirectory,
+  discoverableAppDirectory,
+  fileStamp,
+  generatedTree,
+  watchPathUnavailable,
+} from './watch-paths.ts';
 
 const DEBOUNCE_MS = 50;
+const FIRST_WATCH_RETRY_MS = 200;
+const WATCH_RETRY_FACTOR = 4;
+const MAX_WATCH_RETRIES = 3;
 // publish() writes a randomUUID()-named sibling before linking or renaming it into place.
 const ENTRY_TEMPORARY =
   /^\.upwind-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.tmp$/u;
@@ -36,6 +43,18 @@ function existingDirectory(file: string): boolean {
   }
 }
 
+function requiresInputCheck(input: string, scan: RustRouteScan): boolean {
+  const entry = scan.entries.get(input);
+  if (entry === undefined) return true;
+  try {
+    return (
+      fileStamp(lstatSync(input, { bigint: true, throwIfNoEntry: false })) !== entry.sourceStamp
+    );
+  } catch {
+    return true;
+  }
+}
+
 /** Next watches the generated JS. Rust sources and Cargo's other inputs can be outside that
  * module graph; watch their directories so an editor replacing a file atomically is observed. */
 export function watchRustRoutes(
@@ -46,6 +65,10 @@ export function watchRustRoutes(
   sessions.get(projectDir)?.();
   const watchers = new Map<string, { watcher: FSWatcher; identity: string }>();
   const suspended = new Set<string>();
+  const retryAttempts = new Map<string, number>();
+  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const failedCrateRoots = new Set<string>();
+  const unregisteredDirectories = new Set<string>();
   let wantedDirectories = new Set<string>();
   let missingBranches = new Set<string>();
   let scan = initial;
@@ -56,10 +79,17 @@ export function watchRustRoutes(
   let changedPaths: Set<string> | undefined = new Set();
   let closed = false;
 
-  function discoverUnknown(directory: string, event: string): boolean {
+  function discoverUnknown(directory: string, event: string, name: string): boolean {
     const app = scan.directories.has(directory);
-    const rename = event === 'rename' && (app || hasFailedRoutes);
-    return rename || (hasFailedRoutes && (app || scan.recoveryDirectories.has(directory)));
+    return (
+      (app &&
+        (event === 'rename' ||
+          name.endsWith('.rs') ||
+          name === 'Cargo.toml' ||
+          name === 'Cargo.lock')) ||
+      (hasFailedRoutes &&
+        (app || scan.recoveryDirectories.has(directory) || failedCrateRoots.has(directory)))
+    );
   }
 
   function ignoreEvent(directory: string, file: string, name: string): boolean {
@@ -77,6 +107,18 @@ export function watchRustRoutes(
     );
   }
 
+  function appDirectoryChanged(directory: string, file: string): boolean {
+    if (!scan.directories.has(directory) || !discoverableAppDirectory(file, scan.distDir))
+      return false;
+    if (existingDirectory(file)) {
+      // A conflict may prevent the next scan from registering this segment. Its removal or
+      // replacement must still be observed, even if the name also matches an adapter output.
+      if (!scan.directories.has(file)) unregisteredDirectories.add(file);
+      return true;
+    }
+    return unregisteredDirectories.delete(file) || scan.directories.has(file);
+  }
+
   function changed(directory: string, event: string, name: string | null): void {
     if (name === null) {
       scheduleFullRefresh();
@@ -84,27 +126,25 @@ export function watchRustRoutes(
     }
     const file = path.join(directory, name);
     if (missingBranches.has(file)) {
-      suspended.clear();
+      for (const dir of suspended) resetRetry(dir);
       scheduleFullRefresh();
       return;
     }
     // A fallback ancestor is watched only for the missing path, even if a build has failed.
     if (!wantedDirectories.has(directory)) return;
+    if (event === 'rename' && appDirectoryChanged(directory, file)) {
+      scheduleFullRefresh();
+      return;
+    }
     if (ignoreEvent(directory, file, name)) return;
-    if (
-      name === 'Cargo.toml' ||
-      name === 'Cargo.lock' ||
-      (event === 'rename' && scan.directories.has(file))
-    ) {
+    const tracked = scan.inputs.has(file) || scan.inputDirectories.has(directory);
+    if (!tracked && !discoverUnknown(directory, event, name)) return;
+    if (name === 'Cargo.toml' || name === 'Cargo.lock' || (!tracked && name.endsWith('.rs'))) {
       scheduleFullRefresh();
-    } else if (scan.inputs.has(file) || scan.inputDirectories.has(directory)) {
-      changedPaths?.add(file);
-      schedule();
-    } else if (name.endsWith('.rs')) {
-      scheduleFullRefresh();
-    } else if (discoverUnknown(directory, event)) {
+    } else {
       // Failed Cargo invocations can omit include_str!, include_bytes! and build-script inputs.
-      // Rediscover on a plausible repair; an unchanged successful entry still has a complete trace.
+      // A build in progress may pick up this input and publish before the pending refresh runs.
+      changedPaths?.add(file);
       schedule();
     }
   }
@@ -116,12 +156,44 @@ export function watchRustRoutes(
     const addedInputs = [...next.inputDirectories].filter((dir) => !scan.inputDirectories.has(dir));
     for (const dir of addedInputs) changedPaths?.add(dir);
     hasFailedRoutes = false;
+    failedCrateRoots.clear();
     for (const [source, entry] of next.entries) {
       if (!entry.failed) continue;
       hasFailedRoutes = true;
+      for (const input of entry.inputs) {
+        if (path.basename(input) === 'Cargo.toml') failedCrateRoots.add(path.dirname(input));
+      }
       if (recoveryExpanded) changedPaths?.add(source);
     }
     return recoveryExpanded || addedInputs.length > 0;
+  }
+
+  function resetRetry(directory: string): void {
+    clearTimeout(retryTimers.get(directory));
+    retryTimers.delete(directory);
+    retryAttempts.delete(directory);
+    suspended.delete(directory);
+  }
+
+  function suspend(directory: string): void {
+    suspended.add(directory);
+    const attempt = retryAttempts.get(directory) ?? 0;
+    if (
+      attempt >= MAX_WATCH_RETRIES ||
+      retryTimers.has(directory) ||
+      directoryIdentity(directory) === undefined
+    )
+      return;
+    retryAttempts.set(directory, attempt + 1);
+    const retry = setTimeout(
+      () => {
+        retryTimers.delete(directory);
+        if (!closed && suspended.delete(directory)) updateWatchers(scan);
+      },
+      FIRST_WATCH_RETRY_MS * WATCH_RETRY_FACTOR ** attempt,
+    );
+    retry.unref();
+    retryTimers.set(directory, retry);
   }
 
   function attach(directory: string): boolean {
@@ -136,6 +208,8 @@ export function watchRustRoutes(
     let watcher: FSWatcher;
     try {
       watcher = watch(directory, { persistent: false }, (event, name) => {
+        if (closed || watchers.get(directory)?.watcher !== watcher) return;
+        if (retryAttempts.has(directory)) resetRetry(directory);
         // fs.watch can keep following a moved inode even after a new directory takes its place.
         if (event === 'rename' && directoryIdentity(directory) !== identity) {
           scheduleFullRefresh();
@@ -146,6 +220,7 @@ export function watchRustRoutes(
     } catch (error) {
       if (!watchPathUnavailable(error))
         console.error(`@stayingupwind/adapter: cannot watch ${directory}:`, error);
+      suspend(directory);
       return false;
     }
     watchers.set(directory, { watcher, identity });
@@ -153,13 +228,13 @@ export function watchRustRoutes(
     // between stat() and watch(). Its replacement could have been edited during compilation.
     if (previous !== undefined || directoryIdentity(directory) !== identity) scheduleFullRefresh();
     watcher.on('error', (error) => {
-      if (watchers.get(directory)?.watcher !== watcher) return;
+      if (closed || watchers.get(directory)?.watcher !== watcher) return;
       console.error(
         `@stayingupwind/adapter: Rust route watcher for ${directory}: ${error.message}`,
       );
       watchers.delete(directory);
       watcher.close();
-      suspended.add(directory);
+      suspend(directory);
       scheduleFullRefresh();
     });
     return true;
@@ -183,17 +258,7 @@ export function watchRustRoutes(
     }
   }
 
-  function updateWatchers(next: RustRouteScan): void {
-    const expanded = invalidateExpandedDirectories(next);
-    scan = next;
-    wantedDirectories = new Set([
-      ...next.directories,
-      ...next.recoveryDirectories,
-      ...next.inputDirectories,
-    ]);
-    for (const input of next.inputs) {
-      if (!generatedTree(input, next)) wantedDirectories.add(path.dirname(input));
-    }
+  function bindWantedDirectories(): Set<string> {
     const attached = new Set<string>();
     const missing = new Set<string>();
     for (const directory of wantedDirectories) watchClosest(directory, attached, missing);
@@ -203,8 +268,44 @@ export function watchRustRoutes(
         watcher.close();
       }
     }
-    for (const dir of suspended) if (!missing.has(dir)) suspended.delete(dir);
+    for (const dir of suspended) if (!missing.has(dir)) resetRetry(dir);
+    for (const dir of retryAttempts.keys())
+      if (!attached.has(dir) && !missing.has(dir)) resetRetry(dir);
     missingBranches = missing;
+    return attached;
+  }
+
+  function updateWatchers(next: RustRouteScan): void {
+    const expanded = invalidateExpandedDirectories(next);
+    // An input can be edited after Cargo reads it but before its first parent watch is installed.
+    // Re-read newly covered file inputs once. Route sources have a separate publication stamp.
+    const uncovered = [...next.inputs].filter((input) => {
+      const parent = path.dirname(input);
+      return (
+        !next.inputDirectories.has(input) &&
+        !generatedTree(input, next) &&
+        (!scan.inputs.has(input) || !wantedDirectories.has(parent) || !watchers.has(parent))
+      );
+    });
+    scan = next;
+    for (const dir of unregisteredDirectories) {
+      if (next.directories.has(dir) || !existingDirectory(dir)) unregisteredDirectories.delete(dir);
+    }
+    wantedDirectories = new Set([
+      ...next.directories,
+      ...next.recoveryDirectories,
+      ...next.inputDirectories,
+    ]);
+    for (const input of next.inputs) {
+      if (!generatedTree(input, next)) wantedDirectories.add(path.dirname(input));
+    }
+    const attached = bindWantedDirectories();
+    for (const input of uncovered) {
+      if (attached.has(path.dirname(input)) && requiresInputCheck(input, next)) {
+        changedPaths?.add(input);
+        schedule();
+      }
+    }
     // A missing source may have appeared while Cargo was failing and before the new directory
     // acquired its own watcher. Check the failed routes once more to close that gap.
     if (expanded) schedule();
@@ -252,6 +353,7 @@ export function watchRustRoutes(
   function close(): void {
     closed = true;
     clearTimeout(timer);
+    for (const retry of retryTimers.values()) clearTimeout(retry);
     for (const { watcher } of watchers.values()) watcher.close();
     if (sessions.get(projectDir) === close) sessions.delete(projectDir);
   }

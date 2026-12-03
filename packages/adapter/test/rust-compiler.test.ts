@@ -131,13 +131,24 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
         workspace,
         '[workspace]\nresolver = "3"\nmembers = ["app/hello", "shared"]\n',
       );
-      await writeFile(manifestPath, `${manifest}\n[dependencies.shared]\npath = "../../shared"\n`);
+      await writeFile(manifestPath, `${manifest}\n[dependencies.shared]\nversion = "=0.0.0"\n`);
       await writeFile(
         sourcePath,
         ABI.replace('name.as_deref()', 'name.as_deref().or(Some(shared::MESSAGE))'),
       );
       // The shared Cargo package lives outside the Next.js app's project directory.
-      const options = { sourcePath, outputDir, projectDir: path.join(projectDir, 'app') };
+      const options = {
+        sourcePath,
+        outputDir,
+        projectDir: path.join(projectDir, 'app'),
+        development: true,
+      };
+      // Cargo reads the patch from the build's working directory, including when collecting
+      // failed-build metadata. It is invisible to commands invoked from the workspace root.
+      const configDir = path.join(options.projectDir, '.cargo');
+      const config = path.join(configDir, 'config.toml');
+      await mkdir(configDir);
+      await writeFile(config, '[patch.crates-io]\nshared = { path = "../shared" }\n');
 
       await expect(compileRustRoute(options)).rejects.toThrow('commit the Cargo lockfile');
 
@@ -147,12 +158,20 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
         lock,
         await readFile(new URL('../src/rust-routes/template/Cargo.lock', import.meta.url)),
       );
-      await run('cargo', ['metadata', '--format-version', '1'], { cwd: projectDir });
+      await run('cargo', ['metadata', '--format-version', '1'], { cwd: options.projectDir });
       const failed = compileRustRoute(options);
 
       await expect(failed).rejects.toHaveProperty(
         'inputs',
-        expect.arrayContaining([lib, nested, sharedManifest, manifestPath, lock, workspace]),
+        expect.arrayContaining([
+          lib,
+          nested,
+          sharedManifest,
+          manifestPath,
+          lock,
+          workspace,
+          config,
+        ]),
       );
       await expect(failed).rejects.toThrow('expected expression');
 
@@ -183,6 +202,7 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
           sharedManifest,
           manifestPath,
           sourcePath,
+          config,
           lock,
           workspace,
         ]),
@@ -204,6 +224,115 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
 
       await expect(compileRustRoute(options)).rejects.toThrow(/lock/iu);
       await expect(readFile(lock, 'utf8')).resolves.toBe(originalLock);
+    },
+  );
+
+  it(
+    'tracks Cargo config discovery, recursive includes and legacy precedence',
+    { timeout: TIMEOUT },
+    async () => {
+      const options = { projectDir, sourcePath, outputDir, development: true };
+      const dir = path.join(projectDir, '.cargo');
+      const modern = path.join(dir, 'config.toml');
+      const legacy = path.join(dir, 'config');
+      const include = path.join(dir, 'env.toml');
+      const optional = path.join(dir, 'optional.toml');
+      await writeFile(
+        sourcePath,
+        ABI.replace('name.as_deref()', 'name.as_deref().or(option_env!("UPWIND_RUST_MESSAGE"))'),
+      );
+      const first = await compileRustRoute(options);
+
+      expect(first.inputs).toStrictEqual(expect.arrayContaining([modern, legacy]));
+
+      await mkdir(dir);
+      await writeFile(modern, 'include = ["env.toml"]\n');
+      await writeFile(include, 'include = [{ path = "optional.toml", optional = true }]\n');
+      const configured = await compileRustRoute(options);
+
+      expect(configured.inputs).toStrictEqual(
+        expect.arrayContaining([modern, legacy, include, optional]),
+      );
+
+      await writeFile(optional, '[env]\nUPWIND_RUST_MESSAGE = "from included config"\n');
+      const updated = await compileRustRoute(options);
+
+      await expect(readFile(updated.wasmPath, 'latin1')).resolves.toContain('from included config');
+
+      await writeFile(legacy, '[env]\nUPWIND_RUST_MESSAGE = "from legacy config"\n');
+      const shadowed = await compileRustRoute(options);
+
+      expect(shadowed.inputs).toContain(legacy);
+      expect(shadowed.inputs).not.toContain(modern);
+      expect(shadowed.inputs).not.toContain(include);
+      await expect(readFile(shadowed.wasmPath, 'latin1')).resolves.toContain('from legacy config');
+    },
+  );
+
+  async function prepareManifest(layout: string): Promise<void> {
+    if (layout !== 'workspace') return;
+    const template = new URL('../src/rust-routes/template/', import.meta.url);
+    const manifest = (await readFile(new URL('Cargo.toml', template), 'utf8')).replace(
+      '[workspace]',
+      '',
+    );
+    await writeFile(path.join(path.dirname(sourcePath), 'Cargo.toml'), manifest);
+    await writeFile(
+      path.join(projectDir, 'Cargo.toml'),
+      '[workspace]\nresolver = "3"\nmembers = ["app/hello"]\n',
+    );
+    await writeFile(
+      path.join(projectDir, 'Cargo.lock'),
+      await readFile(new URL('Cargo.lock', template)),
+    );
+  }
+
+  it.each(['generated', 'workspace'])(
+    'tracks missing include and module files on the first failed %s build',
+    { timeout: TIMEOUT },
+    async (layout) => {
+      await prepareManifest(layout);
+      const options = { projectDir, outputDir, sourcePath };
+      const dir = path.join(projectDir, 'content', 'pending');
+      const text = path.join(dir, 'missing text');
+      const bytes = path.join(dir, 'bytes');
+      const included = path.join(dir, 'included.rs');
+      const module = path.join(dir, 'module.rs');
+      const fake = path.join(dir, 'a compiler message is not a file');
+      const forged = JSON.stringify(
+        `couldn't read \`${fake}\`: No such file or directory (os error 2)`,
+      );
+      const assets = [
+        'use std::include_str as asset; const TEXT: &str = asset!("../../content/pending/missing text");',
+        'const BYTES: &[u8] = core::include_bytes!("../../content/pending/bytes");',
+      ];
+      await writeFile(sourcePath, [ABI, ...assets, `compile_error!(${forged});`].join('\n'));
+      const failed = compileRustRoute(options);
+
+      await expect(failed).rejects.toHaveProperty('inputs', expect.arrayContaining([text, bytes]));
+      await expect(failed).rejects.toHaveProperty('inputs', expect.not.arrayContaining([fake]));
+
+      const code = 'include!("../../content/pending/included.rs");';
+      await writeFile(sourcePath, [ABI, code].join('\n'));
+
+      await expect(compileRustRoute(options)).rejects.toHaveProperty(
+        'inputs',
+        expect.arrayContaining([included]),
+      );
+
+      const declaration = '#[path = "../../content/pending/module.rs"]\npub(crate) mod shared;';
+      await writeFile(sourcePath, [ABI, declaration].join('\n'));
+
+      await expect(compileRustRoute(options)).rejects.toHaveProperty(
+        'inputs',
+        expect.arrayContaining([module]),
+      );
+
+      await mkdir(dir, { recursive: true });
+      await Promise.all([text, bytes, included, module].map((file) => writeFile(file, '')));
+      await writeFile(sourcePath, [ABI, ...assets, code, declaration].join('\n'));
+
+      await expect(compileRustRoute(options)).resolves.toHaveProperty('methods', ['GET', 'POST']);
     },
   );
 });

@@ -215,6 +215,11 @@ describe('rust App Router entries', () => {
         } catch {
           throw Object.assign(new Error('missing dependency'), { inputs: [lib] });
         }
+        if (method === 'GET') {
+          // Hold the first successful build while the dev watcher still has the incomplete trace.
+          await writeFile(dependency, 'PATCH');
+          await delay(SETTLE_MS);
+        }
         return {
           modulePath: path.join(outputDir, 'route.mjs'),
           wasmPath: path.join(outputDir, 'route.wasm'),
@@ -232,9 +237,7 @@ describe('rust App Router entries', () => {
 
         await writeFile(dependency, 'GET');
         await vi.waitFor(async () => {
-          await expect(readFile(entry, 'utf8')).resolves.toContain(
-            'function GET(request, context)',
-          );
+          await expect(readFile(entry, 'utf8')).resolves.toContain('function PATCH(');
         });
         await writeFile(dependency, 'POST');
         await vi.waitFor(async () => {
@@ -558,6 +561,61 @@ describe('rust App Router entries', () => {
       });
     } finally {
       close();
+    }
+  });
+
+  it('registers and removes a live route inside a directory named like a generated entry', async () => {
+    const staged = path.join(project, 'staged');
+    const segment = path.join(app, RUST_ROUTE_ENTRY);
+    await mkdir(staged);
+    await writeFile(path.join(staged, 'route.rs'), 'POST');
+    const initial = await prepareRustRoutes(project, extensions, true);
+    const close = watchRustRoutes(project, extensions, initial);
+    try {
+      // Moving an entire subtree delivers only the directory event to the existing app watcher.
+      await rename(staged, segment);
+      await vi.waitFor(async () => {
+        await expect(readRustSourcePages(project)).resolves.toStrictEqual(
+          new Set([`/${RUST_ROUTE_ENTRY}/route`]),
+        );
+      });
+
+      await expect(readFile(path.join(segment, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+        'function POST(',
+      );
+
+      await rename(segment, staged);
+      await vi.waitFor(async () => {
+        await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
+      });
+    } finally {
+      close();
+    }
+  });
+
+  it('recovers when a temporary directory occupying a live wrapper destination is moved away', async () => {
+    await writeFile(source, 'GET');
+    const initial = await prepareRustRoutes(project, extensions, true);
+    const close = watchRustRoutes(project, extensions, initial);
+    const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    try {
+      await rename(entry, path.join(project, 'old-wrapper'));
+      await mkdir(entry);
+      await vi.waitFor(() => {
+        const conflict = report.mock.calls.find(([, error]) => error instanceof Error);
+
+        expect(String(conflict?.[1])).toContain(`conflicts with ${RUST_ROUTE_ENTRY}`);
+      });
+      await rename(entry, path.join(project, 'moved-directory'));
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function GET(request, context)');
+      });
+      await delay(SETTLE_MS);
+
+      expect(compiler).toHaveBeenCalledTimes(2);
+    } finally {
+      close();
+      report.mockRestore();
     }
   });
 });

@@ -352,7 +352,13 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 
 対応するメソッドの関数（`get`、`head`、`options`、`post`、`put`、`patch`、`delete`）だけを公開します。関数は非同期にもでき、Fetch のリクエストと App Router のパラメーターを受け取ります。`HEAD` と `OPTIONS` の既定の応答は Next.js が生成します。アップロードやレスポンスをストリーミングするには、本文の `ReadableStream` をそのまま渡します。上の例は Upwind が用意した固定バージョンの依存を使います。crate を追加する場合はルートと同じ場所に `Cargo.toml` を置き、`[lib]` の `path` に `route.rs`、`crate-type` に `["cdylib"]` を指定し、パッケージまたは workspace の `Cargo.lock` をコミットしてください。
 
-既存プロジェクトでは、生成される Wasm と Next.js のエントリーを除外するため、`.gitignore` に `.upwind/` と `route.upwind-rust.js` を追加してください。
+既存プロジェクトでは、ビルド済みの Wasm と生成されたエントリーを除外するため、次の行を `.gitignore` に追加してください。最後の行は、`route.upwind-rust.js` という名前の App Router ディレクトリを Git の管理対象に残します。
+
+```gitignore
+.upwind/
+route.upwind-rust.js
+!route.upwind-rust.js/
+```
 
 Rust ハンドラーはリクエスト時に実行されます。Worker はデプロイ時にコンパイルされた Wasm を受け取り、初回の呼び出しで初期化します。複数の Worker にルーティングできるホストでは、Rust を使うルートを専用 Worker に配置するため、JavaScript のルートは独立して起動できます。[Cloudflare Workers の Rust サポート](https://developers.cloudflare.com/workers/languages/rust/)・[Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 

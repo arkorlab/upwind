@@ -352,7 +352,13 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 
 Export the methods you implement (`get`, `head`, `options`, `post`, `put`, `patch`, `delete`). A handler can be async and receives the Fetch request and the App Router parameters. Next.js supplies the default HEAD and OPTIONS responses. To stream an upload or response, pass the body's `ReadableStream` through. For additional dependencies, place a `Cargo.toml` beside the route with `[lib]` pointing to `route.rs`, `crate-type = ["cdylib"]`, and commit the package or workspace lockfile. The single-file example uses Upwind's locked dependencies.
 
-In existing projects, add `.upwind/` and `route.upwind-rust.js` to `.gitignore`. Upwind writes the compiled modules and the generated Next.js entries there.
+In an existing project, add these lines to `.gitignore` to exclude compiled modules and generated entries. The last line keeps an App Router directory named `route.upwind-rust.js` under version control.
+
+```gitignore
+.upwind/
+route.upwind-rust.js
+!route.upwind-rust.js/
+```
 
 Each Rust handler runs at request time. The Worker receives its precompiled Wasm with the deployment and initializes it on first use. On split-capable hosts, a mixed app places the Rust routes in a separate Worker so requests to JavaScript routes can start independently. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) · [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 

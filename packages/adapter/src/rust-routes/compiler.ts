@@ -9,6 +9,7 @@ import { parseSync } from 'oxc-parser';
 
 import { exists, isUnder } from '../fs.ts';
 import { adapterRoot } from '../native/adapter-root.ts';
+import { recordCargoConfigInputs } from './cargo-config.ts';
 
 const run = promisify(execFile);
 const MANIFEST = 'Cargo.toml';
@@ -21,6 +22,7 @@ interface RustRouteOptions {
   readonly sourcePath: string;
   readonly outputDir: string;
   readonly projectDir: string;
+  readonly development?: boolean;
 }
 
 interface CompiledRustRoute {
@@ -39,7 +41,17 @@ interface CargoMessage {
   readonly message?: {
     readonly rendered: string;
     readonly level: string;
-    readonly spans: readonly { readonly file_name: string }[];
+    readonly message: string;
+    readonly spans: readonly {
+      readonly file_name: string;
+      readonly is_primary: boolean;
+      readonly expansion?: { readonly def_site_span: { readonly file_name: string } } | null;
+      readonly text: readonly {
+        readonly text: string;
+        readonly highlight_start: number;
+        readonly highlight_end: number;
+      }[];
+    }[];
   };
 }
 
@@ -103,6 +115,46 @@ function cargoMessages(stdout: string): CargoMessage[] {
   return messages;
 }
 
+/** rustc reports the unresolved path in its diagnostic, and the calling Rust source in its span.
+ * A user-authored `compile_error!` can contain the same prose. Only accept include expansions
+ * or a highlighted module declaration, and never interpret rendered diagnostics or suggestions. */
+function missingRustInput(diagnostic: NonNullable<CargoMessage['message']>): string | undefined {
+  const message = diagnostic.message;
+  const read = "couldn't read `";
+  const missing = "couldn't find file `";
+  let end: number;
+  let prefix: string;
+  if (message.startsWith(read)) {
+    prefix = read;
+    end = message.lastIndexOf('`: ');
+    if (!/\(os error [23]\)$/u.test(message) || end <= read.length) return undefined;
+  } else if (message.startsWith(missing) && message.endsWith('`')) {
+    prefix = missing;
+    end = message.length - 1;
+  } else {
+    return undefined;
+  }
+  for (const span of diagnostic.spans) {
+    if (!span.is_primary) continue;
+    const definition = span.expansion?.def_site_span.file_name;
+    // Macro names can be qualified, aliased, or shadowed. rustc identifies a built-in's
+    // definition in its own core library, even when the application renamed the macro.
+    if (definition?.replaceAll('\\', '/').endsWith('/library/core/src/macros/mod.rs') === true)
+      return message.slice(prefix.length, end);
+    if (definition !== undefined || prefix !== missing) continue;
+    const declaration = span.text
+      .map((line) => {
+        // eslint-disable-next-line @typescript-eslint/no-misused-spread -- rustc measures source columns in Unicode scalar values.
+        const columns = [...line.text];
+        return columns.slice(line.highlight_start - 1, line.highlight_end - 1).join('');
+      })
+      .join(' ');
+    if (/^(?:pub(?:\([^)]*\))?\s+)?mod\b/u.test(declaration))
+      return message.slice(prefix.length, end);
+  }
+  return undefined;
+}
+
 async function recordDiagnostics(
   error: Error,
   workspace: string,
@@ -115,6 +167,8 @@ async function recordDiagnostics(
     if (entry.reason !== 'compiler-message' || diagnostic?.level !== 'error') continue;
     diagnostics.push(diagnostic.rendered);
     if (entry.package_id?.startsWith('path+') !== true) continue;
+    const unresolved = missingRustInput(diagnostic);
+    if (unresolved !== undefined) inputs.add(path.resolve(path.dirname(workspace), unresolved));
     for (const span of diagnostic.spans) {
       const file = path.resolve(path.dirname(workspace), span.file_name);
       if (await exists(file)) inputs.add(file);
@@ -125,13 +179,11 @@ async function recordDiagnostics(
 
 /** A failed initial build has no final depfile. Cargo's resolved local targets and rustc's source
  * spans still identify directories the dev watcher needs, including nested modules with errors. */
-async function recordFailure(
-  error: Error,
+async function recordLocalTargets(
   manifest: string,
-  workspace: string,
+  cwd: string,
   inputs: Set<string>,
 ): Promise<void> {
-  await recordDiagnostics(error, workspace, inputs);
   // --frozen retains the original lockfile and performs no network access. Metadata is best
   // effort: preserve the build's diagnostics if Cargo cannot resolve the project at all.
   try {
@@ -147,7 +199,7 @@ async function recordFailure(
         '--manifest-path',
         manifest,
       ],
-      { cwd: path.dirname(workspace), maxBuffer: MAX_CARGO_OUTPUT },
+      { cwd, maxBuffer: MAX_CARGO_OUTPUT },
     );
     const metadata = JSON.parse(stdout) as CargoMetadata;
     for (const pkg of metadata.packages) {
@@ -294,7 +346,10 @@ async function buildRoute(
       },
     ));
   } catch (error) {
-    if (error instanceof Error) await recordFailure(error, manifest, workspaceManifest, inputs);
+    if (error instanceof Error) {
+      await recordDiagnostics(error, workspaceManifest, inputs);
+      await recordLocalTargets(manifest, exec.cwd, inputs);
+    }
     throw error;
   }
   const { wasm, manifests } = cargoOutput(stdout, source);
@@ -352,6 +407,7 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
   const watchFiles = (): string[] =>
     [...inputs].filter((file) => !isUnder(output, file) && !isUnder(intermediate, file));
   try {
+    if (options.development === true) await recordCargoConfigInputs(options.projectDir, inputs);
     const built = await buildRoute(options, inputs);
     return { ...built, inputs: watchFiles() };
   } catch (error) {

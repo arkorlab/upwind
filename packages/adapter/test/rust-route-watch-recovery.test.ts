@@ -1,0 +1,167 @@
+import { type FSWatcher, watch } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { compileRustRoute } from '../src/rust-routes/compiler.ts';
+import { watchRustRoutes } from '../src/rust-routes/development.ts';
+import { prepareRustRoutes, RUST_ROUTE_ENTRY } from '../src/rust-routes/entries.ts';
+
+const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
+vi.mock(import('../src/rust-routes/compiler.ts'), () => ({ compileRustRoute: compiler }));
+vi.mock(import('node:fs'), { spy: true });
+
+describe('rust route input watches', () => {
+  let project: string;
+  let app: string;
+  let source: string;
+  let input: string;
+  let close: (() => void) | undefined;
+  const extensions = ['js'];
+
+  beforeEach(async () => {
+    vi.mocked(watch).mockClear();
+    project = await mkdtemp(path.join(tmpdir(), 'upwind-watch-recovery-'));
+    app = path.join(project, 'app');
+    source = path.join(app, 'route.rs');
+    input = path.join(project, 'shared', 'message');
+    for (const file of [source, input]) {
+      await mkdir(path.dirname(file));
+      await writeFile(file, 'GET');
+    }
+    compiler.mockReset().mockImplementation(async ({ outputDir }) => {
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: [await readFile(input, 'utf8')],
+        inputs: [input],
+      };
+    });
+  });
+
+  afterEach(async () => {
+    close?.();
+    close = undefined;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    await rm(project, { force: true, recursive: true });
+  });
+
+  function inputWatches(): FSWatcher[] {
+    const calls = vi.mocked(watch).mock;
+    return calls.results.flatMap((result, index) => {
+      return calls.calls[index]?.[0] === path.dirname(input) && result.type === 'return'
+        ? [result.value]
+        : [];
+    });
+  }
+
+  async function expectMethod(method: string): Promise<void> {
+    await vi.waitFor(async () => {
+      await expect(readFile(path.join(app, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+        `function ${method}(request, context)`,
+      );
+    });
+  }
+
+  it('rechecks an external file edited after Cargo reads it and before its parent is watched', async () => {
+    const initial = await prepareRustRoutes(project, extensions, true);
+    await writeFile(input, 'POST');
+    close = watchRustRoutes(project, extensions, initial);
+    await expectMethod('POST');
+    await delay(150);
+
+    expect(compiler).toHaveBeenCalledTimes(2);
+  });
+
+  it('detects a route.rs edit between publication and initial watch attachment', async () => {
+    compiler.mockImplementation(async ({ sourcePath, outputDir }) => {
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: [await readFile(sourcePath, 'utf8')],
+        inputs: [sourcePath],
+      };
+    });
+    const initial = await prepareRustRoutes(project, extensions, true);
+    await writeFile(source, 'POST');
+    close = watchRustRoutes(project, extensions, initial);
+    await expectMethod('POST');
+  });
+
+  it('reattaches an extant input directory after a transient error and picks up in-place edits', async () => {
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    const initial = await prepareRustRoutes(project, extensions, true);
+    close = watchRustRoutes(project, extensions, initial);
+    inputWatches()[0]?.emit('error', new Error('temporary watch failure'));
+    await writeFile(input, 'POST');
+    await vi.waitFor(() => {
+      expect(inputWatches()).toHaveLength(2);
+    });
+    await expectMethod('POST');
+    await writeFile(input, 'PATCH');
+    await expectMethod('PATCH');
+  });
+
+  it('bounds persistent watch errors and cancels pending recovery when a session closes', async () => {
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    const initial = await prepareRustRoutes(project, extensions, true);
+    vi.useFakeTimers();
+    close = watchRustRoutes(project, extensions, initial);
+    for (const backoff of [200, 800, 3200]) {
+      const before = inputWatches();
+      before.at(-1)?.emit('error', new Error('persistent watch failure'));
+      await vi.advanceTimersByTimeAsync(backoff);
+
+      expect(inputWatches()).toHaveLength(before.length + 1);
+    }
+    inputWatches().at(-1)?.emit('error', new Error('persistent watch failure'));
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(inputWatches()).toHaveLength(4);
+
+    close();
+    close = watchRustRoutes(project, extensions, initial);
+    inputWatches().at(-1)?.emit('error', new Error('closing session'));
+    const beforeClose = inputWatches().length;
+    close();
+
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(inputWatches()).toHaveLength(beforeClose);
+  });
+
+  it('watches missing Rust sources and config files without treating their parent as a crate', async () => {
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    const parent = path.dirname(input);
+    const missingSource = path.join(parent, 'missing.rs');
+    const config = path.join(parent, 'config.toml');
+    await mkdir(path.join(parent, 'unrelated'));
+    compiler.mockRejectedValue(
+      Object.assign(new Error('missing source'), { inputs: [missingSource, config] }),
+    );
+    const initial = await prepareRustRoutes(project, extensions, true);
+
+    expect(initial.recoveryDirectories.has(parent)).toBe(false);
+
+    close = watchRustRoutes(project, extensions, initial);
+    await delay(200);
+    const attempts = compiler.mock.calls.length;
+    await writeFile(path.join(parent, '.global-cache-journal'), '');
+    await rm(path.join(parent, '.global-cache-journal'));
+    await writeFile(path.join(parent, 'unrelated.rs'), '');
+    await delay(200);
+
+    expect(compiler).toHaveBeenCalledTimes(attempts);
+
+    await writeFile(config, '');
+    await vi.waitFor(() => {
+      expect(compiler.mock.calls.length).toBeGreaterThan(attempts);
+    });
+  });
+});
