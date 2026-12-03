@@ -95,10 +95,10 @@ async function verify(origin: URL): Promise<void> {
   await disconnectAfterFlush(origin);
 }
 
-async function waitForPlain(origin: URL, expected: string): Promise<void> {
+async function waitForBody(origin: URL, pathname: string, expected: string): Promise<void> {
   const until = Date.now() + TIMEOUT_MS;
-  while ((await (await request(origin, PLAIN)).text()) !== expected) {
-    assert.ok(Date.now() < until, `next dev did not serve the changed Rust handler: ${expected}`);
+  while ((await (await request(origin, pathname)).text()) !== expected) {
+    assert.ok(Date.now() < until, `next dev did not serve the changed Rust handler at ${pathname}`);
     await delay(POLL_MS);
   }
 }
@@ -123,13 +123,19 @@ async function verifyDev(project: string): Promise<void> {
       assert.equal(missing.status, NOT_FOUND);
       await missing.body?.cancel();
       await rename(parked, routes);
-      await waitForPlain(origin, 'hello');
+      // Each route becomes visible when its own Rust compilation finishes.
+      await Promise.all([
+        waitForBody(origin, PLAIN, 'hello'),
+        waitForBody(origin, '/api/items/ready', 'ready'),
+        waitForBody(origin, '/api/files', '{}'),
+        waitForBody(origin, '/api/stream', 'first\nlast\n'),
+      ]);
       await verify(origin);
       const source = path.join(routes, 'api/plain/route.rs');
       const previous = await readFile(source, 'utf8');
       await writeFile(source, previous.replace('"hello"', '"edited"'));
       try {
-        await waitForPlain(origin, 'edited');
+        await waitForBody(origin, PLAIN, 'edited');
       } finally {
         await writeFile(source, previous);
       }

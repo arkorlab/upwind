@@ -112,8 +112,10 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       const lib = path.join(projectDir, 'shared', 'src', 'lib.rs');
       const sharedManifest = path.join(projectDir, 'shared', 'Cargo.toml');
       const workspace = path.join(projectDir, 'Cargo.toml');
-      await mkdir(path.dirname(lib), { recursive: true });
-      await writeFile(lib, 'pub const MESSAGE: &str = "hello";');
+      const nested = path.join(path.dirname(lib), 'messages', 'hello.rs');
+      await mkdir(path.dirname(nested), { recursive: true });
+      await writeFile(lib, '#[path = "messages/hello.rs"] mod hello; pub use hello::MESSAGE;');
+      await writeFile(nested, 'pub const MESSAGE: &str = ;');
       await writeFile(
         sharedManifest,
         '[package]\nname = "shared"\nversion = "0.0.0"\nedition = "2024"\n',
@@ -138,10 +140,28 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
         await readFile(new URL('../src/rust-routes/template/Cargo.lock', import.meta.url)),
       );
       await run('cargo', ['metadata', '--format-version', '1'], { cwd: projectDir });
+      const failed = compileRustRoute(options);
+
+      await expect(failed).rejects.toHaveProperty(
+        'inputs',
+        expect.arrayContaining([lib, nested, sharedManifest, manifestPath, lock, workspace]),
+      );
+      await expect(failed).rejects.toThrow('expected expression');
+
+      await writeFile(nested, 'pub const MESSAGE: &str = "hello";');
+
       const compiled = await compileRustRoute(options);
 
       expect(compiled.inputs).toStrictEqual(
-        expect.arrayContaining([lib, sharedManifest, manifestPath, sourcePath, lock, workspace]),
+        expect.arrayContaining([
+          lib,
+          nested,
+          sharedManifest,
+          manifestPath,
+          sourcePath,
+          lock,
+          workspace,
+        ]),
       );
 
       const originalLock = await readFile(lock, 'utf8');

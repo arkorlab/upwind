@@ -27,7 +27,7 @@ describe('rust App Router entries', () => {
   beforeEach(async () => {
     project = await mkdtemp(path.join(tmpdir(), 'upwind-rust-entry-'));
     app = path.join(project, 'src/app');
-    directory = path.join(app, '(shop)', '%5Fapi', '[id]');
+    directory = path.join(app, '(shop)', '.well-known', '%5Fapi', '[id]');
     await mkdir(directory, { recursive: true });
     entry = path.join(directory, RUST_ROUTE_ENTRY);
     source = path.join(directory, 'route.rs');
@@ -50,7 +50,7 @@ describe('rust App Router entries', () => {
     await writeFile(source, 'GET POST');
     const scan = await prepareRustRoutes(project, extensions, false);
 
-    expect(scan.sourcePages).toStrictEqual(['/(shop)/_api/[id]/route']);
+    expect(scan.sourcePages).toStrictEqual(['/(shop)/.well-known/_api/[id]/route']);
     await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set(scan.sourcePages));
 
     const content = await readFile(entry, 'utf8');
@@ -75,6 +75,23 @@ describe('rust App Router entries', () => {
 
     await expect(stat(entry)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
+  });
+
+  it('does not resurrect a route removed while another build is compiling its wrapper', async () => {
+    await writeFile(source, 'GET');
+    compiler.mockImplementationOnce(async ({ outputDir }) => {
+      await rm(source);
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: ['GET'],
+        inputs: [],
+      };
+    });
+    const scan = await prepareRustRoutes(project, extensions, false);
+
+    expect(scan.sourcePages).toStrictEqual([]);
+    await expect(stat(entry)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('uses no Cargo or generated files for ordinary apps, private segments and shadowed src/app', async () => {
@@ -164,6 +181,35 @@ describe('rust App Router entries', () => {
       });
     } finally {
       close();
+      report.mockRestore();
+    }
+  });
+
+  it('watches dependency inputs reported by an unsuccessful first build', async () => {
+    await writeFile(source, 'GET');
+    const dependency = path.join(project, 'local-crate', 'src', 'lib.rs');
+    await mkdir(path.dirname(dependency), { recursive: true });
+    await writeFile(dependency, 'invalid Rust');
+    compiler.mockRejectedValueOnce(
+      Object.assign(new Error('invalid local crate'), { inputs: [dependency] }),
+    );
+    const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    try {
+      const scan = await prepareRustRoutes(project, extensions, true);
+      const close = watchRustRoutes(project, extensions, scan);
+      try {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('invalid local crate');
+
+        await writeFile(dependency, 'pub const ANSWER: u8 = 42;');
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain(
+            'function GET(request, context)',
+          );
+        });
+      } finally {
+        close();
+      }
+    } finally {
       report.mockRestore();
     }
   });

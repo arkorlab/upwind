@@ -36,6 +36,19 @@ interface CargoMessage {
   readonly manifest_path?: string;
   readonly target?: { readonly src_path: string };
   readonly filenames?: readonly string[];
+  readonly message?: {
+    readonly rendered: string;
+    readonly level: string;
+    readonly spans: readonly { readonly file_name: string }[];
+  };
+}
+
+interface CargoMetadata {
+  readonly packages: readonly {
+    readonly source: string | null;
+    readonly manifest_path: string;
+    readonly targets: readonly { readonly src_path: string }[];
+  }[];
 }
 
 async function ensureBuildDirectory(directory: string): Promise<void> {
@@ -76,12 +89,84 @@ async function routeManifest(source: string, output: string): Promise<string> {
   return manifest;
 }
 
+function cargoMessages(stdout: string): CargoMessage[] {
+  const messages: CargoMessage[] = [];
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    // A dependency's tools can write their own lines to stdout alongside Cargo's stream.
+    try {
+      messages.push(JSON.parse(line) as CargoMessage);
+    } catch {
+      continue;
+    }
+  }
+  return messages;
+}
+
+async function recordDiagnostics(
+  error: Error,
+  workspace: string,
+  inputs: Set<string>,
+): Promise<void> {
+  if (!('stdout' in error) || typeof error.stdout !== 'string') return;
+  const diagnostics = [];
+  for (const entry of cargoMessages(error.stdout)) {
+    const diagnostic = entry.message;
+    if (entry.reason !== 'compiler-message' || diagnostic?.level !== 'error') continue;
+    diagnostics.push(diagnostic.rendered);
+    if (entry.package_id?.startsWith('path+') !== true) continue;
+    for (const span of diagnostic.spans) {
+      const file = path.resolve(path.dirname(workspace), span.file_name);
+      if (await exists(file)) inputs.add(file);
+    }
+  }
+  if (diagnostics.length > 0) error.message += `\n${diagnostics.join('')}`;
+}
+
+/** A failed initial build has no final depfile. Cargo's resolved local targets and rustc's source
+ * spans still identify directories the dev watcher needs, including nested modules with errors. */
+async function recordFailure(
+  error: Error,
+  manifest: string,
+  workspace: string,
+  inputs: Set<string>,
+): Promise<void> {
+  await recordDiagnostics(error, workspace, inputs);
+  // --frozen retains the original lockfile and performs no network access. Metadata is best
+  // effort: preserve the build's diagnostics if Cargo cannot resolve the project at all.
+  try {
+    const { stdout } = await run(
+      'cargo',
+      [
+        'metadata',
+        '--format-version',
+        '1',
+        '--frozen',
+        '--filter-platform',
+        TARGET,
+        '--manifest-path',
+        manifest,
+      ],
+      { cwd: path.dirname(workspace), maxBuffer: MAX_CARGO_OUTPUT },
+    );
+    const metadata = JSON.parse(stdout) as CargoMetadata;
+    for (const pkg of metadata.packages) {
+      if (pkg.source !== null) continue;
+      inputs.add(pkg.manifest_path);
+      for (const target of pkg.targets) {
+        const file = path.resolve(target.src_path);
+        if (await exists(path.dirname(file))) inputs.add(file);
+      }
+    }
+  } catch {
+    /* The build error remains authoritative. */
+  }
+}
+
 function cargoOutput(stdout: string, source: string): { wasm: string; manifests: string[] } {
   const manifests = new Set<string>();
   let wasm: string | undefined;
-  for (const line of stdout.trimEnd().split('\n')) {
-    if (!line.startsWith('{')) continue;
-    const message = JSON.parse(line) as CargoMessage;
+  for (const message of cargoMessages(stdout)) {
     if (message.reason !== 'compiler-artifact') continue;
     if (message.manifest_path !== undefined && message.package_id?.startsWith('path+') === true)
       manifests.add(message.manifest_path);
@@ -156,7 +241,10 @@ async function publish(staging: string, output: string): Promise<string> {
   return directory;
 }
 
-export async function compileRustRoute(options: RustRouteOptions): Promise<CompiledRustRoute> {
+async function buildRoute(
+  options: RustRouteOptions,
+  inputs: Set<string>,
+): Promise<Omit<CompiledRustRoute, 'inputs'>> {
   const source = path.resolve(options.sourcePath);
   const output = path.resolve(options.outputDir);
   await ensureBuildDirectory(output);
@@ -166,6 +254,7 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
   const target = path.join(output, 'target');
   await Promise.all([ensureBuildDirectory(intermediate), ensureBuildDirectory(target)]);
   const manifest = await routeManifest(source, output);
+  inputs.add(manifest);
   const manifestArgs = ['--manifest-path', manifest];
   const exec = { cwd: path.resolve(options.projectDir), maxBuffer: MAX_CARGO_OUTPUT };
   const { stdout: workspace } = await run(
@@ -175,34 +264,39 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
   );
   const workspaceManifest = workspace.trimEnd();
   const lock = path.join(path.dirname(workspaceManifest), LOCKFILE);
+  inputs.add(workspaceManifest);
+  inputs.add(lock);
   if (!(await exists(lock))) throw new Error(`${source}: commit the Cargo lockfile at ${lock}`);
   await run('cargo', ['fetch', '--locked', '--target', TARGET, ...manifestArgs], exec);
-  const { stdout } = await run(
-    'cargo',
-    [
-      'build',
-      '--release',
-      '--lib',
-      '--frozen',
-      '--target',
-      TARGET,
-      '--target-dir',
-      target,
-      '--message-format=json-render-diagnostics',
-      ...manifestArgs,
-    ],
-    { ...exec, env: { ...process.env, CARGO_BUILD_BUILD_DIR: intermediate } },
-  );
+  let stdout: string;
+  try {
+    ({ stdout } = await run(
+      'cargo',
+      [
+        'build',
+        '--release',
+        '--lib',
+        '--frozen',
+        '--target',
+        TARGET,
+        '--target-dir',
+        target,
+        '--message-format=json',
+        ...manifestArgs,
+      ],
+      { ...exec, env: { ...process.env, CARGO_BUILD_BUILD_DIR: intermediate } },
+    ));
+  } catch (error) {
+    if (error instanceof Error) await recordFailure(error, manifest, workspaceManifest, inputs);
+    throw error;
+  }
   const { wasm, manifests } = cargoOutput(stdout, source);
   const localRoots = [exec.cwd, ...manifests.map((file) => path.dirname(file))];
   const dependencies = (await sourceInputs(wasm)).map((file) => path.resolve(exec.cwd, file));
-  const inputs = new Set([
-    lock,
-    source,
-    workspaceManifest,
-    ...manifests,
-    ...dependencies.filter((file) => localRoots.some((root) => isUnder(root, file))),
-  ]);
+  for (const file of manifests) inputs.add(file);
+  for (const file of dependencies) {
+    if (localRoots.some((root) => isUnder(root, file))) inputs.add(file);
+  }
   const staging = await mkdtemp(path.join(output, 'bindgen-'));
   try {
     await run(
@@ -239,9 +333,23 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
       modulePath: path.join(directory, 'route.mjs'),
       wasmPath: path.join(directory, 'bindings_bg.wasm'),
       methods: [...methods.keys()],
-      inputs: [...inputs].filter((file) => !isUnder(output, file) && !isUnder(intermediate, file)),
     };
   } finally {
     await rm(staging, { recursive: true, force: true });
+  }
+}
+
+export async function compileRustRoute(options: RustRouteOptions): Promise<CompiledRustRoute> {
+  const inputs = new Set([path.resolve(options.sourcePath)]);
+  const output = path.resolve(options.outputDir);
+  const intermediate = path.join(path.dirname(output), 'cargo-build');
+  const watchFiles = (): string[] =>
+    [...inputs].filter((file) => !isUnder(output, file) && !isUnder(intermediate, file));
+  try {
+    const built = await buildRoute(options, inputs);
+    return { ...built, inputs: watchFiles() };
+  } catch (error) {
+    if (error instanceof Error) Object.assign(error, { inputs: watchFiles() });
+    throw error;
   }
 }

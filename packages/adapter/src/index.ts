@@ -70,6 +70,7 @@ import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
+import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import {
   buildSplitBudget,
@@ -233,11 +234,16 @@ async function onBuildComplete(
   // What came through the build's `runAfterProductionCompile`, for every part of this build that
   // looks for a chunk's map (`kept-maps.ts`).
   const keptMaps = carriesMaps(options.sourceMaps) ? await readKeptMaps(ctx.distDir) : undefined;
-  const { files: staticFiles, sourceMaps: clientMaps } = await collectStaticFiles(
+  const { files: allFiles, sourceMaps: clientMaps } = await collectStaticFiles(
     ctx,
     blobs,
     carriesMaps(options.sourceMaps),
     keptMaps,
+  );
+  const { staticFiles, rustStatusFiles, fallbackFiles } = rustStatusFilesOf(
+    entrypoints,
+    allFiles,
+    ctx.config.basePath,
   );
   const middleware = middlewareOutput(ctx.outputs);
   const hasGoProxy = middleware?.runtime === 'go';
@@ -319,7 +325,8 @@ async function onBuildComplete(
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,
-    staticBlobs: await staticBlobsOf(shippedStatic, outDir),
+    rustStatusFiles,
+    staticBlobs: await staticBlobsOf([...shippedStatic, ...fallbackFiles], outDir),
     files,
     workflowSdk: workflow.flow !== undefined,
     previewData: ctx.outputs.pages.length > 0 || ctx.outputs.pagesApi.length > 0,

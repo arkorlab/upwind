@@ -31,6 +31,7 @@ import type { NodeBuiltFunction } from './node-function.ts';
 import { type BodiesLeftOut, withinTheLimit } from './page-body-layout.ts';
 import type { PatchContext } from './patches/index.ts';
 import { appFunctionLimit, type PlanBudget } from './plan.ts';
+import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { sameChunks } from './same-chunks.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import {
@@ -93,6 +94,7 @@ export interface FunctionsContext {
   readonly goRoutes?: boolean | undefined;
   /** The host can route this deployment between separate JavaScript, Go and Rust Workers. */
   readonly isolateWasmRoutes?: boolean | undefined;
+  readonly rustStatusFiles?: RustStatusFiles | undefined;
   readonly ctx: BuildContext;
   readonly outDir: string;
   readonly blobs: BlobStore;
@@ -298,6 +300,7 @@ export async function appFunctionInput(
   return {
     kind: 'app',
     goRoutes: context.goRoutes,
+    rustStatusFiles: context.rustStatusFiles,
     goProxy: context.hasGoProxy,
     ...(held !== undefined && held.name !== PRIMARY_FUNCTION && { name: held.name }),
     projectDir: ctx.projectDir,
