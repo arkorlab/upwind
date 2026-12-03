@@ -9,6 +9,8 @@ import {
   type RustRouteScan,
 } from './entries.ts';
 import {
+  appDeclaration,
+  changedRouteConsumers,
   conventionalBuildDirectory,
   directoryIdentity,
   discoverableAppDirectory,
@@ -20,6 +22,7 @@ import {
   repairParents,
   requiresInputCheck,
   sourceInput,
+  trackedInputConfirmations,
   watchPathUnavailable,
 } from './watch-paths.ts';
 
@@ -62,10 +65,11 @@ export function watchRustRoutes(
   let probing = false;
   let remainingProbes = MAX_SPECULATIVE_PROBES;
   let sourceRetries: number | undefined = 0;
-  let exactBeforeEdit = new Set(initial.inputs);
+  let confirmInput = trackedInputConfirmations(initial.inputs, MAX_SPECULATIVE_PROBES);
   let idleDirectoryMoves = new Set<string>();
   const probeEvents = new Map<string, string | undefined>();
-  let changedPaths: Set<string> | undefined = new Set();
+  let changedPaths = new Set<string>();
+  let invalidateAll = false;
   let closed = false;
 
   function discoverUnknown(directory: string, event: string, name: string): boolean {
@@ -108,22 +112,10 @@ export function watchRustRoutes(
     return unregisteredDirectories.delete(file) || scan.directories.has(file);
   }
 
-  function appDeclaration(directory: string, name: string): boolean {
-    if (!scan.directories.has(directory)) return false;
-    if (name === 'route.rs') return true;
-    if (!scan.entries.has(path.join(directory, 'route.rs'))) return false;
-    return (
-      name === CARGO_MANIFEST ||
-      name === CARGO_LOCK ||
-      name === 'route.go' ||
-      extensions.some((extension) => name === `page.${extension}` || name === `route.${extension}`)
-    );
-  }
-
   function beginEdit(): void {
     remainingProbes = MAX_SPECULATIVE_PROBES;
     sourceRetries = 0;
-    exactBeforeEdit = new Set(scan.inputs);
+    confirmInput = trackedInputConfirmations(scan.inputs, MAX_SPECULATIVE_PROBES);
     probedPaths.clear();
     probeEvents.clear();
   }
@@ -146,8 +138,8 @@ export function watchRustRoutes(
 
   function queueFile(file: string, full: boolean, reason: FileReason): void {
     if (reason === 'probe' && remainingProbes === 0) return;
-    if (full) changedPaths = undefined;
-    else changedPaths?.add(file);
+    if (full) invalidateAll = true;
+    changedPaths.add(file);
     schedule(reason);
   }
 
@@ -166,16 +158,14 @@ export function watchRustRoutes(
   }
 
   // A previously declared file may be the user's actual repair, even on the last automatic
-  // attempt. Grant it one confirmation per edit. Files reported by this build cannot extend
-  // that finite set, and several file changes coalesce into a single refresh.
+  // attempt. Only inputs known before the original edit can get extra confirmations.
   function trackedReason(file: string, stamp: string | undefined): FileReason {
     if (!hasFailedRoutes) return 'input';
     // Cargo identifies manifests and local target sources separately from arbitrary data in
     // rerun-if-changed. Keep a genuine save of one of those sources responsive during any build.
-    const changedSource =
-      sourceInput(file, scan) && (!probeEvents.has(file) || probeEvents.get(file) !== stamp);
-    if (changedSource) return 'source';
-    return exactBeforeEdit.delete(file) ? 'input' : 'probe';
+    const stampChanged = !probeEvents.has(file) || probeEvents.get(file) !== stamp;
+    if (stampChanged && sourceInput(file, scan)) return 'source';
+    return stampChanged && confirmInput(file, remainingProbes, probing) ? 'input' : 'probe';
   }
 
   function recordEvent(file: string, full: boolean, tracked: boolean): void {
@@ -192,7 +182,7 @@ export function watchRustRoutes(
     if (ignoreEvent(directory, file, name)) return;
     const tracked = scan.inputs.has(file) || scan.inputDirectories.has(directory);
     if (!tracked && !discoverUnknown(directory, event, name)) return;
-    const declaration = appDeclaration(directory, name);
+    const declaration = appDeclaration(scan, directory, name, extensions);
     const full =
       name === CARGO_MANIFEST || name === CARGO_LOCK || (!tracked && name.endsWith('.rs'));
     recordEvent(file, full, tracked || declaration);
@@ -456,12 +446,18 @@ export function watchRustRoutes(
     if (expanded) schedule('probe');
   }
 
-  async function refresh(): Promise<void> {
+  async function refresh(healthyOnly: boolean): Promise<void> {
     probing = pending === 'probe';
     if (probing) remainingProbes -= 1;
     const independentMoves = idleDirectoryMoves;
     idleDirectoryMoves = new Set();
-    const batch = { previous: scan, changedPaths, directoryScan: pending === 'tree' };
+    const batch = {
+      previous: scan,
+      changedPaths: invalidateAll && !healthyOnly ? undefined : changedPaths,
+      directoryScan: pending === 'tree' || healthyOnly,
+      healthyOnly,
+    };
+    invalidateAll = false;
     pending = undefined;
     changedPaths = new Set();
     try {
@@ -472,7 +468,7 @@ export function watchRustRoutes(
       hasFailedRoutes = true;
       // A conflict or filesystem error may have interrupted this batch before all consumers ran.
       // Keep the next edit conservative without retrying a persistent error in a loop.
-      changedPaths = undefined;
+      invalidateAll = true;
       console.error('@stayingupwind/adapter: cannot refresh Rust routes:', error);
     } finally {
       if (!closed) checkBuildEvents();
@@ -484,29 +480,37 @@ export function watchRustRoutes(
   function scheduleFullRefresh(): void {
     const reason = refreshTask !== undefined && hasFailedRoutes ? 'probe' : 'input';
     if (reason === 'probe' && remainingProbes === 0) return;
-    changedPaths = undefined;
+    invalidateAll = true;
     schedule(reason);
   }
 
   function startRefresh(): void {
     timer = undefined;
+    let healthyOnly = false;
     if (pending === 'source') {
-      if (sourceRetries === MAX_SOURCE_RETRIES) {
-        sourceRetries = undefined;
-        console.warn(
-          `@stayingupwind/adapter: Rust sources kept changing during failed builds in ${projectDir}. Automatic retries paused. Write build outputs to OUT_DIR, then save an input to retry.`,
-        );
+      if (sourceRetries === MAX_SOURCE_RETRIES || sourceRetries === undefined) {
+        // A failing build can rewrite its own source at the same time that a developer edits a
+        // healthy sibling. Keep the successful consumers of this batch responsive, including
+        // consumers of a shared Cargo input, without invoking the failing producer again.
+        const consumers = changedRouteConsumers(scan, changedPaths);
+        healthyOnly = consumers.healthy;
+        if (sourceRetries !== undefined && consumers.failed) {
+          sourceRetries = undefined;
+          console.warn(
+            `@stayingupwind/adapter: Rust sources kept changing during failed builds in ${projectDir}. Automatic retries paused. Write build outputs to OUT_DIR, then save an input to retry.`,
+          );
+        }
+        if (!healthyOnly) {
+          pending = undefined;
+          changedPaths.clear();
+          invalidateAll = true;
+          return;
+        }
+      } else {
+        sourceRetries += 1;
       }
-      if (sourceRetries === undefined) {
-        // Discard this whole batch, including tree notifications from the same writes. The
-        // next idle edit rediscovers the graph and starts a new sequence of retries.
-        pending = undefined;
-        changedPaths = undefined;
-        return;
-      }
-      sourceRetries += 1;
     }
-    refreshTask = refresh();
+    refreshTask = refresh(healthyOnly);
   }
 
   function schedulePending(): void {

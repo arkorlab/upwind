@@ -1,5 +1,15 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -37,7 +47,8 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
   let sourcePath: string;
 
   beforeEach(async () => {
-    projectDir = await mkdtemp(path.join(tmpdir(), 'upwind rust project-'));
+    const temporaryDirectory = await realpath(tmpdir());
+    projectDir = await mkdtemp(path.join(temporaryDirectory, 'upwind rust project-'));
     outputDir = path.join(projectDir, '.upwind', 'compile');
     sourcePath = path.join(projectDir, 'app', 'hello', 'route.rs');
     await mkdir(path.dirname(sourcePath), { recursive: true });
@@ -105,6 +116,18 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       await expect(readFile(compiled.wasmPath)).resolves.toBeDefined();
     },
   );
+
+  it('repairs a missing module within an existing generation', { timeout: TIMEOUT }, async () => {
+    const options = { sourcePath, outputDir, projectDir };
+    const compiled = await compileRustRoute(options);
+    // The immutable generation directory can outlive one deleted module.
+    const originalModule = await readFile(compiled.modulePath);
+    await rm(compiled.modulePath);
+    const repaired = await compileRustRoute(options);
+
+    expect(repaired.modulePath).toBe(compiled.modulePath);
+    await expect(readFile(repaired.modulePath)).resolves.toStrictEqual(originalModule);
+  });
 
   it(
     'uses a workspace lockfile and tracks a local dependency outside the route',

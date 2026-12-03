@@ -51,7 +51,7 @@ jobs:
       - if: steps.rust-cache.outputs.cache-hit != 'true'
         run: cargo install --locked --version "$WASM_BINDGEN_VERSION" wasm-bindgen-cli
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run packages/adapter/test/rust-compiler.test.ts
+      - run: pnpm exec vitest run packages/adapter/test/rust-compiler*.test.ts
         env:
           UPWIND_TEST_RUST: '1'
       - run: pnpm --filter @stayingupwind/adapter build

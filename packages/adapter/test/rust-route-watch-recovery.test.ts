@@ -11,7 +11,10 @@ import { watchRustRoutes } from '../src/rust-routes/development.ts';
 import { prepareRustRoutes, RUST_ROUTE_ENTRY } from '../src/rust-routes/entries.ts';
 
 const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
-vi.mock(import('../src/rust-routes/compiler.ts'), () => ({ compileRustRoute: compiler }));
+vi.mock(import('../src/rust-routes/compiler.ts'), async () => {
+  const { withCompilerOutput } = await import('./fixtures/rust-compiler-output.ts');
+  return { compileRustRoute: withCompilerOutput(compiler) };
+});
 vi.mock(import('node:fs'), { spy: true });
 
 describe('rust route input watches', () => {
@@ -542,6 +545,50 @@ describe('rust route input watches', () => {
     },
     12_000,
   );
+
+  it('confirms the final repair of a known input also saved during an earlier failed build', async () => {
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    const log = path.join(path.dirname(input), 'last-build');
+    await writeFile(log, '');
+    let armed = false;
+    let failures = 0;
+    compiler.mockImplementation(async ({ outputDir }) => {
+      if ((await readFile(input, 'utf8')) === 'POST') {
+        return {
+          modulePath: path.join(outputDir, 'route.mjs'),
+          wasmPath: path.join(outputDir, 'route.wasm'),
+          methods: ['POST'],
+          inputs: [input, log],
+        };
+      }
+      if (armed) {
+        failures += 1;
+        await writeFile(log, String(failures));
+        if (failures === 1 || failures === 5) {
+          // Both saves land after this Cargo invocation read the old contents.
+          await writeFile(input, failures === 1 ? 'intermediate' : 'POST');
+          await delay(20);
+        }
+      }
+      throw Object.assign(new Error('invalid input'), { inputs: [input, log] });
+    });
+    close = watchRustRoutes(
+      project,
+      extensions,
+      await prepareRustRoutes(project, extensions, true),
+    );
+    await vi.waitFor(() => {
+      expect(compiler).toHaveBeenCalledTimes(2);
+    });
+    await delay(120);
+    armed = true;
+    await writeFile(source, 'start');
+    await expectMethod('POST');
+    await delay(200);
+
+    expect(failures).toBe(5);
+    expect(compiler).toHaveBeenCalledTimes(8);
+  });
 
   it('recompiles consumers when a moved app subtree replaces their regular input', async () => {
     const assets = path.join(app, 'data');

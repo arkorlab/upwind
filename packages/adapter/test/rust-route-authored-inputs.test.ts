@@ -10,7 +10,10 @@ import { watchRustRoutes } from '../src/rust-routes/development.ts';
 import { prepareRustRoutes, RUST_ROUTE_ENTRY } from '../src/rust-routes/entries.ts';
 
 const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
-vi.mock(import('../src/rust-routes/compiler.ts'), () => ({ compileRustRoute: compiler }));
+vi.mock(import('../src/rust-routes/compiler.ts'), async () => {
+  const { withCompilerOutput } = await import('./fixtures/rust-compiler-output.ts');
+  return { compileRustRoute: withCompilerOutput(compiler) };
+});
 
 describe('rust route source and dependency edits', () => {
   const extensions = ['js'];
@@ -143,6 +146,56 @@ describe('rust route source and dependency edits', () => {
     },
     15_000,
   );
+
+  it('publishes a healthy route edited as another route exhausts its source retries', async () => {
+    const target = path.join(project, 'build.rs');
+    const other = path.join(app, 'other', 'route.rs');
+    await mkdir(path.dirname(other));
+    await writeFile(other, 'broken');
+    await writeFile(target, '');
+    await writeFile(source, 'GET');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    let armed = false;
+    let rewrites = 0;
+    compiler.mockImplementation(async ({ sourcePath, outputDir }) => {
+      if (sourcePath === other) {
+        if (armed) {
+          rewrites += 1;
+          await writeFile(target, String(rewrites));
+          // The healthy route has already published for this pass. Save the new handler while
+          // the last allowed build of its failing sibling is still running.
+          if (rewrites === 17) await writeFile(source, 'POST');
+          await delay(20);
+        }
+        throw Object.assign(new Error('rewrote build source'), {
+          // The failed route also consumes the saved file, so a plain path-based refresh
+          // would invoke its self-rewriting producer yet again.
+          inputs: [target, source],
+          sourceInputs: [target],
+        });
+      }
+      return {
+        methods: [await readFile(source, 'utf8')],
+        inputs: [source],
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+      };
+    });
+    await start();
+    await vi.waitFor(() => {
+      expect(compiler.mock.calls.filter(([options]) => options.sourcePath === other)).toHaveLength(
+        2,
+      );
+    });
+    await delay(120);
+    armed = true;
+    await writeFile(target, 'start');
+    await expectMethod('POST');
+    await delay(200);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(rewrites).toBe(17);
+  }, 12_000);
 
   it('bounds a newly discovered route that rewrites itself before Cargo can publish its metadata', async () => {
     await rm(source);

@@ -343,7 +343,9 @@ pub fn get(_request: Request, params: js_sys::Object) -> Result<Response, JsValu
 }
 ```
 
-次のツールをビルド環境に用意して `upwind dev` を実行すると、`/api/hello/Ada` で応答を確認できます。`upwind build` で同じハンドラーを Workers 向けにビルドできます。
+単一ファイルのハンドラーは Rust 2024 を使用するため、Rust 1.85 以降が必要です。次の `cargo install --locked` で指定バージョンの wasm-bindgen CLI とその依存クレートをビルドするには、Rust 1.88 以降が必要です。Cargo 1.91 以降では、コンパイル済みの依存クレートをルート間で再利用できます。[Rust 2024](https://blog.rust-lang.org/releases/1.85.0/)・[Cargo のビルドディレクトリ](https://doc.rust-lang.org/cargo/reference/config.html#buildbuild-dir)
+
+ツールをインストールした後、`upwind dev` を実行すると、`/api/hello/Ada` で応答を確認できます。`upwind build` で同じハンドラーを Workers 向けにビルドできます。
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -356,6 +358,8 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 
 追跡中のシンボリックリンクの参照先が変わると、`.upwind/rust-routes/<route>/linked-cargo/` に新しい Cargo キャッシュが作られ、以前のビルドのキャッシュも保持されます。
 
+Upwind が生成したルートエントリーを置き換えたり削除したりすると、以前のファイルは `.upwind/rust-routes/retired/<ルートのディレクトリ>/` に残ります。たとえば `app/api/hello` のファイルは `retired/app/api/hello/` にあり、更新日時順に並べるとエディターで最後に保存した内容を探せます。ファイルシステムの制約でキャッシュにリンクできない場合は、ルートと同じディレクトリに `_upwind-recovery-<uuid>` として残ります。これらのファイルや `.upwind/` を削除する前に、古いエントリーを開いているエディターを閉じ、必要な編集内容を取り出してください。
+
 既存プロジェクトでは、ビルド済みの Wasm と生成されたエントリーを除外するため、次の行を `.gitignore` に追加してください。最後の行は、`route.upwind-rust.js` という名前の App Router ディレクトリを Git の管理対象に残します。
 
 ```gitignore
@@ -364,7 +368,7 @@ route.upwind-rust.js
 !route.upwind-rust.js/
 ```
 
-Rust ハンドラーはリクエスト時に実行されます。Worker はデプロイ時にコンパイルされた Wasm を受け取り、初回の呼び出しで初期化します。複数の Worker にルーティングできるホストでは、Rust を使うルートを専用 Worker に配置するため、JavaScript のルートは独立して起動できます。[Cloudflare Workers の Rust サポート](https://developers.cloudflare.com/workers/languages/rust/)・[Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
+Rust ハンドラーはリクエスト時に実行されます。Worker はデプロイ時にコンパイルされた Wasm を受け取り、初回の呼び出しで初期化します。ホストとプロジェクトでルート分割が有効な場合、Rust ルートは専用 Worker に配置され、JavaScript ルートは独立して起動できます。`functions.split: false` を指定すると、両方のルートが同じ Worker で動作します。[Cloudflare Workers の Rust サポート](https://developers.cloudflare.com/workers/languages/rust/)・[Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 
 ### Go Route Handler
 

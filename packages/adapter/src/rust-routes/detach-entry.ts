@@ -4,8 +4,10 @@ import {
   type FileHandle,
   link,
   lstat,
+  mkdir,
   open,
   readFile,
+  realpath,
   rename,
   rm,
   symlink,
@@ -53,6 +55,47 @@ export function signedWrapper(body: string): string {
 
 function identity(info: { dev: bigint; ino: bigint }): string {
   return `${info.dev}/${info.ino}`;
+}
+
+interface RecoveryLocation {
+  readonly cache: string;
+  readonly projectDir: string;
+}
+
+/** Preserve the inode, including writes from an editor that still holds it open after return.
+ * The same-directory claim is already recoverable when the cache is on another filesystem. */
+async function retireClaim(
+  file: string,
+  detached: string,
+  location: RecoveryLocation,
+): Promise<void> {
+  const [project, routeDirectory] = await Promise.all([
+    realpath(location.projectDir),
+    realpath(path.dirname(file)),
+  ]);
+  const relative = path.relative(project, routeDirectory);
+  const parts = relative.split(path.sep);
+  if (path.isAbsolute(relative) || parts.includes('..')) return;
+  const directories = [path.dirname(location.cache), location.cache];
+  let directory = location.cache;
+  for (const part of ['retired', ...parts]) {
+    directory = path.join(directory, part);
+    directories.push(directory);
+  }
+  try {
+    for (const parent of directories) {
+      await mkdir(parent, { recursive: true });
+      if (!(await lstat(parent)).isDirectory()) return;
+    }
+    // The name orders versions by retirement. A later editor write updates the link's mtime.
+    const retired = path.join(directory, `${Date.now()}-${path.basename(detached)}.js`);
+    await link(detached, retired);
+  } catch {
+    // An unavailable cache, a full filesystem, or an unsupported hard link retains the sibling.
+    return;
+  }
+  // Only the transient name goes away; writes through open handles still reach the cache file.
+  await rm(detached);
 }
 
 /** Hold the observed inode open through publication, so an unlink cannot recycle its identity.
@@ -177,8 +220,9 @@ export async function replaceEntry(
   file: string,
   previous: EntryVersion | undefined,
   content: string,
+  recovery: RecoveryLocation,
 ): Promise<string | undefined> {
-  if (previous?.content === content) return undefined;
+  if (previous?.content === content) return previous.identity;
   return withStagedFile(file, content, async (temporary) => {
     const version = identity(await lstat(temporary, { bigint: true }));
     const detached = previous === undefined ? undefined : await claimEntry(file, previous);
@@ -192,7 +236,7 @@ export async function replaceEntry(
     if (detached !== undefined && previous !== undefined) {
       // An editor with an open handle can still save to the displaced file during installation.
       await verifyClaim(file, detached, previous);
-      await rm(detached);
+      await retireClaim(file, detached, recovery);
     }
     return installed ? version : undefined;
   });
@@ -201,6 +245,7 @@ export async function replaceEntry(
 export async function removeOrphan(
   file: string,
   previous: EntryVersion,
+  recovery: RecoveryLocation,
   published?: PublishedEntry,
 ): Promise<void> {
   if (
@@ -208,5 +253,5 @@ export async function removeOrphan(
     (published.content !== previous.content || published.identity !== previous.identity)
   )
     throw changed(file);
-  await rm(await claimEntry(file, previous));
+  await retireClaim(file, await claimEntry(file, previous), recovery);
 }

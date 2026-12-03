@@ -1,21 +1,22 @@
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
 
-import { compareCodeUnits } from '@stayingupwind/core/util';
 import { parseSync } from 'oxc-parser';
 
 import { exists } from '../fs.ts';
 import { adapterRoot } from '../native/adapter-root.ts';
 import { recordCargoConfigInputs } from './cargo-config.ts';
+import { publishGeneration } from './generation.ts';
 import { type CargoInputs, prepareCargoLinks, watchedCargoInputs } from './symlink-inputs.ts';
 import { writeWasmImports } from './wasm-imports.ts';
 
 const run = promisify(execFile);
 const MANIFEST = 'Cargo.toml';
 const LOCKFILE = 'Cargo.lock';
+const MAX_LINK_ATTEMPTS = 3;
 const MAX_CARGO_OUTPUT = 67_108_864;
 const TARGET = 'wasm32-unknown-unknown';
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
@@ -341,57 +342,25 @@ function routeExports(glue: string, source: string): Map<string, string> {
   return methods;
 }
 
-/** Include bindgen's optional snippets as well as its JS and Wasm before publishing the directory. */
-async function publish(staging: string, output: string): Promise<string> {
-  const hash = createHash('sha256');
-  const files = (await readdir(staging, { recursive: true, withFileTypes: true }))
-    .filter((file) => file.isFile())
-    .map((file) => path.join(file.parentPath, file.name))
-    .toSorted(compareCodeUnits);
-  for (const file of files) {
-    hash.update(path.relative(staging, file).split(path.sep).join('/')).update('\0');
-    hash.update(
-      createHash('sha256')
-        .update(await readFile(file))
-        .digest(),
-    );
-  }
-  const directory = path.join(output, hash.digest('hex'));
-  try {
-    await rename(staging, directory);
-  } catch (error) {
-    // Two build processes can finish the same generation together.
-    const code = (error as NodeJS.ErrnoException).code;
-    if (
-      !['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(code ?? '') ||
-      !(await exists(directory)) ||
-      !(await lstat(directory)).isDirectory()
-    )
-      throw error;
-  }
-  return directory;
-}
-
 async function buildRoute(
   options: RustRouteOptions,
   { inputs, assets, sources }: CargoInputs,
   linkCache: string | null,
+  target: string,
 ): Promise<Pick<CompiledRustRoute, 'modulePath' | 'wasmPath' | 'methods'>> {
   const source = path.resolve(options.sourcePath);
   const output = path.resolve(options.outputDir);
-  // Cargo keeps intermediate crate artifacts separate from final library outputs. Reuse common
-  // dependencies across the project's routes while each route owns its final .wasm and .d files.
+  // Cargo can reuse intermediate artifacts across routes and simultaneous invocations.
+  // Each invocation owns its final .wasm and .d until bindgen has consumed those exact bytes.
   let intermediate = path.join(path.dirname(output), 'cargo-build');
-  let target = path.join(output, 'target');
   if (linkCache !== null) {
     const root = path.join(output, 'linked-cargo');
     await ensureBuildDirectory(root);
     const directory = path.join(root, linkCache);
     await ensureBuildDirectory(directory);
     intermediate = path.join(directory, 'build');
-    target = path.join(directory, 'target');
   }
-  await Promise.all([ensureBuildDirectory(intermediate), ensureBuildDirectory(target)]);
+  await ensureBuildDirectory(intermediate);
   const manifest = await routeManifest(source, output);
   sources.add(manifest);
   const manifestArgs = ['--manifest-path', manifest];
@@ -490,7 +459,7 @@ async function buildRoute(
         '',
       ].join('\n'),
     );
-    const directory = await publish(staging, output);
+    const directory = await publishGeneration(staging, output);
     return {
       modulePath: path.join(directory, 'route.mjs'),
       wasmPath: path.join(directory, 'bindings_bg.wasm'),
@@ -502,26 +471,38 @@ async function buildRoute(
 }
 
 export async function compileRustRoute(options: RustRouteOptions): Promise<CompiledRustRoute> {
-  const assets = new Set([path.resolve(options.sourcePath)]);
-  const inputs = new Set<string>();
-  const sources = options.development === true ? new Set(assets) : inputs;
   const output = path.resolve(options.outputDir);
-  const tracked = { inputs, assets, sources };
-  let links: Awaited<ReturnType<typeof prepareCargoLinks>> | undefined;
-  const watchFiles = (save: boolean) =>
-    watchedCargoInputs(output, tracked, save ? links : undefined, options.development === true);
+  const source = path.resolve(options.sourcePath);
+  const development = options.development === true;
+  const configs = new Set<string>();
+  function trackedInputs(): CargoInputs {
+    const inputs = new Set(configs);
+    return { inputs, assets: new Set([source]), sources: development ? new Set([source]) : inputs };
+  }
+  let tracked = trackedInputs();
   try {
     await ensureBuildDirectory(output);
-    if (options.development === true) await recordCargoConfigInputs(options.projectDir, inputs);
-    links = await prepareCargoLinks(output);
-    const built = await buildRoute(options, tracked, links.cache);
-    return { ...built, ...(await watchFiles(true)) };
+    if (development) await recordCargoConfigInputs(options.projectDir, configs);
+    let links = await prepareCargoLinks(output, [source, ...configs]);
+    for (let attempt = 0; attempt < MAX_LINK_ATTEMPTS; attempt++) {
+      tracked = trackedInputs();
+      const target = await mkdtemp(path.join(output, 'cargo-target-'));
+      try {
+        const built = await buildRoute(options, tracked, links.cache, target);
+        const { retry, ...watched } = await watchedCargoInputs(output, tracked, links, development);
+        if (retry === undefined) return { ...built, ...watched };
+        links = retry;
+      } finally {
+        await rm(target, { recursive: true, force: true });
+      }
+    }
+    throw new Error(`${source}: Cargo input links kept changing during compilation`);
   } catch (error) {
     if (error instanceof Error) {
       // An inaccessible symlink must not replace the actual Cargo error. The lexical
       // inputs remain usable even when the filesystem prevents resolving their targets.
       try {
-        Object.assign(error, await watchFiles(false));
+        Object.assign(error, await watchedCargoInputs(output, tracked, undefined, development));
       } catch {
         Object.assign(error, await watchedCargoInputs(output, tracked, undefined, false));
       }

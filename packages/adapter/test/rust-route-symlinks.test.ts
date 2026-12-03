@@ -1,4 +1,13 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -12,7 +21,8 @@ describe('rust development symlink inputs', () => {
   let output: string;
 
   beforeEach(async () => {
-    project = await mkdtemp(path.join(tmpdir(), 'rust-links-'));
+    const temporaryDirectory = await realpath(tmpdir());
+    project = await mkdtemp(path.join(temporaryDirectory, 'rust-links-'));
     output = path.join(project, 'cache', 'route');
     await mkdir(output, { recursive: true });
   });
@@ -33,14 +43,26 @@ describe('rust development symlink inputs', () => {
       assets: new Set([source]),
       sources: new Set([source]),
     };
-    const result = await watchedCargoInputs(output, files, await prepareCargoLinks(output), true);
+    const result = await watchedCargoInputs(
+      output,
+      files,
+      await prepareCargoLinks(output, [source]),
+      true,
+    );
 
     expect(new Set(result.inputs)).toStrictEqual(new Set([middle, real, source]));
     expect(new Set(result.sourceInputs)).toStrictEqual(new Set([real, source]));
     expect(result.assetInputs).toStrictEqual([source]);
   });
 
-  it.each(['broken JSON', 'null', '{"paths":["relative"]}'])(
+  it.each([
+    'broken JSON',
+    'null',
+    '{"paths":["relative"]}',
+    ...['x'.repeat(300), 'bad\0path'].map((name) =>
+      JSON.stringify({ paths: [path.resolve(name)], graph: '0'.repeat(64), cache: null }),
+    ),
+  ])(
     'recovers a damaged regular cache file (%s) without reusing unverified builds',
     async (invalid) => {
       const state = path.join(output, 'cargo-links.json');
@@ -51,7 +73,7 @@ describe('rust development symlink inputs', () => {
         sources: new Set<string>(),
       };
       await writeFile(state, invalid);
-      const first = await prepareCargoLinks(output);
+      const first = await prepareCargoLinks(output, [source]);
 
       expect(first.cache).toMatch(/^[\da-f]{64}$/u);
       await expect(readFile(state, 'utf8')).resolves.toBe(invalid);
@@ -68,6 +90,41 @@ describe('rust development symlink inputs', () => {
       expect(again.cache).not.toBe(healthy.cache);
     },
   );
+
+  it.each(['changed', 'new'])('requires a confirmed build for a %s link', async (kind) => {
+    const source = path.join(project, 'route.rs');
+    const input = path.join(project, 'input');
+    const first = path.join(project, 'first');
+    const second = path.join(project, 'second');
+    await writeFile(source, '');
+    await writeFile(first, 'first');
+    await writeFile(second, 'second');
+    await symlink(first, input);
+    const files = {
+      inputs: new Set([input, source]),
+      assets: new Set<string>(),
+      sources: new Set<string>(),
+    };
+    const initial = await prepareCargoLinks(
+      output,
+      kind === 'changed' ? [source, input] : [source],
+    );
+    const replacement = path.join(project, 'new-link');
+    await symlink(second, replacement);
+    await rename(replacement, input);
+    const result = await watchedCargoInputs(output, files, initial, false);
+
+    expect(result.retry?.cache).toMatch(/^[\da-f]{64}$/u);
+    expect(result.retry?.cache).not.toBe(initial.cache);
+    await expect(readFile(path.join(output, 'cargo-links.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+
+    await watchedCargoInputs(output, files, result.retry, false);
+    const confirmed = await prepareCargoLinks(output);
+
+    expect(confirmed.cache).toBe(result.retry?.cache);
+  });
 
   it('refuses a symlink in the generated state or a private Cargo build directory', async () => {
     const outside = path.join(project, 'outside');
@@ -88,7 +145,7 @@ describe('rust development symlink inputs', () => {
       assets: new Set([source]),
       sources: new Set([source]),
     };
-    await watchedCargoInputs(output, files, await prepareCargoLinks(output), true);
+    await watchedCargoInputs(output, files, await prepareCargoLinks(output, [source]), true);
     await rm(source);
     await symlink(authored, source);
     await symlink(outside, path.join(output, 'linked-cargo'), 'dir');

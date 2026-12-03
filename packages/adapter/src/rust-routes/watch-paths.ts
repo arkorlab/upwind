@@ -3,7 +3,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { isUnder } from '../fs.ts';
-import type { RustRouteScan } from './entries.ts';
+import type { PreparedEntry, RustRouteScan } from './entries.ts';
 
 const BUILD_DIRECTORIES = new Set(['.arkor', '.git', '.next', '.upwind', 'node_modules']);
 const UNAVAILABLE_WATCH_PATH = new Set(['EACCES', 'ENOENT', 'ENOTDIR', 'EPERM']);
@@ -49,6 +49,49 @@ export function inputStamp(input: string): string | undefined {
   }
 }
 
+export function consumesRustInput(entry: PreparedEntry, changes: ReadonlySet<string>): boolean {
+  for (const file of changes) {
+    if (entry.inputs.has(file) || entry.directoryInputs.some((dir) => isUnder(dir, file)))
+      return true;
+  }
+  return false;
+}
+
+/** A newly introduced source can change before its first scan publishes a Cargo graph. */
+export function changedRouteConsumers(
+  scan: RustRouteScan,
+  changes: ReadonlySet<string>,
+): { healthy: boolean; failed: boolean } {
+  let healthy = false;
+  let failed = false;
+  for (const entry of scan.entries.values()) {
+    if (!consumesRustInput(entry, changes)) continue;
+    if (entry.failed) failed = true;
+    else healthy = true;
+  }
+  return { healthy, failed: failed || !healthy };
+}
+
+/** Keep the first known-input confirmation independent of speculative churn. If the same input
+ * changes again after the last probe has read it, confirm the newest save once. A file rewritten
+ * on every probe cannot prolong this bounded burst. */
+export function trackedInputConfirmations(inputs: ReadonlySet<string>, limit: number) {
+  const original = new Set(inputs);
+  const observed = new Map<string, Set<number>>();
+  return (file: string, remaining: number, probing: boolean): boolean => {
+    if (original.delete(file)) {
+      observed.set(file, new Set(probing ? [remaining] : []));
+      return true;
+    }
+    const probes = observed.get(file);
+    if (probes === undefined) return false;
+    if (probing) probes.add(remaining);
+    if (remaining !== 0 || probes.size >= limit) return false;
+    observed.delete(file);
+    return true;
+  };
+}
+
 export function requiresInputCheck(input: string, scan: RustRouteScan): boolean {
   const entry = scan.entries.get(input);
   return entry === undefined || inputStamp(input) !== entry.sourceStamp;
@@ -91,6 +134,23 @@ export function hasRegularFile(directory: string, accepts: (name: string) => boo
     if (!watchPathUnavailable(error)) throw error;
     return false;
   }
+}
+
+export function appDeclaration(
+  scan: RustRouteScan,
+  directory: string,
+  name: string,
+  extensions: readonly string[],
+): boolean {
+  if (!scan.directories.has(directory)) return false;
+  if (name === 'route.rs') return true;
+  if (!scan.entries.has(path.join(directory, 'route.rs'))) return false;
+  return (
+    name === 'Cargo.toml' ||
+    name === 'Cargo.lock' ||
+    name === 'route.go' ||
+    extensions.some((extension) => name === `page.${extension}` || name === `route.${extension}`)
+  );
 }
 
 export function discoverableAppDirectory(directory: string, distDir: string): boolean {

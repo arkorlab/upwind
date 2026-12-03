@@ -21,6 +21,7 @@ interface CargoLinks {
   readonly targets: Map<string, string>;
   readonly links: Map<string, string>;
   readonly graph: string;
+  readonly components: Set<string>;
 }
 
 async function targetOf(
@@ -79,7 +80,7 @@ async function cargoLinks(files: readonly string[]): Promise<CargoLinks> {
   }
   const ordered = [...links].toSorted(([left], [right]) => compareCodeUnits(left, right));
   const graph = createHash('sha256').update(JSON.stringify(ordered)).digest('hex');
-  return { targets, links, graph };
+  return { targets, links, graph, components: checked };
 }
 
 /** Undefined is a new cache. Null marks a damaged regular file whose old build cannot be trusted. */
@@ -119,45 +120,63 @@ async function readState(file: string): Promise<LinkState | null | undefined> {
   }
 }
 
-/** Cargo compares the target's mtime with its artifact. A retarget to older data needs a fresh
- * Cargo fingerprint without cleaning shared builds or changing any project file or compiler flag. */
-export async function prepareCargoLinks(output: string): Promise<{
-  cache: string | null;
-  save: (found: CargoLinks, files: readonly string[]) => Promise<void>;
-}> {
-  const file = path.join(output, CACHE_STATE);
-  const previous = await readState(file);
-  const start = previous && (await cargoLinks(previous.paths));
-  // Revisiting an older layout cannot reuse its historical build: an inactive target may
-  // have been replaced with new bytes and an old mtime. Concurrent builds that see the same
-  // transition still agree on the same directory.
-  let cache = previous?.cache ?? null;
-  if (previous === null) {
-    // The same corruption can recur after the inputs change. Recover in a fresh private
-    // directory and publish valid metadata only after the build succeeds.
-    cache = createHash('sha256').update(randomUUID()).digest('hex');
-  } else if (previous && start && start.graph !== previous.graph) {
-    cache = createHash('sha256')
-      .update(previous.cache ?? 'initial')
-      .update(previous.graph)
-      .update(start.graph)
-      .digest('hex');
+interface CargoLinkPlan {
+  readonly cache: string | null;
+  readonly save: (found: CargoLinks, files: readonly string[]) => Promise<CargoLinkPlan | null>;
+}
+
+function privateCache(): string {
+  return createHash('sha256').update(randomUUID()).digest('hex');
+}
+
+async function usableLinks(files: readonly string[]): Promise<CargoLinks | undefined> {
+  try {
+    return await cargoLinks(files);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENAMETOOLONG' || code === 'ERR_INVALID_ARG_VALUE') return undefined;
+    throw error;
   }
+}
+
+/** A depfile can name an input for the first time after Cargo returns. A newly discovered
+ * ordinary component that predates the build could not have replaced a symlink during it. */
+async function changedDuringBuild(file: string, since: number): Promise<boolean> {
+  try {
+    return (await lstat(file)).ctimeMs >= since;
+  } catch (error) {
+    // A build script can name a missing rerun-if-changed path. Its nearest existing parent's
+    // change time tells us whether the directory entry could have disappeared during the build.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR')
+      return changedDuringBuild(path.dirname(file), since);
+    if (code === 'EACCES' || code === 'EPERM') return true;
+    throw error;
+  }
+}
+
+function linkPlan(
+  file: string,
+  previous: LinkState | null | undefined,
+  selected: string | null,
+  before: CargoLinks,
+): CargoLinkPlan {
+  const since = Date.now();
   return {
-    cache,
+    cache: selected,
     async save(found, files) {
-      // Remember ordinary inputs too: replacing a regular file with a link to older data
-      // must invalidate Cargo's cached build before we invoke it again.
-      // If a tracked link moved during compilation, keep the earlier state so the next refresh
-      // can select the correct cache even if this build finishes after another dev process.
-      if (start && (await cargoLinks(previous.paths)).graph !== start.graph) return;
+      if (found.graph !== before.graph) return linkPlan(file, previous, privateCache(), found);
+      for (const component of found.components) {
+        if (!before.components.has(component) && (await changedDuringBuild(component, since)))
+          return linkPlan(file, previous, privateCache(), found);
+      }
       const state: LinkState = {
         paths: files.toSorted(compareCodeUnits),
         graph: found.graph,
-        cache,
+        cache: selected,
       };
       const json = JSON.stringify(state);
-      if (JSON.stringify(previous) === json) return;
+      if (JSON.stringify(previous) === json) return null;
       const temp = `${file}.${randomUUID()}`;
       try {
         await writeFile(temp, json, { flag: 'wx' });
@@ -165,8 +184,35 @@ export async function prepareCargoLinks(output: string): Promise<{
       } finally {
         await rm(temp, { force: true });
       }
+      return null;
     },
   };
+}
+
+/** Cargo compares the target's mtime with its artifact. A retarget to older data needs a fresh
+ * Cargo fingerprint without cleaning shared builds or changing any project file or compiler flag. */
+export async function prepareCargoLinks(
+  output: string,
+  seeds: readonly string[] = [],
+): Promise<CargoLinkPlan> {
+  const file = path.join(output, CACHE_STATE);
+  const stored = await readState(file);
+  const known = stored && (await usableLinks(stored.paths));
+  const previous = stored && !known ? null : stored;
+  // An invalid stored path invalidates its fingerprint. Invalid caller-supplied paths still
+  // reach Cargo so its source diagnostic remains available to the development watcher.
+  const start = known ?? (await usableLinks(seeds)) ?? (await cargoLinks([]));
+  let cache = previous?.cache ?? null;
+  if (!previous) {
+    if (previous === null || start.links.size > 0) cache = privateCache();
+  } else if (start.graph !== previous.graph) {
+    cache = createHash('sha256')
+      .update(previous.cache ?? 'initial')
+      .update(previous.graph)
+      .update(start.graph)
+      .digest('hex');
+  }
+  return linkPlan(file, previous, cache, start);
 }
 
 export interface CargoInputs {
@@ -196,7 +242,12 @@ export async function watchedCargoInputs(
   { inputs, assets, sources }: CargoInputs,
   plan: Awaited<ReturnType<typeof prepareCargoLinks>> | undefined,
   development: boolean,
-): Promise<{ inputs: string[]; assetInputs?: string[]; sourceInputs?: string[] }> {
+): Promise<{
+  inputs: string[];
+  assetInputs?: string[];
+  sourceInputs?: string[];
+  retry?: CargoLinkPlan;
+}> {
   const intermediate = path.join(path.dirname(output), 'cargo-build');
   function external(file: string): boolean {
     return (
@@ -206,12 +257,13 @@ export async function watchedCargoInputs(
       !isUnder(intermediate, file)
     );
   }
-  if (sources !== inputs) for (const file of sources) inputs.add(file);
+  for (const file of sources) inputs.add(file);
   for (const file of assets) inputs.add(file);
   const files = [...inputs].filter((file) => external(file));
   if (!development && plan === undefined) return { inputs: files };
   const found = await cargoLinks(files);
-  await plan?.save(found, files);
+  const retry = await plan?.save(found, files);
+  if (retry) return { inputs: files, retry };
   if (!development) return { inputs: files };
   const watched = new Set(files);
   for (const link of found.links.keys()) if (external(link)) watched.add(link);

@@ -15,8 +15,10 @@ import {
   signedWrapper,
   withStagedFile,
 } from './detach-entry.ts';
+import { hasGeneratedModule } from './generation.ts';
 import {
   collectDependencyDirectories,
+  consumesRustInput,
   directoryInputs,
   discoverableAppDirectory,
   fileStamp,
@@ -143,9 +145,32 @@ interface Discovery {
   routes: RustRouteDirectory[];
 }
 
+/** Discovery starts at the real app root and appends only directory entries. Reject a
+ * path whose ancestor or final component has since been redirected through a symlink. */
+async function checkRouteDirectory(directory: string): Promise<void> {
+  try {
+    if ((await realpath(directory)) === directory) return;
+  } catch (error) {
+    if (!missing(error) && (error as NodeJS.ErrnoException).code !== 'ENOTDIR') throw error;
+  }
+  throw new ChangedRustRouteError(`${directory} was moved during Rust route preparation`);
+}
+
+async function checkSourceAbsent(file: string): Promise<void> {
+  try {
+    // Directories named route.rs are legitimate App Router segments.
+    if (!(await lstat(file)).isDirectory())
+      throw new ChangedRustRouteError(`${file} returned during Rust route preparation`);
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+}
+
 async function discover(directory: string, segment: string, discovery: Discovery): Promise<void> {
   const { extensions, directories, routes } = discovery;
+  await checkRouteDirectory(directory);
   const files = await readdir(directory, { withFileTypes: true });
+  await checkRouteDirectory(directory);
   directories.add(directory);
   const source = files.find((file) => file.name === SOURCE && !file.isDirectory());
   if (source !== undefined && !source.isFile()) {
@@ -191,7 +216,8 @@ async function discover(directory: string, segment: string, discovery: Discovery
   }
 }
 
-interface PreparedEntry {
+export interface PreparedEntry {
+  readonly modulePath: string | undefined;
   readonly sourceStamp: string;
   readonly failed: boolean;
   readonly content: string;
@@ -205,6 +231,8 @@ export interface RustRouteRefresh {
   readonly previous: RustRouteScan;
   /** Rediscover app segments while retaining unaffected source and error wrappers. */
   readonly directoryScan?: boolean;
+  /** A failed source exhausted its retry limit; only refresh successful consumers. */
+  readonly healthyOnly?: boolean;
   /** Undefined when a change could affect the whole dependency graph. */
   readonly changedPaths: ReadonlySet<string> | undefined;
 }
@@ -243,6 +271,7 @@ async function compileEntry(
   const sourcePath = path.join(route.directory, SOURCE);
   const outputDir = path.join(options.cache, rustRouteKey(route.sourcePage));
   await cacheDirectory(outputDir, true);
+  let modulePath: string | undefined;
   let body: string;
   let assetInputs: readonly string[];
   let failed = false;
@@ -259,7 +288,8 @@ async function compileEntry(
     for (const input of built.inputs) inputs.add(input);
     sourceInputs = built.sourceInputs ?? [];
     assetInputs = built.assetInputs ?? [];
-    body = wrapper(route.directory, built.modulePath, built.methods);
+    modulePath = built.modulePath;
+    body = wrapper(route.directory, modulePath, built.methods);
   } catch (error) {
     if (!options.development) throw error;
     failed = true;
@@ -273,6 +303,7 @@ async function compileEntry(
     body = `throw new Error(${jsLiteral(message)});\nexport function GET() {}\n`;
   }
   return {
+    modulePath,
     content: signedWrapper(body),
     inputs,
     sourceInputs,
@@ -292,6 +323,19 @@ function retainedCompilerInputs(
   return [...inputs];
 }
 
+async function reusableEntry(
+  cached: PreparedEntry,
+  existing: EntryVersion | undefined,
+  refresh: RustRouteRefresh | undefined,
+): Promise<boolean> {
+  const changes = refresh?.changedPaths;
+  if (changes === undefined || cached.content !== existing?.content) return false;
+  if (cached.failed && refresh?.healthyOnly === true) return true;
+  if ((cached.failed && refresh?.directoryScan !== true) || consumesRustInput(cached, changes))
+    return false;
+  return cached.modulePath === undefined || (await hasGeneratedModule(cached.modulePath));
+}
+
 async function preparedEntry(
   route: RustRouteDirectory,
   options: PrepareOptions,
@@ -299,25 +343,15 @@ async function preparedEntry(
 ): Promise<PreparedEntry> {
   const source = path.join(route.directory, SOURCE);
   const cached = options.refresh?.previous.entries.get(source);
-  const changes = options.refresh?.changedPaths;
-  if (
-    cached !== undefined &&
-    changes !== undefined &&
-    (!cached.failed || options.refresh?.directoryScan === true) &&
-    cached.content === existing?.content &&
-    [...changes].every(
-      (file) =>
-        !cached.inputs.has(file) && cached.directoryInputs.every((dir) => !isUnder(dir, file)),
-    )
-  ) {
+  if (cached !== undefined && (await reusableEntry(cached, existing, options.refresh)))
     return cached;
-  }
   const stamp = await sourceStamp(source);
   const built = await compileEntry(route, options, cached);
   if ((await sourceStamp(source)) !== stamp)
     throw new ChangedRustRouteError(`${source} changed during compilation`);
   const file = path.join(route.directory, RUST_ROUTE_ENTRY);
-  const identity = await replaceEntry(file, existing, built.content);
+  await checkRouteDirectory(route.directory);
+  const identity = await replaceEntry(file, existing, built.content, options);
   try {
     if ((await sourceStamp(source)) === stamp) return { ...built, sourceStamp: stamp };
   } catch (error) {
@@ -334,10 +368,17 @@ async function prepareEntry(
   scan: RustRouteScan,
 ): Promise<void> {
   const file = path.join(route.directory, RUST_ROUTE_ENTRY);
+  await checkRouteDirectory(route.directory);
   const previous = route.entry ? await openOwnedEntry(file) : undefined;
   try {
     if (!route.source || route.conflict !== undefined) {
-      if (previous !== undefined) await removeOrphan(file, previous, options.published);
+      const source = path.join(route.directory, SOURCE);
+      await checkRouteDirectory(route.directory);
+      if (!route.source) await checkSourceAbsent(source);
+      if (previous !== undefined) {
+        await removeOrphan(file, previous, options, options.published);
+        if (!route.source) await checkSourceAbsent(source);
+      }
       if (route.source)
         throw new Error(
           `@stayingupwind/adapter: ${path.join(route.directory, SOURCE)} conflicts with ${route.conflict}`,
@@ -452,7 +493,11 @@ export async function prepareRustRoutes(
     return prepareOnce(projectDir, extensions, development, {
       ...preparation,
       published: error.published,
-      refresh: refresh && { previous: refresh.previous, changedPaths: undefined },
+      // Preserve the failed-build pause if another source moves during the healthy-only pass.
+      refresh:
+        refresh?.healthyOnly === true
+          ? refresh
+          : refresh && { previous: refresh.previous, changedPaths: undefined },
     });
   }
 }

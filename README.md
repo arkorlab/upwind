@@ -343,7 +343,9 @@ pub fn get(_request: Request, params: js_sys::Object) -> Result<Response, JsValu
 }
 ```
 
-Install the build tools below, then run `upwind dev` and request `/api/hello/Ada`. The same handler ships with `upwind build`.
+The single-file handler uses Rust 2024 and requires Rust 1.85 or later. The `cargo install --locked` command below needs Rust 1.88 or later to build the pinned wasm-bindgen CLI and its dependencies. Cargo 1.91 or later also reuses compiled dependencies across route builds. [Rust 2024](https://blog.rust-lang.org/releases/1.85.0/) · [Cargo build directory](https://doc.rust-lang.org/cargo/reference/config.html#buildbuild-dir)
+
+After installing the tools, run `upwind dev` and request `/api/hello/Ada`. The same handler ships with `upwind build`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -356,6 +358,8 @@ During `next dev`, saves to `route.rs`, local Cargo manifests and Cargo target s
 
 Changing the destination of a tracked symlink creates a fresh Cargo cache under `.upwind/rust-routes/<route>/linked-cargo/`, alongside caches from earlier builds.
 
+When Upwind replaces or removes a generated route entry, it keeps the previous file under `.upwind/rust-routes/retired/<route-directory>/`. For example, entries for `app/api/hello` appear under `retired/app/api/hello/`. Sort by modification time to recover the latest editor save. If the filesystem cannot link the file into the cache, it stays beside the route as `_upwind-recovery-<uuid>`. Close editors with old entries open and recover any edits you need before deleting these files or clearing `.upwind/`.
+
 In an existing project, add these lines to `.gitignore` to exclude compiled modules and generated entries. The last line keeps an App Router directory named `route.upwind-rust.js` under version control.
 
 ```gitignore
@@ -364,7 +368,7 @@ route.upwind-rust.js
 !route.upwind-rust.js/
 ```
 
-Each Rust handler runs at request time. The Worker receives its precompiled Wasm with the deployment and initializes it on first use. On split-capable hosts, a mixed app places the Rust routes in a separate Worker so requests to JavaScript routes can start independently. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) · [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
+Each Rust handler runs at request time. The Worker receives its precompiled Wasm with the deployment and initializes it on first use. When the host and project enable route splitting, a mixed app puts its Rust routes in a separate Worker so JavaScript routes can start independently. With `functions.split: false`, both run in the same Worker. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) · [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 
 ### Go Route Handlers
 

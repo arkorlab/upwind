@@ -15,7 +15,10 @@ import {
 } from '../src/rust-routes/entries.ts';
 
 const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
-vi.mock(import('../src/rust-routes/compiler.ts'), () => ({ compileRustRoute: compiler }));
+vi.mock(import('../src/rust-routes/compiler.ts'), async () => {
+  const { withCompilerOutput } = await import('./fixtures/rust-compiler-output.ts');
+  return { compileRustRoute: withCompilerOutput(compiler) };
+});
 // Longer than two watcher debounce periods, to catch a self-triggered rebuild.
 const SETTLE_MS = 200;
 const extensions = ['tsx', 'ts', 'page.mdx'];
@@ -531,6 +534,13 @@ describe('rust App Router entries', () => {
     await expect(rebuild(source)).resolves.toStrictEqual(new Set([source]));
     await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
     await expect(rebuild(shared)).resolves.toStrictEqual(new Set([other, source]));
+
+    // The wrapper can survive deletion of only its compiled generation.
+    const module = previous.entries.get(third)!.modulePath!;
+    await rm(path.dirname(module), { recursive: true });
+
+    await expect(rebuild(source)).resolves.toStrictEqual(new Set([source, third]));
+    await expect(stat(module)).resolves.toBeDefined();
 
     // A concurrent cleanup removed the unrelated wrapper. A cached result cannot stand in for it.
     await rm(path.join(thirdDir, RUST_ROUTE_ENTRY));
