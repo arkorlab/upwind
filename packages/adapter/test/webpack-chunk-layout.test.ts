@@ -9,6 +9,7 @@ const root = path.resolve('external-dist', 'server', 'chunks');
 function compilation(chunkFile: string, outputPath = root) {
   const entry = { files: new Set(['../pages/ssr.js']) };
   const runtime = { files: new Set(['../webpack-runtime.js']) };
+  const javascript = { info: { javascriptModule: false } };
   return {
     outputOptions: { path: outputPath },
     chunks: [entry, runtime, { files: new Set(['../styles.css', chunkFile]) }],
@@ -21,9 +22,7 @@ function compilation(chunkFile: string, outputPath = root) {
         },
       ],
     ]),
-    getAsset: (file: string) => ({
-      info: file.endsWith('.css') ? {} : { javascriptModule: false },
-    }),
+    getAsset: (file: string) => (file.endsWith('.css') ? { info: {} } : javascript),
   };
 }
 
@@ -53,7 +52,7 @@ describe('custom Webpack server chunks', () => {
     result.plugins[0].apply({ hooks: { emit: { tap } } });
     const inspect = tap.mock.calls[0]?.[1];
 
-    expect(tap).toHaveBeenCalledOnce();
+    expect(tap).toHaveBeenCalledExactlyOnceWith('UpwindServerChunks', expect.any(Function));
     expect(() => {
       inspect?.(compilation('lazy/one.js', actualRoot));
     }).not.toThrow();
