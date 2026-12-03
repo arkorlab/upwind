@@ -125,6 +125,49 @@ describe('rust App Router entries', () => {
     },
   );
 
+  it('discovers ordinary URL segments named like route source files or generated entries', async () => {
+    for (const name of ['route.rs', RUST_ROUTE_ENTRY]) {
+      await mkdir(path.join(app, name));
+      await writeFile(path.join(app, name, 'page.tsx'), 'export default () => null');
+    }
+    const ordinary = await prepareRustRoutes(project, extensions, true);
+
+    expect(ordinary.sourcePages).toStrictEqual([]);
+    expect(compiler).not.toHaveBeenCalled();
+
+    const nested = path.join(app, 'route.rs', 'nested');
+    for (const segment of ['page.tsx', 'route.ts', 'route.go']) {
+      await mkdir(path.join(nested, segment), { recursive: true });
+    }
+    await writeFile(path.join(nested, 'route.rs'), 'POST');
+    const rust = await prepareRustRoutes(project, extensions, true);
+
+    expect(rust.sourcePages).toStrictEqual(['/route.rs/nested/route']);
+    await expect(readFile(path.join(nested, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+      'function POST(',
+    );
+  });
+
+  it('preserves an occupied wrapper destination and its children', async () => {
+    await writeFile(source, 'GET');
+    await mkdir(entry);
+    const page = path.join(entry, 'page.tsx');
+    await writeFile(page, 'user page');
+
+    await expect(prepareRustRoutes(project, extensions, false)).rejects.toThrow(
+      `conflicts with ${RUST_ROUTE_ENTRY}`,
+    );
+    await expect(readFile(page, 'utf8')).resolves.toBe('user page');
+    expect(compiler).not.toHaveBeenCalled();
+
+    await rename(entry, `${entry}.moved`);
+    await symlink(`${entry}.moved`, entry, 'dir');
+
+    await expect(prepareRustRoutes(project, extensions, false)).rejects.toThrow('regular file');
+    await expect(readFile(page, 'utf8')).resolves.toBe('user page');
+    expect(compiler).not.toHaveBeenCalled();
+  });
+
   it('preserves an edited generated entry on rebuild and after removing its Rust source', async () => {
     await writeFile(source, 'GET');
     await prepareRustRoutes(project, extensions, false);
@@ -237,6 +280,75 @@ describe('rust App Router entries', () => {
         close();
       }
     } finally {
+      report.mockRestore();
+    }
+  });
+
+  it('keeps other inputs live when a traced directory disappears and follows its replacement', async () => {
+    const shared = path.join(project, 'shared');
+    const branch = path.join(shared, 'branch');
+    const input = path.join(branch, 'data', 'message.txt');
+    const independent = path.join(project, 'independent', 'method.txt');
+    const otherRoute = path.join(app, 'other', 'route.rs');
+    const otherEntry = path.join(path.dirname(otherRoute), RUST_ROUTE_ENTRY);
+    for (const file of [source, otherRoute, input, independent]) {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, 'GET');
+    }
+    let editDuringRecovery: string | undefined;
+    compiler.mockImplementation(async ({ sourcePath, outputDir }) => {
+      const file = sourcePath === source ? input : independent;
+      const method = await readFile(file, 'utf8');
+      if (file === input && editDuringRecovery !== undefined) {
+        await writeFile(file, editDuringRecovery);
+        editDuringRecovery = undefined;
+      }
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: [method],
+        inputs: [file],
+      };
+    });
+    const initial = await prepareRustRoutes(project, extensions, true);
+    // Simulate an editor moving two levels of the dependency tree after Cargo traced them.
+    await rename(branch, `${branch}.bak`);
+    const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    let close: (() => void) | undefined;
+    try {
+      close = watchRustRoutes(project, extensions, initial);
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('ENOENT');
+      });
+      const calls = compiler.mock.calls.length;
+      await writeFile(path.join(shared, 'unrelated'), '');
+      await delay(SETTLE_MS);
+
+      expect(compiler).toHaveBeenCalledTimes(calls);
+
+      await writeFile(independent, 'PUT');
+      await vi.waitFor(async () => {
+        await expect(readFile(otherEntry, 'utf8')).resolves.toContain('function PUT(');
+      });
+      editDuringRecovery = 'POST';
+      await rename(`${branch}.bak`, branch);
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+      });
+      // A watch on a renamed directory may still refer to its old inode.
+      editDuringRecovery = 'PATCH';
+      await rename(path.dirname(input), path.join(branch, 'backup'));
+      await mkdir(path.dirname(input));
+      await writeFile(input, 'PUT');
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function PATCH(');
+      });
+      await writeFile(input, 'DELETE');
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function DELETE(');
+      });
+    } finally {
+      close?.();
       report.mockRestore();
     }
   });

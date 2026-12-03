@@ -35,6 +35,11 @@ function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
+const UNAVAILABLE_WATCH_PATH = new Set(['EACCES', 'ENOENT', 'ENOTDIR', 'EPERM']);
+export function watchPathUnavailable(error: unknown): boolean {
+  return UNAVAILABLE_WATCH_PATH.has((error as NodeJS.ErrnoException).code ?? '');
+}
+
 class ChangedRustRouteError extends Error {
   override readonly name = 'ChangedRustRouteError';
 }
@@ -186,7 +191,7 @@ async function discover(directory: string, segment: string, discovery: Discovery
   const { extensions, directories, routes } = discovery;
   const files = await readdir(directory, { withFileTypes: true });
   directories.add(directory);
-  const source = files.find((file) => file.name === SOURCE);
+  const source = files.find((file) => file.name === SOURCE && !file.isDirectory());
   if (source !== undefined && !source.isFile()) {
     throw new Error(
       `@stayingupwind/adapter: ${path.join(directory, SOURCE)} must be a regular Rust source file`,
@@ -197,9 +202,13 @@ async function discover(directory: string, segment: string, discovery: Discovery
       `@stayingupwind/adapter: remove rs from pageExtensions to use ${path.join(directory, SOURCE)}; the adapter registers Rust handlers`,
     );
   }
-  const entry = files.some((file) => file.name === RUST_ROUTE_ENTRY);
+  const entry = files.some((file) => file.name === RUST_ROUTE_ENTRY && !file.isDirectory());
   if (source !== undefined || entry) {
-    const conflict = files.find(({ name }) => {
+    const conflict = files.find((file) => {
+      const { name } = file;
+      // Directories named like source files are App Router segments. The exact wrapper
+      // destination is the only directory that can block the generation of this route.
+      if (file.isDirectory()) return name === RUST_ROUTE_ENTRY;
       return (
         name !== RUST_ROUTE_ENTRY &&
         (name === 'route.go' ||
@@ -269,7 +278,7 @@ async function directoryInputs(files: ReadonlySet<string>): Promise<string[]> {
     try {
       if ((await lstat(file)).isDirectory()) directories.push(file);
     } catch (error) {
-      if (!missing(error)) throw error;
+      if (!watchPathUnavailable(error)) throw error;
     }
   }
   return directories;
@@ -397,7 +406,7 @@ async function collectWatchTree(
         await collectWatchTree(path.join(directory, child.name), watched, scan);
     }
   } catch (error) {
-    if (!missing(error)) throw error;
+    if (!watchPathUnavailable(error)) throw error;
   }
 }
 

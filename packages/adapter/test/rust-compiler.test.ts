@@ -156,7 +156,20 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       );
       await expect(failed).rejects.toThrow('expected expression');
 
-      await writeFile(nested, 'pub const MESSAGE: &str = "hello";');
+      // A Rust source can include files outside both the app and every local Cargo package.
+      const asset = path.join(projectDir, 'content', 'message.txt');
+      await mkdir(path.dirname(asset));
+      await writeFile(asset, 'first external message');
+      await writeFile(
+        nested,
+        'pub const MESSAGE: &str = include_str!("../../../content/message.txt");',
+      );
+      // The adapter consumes Cargo's depfile even when the workspace normally strips this prefix.
+      await mkdir(path.join(projectDir, '.cargo'));
+      await writeFile(
+        path.join(projectDir, '.cargo', 'config.toml'),
+        '[build]\ndep-info-basedir = "."\n',
+      );
 
       const compiled = await compileRustRoute(options);
 
@@ -164,6 +177,7 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
         expect.arrayContaining([
           sharedRoot,
           dataDirectory,
+          asset,
           lib,
           nested,
           sharedManifest,
@@ -172,6 +186,14 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
           lock,
           workspace,
         ]),
+      );
+
+      await writeFile(asset, 'updated external message');
+      const updated = await compileRustRoute(options);
+
+      expect(updated.modulePath).not.toBe(compiled.modulePath);
+      await expect(readFile(updated.wasmPath, 'latin1')).resolves.toContain(
+        'updated external message',
       );
 
       const originalLock = await readFile(lock, 'utf8');

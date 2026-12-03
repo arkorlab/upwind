@@ -1,4 +1,4 @@
-import { type FSWatcher, lstatSync, watch } from 'node:fs';
+import { type FSWatcher, lstatSync, statSync, watch } from 'node:fs';
 import path from 'node:path';
 
 import {
@@ -8,6 +8,7 @@ import {
   RUST_ROUTE_ENTRY,
   RUST_ROUTE_EXTENSION,
   type RustRouteScan,
+  watchPathUnavailable,
 } from './entries.ts';
 
 const DEBOUNCE_MS = 50;
@@ -15,6 +16,16 @@ const DEBOUNCE_MS = 50;
 const ENTRY_TEMPORARY =
   /^\.upwind-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.tmp$/u;
 const sessions = new Map<string, () => void>();
+
+function directoryIdentity(directory: string): string | undefined {
+  try {
+    const info = statSync(directory, { bigint: true, throwIfNoEntry: false });
+    if (info?.isDirectory() === true) return `${info.dev}/${info.ino}`;
+  } catch {
+    // An inaccessible or moved directory can be watched from its closest surviving ancestor.
+  }
+  return undefined;
+}
 
 function existingDirectory(file: string): boolean {
   try {
@@ -33,7 +44,10 @@ export function watchRustRoutes(
   initial: RustRouteScan,
 ): () => void {
   sessions.get(projectDir)?.();
-  const watchers = new Map<string, FSWatcher>();
+  const watchers = new Map<string, { watcher: FSWatcher; identity: string }>();
+  const suspended = new Set<string>();
+  let wantedDirectories = new Set<string>();
+  let missingBranches = new Set<string>();
   let scan = initial;
   let hasFailedRoutes = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +83,13 @@ export function watchRustRoutes(
       return;
     }
     const file = path.join(directory, name);
+    if (missingBranches.has(file)) {
+      suspended.clear();
+      scheduleFullRefresh();
+      return;
+    }
+    // A fallback ancestor is watched only for the missing path, even if a build has failed.
+    if (!wantedDirectories.has(directory)) return;
     if (ignoreEvent(directory, file, name)) return;
     if (
       name === 'Cargo.toml' ||
@@ -103,38 +124,87 @@ export function watchRustRoutes(
     return recoveryExpanded || addedInputs.length > 0;
   }
 
+  function attach(directory: string): boolean {
+    const identity = directoryIdentity(directory);
+    const previous = watchers.get(directory);
+    if (previous !== undefined) {
+      if (identity === previous.identity) return true;
+      previous.watcher.close();
+      watchers.delete(directory);
+    }
+    if (identity === undefined || suspended.has(directory)) return false;
+    let watcher: FSWatcher;
+    try {
+      watcher = watch(directory, { persistent: false }, (event, name) => {
+        // fs.watch can keep following a moved inode even after a new directory takes its place.
+        if (event === 'rename' && directoryIdentity(directory) !== identity) {
+          scheduleFullRefresh();
+          return;
+        }
+        changed(directory, event, name);
+      });
+    } catch (error) {
+      if (!watchPathUnavailable(error))
+        console.error(`@stayingupwind/adapter: cannot watch ${directory}:`, error);
+      return false;
+    }
+    watchers.set(directory, { watcher, identity });
+    // Re-read inputs once when the old watch followed a different inode or this path moved
+    // between stat() and watch(). Its replacement could have been edited during compilation.
+    if (previous !== undefined || directoryIdentity(directory) !== identity) scheduleFullRefresh();
+    watcher.on('error', (error) => {
+      if (watchers.get(directory)?.watcher !== watcher) return;
+      console.error(
+        `@stayingupwind/adapter: Rust route watcher for ${directory}: ${error.message}`,
+      );
+      watchers.delete(directory);
+      watcher.close();
+      suspended.add(directory);
+      scheduleFullRefresh();
+    });
+    return true;
+  }
+
+  function watchClosest(directory: string, attached: Set<string>, missing: Set<string>): void {
+    let candidate = directory;
+    while (!attached.has(candidate)) {
+      if (!missing.has(candidate) && attach(candidate)) {
+        // Its inputs could have changed during Cargo's build before this watch was restored.
+        if (missingBranches.has(candidate)) scheduleFullRefresh();
+        attached.add(candidate);
+        return;
+      }
+      // The path may have vanished between a successful compile and watch registration.
+      if (!missingBranches.has(candidate)) scheduleFullRefresh();
+      missing.add(candidate);
+      const parent = path.dirname(candidate);
+      if (parent === candidate) return;
+      candidate = parent;
+    }
+  }
+
   function updateWatchers(next: RustRouteScan): void {
     const expanded = invalidateExpandedDirectories(next);
     scan = next;
-    const directories = new Set([
+    wantedDirectories = new Set([
       ...next.directories,
       ...next.recoveryDirectories,
       ...next.inputDirectories,
     ]);
     for (const input of next.inputs) {
-      if (!generatedTree(input, next)) directories.add(path.dirname(input));
+      if (!generatedTree(input, next)) wantedDirectories.add(path.dirname(input));
     }
-    for (const [directory, watcher] of watchers) {
-      if (!directories.has(directory)) {
-        watcher.close();
+    const attached = new Set<string>();
+    const missing = new Set<string>();
+    for (const directory of wantedDirectories) watchClosest(directory, attached, missing);
+    for (const [directory, { watcher }] of watchers) {
+      if (!attached.has(directory)) {
         watchers.delete(directory);
+        watcher.close();
       }
     }
-    for (const directory of directories) {
-      if (watchers.has(directory)) continue;
-      const watcher = watch(directory, { persistent: false }, (event, name) => {
-        changed(directory, event, name);
-      });
-      watcher.on('error', (error) => {
-        console.error(
-          `@stayingupwind/adapter: Rust route watcher for ${directory}: ${error.message}`,
-        );
-        watchers.delete(directory);
-        watcher.close();
-        scheduleFullRefresh();
-      });
-      watchers.set(directory, watcher);
-    }
+    for (const dir of suspended) if (!missing.has(dir)) suspended.delete(dir);
+    missingBranches = missing;
     // A missing source may have appeared while Cargo was failing and before the new directory
     // acquired its own watcher. Check the failed routes once more to close that gap.
     if (expanded) schedule();
@@ -182,7 +252,7 @@ export function watchRustRoutes(
   function close(): void {
     closed = true;
     clearTimeout(timer);
-    for (const watcher of watchers.values()) watcher.close();
+    for (const { watcher } of watchers.values()) watcher.close();
     if (sessions.get(projectDir) === close) sessions.delete(projectDir);
   }
 

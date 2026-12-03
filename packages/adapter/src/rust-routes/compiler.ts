@@ -284,19 +284,25 @@ async function buildRoute(
         '--message-format=json',
         ...manifestArgs,
       ],
-      { ...exec, env: { ...process.env, CARGO_BUILD_BUILD_DIR: intermediate } },
+      {
+        ...exec,
+        env: {
+          ...process.env,
+          CARGO_BUILD_BUILD_DIR: intermediate,
+          CARGO_BUILD_DEP_INFO_BASEDIR: target,
+        },
+      },
     ));
   } catch (error) {
     if (error instanceof Error) await recordFailure(error, manifest, workspaceManifest, inputs);
     throw error;
   }
   const { wasm, manifests } = cargoOutput(stdout, source);
-  const localRoots = [exec.cwd, ...manifests.map((file) => path.dirname(file))];
-  const dependencies = (await sourceInputs(wasm)).map((file) => path.resolve(exec.cwd, file));
   for (const file of manifests) inputs.add(file);
-  for (const file of dependencies) {
-    if (localRoots.some((root) => root === file || isUnder(root, file))) inputs.add(file);
-  }
+  // Cargo's final depfile already omits registry sources. Included files and build-script inputs
+  // can live outside every package, especially in a monorepo.
+  const dependencies = await sourceInputs(wasm);
+  for (const file of dependencies) inputs.add(path.resolve(target, file));
   const staging = await mkdtemp(path.join(output, 'bindgen-'));
   try {
     await run(
