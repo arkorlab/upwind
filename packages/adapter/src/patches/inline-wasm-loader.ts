@@ -58,19 +58,16 @@ function registeredExports(
   return exports;
 }
 
-/** Parse the complete factory body, so a neighboring module cannot contribute the file read,
- * runtime-root lookup or registration. A shared read helper precedes the registration when the
- * application imports both forms; an individual import inlines that helper inside its export. */
-function registrationIn(body: string, context: string) {
-  if (
-    !body.includes('createReadStream') ||
-    !body.includes('.toWeb(') ||
-    !body.includes(`${context}.r(`) ||
-    RUNTIME_PATH.exec(body)?.groups?.['context'] !== context
-  )
-    return;
+/** A shared read helper precedes the registration when the application imports both forms. */
+function factoryCall(body: string) {
   const parsed = parseSync('wasm-registration.js', body);
-  const statements = parsed.program.body;
+  const [first] = parsed.program.body;
+  // Turbopack can emit the same factory in multiple chunks. Only a copy that supplies its
+  // own strict mode carries the directive inside the factory.
+  const statements =
+    first?.type === 'ExpressionStatement' && first.directive === 'use strict'
+      ? parsed.program.body.slice(1)
+      : parsed.program.body;
   if (
     parsed.errors.length > 0 ||
     !(
@@ -80,8 +77,23 @@ function registrationIn(body: string, context: string) {
   )
     return;
   const last = statements.at(-1);
-  if (last?.type !== 'ExpressionStatement' || last.expression.type !== 'CallExpression') return;
-  const call = last.expression;
+  return last?.type === 'ExpressionStatement' && last.expression.type === 'CallExpression'
+    ? last.expression
+    : undefined;
+}
+
+/** Parse the complete factory body, so a neighboring module cannot contribute the file read,
+ * runtime-root lookup or registration. */
+function registrationIn(body: string, context: string) {
+  if (
+    !body.includes('createReadStream') ||
+    !body.includes('.toWeb(') ||
+    !body.includes(`${context}.r(`) ||
+    RUNTIME_PATH.exec(body)?.groups?.['context'] !== context
+  )
+    return;
+  const call = factoryCall(body);
+  if (call === undefined) return;
   const array = call.arguments[0];
   if (
     call.arguments.length !== 1 ||

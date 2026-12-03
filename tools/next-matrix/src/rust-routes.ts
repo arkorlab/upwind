@@ -5,7 +5,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import type { DeploymentBundle } from '@stayingupwind/core/bundle';
+import type { DeploymentBundle, FunctionSpec } from '@stayingupwind/core/bundle';
 
 import { withNextServer } from './next-server.ts';
 import { cancellationLogged, disconnectAfterFlush } from './stream-cancellation.ts';
@@ -162,6 +162,18 @@ async function verifyStack(out: string): Promise<void> {
   }
 }
 
+/** The fixture only imports precompiled modules. A surviving Turbopack file loader can break
+ * one chunk even when the copy exercised by the first request was rewritten successfully. */
+async function verifyWasmModules(spec: FunctionSpec, out: string): Promise<void> {
+  const { modules } = workerSpec(spec);
+  assert.ok(modules.some((module) => module.type === 'wasm'));
+  for (const module of modules) {
+    if (module.type !== 'commonjs' && module.type !== 'esm') continue;
+    const code = await readFile(path.join(out, 'blobs', module.blob.sha256), 'utf8');
+    assert.doesNotMatch(code, /WebAssembly\.(?:compile|instantiate)Streaming\(/u, module.name);
+  }
+}
+
 export async function rustRoutesHold(
   bundle: DeploymentBundle,
   _dependencies: unknown,
@@ -173,7 +185,8 @@ export async function rustRoutesHold(
   const owner = rust[0]?.function;
   assert.ok(owner !== undefined);
   const sibling = bundle.functions.split?.[owner];
-  assert.ok(sibling && workerSpec(sibling).modules.some((module) => module.type === 'wasm'));
+  assert.ok(sibling);
+  await verifyWasmModules(sibling, out);
   assert.ok(workerSpec(bundle.functions.app).modules.every((module) => module.type !== 'wasm'));
   const js = bundle.entrypoints.find((entry) => entry.pathname === '/site/api/js');
   assert.ok(js);
@@ -189,7 +202,7 @@ export async function singleRustRoutesHold(
   out: string,
 ): Promise<string[]> {
   assert.equal(bundle.functions.split, undefined);
-  assert.ok(workerSpec(bundle.functions.app).modules.some((module) => module.type === 'wasm'));
+  await verifyWasmModules(bundle.functions.app, out);
   await verifyStack(out);
   return [];
 }

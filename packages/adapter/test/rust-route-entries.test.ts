@@ -214,6 +214,91 @@ describe('rust App Router entries', () => {
     }
   });
 
+  it('watches a previously missing external module directory until its Rust source appears', async () => {
+    await writeFile(source, 'GET');
+    const crate = path.join(project, 'local-crate', 'src');
+    const lib = path.join(crate, 'lib.rs');
+    const nested = path.join(crate, 'nested', 'mod.rs');
+    await mkdir(crate, { recursive: true });
+    await writeFile(lib, 'mod nested;');
+    compiler.mockImplementation(async ({ outputDir }) => {
+      try {
+        await readFile(nested);
+      } catch {
+        throw Object.assign(new Error('missing nested module'), { inputs: [lib] });
+      }
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: ['POST'],
+        inputs: [lib, nested],
+      };
+    });
+    const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    try {
+      const scan = await prepareRustRoutes(project, extensions, true);
+      const close = watchRustRoutes(project, extensions, scan);
+      try {
+        await mkdir(path.dirname(nested));
+        await vi.waitFor(() => {
+          expect(compiler.mock.calls.length).toBeGreaterThanOrEqual(2);
+        });
+        await writeFile(nested, 'pub fn message() {}');
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+        });
+      } finally {
+        close();
+      }
+    } finally {
+      report.mockRestore();
+    }
+  });
+
+  it('rebuilds only consumers of an edited input and retains their individual dependency traces', async () => {
+    const otherDir = path.join(app, 'other');
+    const thirdDir = path.join(app, 'unrelated');
+    await mkdir(otherDir);
+    await mkdir(thirdDir);
+    const other = path.join(otherDir, 'route.rs');
+    const third = path.join(thirdDir, 'route.rs');
+    const shared = path.join(project, 'message.rs');
+    await Promise.all([source, other, third, shared].map((file) => writeFile(file, 'GET')));
+    compiler.mockImplementation(async ({ sourcePath, outputDir }) => {
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: [await readFile(sourcePath, 'utf8')],
+        inputs: sourcePath === third ? [third] : [sourcePath, shared],
+      };
+    });
+    let previous = await prepareRustRoutes(project, extensions, true);
+    async function rebuild(changed: string | undefined): Promise<Set<string>> {
+      compiler.mockClear();
+      previous = await prepareRustRoutes(project, extensions, true, {
+        previous,
+        changedPaths: changed === undefined ? undefined : new Set([changed]),
+      });
+      return new Set(compiler.mock.calls.map(([options]) => options.sourcePath));
+    }
+
+    await writeFile(source, 'POST');
+
+    await expect(rebuild(source)).resolves.toStrictEqual(new Set([source]));
+    await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+    await expect(rebuild(shared)).resolves.toStrictEqual(new Set([other, source]));
+
+    // A concurrent cleanup removed the unrelated wrapper. A cached result cannot stand in for it.
+    await rm(path.join(thirdDir, RUST_ROUTE_ENTRY));
+
+    await expect(rebuild(source)).resolves.toStrictEqual(new Set([source, third]));
+
+    await mkdir(path.join(app, 'new-directory'));
+
+    await expect(rebuild(source)).resolves.toStrictEqual(new Set([other, source, third]));
+    await expect(rebuild(undefined)).resolves.toStrictEqual(new Set([other, source, third]));
+  });
+
   it('watches the first route appearing, method edits and removal in a live dev session', async () => {
     const scan = await prepareRustRoutes(project, extensions, true);
     const close = watchRustRoutes(project, extensions, scan);

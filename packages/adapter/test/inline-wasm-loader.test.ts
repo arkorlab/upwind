@@ -28,6 +28,20 @@ describe('turbopack inline WebAssembly loader', () => {
     ]);
   });
 
+  it('patches each copy when Turbopack also emits a factory with its own strict directive', () => {
+    const strict = only.replace('a=>{', 'a=>{"use strict";');
+    const chunk = only + strict;
+    const matches = [...chunk.matchAll(/"content-type"/gu)].map(({ index }) =>
+      inlineWasmRegistration(chunk, index),
+    );
+
+    expect(matches.map((match) => match?.exports)).toStrictEqual([
+      [{ name: 'f', role: 'compileModule' }],
+      [{ name: 'f', role: 'compileModule' }],
+    ]);
+    expect(matches[1]?.at).toBeGreaterThan(only.length);
+  });
+
   it('keeps registrations separate from neighboring factories and ordinary stream readers', () => {
     expect(registration(only.replace('a.w,b', 'a.path,b'))).toBeUndefined();
 

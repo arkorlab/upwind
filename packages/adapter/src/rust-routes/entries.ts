@@ -17,7 +17,6 @@ import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import { jsLiteral } from '../codegen.ts';
 import { isUnder } from '../fs.ts';
-import type { compileRustRoute } from './compiler.ts';
 
 // A compound extension is recognized by Next.js without making *every* .rs file in pages/ a page.
 export const RUST_ROUTE_EXTENSION = 'upwind-rust.js';
@@ -161,7 +160,8 @@ export interface RustRouteScan {
   readonly directories: Set<string>;
   readonly inputs: Set<string>;
   readonly sourcePages: string[];
-  readonly compileFailed: boolean;
+  readonly entries: Map<string, PreparedEntry>;
+  readonly recoveryDirectories: Set<string>;
 }
 
 interface RustRouteDirectory {
@@ -220,14 +220,23 @@ async function discover(directory: string, segment: string, discovery: Discovery
   }
 }
 
-const compile: typeof compileRustRoute = async (options) =>
-  (await import('./compiler.ts')).compileRustRoute(options);
+interface PreparedEntry {
+  readonly failed: boolean;
+  readonly content: string;
+  readonly inputs: ReadonlySet<string>;
+}
+
+export interface RustRouteRefresh {
+  readonly previous: RustRouteScan;
+  /** Undefined when a change could affect the whole dependency graph. */
+  readonly changedPaths: ReadonlySet<string> | undefined;
+}
 
 interface PrepareOptions {
   readonly projectDir: string;
   readonly cache: string;
   readonly development: boolean;
-  readonly compiler: typeof compileRustRoute;
+  readonly refresh?: RustRouteRefresh | undefined;
 }
 
 /** Cargo may know local path dependencies even when its first build produced no artifact. */
@@ -241,26 +250,30 @@ function failedCompilerInputs(error: unknown): string[] {
 async function compileEntry(
   route: RustRouteDirectory,
   options: PrepareOptions,
-  inputs: Set<string>,
-): Promise<{ content: string; failed: boolean }> {
+  prior: PreparedEntry | undefined,
+): Promise<PreparedEntry> {
   const sourcePath = path.join(route.directory, SOURCE);
   const outputDir = path.join(options.cache, hash(route.sourcePage));
   await cacheDirectory(outputDir, true);
   let body: string;
   let failed = false;
+  const inputs = new Set([sourcePath]);
   try {
-    const built = await options.compiler({ sourcePath, projectDir: options.projectDir, outputDir });
+    const { compileRustRoute } = await import('./compiler.ts');
+    const built = await compileRustRoute({ sourcePath, projectDir: options.projectDir, outputDir });
     for (const input of built.inputs) inputs.add(input);
     body = wrapper(route.directory, built.modulePath, built.methods);
   } catch (error) {
     if (!options.development) throw error;
     failed = true;
+    // An unsuccessful build can lack its dependency trace. Keep just this handler's known inputs.
+    if (prior !== undefined) for (const input of prior.inputs) inputs.add(input);
     for (const input of failedCompilerInputs(error)) inputs.add(input);
     const message = error instanceof Error ? error.message : String(error);
     console.error(`@stayingupwind/adapter: ${sourcePath}: ${message}`);
     body = `throw new Error(${jsLiteral(message)});\nexport function GET() {}\n`;
   }
-  return { content: `${GENERATED}${hash(body)}\n${body}`, failed };
+  return { content: `${GENERATED}${hash(body)}\n${body}`, inputs, failed };
 }
 
 /** An editor or another config process may have changed the entry while Cargo was compiling. */
@@ -276,11 +289,35 @@ async function replaceEntry(
   await publish(file, content, existing === undefined);
 }
 
+async function preparedEntry(
+  route: RustRouteDirectory,
+  options: PrepareOptions,
+  existing: string | undefined,
+): Promise<PreparedEntry> {
+  const source = path.join(route.directory, SOURCE);
+  const cached = options.refresh?.previous.entries.get(source);
+  const changes = options.refresh?.changedPaths;
+  if (
+    cached !== undefined &&
+    changes !== undefined &&
+    cached.content === existing &&
+    [...changes].every((file) => !cached.inputs.has(file))
+  ) {
+    return cached;
+  }
+  const stamp = await sourceStamp(source);
+  const built = await compileEntry(route, options, cached);
+  if ((await sourceStamp(source)) !== stamp)
+    throw new ChangedRustRouteError(`${source} changed during compilation`);
+  await replaceEntry(path.join(route.directory, RUST_ROUTE_ENTRY), existing, built.content);
+  return built;
+}
+
 async function prepareEntry(
   route: RustRouteDirectory,
   options: PrepareOptions,
   scan: RustRouteScan,
-): Promise<boolean> {
+): Promise<void> {
   const file = path.join(route.directory, RUST_ROUTE_ENTRY);
   const previous = route.entry ? await ownedEntry(file) : undefined;
   if (!route.source || route.conflict !== undefined) {
@@ -289,16 +326,39 @@ async function prepareEntry(
       throw new Error(
         `@stayingupwind/adapter: ${path.join(route.directory, SOURCE)} conflicts with ${route.conflict}`,
       );
-    return false;
+    return;
   }
+  const built = await preparedEntry(route, options, previous);
   scan.sourcePages.push(route.sourcePage);
-  const source = path.join(route.directory, SOURCE);
-  const stamp = await sourceStamp(source);
-  const { content, failed } = await compileEntry(route, options, scan.inputs);
-  if ((await sourceStamp(source)) !== stamp)
-    throw new ChangedRustRouteError(`${source} changed during compilation`);
-  await replaceEntry(file, previous, content);
-  return failed;
+  scan.entries.set(path.join(route.directory, SOURCE), built);
+  for (const input of built.inputs) scan.inputs.add(input);
+}
+
+/** A missing Rust module may be created beneath an existing directory in a local path
+ * dependency. Watch the source trees of failed crates until Cargo supplies a successful trace. */
+async function watchMissingModules(directory: string, scan: RustRouteScan): Promise<void> {
+  if (scan.directories.has(directory) || scan.recoveryDirectories.has(directory)) return;
+  try {
+    if (!(await lstat(directory)).isDirectory()) return;
+    const children = await readdir(directory, { withFileTypes: true });
+    scan.recoveryDirectories.add(directory);
+    for (const child of children) {
+      if (child.isDirectory() && child.name !== 'target' && !BUILD_DIRECTORIES.has(child.name)) {
+        await watchMissingModules(path.join(directory, child.name), scan);
+      }
+    }
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+}
+
+async function collectRecoveryDirectories(scan: RustRouteScan): Promise<void> {
+  for (const entry of scan.entries.values()) {
+    if (!entry.failed) continue;
+    for (const input of entry.inputs) {
+      if (input.endsWith('.rs')) await watchMissingModules(path.dirname(input), scan);
+    }
+  }
 }
 
 async function writeManifest(
@@ -318,6 +378,27 @@ async function writeManifest(
   }
 }
 
+/** An editor's temporary files can deliver rename events without changing the route tree. Real
+ * directory or route changes invalidate the previous graph, as does deleting its build cache. */
+function refreshFor(
+  discovery: Discovery,
+  refresh: RustRouteRefresh | undefined,
+  existingCache: boolean,
+): RustRouteRefresh | undefined {
+  if (refresh?.changedPaths === undefined) return refresh;
+  const previous = refresh.previous;
+  const sameDirectories =
+    discovery.directories.size === previous.directories.size &&
+    [...discovery.directories].every((dir) => previous.directories.has(dir));
+  const sources = discovery.routes.filter(({ source }) => source);
+  const sameRoutes =
+    sources.length === previous.entries.size &&
+    sources.every(({ directory }) => previous.entries.has(path.join(directory, SOURCE)));
+  return existingCache && sameDirectories && sameRoutes
+    ? refresh
+    : { previous, changedPaths: undefined };
+}
+
 /** Do all source and Cargo work while preparing Next's config. An ordinary request only loads the
  * selected route's compiled module. In dev an invalid edit replaces the previous handler with the
  * compile error so an old successful result is never served as if it were the new code. */
@@ -325,44 +406,50 @@ async function prepareOnce(
   projectDir: string,
   extensions: readonly string[],
   development: boolean,
-  compiler = compile,
+  refresh?: RustRouteRefresh,
 ): Promise<RustRouteScan> {
   const scan: RustRouteScan = {
     directories: new Set(),
     inputs: new Set(),
     sourcePages: [],
-    compileFailed: false,
+    entries: new Map(),
+    recoveryDirectories: new Set(),
   };
   const routes: RustRouteDirectory[] = [];
   const app = await findRustAppDir(projectDir);
-  if (app !== undefined)
-    await discover(app, '', { extensions, directories: scan.directories, routes });
+  const discovery = { extensions, directories: scan.directories, routes };
+  if (app !== undefined) await discover(app, '', discovery);
   const cache = path.join(projectDir, RUST_ROUTES_DIR);
   const required = routes.some(({ source }) => source);
   const existingCache =
     (await cacheDirectory(path.dirname(cache), required)) &&
     (await cacheDirectory(cache, required));
-  let compileFailed = false;
+  const reuse = refreshFor(discovery, refresh, existingCache);
   for (const route of routes) {
-    if (await prepareEntry(route, { projectDir, cache, development, compiler }, scan))
-      compileFailed = true;
+    await prepareEntry(route, { projectDir, cache, development, refresh: reuse }, scan);
   }
+  if (development) await collectRecoveryDirectories(scan);
   await writeManifest(cache, scan.sourcePages, existingCache);
-  return { ...scan, compileFailed };
+  return scan;
 }
 
 export async function prepareRustRoutes(
   projectDir: string,
   extensions: readonly string[],
   development: boolean,
-  compiler = compile,
+  refresh?: RustRouteRefresh,
 ): Promise<RustRouteScan> {
   try {
-    return await prepareOnce(projectDir, extensions, development, compiler);
+    return await prepareOnce(projectDir, extensions, development, refresh);
   } catch (error) {
     // A dev server and a build may prepare this same checkout. Rediscover on a concurrent edit
     // so a completed Cargo invocation cannot resurrect a removed route or publish stale code.
     if (!(error instanceof ChangedRustRouteError)) throw error;
-    return prepareOnce(projectDir, extensions, development, compiler);
+    return prepareOnce(
+      projectDir,
+      extensions,
+      development,
+      refresh && { previous: refresh.previous, changedPaths: undefined },
+    );
   }
 }

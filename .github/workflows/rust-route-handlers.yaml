@@ -28,6 +28,7 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       RUSTUP_TOOLCHAIN: '1.100.1'
+      WASM_BINDGEN_VERSION: '0.2.130'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +39,17 @@ jobs:
           node-version-file: package.json
           cache: pnpm
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
-      - run: cargo install --locked --version 0.2.130 wasm-bindgen-cli
+      - name: Cache wasm-bindgen and Cargo packages
+        id: rust-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+          key: rust-routes-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ env.WASM_BINDGEN_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
+      - if: steps.rust-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --version "$WASM_BINDGEN_VERSION" wasm-bindgen-cli
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vitest run packages/adapter/test/rust-compiler.test.ts
         env:

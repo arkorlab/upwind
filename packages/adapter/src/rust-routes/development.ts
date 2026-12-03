@@ -24,33 +24,53 @@ export function watchRustRoutes(
   const watchers = new Map<string, FSWatcher>();
   const cache = path.join(projectDir, RUST_ROUTES_DIR);
   let scan = initial;
+  let hasFailedRoutes = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let refreshTask: Promise<void> | undefined;
   let pending = false;
+  let changedPaths: Set<string> | undefined = new Set();
   let closed = false;
 
   function changed(directory: string, event: string, name: string | null): void {
-    if (name !== null) {
+    if (name === null) {
+      changedPaths = undefined;
+    } else {
       if (name === RUST_ROUTE_ENTRY || name.startsWith('.upwind-')) return;
       const file = path.join(directory, name);
-      const rustInput =
-        scan.inputs.has(file) ||
-        name.endsWith('.rs') ||
+      if (
         name === 'Cargo.toml' ||
-        name === 'Cargo.lock';
-      // A renamed directory can bring an entire pre-existing route tree with it. Most edits are
-      // ordinary content changes and don't require a Rust build.
-      if (!rustInput && (event !== 'rename' || !scan.directories.has(directory))) return;
+        name === 'Cargo.lock' ||
+        (event === 'rename' && scan.directories.has(file))
+      ) {
+        changedPaths = undefined;
+      } else if (scan.inputs.has(file)) {
+        changedPaths?.add(file);
+      } else if (
+        name.endsWith('.rs') ||
+        (hasFailedRoutes && event === 'rename' && !scan.directories.has(directory))
+      ) {
+        // In a failed external crate this can be the directory containing a missing Rust module.
+        changedPaths = undefined;
+      } else if (event !== 'rename' || !scan.directories.has(directory)) {
+        return;
+      }
+      // Other app renames still trigger discovery (possibly a new directory or a JS collision).
     }
     schedule();
   }
 
   function updateWatchers(next: RustRouteScan): void {
-    // Cargo cannot produce fresh dependency information after a compilation error. Continue
-    // observing the previous inputs so fixing an out-of-tree crate restores the handler.
-    if (next.compileFailed) for (const input of scan.inputs) next.inputs.add(input);
+    const recoveryExpanded = [...next.recoveryDirectories].some(
+      (dir) => !scan.recoveryDirectories.has(dir),
+    );
     scan = next;
-    const directories = new Set(next.directories);
+    hasFailedRoutes = false;
+    for (const [source, entry] of next.entries) {
+      if (!entry.failed) continue;
+      hasFailedRoutes = true;
+      if (recoveryExpanded) changedPaths?.add(source);
+    }
+    const directories = new Set([...next.directories, ...next.recoveryDirectories]);
     for (const input of next.inputs) {
       if (!isUnder(cache, input)) directories.add(path.dirname(input));
     }
@@ -71,24 +91,37 @@ export function watchRustRoutes(
         );
         watchers.delete(directory);
         watcher.close();
-        schedule();
+        scheduleFullRefresh();
       });
       watchers.set(directory, watcher);
     }
+    // A missing source may have appeared while Cargo was failing and before the new directory
+    // acquired its own watcher. Check the failed routes once more to close that gap.
+    if (recoveryExpanded) schedule();
   }
 
   async function refresh(): Promise<void> {
     timer = undefined;
     pending = false;
+    const batch = { previous: scan, changedPaths };
+    changedPaths = new Set();
     try {
-      const next = await prepareRustRoutes(projectDir, extensions, true);
+      const next = await prepareRustRoutes(projectDir, extensions, true, batch);
       if (!closed) updateWatchers(next);
     } catch (error) {
+      // A conflict or filesystem error may have interrupted this batch before all consumers ran.
+      // Keep the next edit conservative without retrying a persistent error in a loop.
+      changedPaths = undefined;
       console.error('@stayingupwind/adapter: cannot refresh Rust routes:', error);
     } finally {
       refreshTask = undefined;
       schedulePending();
     }
+  }
+
+  function scheduleFullRefresh(): void {
+    changedPaths = undefined;
+    schedule();
   }
 
   function schedulePending(): void {
