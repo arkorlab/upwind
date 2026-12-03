@@ -368,6 +368,8 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 ```
 
 Go runs in a dedicated Worker. A path matcher limits which requests pay its startup cost.
+Path matching follows the Adapter API router's case-insensitive default. For example,
+the matcher above also runs on `/ACCOUNT/settings`. Next.js 16.5.0's `next start` matches pathname case.
 Omitting the matcher runs the Proxy on every eligible path. For a conditional matcher,
 a small JavaScript handler checks `Has` and `Missing` on candidate paths before invoking Go.
 Apps without a Go Proxy keep their existing Workers and routing.

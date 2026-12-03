@@ -368,6 +368,8 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 ```
 
 Go は専用 Worker で実行します。パスを指定すると、一致するリクエストだけが Go の起動コストを負担します。
+Adapter API のルーターの既定動作に従い、パスの大文字・小文字は区別しません。上の例は `/ACCOUNT/settings` にも一致します。
+Next.js 16.5.0 の `next start` はパスの大文字・小文字を区別します。
 matcher を省略するとすべての対象パスで Proxy が動きます。`Has` や `Missing` がある場合は、
 対象パスで小さな JavaScript ハンドラーが条件を評価し、一致時だけ Go を呼びます。
 Go Proxy を使わないアプリには従来の Worker と配信経路を使います。

@@ -27,6 +27,21 @@ describe('go Proxy entry', () => {
     expect(query.has).toHaveLength(1);
   });
 
+  it('matches path-only and conditional rules regardless of pathname case', async () => {
+    const pathOnly = createGoProxyHandler([gate], terminal);
+    const conditional = createGoProxyHandler(
+      [{ ...gate, has: [{ type: 'query', key: 'role', value: 'staff' }] }],
+      terminal,
+    );
+    const direct = await pathOnly(new Request(`${origin}/GaTe`));
+    const matched = await conditional(new Request(`${origin}/%47aTe?role=staff`));
+    const missed = await conditional(new Request(`${origin}/GaTe?role=STAFF`));
+
+    await expect(direct.text()).resolves.toBe('proxy');
+    await expect(matched.text()).resolves.toBe('proxy');
+    expect(missed.headers.get('x-middleware-next')).toBe('1');
+  });
+
   it('uses the last repeated query value and Next’s presence semantics for arrays', async () => {
     const invoke = vi.fn(terminal);
     const handler = createGoProxyHandler(

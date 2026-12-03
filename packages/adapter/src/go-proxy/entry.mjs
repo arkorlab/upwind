@@ -104,8 +104,9 @@ function prepareMatcher(rule, conditionHeaders, conditionCookies) {
     has: rule.has,
     headers: [...headers],
     missing: rule.missing,
+    // Match the shared edge selector and @next/routing's default pathname flags.
     // eslint-disable-next-line security/detect-non-literal-regexp -- Next.js compiled this pathname matcher.
-    path: new RegExp(rule.sourceRegex),
+    path: new RegExp(rule.sourceRegex, 'i'),
   };
 }
 
