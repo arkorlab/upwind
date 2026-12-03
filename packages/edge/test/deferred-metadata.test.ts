@@ -7,6 +7,7 @@ import {
   policyFromBuild,
 } from '@stayingupwind/core/cache';
 import type { ProjectManifest } from '@stayingupwind/core/manifest';
+import { METADATA_WITHHELD_HEADER } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
   NEXT_PRELUDE_METADATA_HEADER,
@@ -58,27 +59,41 @@ interface Served {
   readonly debug: string | null;
   /** Whether each request the edge sent the application's Worker was a resume. */
   readonly dispatched: readonly boolean[];
+  /** Whether each of them told the Worker the edge withheld the document (`METADATA_WITHHELD_HEADER`). */
+  readonly told: readonly boolean[];
 }
 
-/** What a navigation by `userAgent` to `path` is answered with, under `manifest`. */
+/** How a navigation is made: to `path`, with `headers` beside its agent, under `concreteUpgrade`. */
+interface Asked {
+  readonly path?: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly concreteUpgrade?: boolean;
+}
+
+/** What a navigation by `userAgent` is answered with, under `manifest`. */
 async function serve(
   site: Awaited<ReturnType<typeof seedSite>>,
   manifest: ProjectManifest,
   userAgent: string,
-  path = '/',
+  asked: Asked = {},
 ): Promise<Served> {
   const document = pprDocument();
   const dispatched: boolean[] = [];
+  const told: boolean[] = [];
   const ctx = createExecutionContext();
-  const request = navigation(path, { headers: { 'user-agent': userAgent } });
+  const request = navigation(asked.path ?? '/', {
+    headers: { ...asked.headers, 'user-agent': userAgent },
+  });
   const runtime = standaloneRuntime(env, {
     memory: createEdgeMemory(() => Date.now()),
     dispatchApp: (_script, handed) => {
       const resumed = handed.headers.has(NEXT_RESUME_HEADER);
       dispatched.push(resumed);
+      told.push(handed.headers.has(METADATA_WITHHELD_HEADER));
       return Promise.resolve(htmlResponse(resumed ? document.suffix : WHOLE));
     },
   });
+  const runtimeCache = { ...settings, concreteUpgrade: asked.concreteUpgrade === true };
   const response = await serveFromPointer(
     {
       request,
@@ -97,13 +112,13 @@ async function serve(
       policyLookup: Promise.resolve({
         kind: 'found',
         source: 'exact',
-        policy: { ...DEFAULT_DELIVERY_POLICY, runtimeCache: settings },
+        policy: { ...DEFAULT_DELIVERY_POLICY, runtimeCache },
       }),
     },
   );
   const body = await response.text();
   await waitOnExecutionContext(ctx);
-  return { body, debug: response.headers.get(EDGE_DEBUG_HEADER), dispatched };
+  return { body, debug: response.headers.get(EDGE_DEBUG_HEADER), dispatched, told };
 }
 
 /** The site's one route, its build shell recorded with `headers` beside its own. */
@@ -134,7 +149,12 @@ describe("the build's shell, to the visitors the list names", () => {
     const bot = await serve(site, manifest, BOT);
     const browser = await serve(site, manifest, BROWSER);
 
-    expect(bot).toStrictEqual({ body: resumed, debug: bot.debug, dispatched: [true] });
+    expect(bot).toStrictEqual({
+      body: resumed,
+      debug: bot.debug,
+      dispatched: [true],
+      told: [false],
+    });
     expect(bot.debug).not.toMatch(/^passthrough/u);
     expect(browser.body).toBe(resumed);
     expect(judged).not.toHaveBeenCalled();
@@ -150,6 +170,7 @@ describe("the build's shell, to the visitors the list names", () => {
       body: WHOLE,
       debug: 'passthrough;reason=bot',
       dispatched: [false],
+      told: [true],
     });
     expect(browser.body).toBe(resumed);
     expect(browser.dispatched).toStrictEqual([true]);
@@ -167,6 +188,7 @@ describe("the build's shell, to the visitors the list names", () => {
       body: WHOLE,
       debug: 'passthrough;reason=bot',
       dispatched: [false],
+      told: [false],
     });
   });
 });
@@ -278,6 +300,7 @@ describe("a record's document, to the visitors the list names", () => {
       body: WHOLE,
       debug: 'passthrough;reason=bot',
       dispatched: [false],
+      told: [true],
     });
     expect(browser.debug).toMatch(/;cont=none;/u);
     expect(browser.dispatched).toStrictEqual([]);
@@ -316,7 +339,7 @@ describe("a member's own record, to the visitors the list names", () => {
       ...(flagged && { htmlLimitedBotPrerenders: true as const }),
       cache: { keySchemaVersion: 1, scopeId },
     };
-    return serve(site, manifest, BOT, PATHNAME);
+    return serve(site, manifest, BOT, { path: PATHNAME });
   }
 
   it('is served to them where it went out with its metadata', async () => {
@@ -334,6 +357,7 @@ describe("a member's own record, to the visitors the list names", () => {
       body: WHOLE,
       debug: 'passthrough;reason=bot',
       dispatched: [false],
+      told: [true],
     });
   });
 
@@ -345,6 +369,72 @@ describe("a member's own record, to the visitors the list names", () => {
       body: WHOLE,
       debug: 'passthrough;reason=bot',
       dispatched: [false],
+      told: [false],
     });
+  });
+});
+
+/**
+ * What the Function is told is the edge's alone to say: a client's own claim that the edge withheld
+ * a document goes nowhere, on a request handed on whole or resumed.
+ */
+describe('the Function told the edge withheld a document', () => {
+  const forged = { headers: { [METADATA_WITHHELD_HEADER]: '1' } };
+
+  it('is never told so by a client', async () => {
+    const off = await siteWith({}, false);
+    const on = await siteWith({}, true);
+
+    const handed = await serve(off.site, off.manifest, BOT, forged);
+    const resumed = await serve(on.site, on.manifest, BROWSER, forged);
+
+    expect(handed).toMatchObject({ debug: 'passthrough;reason=bot', told: [false] });
+    expect(resumed).toMatchObject({ dispatched: [true], told: [false] });
+  });
+
+  /**
+   * The case a Function cannot see for itself: the edge serves a member its own record beside the
+   * class's shell (`runtimeCache.concreteUpgrade`), where the Function answers the member from the
+   * class's. The record went out without its metadata and the shell with it, so only the edge knows
+   * to withhold the document, and it says so.
+   */
+  it('is told so of a member’s own record the Function would not select', async () => {
+    const ROUTE = '/[slug]';
+    const site = await seedSite({
+      document: pprDocument(),
+      pathname: ROUTE,
+      dynamicRoutes: [{ sourceRegex: '^/(?<nxtPslug>[^/]+?)(?:/)?$', route: ROUTE }],
+    });
+    const scopeId = `${SCOPE}-upgrade-${crypto.randomUUID()}`;
+    const member = { kind: 'app-page' as const, route: ROUTE, pathname: '/post' };
+    const { entryId } = await deriveEntry(scopeId, member);
+    await keep(scopeId, entryId, {
+      source: 'runtime',
+      headers: MARK,
+      route: ROUTE,
+      pathname: '/post',
+    });
+    const shell = site.manifest.routes[ROUTE]!;
+    const manifest: ProjectManifest = {
+      ...site.manifest,
+      htmlLimitedBotPrerenders: true,
+      cache: { keySchemaVersion: 1, scopeId },
+      routes: {
+        [ROUTE]: { ...shell, cache: { entryId: ENTRY_ID, kind: 'app-page', delivery: 'resume' } },
+      },
+    };
+    const upgraded = { path: '/post', concreteUpgrade: true };
+
+    const bot = await serve(site, manifest, BOT, upgraded);
+    const browser = await serve(site, manifest, BROWSER, upgraded);
+
+    expect(bot).toStrictEqual({
+      body: WHOLE,
+      debug: 'passthrough;reason=bot',
+      dispatched: [false],
+      told: [true],
+    });
+    expect(browser.debug).toMatch(/;member=1/u);
+    expect(browser.told).toStrictEqual([false]);
   });
 });

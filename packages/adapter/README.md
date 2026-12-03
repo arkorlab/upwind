@@ -199,17 +199,20 @@ adapter answers the same on both targets:
   the stored document like anyone else — unless the document went out without its metadata
   (`x-next-prelude-metadata: 0`, on a shell rendered while the metadata was dynamic and on the
   shell Cache Components recovers an error with), and then the page is rendered whole for it and
-  nothing of that render is kept. A payload or a segment is never withheld. `onBuildComplete` holds
-  the answer to the outputs: the bundle says `config.htmlLimitedBotPrerenders: true` only where the
-  capability was declared for the build and no prerender still carries the condition, and warns
-  where Next.js kept one all the same. The control plane carries the field to the manifest, where
-  the edge reads it; the runtime reads it off its own bundle.
+  nothing of that render is kept. A payload or a segment is never withheld. The edge judges the
+  record it would serve — a member's own beside its class's shell, say — and tells the Function when
+  it withheld one (`x-arkor-metadata-withheld`, which no client can send), so that the Function
+  renders the page whole for that visitor whichever record it would itself have answered from, after
+  judging the agent as Next.js does. `onBuildComplete` holds the answer to the outputs: the bundle
+  says `config.htmlLimitedBotPrerenders: true` only where the capability was declared for the build
+  and no prerender still carries the condition, and warns where Next.js kept one all the same. The
+  host carries the field to the manifest, where the edge reads it; the runtime reads it off its own
+  bundle.
 
   Each part decides on what it knows, so any order of deploying them holds. A build before 16.5,
   or one under a list the edge does not run, keeps the condition and says nothing: the edge passes
-  every such visitor on, and the Function renders the page whole for it, as before. A control
-  plane from before the field drops it from the manifest, and an edge from before it never reads
-  it: such a visitor is passed on then too, and the Function, which reads its own bundle, serves it
+  every such visitor on, and the Function renders the page whole for it, as before. A host from
+  before the field drops it from the manifest, and an edge from before it never reads it: such a visitor is passed on then too, and the Function, which reads its own bundle, serves it
   the stored document where nothing withholds it — the condition its routes no longer carry asks
   nothing of it either.
 

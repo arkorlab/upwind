@@ -1,3 +1,4 @@
+import { METADATA_WITHHELD_HEADER } from '@stayingupwind/core/paas';
 import {
   defersMetadata,
   sandboxBlocksRecovery,
@@ -8,6 +9,7 @@ import type { ShellLoadResult } from '../strategies/shell-loader.ts';
 import { USER_AGENT_HEADER } from './document-headers.ts';
 import type { DocumentInput } from './document.ts';
 import { abandonShellRead, withShellAccounting } from './observer.ts';
+import type { PassthroughWait } from './passthrough.ts';
 
 /**
  * The documents the edge hands to the application's Worker whole rather than compose itself
@@ -51,18 +53,29 @@ function delegateWhole(
   input: DocumentInput,
   reason: string,
   shellLookup: Promise<ShellLoadResult>,
+  told?: Readonly<Record<string, string>>,
 ): Promise<Response> {
   const { edge, entry } = input;
+  // Handed on as every other document is where nothing is told beside it.
+  const waited: [] | [PassthroughWait] = told === undefined ? [] : [{ told }];
   (input.generation?.onAbandoned ?? input.onBuildAbandoned)?.();
   if (input.generation !== undefined) {
     // generationShell is a synthetic view of metadata already read, not another backend lookup.
     edge.ctx.waitUntil(shellLookup);
-    return input.passthrough(reason, input.middleware, entry.pathname);
+    return input.passthrough(reason, input.middleware, entry.pathname, ...waited);
   }
   const accounted = withShellAccounting(input);
   abandonShellRead(accounted.edge, shellLookup);
-  return accounted.passthrough(reason, input.middleware, entry.pathname);
+  return accounted.passthrough(reason, input.middleware, entry.pathname, ...waited);
 }
+
+/**
+ * What the Function is told of a document withheld from a visitor the list names: that the edge
+ * withheld one, whichever it was (`METADATA_WITHHELD_HEADER`). The record the edge judged — a
+ * member's own beside its class's shell, a partial fallback's completed one — may be one the
+ * Function would not select for the request, and judge the visitor by the shell it does select.
+ */
+const WITHHELD: Readonly<Record<string, string>> = { [METADATA_WITHHELD_HEADER]: '1' };
 
 /**
  * The stored headers that say whether a document went out without its metadata (`defersMetadata`):
@@ -95,8 +108,8 @@ function storedHeadersOf(input: DocumentInput): Readonly<Record<string, string>>
  * agent judged is the one the request reaches the route with, as the middleware left it. A gate's
  * shell is not asked: a visitor the list names never reaches one (`crawledWhole`).
  *
- * On a deployment without the field — a build before 16.5, an adapter or a control plane before
- * the field — the list's agents never reach a document here: each is passed on on its way in.
+ * On a deployment without the field — a build before 16.5, an adapter or a host before the field —
+ * the list's agents never reach a document here: each is passed on on its way in.
  */
 export function delegateDeferredMetadata(
   input: DocumentInput,
@@ -114,7 +127,7 @@ export function delegateDeferredMetadata(
   ) {
     return undefined;
   }
-  return delegateWhole(input, 'bot', shellLookup);
+  return delegateWhole(input, 'bot', shellLookup, WITHHELD);
 }
 
 /**

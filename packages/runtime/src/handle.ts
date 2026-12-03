@@ -23,6 +23,7 @@ import {
   crawlerWantsWholePage,
   documentFromBuild,
   notFound,
+  noteWithheld,
   postponedOf,
   afterRouting,
   staticFileResponse,
@@ -186,10 +187,11 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   // (`blockingMetadataFirst`). Not where the build left that bypass out of its routes
   // (`htmlLimitedBotPrerenders`, Next.js 16.5): such a visitor is served the stored document like
   // anyone else, and the page is rendered whole for it only where the document went out without its
-  // metadata (`withheldOf`) — the list run only then, and as Next.js runs it. The bundle decides,
-  // whatever the edge in front of it knows: an edge, or a control plane, from before the field
-  // passes every such visitor on, and it is answered here.
-  if (blockingMetadataFirst(store, shell, input.request)) {
+  // metadata (`withheldOf`), or where the edge says it withheld one (`noteWithheld`) — the list
+  // run only then, and as Next.js runs it. The bundle decides, whatever the edge in front
+  // of it knows: an edge, or a host, from before the field passes every such visitor on, and it is
+  // answered here.
+  if (blockingMetadataFirst(input, store, shell)) {
     return invokeEntry(input, entry, resolved.url, {
       onFailure: failureAnswer(store, entry, resolved.route),
     });
@@ -604,7 +606,7 @@ async function routeRequest(input: RoutedInput): Promise<Response> {
   if (prerenderId !== null || carriesResumeState(request)) {
     return handleAnyResume(input, store, prerenderId);
   }
-  return handleFull(input, store);
+  return handleFull(noteWithheld(input, store), store);
 }
 
 /**

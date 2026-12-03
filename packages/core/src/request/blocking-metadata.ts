@@ -564,10 +564,10 @@ export function wantsBlockingMetadata(
  * Nor on a manifest whose build leaves such visitors to the stored document
  * (`htmlLimitedBotPrerenders`): which document is served is not known here, and only one that went
  * out without its metadata is withheld from them, where it is in hand (`defersMetadata`). The list
- * is not asked of any navigation then, the edge's commonest request among them. A manifest from a
- * control plane before the field, or read by an edge before it, has no such field, and every
- * visitor the list names is passed on as before: the Function serves it the document all the same
- * where its own bundle says so, and renders it whole where not.
+ * is not asked of any navigation then, the edge's commonest request among them. A manifest a host
+ * published before the field, or read by an edge before it, has no such field, and every visitor
+ * the list names is passed on as before: the Function serves it the document all the same where
+ * its own bundle says so, and renders it whole where not.
  */
 export function blockingMetadataReason(
   entry: Pick<RouteEntry, 'cache'> | undefined,

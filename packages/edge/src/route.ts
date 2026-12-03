@@ -167,6 +167,27 @@ interface Counted {
   readonly capture?: GateCapture | undefined;
 }
 
+/**
+ * What the Worker is told beside the request, set after the forwarding headers: a probe's, a gate's
+ * capture's, or what a document the edge then would not serve says of it (`PassthroughWait.told`) —
+ * never two of them, since no request is more than one.
+ */
+function toldBeside(
+  input: ManifestRoutingInput,
+  capture: GateCapture | undefined,
+  waited: PassthroughWait | undefined,
+): Readonly<Record<string, string>> | undefined {
+  // A probe proves the Worker it names answers, and nothing of what the middleware would make of
+  // the path — as validation proves a shell and not the middleware's redirect or cookie
+  // (`routeHostedDocument`) — so the Worker is told the middleware ran, and routes the path
+  // itself rather than running it once for every Worker probed.
+  if (input.state.function !== undefined) {
+    return { [MIDDLEWARE_DONE_HEADER]: '1' };
+  }
+  // Never beside a probe's: a probe is handed on before any gate is asked.
+  return capture === undefined ? waited?.told : capturedHeaders(capture);
+}
+
 function passthroughFor(
   input: ManifestRoutingInput,
   reason?: string,
@@ -215,13 +236,7 @@ function passthroughFor(
     // A capture's answer is the render the Function made for the gate that asked, kept by nobody.
     privateDelivery: capture !== undefined || input.state.privateDelivery,
     ...(middleware?.kind === 'continue' && { middleware }),
-    // A probe proves the Worker it names answers, and nothing of what the middleware would make of
-    // the path — as validation proves a shell and not the middleware's redirect or cookie
-    // (`routeHostedDocument`) — so the Worker is told the middleware ran, and routes the path
-    // itself rather than running it once for every Worker probed.
-    ...(input.state.function !== undefined && { headers: { [MIDDLEWARE_DONE_HEADER]: '1' } }),
-    // Never beside a probe's: a probe is handed on before any gate is asked.
-    ...(capture !== undefined && { headers: capturedHeaders(capture) }),
+    headers: toldBeside(input, capture, waited),
     ...(servedAgain !== undefined && { whenGone: () => servedAgain(input.state.app) }),
     metrics: {
       projectId: input.state.projectId,

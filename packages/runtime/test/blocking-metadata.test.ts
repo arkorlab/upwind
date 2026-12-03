@@ -374,6 +374,12 @@ async function answeredBy(headers: Record<string, string>) {
   return { body: await response?.text(), renders };
 }
 
+/** A request by `userAgent`, as routing hands it on, the edge's word on it noted or not. */
+function by(userAgent: string, metadataWithheld?: true): RoutedInput {
+  const input = routedAs(runtimeFor(fakeAuthority(SCOPE)), userAgent, []);
+  return { ...input, metadataWithheld };
+}
+
 /**
  * Before any document is looked at, the page is rendered whole for a visitor its list names on a
  * build that kept the list's condition — and on no other.
@@ -391,16 +397,21 @@ describe('a partially prerendered page rendered whole up front', () => {
 
   it('is one a build that kept the list’s condition renders whole for a bot', () => {
     const store = storeOf({}, false);
+    const unfinished = { ...shell, postponed: undefined };
 
-    expect(blockingMetadataFirst(store, shell, asked(BOT))).toBe(true);
-    expect(blockingMetadataFirst(store, shell, asked(BROWSER))).toBe(false);
-    expect(blockingMetadataFirst(store, { ...shell, postponed: undefined }, asked(BOT))).toBe(
-      false,
-    );
+    expect(blockingMetadataFirst(by(BOT), store, shell)).toBe(true);
+    expect(blockingMetadataFirst(by(BROWSER), store, shell)).toBe(false);
+    expect(blockingMetadataFirst(by(BOT), store, unfinished)).toBe(false);
   });
 
-  it('is none on a build that left the condition out', () => {
-    expect(blockingMetadataFirst(storeOf({}), shell, asked(BOT))).toBe(false);
+  /** Where the edge withheld a document it had in hand, which the Function may not select. */
+  it('is one a build that left the condition out renders whole only as the edge says', () => {
+    const store = storeOf({});
+
+    expect(blockingMetadataFirst(by(BOT), store, shell)).toBe(false);
+    expect(blockingMetadataFirst(by(BOT, true), store, shell)).toBe(true);
+    expect(blockingMetadataFirst(by(BOT, true), store, undefined)).toBe(true);
+    expect(blockingMetadataFirst(by(BROWSER, true), store, shell)).toBe(false);
   });
 });
 
