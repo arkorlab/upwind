@@ -11,7 +11,7 @@ import {
   MAX_PREFETCHED_RECORD_BYTES,
   type PrefetchedDocumentRecord,
 } from '../cache/document-record-prefetch.ts';
-import { readCopy, type RecordCopy } from '../cache/generation-copy.ts';
+import { readCopy, type PredictedCopy } from '../cache/generation-copy.ts';
 import { copyMaxAgeMs, type GenerationKey } from '../cache/generation-loader.ts';
 import type { HostedDocumentInput } from './hosted-document.ts';
 import type { MiddlewareOutcome } from './middleware.ts';
@@ -20,7 +20,7 @@ export interface PredictedRecord {
   readonly kind: 'predicted';
   readonly entry: RouteEntry;
   readonly prefetch: PrefetchedDocumentRecord;
-  readonly localCopy: Promise<RecordCopy | undefined> | undefined;
+  readonly localCopy: Promise<PredictedCopy> | undefined;
 }
 
 export function matchingRecord(

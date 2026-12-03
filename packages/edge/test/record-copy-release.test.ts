@@ -185,6 +185,27 @@ describe('giving up a record copy after its existing read deadline', () => {
     vi.restoreAllMocks();
   });
 
+  it('retries an unbounded cache hit after routing and leaves genuine misses settled', async () => {
+    const { edge, match } = await fixture();
+    const unknownLength = () => copy(new Response(BYTES).body);
+    match
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(unknownLength())
+      .mockResolvedValueOnce(unknownLength());
+
+    await expect(readCopy(edge, 'entry', MAX_AGE_MS, BYTES.byteLength)).resolves.toBeUndefined();
+    expect(match).toHaveBeenCalledTimes(1);
+
+    await expect(readCopy(edge, 'entry', MAX_AGE_MS, BYTES.byteLength)).resolves.toBe(
+      'read-after-routing',
+    );
+
+    const ordinary = await readCopy(edge, 'entry', MAX_AGE_MS);
+
+    expect(ordinary?.revision).toBe(3);
+    expect(match).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps a confirmed unbounded record for 30 minutes without a generation timestamp', async () => {
     const held = await retentionFixture(CONFIRMED_RECORD_KEY, {
       ...UNBOUNDED_TIMING,

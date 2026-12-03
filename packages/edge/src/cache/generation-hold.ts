@@ -6,7 +6,7 @@ import type { EdgeContext } from '../strategies/context.ts';
 import { transferInvalidations } from './condemned.ts';
 import type { PrefetchedDocumentRecord } from './document-record-prefetch.ts';
 import { type DocumentRecordSample, sampleDocumentRecord } from './document-record-sample.ts';
-import type { RecordCopy } from './generation-copy.ts';
+import type { PredictedCopy } from './generation-copy.ts';
 import { readCurrentBehind } from './generation-current.ts';
 import { readGeneration } from './generation-loader.ts';
 import { lookAtScopeBehind } from './scope-signal.ts';
@@ -89,7 +89,7 @@ export interface HeldGeneration {
 
 export interface LoadOptions {
   readonly prefetch?: PrefetchedDocumentRecord | undefined;
-  readonly localCopy?: Promise<RecordCopy | undefined> | undefined;
+  readonly localCopy?: Promise<PredictedCopy> | undefined;
   /** Owned by a sampled foreground document read. */
   readonly documentSample?: DocumentRecordSample | undefined;
   /**

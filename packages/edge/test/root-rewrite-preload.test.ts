@@ -128,10 +128,11 @@ async function fixture(
   };
 }
 
-async function packed(target: DocumentRecordTarget) {
-  const html = new TextEncoder().encode(
-    target.revision === 1 ? 'published generation' : `published generation ${target.revision}`,
-  );
+async function packed(
+  target: DocumentRecordTarget,
+  text = target.revision === 1 ? 'published generation' : `published generation ${target.revision}`,
+) {
+  const html = new TextEncoder().encode(text);
   return encodeGenerationPack(
     {
       schemaVersion: 1,
@@ -169,11 +170,15 @@ function hostHint(target: DocumentRecordTarget, body: ArrayBuffer | null) {
   return { candidate, verified: vi.fn() };
 }
 
-async function seedLocalCopy(target: DocumentRecordTarget, revision = target.revision) {
+async function seedLocalCopy(
+  target: DocumentRecordTarget,
+  revision = target.revision,
+  text?: string,
+) {
   const names = standaloneHost(env).names;
   const cache = await caches.open(names.recordCache);
   const url = recordCopyUrl(names.cacheKeyHost, kvGenerationKey(target.scopeId, target.entryId));
-  const bytes = await packed({ ...target, revision });
+  const bytes = await packed({ ...target, revision }, text);
   const keptAt = String(Date.now());
   await cache.put(
     url,
@@ -291,6 +296,52 @@ describe('a declared document rewrite can start a record read beside middleware'
 
     expect(candidate.used).toBe(true);
     expect(test.reads).not.toHaveBeenCalled();
+  });
+
+  it('serves a newer oversized regional copy while the previously small KV record is lagging', async () => {
+    const test = await fixture(ROOT);
+    const largePage = 'x'.repeat(300 * 1024);
+    const newer = await seedLocalCopy(test.target, 2, largePage);
+    const older = await packed(test.target);
+    const delayed = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+    const candidate = startDocumentRecordPrefetch(
+      { get: () => delayed.promise } as unknown as KVNamespace,
+      test.target,
+      new AbortController().signal,
+    );
+    const hint = { candidate, verified: vi.fn() };
+    const middleware = Promise.withResolvers<Response>();
+
+    test.middleware.mockReturnValue(middleware.promise);
+
+    const serving = test.serve(ROOT.path, {}, hint);
+
+    try {
+      await vi.waitFor(() => {
+        expect(test.middleware).toHaveBeenCalledTimes(1);
+      });
+
+      expect(test.memory.generations.get(test.key)).toBeUndefined();
+
+      middleware.resolve(new Response(null, { headers: { 'x-middleware-rewrite': ROOT.target } }));
+      const response = await serving;
+
+      await expect(response.text()).resolves.toBe(largePage);
+      expect(candidate.used).toBe(false);
+    } finally {
+      middleware.resolve(Response.redirect(REDIRECT, 307));
+      delayed.resolve(new Response(new Uint8Array(older)).body);
+    }
+
+    await waitOnExecutionContext(test.ctx);
+
+    expect(candidate.used).toBe(true);
+    expect(test.memory.generations.get(test.key)?.pack.header.revision).toBe(2);
+    expect(test.reads).not.toHaveBeenCalled();
+
+    const retained = await newer.cache.match(newer.url);
+
+    expect(retained?.headers.get('x-arkor-revision')).toBe('2');
   });
 
   it('drops local bytes older than the previously observed revision', async () => {

@@ -106,20 +106,24 @@ async function matchStamped(
   };
 }
 
+// A stamped hit whose body cannot be read within the speculative budget gets the normal
+// regional read once its route is admitted. A real miss needs no second Cache API operation.
+export const READ_COPY_AFTER_ROUTING = 'read-after-routing';
+export type PredictedCopy = RecordCopy | typeof READ_COPY_AFTER_ROUTING | undefined;
+
 async function matchCopy(
   edge: EdgeContext,
   recordKey: string,
   reading: CacheBody,
   maximum?: number,
-): Promise<RecordCopy | undefined> {
+): Promise<PredictedCopy> {
   const stamped = await matchStamped(edge, recordKey);
   if (stamped === undefined) {
     return undefined;
   }
   const pending = reading.open(stamped.hit, undefined, maximum);
-  return pending === undefined
-    ? undefined
-    : { ...stamped.stamps, bytes: reading.finish(await pending) };
+  if (pending === undefined) return maximum === undefined ? undefined : READ_COPY_AFTER_ROUTING;
+  return { ...stamped.stamps, bytes: reading.finish(await pending) };
 }
 
 async function matchStamps(edge: EdgeContext, recordKey: string): Promise<CopyStamps | undefined> {
@@ -163,12 +167,23 @@ export function currentRecordCopy(
  * Its age is judged on this isolate's clock rather than left to the Cache API's own expiry, which
  * counts in whole seconds and may keep an entry a little past it; the copy says when it was kept.
  */
+export function readCopy(
+  edge: EdgeContext,
+  recordKey: string,
+  maxAgeMs: number,
+): Promise<RecordCopy | undefined>;
+export function readCopy(
+  edge: EdgeContext,
+  recordKey: string,
+  maxAgeMs: number,
+  maximum: number,
+): Promise<PredictedCopy>;
 export async function readCopy(
   edge: EdgeContext,
   recordKey: string,
   maxAgeMs: number,
   maximum?: number,
-): Promise<RecordCopy | undefined> {
+): Promise<PredictedCopy> {
   const reading = new CacheBody();
   try {
     const copy = await withDeadline(
@@ -176,11 +191,11 @@ export async function readCopy(
       COPY_READ_BUDGET_MS,
       'record copy read',
     );
-    return currentRecordCopy(edge, copy, maxAgeMs);
+    return copy === READ_COPY_AFTER_ROUTING ? copy : currentRecordCopy(edge, copy, maxAgeMs);
   } catch (error) {
     reading.stop();
     logWarn('record copy read failed', { key: recordKey, detail: errorDetail(error) });
-    return undefined;
+    return maximum === undefined ? undefined : READ_COPY_AFTER_ROUTING;
   }
 }
 

@@ -20,6 +20,7 @@ import {
 } from './generation-adoption.ts';
 import {
   currentRecordCopy,
+  READ_COPY_AFTER_ROUTING,
   type CopyStamps,
   dropCopyIf,
   dropCopyIfStill,
@@ -568,7 +569,11 @@ async function selectedLocalCopy(
   edge: EdgeContext,
   read: BesideRead,
 ): Promise<RecordCopy | undefined> {
-  const copy = await (read.options.localCopy ?? readCopy(edge, read.recordKey, read.maxAgeMs));
+  const staged = await (read.options.localCopy ?? readCopy(edge, read.recordKey, read.maxAgeMs));
+  const copy =
+    staged === READ_COPY_AFTER_ROUTING
+      ? await readCopy(edge, read.recordKey, read.maxAgeMs)
+      : staged;
   if (
     copy === undefined ||
     copy.revision < (read.options.prefetch?.target.revision ?? NOTHING_SEEN)
