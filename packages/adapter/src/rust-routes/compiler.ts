@@ -517,7 +517,15 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
     const built = await buildRoute(options, tracked, links.cache);
     return { ...built, ...(await watchFiles(true)) };
   } catch (error) {
-    if (error instanceof Error) Object.assign(error, await watchFiles(false));
+    if (error instanceof Error) {
+      // An inaccessible symlink must not replace the actual Cargo error. The lexical
+      // inputs remain usable even when the filesystem prevents resolving their targets.
+      try {
+        Object.assign(error, await watchFiles(false));
+      } catch {
+        Object.assign(error, await watchedCargoInputs(output, tracked, undefined, false));
+      }
+    }
     throw error;
   }
 }

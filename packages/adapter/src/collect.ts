@@ -192,6 +192,7 @@ export function edgeEntryOf(
     );
   }
   const files = [...new Set(Object.values(output.assets).filter((file) => file.endsWith('.js')))];
+  const wasmAssets = Object.entries(output.wasmAssets ?? {});
   // The entry chunk carries the runtime that runs the others; Next.js lists it among the files,
   // and a build that stops doing so would register nothing at all.
   if (!files.includes(edgeRuntime.modulePath)) {
@@ -202,12 +203,7 @@ export function edgeEntryOf(
     entryKey: edgeRuntime.entryKey,
     handlerExport: edgeRuntime.handlerExport,
     files,
-    wasm: Object.entries(output.wasmAssets ?? {}).map(([global, filePath]) => {
-      return {
-        global,
-        filePath,
-      };
-    }),
+    wasm: wasmAssets.map(([global, filePath]) => ({ global, filePath })),
     inlineAssets: Object.entries(output.assets)
       .filter(([, filePath]) => !CHUNK_FILE.test(filePath))
       .map(([name, filePath]) => ({ name, filePath })),

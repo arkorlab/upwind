@@ -40,6 +40,35 @@ describe('rust development symlink inputs', () => {
     expect(result.assetInputs).toStrictEqual([source]);
   });
 
+  it.each(['broken JSON', 'null', '{"paths":["relative"]}'])(
+    'recovers a damaged regular cache file (%s) without reusing unverified builds',
+    async (invalid) => {
+      const state = path.join(output, 'cargo-links.json');
+      const source = path.join(project, 'route.rs');
+      const files = {
+        inputs: new Set([source]),
+        assets: new Set<string>(),
+        sources: new Set<string>(),
+      };
+      await writeFile(state, invalid);
+      const first = await prepareCargoLinks(output);
+
+      expect(first.cache).toMatch(/^[\da-f]{64}$/u);
+      await expect(readFile(state, 'utf8')).resolves.toBe(invalid);
+
+      await watchedCargoInputs(output, files, first, false);
+      const healthy = await prepareCargoLinks(output);
+
+      expect(healthy.cache).toBe(first.cache);
+
+      await writeFile(state, invalid);
+      const again = await prepareCargoLinks(output);
+
+      expect(again.cache).toMatch(/^[\da-f]{64}$/u);
+      expect(again.cache).not.toBe(healthy.cache);
+    },
+  );
+
   it('refuses a symlink in the generated state or a private Cargo build directory', async () => {
     const outside = path.join(project, 'outside');
     const source = path.join(project, 'route.rs');

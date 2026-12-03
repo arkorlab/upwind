@@ -82,7 +82,8 @@ async function cargoLinks(files: readonly string[]): Promise<CargoLinks> {
   return { targets, links, graph };
 }
 
-async function readState(file: string): Promise<LinkState | undefined> {
+/** Undefined is a new cache. Null marks a damaged regular file whose old build cannot be trusted. */
+async function readState(file: string): Promise<LinkState | null | undefined> {
   let handle;
   try {
     if (!(await lstat(file)).isFile())
@@ -97,15 +98,21 @@ async function readState(file: string): Promise<LinkState | undefined> {
     if (!(await handle.stat()).isFile())
       throw new Error(`Rust link state must be a regular file: ${file}`);
     const text = await readFile(handle, 'utf8');
-    const state = JSON.parse(text) as LinkState;
+    let state: LinkState | null;
+    try {
+      state = JSON.parse(text) as LinkState | null;
+    } catch {
+      return null;
+    }
     if (
+      state === null ||
       !Array.isArray(state.paths) ||
       state.paths.some((item) => typeof item !== 'string' || !path.isAbsolute(item)) ||
       typeof state.graph !== 'string' ||
       !DIGEST.test(state.graph) ||
       (state.cache !== null && (typeof state.cache !== 'string' || !DIGEST.test(state.cache)))
     )
-      throw new Error(`Invalid Rust link state: ${file}`);
+      return null;
     return state;
   } finally {
     await handle.close();
@@ -124,14 +131,18 @@ export async function prepareCargoLinks(output: string): Promise<{
   // Revisiting an older layout cannot reuse its historical build: an inactive target may
   // have been replaced with new bytes and an old mtime. Concurrent builds that see the same
   // transition still agree on the same directory.
-  const cache =
-    previous && start && start.graph !== previous.graph
-      ? createHash('sha256')
-          .update(previous.cache ?? 'initial')
-          .update(previous.graph)
-          .update(start.graph)
-          .digest('hex')
-      : (previous?.cache ?? null);
+  let cache = previous?.cache ?? null;
+  if (previous === null) {
+    // The same corruption can recur after the inputs change. Recover in a fresh private
+    // directory and publish valid metadata only after the build succeeds.
+    cache = createHash('sha256').update(randomUUID()).digest('hex');
+  } else if (previous && start && start.graph !== previous.graph) {
+    cache = createHash('sha256')
+      .update(previous.cache ?? 'initial')
+      .update(previous.graph)
+      .update(start.graph)
+      .digest('hex');
+  }
   return {
     cache,
     async save(found, files) {

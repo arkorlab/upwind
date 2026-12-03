@@ -418,6 +418,27 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
     },
   );
 
+  it('preserves Cargo diagnostics when an input path is too long to resolve', async () => {
+    const dir = path.dirname(sourcePath);
+    const manifest = path.join(dir, 'Cargo.toml');
+    await writeFile(manifest, '[package');
+    // The manifest is rejected before rustc reads the target. readlink on this component
+    // then raises ENAMETOOLONG while collecting error recovery watches.
+    const input = path.join(dir, 'x'.repeat(300));
+    const failed = compileRustRoute({
+      projectDir,
+      outputDir,
+      sourcePath: input,
+      development: true,
+    });
+
+    await expect(failed).rejects.toThrow(/unclosed table/u);
+    await expect(failed).rejects.toHaveProperty(
+      'inputs',
+      expect.arrayContaining([input, manifest]),
+    );
+  });
+
   it(
     'tracks symlink chains and rebuilds an older retargeted Cargo input without changing its mtime',
     { timeout: TIMEOUT * 2 },
