@@ -51,7 +51,6 @@ import {
 import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
-import { exists } from './fs.ts';
 import { dependencyRecord } from './function-report.ts';
 import { type BuiltFunction, middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
@@ -71,6 +70,7 @@ import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
+import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import {
   buildSplitBudget,
@@ -81,6 +81,7 @@ import {
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type TracedFile, tracedFiles } from './traced-files.ts';
+import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
   buildWorkflowFunction,
@@ -153,20 +154,6 @@ function filesRead(
   };
 }
 
-/**
- * Which bundler built the server is only of interest where the Function carries the server's
- * code; a static export carries none, so the check that would refuse a webpack build is the wrong
- * question to ask of one.
- */
-async function refuseOtherBundlers(distDir: string, exported: boolean): Promise<void> {
-  const runtimeChunk = path.join(distDir, 'server', 'chunks', 'ssr', '[turbopack]_runtime.js');
-  if (!exported && !(await exists(runtimeChunk))) {
-    throw new Error(
-      '@stayingupwind/adapter: only Turbopack builds are supported (no server runtime chunk found)',
-    );
-  }
-}
-
 /** The build's own directory, emptied: what this build writes is all that is ever in it. */
 async function emptyOutDir(projectDir: string): Promise<string> {
   const outDir = path.join(projectDir, OUT_DIR_NAME);
@@ -194,7 +181,7 @@ async function onBuildComplete(
   const blobs = new BlobStore(outDir);
   await blobs.init();
 
-  await refuseOtherBundlers(ctx.distDir, exported);
+  const bundler = await serverBundler(ctx.distDir, exported);
   // The Workflow SDK's flow route, when the project uses the SDK: built into a Function of its own,
   // and nowhere else (`workflow-function.ts`).
   const workflow = await workflowBuildOf(ctx, {
@@ -309,6 +296,7 @@ async function onBuildComplete(
   });
   const context: FunctionsContext = {
     ctx,
+    bundler,
     outDir,
     blobs,
     cacheHostModule: options.cacheHostModule,
@@ -780,7 +768,10 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // `immutableByBuild`).
         config.supportsImmutableAssets = true;
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
-        if (target === 'cloudflare') renderInOneProcessForStorage(config);
+        if (target === 'cloudflare') {
+          checkCustomWebpackChunks(config);
+          renderInOneProcessForStorage(config);
+        }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
         configureBuildSourceMaps(config, options.sourceMaps);

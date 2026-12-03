@@ -25,6 +25,7 @@ import { rustRoutesHold, singleRustRoutesHold } from './rust-routes.ts';
 import { checkFixtureVersions, selectFixtures } from './selection.ts';
 import { twoslashHolds } from './twoslash.ts';
 import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
+import { webpackHolds } from './webpack.ts';
 import { websocketHolds } from './websocket.ts';
 
 /**
@@ -264,6 +265,7 @@ async function workflowHolds(
 
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */
 const HOLDS: Readonly<Record<FixtureName, Holds>> = {
+  'next-webpack': webpackHolds,
   'next-go-proxy': conditionalGoProxyHolds,
   'next-go-proxy-path': pathGoProxyHolds,
   'next-go-routes': goRoutesHold,
@@ -515,7 +517,9 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     // Next.js's own entry under this Node, rather than the launcher npm wrote into `.bin`: that
     // one is a shell script on Unix and a `.cmd` on Windows, and `execFile` runs neither without
     // a shell. The file below is the same JavaScript both of them end up running.
-    await run(process.execPath, [nextBin(installDir), 'build'], app, {
+    const buildArgs = [nextBin(installDir), 'build'];
+    if (fixture.bundler === 'webpack') buildArgs.push('--webpack');
+    await run(process.execPath, buildArgs, app, {
       env: {
         NEXT_ADAPTER_PATH:
           fixture.adapterFile === undefined ? ADAPTER : path.join(app, fixture.adapterFile),

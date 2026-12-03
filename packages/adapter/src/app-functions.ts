@@ -88,6 +88,7 @@ export interface HookParts {
 
 /** Everything a Function of this build is built from, whichever routes it holds. */
 export interface FunctionsContext {
+  readonly bundler?: PatchContext['bundler'];
   /** The app delegates to the deployment's Go Proxy through a Worker service binding. */
   readonly hasGoProxy?: boolean | undefined;
   /** All app Functions route by the deployment's manifest, including handoffs to Go owners. */
@@ -162,6 +163,7 @@ export async function patchFor(
   return {
     projectDir: context.ctx.projectDir,
     distDir: context.ctx.distDir,
+    bundler: context.bundler,
     chunks,
     copies: await sameChunks(chunks, {
       carried: carriesMaps(context.sourceMaps),
