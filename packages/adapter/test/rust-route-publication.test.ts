@@ -23,7 +23,13 @@ import {
 
 vi.mock(import('node:fs/promises'), async (importOriginal) => {
   const fs = await importOriginal();
-  return { ...fs, link: vi.fn(fs.link), rename: vi.fn(fs.rename) };
+  return {
+    ...fs,
+    link: vi.fn(fs.link),
+    // Vitest infers only the last overload of the real function it wraps.
+    readFile: vi.fn(fs.readFile) as typeof fs.readFile,
+    rename: vi.fn(fs.rename),
+  };
 });
 
 vi.mock(import('../src/rust-routes/compiler.ts'), () => {
@@ -57,8 +63,9 @@ describe('rust wrapper publication', () => {
   });
 
   afterEach(async () => {
-    vi.mocked(link).mockClear();
-    vi.mocked(rename).mockClear();
+    vi.mocked(link).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(rename).mockReset();
     await rm(project, { recursive: true, force: true });
   });
 
@@ -91,6 +98,109 @@ describe('rust wrapper publication', () => {
 
     expect(wrapper).toContain('export async function PATCH(');
     expect(wrapper).not.toContain('export async function POST(');
+  });
+
+  async function competingFile(content: string) {
+    const file = path.join(project, 'editor-save');
+    await writeFile(file, content);
+    const { dev, ino } = await stat(file, { bigint: true });
+    return { file, identity: { dev, ino } };
+  }
+
+  it('keeps an editor save between wrapper validation and replacement', async () => {
+    await prepare();
+    await writeFile(source, 'POST');
+    const authored = 'export function OPTIONS() {}';
+    const editor = await competingFile(authored);
+    const fs = await realFs();
+    vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+      await fs.rename(editor.file, entry);
+      await fs.rename(from, to);
+    });
+
+    await expect(prepare()).rejects.toThrow(/reserved|replaced|changed/u);
+    await expect(readFile(entry, 'utf8')).resolves.toBe(authored);
+    await expect(stat(entry, { bigint: true })).resolves.toMatchObject(editor.identity);
+  });
+
+  it('never replaces a file that claims the route name while the old wrapper is detached', async () => {
+    await prepare();
+    await writeFile(source, 'POST');
+    const authored = 'export function OPTIONS() {}';
+    const editor = await competingFile(authored);
+    const fs = await realFs();
+    vi.mocked(link).mockImplementationOnce(async (from, to) => {
+      await fs.link(editor.file, entry);
+      await fs.link(from, to);
+    });
+
+    await expect(prepare()).rejects.toThrow(/reserved|replaced|changed/u);
+    await expect(readFile(entry, 'utf8')).resolves.toBe(authored);
+    await expect(stat(entry, { bigint: true })).resolves.toMatchObject(editor.identity);
+  });
+
+  it('preserves edits to an open descriptor while publishing the new wrapper', async () => {
+    await prepare();
+    await writeFile(source, 'POST');
+    const fs = await realFs();
+    const editor = await fs.open(entry, 'r+');
+    const authored = 'export function OPTIONS() {}';
+    try {
+      const { dev, ino } = await editor.stat({ bigint: true });
+      vi.mocked(link).mockImplementationOnce(async (from, to) => {
+        await editor.truncate(0);
+        await editor.writeFile(authored);
+        await fs.link(from, to);
+      });
+
+      await expect(prepare()).rejects.toThrow(/preserved/u);
+      await expect(readFile(entry, 'utf8')).resolves.toContain('export async function POST(');
+
+      const parent = path.dirname(entry);
+      const recovery = (await readdir(parent)).filter((name) =>
+        name.startsWith('_upwind-recovery-'),
+      );
+
+      expect(recovery).toHaveLength(1);
+
+      const preserved = path.join(parent, recovery[0]!);
+
+      await expect(readFile(preserved, 'utf8')).resolves.toBe(authored);
+      await expect(stat(preserved, { bigint: true })).resolves.toMatchObject({ dev, ino });
+    } finally {
+      await editor.close();
+    }
+  });
+
+  it('rediscovers a restored source without removing its byte-identical new wrapper', async () => {
+    await prepare();
+    await rm(source);
+    const bytes = await readFile(entry, 'utf8');
+    const newer = await competingFile(bytes);
+    const fs = await realFs();
+    let installed = false;
+    async function restoreRoute() {
+      if (installed) return;
+      installed = true;
+      await writeFile(source, 'GET');
+      await fs.rename(newer.file, entry);
+    }
+    // An old path-based read could capture the old bytes and then stat the new inode.
+    // A handle pins the snapshot. Race its first detach after that snapshot instead.
+    vi.mocked(readFile).mockImplementation(async (file, options) => {
+      const value = await fs.readFile(file, options);
+      if (file === entry) await restoreRoute();
+      return value;
+    });
+    vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+      await restoreRoute();
+      await fs.rename(from, to);
+    });
+    const scan = await prepare();
+
+    expect(scan.sourcePages).toStrictEqual(['/route']);
+    await expect(stat(entry, { bigint: true })).resolves.toMatchObject(newer.identity);
+    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set(['/route']));
   });
 
   it.each(['authored', 'another generated inode'])(
@@ -177,19 +287,26 @@ describe('rust wrapper publication', () => {
     const fs = await realFs();
     await prepare();
     await rm(source);
+    const original = path.join(project, 'incoming-directory');
+    await mkdir(original);
+    await writeFile(path.join(original, 'page.js'), content);
+    const { dev, ino } = await stat(original, { bigint: true });
     vi.mocked(rename).mockImplementationOnce(async (file, detached) => {
-      await replaceWithDirectory();
+      await rm(entry);
+      await fs.rename(original, entry);
       // Win32 allows a directory to replace the reserved file. Reproduce this on POSIX too.
       await rm(detached);
       await fs.rename(file, detached);
       await installReplacement?.();
     });
+    return { dev, ino };
   }
 
   it('restores access to the exact directory on a filesystem that moves it over a file', async () => {
-    await allowDirectoryRename();
+    const original = await allowDirectoryRename();
 
     await expect(prepare()).rejects.toThrow('remove the recovery junction');
+    await expect(stat(entry, { bigint: true })).resolves.toMatchObject(original);
     await expect(readFile(path.join(entry, 'page.js'), 'utf8')).resolves.toBe(content);
   });
 

@@ -231,6 +231,7 @@ describe('rust route input watches', () => {
       await writeFile(script, 'healthy');
       let failedRuns = 0;
       let editTrackedAt = Infinity;
+      let addMissingAt = Infinity;
       compiler.mockImplementation(async ({ outputDir }) => {
         let method = 'GET';
         if ((await readFile(script, 'utf8')) === 'repair') {
@@ -241,8 +242,17 @@ describe('rust route input watches', () => {
             const temporary = path.join(directory, `output-${failedRuns}.tmp`);
             await writeFile(temporary, String(failedRuns));
             await rename(temporary, path.join(directory, 'last-run.txt'));
+            await writeFile(
+              path.join(directory, `output-${failedRuns % 2}.log`),
+              String(failedRuns),
+            );
             if (failedRuns === editTrackedAt) {
               await writeFile(script, 'healthy');
+              await delay(80);
+            }
+            if (failedRuns === addMissingAt) {
+              // Model an editor providing a different missing input after this build already read it.
+              await writeFile(repair, 'POST');
               await delay(80);
             }
             throw new Error('missing build input');
@@ -279,8 +289,117 @@ describe('rust route input watches', () => {
           'missing build input',
         );
       });
-      await writeFile(repair, 'POST');
+      await delay(350);
+      addMissingAt = failedRuns + 2;
+      await writeFile(path.join(directory, 'last-run.txt'), 'one more try');
       await expectMethod('POST');
     },
   );
+
+  it.each(['ordinary removal', 'probe removal', 'probe restoration'] as const)(
+    'observes a repair by %s without an additional edit',
+    async (scenario) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const flag = path.join(path.dirname(input), 'build-flag');
+      await writeFile(flag, 'blocked');
+      let attempt = 0;
+      let armed = false;
+      compiler.mockImplementation(async ({ outputDir }) => {
+        let contents;
+        try {
+          contents = await readFile(flag, 'utf8');
+        } catch {
+          contents = undefined;
+        }
+        const ready =
+          scenario === 'probe restoration' ? contents === 'ready' : contents === undefined;
+        if (!ready) {
+          if (armed) {
+            attempt += 1;
+            // These edits arrive after this build read the old flag state.
+            if (attempt === 1 && scenario !== 'ordinary removal')
+              await writeFile(flag, 'still blocked');
+            else if (attempt === 3) await writeFile(flag, 'ready');
+            else await rm(flag, { force: true });
+            await delay(80);
+          }
+          throw Object.assign(new Error('flag blocked the build'), {
+            inputs: [input],
+            assetInputs: [input],
+          });
+        }
+        return {
+          modulePath: path.join(outputDir, 'route.mjs'),
+          wasmPath: path.join(outputDir, 'route.wasm'),
+          inputs: [source, input],
+          assetInputs: [input],
+          methods: ['POST'],
+        };
+      });
+      const initial = await prepareRustRoutes(project, extensions, true);
+      close = watchRustRoutes(project, extensions, initial);
+      await delay(200);
+      armed = true;
+      await writeFile(input, 'trigger');
+      await expectMethod('POST');
+
+      expect(attempt).toBeGreaterThan(0);
+    },
+  );
+
+  it('discovers new app directories without repeatedly compiling a failing producer of scratch directories', async () => {
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    let failures = 0;
+    compiler.mockImplementation(async ({ sourcePath, outputDir }) => {
+      if (sourcePath === source) {
+        failures += 1;
+        await mkdir(path.join(app, `scratch-${failures}`));
+        throw new Error('build failed');
+      }
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        inputs: [sourcePath],
+        methods: ['POST'],
+      };
+    });
+    const initial = await prepareRustRoutes(project, extensions, true);
+    close = watchRustRoutes(project, extensions, initial);
+    await writeFile(source, 'ordinary edit');
+    await vi.waitFor(() => {
+      expect(failures).toBeGreaterThanOrEqual(2);
+    });
+    await delay(250);
+    const settled = failures;
+    const segment = path.join(app, 'later');
+    await mkdir(segment);
+    await delay(250);
+
+    expect(failures).toBe(settled);
+
+    await writeFile(path.join(segment, 'route.rs'), 'POST');
+    await vi.waitFor(async () => {
+      await expect(readFile(path.join(segment, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+        'function POST(',
+      );
+    });
+  });
+
+  it('recompiles consumers when a moved app subtree replaces their regular input', async () => {
+    const assets = path.join(app, 'data');
+    const staged = path.join(project, 'staged');
+    input = path.join(assets, 'method.txt');
+    await mkdir(assets);
+    await mkdir(staged);
+    await writeFile(input, 'GET');
+    await writeFile(path.join(staged, 'method.txt'), 'POST');
+    const initial = await prepareRustRoutes(project, extensions, true);
+    close = watchRustRoutes(project, extensions, initial);
+    await delay(200);
+    await rename(assets, path.join(project, 'previous'));
+    await rename(staged, assets);
+    await expectMethod('POST');
+
+    expect(compiler.mock.calls.length).toBeGreaterThan(1);
+  });
 });
