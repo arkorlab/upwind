@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -41,14 +41,16 @@ describe('the split routing available to a CLI build', () => {
       await expect(capabilities({ projectDir }, true)).resolves.toStrictEqual(deploy);
       await expect(capabilities({ projectDir, target: 'node' })).resolves.toStrictEqual({});
 
-      vi.stubEnv(
-        ADAPTER_PATH_ENV,
-        path.join(projectDir, 'node_modules/@stayingupwind/adapter/index.js'),
-      );
+      const stock = path.join(projectDir, 'node_modules/@stayingupwind/adapter');
+      const link = path.join(projectDir, 'linked-adapter');
+      await symlink(stock, link, 'junction');
+      vi.stubEnv(ADAPTER_PATH_ENV, path.join(link, 'index.js'));
 
       await expect(capabilities({ projectDir }, true)).resolves.toStrictEqual(deploy);
 
-      vi.stubEnv(ADAPTER_PATH_ENV, '/another/adapter.js');
+      const custom = path.join(projectDir, 'custom-adapter.js');
+      await writeFile(custom, 'module.exports = {};');
+      vi.stubEnv(ADAPTER_PATH_ENV, custom);
 
       await expect(capabilities({ projectDir })).resolves.toStrictEqual({});
       await expect(capabilities({ projectDir }, true)).resolves.toStrictEqual({});
