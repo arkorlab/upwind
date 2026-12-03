@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { watchRustRoutes } from '../src/rust-routes/development.ts';
 import {
   prepareRustRoutes,
-  readRustSourcePages,
   RUST_ROUTE_ENTRY,
   RUST_ROUTES_DIR,
 } from '../src/rust-routes/entries.ts';
@@ -91,8 +90,8 @@ describe('rust route ownership across preparations', () => {
 
       await rm(js);
       await vi.waitFor(async () => {
-        await expect(readRustSourcePages(project)).resolves.toStrictEqual(
-          new Set(['/a-conflict/route', '/z-healthy/route']),
+        await expect(readFile(path.join(collision, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+          'function GET(',
         );
       });
     } finally {
@@ -128,7 +127,9 @@ describe('rust route ownership across preparations', () => {
     await expect(lstat(path.join(route, RUST_ROUTE_ENTRY))).rejects.toMatchObject({
       code: 'ENOENT',
     });
-    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
+    await expect(lstat(path.join(project, RUST_ROUTES_DIR, 'entries.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 
   it('ignores a legacy manifest and excludes custom output directories and conflicted wrappers', async () => {
@@ -137,21 +138,20 @@ describe('rust route ownership across preparations', () => {
     await prepareRustRoutes(project, extensions, false);
     await writeFile(path.join(project, RUST_ROUTES_DIR, 'entries.json'), '["/obsolete/route"]');
 
-    await expect(readRustSourcePages(project, dist, extensions)).resolves.toStrictEqual(
-      new Set(['/_item/route']),
-    );
+    const scan = await prepareRustRoutes(project, extensions, false, { distDir: dist });
+
+    expect(scan.sourcePages).toStrictEqual(['/_item/route']);
 
     await rm(path.join(project, RUST_ROUTES_DIR), { recursive: true });
+    const rebuilt = await prepareRustRoutes(project, extensions, false, { distDir: dist });
 
-    await expect(readRustSourcePages(project, dist, extensions)).resolves.toStrictEqual(
-      new Set(['/_item/route']),
-    );
+    expect(rebuilt.sourcePages).toStrictEqual(scan.sourcePages);
 
     const conflict = path.join(route, 'page.custom');
     await writeFile(conflict, 'export default () => null');
 
     await expect(
-      readRustSourcePages(project, dist, [...extensions, 'custom']),
-    ).resolves.toStrictEqual(new Set());
+      prepareRustRoutes(project, [...extensions, 'custom'], false, { distDir: dist }),
+    ).rejects.toThrow('conflicts with page.custom');
   });
 });
