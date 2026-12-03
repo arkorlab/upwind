@@ -116,11 +116,10 @@ export {
   routePathnameOf,
   standsForClass,
 } from './spelling.ts';
+export { documentPrerenders, primaryPrerenders } from './documents.ts';
 export {
-  documentPrerenders,
   foldedHeaderRulesOf,
   headerRulesOf,
-  primaryPrerenders,
   routeHandlerPrerenders,
   type ServableOptions,
   type ServedRewrite,
