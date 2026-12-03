@@ -1,8 +1,9 @@
 import path from 'node:path';
 
 import { jsLiteral } from '../codegen.ts';
+import { dynamicLoadsOf } from '../dynamic-loads.ts';
 import { isUnder } from '../fs.ts';
-import { type Patch, Rewrite } from './types.ts';
+import { occurrencesOf, type Patch, Rewrite } from './types.ts';
 
 /** Webpack's Node chunk loader resolves a computed file at request time. A Function can
  * require only the server modules it bundled, so give Rolldown each literal import from
@@ -21,6 +22,11 @@ export const webpackRuntimePatch: Patch = {
   },
   reaches: ['build-output'],
   apply(source, file, ctx) {
+    // Webpack can omit the loader in a runtime that needs only its initial chunks.
+    // Other entries in the same Function may still have traced chunks of their own.
+    if (occurrencesOf(source, LOAD) === 0 && dynamicLoadsOf(file, source).length === 0) {
+      return { contents: source, edits: 0, notes: [] };
+    }
     const chunkDir = path.join(ctx.distDir, 'server', 'chunks');
     const cases = ctx.chunks
       .filter((chunk) => isUnder(chunkDir, chunk))

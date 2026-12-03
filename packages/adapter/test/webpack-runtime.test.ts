@@ -65,6 +65,17 @@ describe('the Webpack server chunk loader', () => {
     expect(matches(file, { ...context, bundler: 'turbopack' })).toBe(false);
   });
 
+  it('preserves a Pages API runtime that has no chunks to load', () => {
+    const api = path.join(server, 'webpack-api-runtime.js');
+    const source = 'module.exports = { modules: {}, path: require("node:path") };';
+
+    expect(webpackRuntimePatch.apply(source, api, context)).toStrictEqual({
+      contents: source,
+      edits: 0,
+      notes: [],
+    });
+  });
+
   it.each([
     'require("./chunks/" + nextFilename(id))',
     'require("./chunks/" + g.u(id)); require("./chunks/" + g.u(other))',
