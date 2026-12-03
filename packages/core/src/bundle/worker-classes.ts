@@ -3,6 +3,7 @@ import {
   CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
 } from './cloudflare-workflows.ts';
 import { durableObjectBundleIssue } from './durable-objects.ts';
+import { isGoProxyBundleVersion } from './go-proxy-version.ts';
 import type { DeploymentBundle } from './schema.ts';
 
 /** Definitions must match their independently packaged executable Functions and version gate. */
@@ -23,18 +24,19 @@ function durableObjectIssues(bundle: DeploymentBundle): string[] {
   const workflowVersion =
     bundle.v === CLOUDFLARE_WORKFLOW_BUNDLE_VERSION ||
     bundle.v === CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION;
-  const message = durableObjectBundleIssue(bundle, workflowVersion);
+  const message = durableObjectBundleIssue(bundle, workflowVersion || isGoProxyBundleVersion(bundle.v));
   return message === undefined ? [] : [message];
 }
 
 function cloudflareWorkflowIssues(bundle: DeploymentBundle): string[] {
   const workflows = bundle.cloudflareWorkflows ?? [];
   const workflowFunctions = Object.keys(bundle.functions.cloudflareWorkflows ?? {});
-  const carriesWorkflows =
+  const workflowVersion =
     bundle.v === CLOUDFLARE_WORKFLOW_BUNDLE_VERSION ||
     bundle.v === CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION;
+  const carriesWorkflows = workflowVersion || (isGoProxyBundleVersion(bundle.v) && workflows.length > 0);
   if (
-    (carriesWorkflows && workflows.length === 0) ||
+    (workflowVersion && workflows.length === 0) ||
     workflows.length !== workflowFunctions.length ||
     workflows.some(
       (entry) => !Object.hasOwn(bundle.functions.cloudflareWorkflows ?? {}, entry.name),
@@ -43,7 +45,7 @@ function cloudflareWorkflowIssues(bundle: DeploymentBundle): string[] {
       (bundle.cloudflareWorkflows !== undefined ||
         bundle.functions.cloudflareWorkflows !== undefined))
   ) {
-    return ['Cloudflare Workflow declarations and Functions must match, at bundle version 9 or 10'];
+    return ['Cloudflare Workflow declarations and Functions must match, at a Cloudflare Workflow or Go Proxy bundle version'];
   }
   return [];
 }

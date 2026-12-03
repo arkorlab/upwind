@@ -28,7 +28,12 @@ import {
 import { appRuntimeOf, type ProjectNames, projectNames } from './names.ts';
 import { publishPointer } from './pointer.ts';
 import { withProjectLock } from './project-lock.ts';
-import { bundleIn, type KeptBundle, refuseUnboundGates } from './rollback-bundles.ts';
+import {
+  bundleIn,
+  type KeptBundle,
+  refuseMissingGoProxy,
+  refuseUnboundGates,
+} from './rollback-bundles.ts';
 import { shippedWorkers } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
 import { blobsMissing, type RemoteTarget, storedTarget } from './target.ts';
@@ -352,6 +357,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     return undefined;
   }
   refuseUnboundGates(kept.bundle);
+  refuseMissingGoProxy(kept.bundle, names.project, account.projectWorkers);
   const app = appRuntimeOf(names.project, kept.bundle);
   const staged = await stageDeployment(target, {
     bundle: kept.bundle,
@@ -376,7 +382,9 @@ async function restage(input: Restaging): Promise<Served | undefined> {
   const scripts = await shippedWorkers();
   const crons = rollbackCrons(kept.bundle.crons, input.cronSecret);
   const edge = await uploadEdgeVersion({
-    goRoutes: kept.bundle.entrypoints.some((entry) => entry.runtime === 'go'),
+    goRoutes:
+      kept.bundle.middleware?.runtime === 'go' ||
+      kept.bundle.entrypoints.some((entry) => entry.runtime === 'go'),
     scope,
     names,
     stores: input.stores,

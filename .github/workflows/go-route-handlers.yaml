@@ -11,6 +11,7 @@ on:
       - 'packages/runtime/**'
       - 'tools/next-matrix/**'
       - 'fixtures/next-go-routes/**'
+      - 'fixtures/next-go-proxy/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/go-route-handlers.yaml'
   workflow_dispatch:
@@ -54,3 +55,5 @@ jobs:
       - run: pnpm --filter @stayingupwind/adapter build
       - run: pnpm check:matrix --versions 16.5.0-rc.5 --fixture next-go-routes
       - run: pnpm check:matrix --versions 16.5.0-rc.5 --fixture next-go-routes-single
+      - run: pnpm check:matrix --versions 16.5.0-rc.5 --fixture next-go-proxy-path
+      - run: pnpm check:matrix --versions 16.5.0-rc.6 --fixture next-go-proxy

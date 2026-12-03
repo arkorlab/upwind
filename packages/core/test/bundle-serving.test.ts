@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { seedRouteFor } from '../../host/src/bundle/cache-seed.ts';
 import { shippedFileHeadersOf } from '../src/bundle/file-headers.ts';
 import { nativeBuildPatterns } from '../src/bundle/pattern-matcher.ts';
-import type { DeploymentBundle, Prerender, Route, RouterReferences } from '../src/bundle/schema.ts';
+import {
+  type DeploymentBundle,
+  deploymentBundleSchema,
+  type Prerender,
+  type Route,
+  type RouterReferences,
+} from '../src/bundle/schema.ts';
 import { prefetchSegments, routePagesData, routePayloads } from '../src/bundle/segments.ts';
 import {
   cacheablePrerenders,
@@ -70,6 +76,25 @@ function servedPast(rule: Route): string[] {
 }
 
 describe('edgeServablePrerenders', () => {
+  it('serves resumable HTML while its empty RSC payload and empty pages need request-time rendering', () => {
+    const fixture = fixtureBundle();
+    const bundle = deploymentBundleSchema.parse({
+      ...fixture,
+      prerenders: fixture.prerenders.map((prerender) =>
+        prerender.id === '/index.rsc' || prerender.id === '/stream'
+          ? { ...prerender, response: 'empty', compute: 'dynamic' }
+          : prerender,
+      ),
+    });
+    expect(ids(edgeServablePrerenders(bundle))).toContain('/');
+    expect(ids(completePrerenders(bundle))).not.toContain('/');
+    expect(routePayloads(bundle, { complete: true })).toStrictEqual([]);
+    const seeds = ids(cacheablePrerenders(bundle));
+    expect(seeds).toContain('/');
+    expect(seeds).not.toContain('/index.rsc');
+    expect(seeds).not.toContain('/stream');
+  });
+
   it('serves the pages with a shell and the state that resumes it, and the reachable class shell', () => {
     expect(edgeServablePrerenders(fixtureBundle()).map((prerender) => prerender.id)).toStrictEqual([
       '/',

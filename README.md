@@ -343,6 +343,43 @@ The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARC
 
 [go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
+### Go Proxy on Workers
+
+With Next.js `16.5.0-rc.5` or `16.5.0-rc.6`, enable `experimental.goRoutes` and place
+`proxy.go` beside the App Router's `app` directory, in the project root or in `src`.
+The same Turbopack and Go toolchain requirements apply. A Proxy can run on its own or
+alongside Go Route Handlers. This Proxy adds a response header to account pages.
+
+```go
+package proxy
+
+import (
+	"net/http"
+	"next/go/proxy"
+)
+
+var Config = proxy.Config{Matcher: []proxy.Matcher{{Source: "/account/:path*"}}}
+
+func Proxy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("x-account-page", "1")
+	proxy.Next(w)
+}
+```
+
+Go runs in a dedicated Worker. A path matcher limits which requests pay its startup cost.
+Omitting the matcher runs the Proxy on every eligible path. For a conditional matcher,
+a small JavaScript handler checks `Has` and `Missing` on candidate paths before invoking Go.
+Apps without a Go Proxy keep their existing Workers and routing.
+
+Workers can combine repeated request header fields. When a header used in a Proxy condition
+has an ambiguous combined value, the request receives HTTP 400. This includes comma-separated
+values in a single ordinary condition header. Repeated occurrences of a condition cookie
+are also rejected. In an app with both Go features, Go Route Handlers apply these checks
+even when the Proxy is skipped. The Workers target supports all-Worker apps; a Go Proxy cannot
+be used with app functions that require a native Node.js container.
+[Next.js Go Proxy reference](https://github.com/vercel/next.js/blob/v16.5.0-rc.6/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
+· [Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
+
 ## Storage
 
 An app gets a D1 database, a KV namespace and an R2 bucket without writing a line of configuration. Locally, `upwind dev` and `upwind build` run them, keep their data in `.upwind/`, and publish them to your code. In a deployment, the Function publishes the storage the host attached. The SDK reads what was published, the same way in both.

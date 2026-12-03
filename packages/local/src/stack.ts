@@ -17,6 +17,7 @@ import {
   type ResourceManifestEntry,
   type ResourceType,
 } from '@stayingupwind/core/paas';
+import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { functionBindings, type TextBinding } from '@stayingupwind/deploy/bindings';
 import { deployBundle } from '@stayingupwind/deploy/deploy';
@@ -486,6 +487,7 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
   // gateways' URLs beside their bindings would give the runtime a second way to the cache, and a
   // receiver of storage changes the stack binds none of would be a string the runtime calls.
   const reserved = new Set(HOST_NAMES);
+  if (bundle.middleware?.runtime === 'go') reserved.add(GO_PROXY_BINDING);
   for (const { name } of bound.text) {
     reserved.add(name);
   }
@@ -516,9 +518,11 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       {
         ...scriptWorker(WORKERS.edge, edge),
         // Live compression reads `node:zlib`, which the runtime has under this flag.
-        compatibilityFlags: bundle.entrypoints.some((entry) => entry.runtime === 'go')
-          ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
-          : ['nodejs_compat'],
+        compatibilityFlags:
+          bundle.middleware?.runtime === 'go' ||
+          bundle.entrypoints.some((entry) => entry.runtime === 'go')
+            ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
+            : ['nodejs_compat'],
         // Each name the site is reached by, a check's among them, as a deployed edge lists its own.
         bindings: { HOSTNAMES: names.hostnames, POINTER_KEY },
         kvNamespaces: { EDGE_STATE: STORES.edgeState, CACHE_STATE: STORES.cacheState },

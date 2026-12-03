@@ -98,6 +98,25 @@ describe('a middleware rewrite with a status of its own', () => {
     vi.clearAllMocks();
   });
 
+  it('propagates a direct Go Proxy request disconnect while its middleware executes', async () => {
+    vi.stubGlobal('__UPWIND_GO_PROXY__', true);
+    const controller = new AbortController();
+    const middleware: WebHandler = (request) => {
+      controller.abort();
+      return Promise.resolve(new Response(request.signal.aborted ? 'aborted' : 'still running'));
+    };
+    const response = await handleRequest({
+      app: { entries: { [MIDDLEWARE]: () => ({ handler: middleware }) } },
+      edge: { entries: {} },
+      request: new Request('https://app.test/direct', { signal: controller.signal }),
+      waitUntil: () => {
+        /* This terminal response schedules no background work. */
+      },
+    });
+
+    await expect(response.text()).resolves.toBe('aborted');
+  });
+
   it('answers with that status what the route rendered', async () => {
     const response = await handle(rewritingWith(404));
 

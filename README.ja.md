@@ -343,6 +343,42 @@ Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし�
 
 [go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
+### Workers で Go Proxy を実行する
+
+Next.js `16.5.0-rc.5` または `16.5.0-rc.6` で `experimental.goRoutes` を有効にし、
+App Router の `app` と同じ階層に `proxy.go` を置きます。プロジェクト直下と `src` に対応します。
+Turbopack と Go の要件は Go Route Handler と共通です。Proxy 単独でも Go Route Handler と併用しても動作します。
+次の例はアカウントページの応答にヘッダーを付けます。
+
+```go
+package proxy
+
+import (
+	"net/http"
+	"next/go/proxy"
+)
+
+var Config = proxy.Config{Matcher: []proxy.Matcher{{Source: "/account/:path*"}}}
+
+func Proxy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("x-account-page", "1")
+	proxy.Next(w)
+}
+```
+
+Go は専用 Worker で実行します。パスを指定すると、一致するリクエストだけが Go の起動コストを負担します。
+matcher を省略するとすべての対象パスで Proxy が動きます。`Has` や `Missing` がある場合は、
+対象パスで小さな JavaScript ハンドラーが条件を評価し、一致時だけ Go を呼びます。
+Go Proxy を使わないアプリには従来の Worker と配信経路を使います。
+
+Workers は同名のリクエストヘッダーを結合することがあります。Proxy の条件に使うヘッダーで元の値を
+区別できない場合は HTTP 400 を返します。単一の一般ヘッダーにカンマ区切りで複数の値を入れた場合と、
+条件に使う Cookie が複数回現れる場合も対象です。Go Route Handler を併用する場合は、
+Proxy がスキップされたときも Go Route Handler でこの検査を行います。対象は全ルートを Workers で
+実行できるアプリです。ネイティブ Node.js コンテナを必要とするルートとの併用はサポートしていません。
+[Next.js の Go Proxy 仕様](https://github.com/vercel/next.js/blob/v16.5.0-rc.6/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
+・[Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
+
 ## ストレージ
 
 D1 データベース、KV 名前空間、R2 バケットは、アプリ側で設定を追加せずに利用できます。ローカルでは `upwind dev` と `upwind build` がこれらのリソースをアプリに提供し、データを `.upwind/` に保存します。本番環境では、Function がホストから割り当てられたストレージをアプリに提供します。どちらの環境でも、SDK から同じコードでアクセスできます。

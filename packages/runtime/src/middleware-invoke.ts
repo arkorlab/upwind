@@ -223,6 +223,8 @@ export function middlewareInvoker(
       new Request(handed, {
         method: input.request.method,
         headers: ctx.headers,
+        ...(typeof __UPWIND_GO_PROXY__ !== 'undefined' &&
+          __UPWIND_GO_PROXY__ && { signal: input.request.signal }),
         ...(hasBody(input.request.method) && { body: ctx.requestBody, duplex: 'half' }),
       }),
     );

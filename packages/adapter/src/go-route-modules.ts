@@ -5,67 +5,124 @@ import { jsLiteral } from './codegen.ts';
 import { type BuildContext, collectEntrypoints } from './collect.ts';
 import { prepareGoRuntime } from './go-http/runtime.ts';
 import type { GoRouteModule, GoRouteOutput } from './go-route-output.ts';
-import { compileGoRoutes } from './go-routes/compiler.ts';
+import {
+  compileGoRoutes,
+  type GoConditionNames,
+  type GoRouteSource,
+} from './go-routes/compiler.ts';
 import { adapterRoot } from './native/adapter-root.ts';
 
-/** Put the same compiled module behind each route's lazy app entry. A split Function
- * carries the module once if it owns any of these routes. The adapter output's id is
- * the guest's dispatch key, while its pathname includes the deployment's basePath.
- */
-async function buildGoRouteModules(
-  routes: readonly GoRouteOutput[],
-  ctx: BuildContext,
-  bundleDir: string,
-): Promise<Map<string, GoRouteModule>> {
-  const outDir = path.join(bundleDir, 'work', 'go-routes');
+interface GoInputs {
+  readonly routes: readonly GoRouteSource[];
+  readonly proxy?: GoRouteSource;
+  readonly guard?: GoConditionNames;
+}
+
+function entrySource(
+  id: string,
+  templates: string,
+  wasmPath: string,
+  guard: GoConditionNames | undefined,
+): string {
+  const checked =
+    guard !== undefined && (guard.conditionHeaders.length > 0 || guard.conditionCookies.length > 0);
+  const wasmImport = jsLiteral(`${wasmPath}?module`);
+  return [
+    "import { Go } from './go-runtime.mjs';",
+    `import { serveGoRoute } from ${jsLiteral(path.join(templates, 'go-http', 'bridge.mjs'))};`,
+    `import wasm from ${wasmImport};`,
+    ...(checked
+      ? [
+          `import { goProxyConditionHeadersValid } from ${jsLiteral(path.join(templates, 'go-proxy', 'condition-headers.mjs'))};`,
+        ]
+      : []),
+    'export function handler(request) {',
+    ...(checked
+      ? [
+          `  if (!goProxyConditionHeadersValid(request.headers, ${jsLiteral(guard.conditionHeaders)}, ${jsLiteral(guard.conditionCookies)})) return new Response("Bad Request", { status: 400 });`,
+        ]
+      : []),
+    `  return serveGoRoute(Go, wasm, ${jsLiteral(id)}, request, process.env);`,
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** Each route's lazy app entry shares routes.wasm. A proxy has its own module and may
+ * belong to another Function, or be the only Go output in the project. */
+async function buildGoModules(inputs: GoInputs, ctx: BuildContext, bundleDir: string) {
+  const { routes, proxy, guard } = inputs;
+  const outDir = path.join(bundleDir, 'work', proxy === undefined ? 'go-routes' : 'go-proxy');
   await mkdir(outDir, { recursive: true });
   const turbopackRoot = ctx.config.turbopack.root ?? '';
   const templates = path.join(await adapterRoot(), 'src');
-  const { wasmPath, wasmExecPath } = await compileGoRoutes({
+  const { wasmPath, wasmExecPath, conditionHeaders, conditionCookies } = await compileGoRoutes({
     templates,
-    routes: routes.map(({ id, pathname, sourcePage }) => ({ id, pathname, sourcePage })),
+    routes,
+    ...(guard !== undefined && { guard }),
+    ...(proxy !== undefined && {
+      proxy: {
+        sourcePage: proxy.sourcePage,
+        basePath: ctx.config.basePath,
+        skipProxyUrlNormalize: ctx.config.skipProxyUrlNormalize,
+      },
+    }),
     projectDir: ctx.projectDir,
     turbopackRoot: turbopackRoot === '' ? ctx.config.outputFileTracingRoot : turbopackRoot,
     outDir,
   });
-  await writeFile(
-    path.join(outDir, 'go-runtime.mjs'),
-    prepareGoRuntime(await readFile(wasmExecPath, 'utf8')),
-  );
-  const bridge = path.join(templates, 'go-http', 'bridge.mjs');
-  const wasmImport = jsLiteral(`${wasmPath}?module`);
+  const runtime = prepareGoRuntime(await readFile(wasmExecPath, 'utf8'));
+  await writeFile(path.join(outDir, 'go-runtime.mjs'), runtime);
   const entries = new Map<string, GoRouteModule>();
-  for (const [index, route] of routes.entries()) {
+  const outputs = proxy === undefined ? routes : [proxy];
+  for (const [index, route] of outputs.entries()) {
     const filePath = path.join(outDir, `entry-${index}.mjs`);
-    await writeFile(
-      filePath,
-      [
-        "import { Go } from './go-runtime.mjs';",
-        `import { serveGoRoute } from ${jsLiteral(bridge)};`,
-        `import wasm from ${wasmImport};`,
-        'export function handler(request) {',
-        `  return serveGoRoute(Go, wasm, ${jsLiteral(route.id)}, request, process.env);`,
-        '}',
-        '',
-      ].join('\n'),
-    );
+    await writeFile(filePath, entrySource(route.id, templates, wasmPath, guard));
     entries.set(route.pathname, { filePath, wasmPath });
   }
-  return entries;
+  return { entries, conditionHeaders, conditionCookies };
 }
 
-/** Resolve Go output modules before the ordinary app/edge collectors read their entrypoints. */
+type GoProxyModule = GoConditionNames & GoRouteModule;
+
+/** Resolve Go outputs before the ordinary collectors consume the native executable paths. */
 export async function collectWorkerEntrypoints(
   ctx: BuildContext,
   outputs: BuildContext['outputs'],
   outDir: string,
-): Promise<ReturnType<typeof collectEntrypoints> & { goRoutes?: true }> {
+): Promise<ReturnType<typeof collectEntrypoints> & { goRoutes?: true; goProxy?: GoProxyModule }> {
+  const middleware = outputs.middleware;
+  let goProxy: GoProxyModule | undefined;
+  if (middleware?.runtime === 'go') {
+    if (ctx.nextVersion !== '16.5.0-rc.5' && ctx.nextVersion !== '16.5.0-rc.6') {
+      throw new Error(
+        `@stayingupwind/adapter: Go Proxy is supported with Next.js 16.5.0-rc.5 and 16.5.0-rc.6; found ${ctx.nextVersion}`,
+      );
+    }
+    const built = await buildGoModules({ routes: [], proxy: middleware }, ctx, outDir);
+    const compiled = built.entries.get(middleware.pathname);
+    if (compiled === undefined) throw new Error('Missing compiled Go proxy');
+    goProxy = {
+      ...compiled,
+      conditionHeaders: built.conditionHeaders,
+      conditionCookies: built.conditionCookies,
+    };
+  }
   const routes = outputs.appRoutes.filter(
     (route): route is GoRouteOutput => route.runtime === 'go',
   );
-  if (routes.length === 0) return collectEntrypoints(outputs);
+  if (goProxy === undefined && routes.length === 0) return collectEntrypoints(outputs);
+  const app =
+    routes.length === 0
+      ? undefined
+      : await buildGoModules(
+          { routes, ...(goProxy !== undefined && { guard: goProxy }) },
+          ctx,
+          outDir,
+        );
   return {
-    ...collectEntrypoints(outputs, await buildGoRouteModules(routes, ctx, outDir)),
-    goRoutes: true,
+    ...collectEntrypoints(outputs, app?.entries),
+    ...(app !== undefined && { goRoutes: true }),
+    ...(goProxy !== undefined && { goProxy }),
   };
 }

@@ -63,11 +63,17 @@ type Loosened<T, K extends PropertyKey> = T extends unknown
  */
 export type BuildContext = Omit<NextBuildContext, 'outputs' | 'routing'> & {
   readonly routing: Loosened<NextBuildContext['routing'], 'middlewareMatchers'>;
-  readonly outputs: Omit<NextBuildContext['outputs'], 'appRoutes' | 'prerenders'> & {
+  readonly outputs: Omit<NextBuildContext['outputs'], 'appRoutes' | 'prerenders' | 'middleware'> & {
+    readonly middleware?: MiddlewareOutput;
     readonly appRoutes: (AdapterOutput['APP_ROUTE'] | GoRouteOutput)[];
     readonly prerenders: Loosened<NextBuildContext['outputs']['prerenders'][number], 'route'>[];
   };
 };
+
+/** Next.js 16.5 exposes a native Go Proxy through the existing middleware output slot. */
+export type MiddlewareOutput =
+  | AdapterOutput['MIDDLEWARE']
+  | (Omit<AdapterOutput['MIDDLEWARE'], 'runtime'> & { runtime: 'go' });
 
 const RSC_SUFFIX = '.rsc';
 
@@ -506,6 +512,13 @@ export async function collectPrerenders(
   // Which document each output travels with, asked of the bundle by the rule the bundle is read
   // with, so a segment is placed against the same document the host will serve it under.
   const documents = primaryPrerenders(collected.map((each) => each.prerender));
+  // Next 16.5 also classifies a full-route RSC sibling as a page. In a deployment bundle
+  // routeType identifies a group's primary. Keep each sibling's own response and compute.
+  for (const { prerender } of collected) {
+    if (documents.get(prerender.id) !== prerender) {
+      delete prerender.routeType;
+    }
+  }
   const omitBody = pageBodyOmission({
     sources: collected.map(({ output, prerender }) => {
       return {
@@ -717,7 +730,7 @@ export function aliasPathname(pathname: string, basePath: string): string | unde
   return pathname === `${basePath}/index` ? basePath || '/' : undefined;
 }
 
-export function middlewareMatchers(middleware: AdapterOutput['MIDDLEWARE'] | undefined): Route[] {
+export function middlewareMatchers(middleware: MiddlewareOutput | undefined): Route[] {
   return (middleware?.config.matchers ?? []).map((matcher) => {
     return {
       source: matcher.source,
@@ -740,7 +753,7 @@ export function middlewareMatchers(middleware: AdapterOutput['MIDDLEWARE'] | und
  */
 export function bundleRouting(
   routing: BuildContext['routing'],
-  middleware: AdapterOutput['MIDDLEWARE'] | undefined,
+  middleware: MiddlewareOutput | undefined,
 ): Omit<BuildContext['routing'], 'middlewareMatchers'> & { middlewareMatchers: Route[] } {
   return {
     ...routing,
@@ -786,8 +799,6 @@ export function orDefault<T>(value: T | undefined, fallback: T): T {
  * template and export the same Web handler; only where the code lives differs, which is what
  * `runtime` says and what decides which of a Function's two bundles carries it.
  */
-export function middlewareOutput(
-  outputs: BuildContext['outputs'],
-): AdapterOutput['MIDDLEWARE'] | undefined {
+export function middlewareOutput(outputs: BuildContext['outputs']): MiddlewareOutput | undefined {
   return outputs.middleware;
 }

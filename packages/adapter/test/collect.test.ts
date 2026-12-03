@@ -526,6 +526,23 @@ describe('collectPrerenders', () => {
     );
   });
 
+  it('keeps the classification of a full-route RSC payload without making it a document', async () => {
+    const { prerenders } = await collectPrerenders({
+      outputs: outputs({
+        prerenders: [
+          prerender({ id: '/page.rsc', routeType: 'page', response: 'complete', compute: 'static' }),
+          prerender({ id: '/page', routeType: 'page', response: 'complete', compute: 'static' }),
+        ],
+      }),
+      blobs,
+      basePath: '',
+      rsc,
+    });
+    expect(prerenders[0]).not.toHaveProperty('routeType');
+    expect(prerenders[0]).toMatchObject({ response: 'complete', compute: 'static' });
+    expect(prerenders[1]).toMatchObject({ routeType: 'page' });
+  });
+
   it('records a prerender without a body or state as it is', async () => {
     const { prerenders, shipped } = await collectPrerenders({
       outputs: outputs({

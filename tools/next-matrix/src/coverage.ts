@@ -63,6 +63,8 @@ export interface FixtureCoverage {
   /** A variant may copy another fixture before removing its project instrumentation hook. */
   readonly sourceFixture?: string;
   readonly removeOwnInstrumentation?: boolean;
+  /** Replace proxy.go in a copied fixture to exercise an alternate static matcher declaration. */
+  readonly goProxyFile?: string;
   /** A fixture may configure the built adapter with its own generic host hooks. */
   readonly adapterFile?: string;
   /** A dedicated proof: opt in with `--fixture` and use exactly this resolved Next.js version. */
@@ -87,18 +89,31 @@ export function namesIn(expected: readonly Expected[]): string[] {
   return expected.flatMap((one) => (typeof one === 'string' ? [one] : [...one]));
 }
 
+const NEXT_GO_RC5 = '16.5.0-rc.5';
 const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
 
 export const FIXTURE_COVERAGE = {
+  'next-go-proxy': {
+    proofVersion: '16.5.0-rc.6',
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-go-proxy-path': {
+    proofVersion: NEXT_GO_RC5,
+    sourceFixture: 'next-go-proxy',
+    goProxyFile: 'proxy-path.go.fixture',
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
   'next-go-routes-single': {
     sourceFixture: 'next-go-routes',
-    proofVersion: '16.5.0-rc.5',
+    proofVersion: NEXT_GO_RC5,
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-go-routes': {
     adapterFile: ADAPTER_FILE,
-    proofVersion: '16.5.0-rc.5',
+    proofVersion: NEXT_GO_RC5,
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },

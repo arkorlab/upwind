@@ -158,7 +158,7 @@ export type CacheArtifactRef = z.infer<typeof cacheArtifactRefSchema>;
 export const publicArtifactRefSchema = cacheArtifactRefSchema.omit({ storageRef: true });
 export type PublicArtifactRef = z.infer<typeof publicArtifactRefSchema>;
 
-export const outputComputeSchema = z.enum(['static', 'resuming', 'blocking', 'unknown']);
+export const outputComputeSchema = z.enum(['static', 'resuming', 'blocking', 'dynamic', 'unknown']);
 export type OutputCompute = z.infer<typeof outputComputeSchema>;
 export const outputResponseSchema = z.enum(['empty', 'initial', 'complete', 'unknown']);
 export type OutputResponse = z.infer<typeof outputResponseSchema>;

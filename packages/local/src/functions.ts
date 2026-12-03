@@ -12,6 +12,7 @@ import {
   PRIMARY_FUNCTION,
 } from '@stayingupwind/core/bundle';
 import type { AppRuntime } from '@stayingupwind/core/manifest';
+import { GO_PROXY_BINDING, goProxyGuest } from '@stayingupwind/core/paas/go-proxy';
 import type { ServiceBinding, TextBinding } from '@stayingupwind/deploy/bindings';
 
 import { jsonImportsOf } from './json-imports.ts';
@@ -193,7 +194,7 @@ export function deploymentFunctions(
   bundleDir: string,
   bundle: Pick<
     DeploymentBundle,
-    'deploymentId' | 'durableObjects' | 'cloudflareWorkflows' | 'functions'
+    'deploymentId' | 'durableObjects' | 'cloudflareWorkflows' | 'functions' | 'middleware'
   >,
   bindings: FunctionBindings,
 ): DeploymentFunctions {
@@ -221,12 +222,35 @@ export function deploymentFunctions(
     const scriptName = `${SCRIPT_PREFIX}${name}`;
     return { name, scriptName, spec };
   });
-  const workers = apps.map((app) => functionWorker(blobs, app.scriptName, app.spec, appBindings));
+  const guest = goProxyGuest(bundle);
+  const guestName =
+    guest === 'goProxy' ? `${SCRIPT_PREFIX}go-proxy` : `${SCRIPT_PREFIX}${MIDDLEWARE}`;
+  const callerBindings =
+    guest === undefined
+      ? appBindings
+      : {
+          ...appBindings,
+          services: [...appBindings.services, { name: GO_PROXY_BINDING, service: guestName }],
+        };
+  const workers = apps.map((app) =>
+    functionWorker(blobs, app.scriptName, app.spec, callerBindings),
+  );
   const split = apps.filter((app) => app.name !== PRIMARY_FUNCTION);
   const { middleware } = bundle.functions;
   const middlewareScriptName = `${SCRIPT_PREFIX}${MIDDLEWARE}`;
   if (middleware !== undefined) {
-    workers.push(functionWorker(blobs, middlewareScriptName, middleware, appBindings));
+    workers.push(
+      functionWorker(
+        blobs,
+        middlewareScriptName,
+        middleware,
+        guest === 'goProxy' ? callerBindings : appBindings,
+      ),
+    );
+  }
+  const backgroundWorkers = [...(workflows?.workers ?? [])];
+  if (bundle.functions.goProxy !== undefined) {
+    backgroundWorkers.push(functionWorker(blobs, guestName, bundle.functions.goProxy, appBindings));
   }
   return {
     app: {
@@ -238,6 +262,6 @@ export function deploymentFunctions(
       }),
     },
     workers,
-    ...(workflows !== undefined && { backgroundWorkers: workflows.workers }),
+    ...(backgroundWorkers.length > 0 && { backgroundWorkers }),
   };
 }

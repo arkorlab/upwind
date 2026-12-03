@@ -23,12 +23,18 @@ func put(t *testing.T, root, name, data string) {
 
 func buildFixture(t *testing.T, project, root string, routes ...route) (string, error) {
 	t.Helper()
+	return compileFixture(t, plan{Routes: routes, ProjectDir: project, TurbopackRoot: root})
+}
+
+func compileFixture(t *testing.T, spec plan) (string, error) {
+	t.Helper()
 	t.Setenv("GO111MODULE", "on")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOPROXY", "off")
 	work := t.TempDir()
 	_, file, _, _ := runtime.Caller(0)
-	spec := plan{Routes: routes, ProjectDir: project, TurbopackRoot: root, WasmPath: filepath.Join(work, "out.wasm"), Templates: filepath.Dir(filepath.Dir(file))}
+	spec.WasmPath = filepath.Join(work, "out.wasm")
+	spec.Templates = filepath.Dir(filepath.Dir(file))
 	bytes, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatal(err)

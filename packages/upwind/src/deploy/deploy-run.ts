@@ -407,7 +407,9 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       script: scripts.edge,
       pointer,
       app: appRuntimeOf(names.project, bundle),
-      goRoutes: bundle.entrypoints.some((entry) => entry.runtime === 'go'),
+      goRoutes:
+        bundle.middleware?.runtime === 'go' ||
+        bundle.entrypoints.some((entry) => entry.runtime === 'go'),
       hostnames: site.hostnames.join(','),
       images: settings.images,
       reach,

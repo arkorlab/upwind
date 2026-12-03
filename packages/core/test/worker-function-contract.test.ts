@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  bundleBlobs,
   deploymentBundleSchema,
+  GO_PROXY_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
   MIN_WORKER_COMPATIBILITY_DATE,
   WORKER_COMPATIBILITY_FLAGS,
   workerCompatibilityDateSchema,
@@ -11,6 +14,23 @@ import {
 import { fixtureBundle } from './fixtures/bundle.ts';
 
 describe('worker Function compatibility contract', () => {
+  it('validates the private Go Proxy guest with its middleware and collects its modules', () => {
+    const base = fixtureBundle();
+    const worker = workerFunctionSchema.parse(base.functions.app);
+    const blob = { sha256: 'ab'.repeat(32), byteLength: 100, contentType: 'application/wasm' };
+    const guest = { ...worker, modules: [{ name: 'proxy.wasm', type: 'wasm', blob }] };
+    const functions = { ...base.functions, middleware: worker, goProxy: guest };
+    const middleware = { runtime: 'go', matchers: [] };
+    const input = { ...base, v: GO_PROXY_BUNDLE_VERSION, routerReferences: 'one-pass', middleware, functions };
+    const bundle = deploymentBundleSchema.parse(input);
+
+    expect(bundleBlobs(bundle).get(blob.sha256)).toStrictEqual(blob);
+    expect(deploymentBundleSchema.safeParse({ ...input, middleware: undefined }).success).toBe(false);
+    expect(deploymentBundleSchema.safeParse({ ...input, functions: base.functions }).success).toBe(false);
+    expect(deploymentBundleSchema.safeParse({ ...input, v: 3 }).success).toBe(false);
+    expect(deploymentBundleSchema.safeParse({ ...input, v: GO_PROXY_SPLIT_BUNDLE_VERSION }).success).toBe(false);
+  });
+
   it('accepts every allowlisted compatibility flag individually and in combinations', () => {
     const app = fixtureBundle().functions.app;
 
