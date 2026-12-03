@@ -228,7 +228,7 @@ describe('rust App Router entries', () => {
         };
       });
       const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
-      let close: (() => void) | undefined;
+      let close: ReturnType<typeof watchRustRoutes> | undefined;
       try {
         const scan = await prepareRustRoutes(project, extensions, true);
         close = watchRustRoutes(project, extensions, scan);
@@ -252,7 +252,7 @@ describe('rust App Router entries', () => {
           await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
         });
       } finally {
-        close?.();
+        await close?.();
         report.mockRestore();
       }
     },
@@ -280,7 +280,7 @@ describe('rust App Router entries', () => {
           );
         });
       } finally {
-        close();
+        await close();
       }
     } finally {
       report.mockRestore();
@@ -317,7 +317,7 @@ describe('rust App Router entries', () => {
     // Simulate an editor moving two levels of the dependency tree after Cargo traced them.
     await rename(branch, `${branch}.bak`);
     const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
-    let close: (() => void) | undefined;
+    let close: ReturnType<typeof watchRustRoutes> | undefined;
     try {
       close = watchRustRoutes(project, extensions, initial);
       await vi.waitFor(async () => {
@@ -351,7 +351,7 @@ describe('rust App Router entries', () => {
         await expect(readFile(entry, 'utf8')).resolves.toContain('function DELETE(');
       });
     } finally {
-      close?.();
+      await close?.();
       report.mockRestore();
     }
   });
@@ -390,7 +390,7 @@ describe('rust App Router entries', () => {
           await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
         });
       } finally {
-        close();
+        await close();
       }
     } finally {
       report.mockRestore();
@@ -438,7 +438,7 @@ describe('rust App Router entries', () => {
           compiler.mock.calls.filter(([options]) => options.sourcePath === healthy),
         ).toHaveLength(1);
       } finally {
-        close();
+        await close();
       }
     } finally {
       report.mockRestore();
@@ -496,7 +496,7 @@ describe('rust App Router entries', () => {
         await expect(readFile(entry, 'utf8')).resolves.toContain('function DELETE(');
       });
     } finally {
-      close();
+      await close();
     }
   });
 
@@ -560,7 +560,7 @@ describe('rust App Router entries', () => {
         await expect(stat(entry)).rejects.toMatchObject({ code: 'ENOENT' });
       });
     } finally {
-      close();
+      await close();
     }
   });
 
@@ -589,7 +589,7 @@ describe('rust App Router entries', () => {
         await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
       });
     } finally {
-      close();
+      await close();
     }
   });
 
@@ -614,7 +614,7 @@ describe('rust App Router entries', () => {
 
       expect(compiler).toHaveBeenCalledTimes(2);
     } finally {
-      close();
+      await close();
       report.mockRestore();
     }
   });

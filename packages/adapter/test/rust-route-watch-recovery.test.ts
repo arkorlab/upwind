@@ -19,7 +19,7 @@ describe('rust route input watches', () => {
   let app: string;
   let source: string;
   let input: string;
-  let close: (() => void) | undefined;
+  let close: ReturnType<typeof watchRustRoutes> | undefined;
   const extensions = ['js'];
 
   beforeEach(async () => {
@@ -43,7 +43,7 @@ describe('rust route input watches', () => {
   });
 
   afterEach(async () => {
-    close?.();
+    await close?.();
     close = undefined;
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -90,6 +90,8 @@ describe('rust route input watches', () => {
     await writeFile(source, 'POST');
     close = watchRustRoutes(project, extensions, initial);
     await expectMethod('POST');
+
+    expect(compiler).toHaveBeenCalledTimes(2);
   });
 
   it('reattaches an extant input directory after a transient error and picks up in-place edits', async () => {
@@ -123,11 +125,11 @@ describe('rust route input watches', () => {
 
     expect(inputWatches()).toHaveLength(4);
 
-    close();
+    await close();
     close = watchRustRoutes(project, extensions, initial);
     inputWatches().at(-1)?.emit('error', new Error('closing session'));
     const beforeClose = inputWatches().length;
-    close();
+    await close();
 
     expect(vi.getTimerCount()).toBe(0);
 

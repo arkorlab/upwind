@@ -16,6 +16,7 @@ import {
 } from './watch-paths.ts';
 
 const DEBOUNCE_MS = 50;
+const CARGO_MANIFEST = 'Cargo.toml';
 const FIRST_WATCH_RETRY_MS = 200;
 const WATCH_RETRY_FACTOR = 4;
 const MAX_WATCH_RETRIES = 3;
@@ -61,7 +62,7 @@ export function watchRustRoutes(
   projectDir: string,
   extensions: readonly string[],
   initial: RustRouteScan,
-): () => void {
+): () => Promise<void> {
   sessions.get(projectDir)?.();
   const watchers = new Map<string, { watcher: FSWatcher; identity: string }>();
   const suspended = new Set<string>();
@@ -85,7 +86,7 @@ export function watchRustRoutes(
       (app &&
         (event === 'rename' ||
           name.endsWith('.rs') ||
-          name === 'Cargo.toml' ||
+          name === CARGO_MANIFEST ||
           name === 'Cargo.lock')) ||
       (hasFailedRoutes &&
         (app || scan.recoveryDirectories.has(directory) || failedCrateRoots.has(directory)))
@@ -139,7 +140,7 @@ export function watchRustRoutes(
     if (ignoreEvent(directory, file, name)) return;
     const tracked = scan.inputs.has(file) || scan.inputDirectories.has(directory);
     if (!tracked && !discoverUnknown(directory, event, name)) return;
-    if (name === 'Cargo.toml' || name === 'Cargo.lock' || (!tracked && name.endsWith('.rs'))) {
+    if (name === CARGO_MANIFEST || name === 'Cargo.lock' || (!tracked && name.endsWith('.rs'))) {
       scheduleFullRefresh();
     } else {
       // Failed Cargo invocations can omit include_str!, include_bytes! and build-script inputs.
@@ -161,7 +162,7 @@ export function watchRustRoutes(
       if (!entry.failed) continue;
       hasFailedRoutes = true;
       for (const input of entry.inputs) {
-        if (path.basename(input) === 'Cargo.toml') failedCrateRoots.add(path.dirname(input));
+        if (path.basename(input) === CARGO_MANIFEST) failedCrateRoots.add(path.dirname(input));
       }
       if (recoveryExpanded) changedPaths?.add(source);
     }
@@ -350,22 +351,25 @@ export function watchRustRoutes(
     timer.unref();
   }
 
-  function close(): void {
+  function stop(): void {
     closed = true;
     clearTimeout(timer);
     for (const retry of retryTimers.values()) clearTimeout(retry);
     for (const { watcher } of watchers.values()) watcher.close();
-    if (sessions.get(projectDir) === close) sessions.delete(projectDir);
+    if (sessions.get(projectDir) === stop) sessions.delete(projectDir);
   }
 
   try {
     updateWatchers(initial);
   } catch (error) {
-    close();
+    stop();
     throw error;
   }
-  sessions.set(projectDir, close);
-  return close;
+  sessions.set(projectDir, stop);
+  return () => {
+    stop();
+    return refreshTask ?? Promise.resolve();
+  };
 }
 
 /** In dev the first route can appear after startup. In a production build only a project with a
