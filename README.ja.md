@@ -343,7 +343,7 @@ pub fn get(_request: Request, params: js_sys::Object) -> Result<Response, JsValu
 }
 ```
 
-単一ファイルのハンドラーは Rust 2024 を使用するため、Rust 1.85 以降が必要です。次の `cargo install --locked` で指定バージョンの wasm-bindgen CLI とその依存クレートをビルドするには、Rust 1.88 以降が必要です。Cargo 1.91 以降では、コンパイル済みの依存クレートをルート間で再利用できます。[Rust 2024](https://blog.rust-lang.org/releases/1.85.0/)・[Cargo のビルドディレクトリ](https://doc.rust-lang.org/cargo/reference/config.html#buildbuild-dir)
+単一ファイルのハンドラーは Rust 2024 を使用するため、Rust 1.85 以降が必要です。次の `cargo install --locked` で指定バージョンの wasm-bindgen CLI とその依存クレートをビルドするには、Rust 1.88 以降が必要です。同じルートを再ビルドすると、コンパイル済みの依存クレートを再利用します。Cargo 1.91 以降では、異なるルート間でも依存クレートを共有できます。[Rust 2024](https://blog.rust-lang.org/releases/1.85.0/)・[Cargo のビルドディレクトリ](https://doc.rust-lang.org/cargo/reference/config.html#buildbuild-dir)
 
 ツールをインストールした後、`upwind dev` を実行すると、`/api/hello/Ada` で応答を確認できます。`upwind build` で同じハンドラーを Workers 向けにビルドできます。
 
