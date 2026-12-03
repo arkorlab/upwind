@@ -132,6 +132,11 @@ export class SharedByteLru<V> {
     }
   }
 
+  /** Decide whether to start speculative I/O without renewing an entry's eviction order. */
+  has(key: string): boolean {
+    return this.#entries.has(key);
+  }
+
   get(key: string): V | undefined {
     const entry = this.#entries.get(key);
     if (entry === undefined) {

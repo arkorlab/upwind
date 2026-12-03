@@ -15,7 +15,10 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { startDocumentRecordPrefetch } from '../src/cache/document-record-prefetch.ts';
+import { DocumentRecordSample } from '../src/cache/document-record-sample.ts';
 import { startRecordRead } from '../src/cache/document.ts';
+import { selectedKv } from '../src/cache/generation-kv.ts';
 import { readGeneration } from '../src/cache/generation-loader.ts';
 import type { DocumentRecordTiming, EdgeRuntime } from '../src/edge-runtime.ts';
 import { createEdgeMemory, memberEntryKey } from '../src/memory/caches.ts';
@@ -179,6 +182,193 @@ function settleKv(
   if (answer === 'rejection') kv.pending.reject(new Error('regional failure'));
   else kv.pending.resolve(answer === 'bytes' ? bytes : null);
 }
+
+async function competingReads() {
+  const { edge, settings } = await fixture(false, { now: () => Date.now() });
+  const current = await record();
+  const ordinary = holdKv();
+  const headers = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+  const target = { ...KEY, pathname: '/', revision: current.pack.header.revision };
+  vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const candidate = startDocumentRecordPrefetch(
+    { get: () => headers.promise } as unknown as KVNamespace,
+    target,
+    new AbortController().signal,
+  );
+  return { edge, settings, current, ordinary, headers, candidate };
+}
+
+describe('a selected prefetch shares the ordinary record deadline', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('serves ordinary KV after a stalled prediction and releases its late stream', async () => {
+    const { edge, current, ordinary, headers, candidate } = await competingReads();
+    const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+    await vi.advanceTimersByTimeAsync(99);
+
+    expect(ordinary.get).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(ordinary.get).toHaveBeenCalledTimes(1);
+
+    ordinary.pending.resolve(current.bytes);
+
+    await expect(loading).resolves.toStrictEqual({ kind: 'bytes', bytes: current.bytes });
+    expect(candidate.signal.aborted).toBe(true);
+
+    const cancel = vi.fn();
+    headers.resolve(new ReadableStream({ cancel }));
+    await candidate.settled;
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(candidate.used).toBe(false);
+
+    await waitOnExecutionContext(edge.ctx);
+  });
+
+  it.each([0, 101])(
+    'keeps verified bytes that arrive after %i ms if ordinary KV has not answered',
+    async (delay) => {
+      const { edge, current, ordinary, headers, candidate } = await competingReads();
+      const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+      await vi.advanceTimersByTimeAsync(delay);
+      headers.resolve(new Response(current.bytes).body);
+
+      await expect(loading).resolves.toStrictEqual({ kind: 'bytes', bytes: current.bytes });
+      expect(candidate.used).toBe(true);
+      expect(ordinary.get).toHaveBeenCalledTimes(delay === 0 ? 0 : 1);
+
+      ordinary.pending.resolve(null);
+      await waitOnExecutionContext(edge.ctx);
+    },
+  );
+
+  it('times out both stalled reads at the original 2-second deadline', async () => {
+    const { edge, ordinary, headers, candidate } = await competingReads();
+    let answer: Awaited<ReturnType<typeof selectedKv>> | undefined;
+    const loading = (async () => {
+      answer = await selectedKv(edge, RECORD_KEY, candidate, undefined);
+    })();
+    await vi.advanceTimersByTimeAsync(1999);
+
+    expect(ordinary.get).toHaveBeenCalledExactlyOnceWith(RECORD_KEY, {
+      type: 'arrayBuffer',
+      cacheTtl: 30,
+    });
+    expect(answer).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await loading;
+
+    expect(answer).toStrictEqual({
+      kind: 'failed',
+      detail: 'delivery record read timed out',
+    });
+
+    headers.resolve(null);
+    ordinary.pending.resolve(null);
+    await candidate.settled;
+    await waitOnExecutionContext(edge.ctx);
+  });
+
+  it.each([
+    ['rejected', () => Promise.reject(new Error('KV unavailable'))],
+    [
+      'thrown',
+      () => {
+        throw new Error('KV unavailable');
+      },
+    ],
+  ] as const)(
+    'keeps a verified positive when the ordinary lookup has %s a transport error',
+    async (_kind, fail) => {
+      const { edge, current, ordinary, headers, candidate } = await competingReads();
+      ordinary.get.mockImplementation(fail);
+      const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+      await vi.advanceTimersByTimeAsync(110);
+
+      expect(ordinary.get).toHaveBeenCalledTimes(1);
+
+      headers.resolve(new Response(current.bytes).body);
+
+      await expect(loading).resolves.toStrictEqual({ kind: 'bytes', bytes: current.bytes });
+      expect(candidate.used).toBe(true);
+
+      await waitOnExecutionContext(edge.ctx);
+    },
+  );
+
+  it('discards a digest that finishes after an ordinary absence', async () => {
+    const { edge, current, ordinary, headers, candidate } = await competingReads();
+    const digest = await crypto.subtle.digest('SHA-256', RECORD_HTML);
+    const pending = Promise.withResolvers<ArrayBuffer>();
+    const hashing = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(pending.promise);
+    headers.resolve(new Response(current.bytes).body);
+    await candidate.settled;
+    const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+    await vi.advanceTimersByTimeAsync(101);
+
+    expect(hashing).toHaveBeenCalledTimes(1);
+    expect(ordinary.get).toHaveBeenCalledExactlyOnceWith(RECORD_KEY, {
+      type: 'arrayBuffer',
+      cacheTtl: 30,
+    });
+
+    ordinary.pending.resolve(null);
+
+    await expect(loading).resolves.toStrictEqual({ kind: 'none' });
+
+    pending.resolve(digest);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(candidate.used).toBe(false);
+
+    await waitOnExecutionContext(edge.ctx);
+  });
+
+  it('releases the losing sampled KV reader and reports only the selected transfer', async () => {
+    const trace = vi.fn();
+    const { edge, settings, current, ordinary, headers, candidate } = await competingReads();
+    ordinary.get.mockRestore();
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([42]));
+      },
+      cancel,
+    });
+    const native = streamReads().mockResolvedValue(stream);
+    const sample = new DocumentRecordSample(edge.runtime.now, trace);
+    const loading = readGeneration(edge, KEY, settings, {
+      prefetch: candidate,
+      documentSample: sample,
+    });
+    sample.observe(loading);
+    sample.routed('selected');
+    await vi.advanceTimersByTimeAsync(105);
+
+    expect(native).toHaveBeenCalledExactlyOnceWith(RECORD_KEY, { type: 'stream', cacheTtl: 30 });
+
+    headers.resolve(new Response(current.bytes).body);
+    await loading;
+    await waitOnExecutionContext(edge.ctx);
+
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('verified document record selected');
+    expect(trace).toHaveBeenCalledExactlyOnceWith({
+      firstByteMs: 105,
+      bodyMs: 0,
+      kvMs: 105,
+      bytes: current.bytes.byteLength,
+      outcome: 'bytes',
+      source: 'kv',
+      abandoned: false,
+    });
+  });
+});
 
 describe('a delivery record KV wait has a deadline', () => {
   afterEach(() => {

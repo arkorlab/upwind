@@ -1,12 +1,25 @@
-import { deriveEntry, kvGenerationKey } from '@stayingupwind/core/cache';
+import { sha256Hex } from '@stayingupwind/core/artifact';
+import {
+  deriveEntry,
+  encodeGenerationPack,
+  kvGenerationKey,
+  policyFromBuild,
+} from '@stayingupwind/core/cache';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { recordCopyUrl } from '../src/cache/generation-copy.ts';
 import type { EdgeRuntime } from '../src/edge-runtime.ts';
 import { createEdgeMemory, rewriteSeenKey } from '../src/memory/caches.ts';
-import { serveFromPointer } from '../src/route.ts';
+import {
+  type DocumentRecordHint,
+  type DocumentRecordTarget,
+  MAX_PREFETCHED_RECORD_BYTES,
+  serveFromPointer,
+  startDocumentRecordPrefetch,
+} from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import { kvShellStrategy } from '../src/strategies/shell-kv.ts';
 import { htmlResponse, navigation, pprDocument, seedSite } from './helpers/site.ts';
@@ -19,6 +32,7 @@ const NESTED = {
 };
 const HINTS = [ROOT, { path: PREFIX.fromPrefix, target: PREFIX.toPrefix }, NESTED];
 const SCOPE = 'scope_root_hint';
+const CANCELLED_ROUTE = '/cancelled-prediction';
 const REDIRECT = 'https://site.example/welcome';
 
 async function fixture(
@@ -65,7 +79,7 @@ async function fixture(
   });
   const host = standaloneHost(env);
   const ctx = createExecutionContext();
-  function serve(path = source, init: RequestInit = {}) {
+  function serve(path = source, init: RequestInit = {}, documentRecordHint?: DocumentRecordHint) {
     const request = navigation(path, init);
     return serveFromPointer(
       {
@@ -79,6 +93,7 @@ async function fixture(
           ...site.pointer,
           app: { ...site.pointer.app!, middlewareScriptName: 'middleware' },
         },
+        documentRecordHint,
         pointerMs: 0,
         privateDelivery: false,
         cspReportingPath: undefined,
@@ -107,16 +122,341 @@ async function fixture(
     key,
     shell,
     middleware,
+    target: { pathname: target, scopeId: SCOPE, entryId, revision: 1 },
     memory,
     memo,
     routes: manifest.routes,
   };
 }
 
+async function packed(
+  target: DocumentRecordTarget,
+  text = target.revision === 1 ? 'published generation' : `published generation ${target.revision}`,
+) {
+  const html = new TextEncoder().encode(text);
+  return encodeGenerationPack(
+    {
+      schemaVersion: 1,
+      ...target,
+      generationId: 'gen_public_page',
+      seq: 1,
+      source: 'runtime',
+      kind: 'app-page',
+      route: target.pathname,
+      cacheTimestamp: Date.now(),
+      producedAt: Date.now(),
+      policy: policyFromBuild({ initialRevalidate: false }),
+      status: 200,
+      headers: {},
+      tags: [],
+      htmlSha256: await sha256Hex(html),
+      htmlLength: html.byteLength,
+      postponedSha256: null,
+      postponedLength: 0,
+      artifacts: [],
+    },
+    html,
+    undefined,
+  );
+}
+
+function hostHint(target: DocumentRecordTarget, body: ArrayBuffer | null) {
+  const candidate = startDocumentRecordPrefetch(
+    {
+      get: vi.fn(() => Promise.resolve(body === null ? null : new Response(body).body)),
+    } as unknown as KVNamespace,
+    target,
+    new AbortController().signal,
+  );
+  return { candidate, verified: vi.fn() };
+}
+
+async function seedLocalCopy(
+  target: DocumentRecordTarget,
+  revision = target.revision,
+  text?: string,
+) {
+  const names = standaloneHost(env).names;
+  const cache = await caches.open(names.recordCache);
+  const url = recordCopyUrl(names.cacheKeyHost, kvGenerationKey(target.scopeId, target.entryId));
+  const bytes = await packed({ ...target, revision }, text);
+  const keptAt = String(Date.now());
+  await cache.put(
+    url,
+    new Response(new Uint8Array(bytes), {
+      headers: {
+        'cache-control': 'public, max-age=300',
+        'content-length': String(bytes.byteLength),
+        'x-arkor-kept-at': keptAt,
+        'x-arkor-revision': String(revision),
+      },
+    }),
+  );
+  return { cache, url, bytes };
+}
+
+async function rejectedHint(target: DocumentRecordTarget, reason: string) {
+  if (reason === 'absent') return hostHint(target, null);
+  if (reason === 'oversize')
+    return hostHint(target, new ArrayBuffer(MAX_PREFETCHED_RECORD_BYTES + 1));
+  const bytes = await packed({
+    ...target,
+    pathname: reason === 'wrong path' ? '/other' : target.pathname,
+  });
+  if (reason === 'digest') bytes[bytes.byteLength - 1] = 0;
+  return hostHint(
+    reason === 'old' ? { ...target, revision: 2 } : target,
+    new Uint8Array(bytes).buffer,
+  );
+}
+
 describe('a declared document rewrite can start a record read beside middleware', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it('uses one bounded KV read only after middleware confirms the previously served public route', async () => {
+    const test = await fixture(ROOT);
+    const bytes = await packed(test.target);
+    const hint = hostHint(test.target, new Uint8Array(bytes).buffer);
+    await hint.candidate.settled;
+    const decision = Promise.withResolvers<Response>();
+
+    test.middleware.mockReturnValue(decision.promise);
+
+    const serving = test.serve(ROOT.path, {}, hint);
+    await vi.waitFor(() => {
+      expect(test.middleware).toHaveBeenCalledTimes(1);
+    });
+
+    expect(test.memory.kvAnswered.get(test.key)).toBeUndefined();
+    expect(test.memory.generations.get(test.key)).toBeUndefined();
+    expect(hint.candidate.used).toBe(false);
+
+    decision.resolve(new Response(null, { headers: { 'x-middleware-rewrite': ROOT.target } }));
+    const response = await serving;
+
+    await expect(response.text()).resolves.toBe('published generation');
+    expect(test.reads).not.toHaveBeenCalled();
+    expect(hint.verified).toHaveBeenCalledExactlyOnceWith(test.target, bytes.byteLength);
+    expect(hint.candidate.used).toBe(true);
+
+    await waitOnExecutionContext(test.ctx);
+  });
+
+  it('does not adopt bytes when middleware redirects the navigation', async () => {
+    const test = await fixture(ROOT);
+    const bytes = await packed(test.target);
+    const hint = hostHint(test.target, new Uint8Array(bytes).buffer);
+    const local = await seedLocalCopy(test.target);
+    await hint.candidate.settled;
+    const response = await test.serve(ROOT.path, {}, hint);
+
+    expect(response.status).toBe(307);
+
+    await waitOnExecutionContext(test.ctx);
+
+    expect(test.reads).not.toHaveBeenCalled();
+    expect(hint.candidate.used).toBe(false);
+    expect(hint.verified).not.toHaveBeenCalled();
+    expect(test.memory.kvAnswered.get(test.key)).toBeUndefined();
+    expect(test.memory.generations.get(test.key)).toBeUndefined();
+
+    const copy = await local.cache.match(local.url);
+
+    await expect(copy?.arrayBuffer()).resolves.toStrictEqual(new Uint8Array(local.bytes).buffer);
+  });
+
+  it('races the local copy while preserving the admitted KV read after the response', async () => {
+    const test = await fixture(ROOT);
+    const { bytes } = await seedLocalCopy(test.target);
+    const delayed = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+    const candidate = startDocumentRecordPrefetch(
+      { get: () => delayed.promise } as unknown as KVNamespace,
+      test.target,
+      new AbortController().signal,
+    );
+    const hint = { candidate, verified: vi.fn() };
+
+    test.middleware.mockResolvedValue(
+      new Response(null, { headers: { 'x-middleware-rewrite': ROOT.target } }),
+    );
+
+    try {
+      const response = await test.serve(ROOT.path, {}, hint);
+
+      await expect(response.text()).resolves.toBe('published generation');
+      expect(candidate.claimed).toBe(true);
+      expect(candidate.used).toBe(false);
+      expect(test.reads).not.toHaveBeenCalled();
+    } finally {
+      delayed.resolve(new Response(new Uint8Array(bytes)).body);
+    }
+
+    await waitOnExecutionContext(test.ctx);
+
+    expect(candidate.used).toBe(true);
+    expect(test.reads).not.toHaveBeenCalled();
+  });
+
+  it('serves a newer oversized regional copy while the previously small KV record is lagging', async () => {
+    const test = await fixture(ROOT);
+    const largePage = 'x'.repeat(300 * 1024);
+    const newer = await seedLocalCopy(test.target, 2, largePage);
+    const older = await packed(test.target);
+    const delayed = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+    const candidate = startDocumentRecordPrefetch(
+      { get: () => delayed.promise } as unknown as KVNamespace,
+      test.target,
+      new AbortController().signal,
+    );
+    const hint = { candidate, verified: vi.fn() };
+    const middleware = Promise.withResolvers<Response>();
+
+    test.middleware.mockReturnValue(middleware.promise);
+
+    const serving = test.serve(ROOT.path, {}, hint);
+
+    try {
+      await vi.waitFor(() => {
+        expect(test.middleware).toHaveBeenCalledTimes(1);
+      });
+
+      expect(test.memory.generations.get(test.key)).toBeUndefined();
+
+      middleware.resolve(new Response(null, { headers: { 'x-middleware-rewrite': ROOT.target } }));
+      const response = await serving;
+
+      await expect(response.text()).resolves.toBe(largePage);
+      expect(candidate.used).toBe(false);
+    } finally {
+      middleware.resolve(Response.redirect(REDIRECT, 307));
+      delayed.resolve(new Response(new Uint8Array(older)).body);
+    }
+
+    await waitOnExecutionContext(test.ctx);
+
+    expect(candidate.used).toBe(true);
+    expect(test.memory.generations.get(test.key)?.pack.header.revision).toBe(2);
+    expect(test.reads).not.toHaveBeenCalled();
+
+    const retained = await newer.cache.match(newer.url);
+
+    expect(retained?.headers.get('x-arkor-revision')).toBe('2');
+  });
+
+  it('drops local bytes older than the previously observed revision', async () => {
+    const test = await fixture(ROOT);
+    const target = { ...test.target, revision: 2 };
+    await seedLocalCopy(target, 1);
+    const delayed = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+    const candidate = startDocumentRecordPrefetch(
+      { get: () => delayed.promise } as unknown as KVNamespace,
+      target,
+      new AbortController().signal,
+    );
+    const hint = { candidate, verified: vi.fn() };
+    const bytes = await packed(target);
+
+    test.middleware.mockResolvedValue(
+      new Response(null, { headers: { 'x-middleware-rewrite': ROOT.target } }),
+    );
+
+    const serving = test.serve(ROOT.path, {}, hint);
+    try {
+      await vi.waitFor(() => {
+        expect(candidate.claimed).toBe(true);
+      });
+    } finally {
+      delayed.resolve(new Response(new Uint8Array(bytes)).body);
+    }
+    const response = await serving;
+
+    await expect(response.text()).resolves.toBe('published generation 2');
+    expect(candidate.used).toBe(true);
+    expect(test.reads).not.toHaveBeenCalled();
+
+    await waitOnExecutionContext(test.ctx);
+  });
+
+  it.each([
+    {
+      path: ROOT.path,
+      responseHeaders: {
+        'x-middleware-rewrite': CANCELLED_ROUTE,
+        'set-cookie': 'locale=en; Path=/',
+      },
+    },
+    {
+      path: ROOT.path,
+      responseHeaders: { 'x-middleware-rewrite': `${CANCELLED_ROUTE}?source=middleware` },
+    },
+    {
+      path: `${ROOT.path}?source=original`,
+      responseHeaders: { 'x-middleware-rewrite': CANCELLED_ROUTE },
+    },
+  ] satisfies { path: string; responseHeaders: Record<string, string> }[])(
+    'releases a refused hint before the fallback response for $path with $responseHeaders',
+    async ({ path, responseHeaders }) => {
+      const test = await fixture({ path: ROOT.path, target: CANCELLED_ROUTE });
+      const cancelled = vi.fn();
+      const stream = new ReadableStream<Uint8Array>({ cancel: cancelled });
+      const candidate = startDocumentRecordPrefetch(
+        { get: () => Promise.resolve(stream) } as unknown as KVNamespace,
+        test.target,
+        new AbortController().signal,
+      );
+      const hint = { candidate, verified: vi.fn() };
+      const canonical = Promise.withResolvers<ArrayBuffer | null>();
+
+      test.reads.mockReturnValue(canonical.promise);
+
+      test.middleware.mockResolvedValue(new Response(null, { headers: responseHeaders }));
+
+      const serving = test.serve(path, {}, hint);
+      try {
+        await vi.waitFor(() => {
+          expect(test.reads).toHaveBeenCalledTimes(1);
+        });
+
+        expect(cancelled).toHaveBeenCalledTimes(1);
+        expect(candidate.claimed).toBe(false);
+        expect(hint.verified).not.toHaveBeenCalled();
+      } finally {
+        canonical.resolve(null);
+      }
+      const response = await serving;
+
+      await expect(response.text()).resolves.toBe(
+        test.document.shellText + test.document.suffixText,
+      );
+
+      await waitOnExecutionContext(test.ctx);
+    },
+  );
+
+  it.each(['absent', 'oversize', 'old', 'wrong path', 'digest'] as const)(
+    'lets the regular lookup answer a %s candidate',
+    async (reason) => {
+      const test = await fixture(ROOT);
+      const hint = await rejectedHint(test.target, reason);
+      await hint.candidate.settled;
+
+      test.middleware.mockResolvedValue(
+        new Response(null, { headers: { 'x-middleware-rewrite': ROOT.target } }),
+      );
+
+      const response = await test.serve(ROOT.path, {}, hint);
+
+      await expect(response.text()).resolves.toBe(
+        test.document.shellText + test.document.suffixText,
+      );
+      expect(hint.candidate.used).toBe(false);
+      expect(test.reads).toHaveBeenCalledTimes(1);
+
+      await waitOnExecutionContext(test.ctx);
+    },
+  );
 
   it('marks a completed prediction abandoned when middleware later redirects', async () => {
     const trace = vi.fn();

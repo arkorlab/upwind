@@ -11,7 +11,7 @@ import { resolvePolicy } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from './bindings.ts';
 import { transferInvalidations } from './cache/condemned.ts';
-import { wantsExtendedRecordCopies } from './cache/record-copy-retention.ts';
+import type { DocumentRecordHint } from './cache/document-record-prefetch.ts';
 import { manifestForClassification, servedAtEdge } from './classification.ts';
 import type { EdgeHost } from './edge-host.ts';
 import type { EdgeRuntime } from './edge-runtime.ts';
@@ -66,10 +66,17 @@ import { EDGE_MODE } from './preview/pointer.ts';
 import { notDeployed, type PreviewState } from './preview/state.ts';
 import { coloOf, forwardingFor, type IncomingRequest } from './request-context.ts';
 import { lookAtScopeOf } from './scope-look.ts';
-import type { EdgeContext, RequestTimings, StaticFileContext } from './strategies/context.ts';
+import { edgeContextFor, type RequestTimings } from './strategies/context.ts';
 import { edgeStrategyRegistry } from './strategies/registry.ts';
 import { answeredUnavailable, terminalObserver } from './terminal-outcome.ts';
 
+export {
+  type DocumentRecordHint,
+  type DocumentRecordTarget,
+  MAX_PREFETCHED_RECORD_BYTES,
+  type PrefetchedDocumentRecord,
+  startDocumentRecordPrefetch,
+} from './cache/document-record-prefetch.ts';
 export type { PointerReads, PointerRequest } from './preview/pointer-request.ts';
 export { requestManifestView, startReads } from './preview/pointer-request.ts';
 
@@ -104,6 +111,7 @@ export interface RoutingInput {
   readonly host: EdgeHost;
   readonly state: PreviewState;
   readonly timings: RequestTimings;
+  readonly documentRecordHint?: DocumentRecordHint | undefined;
   /**
    * The request routed again from the pointer KV holds now, past this isolate's copy: a live
    * request's way back when the Workers it was served by (`served`) are gone (`answeredAgain`, in
@@ -247,52 +255,6 @@ function passthroughFor(
 /** Serve the pointer's manifest as soon as the answer's required reads have arrived. */
 export function serveFromPointer(input: PointerRequest, reads?: PointerReads): Promise<Response> {
   return servePointerRequest(input, routeRequest, reads);
-}
-
-/** Everything a handler may touch, once the manifest is known. */
-function edgeContextFor(
-  input: RoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): EdgeContext;
-function edgeContextFor(
-  input: ManifestRoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): StaticFileContext;
-function edgeContextFor(
-  input: ManifestRoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): StaticFileContext {
-  const { request, env, ctx, runtime, host, state, servedAgain } = input;
-  return {
-    env,
-    ctx,
-    runtime,
-    host,
-    forwarding,
-    app: state.app,
-    originalUrl: undefined,
-    policy: state.policy,
-    cspNonce: state.cspNonce,
-    cspNonceMode: state.cspNonceMode,
-    cspStrictDynamic: state.cspStrictDynamic,
-    cspReportingPath: state.cspReportingPath,
-    cacheApi: state.cacheApi,
-    cacheApiRetention: state.cacheApiRetention,
-    extendedRecordCopies: wantsExtendedRecordCopies(input),
-    privateDelivery: state.privateDelivery,
-    assetMaxBytes: manifest.assetPolicy.maxBytes,
-    projectId: state.projectId,
-    manifestId: state.manifestId,
-    colo: coloOf(request),
-    validated: state.validated,
-    demotedRoutes: state.demotedRoutes,
-    timings: input.timings,
-    // As a passthrough's (`passthroughFor`).
-    ...(servedAgain !== undefined && { whenGone: () => servedAgain(state.app) }),
-  };
 }
 
 /**
