@@ -327,7 +327,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ### Go Route Handler
 
-Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし、`app/**/route.go` を追加します（[Next.js の Go Route Handler 仕様][go-route-ref]）。ビルド環境には Go 1.24 以降を用意し、`next build` の前にアプリの Go 依存モジュールを取得してください。[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
+Next.js `16.5.0`（`16.5.0-rc.5` でも検証済み）と Turbopack で `experimental.goRoutes` を有効にし、`app/**/route.go` を追加します（[Next.js の Go Route Handler 仕様][go-route-ref]）。ビルド環境には Go 1.24 以降を用意し、`next build` の前にアプリの Go 依存モジュールを取得してください。[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
 
 アダプターは Adapter API の出力から Go ルートを特定し、`GOOS=js GOARCH=wasm` 向けにコンパイルします。middleware と rewrite の適用後、選択されたハンドラーには転送先の URL とリクエスト本文が `net/http` を通じて届き、`http.Flusher` で処理の途中から応答を送れます。Go の実行状態はリクエストごとに独立します。複数の app Worker にルーティングできるホストでは、Go と JavaScript が混在するアプリの Wasm を専用の Worker に配置し、JavaScript のルートが独立して起動できるようにします。
 
@@ -342,7 +342,7 @@ Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし�
 
 </details>
 
-[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ### Workers で Go Proxy を実行する
 

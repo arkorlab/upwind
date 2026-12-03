@@ -109,13 +109,13 @@ export const FIXTURE_COVERAGE = {
   },
   'next-go-routes-single': {
     sourceFixture: 'next-go-routes',
-    proofVersions: [NEXT_GO_RC5],
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-go-routes': {
     adapterFile: ADAPTER_FILE,
-    proofVersions: [NEXT_GO_RC5],
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },

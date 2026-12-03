@@ -327,7 +327,7 @@ The adapter's README lists [every field it reads from Next.js](packages/adapter/
 
 ### Go Route Handlers
 
-With Next.js `16.5.0-rc.5` and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` ([Next.js reference][go-route-ref]). Install Go 1.24 or newer, and make the app's Go dependencies available before running `next build`. Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go; its response headers name the Go version and the compilation target.
+With Next.js `16.5.0` (also tested with `16.5.0-rc.5`) and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` ([Next.js reference][go-route-ref]). Install Go 1.24 or newer, and make the app's Go dependencies available before running `next build`. Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go; its response headers name the Go version and the compilation target.
 
 The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARCH=wasm`. After middleware and rewrites, the selected handler receives the destination URL and the request body through `net/http`, and can use `http.Flusher` to start a response while it continues writing. Each request has its own Go execution state. On hosts that route to separate app Workers, a mixed app keeps its Go module in a Worker of its own, so JavaScript routes can start independently.
 
@@ -342,7 +342,7 @@ The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARC
 
 </details>
 
-[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ### Go Proxy on Workers
 
