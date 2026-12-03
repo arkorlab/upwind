@@ -102,6 +102,21 @@ describe('go Proxy Function placement', () => {
     expect(placed.guest?.wasm).toStrictEqual([COMPILED.wasmPath]);
   });
 
+  it.each(['has', 'missing'] as const)(
+    'applies the routing pattern checks before projecting %s',
+    async (field) => {
+      const rule = {
+        ...PATH,
+        [field]: [{ type: 'header' as const, key: 'x-marker', value: '(a+)+' }],
+      };
+
+      await expect(
+        middlewarePlacement(GO, COMPILED, [rule], { outDir, distDir: outDir, bypassToken: BYPASS }),
+      ).rejects.toThrow('unusable condition pattern');
+      await expect(readdir(outDir)).resolves.toStrictEqual([]);
+    },
+  );
+
   it('preserves the original JS middleware and creates no Go files for builds without Go Proxy', async () => {
     const output = { ...GO, runtime: 'nodejs' } as const;
     const options = { outDir, distDir: outDir, bypassToken: undefined };

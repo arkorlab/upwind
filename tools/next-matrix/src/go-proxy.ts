@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 
 import type { DeploymentBundle } from '@stayingupwind/core/bundle';
 
+import { freePort } from './free-port.ts';
 import { withNativeGoApp } from './go-routes-native.ts';
 import { workerSpec } from './worker-function.ts';
 
 const OK = 200;
+const MULTIPLE_CHOICES = 300;
 const TEMPORARY_REDIRECT = 307;
 const BAD_REQUEST = 400;
 const TEAPOT = 418;
 const TIMEOUT_MS = 15_000;
+const STARTUP_POLL_MS = 25;
 const FORWARDED = 'x-go-proxy';
 const VISITED = 'visited';
 
@@ -19,6 +26,47 @@ function request(origin: URL, pathname: string, init?: RequestInit): Promise<Res
     signal: AbortSignal.timeout(TIMEOUT_MS),
     ...init,
   });
+}
+
+async function choiceResponse(origin: URL) {
+  const response = await request(origin, '/probe/choices', {
+    headers: { 'x-run': 'yes' },
+    redirect: 'manual',
+  });
+  return {
+    status: response.status,
+    location: new URL(response.headers.get('location') ?? '', origin).pathname,
+    body: await response.text(),
+  };
+}
+
+// Next's standalone Adapter API executable returns terminal 300 bodies. next start has
+// an extra middleware transport that discards them, so use the executable as the oracle.
+async function nativeChoices(project: string) {
+  const executable = await readFile(path.join(project, '.next/go-proxy-executable.txt'), 'utf8');
+  const port = await freePort();
+  const origin = new URL(`http://127.0.0.1:${String(port)}`);
+  const server = spawn(executable, [], {
+    env: { ...process.env, PORT: String(port) },
+    stdio: 'inherit',
+  });
+  const closed = once(server, 'close');
+  try {
+    await once(server, 'spawn');
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    for (;;) {
+      try {
+        return await choiceResponse(origin);
+      } catch (error) {
+        if (!(error instanceof TypeError) || server.exitCode !== null || server.signalCode !== null)
+          throw error;
+        await setTimeout(STARTUP_POLL_MS, undefined, { signal: timeout });
+      }
+    }
+  } finally {
+    server.kill();
+    await closed;
+  }
 }
 
 async function actionsHold(origin: URL, conditional: boolean): Promise<void> {
@@ -96,6 +144,13 @@ async function goProxyHolds(
   const stack = await startStack({ bundleDir: out });
   try {
     await actionsHold(stack.url, conditional);
+    const expected = await nativeChoices(path.dirname(out));
+    assert.deepEqual(expected, {
+      status: MULTIPLE_CHOICES,
+      location: '/site/inspect',
+      body: 'HTML or JSON',
+    });
+    assert.deepEqual(await choiceResponse(stack.url), expected);
     if (conditional) {
       // Next's native PORT adapter validates Go routes even when their path skips the proxy.
       const route = await request(stack.url, '/go', { headers: { cookie: 'gate=one; gate=two' } });

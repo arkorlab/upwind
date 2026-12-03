@@ -80,19 +80,32 @@ describe('edgeServablePrerenders', () => {
     const fixture = fixtureBundle();
     const bundle = deploymentBundleSchema.parse({
       ...fixture,
-      prerenders: fixture.prerenders.map((prerender) =>
-        prerender.id === '/index.rsc' || prerender.id === '/stream'
+      prerenders: fixture.prerenders.map((prerender) => {
+        return prerender.id === '/index.rsc' || prerender.id === '/stream'
           ? { ...prerender, response: 'empty', compute: 'dynamic' }
-          : prerender,
-      ),
+          : prerender;
+      }),
     });
+
     expect(ids(edgeServablePrerenders(bundle))).toContain('/');
     expect(ids(completePrerenders(bundle))).not.toContain('/');
     expect(routePayloads(bundle, { complete: true })).toStrictEqual([]);
+
     const seeds = ids(cacheablePrerenders(bundle));
+
     expect(seeds).toContain('/');
     expect(seeds).not.toContain('/index.rsc');
     expect(seeds).not.toContain('/stream');
+  });
+
+  it('requires request-time rendering for a dynamic output even if a build includes a body', async () => {
+    const prerender = { ...rootPrerender(), compute: 'dynamic' as const };
+    const seed = seedRouteFor(fixtureBundle(), prerender, {
+      scopeId: 'dpl_dynamic',
+      generatedAt: 1_800_000_000_000,
+    });
+
+    await expect(seed).resolves.toBeUndefined();
   });
 
   it('serves the pages with a shell and the state that resumes it, and the reachable class shell', () => {

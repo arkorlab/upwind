@@ -118,10 +118,12 @@ describe("a deployment's Workers", () => {
 
     const kept = bundleOf(FUNCTION, bundle);
 
-    expect(() => { refuseMissingGoProxy(kept, 'shop', [guest]); }).not.toThrow();
-    expect(() => { refuseMissingGoProxy(kept, 'shop', [runtime.scriptName]); }).toThrow(
-      /Go Proxy guest/u,
-    );
+    expect(() => {
+      refuseMissingGoProxy(kept, 'shop', [guest]);
+    }).not.toThrow();
+    expect(() => {
+      refuseMissingGoProxy(kept, 'shop', [runtime.scriptName]);
+    }).toThrow(/Go Proxy guest/u);
   });
 
   it('are one app Function where the build did not split', () => {

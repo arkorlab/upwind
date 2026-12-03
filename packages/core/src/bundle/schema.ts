@@ -1,4 +1,3 @@
-import { GO_PROXY_BUNDLE_VERSION, GO_PROXY_SPLIT_BUNDLE_VERSION, isGoProxyBundleVersion } from './go-proxy-version.ts';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '../cache/static-page-version.ts';
 import { cronsSchema } from '../cron/schema.ts';
 import { checkedImagesConfigSchema } from '../images/build.ts';
@@ -38,6 +37,11 @@ import {
   workerFunctionSchema,
 } from './function-contract.ts';
 import { gateIssues } from './gate-conditions.ts';
+import {
+  GO_PROXY_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
+  isGoProxyBundleVersion,
+} from './go-proxy-version.ts';
 import { workerClassIssues } from './worker-classes.ts';
 
 export { type BlobRef, blobRefSchema } from './blob.ts';
@@ -122,7 +126,8 @@ const SPLIT_VERSIONS: ReadonlySet<number> = new Set([
 ]);
 /** The versions of a bundle that says how its Functions fill a header's references. */
 const ONE_PASS_VERSIONS: ReadonlySet<number> = new Set([
-  GO_PROXY_BUNDLE_VERSION, GO_PROXY_SPLIT_BUNDLE_VERSION,
+  GO_PROXY_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
   CLOUDFLARE_WORKFLOW_BUNDLE_VERSION,
   CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
   CONTAINER_BUNDLE_VERSION,
@@ -475,7 +480,8 @@ const bundleSchema = z.object({
     CONTAINER_SPLIT_BUNDLE_VERSION,
     NATIVE_FUNCTION_BUNDLE_VERSION,
     NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION,
-    GO_PROXY_BUNDLE_VERSION, GO_PROXY_SPLIT_BUNDLE_VERSION,
+    GO_PROXY_BUNDLE_VERSION,
+    GO_PROXY_SPLIT_BUNDLE_VERSION,
   ]),
   deploymentId: deploymentIdSchema,
   nextVersion: z.string().min(1),
@@ -722,7 +728,11 @@ export const deploymentBundleSchema = bundleSchema
     // One without the other is a bundle a host cannot act on: a route with no Function to deliver
     // to, or a Function nothing says how to reach.
     if (isGoProxyBundleVersion(bundle.v) !== (bundle.middleware?.runtime === 'go')) {
-      ctx.addIssue({ code: 'custom', message: 'Go Proxy requires bundle version 13 or 14, and only a Go Proxy uses those versions' });
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Go Proxy requires bundle version 13 or 14, and only a Go Proxy uses those versions',
+      });
     }
     if (bundle.middleware?.runtime === 'go' && bundle.functions.middleware === undefined) {
       ctx.addIssue({ code: 'custom', message: 'Go Proxy requires a middleware Function' });

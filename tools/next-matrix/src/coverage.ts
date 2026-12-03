@@ -67,8 +67,8 @@ export interface FixtureCoverage {
   readonly goProxyFile?: string;
   /** A fixture may configure the built adapter with its own generic host hooks. */
   readonly adapterFile?: string;
-  /** A dedicated proof: opt in with `--fixture` and use exactly this resolved Next.js version. */
-  readonly proofVersion?: string;
+  /** A dedicated proof: opt in with `--fixture` and use one of these resolved Next.js versions. */
+  readonly proofVersions?: readonly string[];
   /** The physical output in dependency records; omitted for the usual `.next/`. */
   readonly buildDirectory?: string;
   /** Every patch a build of this fixture has to apply, in one Function or the other. */
@@ -94,12 +94,14 @@ const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as c
 
 export const FIXTURE_COVERAGE = {
   'next-go-proxy': {
-    proofVersion: '16.5.0-rc.6',
+    adapterFile: ADAPTER_FILE,
+    proofVersions: ['16.5.0-rc.6', '16.5.0'],
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-go-proxy-path': {
-    proofVersion: NEXT_GO_RC5,
+    adapterFile: ADAPTER_FILE,
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
     sourceFixture: 'next-go-proxy',
     goProxyFile: 'proxy-path.go.fixture',
     expected: GO_ROUTE_PATCHES,
@@ -107,13 +109,13 @@ export const FIXTURE_COVERAGE = {
   },
   'next-go-routes-single': {
     sourceFixture: 'next-go-routes',
-    proofVersion: NEXT_GO_RC5,
+    proofVersions: [NEXT_GO_RC5],
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-go-routes': {
     adapterFile: ADAPTER_FILE,
-    proofVersion: NEXT_GO_RC5,
+    proofVersions: [NEXT_GO_RC5],
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
@@ -147,13 +149,13 @@ export const FIXTURE_COVERAGE = {
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-large-prerender-bodies': {
-    proofVersion: '16.4.5',
+    proofVersions: ['16.4.5'],
     adapterFile: ADAPTER_FILE,
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-twoslash': {
-    proofVersion: '16.4.5',
+    proofVersions: ['16.4.5'],
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },

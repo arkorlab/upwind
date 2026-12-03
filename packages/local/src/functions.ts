@@ -182,6 +182,19 @@ function functionWorker(
   };
 }
 
+function withGoProxy(bindings: FunctionBindings, service: string): FunctionBindings {
+  const taken =
+    [...bindings.text, ...bindings.services].some(({ name }) => name === GO_PROXY_BINDING) ||
+    [bindings.stores?.kvNamespaces, bindings.stores?.r2Buckets, bindings.stores?.d1Databases].some(
+      (store) => store !== undefined && Object.hasOwn(store, GO_PROXY_BINDING),
+    );
+  if (taken) throw new Error(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
+  return {
+    ...bindings,
+    services: [...bindings.services, { name: GO_PROXY_BINDING, service }],
+  };
+}
+
 /**
  * The deployment's Functions as Workers of the stack, from the build's own blobs: every app
  * Function, the first (`app`) first, and the middleware's where the build has one — each given the
@@ -225,13 +238,7 @@ export function deploymentFunctions(
   const guest = goProxyGuest(bundle);
   const guestName =
     guest === 'goProxy' ? `${SCRIPT_PREFIX}go-proxy` : `${SCRIPT_PREFIX}${MIDDLEWARE}`;
-  const callerBindings =
-    guest === undefined
-      ? appBindings
-      : {
-          ...appBindings,
-          services: [...appBindings.services, { name: GO_PROXY_BINDING, service: guestName }],
-        };
+  const callerBindings = guest === undefined ? appBindings : withGoProxy(appBindings, guestName);
   const workers = apps.map((app) =>
     functionWorker(blobs, app.scriptName, app.spec, callerBindings),
   );

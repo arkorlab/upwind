@@ -1,3 +1,4 @@
+import { REDIRECT_STATUSES } from '@stayingupwind/core/request';
 import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination.js';
 
 import {
@@ -113,7 +114,7 @@ function proxyResponse(response, signal, context) {
   const isControl =
     headers.has('x-middleware-next') ||
     headers.has('x-middleware-rewrite') ||
-    (status >= 300 && status < 400 && headers.has('location'));
+    (REDIRECT_STATUSES.has(status) && headers.has('location'));
   if (!isControl) return response;
   // As in Next's native middleware transport, drain a control response so the Go
   // writer can finish. Its body is discarded, including net/http.Redirect's HTML.

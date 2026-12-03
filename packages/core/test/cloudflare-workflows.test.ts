@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { cloudflareWorkflowDeclarationsSchema } from '../src/bundle/cloudflare-workflows.ts';
+import { GO_PROXY_BUNDLE_VERSION } from '../src/bundle/go-proxy-version.ts';
 import { bundleBlobs, deploymentBundleSchema } from '../src/bundle/schema.ts';
+import { GO_PROXY_BINDING } from '../src/paas/go-proxy.ts';
 import { resourcesOf, RESOURCES_MANIFEST_BINDING } from '../src/paas/resources.ts';
 import { createId } from '../src/util/index.ts';
 
@@ -14,6 +16,7 @@ const fn = {
   compatibilityDate: '2026-09-15',
   compatibilityFlags: [],
 };
+
 function bundle() {
   return {
     v: 9,
@@ -68,6 +71,27 @@ describe('cloudflare Workflow bundle and resource contracts', () => {
     expect(cloudflareWorkflowDeclarationsSchema.parse(declarations)).toStrictEqual(declarations);
     expect(cloudflareWorkflowDeclarationsSchema.safeParse([declaration, declaration]).success).toBe(
       false,
+    );
+  });
+
+  it.each([
+    ['cloudflareWorkflows', 9],
+    ['durableObjects', 5],
+  ] as const)('reserves the private Go binding in %s only in a Go Proxy bundle', (kind, v) => {
+    const base = bundle();
+    const declarations = [{ ...declaration, name: GO_PROXY_BINDING }];
+    const functions = { app: fn, [kind]: { [GO_PROXY_BINDING]: fn } };
+    const ordinary = { ...base, v, cloudflareWorkflows: undefined, [kind]: declarations, functions };
+    const go = {
+      ...ordinary,
+      v: GO_PROXY_BUNDLE_VERSION,
+      middleware: { runtime: 'go', matchers: [] },
+      functions: { ...functions, middleware: fn },
+    };
+
+    expect(deploymentBundleSchema.safeParse(ordinary).success).toBe(true);
+    expect(() => deploymentBundleSchema.parse(go)).toThrow(
+      `Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`,
     );
   });
 

@@ -21,14 +21,26 @@ describe('worker Function compatibility contract', () => {
     const guest = { ...worker, modules: [{ name: 'proxy.wasm', type: 'wasm', blob }] };
     const functions = { ...base.functions, middleware: worker, goProxy: guest };
     const middleware = { runtime: 'go', matchers: [] };
-    const input = { ...base, v: GO_PROXY_BUNDLE_VERSION, routerReferences: 'one-pass', middleware, functions };
+    const input = {
+      ...base,
+      v: GO_PROXY_BUNDLE_VERSION,
+      routerReferences: 'one-pass',
+      middleware,
+      functions,
+    };
     const bundle = deploymentBundleSchema.parse(input);
 
     expect(bundleBlobs(bundle).get(blob.sha256)).toStrictEqual(blob);
-    expect(deploymentBundleSchema.safeParse({ ...input, middleware: undefined }).success).toBe(false);
-    expect(deploymentBundleSchema.safeParse({ ...input, functions: base.functions }).success).toBe(false);
+    expect(deploymentBundleSchema.safeParse({ ...input, middleware: undefined }).success).toBe(
+      false,
+    );
+    expect(deploymentBundleSchema.safeParse({ ...input, functions: base.functions }).success).toBe(
+      false,
+    );
     expect(deploymentBundleSchema.safeParse({ ...input, v: 3 }).success).toBe(false);
-    expect(deploymentBundleSchema.safeParse({ ...input, v: GO_PROXY_SPLIT_BUNDLE_VERSION }).success).toBe(false);
+    expect(
+      deploymentBundleSchema.safeParse({ ...input, v: GO_PROXY_SPLIT_BUNDLE_VERSION }).success,
+    ).toBe(false);
   });
 
   it('accepts every allowlisted compatibility flag individually and in combinations', () => {

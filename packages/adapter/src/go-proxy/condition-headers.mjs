@@ -35,7 +35,7 @@ export function goProxyConditionHeadersValid(headers, conditionHeaders, conditio
   }
   const cookie = headers.get('cookie');
   if (cookie === null || conditionCookies.length === 0) return true;
-  if (cookie.includes(',')) return false;
+  if (cookie.includes(',') || excludedGoProxyHeader('cookie', nominated)) return false;
   const seen = new Set();
   for (const pair of cookie.split(';')) {
     const name = pair.split('=', 1)[0].trim();

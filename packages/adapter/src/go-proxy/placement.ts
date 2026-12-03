@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { DeploymentBundle, Route } from '@stayingupwind/core/bundle';
+import { type DeploymentBundle, type Route, routeSchema } from '@stayingupwind/core/bundle';
 import { MIDDLEWARE_ONLY_HEADER } from '@stayingupwind/core/paas';
 import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 import * as z from '@stayingupwind/core/schema';
@@ -136,7 +136,9 @@ export async function middlewarePlacement(
   if (output?.runtime === 'go') {
     if (compiled === undefined)
       throw new Error('@stayingupwind/adapter: missing compiled Go Proxy');
-    return placeGoProxy(output, compiled, matchers, options);
+    // Candidate rules omit conditions from the published routing table. Validate the original
+    // rules before embedding their patterns in the Worker that evaluates them.
+    return placeGoProxy(output, compiled, z.array(routeSchema).parse(matchers), options);
   }
   let parts: MiddlewareParts;
   if (output === undefined) {

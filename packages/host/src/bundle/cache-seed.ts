@@ -223,8 +223,18 @@ function artifactOf(
   };
 }
 
+type MaterializedPrerender = Prerender & {
+  body: NonNullable<Prerender['body']>;
+  compute?: Exclude<Prerender['compute'], 'dynamic'>;
+};
+
+/** In Next 16.5 a dynamic output renders its first bytes at request time. */
+function hasSeedBody(prerender: Prerender): prerender is MaterializedPrerender {
+  return prerender.body !== undefined && prerender.compute !== 'dynamic';
+}
+
 function outputOf(
-  prerender: Prerender,
+  prerender: MaterializedPrerender,
   representationKey: string,
   artifacts: SeedArtifact[],
   htmlSize: number | null,
@@ -249,7 +259,10 @@ function outputOf(
  * (`@stayingupwind/core/bundle`): a bundle does not hold a pathname to one prerender, and another
  * group's prerender of the same data pathname holds the props of another render.
  */
-export function pagesDataOf(bundle: DeploymentBundle, prerender: Prerender): Prerender | undefined {
+export function pagesDataOf(
+  bundle: DeploymentBundle,
+  prerender: Prerender,
+): MaterializedPrerender | undefined {
   const pathname = pagesDataPathnameUnder(
     bundle.buildId,
     bundle.config.basePath,
@@ -257,13 +270,13 @@ export function pagesDataOf(bundle: DeploymentBundle, prerender: Prerender): Pre
   );
   const candidates = indexOf(bundle)
     .prerenders.get(pathname)
-    ?.filter((twin) => {
+    ?.filter((twin): twin is MaterializedPrerender => {
       return (
         twin.route === prerender.route &&
         twin.groupId === prerender.groupId &&
         (indexOf(bundle).staticPages.get(prerender) !== FALLBACK_PRIVACY ||
           twin.parentOutputId === prerender.parentOutputId) &&
-        twin.body !== undefined
+        hasSeedBody(twin)
       );
     });
   return indexOf(bundle).staticPages.get(prerender) === FALLBACK_PRIVACY && candidates?.length !== 1
@@ -275,9 +288,9 @@ export function pagesDataOf(bundle: DeploymentBundle, prerender: Prerender): Pre
 function outputsOf(
   bundle: DeploymentBundle,
   kind: RouteEntryKind,
-  prerender: Prerender,
-  body: NonNullable<Prerender['body']>,
+  prerender: MaterializedPrerender,
 ): SeedOutput[] {
+  const { body } = prerender;
   if (kind === 'app-route') {
     return [outputOf(prerender, 'route-body', [artifactOf('route-body', body)], null)];
   }
@@ -297,7 +310,7 @@ function outputsOf(
     ...(staticPagePrivacy !== undefined && { staticPagePrivacy }),
   };
   const data = kind === 'pages' ? pagesDataOf(bundle, prerender) : undefined;
-  if (data?.body === undefined) {
+  if (data === undefined) {
     return [document];
   }
   return [
@@ -325,8 +338,10 @@ export async function seedRouteFor(
   ctx: SeedContext,
   patterns: BuildPatternMatcher = new BuildPatternBudget(),
 ): Promise<SeededRoute | undefined> {
-  const { body } = prerender;
-  if (body === undefined || indexOf(bundle, patterns).kinds.get(prerender.route) === 'pages-api') {
+  if (
+    !hasSeedBody(prerender) ||
+    indexOf(bundle, patterns).kinds.get(prerender.route) === 'pages-api'
+  ) {
     return undefined;
   }
   const kind = prerenderEntryKind(bundle, prerender);
@@ -371,7 +386,7 @@ export async function seedRouteFor(
       status: prerender.initialStatus ?? HTTP_OK,
       headers,
       tags: seededTagsOf(bundle, prerender, kind, derived.entryId),
-      outputs: outputsOf(bundle, kind, prerender, body),
+      outputs: outputsOf(bundle, kind, prerender),
       dependencyCoverage: 'complete',
     },
   };

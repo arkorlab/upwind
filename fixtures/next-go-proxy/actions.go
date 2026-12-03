@@ -12,6 +12,10 @@ func respond(w http.ResponseWriter, r *http.Request) {
 	case "/site/probe/direct":
 		w.WriteHeader(http.StatusTeapot)
 		io.WriteString(w, "from Go")
+	case "/site/probe/choices":
+		w.Header().Set("Location", "/site/inspect")
+		w.WriteHeader(http.StatusMultipleChoices)
+		io.WriteString(w, "HTML or JSON")
 	case "/site/probe/redirect":
 		http.Redirect(w, r, "/site/inspect", http.StatusTemporaryRedirect)
 	case "/site/probe/rewrite":

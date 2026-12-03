@@ -65,6 +65,8 @@ describe('go Proxy entry', () => {
       for (const headers of [
         { cookie: 'session=one; session=two' },
         { cookie: 'session=one, session=two' },
+        { cookie: 'session=two', connection: 'keep-alive, CoOkIe' },
+        { cookie: 'session=other', connection: 'Cookie' },
         { 'x-mode': 'one, two' },
         { connection: 'X-Mode', 'x-mode': 'one' },
       ] as HeadersInit[]) {
@@ -75,6 +77,22 @@ describe('go Proxy entry', () => {
     }
 
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('rejects a combined Accept-Language value only when that header is used as a condition', async () => {
+    const invoke = vi.fn(terminal);
+    const language = { type: 'header', key: 'accept-language' } as const;
+    const checked = createGoProxyHandler([{ ...gate, has: [language] }], invoke, {
+      conditionHeaders: ['accept-language'],
+    });
+    const unchecked = createGoProxyHandler([gate], invoke);
+    const headers = { 'accept-language': 'en-US, en;q=0.9' };
+
+    expect((await checked(new Request(`${origin}/gate`, { headers }))).status).toBe(400);
+    await expect(
+      (await unchecked(new Request(`${origin}/gate`, { headers }))).text(),
+    ).resolves.toBe('proxy');
+    expect(invoke).toHaveBeenCalledTimes(1);
   });
 
   it('checks cookie values using Next decoding and keeps skipped uploads readable', async () => {
@@ -165,6 +183,22 @@ describe('go Proxy entry', () => {
     expect(fields.status).toBe(414);
     expect(bytes.status).toBe(414);
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: 300, expectedBody: 'alternate representations' },
+    { status: 307, expectedBody: null },
+  ])('handles Location response bodies for status $status', async ({ status, expectedBody }) => {
+    const guest = new Response('alternate representations', {
+      status,
+      headers: { location: '/html', 'content-type': 'text/plain' },
+    });
+    const handler = createGoProxyHandler([gate], () => Promise.resolve(guest));
+    const result = await handler(new Request(`${origin}/gate`));
+
+    expect(result.status).toBe(status);
+    expect(result.headers.get('location')).toBe('/html');
+    expect(result.body === null ? null : await result.text()).toBe(expectedBody);
   });
 
   it('retains the guest terminal stream and its representation headers', async () => {

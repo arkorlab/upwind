@@ -512,13 +512,6 @@ export async function collectPrerenders(
   // Which document each output travels with, asked of the bundle by the rule the bundle is read
   // with, so a segment is placed against the same document the host will serve it under.
   const documents = primaryPrerenders(collected.map((each) => each.prerender));
-  // Next 16.5 also classifies a full-route RSC sibling as a page. In a deployment bundle
-  // routeType identifies a group's primary. Keep each sibling's own response and compute.
-  for (const { prerender } of collected) {
-    if (documents.get(prerender.id) !== prerender) {
-      delete prerender.routeType;
-    }
-  }
   const omitBody = pageBodyOmission({
     sources: collected.map(({ output, prerender }) => {
       return {
