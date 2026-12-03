@@ -138,6 +138,14 @@ function group(pathnames: readonly string[], sourceRoute = '/r'): Outputs['prere
   });
 }
 
+/** `built`, each output bypassed on `bypassFor` as the build wrote it. */
+function bypassedOn(
+  built: Outputs['prerenders'],
+  bypassFor: NonNullable<PrerenderOutput['config']['bypassFor']>,
+): Outputs['prerenders'] {
+  return built.map((output) => ({ ...output, config: { ...output.config, bypassFor } }));
+}
+
 describe('collectEntrypoints', () => {
   it('routes a Go output by its prefixed pathname and packages only the Wasm bridge', () => {
     const pathname = '/docs/api/[id]';
@@ -455,17 +463,31 @@ describe('carriedBypassFor', () => {
     ];
 
     expect(carriedBypassFor(conditions)).toStrictEqual(conditions);
-    expect(carriedBypassFor([])).toStrictEqual([]);
   });
 
-  // Next.js 16.5 writes one only for an adapter that declares `supportsPrerenderMethodBypass`.
-  it('refuses a condition on the request method, which no route condition can stand for', () => {
-    const conditions = [
-      { type: 'method' as const, value: 'POST' },
-      { type: 'cookie' as const, key: '__prerender_bypass', value: 'token' },
-    ];
+  it('carries nothing where the build wrote nothing', () => {
+    expect(carriedBypassFor(undefined)).toBeUndefined();
+    expect(carriedBypassFor([])).toBeUndefined();
+  });
 
-    expect(() => carriedBypassFor(conditions)).toThrow(/POST method/u);
+  /**
+   * Next.js 16.5 writes one for an adapter that declares `supportsPrerenderMethodBypass`, as this one
+   * does. No prerender is served to a request of a method but `GET` and `HEAD`, so a condition on
+   * another holds for nothing a prerender's conditions are asked of, and the bundle leaves it out.
+   */
+  it('leaves out a condition on a method no prerender is served for', () => {
+    const cookie = { type: 'cookie' as const, key: '__prerender_bypass', value: 'token' };
+
+    expect(carriedBypassFor([{ type: 'method', value: 'POST' }, cookie])).toStrictEqual([cookie]);
+    expect(carriedBypassFor([{ type: 'method', value: 'post' }])).toBeUndefined();
+    expect(carriedBypassFor([{ type: 'method', value: 'DELETE' }])).toBeUndefined();
+  });
+
+  /** One on a read would bypass the prerender for every request it is served to. */
+  it.each(['GET', 'HEAD', 'get', 'Head'])('refuses a condition on %s, a read', (method) => {
+    expect(() => carriedBypassFor([{ type: 'method', value: method }])).toThrow(
+      `the ${method} method`,
+    );
   });
 });
 
@@ -565,6 +587,44 @@ describe('collectPrerenders', () => {
     expect(prerenders[0]).not.toHaveProperty('body');
     expect(prerenders[0]).not.toHaveProperty('postponed');
     expect(shipped).toStrictEqual([]);
+  });
+
+  /**
+   * What Next.js 16.5 writes for an adapter that declares `supportsPrerenderMethodBypass`: an App
+   * Router page's document and payload bypassed on `POST` in place of a Server Action's header and
+   * a multipart body, beside the user-agent condition a partially prerendered page has. A route
+   * handler's keeps the two. The bundle carries what is left, and nothing where nothing is.
+   */
+  it('carries what is left of a bypass on the method, and a route handler’s as written', async () => {
+    const post = { type: 'method' as const, value: 'POST' };
+    const userAgent = { type: 'header' as const, key: 'user-agent', value: '.*(?:Googlebot).*' };
+    const action = [
+      { type: 'header' as const, key: 'next-action' },
+      { type: 'header' as const, key: 'content-type', value: 'multipart/form-data;.*' },
+    ];
+    const page = bypassedOn(group(['/ppr', '/ppr.rsc'], '/ppr'), [post, userAgent]);
+    const finished = bypassedOn(group(['/static', '/static.rsc'], '/static'), [post]);
+    const handler = bypassedOn(
+      [prerender({ id: '/api', routeType: 'route', response: 'empty', compute: 'blocking' })],
+      action,
+    );
+
+    const { prerenders } = await collectPrerenders({
+      outputs: outputs({ prerenders: [...page, ...finished, ...handler] }),
+      blobs,
+      basePath: '',
+      rsc,
+    });
+
+    expect(prerenders.map((entry) => [entry.pathname, entry.bypassFor])).toStrictEqual([
+      ['/ppr', [userAgent]],
+      ['/ppr.rsc', [userAgent]],
+      ['/static', undefined],
+      ['/static.rsc', undefined],
+      ['/api', action],
+    ]);
+    expect(prerenders[2]).not.toHaveProperty('bypassFor');
+    expect(prerenders[3]).not.toHaveProperty('bypassFor');
   });
 
   /**
