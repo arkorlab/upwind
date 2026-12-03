@@ -6,11 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { compileRustRoute } from '../src/rust-routes/compiler.ts';
 import { watchRustRoutes } from '../src/rust-routes/development.ts';
 import { prepareRustRoutes, RUST_ROUTE_ENTRY } from '../src/rust-routes/entries.ts';
+import type { FixtureCompiler } from './fixtures/rust-compiler-output.ts';
 
-const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
+const compiler = vi.hoisted(() => vi.fn<FixtureCompiler>());
 vi.mock(import('../src/rust-routes/compiler.ts'), async () => {
   const { withCompilerOutput } = await import('./fixtures/rust-compiler-output.ts');
   return { compileRustRoute: withCompilerOutput(compiler) };
@@ -133,7 +133,11 @@ describe('rust route input watches', () => {
 
     await close();
     close = watchRustRoutes(project, extensions, initial);
+    const timersBeforeError = vi.getTimerCount();
     inputWatches().at(-1)?.emit('error', new Error('closing session'));
+
+    expect(vi.getTimerCount()).toBeGreaterThan(timersBeforeError);
+
     const beforeClose = inputWatches().length;
     await close();
 
@@ -475,13 +479,21 @@ describe('rust route input watches', () => {
     12_000,
   );
 
-  it.each(['new file', 'same file', 'new directory', 'missing parent'])(
-    'bounds a failing build that declares a %s each run while confirming distinct known repairs',
-    async (output) => {
+  it.each(
+    ['new file', 'same file', 'new directory', 'missing parent'].flatMap((output) =>
+      ['banner', 'format'].map((repair) => ({ output, repair })),
+    ),
+  )(
+    'bounds a failing build that declares a $output each run and observes a final $repair repair',
+    async ({ output, repair }) => {
       vi.spyOn(console, 'error').mockImplementation(vi.fn());
       const directory = path.dirname(input);
       const banner = path.join(directory, 'banner');
       const format = path.join(directory, 'format');
+      const editingBanner = repair === 'banner';
+      await writeFile(editingBanner ? format : banner, editingBanner ? 'ready' : 'POST');
+      const finalPath = editingBanner ? banner : format;
+      const finalValue = editingBanner ? 'POST' : 'ready';
       // A .rs extension alone does not make a declared data file a Cargo target.
       const stable = path.join(directory, 'last-build.rs');
       await writeFile(stable, '');
@@ -491,7 +503,7 @@ describe('rust route input watches', () => {
       let successes = 0;
       let repairAt = Infinity;
       compiler.mockImplementation(async ({ outputDir }) => {
-        if (existsSync(banner) && (await readFile(format, 'utf8')) === 'ready') {
+        if (existsSync(finalPath) && (await readFile(format, 'utf8')) === 'ready') {
           successes += 1;
           return {
             modulePath: path.join(outputDir, 'route.mjs'),
@@ -509,8 +521,8 @@ describe('rust route input watches', () => {
           else if (output !== 'missing parent') await writeFile(declared, String(failures));
           inputs.push(output === 'missing parent' ? path.join(fresh, 'data') : declared);
           if (failures === repairAt) {
-            // Model two editor writes after the final probe has already read the previous state.
-            await Promise.all([writeFile(banner, 'POST'), writeFile(format, 'ready')]);
+            // Only the input under test changes after the final probe reads the broken state.
+            await writeFile(finalPath, finalValue);
             await delay(80);
           }
         }

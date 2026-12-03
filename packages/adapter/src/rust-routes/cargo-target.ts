@@ -13,8 +13,28 @@ export async function ensureBuildDirectory(directory: string): Promise<void> {
     throw new Error(`Rust route build path must be a directory: ${directory}`);
 }
 
+async function cleanupAfterFailure(cleanup: () => Promise<void>): Promise<void> {
+  try {
+    await cleanup();
+  } catch (error) {
+    console.warn('[upwind] Could not clean up the Rust build cache:', error);
+  }
+}
+
+async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
+  let result: T;
+  try {
+    result = await work();
+  } catch (error) {
+    await cleanupAfterFailure(cleanup);
+    throw error;
+  }
+  await cleanup();
+  return result;
+}
+
 /** A random generation belongs to this invocation until its name is published by the link plan.
- * Previously published caches and deterministic transitions can already be in use elsewhere. */
+ * Previously published caches can already be in use elsewhere. */
 export async function withCargoCache<T>(
   output: string,
   plan: { readonly cache: string | null; readonly isProvisional: () => boolean },
@@ -30,11 +50,12 @@ export async function withCargoCache<T>(
     return use(directory, intermediate);
   }
   await mkdir(directory);
-  try {
-    return await use(directory, intermediate);
-  } finally {
-    if (plan.isProvisional()) await rm(directory, { recursive: true, force: true });
-  }
+  return withCleanup(
+    () => use(directory, intermediate),
+    async () => {
+      if (plan.isProvisional()) await rm(directory, { recursive: true, force: true });
+    },
+  );
 }
 
 async function takeIdleTarget(root: string, idle: string, ticket: string): Promise<string> {
@@ -57,8 +78,8 @@ async function takeIdleTarget(root: string, idle: string, ticket: string): Promi
   await rm(ticket, { force: true });
   const name = `target-${randomUUID()}`;
   const target = path.join(root, name);
-  await mkdir(target);
   await writeFile(ticket, name, { flag: 'wx' });
+  await mkdir(target);
   return target;
 }
 
@@ -87,23 +108,20 @@ export async function withCargoTarget<T>(
   await ensureBuildDirectory(root);
   const idle = path.join(root, 'idle');
   const ticket = path.join(root, `ticket-${randomUUID()}`);
-  try {
-    const target = await takeIdleTarget(root, idle, ticket);
-    let result: T;
-    try {
-      result = await build(target);
-    } catch (error) {
+  return withCleanup(
+    async () => {
+      const target = await takeIdleTarget(root, idle, ticket);
+      let result: T;
       try {
-        await returnTarget(target, triple, idle, ticket);
-      } catch {
-        // Keep the original Cargo error when cleanup also fails.
+        result = await build(target);
+      } catch (error) {
+        await cleanupAfterFailure(() => returnTarget(target, triple, idle, ticket));
+        throw error;
       }
-      throw error;
-    }
-    if (retain?.(result) === false) await rm(target, { recursive: true, force: true });
-    else await returnTarget(target, triple, idle, ticket);
-    return result;
-  } finally {
-    await rm(ticket, { force: true });
-  }
+      if (retain?.(result) === false) await rm(target, { recursive: true, force: true });
+      else await returnTarget(target, triple, idle, ticket);
+      return result;
+    },
+    () => rm(ticket, { force: true }),
+  );
 }

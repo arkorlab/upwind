@@ -37,6 +37,7 @@ vi.mock(import('../src/rust-routes/compiler.ts'), () => {
     compileRustRoute: async ({ sourcePath, outputDir }) => {
       return {
         modulePath: path.join(outputDir, 'route.mjs'),
+        inventory: { directories: [], files: ['route.mjs'] },
         wasmPath: path.join(outputDir, 'route.wasm'),
         methods: [await readFile(sourcePath, 'utf8')],
         inputs: [sourcePath],
@@ -139,7 +140,7 @@ describe('rust wrapper publication', () => {
     await expect(stat(entry, { bigint: true })).resolves.toMatchObject(editor.identity);
   });
 
-  it('preserves edits to an open descriptor while publishing the new wrapper', async () => {
+  it('restores an open descriptor edited while publishing the new wrapper', async () => {
     await prepare();
     await writeFile(source, 'POST');
     const fs = await realFs();
@@ -153,24 +154,69 @@ describe('rust wrapper publication', () => {
         await fs.link(from, to);
       });
 
-      await expect(prepare()).rejects.toThrow(/preserved/u);
-      await expect(readFile(entry, 'utf8')).resolves.toContain('export async function POST(');
-
-      const parent = path.dirname(entry);
-      const recovery = (await readdir(parent)).filter((name) =>
-        name.startsWith('_upwind-recovery-'),
-      );
-
-      expect(recovery).toHaveLength(1);
-
-      const preserved = path.join(parent, recovery[0]!);
-
-      await expect(readFile(preserved, 'utf8')).resolves.toBe(authored);
-      await expect(stat(preserved, { bigint: true })).resolves.toMatchObject({ dev, ino });
+      await expect(prepare()).rejects.toThrow('not an unmodified generated entry');
+      await expect(readFile(entry, 'utf8')).resolves.toBe(authored);
+      await expect(stat(entry, { bigint: true })).resolves.toMatchObject({ dev, ino });
     } finally {
       await editor.close();
     }
   });
+
+  it.each(['competing before link', 'competing after link', 'edited in place'] as const)(
+    'preserves both edits when rollback encounters a wrapper %s',
+    async (race) => {
+      await prepare();
+      await writeFile(source, 'POST');
+      const fs = await realFs();
+      const editor = await fs.open(entry, 'r+');
+      const authored = 'export function OPTIONS() {}';
+      const secondEdit = 'export function PUT() {}';
+      try {
+        const previous = await editor.stat({ bigint: true });
+        let competingIdentity: { dev: bigint; ino: bigint } | undefined;
+        let competingContent: string;
+        vi.mocked(link).mockImplementationOnce(async (from, to) => {
+          await editor.truncate(0);
+          await editor.writeFile(authored);
+          competingContent = await fs.readFile(from, 'utf8');
+          if (race !== 'competing before link') await fs.link(from, to);
+          if (race === 'edited in place') {
+            competingContent = secondEdit;
+            await fs.writeFile(to, competingContent);
+          } else {
+            const competing = await competingFile(competingContent);
+            await fs.rename(competing.file, to);
+          }
+          competingIdentity = await fs.stat(to, { bigint: true });
+          if (race === 'competing before link') await fs.link(from, to);
+        });
+
+        await expect(prepare()).rejects.toThrow('preserved the displaced entry');
+        await expect(readFile(entry, 'utf8')).resolves.toBe(competingContent!);
+        await expect(stat(entry, { bigint: true })).resolves.toMatchObject({
+          dev: competingIdentity!.dev,
+          ino: competingIdentity!.ino,
+        });
+
+        const directory = path.dirname(entry);
+        const recovery = (await readdir(directory)).filter((name) =>
+          name.startsWith('_upwind-recovery-'),
+        );
+
+        expect(recovery).toHaveLength(1);
+
+        const preserved = path.join(directory, recovery[0]!);
+
+        await expect(readFile(preserved, 'utf8')).resolves.toBe(authored);
+        await expect(stat(preserved, { bigint: true })).resolves.toMatchObject({
+          dev: previous.dev,
+          ino: previous.ino,
+        });
+      } finally {
+        await editor.close();
+      }
+    },
+  );
 
   it('rediscovers a restored source without removing its byte-identical new wrapper', async () => {
     await prepare();

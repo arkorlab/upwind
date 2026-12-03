@@ -354,6 +354,8 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 
 対応するメソッドの関数（`get`、`head`、`options`、`post`、`put`、`patch`、`delete`）だけを公開します。関数は非同期にもでき、Fetch のリクエストと App Router のパラメーターを受け取ります。`HEAD` と `OPTIONS` の既定の応答は Next.js が生成します。アップロードやレスポンスをストリーミングするには、本文の `ReadableStream` をそのまま渡します。上の例は Upwind が用意した固定バージョンの依存を使います。crate を追加する場合はルートと同じ場所に `Cargo.toml` を置き、`[lib]` の `path` に `route.rs`、`crate-type` に `["cdylib"]` を指定し、パッケージまたは workspace の `Cargo.lock` をコミットしてください。
 
+Pages Router の開発サーバーを起動した後で初めて `app/` または `src/app/` を作成した場合は、`next dev` を再起動すると新しいルートにアクセスできます。すでに App Router ディレクトリがある場合は、サーバーの実行中に Rust ルートを追加できます。[Next.js 開発サーバーのルーティング実装](https://github.com/vercel/next.js/blob/v16.5.0/packages/next/src/server/lib/router-utils/setup-dev-bundler.ts#L428-L430)
+
 `next dev` では、別のルートのビルド中でも、`route.rs`、ローカルの Cargo マニフェスト、ビルドスクリプトなどの Cargo ターゲットのソースを保存すると再コンパイルします。失敗したビルドがソースツリーに書き込む場合、自動再試行の回数には上限があります。失敗したビルド中に Cargo のソースが変わり、再試行が16回連続すると、警告を表示して自動再試行を停止します。ビルドが止まってから入力ファイルを保存すると再開します。ビルド成果物は `OUT_DIR` に書き込み、外部の入力は `cargo::rerun-if-changed` で宣言してください。[Cargo のビルドスクリプト](https://doc.rust-lang.org/cargo/reference/build-scripts.html#outputs-of-the-build-script)
 
 追跡中のシンボリックリンクの参照先が変わると、`.upwind/rust-routes/<route>/linked-cargo/` に新しい Cargo キャッシュが作られ、以前のビルドのキャッシュも保持されます。

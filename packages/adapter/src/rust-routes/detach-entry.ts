@@ -124,7 +124,7 @@ export async function openOwnedEntry(file: string): Promise<OpenEntry | undefine
   }
 }
 
-export async function withStagedFile<T>(
+async function withStagedFile<T>(
   file: string,
   content: string,
   install: (temporary: string) => Promise<T>,
@@ -185,19 +185,30 @@ async function claimEntry(file: string, expected: EntryVersion): Promise<string>
   return detached;
 }
 
-async function verifyClaim(file: string, detached: string, expected: EntryVersion): Promise<void> {
+async function verifyClaim(
+  file: string,
+  detached: string,
+  expected: EntryVersion,
+  rollback?: () => Promise<void>,
+): Promise<void> {
   const moved = await lstat(detached, { bigint: true });
-  if (moved.isDirectory()) return preserveDisplacedDirectory(file, detached);
-  if (moved.isFile() && identity(moved) === expected.identity) {
+  try {
+    if (
+      moved.isFile() &&
+      identity(moved) === expected.identity &&
+      (await readFile(detached, 'utf8')) === expected.content
+    )
+      return;
+    throw changed(file);
+  } catch (error) {
     try {
-      if ((await readFile(detached, 'utf8')) === expected.content) return;
-    } catch (error) {
-      await restoreDisplacedFile(file, detached);
-      throw error;
+      await rollback?.();
+    } finally {
+      if (moved.isDirectory()) await preserveDisplacedDirectory(file, detached);
+      else await restoreDisplacedFile(file, detached);
     }
+    throw error;
   }
-  await restoreDisplacedFile(file, detached);
-  throw changed(file);
 }
 
 async function installWrapper(file: string, temporary: string, content: string): Promise<boolean> {
@@ -235,7 +246,12 @@ export async function replaceEntry(
     }
     if (detached !== undefined && previous !== undefined) {
       // An editor with an open handle can still save to the displaced file during installation.
-      await verifyClaim(file, detached, previous);
+      // Only the publisher that installed this inode may withdraw it. The same claim protocol
+      // protects a third-party replacement or an edit to the new wrapper during rollback.
+      const rollback = installed
+        ? () => removeOrphan(file, { identity: version, content }, recovery)
+        : undefined;
+      await verifyClaim(file, detached, previous, rollback);
       await retireClaim(file, detached, recovery);
     }
     return installed ? version : undefined;

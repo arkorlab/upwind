@@ -1,3 +1,4 @@
+import { watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -5,15 +6,17 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { compileRustRoute } from '../src/rust-routes/compiler.ts';
 import { watchRustRoutes } from '../src/rust-routes/development.ts';
 import { prepareRustRoutes, RUST_ROUTE_ENTRY } from '../src/rust-routes/entries.ts';
+import type { FixtureCompiler } from './fixtures/rust-compiler-output.ts';
 
-const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
+const compiler = vi.hoisted(() => vi.fn<FixtureCompiler>());
 vi.mock(import('../src/rust-routes/compiler.ts'), async () => {
   const { withCompilerOutput } = await import('./fixtures/rust-compiler-output.ts');
   return { compileRustRoute: withCompilerOutput(compiler) };
 });
+
+vi.mock(import('node:fs'), { spy: true });
 
 describe('rust route source and dependency edits', () => {
   const extensions = ['js'];
@@ -24,6 +27,7 @@ describe('rust route source and dependency edits', () => {
 
   beforeEach(async () => {
     compiler.mockReset();
+    vi.mocked(watch).mockClear();
     vi.spyOn(console, 'error').mockImplementation(vi.fn());
     project = await mkdtemp(path.join(tmpdir(), 'upwind-rust-source-edits-'));
     app = path.join(project, 'app');
@@ -154,6 +158,9 @@ describe('rust route source and dependency edits', () => {
     await writeFile(other, 'broken');
     await writeFile(target, '');
     await writeFile(source, 'GET');
+    const savedSource = path.join(project, 'editor', 'saved-route');
+    await mkdir(path.dirname(savedSource));
+    await writeFile(savedSource, 'POST');
     const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
     const finalAttempt = 17;
     const finishAttempt = Promise.withResolvers<undefined>();
@@ -195,7 +202,17 @@ describe('rust route source and dependency edits', () => {
         },
         { timeout: 20_000 },
       );
-      await writeFile(source, 'POST');
+      // Observe the very same FSWatcher that queues the save. An independent watcher
+      // could deliver its notification first and release the Cargo call too early.
+      const calls = vi.mocked(watch).mock;
+      const result = calls.results[calls.calls.findLastIndex(([directory]) => directory === app)];
+      if (result?.type !== 'return') throw new Error('missing app directory watcher');
+      const saved = vi.fn();
+      result.value.on('change', saved);
+      await rename(savedSource, source);
+      await vi.waitFor(() => {
+        expect(saved).toHaveBeenCalledWith('rename', path.basename(source));
+      });
     } finally {
       finishAttempt.resolve(undefined);
     }

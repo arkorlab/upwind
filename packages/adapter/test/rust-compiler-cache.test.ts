@@ -14,10 +14,15 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withCargoTarget } from '../src/rust-routes/cargo-target.ts';
 import { compileRustRoute } from '../src/rust-routes/compiler.ts';
+
+vi.mock(import('node:fs/promises'), async (original) => {
+  const fs = await original();
+  return { ...fs, writeFile: vi.fn(fs.writeFile) };
+});
 
 const run = promisify(execFile);
 const triple = 'wasm32-unknown-unknown';
@@ -49,6 +54,38 @@ describe('incremental Cargo targets', () => {
 
   afterEach(async () => {
     await rm(project, { recursive: true, force: true });
+  });
+
+  it('leaves no unreachable target when writing a private ticket fails', async () => {
+    const failure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    vi.mocked(writeFile).mockRejectedValueOnce(failure);
+
+    await expect(withCargoTarget(pool, triple, fingerprint)).rejects.toBe(failure);
+    await expect(readdir(pool)).resolves.toStrictEqual([]);
+  });
+
+  it('preserves the Cargo diagnostic and reports an independent ticket cleanup failure', async () => {
+    const diagnostic = new Error('invalid Rust handler');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    try {
+      const build = withCargoTarget(pool, triple, async () => {
+        const entries = await readdir(pool);
+        const ticket = entries.find((name) => name.startsWith('ticket-'));
+        if (ticket === undefined) throw new Error('missing active ticket');
+        const file = path.join(pool, ticket);
+        await rm(file);
+        await mkdir(file);
+        throw diagnostic;
+      });
+
+      await expect(build).rejects.toBe(diagnostic);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Rust build cache'),
+        expect.any(Error),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('admits one idle target after overlapping builds and recovers from an interrupted owner', async () => {

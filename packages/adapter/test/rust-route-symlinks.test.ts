@@ -1,6 +1,7 @@
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -14,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { withCargoCache } from '../src/rust-routes/cargo-target.ts';
 import { compileRustRoute } from '../src/rust-routes/compiler.ts';
 import { prepareCargoLinks, watchedCargoInputs } from '../src/rust-routes/symlink-inputs.ts';
 
@@ -160,6 +162,72 @@ describe('rust development symlink inputs', () => {
     const confirmed = await prepareCargoLinks(output);
 
     expect(confirmed.cache).toBe(result.retry?.cache);
+  });
+
+  async function publishedAsset() {
+    const asset = path.join(project, 'input');
+    await writeFile(path.join(project, 'a'), 'a');
+    await writeFile(path.join(project, 'b'), 'b');
+    await symlink('a', asset);
+    const files = {
+      inputs: new Set<string>(),
+      assets: new Set([asset]),
+      sources: new Set<string>(),
+    };
+    const initial = await prepareCargoLinks(output, [asset]);
+    await withCargoCache(output, initial, () => watchedCargoInputs(output, files, initial, false));
+    return { asset, files, initial };
+  }
+
+  it('rechecks a known link moved aside and restored while the build read a different asset', async () => {
+    const { asset, files, initial } = await publishedAsset();
+    const active = await prepareCargoLinks(output);
+
+    expect(active.cache).toBe(initial.cache);
+
+    const original = path.join(project, 'original');
+    await delay(15);
+    await rename(asset, original);
+    await symlink('b', asset);
+
+    await expect(readFile(asset, 'utf8')).resolves.toBe('b');
+
+    await rm(asset);
+    await rename(original, asset);
+
+    const result = await watchedCargoInputs(output, files, active, false);
+
+    expect(result.retry?.isProvisional()).toBe(true);
+
+    // Even if the retry fails, the old cache may contain the temporary destination's bytes.
+    const next = await prepareCargoLinks(output);
+
+    expect(next.cache).not.toBe(initial.cache);
+    expect(next.isProvisional()).toBe(true);
+  });
+
+  it('reclaims only its own cache when another build publishes the same transition', async () => {
+    const { asset, files, initial } = await publishedAsset();
+    const replacement = path.join(project, 'replacement');
+    await symlink('b', replacement);
+    await rename(replacement, asset);
+    const failing = await prepareCargoLinks(output);
+    const winning = await prepareCargoLinks(output, [asset]);
+
+    await expect(
+      withCargoCache(output, failing, async () => {
+        await withCargoCache(output, winning, () =>
+          watchedCargoInputs(output, files, winning, true),
+        );
+        throw new Error('Cargo failed');
+      }),
+    ).rejects.toThrow('Cargo failed');
+    expect(failing.cache).not.toBe(winning.cache);
+
+    const caches = await readdir(path.join(output, 'linked-cargo'));
+
+    expect(new Set(caches)).toStrictEqual(new Set([initial.cache, winning.cache]));
+    expect((await prepareCargoLinks(output)).cache).toBe(winning.cache);
   });
 
   it('refuses a symlink in the generated state or a private Cargo build directory', async () => {

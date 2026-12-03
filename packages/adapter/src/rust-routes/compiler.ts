@@ -10,7 +10,7 @@ import { exists } from '../fs.ts';
 import { adapterRoot } from '../native/adapter-root.ts';
 import { recordCargoConfigInputs } from './cargo-config.ts';
 import { ensureBuildDirectory, withCargoCache, withCargoTarget } from './cargo-target.ts';
-import { publishGeneration } from './generation.ts';
+import { type GenerationInventory, publishGeneration } from './generation.ts';
 import { type CargoInputs, prepareCargoLinks, watchedCargoInputs } from './symlink-inputs.ts';
 import { writeWasmImports } from './wasm-imports.ts';
 
@@ -31,6 +31,7 @@ interface RustRouteOptions {
 
 interface CompiledRustRoute {
   readonly modulePath: string;
+  readonly inventory: GenerationInventory;
   readonly wasmPath: string;
   readonly methods: string[];
   readonly inputs: string[];
@@ -342,7 +343,7 @@ async function buildRoute(
   { inputs, assets, sources }: CargoInputs,
   intermediate: string,
   target: string,
-): Promise<Pick<CompiledRustRoute, 'modulePath' | 'wasmPath' | 'methods'>> {
+): Promise<Pick<CompiledRustRoute, 'modulePath' | 'wasmPath' | 'methods' | 'inventory'>> {
   const source = path.resolve(options.sourcePath);
   const output = path.resolve(options.outputDir);
   await ensureBuildDirectory(intermediate);
@@ -444,9 +445,10 @@ async function buildRoute(
         '',
       ].join('\n'),
     );
-    const directory = await publishGeneration(staging, output);
+    const { directory, inventory } = await publishGeneration(staging, output);
     return {
       modulePath: path.join(directory, 'route.mjs'),
+      inventory,
       wasmPath: path.join(directory, 'bindings_bg.wasm'),
       methods: [...methods.keys()],
     };
