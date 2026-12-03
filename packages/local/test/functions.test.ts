@@ -74,14 +74,15 @@ describe('the Functions of a deployment, on a local stack', () => {
     const bindings = { ...BINDINGS, ...customer };
 
     expect(() => deploymentFunctions(dir, bundle, bindings)).not.toThrow();
-    expect(() =>
-      deploymentFunctions(
+    expect(() => {
+      return deploymentFunctions(
         dir,
         { ...bundle, middleware: { runtime: 'go', matchers: [] } },
         bindings,
-      ),
-    ).toThrow(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
+      );
+    }).toThrow(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
   });
+
   it.each([false, true])(
     'only binds callers to the Go Proxy guest (conditional: %s)',
     (conditional) => {

@@ -81,7 +81,13 @@ describe('cloudflare Workflow bundle and resource contracts', () => {
     const base = bundle();
     const declarations = [{ ...declaration, name: GO_PROXY_BINDING }];
     const functions = { app: fn, [kind]: { [GO_PROXY_BINDING]: fn } };
-    const ordinary = { ...base, v, cloudflareWorkflows: undefined, [kind]: declarations, functions };
+    const ordinary = {
+      ...base,
+      v,
+      cloudflareWorkflows: undefined,
+      [kind]: declarations,
+      functions,
+    };
     const go = {
       ...ordinary,
       v: GO_PROXY_BUNDLE_VERSION,
