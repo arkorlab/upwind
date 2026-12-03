@@ -18,6 +18,7 @@ const GRAPH_MANIFESTS = 'graph-manifests';
 const LOAD_MANIFEST = 'load-manifest';
 const RESOURCE_CACHE_BRIDGE = 'resource-cache-bridge';
 const TURBOPACK_RUNTIME = 'turbopack-runtime';
+const WEBPACK_RUNTIME = 'webpack-runtime';
 /** The same runtime chunk's roots, rewritten wherever the runtime is (`patches/turbopack-root.ts`). */
 const TURBOPACK_ROOT = 'turbopack-root';
 /**
@@ -60,6 +61,7 @@ const PACKAGE_PATCHES = [
 export type Expected = string | readonly string[];
 
 export interface FixtureCoverage {
+  readonly bundler?: 'webpack';
   /** A variant may copy another fixture before removing its project instrumentation hook. */
   readonly sourceFixture?: string;
   readonly removeOwnInstrumentation?: boolean;
@@ -93,6 +95,11 @@ const NEXT_GO_RC5 = '16.5.0-rc.5';
 const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
 
 export const FIXTURE_COVERAGE = {
+  'next-webpack': {
+    bundler: 'webpack',
+    expected: [WEBPACK_RUNTIME],
+    chunks: [WEBPACK_RUNTIME],
+  },
   'next-go-proxy': {
     adapterFile: ADAPTER_FILE,
     proofVersions: ['16.5.0-rc.6', '16.5.0'],
