@@ -6,9 +6,9 @@ import { Visitor } from 'oxc-parser';
 
 import { parseChunk } from '../chunk-ast.ts';
 import { type BuildContext, tracedChunks } from '../collect.ts';
-import { isUnder } from '../fs.ts';
-import { RUST_ROUTE_ENTRY, RUST_ROUTES_DIR } from './entries.ts';
-import { hasTracedWebpackRustAsset, rustRouteKey } from './webpack-assets.ts';
+import { wasmModulePaths } from '../patches/wasm-loader-factories.ts';
+import { RUST_ROUTE_ENTRY } from './entries.ts';
+import { hasTracedWebpackRustAsset } from './webpack-assets.ts';
 
 type CompiledAppRoute = Pick<
   BuildContext['outputs']['appRoutes'][number],
@@ -45,10 +45,19 @@ function rustModulePage(node: NewExpression): string | undefined {
   return text(field(definition, 'page'));
 }
 
-async function readCompiledPages(file: string): Promise<ReadonlySet<string>> {
+interface CompiledChunk {
+  readonly file: string;
+  readonly pages: ReadonlySet<string>;
+  wasm: ReadonlySet<string> | undefined;
+}
+
+async function readChunk(file: string, turbopack: boolean): Promise<CompiledChunk> {
   const code = await readFile(file, 'utf8');
   const pages = new Set<string>();
-  if (!code.includes(RUST_ROUTE_ENTRY)) return pages;
+  const hasWasm = turbopack && code.includes('server/chunks/') && code.includes('.wasm');
+  if (!code.includes(RUST_ROUTE_ENTRY))
+    return { file, pages, wasm: hasWasm ? undefined : new Set() };
+  const program = parseChunk(code);
   new Visitor({
     // ESTree visitor keys are the parser’s node type names.
     // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -56,54 +65,79 @@ async function readCompiledPages(file: string): Promise<ReadonlySet<string>> {
       const page = rustModulePage(node);
       if (page !== undefined) pages.add(page);
     },
-  }).visit(parseChunk(code));
-  return pages;
+  }).visit(program);
+  return { file, pages, wasm: hasWasm ? wasmModulePaths(program) : new Set() };
 }
 
-function hasRustCandidate(route: CompiledAppRoute, distDir: string): boolean {
-  return Object.values(route.assets).some((file) => {
-    if (file.endsWith('.wasm')) return isUnder(distDir, file);
-    if (!file.endsWith(`${path.sep}route.mjs`)) return false;
-    const generation = path.join(RUST_ROUTES_DIR, rustRouteKey(route.sourcePage));
-    return file.includes(`${path.sep}${generation}${path.sep}`);
-  });
-}
-
-async function hasRustModule(
+async function assertTracedTurbopackWasm(
+  distDir: string,
   route: CompiledAppRoute,
-  chunks: Map<string, ReadonlySet<string>>,
-): Promise<boolean> {
-  for (const file of [route.filePath, ...tracedChunks(route.assets)]) {
-    let pages = chunks.get(file);
-    if (pages === undefined) {
-      pages = await readCompiledPages(file);
-      chunks.set(file, pages);
+  chunks: readonly CompiledChunk[],
+): Promise<void> {
+  const traced = new Set(Object.values(route.assets));
+  let hasModule = false;
+  for (const chunk of chunks) {
+    // Ordinary JS routes can import Wasm too. Only inspect its factories once a Rust
+    // wrapper is established, caching the result when multiple routes share the chunk.
+    chunk.wasm ??= wasmModulePaths(parseChunk(await readFile(chunk.file, 'utf8')));
+    for (const file of chunk.wasm) {
+      hasModule = true;
+      if (!traced.has(path.join(distDir, file))) {
+        throw new Error(
+          `@stayingupwind/adapter: missing traced Turbopack Wasm asset ${file} for Rust route ${route.sourcePage}`,
+        );
+      }
     }
-    if (pages.has(route.sourcePage)) return true;
   }
-  return false;
+  if (!hasModule) {
+    throw new Error(
+      `@stayingupwind/adapter: missing Turbopack Wasm module for Rust route ${route.sourcePage}`,
+    );
+  }
 }
 
-/** The completed build is authoritative even when a separate dev/config process changed the
- * source checkout. Only routes tracing compiled Wasm or Rust generation inputs need a JS read. */
+async function isCompiledRustRoute(
+  route: CompiledAppRoute,
+  distDir: string,
+  bundler: 'webpack' | 'turbopack',
+  chunks: Map<string, CompiledChunk>,
+): Promise<boolean> {
+  if (bundler === 'webpack' && hasTracedWebpackRustAsset(distDir, route.sourcePage, route.assets)) {
+    return true;
+  }
+  const own: CompiledChunk[] = [];
+  const files = new Set([route.filePath, ...tracedChunks(route.assets)]);
+  for (const file of files) {
+    let chunk = chunks.get(file);
+    if (chunk === undefined) {
+      chunk = await readChunk(file, bundler === 'turbopack');
+      chunks.set(file, chunk);
+    }
+    if (bundler === 'webpack' && chunk.pages.has(route.sourcePage)) return true;
+    own.push(chunk);
+  }
+  if (own.every((chunk) => !chunk.pages.has(route.sourcePage))) return false;
+  await assertTracedTurbopackWasm(distDir, route, own);
+  return true;
+}
+
+/** Next’s compiled route definition remains authoritative when tracing excludes its binary or
+ * another process changes the checkout. Shared compiled chunks are inspected once per build. */
 export async function compiledRustSourcePages(
   distDir: string,
   routes: readonly CompiledAppRoute[],
   bundler: 'webpack' | 'turbopack' | undefined,
 ): Promise<ReadonlySet<string>> {
   const rust = new Set<string>();
-  const chunks = new Map<string, ReadonlySet<string>>();
+  if (bundler === undefined) return rust;
+  const chunks = new Map<string, CompiledChunk>();
   for (const route of routes) {
-    if (route.runtime !== 'nodejs') continue;
     if (
-      bundler === 'webpack' &&
-      hasTracedWebpackRustAsset(distDir, route.sourcePage, route.assets)
+      route.runtime === 'nodejs' &&
+      (await isCompiledRustRoute(route, distDir, bundler, chunks))
     ) {
       rust.add(route.sourcePage);
-      continue;
     }
-    if (!hasRustCandidate(route, distDir)) continue;
-    if (await hasRustModule(route, chunks)) rust.add(route.sourcePage);
   }
   return rust;
 }
