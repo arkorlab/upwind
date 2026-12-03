@@ -57,6 +57,9 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 With the adapter configured, run `next build --webpack` to build for Cloudflare Workers. The
 Webpack matrix covers SSR and PPR pages using Next.js's default Node.js route runtime, including
 serving a prerendered shell and resuming its dynamic content. Static exports also accept Webpack.
+If you customize Webpack's server `output.chunkFilename`, use a canonical relative `.js` path under
+Next.js's `server/chunks` directory, for example `lazy/[name].js`. The adapter rejects emitted chunk
+names containing `.` or `..` path segments because the Worker's lookup table uses the traced filenames.
 
 ## WebSocket route handlers
 

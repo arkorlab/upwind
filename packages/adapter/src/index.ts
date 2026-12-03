@@ -79,6 +79,7 @@ import {
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type TracedFile, tracedFiles } from './traced-files.ts';
+import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
   buildWorkflowFunction,
@@ -758,7 +759,10 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // `immutableByBuild`).
         config.supportsImmutableAssets = true;
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
-        if (target === 'cloudflare') renderInOneProcessForStorage(config);
+        if (target === 'cloudflare') {
+          checkCustomWebpackChunks(config, projectDir);
+          renderInOneProcessForStorage(config);
+        }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
         configureBuildSourceMaps(config, options.sourceMaps);
