@@ -1,18 +1,29 @@
-import { type FSWatcher, watch } from 'node:fs';
+import { type FSWatcher, lstatSync, watch } from 'node:fs';
 import path from 'node:path';
 
-import { isUnder } from '../fs.ts';
 import {
-  ignoredWatchDirectory,
+  conventionalBuildDirectory,
+  generatedTree,
   prepareRustRoutes,
   RUST_ROUTE_ENTRY,
   RUST_ROUTE_EXTENSION,
-  RUST_ROUTES_DIR,
   type RustRouteScan,
 } from './entries.ts';
 
 const DEBOUNCE_MS = 50;
+// publish() writes a randomUUID()-named sibling before linking or renaming it into place.
+const ENTRY_TEMPORARY =
+  /^\.upwind-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.tmp$/u;
 const sessions = new Map<string, () => void>();
+
+function existingDirectory(file: string): boolean {
+  try {
+    return lstatSync(file, { throwIfNoEntry: false })?.isDirectory() === true;
+  } catch {
+    // Permissions and parent directories can change between the event and lstat.
+    return false;
+  }
+}
 
 /** Next watches the generated JS. Rust sources and Cargo's other inputs can be outside that
  * module graph; watch their directories so an editor replacing a file atomically is observed. */
@@ -23,7 +34,6 @@ export function watchRustRoutes(
 ): () => void {
   sessions.get(projectDir)?.();
   const watchers = new Map<string, FSWatcher>();
-  const cache = path.join(projectDir, RUST_ROUTES_DIR);
   let scan = initial;
   let hasFailedRoutes = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -39,11 +49,17 @@ export function watchRustRoutes(
   }
 
   function ignoreEvent(directory: string, file: string, name: string): boolean {
-    if (name === RUST_ROUTE_ENTRY || name.startsWith('.upwind-')) return true;
-    // An app may have a public /target segment; Cargo output directories elsewhere stay unwatched.
+    if (scan.generatedDirectories.includes(file)) return true;
+    if (name === RUST_ROUTE_ENTRY && scan.directories.has(directory)) return true;
+    if (scan.inputs.has(file)) return false;
+    if (ENTRY_TEMPORARY.test(name) && scan.entries.has(path.join(directory, 'route.rs')))
+      return true;
+    // Ordinary files can share any of Cargo's conventional output directory names. A removed file
+    // may also have been atomically replaced by an editor; invalidate when its type is unknown.
     return (
-      ignoredWatchDirectory(file, scan.distDir) &&
-      !(name === 'target' && scan.directories.has(directory))
+      conventionalBuildDirectory(name) &&
+      !(name === 'target' && scan.directories.has(directory)) &&
+      existingDirectory(file)
     );
   }
 
@@ -96,7 +112,7 @@ export function watchRustRoutes(
       ...next.inputDirectories,
     ]);
     for (const input of next.inputs) {
-      if (!isUnder(cache, input)) directories.add(path.dirname(input));
+      if (!generatedTree(input, next)) directories.add(path.dirname(input));
     }
     for (const [directory, watcher] of watchers) {
       if (!directories.has(directory)) {

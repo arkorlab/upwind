@@ -158,6 +158,7 @@ function wrapper(dir: string, modulePath: string, methods: readonly string[]): s
 
 export interface RustRouteScan {
   readonly distDir: string;
+  readonly generatedDirectories: readonly string[];
   readonly directories: Set<string>;
   readonly inputs: Set<string>;
   readonly sourcePages: string[];
@@ -370,26 +371,29 @@ async function prepareEntry(
   for (const input of built.inputs) scan.inputs.add(input);
 }
 
-/** A missing Rust module may be created beneath an existing directory in a local path
- * dependency. Watch the source trees of failed crates until Cargo supplies a successful trace. */
-export function ignoredWatchDirectory(directory: string, distDir: string): boolean {
-  const name = path.basename(directory);
-  return name === 'target' || BUILD_DIRECTORIES.has(name) || directory === distDir;
+export function conventionalBuildDirectory(name: string): boolean {
+  return name === 'target' || BUILD_DIRECTORIES.has(name);
 }
 
+export function generatedTree(file: string, scan: RustRouteScan): boolean {
+  return scan.generatedDirectories.some((dir) => file === dir || isUnder(dir, file));
+}
+
+/** Explicit Cargo directory inputs can themselves be named 'target'. Prune conventional build
+ * directories during recursive discovery and keep the project's own outputs outside all watches. */
 async function collectWatchTree(
   directory: string,
   watched: Set<string>,
   scan: RustRouteScan,
 ): Promise<void> {
-  if (watched.has(directory) || ignoredWatchDirectory(directory, scan.distDir)) return;
+  if (watched.has(directory) || generatedTree(directory, scan)) return;
   try {
     if (!(await lstat(directory)).isDirectory()) return;
     const children = await readdir(directory, { withFileTypes: true });
     watched.add(directory);
     for (const child of children) {
       // Dirent.isDirectory excludes symlinks and prevents cycles or escaping the declared tree.
-      if (child.isDirectory())
+      if (child.isDirectory() && !conventionalBuildDirectory(child.name))
         await collectWatchTree(path.join(directory, child.name), watched, scan);
     }
   } catch (error) {
@@ -458,8 +462,11 @@ async function prepareOnce(
   preparation: Preparation = {},
 ): Promise<RustRouteScan> {
   const { refresh } = preparation;
+  const distDir =
+    refresh?.previous.distDir ?? path.resolve(projectDir, preparation.distDir ?? '.next');
   const scan: RustRouteScan = {
-    distDir: refresh?.previous.distDir ?? path.resolve(projectDir, preparation.distDir ?? '.next'),
+    distDir,
+    generatedDirectories: [distDir, path.join(projectDir, RUST_ROUTES_DIR)],
     directories: new Set(),
     inputs: new Set(),
     sourcePages: [],

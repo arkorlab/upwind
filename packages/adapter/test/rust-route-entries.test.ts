@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -156,37 +156,61 @@ describe('rust App Router entries', () => {
     expect(compiler).not.toHaveBeenCalled();
   });
 
-  it('recovers from a compile error in an external crate when that same input is fixed', async () => {
-    await writeFile(source, 'GET');
-    const dependency = path.join(project, 'message.txt');
-    await writeFile(dependency, 'GET');
-    compiler.mockImplementation(async ({ outputDir }) => {
-      const method = await readFile(dependency, 'utf8');
-      if (method === 'invalid') throw new Error('invalid dependency');
-      return {
-        modulePath: path.join(outputDir, 'route.mjs'),
-        wasmPath: path.join(outputDir, 'route.wasm'),
-        methods: [method],
-        inputs: [dependency],
-      };
-    });
-    const scan = await prepareRustRoutes(project, extensions, true);
-    const close = watchRustRoutes(project, extensions, scan);
-    const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
-    try {
-      await writeFile(dependency, 'invalid');
-      await vi.waitFor(async () => {
-        await expect(readFile(entry, 'utf8')).resolves.toContain('invalid dependency');
+  it.each(['target', '.next', '.upwind-message.tmp', RUST_ROUTE_ENTRY])(
+    'recovers and watches an external Cargo input named %s across edits and renames',
+    async (name) => {
+      await writeFile(source, 'GET');
+      const crate = path.join(project, 'local-crate', 'src');
+      const lib = path.join(crate, 'lib.rs');
+      const dependency = path.join(crate, name);
+      await mkdir(crate, { recursive: true });
+      await writeFile(lib, `include_str!(${JSON.stringify(name)})`);
+      compiler.mockImplementation(async ({ outputDir }) => {
+        let method: string;
+        try {
+          method = await readFile(dependency, 'utf8');
+        } catch {
+          throw Object.assign(new Error('missing dependency'), { inputs: [lib] });
+        }
+        return {
+          modulePath: path.join(outputDir, 'route.mjs'),
+          wasmPath: path.join(outputDir, 'route.wasm'),
+          methods: [method],
+          inputs: [lib, dependency],
+        };
       });
-      await writeFile(dependency, 'POST');
-      await vi.waitFor(async () => {
-        await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
-      });
-    } finally {
-      close();
-      report.mockRestore();
-    }
-  });
+      const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      let close: (() => void) | undefined;
+      try {
+        const scan = await prepareRustRoutes(project, extensions, true);
+        close = watchRustRoutes(project, extensions, scan);
+
+        await expect(readFile(entry, 'utf8')).resolves.toContain('missing dependency');
+
+        await writeFile(dependency, 'GET');
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain(
+            'function GET(request, context)',
+          );
+        });
+        await writeFile(dependency, 'POST');
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+        });
+        await rename(dependency, `${dependency}.bak`);
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain('missing dependency');
+        });
+        await rename(`${dependency}.bak`, dependency);
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+        });
+      } finally {
+        close?.();
+        report.mockRestore();
+      }
+    },
+  );
 
   it('watches dependency inputs reported by an unsuccessful first build', async () => {
     await writeFile(source, 'GET');
@@ -278,7 +302,7 @@ describe('rust App Router entries', () => {
       const scan = await prepareRustRoutes(project, extensions, true);
       const close = watchRustRoutes(project, extensions, scan);
       try {
-        const temporary = path.join(directory, '.upwind-temporary.tmp');
+        const temporary = path.join(directory, '.upwind-00000000-0000-4000-8000-000000000001.tmp');
         await writeFile(temporary, '');
         await rm(temporary);
         await writeFile(entry, await readFile(entry, 'utf8'));
@@ -307,9 +331,9 @@ describe('rust App Router entries', () => {
   });
 
   it('tracks descendants of a Cargo directory input without observing generated directories or symlinks', async () => {
-    const data = path.join(project, 'crate');
+    const data = path.join(project, 'crate', 'target');
     const nested = path.join(data, 'existing', 'added');
-    const childFile = path.join(nested, 'new.txt');
+    const childFile = path.join(nested, 'target');
     await mkdir(path.dirname(nested), { recursive: true });
     const ignored = ['.git', '.next', '.upwind', 'node_modules', 'target', 'next-output'];
     await Promise.all(ignored.map((name) => mkdir(path.join(data, name))));
@@ -326,7 +350,7 @@ describe('rust App Router entries', () => {
         modulePath: path.join(outputDir, 'route.mjs'),
         wasmPath: path.join(outputDir, 'route.wasm'),
         methods: [method],
-        inputs: [source, data],
+        inputs: [source, data, path.join(data, 'next-output'), path.join(project, RUST_ROUTES_DIR)],
       };
     });
     const scan = await prepareRustRoutes(project, extensions, true, {
