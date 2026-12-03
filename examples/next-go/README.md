@@ -4,7 +4,12 @@
 
 Enter a word, such as `東京`, to draw its identicon. A [Go Route Handler](app/api/identicon/route.go)
 hashes the text and draws a symmetric PNG using the Go standard library. The response headers
-carry the Go version and compilation target. The page reads them from the same response as the image.
+carry the Go version and compilation target. The page reads them from the same response as the image,
+beside the round trip and the PNG's size, and offers the PNG to download.
+
+The page follows [Arkor's design system](https://www.arkor.dev/): monochrome, Geist (served from the
+app's own origin by the `geist` package), 8px corners and 1px boundaries, with green and red only for
+the request's state. It follows the system's light or dark scheme.
 
 ## Run locally
 
@@ -17,7 +22,9 @@ pnpm dev
 
 Open [localhost:3000](http://localhost:3000). The English page lives at `/` and the Japanese
 page at `/ja`. At the root, a saved language choice takes priority over the browser's preferred
-languages. Both pages are prerendered. Go runs when you submit text.
+languages. Both pages are prerendered. Go runs when you submit text or pick an example.
+The address then keeps the text, as in `/ja?seed=東京`, so a shared link opens on its icon and
+the language switch keeps it.
 
 To save the PNG and inspect its response headers, call the handler directly.
 

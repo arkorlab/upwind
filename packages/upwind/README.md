@@ -504,7 +504,8 @@ Vercel: each a `GET` of its path on the site, on its schedule, read in UTC.
   250 on Workers Paid, across its Workers.
 - **As Vercel sends them.** A job goes through the edge like a visitor's request, with
   `user-agent: upwind-cron/1.0`, the schedule it fired on in `x-vercel-cron-schedule`, and
-  `Authorization: Bearer <CRON_SECRET>` where `CRON_SECRET` is among `deploy.secrets` with a value.
+  `Authorization: Bearer <CRON_SECRET>` if `deploy.secrets` names `CRON_SECRET` and the environment
+  supplies it, or any `--env-file` sets it.
   It is tried once, and its answer read to its end; nothing is retried, and a run can be missed, so
   a job should not mind running twice or not at all. What it was answered is in the edge's logs.
 - **A rollback reads `CRON_SECRET` as a deploy does**, from the environment where

@@ -17,6 +17,7 @@ export interface RuntimeBundleInput {
   readonly name: string;
   readonly workflowSdk: boolean;
   readonly goRoutes?: boolean | undefined;
+  readonly goProxy?: boolean | undefined;
   /** The names this Function's code is uploaded under (`codeModules`). */
   readonly modules: { readonly app: string; readonly edge: string };
   readonly edge: boolean;
@@ -63,6 +64,7 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
         'process.env.NODE_ENV': '"production"',
         __ARKOR_FUNCTION_KIND__: jsLiteral(input.kind),
         __UPWIND_GO_ROUTES__: jsLiteral(input.goRoutes === true),
+        __UPWIND_GO_PROXY__: jsLiteral(input.goProxy === true),
         __ARKOR_BUNDLE_ROOT__: '"/bundle"',
         // Which Function this is, among a deployment's app Functions: what a request for a route of
         // another one is told apart by (`placement.ts`).

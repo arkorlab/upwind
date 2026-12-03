@@ -9,6 +9,7 @@ import {
   type CloudflareWorkflowDeclaration,
   deploymentBundleSchema,
   isNodeContainerFunction,
+  GO_PROXY_BUNDLE_VERSION,
   ONE_PASS_BUNDLE_VERSION,
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
@@ -19,7 +20,6 @@ import type { AdapterOutput, NextAdapter } from 'next';
 import {
   type AppFunctions,
   appFunctionsOf,
-  buildMiddlewareFunction,
   type FunctionsContext,
   reportSplit,
 } from './app-functions.ts';
@@ -38,13 +38,10 @@ import {
   bundleRouting,
   bypassTokenOf,
   deploymentId,
-  edgeEntryOf,
   imagesConfig,
   isStaticExport,
   middlewareMatchers,
   middlewareOutput,
-  tracedChunks,
-  tracedWasm,
 } from './collect.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
@@ -55,8 +52,13 @@ import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
 import { dependencyRecord } from './function-report.ts';
-import { type BuiltFunction, type EntryModule, middlewareManifest } from './function.ts';
+import { type BuiltFunction, middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
+import {
+  buildPlacedMiddleware,
+  middlewareFields,
+  middlewarePlacement,
+} from './go-proxy/placement.ts';
 import { collectWorkerEntrypoints } from './go-route-modules.ts';
 import { instrumentationOf, writeClientInstrumentation } from './instrumentation.ts';
 import { readKeptMaps } from './kept-maps.ts';
@@ -107,7 +109,6 @@ export const OUT_DIR_NAME = '.arkor';
 export const BUNDLE_FILE = 'bundle.json';
 /** What went into each Function, and what was done to it: for a diff, not for the platform. */
 const DEPENDENCIES_FILE = 'dependencies.json';
-const MIDDLEWARE_ENTRY_ID = '/_middleware';
 
 /**
  * What the Node.js entries read through `node:fs`, for each Function to carry what its own entries
@@ -224,12 +225,19 @@ async function onBuildComplete(
     keptMaps,
   );
   const middleware = middlewareOutput(ctx.outputs);
-  const middlewareParts = middlewarePlacement(middleware);
+  const hasGoProxy = middleware?.runtime === 'go';
+  const matchers = middlewareMatchers(middleware);
+  const bypassToken = bypassTokenOf(ctx.outputs);
+  const placement = await middlewarePlacement(middleware, collected.goProxy, matchers, {
+    outDir,
+    distDir: ctx.distDir,
+    bypassToken,
+  });
   const edgeInstrumentation = await edgeInstrumentationOf({
     distDir: ctx.distDir,
     outDir,
     hosts: edgeHosts,
-    entries: [...edgeEntries, ...middlewareParts.edge],
+    entries: [...edgeEntries, ...placement.app.edge],
   });
 
   // The edge serves every file from storage; the Function carries only what it answers itself —
@@ -240,11 +248,13 @@ async function onBuildComplete(
     travelsWithFunction(file, ctx.config.basePath, exported),
   );
 
-  const bypassToken = bypassTokenOf(ctx.outputs);
   const routing = bundleRouting(ctx.routing, middleware);
+  // A Go-specific entry owns user condition checks, including the difference between an invalid
+  // request and a matcher miss. The shared router can still skip unrelated paths.
+  if (placement.candidates !== undefined) routing.middlewareMatchers = placement.candidates;
   const baseRuntimeManifest = {
     // One-pass, as the bundle says below: a host that knows nothing of that refuses the version.
-    v: ONE_PASS_BUNDLE_VERSION as number,
+    v: (hasGoProxy ? GO_PROXY_BUNDLE_VERSION : ONE_PASS_BUNDLE_VERSION) as number,
     routerReferences: 'one-pass' as const,
     resourceChanges: 1 as const,
     deploymentId: id,
@@ -254,7 +264,7 @@ async function onBuildComplete(
     routing,
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints,
-    ...(middleware !== undefined && { middleware: { matchers: middlewareMatchers(middleware) } }),
+    ...middlewareFields(middleware, matchers, placement),
     prerenders,
     // What it carries, and what a rewrite may land on that it reads from the host instead.
     staticFiles: [
@@ -272,7 +282,7 @@ async function onBuildComplete(
   };
   const files = filesRead(ctx, {
     workflow,
-    middleware,
+    middleware: placement.app.output,
     hookAssets: instrumentation.assets,
     exported,
   });
@@ -288,7 +298,8 @@ async function onBuildComplete(
     hook: instrumentation,
     edgeInstrumentation,
     cacheHandlers,
-    middleware: { output: middleware, ...middlewareParts },
+    middleware: placement.app,
+    hasGoProxy,
     ...collected,
     isolateGoRoutes: isolateGoRoutes(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
@@ -307,9 +318,10 @@ async function onBuildComplete(
   // What the middleware's path reads and nothing more: the manifest's head alone
   // (`middlewareManifest`), and — in `buildMiddlewareFunction` — no build manifest, which only a
   // route module reads, and no cache, which nothing on that path reads or writes.
-  const middlewareFunction = await buildMiddlewareFunction(
+  const placedMiddleware = await buildPlacedMiddleware(
     context,
     JSON.stringify(middlewareManifest(functions.runtimeManifest)),
+    placement,
   );
   // The flow route's own Function, its manifest cut from the one every app Function carries.
   const workflowParts = workflowPartsOf(
@@ -330,7 +342,7 @@ async function onBuildComplete(
   const sourceMaps = [
     ...clientMaps,
     ...functions.built.flatMap((each) => each.built.sourceMaps),
-    ...(middlewareFunction?.sourceMaps ?? []),
+    ...placedMiddleware.sourceMaps,
     ...workflowParts.sourceMaps,
     ...objects.sourceMaps,
   ];
@@ -347,6 +359,8 @@ async function onBuildComplete(
     routeBodyPrivacy: 2,
     staticPagesPrivacy: STATIC_PAGES_FALLBACK_PRIVACY,
     ...objects.bundle,
+    // A host must recognize the private Go service even when the project also ships Worker classes.
+    ...(hasGoProxy && { v: functions.runtimeManifest.v }),
     // Where each entrypoint's code is in the source tree. Only a reader of the build ever asks
     // (`sourcePageSchema`).
     sourcePages,
@@ -367,14 +381,16 @@ async function onBuildComplete(
     // a bundle without them is a bundle without the field rather than one with an empty list.
     ...(sourceMaps.length > 0 && { sourceMaps }),
     functions: {
-      ...bundleFunctions(functions.built, middlewareFunction),
+      ...bundleFunctions(functions.built, placedMiddleware.middleware),
+      ...placedMiddleware.guestFunction,
       ...workflowParts.functions,
       ...objects.functions,
     },
   });
   await writeFile(path.join(outDir, BUNDLE_FILE), JSON.stringify(bundle, null, 2));
   const dependencies = {
-    ...dependencyRecord(functions, middlewareFunction),
+    ...dependencyRecord(functions, placedMiddleware.middleware),
+    ...placedMiddleware.guestDependencies,
     ...workflowParts.dependencies,
     ...objects.dependencies,
   };
@@ -480,38 +496,6 @@ function reportWhatTravels(
       `@stayingupwind/adapter: Next.js ${nextVersion} is older than ${floor.version}, the first ${floor.canary ? 'canary' : 'release'} with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: how it keys what \`use cache\` stores, and what its Edge adapter and Node response writer leave on an answer, travel into the Function, and nothing here stands in for them. Upgrade and build again — ${SECURITY_RELEASE_URL}`,
     );
   }
-}
-
-/**
- * Which of a Function's two bundles the middleware goes into, and the chunks the Node.js one needs.
- *
- * `proxy.ts` is a module the Function requires; the deprecated `middleware.ts` is built for the edge
- * runtime and is loaded as every other edge entrypoint is. Both export the same Web handler, so
- * this is the whole of the difference.
- */
-function middlewarePlacement(middleware: AdapterOutput['MIDDLEWARE'] | undefined): {
-  node: EntryModule[];
-  edge: EdgeEntry[];
-  chunks: string[];
-  wasm: string[];
-} {
-  if (middleware === undefined) {
-    return { node: [], edge: [], chunks: [], wasm: [] };
-  }
-  if (middleware.runtime === 'edge') {
-    return {
-      node: [],
-      edge: [edgeEntryOf(middleware, MIDDLEWARE_ENTRY_ID)],
-      chunks: [],
-      wasm: [],
-    };
-  }
-  return {
-    node: [{ id: MIDDLEWARE_ENTRY_ID, filePath: middleware.filePath }],
-    edge: [],
-    chunks: tracedChunks(middleware.assets),
-    wasm: tracedWasm(middleware.assets),
-  };
 }
 
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */

@@ -181,6 +181,18 @@ describe('the Go Function owner', () => {
     vi.mocked(buildFunction).mockReset().mockImplementation(worker);
   });
 
+  it('explains the missing private Go Proxy service when a native app Function is selected', async () => {
+    const routes = [route('/native')];
+
+    await expect(
+      nativeFunctionLayout({ ...context(routes), hasGoProxy: true }, manifest(routes), {
+        budget: undefined,
+        loads: load('/native'),
+        weighOnly: false,
+      }),
+    ).rejects.toThrow('Node Container cannot access the private Go Proxy service binding');
+  });
+
   it('places every Go entry in one sibling and keeps shared error pages in both', async () => {
     const result = await layOutGo(['/js', '/go-a', '/go-b', '/_not-found'], true);
 

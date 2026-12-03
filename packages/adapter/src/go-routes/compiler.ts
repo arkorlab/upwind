@@ -12,22 +12,41 @@ export interface GoRouteSource {
   readonly sourcePage: string;
 }
 
+export interface GoConditionNames {
+  readonly conditionHeaders: string[];
+  readonly conditionCookies: string[];
+}
+
+export interface GoProxySource {
+  readonly sourcePage: string;
+  readonly basePath: string;
+  readonly skipProxyUrlNormalize: boolean;
+}
+
+interface BuildResult extends GoConditionNames {
+  readonly wasmExecPath: string;
+}
+
 export async function compileGoRoutes(options: {
   readonly routes: readonly GoRouteSource[];
   readonly templates: string;
+  readonly proxy?: GoProxySource;
+  readonly guard?: GoConditionNames;
   readonly projectDir: string;
   readonly outDir: string;
   readonly turbopackRoot?: string;
-}): Promise<{ wasmPath: string; wasmExecPath: string }> {
+}): Promise<BuildResult & { wasmPath: string }> {
   const work = await mkdtemp(path.join(tmpdir(), 'upwind-go-routes-'));
   const outDir = path.resolve(options.outDir);
-  const wasmPath = path.join(outDir, 'routes.wasm');
+  const wasmPath = path.join(outDir, options.proxy === undefined ? 'routes.wasm' : 'proxy.wasm');
   try {
     await mkdir(outDir, { recursive: true });
     const plan = path.join(work, 'plan.json');
     await writeFile(
       plan,
       JSON.stringify({
+        proxy: options.proxy,
+        guard: options.guard,
         routes: options.routes.map(({ id, pathname, sourcePage }) => {
           return {
             id,
@@ -65,13 +84,19 @@ export async function compileGoRoutes(options: {
     }
     const { stdout } = await run(
       go,
-      ['run', path.join(options.templates, 'go-routes/build.go'), plan],
+      [
+        'run',
+        path.join(options.templates, 'go-routes/build.go'),
+        path.join(options.templates, 'go-routes/proxy.go'),
+        plan,
+      ],
       {
         cwd: work,
         env,
       },
     );
-    return { wasmPath, wasmExecPath: stdout.trim() };
+    const result = JSON.parse(stdout) as BuildResult;
+    return { wasmPath, ...result };
   } finally {
     await rm(work, { recursive: true, force: true });
   }

@@ -23,6 +23,7 @@ export function forEachBlob(bundle: DeploymentBundle, visit: (ref: BlobRef) => v
   const functions = [
     bundle.functions.app,
     bundle.functions.middleware,
+    bundle.functions.goProxy,
     ...Object.values(bundle.functions.split ?? {}),
     bundle.functions.workflow,
     ...Object.values(bundle.functions.durableObjects ?? {}),

@@ -1,8 +1,10 @@
 import type { NextAdapter } from 'next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { BuildContext } from '../src/collect.ts';
 import { environmentOptions } from '../src/environment-options.ts';
 import { createAdapter } from '../src/index.ts';
+import { emitNativeDeployment } from '../src/native/emit.ts';
 import { runtimeTargetOf } from '../src/native/target.ts';
 
 type ModifyConfig = NonNullable<NextAdapter['modifyConfig']>;
@@ -29,6 +31,17 @@ describe('native target selection', () => {
     expect(runtimeTargetOf()).toBe('node');
     expect(runtimeTargetOf('node')).toBe('node');
     expect(() => createAdapter({ target: 'cloudflare' })).toThrow('conflicts');
+  });
+
+  it('diagnoses a native Go Proxy before reading its executable or touching the deployment', async () => {
+    const ctx = {
+      config: {},
+      outputs: { middleware: { runtime: 'go' }, appRoutes: [] },
+    } as unknown as BuildContext;
+
+    await expect(emitNativeDeployment(ctx, {})).rejects.toThrow(
+      'Go Proxy requires the cloudflare target',
+    );
   });
 
   it('refuses an unknown target before building anything', () => {

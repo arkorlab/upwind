@@ -254,6 +254,7 @@ async function bundleNativeModule(
         ...THROWING_GLOBALS,
         'process.env.NODE_ENV': '"production"',
         __ARKOR_FUNCTION_KIND__: '"app"',
+        __UPWIND_GO_PROXY__: 'false',
         __UPWIND_GO_ROUTES__: 'false',
         __ARKOR_FUNCTION_NAME__: '"app"',
         __ARKOR_WORKFLOW_SDK__: 'false',
@@ -396,6 +397,9 @@ export async function emitNativeDeployment(
 ): Promise<void> {
   assertNativeOptions(options);
   const exported = isStaticExport(ctx.config);
+  if (ctx.outputs.middleware?.runtime === 'go') {
+    throw new Error('@stayingupwind/adapter: Go Proxy requires the cloudflare target');
+  }
   if (ctx.outputs.appRoutes.some((route) => route.runtime === 'go')) {
     throw new Error('@stayingupwind/adapter: Go Route Handlers require the cloudflare target');
   }

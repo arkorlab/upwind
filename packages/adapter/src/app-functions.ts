@@ -1,6 +1,7 @@
 import {
   type Entrypoint,
   isNodeContainerFunction,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
   ONE_PASS_SPLIT_BUNDLE_VERSION,
   packPrerenders,
   type Prerender,
@@ -87,6 +88,8 @@ export interface HookParts {
 /** Everything a Function of this build is built from, whichever routes it holds. */
 export interface FunctionsContext {
   readonly bundler?: PatchContext['bundler'];
+  /** The app delegates to the deployment's Go Proxy through a Worker service binding. */
+  readonly hasGoProxy?: boolean | undefined;
   /** All app Functions route by the deployment's manifest, including handoffs to Go owners. */
   readonly goRoutes?: boolean | undefined;
   /** The host can route this deployment between separate JS and Go Workers. */
@@ -297,6 +300,7 @@ export async function appFunctionInput(
   return {
     kind: 'app',
     goRoutes: context.goRoutes,
+    goProxy: context.hasGoProxy,
     ...(held !== undefined && held.name !== PRIMARY_FUNCTION && { name: held.name }),
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
@@ -347,14 +351,18 @@ export async function buildAppFunction(
 export async function buildMiddlewareFunction(
   context: FunctionsContext,
   runtimeManifest: string,
+  middleware = context.middleware,
+  name?: 'goProxy',
 ): Promise<BuiltFunction | undefined> {
-  const { ctx, middleware, hook } = context;
+  const { ctx, hook } = context;
   if (middleware.output === undefined) {
     return undefined;
   }
   const wasm = await collectWasm(ctx.distDir, [...middleware.wasm, ...hook.wasm], middleware.edge);
   return buildFunction({
     kind: 'middleware',
+    name,
+    goProxy: context.hasGoProxy,
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     clientAssetPrefix: nextClientAssetPrefix(ctx.config),
@@ -530,7 +538,7 @@ export async function layOutAppFunctions<
   const placements = placementsOf(plan);
   const split: M = {
     ...runtimeManifest,
-    v: ONE_PASS_SPLIT_BUNDLE_VERSION,
+    v: context.hasGoProxy === true ? GO_PROXY_SPLIT_BUNDLE_VERSION : ONE_PASS_SPLIT_BUNDLE_VERSION,
     entrypoints: placedEntrypoints(runtimeManifest.entrypoints, placements),
   };
   const json = runtimeManifestJson(split);

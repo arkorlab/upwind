@@ -17,6 +17,7 @@ import {
   type FixtureName,
 } from './coverage.ts';
 import { externalOutputHolds } from './external-output.ts';
+import { conditionalGoProxyHolds, pathGoProxyHolds } from './go-proxy.ts';
 import { goRoutesHold, singleGoRoutesHold } from './go-routes.ts';
 import { instrumentationHolds } from './instrumentation.ts';
 import { largePrerenderHolds } from './large-prerender.ts';
@@ -264,6 +265,8 @@ async function workflowHolds(
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */
 const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-webpack': webpackHolds,
+  'next-go-proxy': conditionalGoProxyHolds,
+  'next-go-proxy-path': pathGoProxyHolds,
   'next-go-routes': goRoutesHold,
   'next-go-routes-single': singleGoRoutesHold,
   'next-websocket': websocketHolds,
@@ -473,6 +476,9 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     });
     if (fixture.removeOwnInstrumentation === true) {
       await rm(path.join(app, 'instrumentation.js'));
+    }
+    if (fixture.goProxyFile !== undefined) {
+      await cp(path.join(app, fixture.goProxyFile), path.join(app, 'proxy.go'));
     }
     const manifestPath = path.join(app, MANIFEST);
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
