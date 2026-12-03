@@ -523,9 +523,11 @@ interface GatedName {
  *
  * The image optimizer's own path is the optimizer's where the router resolves the names it is
  * handed before its dynamic routes (`namesFirst`): a request as it comes, and one a rule ahead of
- * the filesystem rewrites. After the filesystem, `@next/routing` asks its dynamic routes of what a
- * rewrite sends first (`checkDynamicRoutes`), and a class that holds of the optimizer's path — a
- * catch-all — serves it as one of its own.
+ * the filesystem rewrites. After the filesystem, `@next/routing` before 16.5 asked its dynamic
+ * routes of what a rewrite sends first (`checkDynamicRoutes`), and a class that holds of the
+ * optimizer's path — a catch-all — served it as one of its own; from 16.5 the optimizer serves it
+ * there too (vercel/next.js#101934). It is read here as the older router lands it, which with the
+ * optimizer's sources, counted either way (`optimizerSources`), covers what both reach.
  */
 function reachOf(
   reader: Reader,
@@ -677,7 +679,7 @@ function optimizerSources(
 export function rewritesOnto(build: BuildRerouting, gated: readonly string[]): string[] {
   const { routing } = build;
   // Ahead of the filesystem, the router resolves the names it is handed before its dynamic routes;
-  // after it, the dynamic routes first (`reachOf`).
+  // after it, a router before 16.5 the dynamic routes first (`reachOf`).
   const ahead = [...routing.beforeMiddleware, ...routing.beforeFiles];
   const after = [...routing.afterFiles, ...routing.fallback];
   const rules = [

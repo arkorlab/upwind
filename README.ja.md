@@ -92,7 +92,7 @@ pnpm dev
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
-  ✓ Next.js 16.4.6 ready in 1127ms
+  ✓ Next.js 16.5.0 ready in 1127ms
 ```
 
 <http://localhost:3000> を開いて、`app/page.tsx` を編集してみてください。通常の Next.js の開発サーバーと同じように動作します。デプロイ用バンドルを生成するには、次のコマンドを実行してください。
@@ -327,7 +327,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ### Go Route Handler
 
-Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし、`app/**/route.go` を追加します（[Next.js の Go Route Handler 仕様][go-route-ref]）。ビルド環境には Go 1.24 以降を用意し、`next build` の前にアプリの Go 依存モジュールを取得してください。[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
+Next.js `16.5.0`（`16.5.0-rc.5` でも検証済み）と Turbopack で `experimental.goRoutes` を有効にし、`app/**/route.go` を追加します（[Next.js の Go Route Handler 仕様][go-route-ref]）。ビルド環境には Go 1.24 以降を用意し、`next build` の前にアプリの Go 依存モジュールを取得してください。[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
 
 アダプターは Adapter API の出力から Go ルートを特定し、`GOOS=js GOARCH=wasm` 向けにコンパイルします。middleware と rewrite の適用後、選択されたハンドラーには転送先の URL とリクエスト本文が `net/http` を通じて届き、`http.Flusher` で処理の途中から応答を送れます。Go の実行状態はリクエストごとに独立します。複数の app Worker にルーティングできるホストでは、Go と JavaScript が混在するアプリの Wasm を専用の Worker に配置し、JavaScript のルートが独立して起動できるようにします。
 
@@ -342,7 +342,7 @@ Next.js `16.5.0-rc.5` と Turbopack で `experimental.goRoutes` を有効にし�
 
 </details>
 
-[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ### Workers で Go Proxy を実行する
 
@@ -514,9 +514,9 @@ Upwind の開発サーバーは、`/__upwind` へのリクエストを次の 4 �
 <details>
 <summary><b>新しいプロジェクトに <code>AGENTS.md</code> があるのはなぜですか？</b></summary>
 
-Next.js が用意した内容をそのまま使っています。このファイルは、コーディングエージェントに対し、プロジェクトの Next.js が学習済みのバージョンより新しいことを伝え、コードを書く前に `node_modules/next/dist/docs/` のドキュメントを読むよう案内します。`create-upwind` は `create-next-app` と同様にこのファイルを生成します。Next.js 16.4 と同じく生成するのは `AGENTS.md` だけで、それより前のリリースでは `CLAUDE.md` も生成していました。コーディングエージェントが `upwind dev` を実行すると、Next.js が内容を最新の状態に更新します。
+Next.js が用意した内容をそのまま使っています。このファイルは、コーディングエージェントに対し、プロジェクトの Next.js が学習済みのバージョンより新しいことを伝え、コードを書く前に `node_modules/next/dist/docs/` のドキュメントを読むよう案内します。`create-upwind` は `create-next-app` と同様にこのファイルを生成します。Next.js 16.4 と同じく生成するのは `AGENTS.md` だけで、それより前のリリースでは `CLAUDE.md` も生成していました。その後は `upwind dev` が、プロジェクトの Next.js を使って、その `next dev` とまったく同じように内容を最新に保ちます。Next.js 16.3 と 16.4 ではコーディングエージェントが実行したときに、16.5 以降は実行のたびに更新されます。16.5 からは、Next.js が表示するアップグレードの案内に従うようエージェントに求める 2 つ目のブロックも追加されます。
 
-`--no-agents-md` を指定するとプロジェクト作成時には含まれませんが、エージェントが初めて `upwind dev` を実行した際に、`next dev` と同様に生成されます。生成を無効にするには、`next.config` で `agentRules: false` を設定してください。`upwind dev` と `next dev` の両方に適用されます。
+`--no-agents-md` を指定するとプロジェクト作成時には含まれませんが、`next dev` が生成する場面では `upwind dev` も生成します。16.5 以降は初回の実行時、それより前はエージェントによる初回の実行時です。生成を無効にするには、`next.config` で `agentRules: false` を、16.5 以降のアップグレードのブロックについては `experimental.agentUpgrade: false` を設定してください。どちらも `upwind dev` と `next dev` の両方に適用されます。
 
 </details>
 

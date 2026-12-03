@@ -26,6 +26,15 @@ export const NEXT_RESUME_STATE_LENGTH_HEADER = 'x-next-resume-state-length';
 export const NEXT_DID_POSTPONE_HEADER = 'x-nextjs-postponed';
 export const NEXT_IS_PRERENDER_HEADER = 'x-nextjs-prerender';
 /**
+ * Next.js 16.5's mark on a document whose prelude went out without its metadata (`0`): a shell
+ * rendered while the metadata was dynamic, or the shell Cache Components recovers an error with
+ * (`server/app-render/app-render.ts`). It tells the platform that a visitor needing a complete
+ * head should not be answered with that shell. Only a document says it: Next.js takes it off a
+ * page's Flight payload and segments (`getRscHeaders`, `build/adapter/build-complete.ts`), and off
+ * an RSC answer from an entry the document's render shares (`build/templates/app-page-runtime.ts`).
+ */
+export const NEXT_PRELUDE_METADATA_HEADER = 'x-next-prelude-metadata';
+/**
  * Marks a Pages Router data request for the middleware and the page. A client cannot send it, since
  * it is one of the headers stripped below, so whoever routes the request sets it from the path.
  */
@@ -232,6 +241,9 @@ export const SHELL_RESPONSE_HEADER_ALLOWLIST: readonly string[] = [
   // Says a document may be prerendered from another origin of the site: without it, a browser
   // cancels a speculation rule's cross-origin prerender, which is served the shell like any other.
   'supports-loading-mode',
+  // A document's alone, and taken off what is served of a page beside it (`PAGE_ENTITY_HEADERS` at
+  // the edge, `outputHeaders` in the runtime), as Next.js takes it off.
+  NEXT_PRELUDE_METADATA_HEADER,
 ];
 
 /**

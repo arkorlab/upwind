@@ -7,6 +7,7 @@ import {
   manifestIdPrefix,
   negotiateContentEncoding,
   NEXT_DID_POSTPONE_HEADER,
+  NEXT_PRELUDE_METADATA_HEADER,
   NEXT_ROUTER_PREFETCH_HEADER,
   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
   NEXT_ROUTER_STATE_TREE_HEADER,
@@ -111,11 +112,15 @@ const ANSWER_ENTITY_HEADERS: ReadonlySet<string> = new Set([
   'etag',
 ]);
 
-/** Entity headers of the page, which say nothing true about a part of it. */
+/**
+ * Entity headers of the page, which say nothing true about a part of it — and the mark of a
+ * document whose prelude lacks its metadata, which Next.js puts on no part of a page either.
+ */
 const PAGE_ENTITY_HEADERS: ReadonlySet<string> = new Set([
   ...ANSWER_ENTITY_HEADERS,
   CONTENT_TYPE,
   'last-modified',
+  NEXT_PRELUDE_METADATA_HEADER,
 ]);
 
 /** The codings a segment may go out under, where the run compressed it into one. */

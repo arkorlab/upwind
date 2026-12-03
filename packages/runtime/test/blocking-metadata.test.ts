@@ -1,4 +1,6 @@
 import { NEXT_HTML_LIMITED_BOTS } from '@stayingupwind/core/request';
+import { HTML_LIMITED_BOT_UA_RE_STRING as BEFORE_16_5 } from 'next-16-4-3/dist/shared/lib/router/utils/is-bot.js';
+import { HTML_LIMITED_BOT_UA_RE_STRING } from 'next/dist/shared/lib/router/utils/is-bot.js';
 import { describe, expect, it } from 'vitest';
 
 import { wantsBlockingMetadata } from '../src/incoming.ts';
@@ -59,6 +61,26 @@ describe('a visitor Next.js sends blocking metadata to', () => {
     expect(wantsBlockingMetadata(defaultBotPast, undefined)).toBe(true);
     expect(wantsBlockingMetadata(defaultBrowserPast, NEXT_HTML_LIMITED_BOTS)).toBe(false);
   });
+
+  /**
+   * Next.js's own list, as the installed Next.js spells it and as 16.2 to 16.4 do, with a `+` after
+   * each of its Google patterns: either is read as the list, uncompiled, and an agent of any length
+   * is judged rather than passed on.
+   */
+  it.each([HTML_LIMITED_BOT_UA_RE_STRING, BEFORE_16_5])(
+    'is one on Next.js’s own list as it is recorded, however long the agent (%s)',
+    (pattern) => {
+      const past = 'x'.repeat(600);
+
+      expect(wantsBlockingMetadata(asked(`${past} Chrome/129`), pattern)).toBe(false);
+      expect(wantsBlockingMetadata(asked(`${past} (compatible; Googlebot/2.1)`), pattern)).toBe(
+        false,
+      );
+      expect(wantsBlockingMetadata(asked(`${past} AdsBot-Google`), pattern)).toBe(true);
+      expect(wantsBlockingMetadata(asked(`${past} Google-InspectionTool/1.0`), pattern)).toBe(true);
+      expect(wantsBlockingMetadata(asked(`${past} Twitterbot/1.0`), pattern)).toBe(true);
+    },
+  );
 
   it('bounds polynomial and catastrophic patterns passed directly to wantsBlockingMetadata', () => {
     const longRun = asked('a'.repeat(200));

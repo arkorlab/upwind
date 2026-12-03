@@ -225,6 +225,26 @@ describe.each(['segment', 'payload', 'data'] as const)('a failed stored %s', (ki
   );
 });
 
+/** Next.js 16.5's mark of a document whose prelude went out without its metadata. */
+describe('the document’s prelude mark on router parts', () => {
+  it.each(['segment', 'payload'] as const)(
+    'leaves the mark the route recorded off a stored %s',
+    async (kind) => {
+      const { input, getShell } = await inputFor(kind);
+      getShell.mockResolvedValue({ bytes: BODY, source: 'kv', latencyMs: 0 });
+      const response = await handleSegment({
+        ...input,
+        routeHeaders: { ...input.routeHeaders, 'x-next-prelude-metadata': '0' },
+        middleware: undefined,
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-route')).toBe('kept');
+      expect(response.headers.has('x-next-prelude-metadata')).toBe(false);
+    },
+  );
+});
+
 describe('configured transport fields on router parts', () => {
   it.each(['segment', 'payload', 'data'] as const)(
     'filters the configured hop before answering a stored %s',

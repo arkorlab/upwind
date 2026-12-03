@@ -22,6 +22,15 @@ A reading is one of four:
 - **The environment.** The target's runtime cannot run the application, or no deployment can run it
   as it is written.
 
+## Next.js 16.5.0
+
+Not read yet. 16.5.0 (commit `62f94d4a9a8fc30e79a6295413cfeba462ab75ac`) is the next minor, cut from
+the canary line rather than from 16.4.6, and its test tree differs from 16.4.6's in 352 `test/e2e`
+test files, 81 of them new. The harness changed with it: fixtures install with `pnpm i`, upstream adds
+a `vercel` gate condition beside `deploy`, and several suites this record reads moved or changed. No
+reading of 16.4 is carried over, so a run at 16.5.0 judges every failure as unread, and the supported
+release (`NIGHTLY_NEXTJS_REF`) stays at 16.4.5 until a run at 16.5.0 has been read here.
+
 ## Next.js 16.4.6
 
 Read again at commit `54b876b6b161b0ecda19562eb264bec637e60d6d`: every reading of 16.4.5 holds at

@@ -92,7 +92,7 @@ pnpm dev
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
-  ✓ Next.js 16.4.6 ready in 1127ms
+  ✓ Next.js 16.5.0 ready in 1127ms
 ```
 
 Open <http://localhost:3000> and edit `app/page.tsx` — it is the Next.js dev server you already know. To build the deployment bundle:
@@ -327,7 +327,7 @@ The adapter's README lists [every field it reads from Next.js](packages/adapter/
 
 ### Go Route Handlers
 
-With Next.js `16.5.0-rc.5` and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` ([Next.js reference][go-route-ref]). Install Go 1.24 or newer, and make the app's Go dependencies available before running `next build`. Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go; its response headers name the Go version and the compilation target.
+With Next.js `16.5.0` (also tested with `16.5.0-rc.5`) and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` ([Next.js reference][go-route-ref]). Install Go 1.24 or newer, and make the app's Go dependencies available before running `next build`. Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go; its response headers name the Go version and the compilation target.
 
 The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARCH=wasm`. After middleware and rewrites, the selected handler receives the destination URL and the request body through `net/http`, and can use `http.Flusher` to start a response while it continues writing. Each request has its own Go execution state. On hosts that route to separate app Workers, a mixed app keeps its Go module in a Worker of its own, so JavaScript routes can start independently.
 
@@ -342,7 +342,7 @@ The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARC
 
 </details>
 
-[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0-rc.5/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ### Go Proxy on Workers
 
@@ -517,9 +517,9 @@ Like `next dev`, it listens on every network interface unless told otherwise, so
 <details>
 <summary><b>Why does a new project have <code>AGENTS.md</code>?</b></summary>
 
-It is Next.js's own, word for word: the block that tells a coding agent this Next.js is newer than the one it was trained on, and to read the docs in `node_modules/next/dist/docs/` before writing code. `create-upwind` writes it the way `create-next-app` does — `AGENTS.md` alone, as Next.js 16.4 does, where earlier releases wrote a `CLAUDE.md` beside it — and when a coding agent runs `upwind dev`, your Next.js brings it up to date.
+It is Next.js's own, word for word: the block that tells a coding agent this Next.js is newer than the one it was trained on, and to read the docs in `node_modules/next/dist/docs/` before writing code. `create-upwind` writes it the way `create-next-app` does — `AGENTS.md` alone, as Next.js 16.4 does, where earlier releases wrote a `CLAUDE.md` beside it — and from then on `upwind dev` has your Next.js keep it exactly as its own `next dev` would: on 16.3 and 16.4 when a coding agent runs it, and on every run from 16.5, which also adds a second block asking agents to follow the upgrade reminders Next.js prints.
 
-`--no-agents-md` leaves it out of the scaffold, though the first `upwind dev` an agent runs writes it anyway, as `next dev` would. The switch that lasts is `agentRules: false` in `next.config`, which `upwind dev` and `next dev` both obey.
+`--no-agents-md` leaves it out of the scaffold, though `upwind dev` writes it anyway wherever `next dev` would: the first run from 16.5, the first run an agent makes before that. The switches that last are `agentRules: false` and, from 16.5, `experimental.agentUpgrade: false` in `next.config`, which `upwind dev` and `next dev` both obey.
 
 </details>
 

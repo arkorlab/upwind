@@ -55,7 +55,8 @@ const MAX_RUN_PATTERN_LENGTH = 4096;
 const MAX_BACKTRACKING_REPETITIONS = 2;
 
 /**
- * Next.js's own list, as the source it tests (`HTML_LIMITED_BOT_UA_RE_STRING`, `is-bot.js`).
+ * Next.js's own list, as the source it tests (`HTML_LIMITED_BOT_UA_RE_STRING`, `is-bot.js`) from
+ * 16.2 to 16.4; 16.5 spells it otherwise (`NEXT_16_5_HTML_LIMITED_BOTS`).
  * Loading the config puts it in `htmlLimitedBots` when an application names no list, so it is the
  * pattern nearly every build records. It is the list `isHtmlLimitedBotUserAgent` reads without
  * backtracking, so it is read that way, at any length, rather than compiled. Compiled, its leading
@@ -64,6 +65,22 @@ const MAX_BACKTRACKING_REPETITIONS = 2;
  * a millisecond at 128 KB, and no agent is too long to be judged.
  */
 export const NEXT_HTML_LIMITED_BOTS = String.raw`[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight`;
+
+/**
+ * Next.js's own list as 16.5 spells it (`HTML_LIMITED_BOT_UA_RE`, `html-bots.js`): its two Google
+ * patterns without their `+`. Tested anywhere in the agent, as every list is, `[\w-]+-Google` holds
+ * exactly where `[\w-]-Google` does — at the last character of the repetition — and
+ * `Google-[\w-]+` where `Google-[\w-]` does, so the two spellings name the same agents, the ones
+ * `isHtmlLimitedBotUserAgent` names. A build records whichever its Next.js spells, and either is
+ * read that way (`isNextOwnList`). Compiled instead, this one would pass on every agent longer
+ * than `MAX_TESTED_USER_AGENT_LENGTH`, where Next.js streams to most of them.
+ */
+const NEXT_16_5_HTML_LIMITED_BOTS = String.raw`[\w-]-Google|Google-[\w-]|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight`;
+
+/** Whether a pattern is Next.js's own list, as any version this adapter supports spells it. */
+export function isNextOwnList(pattern: string): boolean {
+  return pattern === NEXT_HTML_LIMITED_BOTS || pattern === NEXT_16_5_HTML_LIMITED_BOTS;
+}
 
 type BlockingJudge = (userAgent: string) => boolean;
 
@@ -382,7 +399,7 @@ export function compiledBoundedHtmlLimitedBots(pattern: string): RegExp | undefi
  * `MAX_TESTED_USER_AGENT_LENGTH`.
  */
 export function runsBoundedHtmlLimitedBots(pattern: string): boolean {
-  if (pattern === NEXT_HTML_LIMITED_BOTS) {
+  if (isNextOwnList(pattern)) {
     return true;
   }
   if (compiled(pattern) === undefined) {
@@ -401,7 +418,7 @@ export function runsBoundedHtmlLimitedBots(pattern: string): boolean {
  * is the simplified pattern, which names the agents the one written does.
  */
 function judgeOf(pattern: string): BlockingJudge | undefined {
-  if (pattern === NEXT_HTML_LIMITED_BOTS) {
+  if (isNextOwnList(pattern)) {
     return isHtmlLimitedBotUserAgent;
   }
   const regex = compiledBoundedHtmlLimitedBots(pattern);
@@ -626,10 +643,13 @@ export function writtenFromList(
  * Whether a route's user-agent condition was written from the recorded list: as it is, or wrapped
  * (`listWritten`). The condition is compared as it is first. Next.js 16.3 writes a list of the
  * wrapper's own shape (`.*(?:…).*`) as it is, and stripped, it would be taken for some other
- * pattern and run as written, unbounded, even on a page the build finished.
+ * pattern and run as written, unbounded, even on a page the build finished. Next.js's own list
+ * stands for itself in either spelling (`isNextOwnList`): an application that records an empty
+ * one is written the list of the version that built it, which is not always the one named here.
  */
 function writtenFrom(value: string, list: string): boolean {
-  return value === list || listWritten(value) === list;
+  const written = listWritten(value);
+  return value === list || written === list || (isNextOwnList(list) && isNextOwnList(written));
 }
 
 /**
@@ -671,7 +691,7 @@ export function passesOnEveryAgent(
  * simplification leaves where an alternative matched anything (`simplifiedPattern`).
  */
 function namesAll(pattern: string): boolean {
-  if (pattern === NEXT_HTML_LIMITED_BOTS) {
+  if (isNextOwnList(pattern)) {
     return false;
   }
   if (judgeOf(pattern) === undefined) {
