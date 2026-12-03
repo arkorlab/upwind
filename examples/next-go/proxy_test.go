@@ -118,6 +118,7 @@ func TestEnglishCookie(t *testing.T) {
 func TestPassThrough(t *testing.T) {
 	for _, tc := range []struct{ method, path, language string }{
 		{"GET", "/", "en-US,en;q=0.9,ja;q=0.1"},
+		{"HEAD", "/", "en"},
 		{"POST", "/", "ja"},
 		{"POST", "/en", "ja"},
 		{"GET", "/ja", "ja"},
@@ -133,6 +134,9 @@ func TestPassThrough(t *testing.T) {
 		Proxy(w, r)
 		if w.Header().Get("X-Middleware-Next") != "1" || w.Header().Get("Location") != "" || w.Header().Get("Set-Cookie") != "" {
 			t.Errorf("%+v: got %d, headers %v", tc, w.Code, w.Header())
+		}
+		if tc.path == "/" && (tc.method == http.MethodGet || tc.method == http.MethodHead) && w.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("English home page has unexpected cache headers: %v", w.Header())
 		}
 	}
 }

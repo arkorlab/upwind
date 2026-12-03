@@ -27,6 +27,8 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 			redirect(w, r, "/ja", http.StatusTemporaryRedirect)
 			return
 		}
+		// A cache in front of Next must ask the Proxy before reusing the English page.
+		w.Header().Set("Cache-Control", "no-cache")
 	case "/en", "/en/":
 		if isDocumentNavigation(r) {
 			const year = 365 * 24 * time.Hour
