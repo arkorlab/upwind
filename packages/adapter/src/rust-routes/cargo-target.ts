@@ -13,6 +13,30 @@ export async function ensureBuildDirectory(directory: string): Promise<void> {
     throw new Error(`Rust route build path must be a directory: ${directory}`);
 }
 
+/** A random generation belongs to this invocation until its name is published by the link plan.
+ * Previously published caches and deterministic transitions can already be in use elsewhere. */
+export async function withCargoCache<T>(
+  output: string,
+  plan: { readonly cache: string | null; readonly isProvisional: () => boolean },
+  use: (directory: string, intermediate: string) => Promise<T>,
+): Promise<T> {
+  if (plan.cache === null) return use(output, path.join(path.dirname(output), 'cargo-build'));
+  const root = path.join(output, 'linked-cargo');
+  await ensureBuildDirectory(root);
+  const directory = path.join(root, plan.cache);
+  const intermediate = path.join(directory, 'build');
+  if (!plan.isProvisional()) {
+    await ensureBuildDirectory(directory);
+    return use(directory, intermediate);
+  }
+  await mkdir(directory);
+  try {
+    return await use(directory, intermediate);
+  } finally {
+    if (plan.isProvisional()) await rm(directory, { recursive: true, force: true });
+  }
+}
+
 async function takeIdleTarget(root: string, idle: string, ticket: string): Promise<string> {
   try {
     await rename(idle, ticket);
@@ -58,6 +82,7 @@ export async function withCargoTarget<T>(
   root: string,
   triple: string,
   build: (target: string) => Promise<T>,
+  retain?: (result: T) => boolean,
 ): Promise<T> {
   await ensureBuildDirectory(root);
   const idle = path.join(root, 'idle');
@@ -75,7 +100,8 @@ export async function withCargoTarget<T>(
       }
       throw error;
     }
-    await returnTarget(target, triple, idle, ticket);
+    if (retain?.(result) === false) await rm(target, { recursive: true, force: true });
+    else await returnTarget(target, triple, idle, ticket);
     return result;
   } finally {
     await rm(ticket, { force: true });

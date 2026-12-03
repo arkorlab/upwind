@@ -10,6 +10,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -53,6 +54,41 @@ describe('rust development symlink inputs', () => {
     expect(new Set(result.inputs)).toStrictEqual(new Set([middle, real, source]));
     expect(new Set(result.sourceInputs)).toStrictEqual(new Set([real, source]));
     expect(result.assetInputs).toStrictEqual([source]);
+  });
+
+  async function startWithProductionInputs() {
+    const source = path.join(project, 'route.rs');
+    const config = path.join(project, '.cargo', 'config.toml');
+    const files = {
+      inputs: new Set([source]),
+      assets: new Set<string>(),
+      sources: new Set<string>(),
+    };
+    await writeFile(source, '');
+    await watchedCargoInputs(output, files, await prepareCargoLinks(output, [source]), false);
+    files.inputs.add(config);
+    return { config, files, plan: await prepareCargoLinks(output, [source, config]), source };
+  }
+
+  it('keeps the warm Cargo cache when an optional dev config stays absent', async () => {
+    const { config, files, plan } = await startWithProductionInputs();
+    // Next can create unrelated files in the missing config’s nearest existing parent during Cargo.
+    await delay(15);
+    await writeFile(path.join(project, 'unrelated-output'), '');
+    const result = await watchedCargoInputs(output, files, plan, true);
+
+    expect(result.retry).toBeUndefined();
+    expect(result.inputs).toContain(config);
+    expect((await prepareCargoLinks(output)).cache).toBeNull();
+  });
+
+  it('rechecks a config supplied as a symlink after the warm Cargo build started', async () => {
+    const { config, files, plan, source } = await startWithProductionInputs();
+    await mkdir(path.dirname(config));
+    await symlink(source, config);
+    const result = await watchedCargoInputs(output, files, plan, true);
+
+    expect(result.retry?.cache).toMatch(/^[\da-f]{64}$/u);
   });
 
   it.each([
