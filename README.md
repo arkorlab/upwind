@@ -352,7 +352,7 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 
 Export the methods you implement (`get`, `head`, `options`, `post`, `put`, `patch`, `delete`). A handler can be async and receives the Fetch request and the App Router parameters. Next.js supplies the default HEAD and OPTIONS responses. To stream an upload or response, pass the body's `ReadableStream` through. For additional dependencies, place a `Cargo.toml` beside the route with `[lib]` pointing to `route.rs`, `crate-type = ["cdylib"]`, and commit the package or workspace lockfile. The single-file example uses Upwind's locked dependencies.
 
-During `next dev`, a failed route retries when an input changes. If a build script repeatedly writes new files into the source tree, automatic retries stop until the next edit. Write build artifacts to `OUT_DIR` and declare external inputs with `cargo::rerun-if-changed`. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#outputs-of-the-build-script)
+During `next dev`, a failed route retries when an input changes. If a build script repeatedly creates files in the source tree or rewrites its own inputs, automatic retries stop until the next edit. Write build artifacts to `OUT_DIR` and declare external inputs with `cargo::rerun-if-changed`. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#outputs-of-the-build-script)
 
 In an existing project, add these lines to `.gitignore` to exclude compiled modules and generated entries. The last line keeps an App Router directory named `route.upwind-rust.js` under version control.
 

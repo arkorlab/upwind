@@ -52,7 +52,8 @@ function existingDirectory(file: string): boolean {
 
 function inputStamp(input: string): string | undefined {
   try {
-    return fileStamp(lstatSync(input, { bigint: true, throwIfNoEntry: false }));
+    const info = lstatSync(input, { bigint: true, throwIfNoEntry: false });
+    return info?.isDirectory() === true ? `dir/${info.ino}/${info.ctimeNs}` : fileStamp(info);
   } catch {
     return undefined;
   }
@@ -85,10 +86,11 @@ export function watchRustRoutes(
   let refreshTask: Promise<void> | undefined;
   type RefreshReason = 'input' | 'probe' | 'tree';
   let pending: RefreshReason | undefined;
-  const unknownDuringBuild = new Map<string, boolean>();
+  const eventsDuringBuild = new Map<string, boolean>();
   const probedPaths = new Map<string, 'present' | 'removed' | 'restored'>();
   let probing = false;
   let remainingProbes = MAX_SPECULATIVE_PROBES;
+  let exactBeforeEdit = new Set(initial.inputs);
   let idleDirectoryMoves = new Set<string>();
   const probeEvents = new Map<string, string | undefined>();
   let changedPaths: Set<string> | undefined = new Set();
@@ -149,16 +151,27 @@ export function watchRustRoutes(
     );
   }
 
-  function acceptUnknown(file: string, full: boolean): boolean {
+  function beginEdit(): void {
+    remainingProbes = MAX_SPECULATIVE_PROBES;
+    exactBeforeEdit = new Set(scan.inputs);
+    probedPaths.clear();
+    probeEvents.clear();
+  }
+
+  function acceptEvent(file: string, full: boolean, tracked: boolean): boolean {
     if (refreshTask !== undefined) {
       // Save the event until Cargo completes. An atomic output's temporary file may already be
       // gone, while a newly supplied missing input will survive and needs its own check.
-      unknownDuringBuild.set(file, full);
+      eventsDuringBuild.set(file, full || eventsDuringBuild.get(file) === true);
       return false;
     }
     // fs.watch may deliver a duplicate after the build completes. A later edit to the same file
     // has a new stamp and is admitted even if no other input was touched.
-    return !probeEvents.has(file) || probeEvents.get(file) !== inputStamp(file);
+    return (
+      (tracked && !hasFailedRoutes) ||
+      !probeEvents.has(file) ||
+      probeEvents.get(file) !== inputStamp(file)
+    );
   }
 
   function queueFile(file: string, full: boolean, reason: 'input' | 'probe'): void {
@@ -182,39 +195,56 @@ export function watchRustRoutes(
     return true;
   }
 
+  // A previously declared file may be the user's actual repair, even on the last automatic
+  // attempt. Grant it one confirmation per edit. Files reported by this build cannot extend
+  // that finite set, and several file changes coalesce into a single refresh.
+  function trackedReason(file: string): 'input' | 'probe' {
+    return !hasFailedRoutes || exactBeforeEdit.delete(file) ? 'input' : 'probe';
+  }
+
+  function recordEvent(file: string, full: boolean, tracked: boolean): void {
+    if (!acceptEvent(file, full, tracked)) return;
+    if (pending === undefined || (tracked && pending === 'tree')) {
+      beginEdit();
+      queueFile(file, full, 'input');
+    } else {
+      queueFile(file, full, tracked ? trackedReason(file) : 'probe');
+    }
+  }
+
   function changedFile(directory: string, file: string, event: string, name: string): void {
     if (ignoreEvent(directory, file, name)) return;
     const tracked = scan.inputs.has(file) || scan.inputDirectories.has(directory);
     if (!tracked && !discoverUnknown(directory, event, name)) return;
-    const inferred = !tracked && !appDeclaration(directory, name);
+    const declaration = appDeclaration(directory, name);
     const full =
       name === CARGO_MANIFEST || name === CARGO_LOCK || (!tracked && name.endsWith('.rs'));
-    if (inferred && !acceptUnknown(file, full)) return;
-    const independent = !inferred || pending === undefined;
-    if (independent) remainingProbes = MAX_SPECULATIVE_PROBES;
-    queueFile(file, full, independent ? 'input' : 'probe');
+    recordEvent(file, full, tracked || declaration);
+    if (declaration) schedule('tree');
   }
 
   function checkBuildEvents(): void {
     // Keep stamps for stable paths across probes, including alternating outputs. Stamps for
     // vanished temporary names only need to suppress delayed events from the most recent build.
-    for (const file of probeEvents.keys()) if (!probedPaths.has(file)) probeEvents.delete(file);
-    for (const [file, full] of unknownDuringBuild) {
+    for (const file of probeEvents.keys())
+      if (!probedPaths.has(file) && !scan.inputs.has(file)) probeEvents.delete(file);
+    for (const [file, full] of eventsDuringBuild) {
       const stamp = inputStamp(file);
       probeEvents.set(file, stamp);
       if (scan.inputs.has(file) || scan.inputDirectories.has(path.dirname(file))) {
-        queueFile(file, full, 'input');
+        queueFile(file, full, trackedReason(file));
       } else if (needsProbe(file, stamp)) {
         queueFile(file, full, 'probe');
       }
     }
-    unknownDuringBuild.clear();
+    eventsDuringBuild.clear();
   }
 
   function scanAppSubtree(directory: string): void {
-    changedPaths?.add(directory);
+    if (scan.inputs.has(directory) || scan.inputDirectories.has(path.dirname(directory)))
+      recordEvent(directory, false, true);
     for (const input of scan.inputs) {
-      if (isUnder(directory, input)) changedPaths?.add(input);
+      if (isUnder(directory, input)) recordEvent(input, false, true);
     }
     schedule('tree');
   }
@@ -261,12 +291,12 @@ export function watchRustRoutes(
     return parents;
   }
 
-  function invalidateExpandedDirectories(next: RustRouteScan): 'input' | 'probe' | undefined {
+  function invalidateExpandedDirectories(next: RustRouteScan): boolean {
     const recoveryExpanded = [...next.recoveryDirectories].some(
       (dir) => !scan.recoveryDirectories.has(dir),
     );
     const addedInputs = [...next.inputDirectories].filter((dir) => !scan.inputDirectories.has(dir));
-    for (const dir of addedInputs) changedPaths?.add(dir);
+
     const previousParents = failedInputParents;
     failedInputParents = repairParents(next);
     hasFailedRoutes = false;
@@ -276,12 +306,11 @@ export function watchRustRoutes(
         break;
       }
     }
-    if (addedInputs.length > 0) return 'input';
-    // A repair could have landed during the failed compile, before these parents accepted it.
-    // Expanding a failed crate's fallback tree is speculative too: a build script may create
-    // a different directory on each attempt. Only explicit Cargo directory inputs bypass the cap.
-    for (const dir of failedInputParents) if (!previousParents.has(dir)) return 'probe';
-    return recoveryExpanded ? 'probe' : undefined;
+    // A failed build can newly declare an output directory on every run. Install its watches,
+    // but charge the automatic registration check to the same budget as other in-flight changes.
+    for (const dir of addedInputs) queueFile(dir, false, hasFailedRoutes ? 'probe' : 'input');
+    for (const dir of failedInputParents) if (!previousParents.has(dir)) return true;
+    return recoveryExpanded;
   }
 
   function resetRetry(directory: string): void {
@@ -412,9 +441,16 @@ export function watchRustRoutes(
         })
       )
         continue;
-      for (const moved of independentMoves)
-        if (moved === dir || isUnder(moved, dir)) remainingProbes = MAX_SPECULATIVE_PROBES;
+      for (const moved of independentMoves) if (moved === dir || isUnder(moved, dir)) beginEdit();
       schedule('probe');
+    }
+  }
+
+  function checkRegisteredInputs(inputs: readonly string[], attached: ReadonlySet<string>): void {
+    for (const input of inputs) {
+      if (!attached.has(path.dirname(input)) || !requiresInputCheck(input, scan)) continue;
+      if (hasFailedRoutes) probeEvents.set(input, inputStamp(input));
+      queueFile(input, false, hasFailedRoutes ? 'probe' : 'input');
     }
   }
 
@@ -447,15 +483,10 @@ export function watchRustRoutes(
     }
     const attached = bindWantedDirectories();
     checkAppWatches(previousAppWatches, independentMoves);
-    for (const input of uncovered) {
-      if (attached.has(path.dirname(input)) && requiresInputCheck(input, next)) {
-        changedPaths?.add(input);
-        schedule();
-      }
-    }
+    checkRegisteredInputs(uncovered, attached);
     // A missing source may have appeared while Cargo was failing and before the new directory
     // acquired its own watcher. Check the failed routes once more to close that gap.
-    if (expanded !== undefined) schedule(expanded);
+    if (expanded) schedule('probe');
   }
 
   async function refresh(): Promise<void> {
@@ -464,10 +495,6 @@ export function watchRustRoutes(
     if (probing) remainingProbes -= 1;
     const independentMoves = idleDirectoryMoves;
     idleDirectoryMoves = new Set();
-    if (pending === 'input') {
-      probedPaths.clear();
-      probeEvents.clear();
-    }
     const batch = { previous: scan, changedPaths, directoryScan: pending === 'tree' };
     pending = undefined;
     changedPaths = new Set();
@@ -487,8 +514,10 @@ export function watchRustRoutes(
   }
 
   function scheduleFullRefresh(): void {
+    const reason = refreshTask !== undefined && hasFailedRoutes ? 'probe' : 'input';
+    if (reason === 'probe' && remainingProbes === 0) return;
     changedPaths = undefined;
-    schedule();
+    schedule(reason);
   }
 
   function schedulePending(): void {
@@ -500,7 +529,7 @@ export function watchRustRoutes(
     timer.unref();
   }
 
-  function schedule(reason: RefreshReason = 'input'): void {
+  function schedule(reason: RefreshReason): void {
     // A failing build script can leave a different real output on every invocation. Bound
     // the whole chain, including probes separated by directory-only discovery passes.
     if (reason === 'probe' && remainingProbes === 0) return;

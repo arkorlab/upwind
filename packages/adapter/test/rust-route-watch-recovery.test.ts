@@ -1,4 +1,4 @@
-import { type FSWatcher, watch } from 'node:fs';
+import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -181,6 +181,7 @@ describe('rust route input watches', () => {
       await mkdir(path.dirname(config));
       await writeFile(config, '');
       await writeFile(script, trace === 'first failed build' ? 'banner' : 'base');
+      let failures = 0;
       compiler.mockImplementation(async ({ outputDir }) => {
         const needsBanner = (await readFile(script, 'utf8')) === 'banner';
         const inputs = [source, script, input, config];
@@ -188,6 +189,7 @@ describe('rust route input watches', () => {
         try {
           method = await readFile(needsBanner ? banner : input, 'utf8');
         } catch {
+          failures += 1;
           const error = new Error('build script is missing the banner');
           if (trace === 'first failed build')
             Object.assign(error, { inputs, assetInputs: [input] });
@@ -208,6 +210,9 @@ describe('rust route input watches', () => {
         await expect(readFile(path.join(app, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
           'build script is missing the banner',
         );
+      });
+      await vi.waitFor(() => {
+        expect(failures).toBeGreaterThanOrEqual(2);
       });
       await delay(150);
       const before = compiler.mock.calls.length;
@@ -297,6 +302,7 @@ describe('rust route input watches', () => {
       await writeFile(path.join(directory, 'last-run.txt'), 'one more try');
       await expectMethod('POST');
     },
+    12_000,
   );
 
   it.each(['ordinary removal', 'probe removal', 'probe restoration'] as const)(
@@ -399,11 +405,13 @@ describe('rust route input watches', () => {
       await mkdir(crate);
       await writeFile(script, '');
       let failures = 0;
+      let armed = false;
       compiler.mockImplementation(async ({ outputDir }) => {
         let method;
         try {
           method = await readFile(missing, 'utf8');
         } catch {
+          if (!armed) throw Object.assign(new Error('missing banner'), { inputs: [script] });
           failures += 1;
           const scratch = path.join(root, `scratch-${failures}`);
           await mkdir(scratch);
@@ -421,8 +429,11 @@ describe('rust route input watches', () => {
       });
       const initial = await prepareRustRoutes(project, extensions, true);
       close = watchRustRoutes(project, extensions, initial);
-      // Initial registration rechecks external dependencies and can itself start a bounded run.
-      await delay(650);
+      await vi.waitFor(() => {
+        expect(compiler).toHaveBeenCalledTimes(2);
+      });
+      await delay(150);
+      armed = true;
       for (const edit of ['first edit', 'second edit']) {
         const before = failures;
         await writeFile(source, edit);
@@ -447,6 +458,76 @@ describe('rust route input watches', () => {
       await writeFile(path.join(staged, 'nested', 'banner.txt'), 'POST');
       await rename(staged, path.join(app, 'data'));
       await expectMethod('POST');
+    },
+    12_000,
+  );
+
+  it.each(['new file', 'same file', 'new directory', 'missing parent'])(
+    'bounds a failing build that declares a %s each run while confirming distinct known repairs',
+    async (output) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const directory = path.dirname(input);
+      const banner = path.join(directory, 'banner');
+      const format = path.join(directory, 'format');
+      const stable = path.join(directory, 'last-build');
+      await writeFile(stable, '');
+      const baseline = [source, banner, format, ...(output === 'same file' ? [stable] : [])];
+      let armed = false;
+      let failures = 0;
+      let successes = 0;
+      let repairAt = Infinity;
+      compiler.mockImplementation(async ({ outputDir }) => {
+        if (existsSync(banner) && (await readFile(format, 'utf8')) === 'ready') {
+          successes += 1;
+          return {
+            modulePath: path.join(outputDir, 'route.mjs'),
+            wasmPath: path.join(outputDir, 'route.wasm'),
+            inputs: baseline,
+            methods: [await readFile(banner, 'utf8')],
+          };
+        }
+        const inputs = [...baseline];
+        if (armed) {
+          failures += 1;
+          const fresh = path.join(directory, `build-${failures}`);
+          const declared = output === 'same file' ? stable : fresh;
+          if (output === 'new directory') await mkdir(fresh);
+          else if (output !== 'missing parent') await writeFile(declared, String(failures));
+          inputs.push(output === 'missing parent' ? path.join(fresh, 'data') : declared);
+          if (failures === repairAt) {
+            // Model two editor writes after the final probe has already read the previous state.
+            await Promise.all([writeFile(banner, 'POST'), writeFile(format, 'ready')]);
+            await delay(80);
+          }
+        }
+        throw Object.assign(new Error('missing project configuration'), { inputs });
+      });
+      const initial = await prepareRustRoutes(project, extensions, true);
+      close = watchRustRoutes(project, extensions, initial);
+      await vi.waitFor(() => {
+        expect(compiler).toHaveBeenCalledTimes(2);
+      });
+      await delay(150);
+      armed = true;
+      await writeFile(source, 'start');
+      const attempts = output === 'same file' ? 5 : 4;
+      await vi.waitFor(
+        () => {
+          expect(failures).toBe(attempts);
+        },
+        { timeout: 5000 },
+      );
+      await delay(350);
+
+      expect(failures).toBe(attempts);
+
+      repairAt = failures + attempts;
+      await writeFile(source, 'restart');
+      await expectMethod('POST');
+      await delay(200);
+
+      expect(failures).toBe(repairAt);
+      expect(successes).toBe(1);
     },
     12_000,
   );
