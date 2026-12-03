@@ -1,6 +1,8 @@
 import {
   type DecodedGenerationPack,
+  evaluateFreshness,
   EXTENDED_RECORD_COPY_MS,
+  type GenerationPackHeader,
   staticPageHeadersAllowSharing,
 } from '@stayingupwind/core/cache';
 import { isAnonymousDocumentNavigation } from '@stayingupwind/core/request';
@@ -33,6 +35,22 @@ export interface CopyRegistration {
   confirm(): Promise<boolean | undefined>;
 }
 
+/** A timed generation's absolute deadlines stay fixed when another request renews its copy. */
+function copyDeadline(header: GenerationPackHeader, now: number): number | undefined {
+  const maximum = now + EXTENDED_RECORD_COPY_MS;
+  const { policy, cacheTimestamp } = header;
+  if (policy.revalidateAfter.kind === 'unbounded' && policy.expireAfter.kind === 'unbounded')
+    return maximum;
+  const { validity, revalidateAt, expireAt } = evaluateFreshness({ policy, cacheTimestamp, now });
+  if (validity !== 'fresh' || revalidateAt.kind === 'unknown' || expireAt.kind === 'unknown')
+    return undefined;
+  return Math.min(
+    maximum,
+    revalidateAt.kind === 'at' ? revalidateAt.unixMs : maximum,
+    expireAt.kind === 'at' ? expireAt.unixMs : maximum,
+  );
+}
+
 /** Only eligible public documents can acquire the authority's background permission to stay. */
 export function copyRegistration(
   edge: EdgeContext,
@@ -53,14 +71,15 @@ export function copyRegistration(
     header.status !== HTTP_OK ||
     header.invalidation !== undefined ||
     (header.kind !== 'app-page' && header.kind !== 'pages') ||
-    header.policy.revalidateAfter.kind !== 'unbounded' ||
-    header.policy.expireAfter.kind !== 'unbounded' ||
     !staticPageHeadersAllowSharing(Object.entries(header.headers))
   )
     return undefined;
+  const now = edge.runtime.now();
+  const until = copyDeadline(header, now);
+  if (until === undefined || until <= now + baselineMs) return undefined;
   const { scopeId, entryId, revision } = header;
   return {
-    until: edge.runtime.now() + EXTENDED_RECORD_COPY_MS,
+    until,
     tag: host.cacheTagOf(scopeId, entryId, revision),
     async confirm() {
       let allowed: boolean | undefined;
