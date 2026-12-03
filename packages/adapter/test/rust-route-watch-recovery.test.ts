@@ -240,6 +240,16 @@ describe('rust route input watches', () => {
       let failedRuns = 0;
       let editTrackedAt = Infinity;
       let addMissingAt = Infinity;
+      let awaitUserEdit = false;
+      const lastRun = path.join(directory, 'last-run.txt');
+      async function armRepairAfterUserEdit(): Promise<void> {
+        if (!awaitUserEdit) return;
+        if ((await readFile(lastRun, 'utf8')) !== 'one more try')
+          throw new Error('missing build input');
+        // Count the follow-up from the build that actually observed the simulated edit.
+        addMissingAt = failedRuns + 1;
+        awaitUserEdit = false;
+      }
       compiler.mockImplementation(async ({ outputDir }) => {
         let method = 'GET';
         if ((await readFile(script, 'utf8')) === 'repair') {
@@ -247,9 +257,10 @@ describe('rust route input watches', () => {
             method = await readFile(repair, 'utf8');
           } catch {
             failedRuns += 1;
+            await armRepairAfterUserEdit();
             const temporary = path.join(directory, `output-${failedRuns}.tmp`);
             await writeFile(temporary, String(failedRuns));
-            await rename(temporary, path.join(directory, 'last-run.txt'));
+            await rename(temporary, lastRun);
             await writeFile(
               path.join(directory, `output-${failedRuns % 2}.log`),
               String(failedRuns),
@@ -289,17 +300,16 @@ describe('rust route input watches', () => {
       // An idle edit to the very same path must work. During the follow-up it causes, a tracked
       // input changes and must invalidate the route despite the build script's own output.
       editTrackedAt = settled + 2;
-      await writeFile(path.join(directory, 'last-run.txt'), 'retry');
+      await writeFile(lastRun, 'retry');
       await expectMethod('GET');
+      awaitUserEdit = true;
       await writeFile(script, 'repair');
       await vi.waitFor(async () => {
         await expect(readFile(path.join(app, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
           'missing build input',
         );
       });
-      await delay(350);
-      addMissingAt = failedRuns + 2;
-      await writeFile(path.join(directory, 'last-run.txt'), 'one more try');
+      await writeFile(lastRun, 'one more try');
       await expectMethod('POST');
     },
     12_000,
@@ -469,7 +479,8 @@ describe('rust route input watches', () => {
       const directory = path.dirname(input);
       const banner = path.join(directory, 'banner');
       const format = path.join(directory, 'format');
-      const stable = path.join(directory, 'last-build');
+      // A .rs extension alone does not make a declared data file a Cargo target.
+      const stable = path.join(directory, 'last-build.rs');
       await writeFile(stable, '');
       const baseline = [source, banner, format, ...(output === 'same file' ? [stable] : [])];
       let armed = false;

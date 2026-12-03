@@ -42,6 +42,7 @@ interface CompiledRustRoute {
   readonly methods: string[];
   readonly inputs: string[];
   readonly assetInputs?: string[];
+  readonly sourceInputs?: string[];
 }
 
 interface CargoMessage {
@@ -295,20 +296,27 @@ async function recordLocalTargets(
   }
 }
 
-function cargoOutput(stdout: string, source: string): { wasm: string; manifests: string[] } {
-  const manifests = new Set<string>();
+function cargoWasm(
+  stdout: string,
+  source: string,
+  sources: Set<string>,
+  development: boolean,
+): string {
   let wasm: string | undefined;
   for (const message of cargoMessages(stdout)) {
     if (message.reason !== 'compiler-artifact') continue;
-    if (message.manifest_path !== undefined && message.package_id?.startsWith('path+') === true)
-      manifests.add(message.manifest_path);
+    if (message.manifest_path !== undefined && message.package_id?.startsWith('path+') === true) {
+      sources.add(message.manifest_path);
+      if (development && message.target !== undefined)
+        sources.add(path.resolve(message.target.src_path));
+    }
     if (message.target && path.resolve(message.target.src_path) === source) {
       wasm = message.filenames?.find((file) => file.endsWith('.wasm'));
     }
   }
   if (wasm === undefined)
     throw new Error(`${source}: Cargo must build route.rs as a [lib] with crate-type = ["cdylib"]`);
-  return { wasm, manifests: [...manifests] };
+  return wasm;
 }
 
 /** Cargo writes one Make dependency rule beside the final Wasm, including local path dependencies. */
@@ -377,6 +385,7 @@ async function buildRoute(
   options: RustRouteOptions,
   inputs: Set<string>,
   assets: Set<string>,
+  sources: Set<string>,
 ): Promise<Pick<CompiledRustRoute, 'modulePath' | 'wasmPath' | 'methods'>> {
   const source = path.resolve(options.sourcePath);
   const output = path.resolve(options.outputDir);
@@ -387,7 +396,7 @@ async function buildRoute(
   const target = path.join(output, 'target');
   await Promise.all([ensureBuildDirectory(intermediate), ensureBuildDirectory(target)]);
   const manifest = await routeManifest(source, output);
-  inputs.add(manifest);
+  sources.add(manifest);
   const manifestArgs = ['--manifest-path', manifest];
   const exec = { cwd: path.resolve(options.projectDir), maxBuffer: MAX_CARGO_OUTPUT };
   async function cargo(args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
@@ -395,7 +404,7 @@ async function buildRoute(
       const { stdout } = await run('cargo', args, { ...exec, env });
       return stdout;
     } catch (error) {
-      if (options.development === true) recordManifestErrors(error, exec.cwd, inputs);
+      if (options.development === true) recordManifestErrors(error, exec.cwd, sources);
       throw error;
     }
   }
@@ -408,8 +417,8 @@ async function buildRoute(
   ]);
   const workspaceManifest = workspace.trimEnd();
   const lock = path.join(path.dirname(workspaceManifest), LOCKFILE);
-  inputs.add(workspaceManifest);
-  inputs.add(lock);
+  sources.add(workspaceManifest);
+  sources.add(lock);
   if (!(await exists(lock))) throw new Error(`${source}: commit the Cargo lockfile at ${lock}`);
   await cargo(['fetch', '--locked', '--target', TARGET, ...manifestArgs]);
   let stdout: string;
@@ -445,12 +454,11 @@ async function buildRoute(
         options.development === true ? inputs : undefined,
       );
       if (options.development === true) error.message = stripVTControlCharacters(error.message);
-      await recordLocalTargets(manifest, exec.cwd, inputs);
+      await recordLocalTargets(manifest, exec.cwd, sources);
     }
     throw error;
   }
-  const { wasm, manifests } = cargoOutput(stdout, source);
-  for (const file of manifests) inputs.add(file);
+  const wasm = cargoWasm(stdout, source, sources, options.development === true);
   // Cargo's final depfile already omits registry sources. Included files and build-script inputs
   // can live outside every package, especially in a monorepo.
   const dependencies = await sourceInputs(wasm);
@@ -499,9 +507,13 @@ async function buildRoute(
 export async function compileRustRoute(options: RustRouteOptions): Promise<CompiledRustRoute> {
   const assets = new Set([path.resolve(options.sourcePath)]);
   const inputs = new Set<string>();
+  const sources = options.development === true ? new Set(assets) : inputs;
   const output = path.resolve(options.outputDir);
   const intermediate = path.join(path.dirname(output), 'cargo-build');
-  async function watchFiles(): Promise<Pick<CompiledRustRoute, 'inputs' | 'assetInputs'>> {
+  async function watchFiles(): Promise<
+    Pick<CompiledRustRoute, 'inputs' | 'assetInputs' | 'sourceInputs'>
+  > {
+    if (sources !== inputs) for (const file of sources) inputs.add(file);
     for (const file of assets) inputs.add(file);
     const files = [...inputs].filter((file) => {
       return (
@@ -523,11 +535,13 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
         // A missing or inaccessible input still has an exact watch for repair.
       }
     }
-    return { inputs: files, assetInputs };
+    // Cargo identifies package targets and manifests independently of a build script's
+    // rerun directives. Only those declarations qualify for repeated source-edit retries.
+    return { inputs: files, assetInputs, sourceInputs: files.filter((file) => sources.has(file)) };
   }
   try {
     if (options.development === true) await recordCargoConfigInputs(options.projectDir, inputs);
-    const built = await buildRoute(options, inputs, assets);
+    const built = await buildRoute(options, inputs, assets, sources);
     return { ...built, ...(await watchFiles()) };
   } catch (error) {
     if (error instanceof Error) Object.assign(error, await watchFiles());

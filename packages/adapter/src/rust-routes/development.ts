@@ -53,6 +53,7 @@ function existingDirectory(file: string): boolean {
 function inputStamp(input: string): string | undefined {
   try {
     const info = lstatSync(input, { bigint: true, throwIfNoEntry: false });
+    if (info?.isSymbolicLink() === true) return `link/${info.ino}/${info.ctimeNs}`;
     return info?.isDirectory() === true ? `dir/${info.ino}/${info.ctimeNs}` : fileStamp(info);
   } catch {
     return undefined;
@@ -198,8 +199,12 @@ export function watchRustRoutes(
   // A previously declared file may be the user's actual repair, even on the last automatic
   // attempt. Grant it one confirmation per edit. Files reported by this build cannot extend
   // that finite set, and several file changes coalesce into a single refresh.
-  function trackedReason(file: string): 'input' | 'probe' {
-    return !hasFailedRoutes || exactBeforeEdit.delete(file) ? 'input' : 'probe';
+  function trackedReason(file: string, stamp: string | undefined): 'input' | 'probe' {
+    // Cargo identifies manifests and local target sources separately from arbitrary data in
+    // rerun-if-changed. Keep a genuine save of one of those sources responsive during any build.
+    const changedSource =
+      scan.sourceInputs.has(file) && (!probeEvents.has(file) || probeEvents.get(file) !== stamp);
+    return !hasFailedRoutes || changedSource || exactBeforeEdit.delete(file) ? 'input' : 'probe';
   }
 
   function recordEvent(file: string, full: boolean, tracked: boolean): void {
@@ -208,7 +213,7 @@ export function watchRustRoutes(
       beginEdit();
       queueFile(file, full, 'input');
     } else {
-      queueFile(file, full, tracked ? trackedReason(file) : 'probe');
+      queueFile(file, full, tracked ? trackedReason(file, inputStamp(file)) : 'probe');
     }
   }
 
@@ -230,12 +235,12 @@ export function watchRustRoutes(
       if (!probedPaths.has(file) && !scan.inputs.has(file)) probeEvents.delete(file);
     for (const [file, full] of eventsDuringBuild) {
       const stamp = inputStamp(file);
-      probeEvents.set(file, stamp);
       if (scan.inputs.has(file) || scan.inputDirectories.has(path.dirname(file))) {
-        queueFile(file, full, trackedReason(file));
+        queueFile(file, full, trackedReason(file, stamp));
       } else if (needsProbe(file, stamp)) {
         queueFile(file, full, 'probe');
       }
+      probeEvents.set(file, stamp);
     }
     eventsDuringBuild.clear();
   }
@@ -449,7 +454,8 @@ export function watchRustRoutes(
   function checkRegisteredInputs(inputs: readonly string[], attached: ReadonlySet<string>): void {
     for (const input of inputs) {
       if (!attached.has(path.dirname(input)) || !requiresInputCheck(input, scan)) continue;
-      if (hasFailedRoutes) probeEvents.set(input, inputStamp(input));
+      if (hasFailedRoutes && !scan.sourceInputs.has(input))
+        probeEvents.set(input, inputStamp(input));
       queueFile(input, false, hasFailedRoutes ? 'probe' : 'input');
     }
   }

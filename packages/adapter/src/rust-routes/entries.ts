@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -22,6 +21,7 @@ import {
   discoverableAppDirectory,
   fileStamp,
 } from './watch-paths.ts';
+import { rustRouteKey } from './webpack-assets.ts';
 
 // A compound extension is recognized by Next.js without making *every* .rs file in pages/ a page.
 export const RUST_ROUTE_EXTENSION = 'upwind-rust.js';
@@ -29,10 +29,6 @@ export const RUST_ROUTE_ENTRY = `route.${RUST_ROUTE_EXTENSION}`;
 export const RUST_ROUTES_DIR = '.upwind/rust-routes';
 const SOURCE = 'route.rs';
 const ENTRY_LIST = 'entries.json';
-
-function hash(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
-}
 
 function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -125,6 +121,7 @@ export interface RustRouteScan {
   readonly generatedDirectories: readonly string[];
   readonly directories: Set<string>;
   readonly inputs: Set<string>;
+  readonly sourceInputs: Set<string>;
   readonly sourcePages: string[];
   readonly entries: Map<string, PreparedEntry>;
   readonly recoveryDirectories: Set<string>;
@@ -199,6 +196,7 @@ interface PreparedEntry {
   readonly failed: boolean;
   readonly content: string;
   readonly inputs: ReadonlySet<string>;
+  readonly sourceInputs: readonly string[];
   readonly assetInputs: readonly string[];
   readonly directoryInputs: readonly string[];
 }
@@ -225,7 +223,10 @@ interface PrepareOptions {
 }
 
 /** Cargo may know local path dependencies even when its first build produced no artifact. */
-function failedCompilerInputs(error: unknown, field: 'inputs' | 'assetInputs'): string[] {
+function failedCompilerInputs(
+  error: unknown,
+  field: 'inputs' | 'sourceInputs' | 'assetInputs',
+): string[] {
   if (!(error instanceof Error)) return [];
   const paths: unknown = Reflect.get(error, field);
   if (!Array.isArray(paths)) return [];
@@ -240,12 +241,13 @@ async function compileEntry(
   prior: PreparedEntry | undefined,
 ): Promise<Omit<PreparedEntry, 'sourceStamp'>> {
   const sourcePath = path.join(route.directory, SOURCE);
-  const outputDir = path.join(options.cache, hash(route.sourcePage));
+  const outputDir = path.join(options.cache, rustRouteKey(route.sourcePage));
   await cacheDirectory(outputDir, true);
   let body: string;
   let assetInputs: readonly string[];
   let failed = false;
   const inputs = new Set([sourcePath]);
+  let sourceInputs: readonly string[];
   try {
     const { compileRustRoute } = await import('./compiler.ts');
     const built = await compileRustRoute({
@@ -255,6 +257,7 @@ async function compileEntry(
       development: options.development,
     });
     for (const input of built.inputs) inputs.add(input);
+    sourceInputs = built.sourceInputs ?? [];
     assetInputs = built.assetInputs ?? [];
     body = wrapper(route.directory, built.modulePath, built.methods);
   } catch (error) {
@@ -263,7 +266,8 @@ async function compileEntry(
     // An unsuccessful build can lack its dependency trace. Keep just this handler's known inputs.
     if (prior !== undefined) for (const input of prior.inputs) inputs.add(input);
     for (const input of failedCompilerInputs(error, 'inputs')) inputs.add(input);
-    assetInputs = retainedAssetInputs(error, prior);
+    sourceInputs = retainedCompilerInputs(error, prior, 'sourceInputs');
+    assetInputs = retainedCompilerInputs(error, prior, 'assetInputs');
     const message = error instanceof Error ? error.message : String(error);
     console.error(`@stayingupwind/adapter: ${sourcePath}: ${message}`);
     body = `throw new Error(${jsLiteral(message)});\nexport function GET() {}\n`;
@@ -271,16 +275,21 @@ async function compileEntry(
   return {
     content: signedWrapper(body),
     inputs,
+    sourceInputs,
     assetInputs,
     failed,
     directoryInputs: options.development ? await directoryInputs(inputs) : [],
   };
 }
 
-function retainedAssetInputs(error: unknown, prior: PreparedEntry | undefined): string[] {
-  const assets = new Set(prior?.assetInputs);
-  for (const input of failedCompilerInputs(error, 'assetInputs')) assets.add(input);
-  return [...assets];
+function retainedCompilerInputs(
+  error: unknown,
+  prior: PreparedEntry | undefined,
+  field: 'sourceInputs' | 'assetInputs',
+): string[] {
+  const inputs = new Set(prior?.[field]);
+  for (const input of failedCompilerInputs(error, field)) inputs.add(input);
+  return [...inputs];
 }
 
 async function preparedEntry(
@@ -337,8 +346,11 @@ async function prepareEntry(
     }
     const built = await preparedEntry(route, options, previous);
     scan.sourcePages.push(route.sourcePage);
-    scan.entries.set(path.join(route.directory, SOURCE), built);
+    const source = path.join(route.directory, SOURCE);
+    scan.entries.set(source, built);
+    scan.sourceInputs.add(source);
     for (const input of built.inputs) scan.inputs.add(input);
+    for (const input of built.sourceInputs) scan.sourceInputs.add(input);
   } finally {
     await previous?.handle.close();
   }
@@ -400,6 +412,7 @@ async function prepareOnce(
     generatedDirectories: [distDir, path.join(projectDir, RUST_ROUTES_DIR)],
     directories: new Set(),
     inputs: new Set(),
+    sourceInputs: new Set(),
     sourcePages: [],
     entries: new Map(),
     recoveryDirectories: new Set(),

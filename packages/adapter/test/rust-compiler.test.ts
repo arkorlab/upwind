@@ -273,6 +273,14 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       await run('cargo', ['metadata', '--format-version', '1'], { cwd });
       const options = { projectDir: cwd, outputDir, sourcePath, development: true };
       const failed = compileRustRoute(options);
+      const sources = [
+        sourcePath,
+        path.join(cwd, 'Cargo.toml'),
+        path.join(cwd, 'Cargo.lock'),
+        path.join(shared, 'Cargo.toml'),
+        path.join(shared, 'build.rs'),
+        path.join(shared, 'lib.rs'),
+      ];
 
       await expect(failed).rejects.toThrow('missing site content');
       await expect(failed).rejects.toHaveProperty(
@@ -285,10 +293,18 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       }
 
       await expect(failed).rejects.toHaveProperty('assetInputs', [sourcePath]);
+      await expect(failed).rejects.toHaveProperty('sourceInputs', expect.arrayContaining(sources));
+      await expect(failed).rejects.toHaveProperty(
+        'sourceInputs',
+        expect.not.arrayContaining([legacy]),
+      );
 
       await writeFile(missing, 'available after the first build');
 
-      await expect(compileRustRoute(options)).resolves.toHaveProperty('methods', ['GET', 'POST']);
+      const compiled = await compileRustRoute(options);
+
+      expect(compiled.methods).toStrictEqual(['GET', 'POST']);
+      expect(new Set(compiled.sourceInputs)).toStrictEqual(new Set(sources));
     },
   );
 
@@ -385,6 +401,10 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       const invalid = compileRustRoute(options);
 
       await expect(invalid).rejects.toHaveProperty('inputs', expect.arrayContaining([external]));
+      await expect(invalid).rejects.toHaveProperty(
+        'sourceInputs',
+        expect.arrayContaining([external]),
+      );
       await expect(invalid).rejects.toHaveProperty('assetInputs', [sourcePath]);
       await expect(invalid).rejects.toThrow(/unclosed table/u);
 
