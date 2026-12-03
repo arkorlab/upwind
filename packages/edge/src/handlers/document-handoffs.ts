@@ -1,6 +1,11 @@
-import { sandboxBlocksRecovery } from '@stayingupwind/core/request';
+import {
+  defersMetadata,
+  sandboxBlocksRecovery,
+  wantsBlockingMetadata,
+} from '@stayingupwind/core/request';
 
 import type { ShellLoadResult } from '../strategies/shell-loader.ts';
+import { USER_AGENT_HEADER } from './document-headers.ts';
 import type { DocumentInput } from './document.ts';
 import { abandonShellRead, withShellAccounting } from './observer.ts';
 
@@ -38,6 +43,81 @@ export function delegateCorruptDocument(
 }
 
 /**
+ * Hand the document to the application's Worker for the request's reason, as nothing of it is to
+ * go out from here: the regeneration asked for beside its resume is given back first, since no
+ * resume goes out for it to ride beside, and the shell read is left to finish, into memory.
+ */
+function delegateWhole(
+  input: DocumentInput,
+  reason: string,
+  shellLookup: Promise<ShellLoadResult>,
+): Promise<Response> {
+  const { edge, entry } = input;
+  (input.generation?.onAbandoned ?? input.onBuildAbandoned)?.();
+  if (input.generation !== undefined) {
+    // generationShell is a synthetic view of metadata already read, not another backend lookup.
+    edge.ctx.waitUntil(shellLookup);
+    return input.passthrough(reason, input.middleware, entry.pathname);
+  }
+  const accounted = withShellAccounting(input);
+  abandonShellRead(accounted.edge, shellLookup);
+  return accounted.passthrough(reason, input.middleware, entry.pathname);
+}
+
+/**
+ * The stored headers that say whether a document went out without its metadata (`defersMetadata`):
+ * a record's own where the Function rendered it, and the route's — the build's prerender, as the
+ * manifest recorded it — for the build's shell and for the build's generation alike. The record a
+ * host seeds of the build is read past: one seeded before the mark was kept with a shell
+ * (`SHELL_RESPONSE_HEADER_ALLOWLIST`) holds the bytes without it, and the manifest that says the
+ * routes leave the list's agents to the document is of the same deploy as the route's headers.
+ */
+function storedHeadersOf(input: DocumentInput): Readonly<Record<string, string>> {
+  const { generation } = input;
+  return generation === undefined || generation.pack.header.source === 'build'
+    ? input.entry.headers
+    : generation.pack.header.headers;
+}
+
+/**
+ * A visitor the application's list names (`htmlLimitedBots`), of a document that went out without
+ * its metadata (`x-next-prelude-metadata: 0`), on a deployment whose routes leave the list's agents
+ * to the stored document (`htmlLimitedBotPrerenders`, Next.js 16.5): the Worker renders the page
+ * whole for it, as Next.js's own platform does, and keeps nothing of that render. Of any document
+ * the edge would serve — a page's shell resumed or complete, a class shell, a member's own record,
+ * a partial fallback — as each is served from here; never of a segment, a payload or a page's data,
+ * which no visitor is passed on for.
+ *
+ * Asked in that order, so that an ordinary visitor costs a look at the manifest and one at headers
+ * already in hand, and the list is run only of a document that went out without its metadata: on a
+ * deployment that sets the field, no navigation is judged by the list on its way in
+ * (`blockingMetadataReason`), nor for its route's `bypassFor`, which no longer holds the list. The
+ * agent judged is the one the request reaches the route with, as the middleware left it. A gate's
+ * shell is not asked: a visitor the list names never reaches one (`crawledWhole`).
+ *
+ * On a deployment without the field — a build before 16.5, an adapter or a control plane before
+ * the field — the list's agents never reach a document here: each is passed on on its way in.
+ */
+export function delegateDeferredMetadata(
+  input: DocumentInput,
+  shellLookup: Promise<ShellLoadResult>,
+): Promise<Response> | undefined {
+  const { manifest, middleware } = input;
+  if (manifest.htmlLimitedBotPrerenders !== true || !defersMetadata(storedHeadersOf(input))) {
+    return undefined;
+  }
+  const headers =
+    middleware?.kind === 'continue' ? middleware.requestHeaders : input.request.headers;
+  if (
+    input.generation?.gate !== undefined ||
+    !wantsBlockingMetadata(headers.get(USER_AGENT_HEADER), manifest)
+  ) {
+    return undefined;
+  }
+  return delegateWhole(input, 'bot', shellLookup);
+}
+
+/**
  * A request whose final policy blocks recovery must ask the Worker for a whole document. No resume
  * goes out for its regeneration ask to ride beside, so the ask is given back before the handoff, as
  * for unusable metadata (Sentry): the next request may ask again rather than wait out the cooldown.
@@ -48,8 +128,7 @@ export function delegateSandboxedDocument(
   headers: Headers,
   shellLookup: Promise<ShellLoadResult>,
 ): Promise<Response> | undefined {
-  const { edge, entry } = input;
-  if (complete || edge.app === undefined) return undefined;
+  if (complete || input.edge.app === undefined) return undefined;
   const middleware = input.middleware?.kind === 'continue' ? input.middleware : undefined;
   // Middleware replaces a same-named response header. Nonce stamping and the remaining response
   // decorations do not change sandbox flags, so this is the policy the browser will enforce.
@@ -57,13 +136,5 @@ export function delegateSandboxedDocument(
     middleware?.responseHeaders.get('content-security-policy') ??
     headers.get('content-security-policy');
   if (policy === null || sandboxBlocksRecovery(policy) === undefined) return undefined;
-  (input.generation?.onAbandoned ?? input.onBuildAbandoned)?.();
-  if (input.generation !== undefined) {
-    // generationShell is a synthetic view of metadata already read, not another backend lookup.
-    edge.ctx.waitUntil(shellLookup);
-    return input.passthrough('csp-sandbox', input.middleware, entry.pathname);
-  }
-  const accounted = withShellAccounting(input);
-  abandonShellRead(accounted.edge, shellLookup);
-  return accounted.passthrough('csp-sandbox', input.middleware, entry.pathname);
+  return delegateWhole(input, 'csp-sandbox', shellLookup);
 }

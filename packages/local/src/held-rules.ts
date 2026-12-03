@@ -260,8 +260,9 @@ async function headerFields(stack: CheckedStack): Promise<Held[]> {
 
 /**
  * The rest a deploy derives from the build: the default locales a file is found behind, what the
- * router reads of a path as written, the agents it sends blocking metadata to — its own list, and
- * whether Next.js streams a page to its crawlers (`nextSupportOf`) — the middleware's matchers, the
+ * router reads of a path as written, the agents it sends blocking metadata to — its own list,
+ * whether Next.js streams a page to its crawlers (`nextSupportOf`), and whether its routes leave
+ * those agents to the stored document (`htmlLimitedBotPrerenders`) — the middleware's matchers, the
  * images it serves, and the scope its cache entries are under: the stack's deployment's, as the
  * stack deploys with a runtime cache.
  */
@@ -290,6 +291,12 @@ function buildFields(stack: CheckedStack): Held[] {
       name: 'crawlersStreamed',
       held: manifest.crawlersStreamed,
       built: nextSupportOf(bundle.nextVersion) === 'full' || undefined,
+      ordered: true,
+    },
+    {
+      name: 'htmlLimitedBotPrerenders',
+      held: manifest.htmlLimitedBotPrerenders,
+      built: bundle.config.htmlLimitedBotPrerenders,
       ordered: true,
     },
     { name: 'middleware', held: manifest.middleware, built: middlewareOf(bundle), ordered: true },

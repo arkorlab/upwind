@@ -484,6 +484,7 @@ export async function serveFromGeneration(
     representation: source.representation,
     url: source.url,
     prefetch: source.prefetch,
+    withheld: source.withheld,
   };
   // One regeneration of an entry a request. A foreground one that answered nothing has had it
   // (`routeRequest`), and found the entry dynamic here, which is all another would find: what is
@@ -612,8 +613,31 @@ async function answerFromStanding(
 }
 
 /**
+ * The headers a generation's document was stored with, as they say whether it went out without its
+ * metadata (`Want.withheld`): the record's own where the Function rendered it, and the build's
+ * prerender's as the bundle carries them where the build made it. A host seeds the build's record
+ * through a filter (`SHELL_RESPONSE_HEADER_ALLOWLIST`), and one from before that kept the mark seeded
+ * the document without it.
+ */
+function storedHeadersOf(
+  store: Store,
+  source: GenerationSource,
+  current: CurrentGeneration,
+): Readonly<Record<string, unknown>> | undefined {
+  const { header } = current.pack;
+  if (header.source !== 'build') {
+    return header.headers;
+  }
+  const built =
+    store.prerendersByPathname.get(source.pathname) ??
+    findShell(store, source.route, source.pathname);
+  return built?.initialHeaders;
+}
+
+/**
  * The visitor's answer from a generation that may be served, fresh or stale; `undefined` where it
- * leads to no output of its own, which leaves the build's to answer.
+ * leads to no output of its own, which leaves the build's to answer. A document withheld from the
+ * visitor (`Want.withheld`) is answered with the page rendered whole, as the request came.
  */
 async function answerFromGeneration(
   job: Job,
@@ -628,6 +652,12 @@ async function answerFromGeneration(
   // as written is not: the visitor gets a render of their own, as they would from a publish of it.
   if (!servable(pack.header.status, pack.header.headers)) {
     return (await renderForVisitor(input, job.target, want)) ?? renderRequest(job, source.url);
+  }
+  if (
+    want.representation === 'html' &&
+    want.withheld?.(storedHeadersOf(store, source, current)) === true
+  ) {
+    return renderRequest(job, source.url);
   }
   // Build records hold only the document's state; let rscFromBuild choose the RSC twin's own
   // state. A runtime navigation resumes directly, without reading its static RSC artifact first.

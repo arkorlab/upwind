@@ -189,6 +189,29 @@ adapter answers the same on both targets:
   before it refuses. A `GET` that carries either header is served the prerender, as Next.js serves
   it once it writes the method. A condition on `GET` or `HEAD` would bypass the prerender for every
   request it is served to, and a build that writes one is refused.
+- `supportsHtmlLimitedBotPrerenders`, under three conditions: Cache Components is on
+  (`cacheComponents`), the list Next.js writes the user-agent condition from — the application's
+  `htmlLimitedBots`, or Next.js's own where it names none — is at most 4096 bytes in UTF-8, and the
+  edge runs that list itself (`judgesHtmlLimitedBotsPattern`, of `@stayingupwind/core/request`): a
+  pattern the bundle accepts whose simplified form is of a shape bounded by the agent's length.
+  Otherwise it answers `false`, and the build keeps the condition. With it, `next build` leaves
+  that condition out of every App Router page's prerender, and a visitor the list names is served
+  the stored document like anyone else — unless the document went out without its metadata
+  (`x-next-prelude-metadata: 0`, on a shell rendered while the metadata was dynamic and on the
+  shell Cache Components recovers an error with), and then the page is rendered whole for it and
+  nothing of that render is kept. A payload or a segment is never withheld. `onBuildComplete` holds
+  the answer to the outputs: the bundle says `config.htmlLimitedBotPrerenders: true` only where the
+  capability was declared for the build and no prerender still carries the condition, and warns
+  where Next.js kept one all the same. The control plane carries the field to the manifest, where
+  the edge reads it; the runtime reads it off its own bundle.
+
+  Each part decides on what it knows, so any order of deploying them holds. A build before 16.5,
+  or one under a list the edge does not run, keeps the condition and says nothing: the edge passes
+  every such visitor on, and the Function renders the page whole for it, as before. A control
+  plane from before the field drops it from the manifest, and an edge from before it never reads
+  it: such a visitor is passed on then too, and the Function, which reads its own bundle, serves it
+  the stored document where nothing withholds it — the condition its routes no longer carry asks
+  nothing of it either.
 
 ## The development server
 

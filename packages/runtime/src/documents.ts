@@ -8,7 +8,13 @@ import { offeredFromFallback } from './delivery.ts';
 import { isDraftRequest } from './draft.ts';
 import { type Entry, entryFor } from './entries.ts';
 import { failureAnswer } from './error-pages.ts';
-import { isCrawler, isRscRequest, rscBase } from './incoming.ts';
+import {
+  isCrawler,
+  isRscRequest,
+  rscBase,
+  wantsBlockingMetadata,
+  type Withheld,
+} from './incoming.ts';
 import type { Resolved } from './outputs.ts';
 import {
   answeredAtMiss,
@@ -86,10 +92,32 @@ export function crawlerWantsWholePage(
   );
 }
 
+/**
+ * Whether the page is rendered whole for this visitor before any document is looked at: a
+ * partially prerendered one, for a visitor Next.js sends blocking metadata to, as Next.js bypasses
+ * the shell for it (`shouldForceDynamicPPRRender`) — on a build that kept the list's condition in
+ * its routes. One that left it out (`htmlLimitedBotPrerenders`) withholds only a document that went
+ * out without its metadata, once that is in hand (`withheldOf`).
+ */
+export function blockingMetadataFirst(
+  store: Store,
+  shell: Prerender | undefined,
+  request: Request,
+): boolean {
+  const { config } = store.manifest;
+  return (
+    config.htmlLimitedBotPrerenders !== true &&
+    shell?.postponed !== undefined &&
+    wantsBlockingMetadata(request, config.htmlLimitedBots)
+  );
+}
+
 export interface BuiltDocument {
   readonly entry: Entry;
   /** The status the document goes out with when the build did not set one. */
   readonly status: number;
+  /** Who the build's document is withheld from, who is sent the page rendered whole (`withheldOf`). */
+  readonly withheld?: Withheld | undefined;
 }
 
 /**
@@ -106,14 +134,18 @@ export async function documentFromBuild(
   input: RoutedInput,
   store: Store,
   resolved: Resolved,
-  { entry, status: fallbackStatus }: BuiltDocument,
+  { entry, status: fallbackStatus, withheld }: BuiltDocument,
 ): Promise<Response> {
   // A draft, or a request a condition of the build's bypasses, asks for the page as it is now; the
-  // shell was written before either existed. A crawler asks for the page rather than the fallback.
+  // shell was written before either existed. A crawler asks for the page rather than the fallback,
+  // and a visitor the shell is withheld from — one Next.js sends blocking metadata to, of a shell
+  // that went out without its metadata — for the page rendered whole.
   const shell = findShell(store, resolved.route, resolved.pathname);
   if (
     bypassesPrerender(store, input.request, shell, resolved.url) ||
-    (shell !== undefined && crawlerWantsWholePage(store, shell, resolved, input.request))
+    (shell !== undefined &&
+      (crawlerWantsWholePage(store, shell, resolved, input.request) ||
+        withheld?.(shell.initialHeaders) === true))
   ) {
     return invokeEntry(input, entry, resolved.url, {
       onFailure: failureAnswer(store, entry, resolved.route),
