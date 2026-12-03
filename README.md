@@ -517,9 +517,9 @@ Like `next dev`, it listens on every network interface unless told otherwise, so
 <details>
 <summary><b>Why does a new project have <code>AGENTS.md</code>?</b></summary>
 
-It is Next.js's own, word for word: the block that tells a coding agent this Next.js is newer than the one it was trained on, and to read the docs in `node_modules/next/dist/docs/` before writing code. `create-upwind` writes it the way `create-next-app` does — `AGENTS.md` alone, as Next.js 16.4 does, where earlier releases wrote a `CLAUDE.md` beside it — and when a coding agent runs `upwind dev`, your Next.js brings it up to date.
+It is Next.js's own, word for word: the block that tells a coding agent this Next.js is newer than the one it was trained on, and to read the docs in `node_modules/next/dist/docs/` before writing code. `create-upwind` writes it the way `create-next-app` does — `AGENTS.md` alone, as Next.js 16.4 does, where earlier releases wrote a `CLAUDE.md` beside it — and from then on `upwind dev` has your Next.js keep it exactly as its own `next dev` would: on 16.3 and 16.4 when a coding agent runs it, and on every run from 16.5, which also adds a second block asking agents to follow the upgrade reminders Next.js prints.
 
-`--no-agents-md` leaves it out of the scaffold, though the first `upwind dev` an agent runs writes it anyway, as `next dev` would. The switch that lasts is `agentRules: false` in `next.config`, which `upwind dev` and `next dev` both obey.
+`--no-agents-md` leaves it out of the scaffold, though `upwind dev` writes it anyway wherever `next dev` would: the first run from 16.5, the first run an agent makes before that. The switches that last are `agentRules: false` and, from 16.5, `experimental.agentUpgrade: false` in `next.config`, which `upwind dev` and `next dev` both obey.
 
 </details>
 

@@ -382,10 +382,10 @@ export async function serveDev(options: DevOptions): Promise<void> {
   // After the banner, because it is not what anybody is waiting for, and before the wait, because an
   // agent reading the project is reading it now. Nothing here can fail the run (`agent-rules.ts`).
   //
-  // Raced against the stop rather than awaited, because on the one run where it does real work it
-  // loads the config, which took a second in testing — and a Ctrl-C arriving in that second would be
-  // a shutdown that had not started yet when the supervisor's two seconds (`EXIT_GRACE_MS`) ran out
-  // and killed this outright.
+  // Raced against the stop rather than awaited, because on a run where it has something to decide it
+  // loads the config — every run, from Next.js 16.4 on — which took a second in testing, and a Ctrl-C
+  // arriving in that second would be a shutdown that had not started yet when the supervisor's two
+  // seconds (`EXIT_GRACE_MS`) ran out and killed this outright.
   //
   // What losing the race abandons is almost always the config load, which is the slow part and costs
   // nothing to drop. Next.js writes the files themselves synchronously, so a write that has begun has

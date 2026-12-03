@@ -121,12 +121,16 @@ everything the old one loaded, so `upwind dev` is two processes — a supervisor
 serves. Exit code 77 means "start me again"; that is Next.js's own `RESTART_EXIT_CODE`, and both a
 change to `next.config` and the error overlay's restart button leave with it.
 
-The third thing that parent does is write `AGENTS.md` (and, before Next.js 16.4, a `CLAUDE.md`
-beside it). Run by an AI coding agent against a project whose agent-rules block is missing or out of
-date, `next dev` writes the current one — the block that says this major is not the Next.js the
-agent was trained on. `upwind dev` asks the project's own Next.js to do exactly that, so the files
-say what that Next.js says, and `agentRules: false` in `next.config` turns it off here as it does
-there.
+The third thing that parent does is keep `AGENTS.md` (and, before Next.js 16.4, a `CLAUDE.md`
+beside it) the way `next dev` keeps it. `next dev` maintains blocks of its own there: the agent-rules
+block, which says this major is not the Next.js the agent was trained on, and from 16.5 a second one,
+telling an agent to follow the upgrade reminders Next.js prints. When each is written is the
+release's call — 16.3 and 16.4 write the rules block only when an AI coding agent runs the server,
+16.5 on every run — and `upwind dev` does not make it: it has the project's own Next.js keep them,
+from 16.4 by calling the very functions `next dev` calls, in the same order and with the same
+switches, so the file ends up as that release's `next dev` would leave it. `agentRules: false` and
+`experimental.agentUpgrade: false` in `next.config` take the blocks out here as they do there; on
+16.3, which never takes the rules block out, `agentRules: false` stops it being written.
 
 The banner says one more thing when it has to: a project whose Next.js is older than the newest
 release carrying security fixes is told so, right under the version line. `upwind` and
