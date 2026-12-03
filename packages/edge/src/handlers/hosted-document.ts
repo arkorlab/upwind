@@ -22,6 +22,7 @@ import {
 } from '@stayingupwind/core/request';
 import { type ResolvedPolicy, runtimeCacheOf } from '@stayingupwind/host/delivery';
 
+import { discardUnclaimedRecord } from '../cache/document-record-prefetch.ts';
 import { serveCachedDocument } from '../cache/document.ts';
 import type { GenerationKey } from '../cache/generation-loader.ts';
 import type { MemberRead } from '../cache/member.ts';
@@ -288,75 +289,83 @@ function memberFor(
  */
 export async function routeHostedDocument(input: HostedDocumentInput): Promise<Response> {
   const { request, url, edge, manifest } = input;
-  // Validation proves the shell and its continuation, under the route's own key; what the
-  // middleware would make of the request — a redirect, a cookie — is not what is being proved.
-  if (edge.validated) {
-    return serveHostedDocument(input, { kind: 'skipped', reason: 'validated' }, undefined);
-  }
-  if (!middlewareMatches(edge, manifest, url, request.headers)) {
-    return serveHostedDocument(input, { kind: 'skipped', reason: 'unmatched' }, undefined);
-  }
-  // A middleware answers a request for a page's props in a way of its own — a rewrite or a
-  // redirect is said in headers for the client's router (`x-nextjs-rewrite`) — which the edge does
-  // not reproduce: such a request is the Function's, which runs the middleware itself. A build with
-  // a middleware holds no props for the edge (`routePagesData`); this keeps it so for one that did.
-  if (input.classification.kind === PAGES_DATA) {
-    return input.passthrough(PAGES_DATA);
-  }
-  const headerRules = judgeHeaderRulesAhead(edge, manifest, url, request.headers);
-  const seen = rewriteSeen(input);
-  // The shell the request is served — or the record it is the current generation of — is read
-  // while the middleware runs, so the two costs overlap: the middleware most often leaves the route
-  // alone, and the read is then already done when the document is composed. A route it rewrote this
-  // pathname onto before is read instead (`preloadTarget`). A guess the middleware does not bear
-  // out is let go, and that read stays useful for the next request that lands on the route. A
-  // `HEAD` reads nothing ahead, and nor does a route already off the edge, demoted or suspect
-  // (`preloadTarget`).
-  const target = preloadTarget(input, seen) ?? rewriteHintTarget(input, seen);
-  const preload = target === undefined ? undefined : preloadFor(input, target);
-  const accounted =
-    preload === undefined ||
-    preload.kind === 'predicted' ||
-    (preload.kind === 'generation' && preload.read.shell === undefined)
-      ? input
-      : withShellAccounting(input);
-  const middlewareStarted = edge.runtime.now();
-  const decided = await runMiddleware(edge, request);
-  const middlewareMs = edge.runtime.now() - middlewareStarted;
-  // With the rules judged on the request as it came, for the Function a request the middleware lets
-  // on may be handed to, which leaves them for the edge to lay (`withJudgedRules`).
-  const middleware = withJudgedRules(decided, headerRules.response, manifest);
-  const answered = {
-    pathname: url.pathname,
-    middlewareMs: middleware.middlewareMs,
-    dispatches: dispatchedFor(middleware),
-    configured: headerRules.response,
-  };
-  if (middleware.kind === 'responded') {
-    if (preload !== undefined) {
-      abandon(accounted.edge, preload);
+  /* eslint-disable @typescript-eslint/return-await -- Cleanup belongs to the routing decision, before the outgoing response settles. */
+  try {
+    // Validation proves the shell and its continuation, under the route's own key; what the
+    // middleware would make of the request — a redirect, a cookie — is not what is being proved.
+    if (edge.validated) {
+      return serveHostedDocument(input, { kind: 'skipped', reason: 'validated' }, undefined);
     }
-    return middlewareResponse(accounted.edge, request, middleware.response, answered);
-  }
-  if (middleware.kind === 'failed' || middleware.kind === 'external-rewrite') {
-    if (preload !== undefined) {
-      abandon(accounted.edge, preload);
+    if (!middlewareMatches(edge, manifest, url, request.headers)) {
+      return serveHostedDocument(input, { kind: 'skipped', reason: 'unmatched' }, undefined);
     }
-    // A failed middleware's time goes with the request it was given up for, as a file's does.
-    return middleware.kind === 'failed'
-      ? accounted.passthrough(middlewareFailedReason(middleware.cause), middleware)
-      : followExternalRewrite(accounted.edge, request, middleware, answered);
+    // A middleware answers a request for a page's props in a way of its own — a rewrite or a
+    // redirect is said in headers for the client's router (`x-nextjs-rewrite`) — which the edge does
+    // not reproduce: such a request is the Function's, which runs the middleware itself. A build with
+    // a middleware holds no props for the edge (`routePagesData`); this keeps it so for one that did.
+    if (input.classification.kind === PAGES_DATA) {
+      return input.passthrough(PAGES_DATA);
+    }
+    const headerRules = judgeHeaderRulesAhead(edge, manifest, url, request.headers);
+    const seen = rewriteSeen(input);
+    // The shell the request is served — or the record it is the current generation of — is read
+    // while the middleware runs, so the two costs overlap: the middleware most often leaves the route
+    // alone, and the read is then already done when the document is composed. A route it rewrote this
+    // pathname onto before is read instead (`preloadTarget`). A guess the middleware does not bear
+    // out is let go, and that read stays useful for the next request that lands on the route. A
+    // `HEAD` reads nothing ahead, and nor does a route already off the edge, demoted or suspect
+    // (`preloadTarget`).
+    const target = preloadTarget(input, seen) ?? rewriteHintTarget(input, seen);
+    const preload = target === undefined ? undefined : preloadFor(input, target);
+    const accounted =
+      preload === undefined ||
+      preload.kind === 'predicted' ||
+      (preload.kind === 'generation' && preload.read.shell === undefined)
+        ? input
+        : withShellAccounting(input);
+    const middlewareStarted = edge.runtime.now();
+    const decided = await runMiddleware(edge, request);
+    const middlewareMs = edge.runtime.now() - middlewareStarted;
+    // With the rules judged on the request as it came, for the Function a request the middleware lets
+    // on may be handed to, which leaves them for the edge to lay (`withJudgedRules`).
+    const middleware = withJudgedRules(decided, headerRules.response, manifest);
+    const answered = {
+      pathname: url.pathname,
+      middlewareMs: middleware.middlewareMs,
+      dispatches: dispatchedFor(middleware),
+      configured: headerRules.response,
+    };
+    if (middleware.kind === 'responded') {
+      if (preload !== undefined) {
+        abandon(accounted.edge, preload);
+      }
+      return middlewareResponse(accounted.edge, request, middleware.response, answered);
+    }
+    if (middleware.kind === 'failed' || middleware.kind === 'external-rewrite') {
+      if (preload !== undefined) {
+        abandon(accounted.edge, preload);
+      }
+      // A failed middleware's time goes with the request it was given up for, as a file's does.
+      return middleware.kind === 'failed'
+        ? accounted.passthrough(middlewareFailedReason(middleware.cause), middleware)
+        : followExternalRewrite(accounted.edge, request, middleware, answered);
+    }
+    // What the document reports it waited on includes the middleware from here on.
+    const timed = {
+      ...accounted.edge,
+      timings: {
+        ...edge.timings,
+        middlewareMs,
+        middlewareDispatchMs: middleware.middlewareMs,
+      },
+    };
+    return serveAfterItsMiddleware({ ...accounted, edge: timed, headerRules }, middleware, preload);
+  } finally {
+    // Routing has synchronously chosen its generation read (including a memory hit), a fallback,
+    // or a terminal response. Release its unused prediction before waiting on that response.
+    discardUnclaimedRecord(edge.documentRecordHint);
   }
-  // What the document reports it waited on includes the middleware from here on.
-  const timed = {
-    ...accounted.edge,
-    timings: {
-      ...edge.timings,
-      middlewareMs,
-      middlewareDispatchMs: middleware.middlewareMs,
-    },
-  };
-  return serveAfterItsMiddleware({ ...accounted, edge: timed, headerRules }, middleware, preload);
+  /* eslint-enable @typescript-eslint/return-await */
 }
 
 /**

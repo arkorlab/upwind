@@ -160,6 +160,11 @@ export function currentRecordCopy(
     : undefined;
 }
 
+interface SpeculativeRead {
+  readonly maximum: number;
+  readonly signal?: AbortSignal;
+}
+
 /**
  * This data center's copy of a record, when it has one young enough to answer. Never rejects: a
  * Cache API that fails, or is slower than its budget, has no copy, and KV answers as it would have.
@@ -176,26 +181,33 @@ export function readCopy(
   edge: EdgeContext,
   recordKey: string,
   maxAgeMs: number,
-  maximum: number,
+  bounded: SpeculativeRead,
 ): Promise<PredictedCopy>;
 export async function readCopy(
   edge: EdgeContext,
   recordKey: string,
   maxAgeMs: number,
-  maximum?: number,
+  bounded?: SpeculativeRead,
 ): Promise<PredictedCopy> {
   const reading = new CacheBody();
+  const signal = bounded?.signal;
+  const stop = signal === undefined ? undefined : reading.stop.bind(reading);
+  if (stop !== undefined) signal?.addEventListener('abort', stop, { once: true });
   try {
+    signal?.throwIfAborted();
     const copy = await withDeadline(
-      matchCopy(edge, recordKey, reading, maximum),
+      matchCopy(edge, recordKey, reading, bounded?.maximum),
       COPY_READ_BUDGET_MS,
       'record copy read',
     );
     return copy === READ_COPY_AFTER_ROUTING ? copy : currentRecordCopy(edge, copy, maxAgeMs);
   } catch (error) {
     reading.stop();
-    logWarn('record copy read failed', { key: recordKey, detail: errorDetail(error) });
-    return maximum === undefined ? undefined : READ_COPY_AFTER_ROUTING;
+    if (signal?.aborted !== true)
+      logWarn('record copy read failed', { key: recordKey, detail: errorDetail(error) });
+    return bounded === undefined ? undefined : READ_COPY_AFTER_ROUTING;
+  } finally {
+    if (stop !== undefined) signal?.removeEventListener('abort', stop);
   }
 }
 

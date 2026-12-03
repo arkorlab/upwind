@@ -31,6 +31,11 @@ export interface DocumentRecordHint {
   verified(target: DocumentRecordTarget, byteLength: number): void;
 }
 
+export function discardUnclaimedRecord(hint: DocumentRecordHint | undefined): void {
+  const candidate = hint?.candidate;
+  if (candidate !== undefined && !candidate.claimed) candidate.cancel();
+}
+
 type Decoded = Extract<ReturnType<typeof decodeGenerationPack>, { kind: 'ok' }>;
 
 export function publicDocumentRecord(pack: DecodedGenerationPack, now: number): boolean {
@@ -138,6 +143,10 @@ export class PrefetchedDocumentRecord {
     this.target = target;
     this.#ownership = ownership;
     this.settled = settled;
+  }
+
+  get signal(): AbortSignal {
+    return this.#ownership.signal;
   }
 
   get claimed(): boolean {

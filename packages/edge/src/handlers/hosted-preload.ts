@@ -1,6 +1,7 @@
 import type { RouteEntry } from '@stayingupwind/core/manifest';
 import { runtimeCacheOf, type RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
+import { discardUnclaimedRecord } from '../cache/document-record-prefetch.ts';
 import { type CachedDocumentInput, type RecordRead, startRecordRead } from '../cache/document.ts';
 import type { GenerationKey } from '../cache/generation-loader.ts';
 import { type MemberRead, startMemberRead, upgradesMember } from '../cache/member.ts';
@@ -59,7 +60,7 @@ export function memberReadFor(
 export function abandon(edge: EdgeContext, preload: Preload | undefined): void {
   if (preload === undefined) return;
   if (preload.kind === 'predicted') {
-    preload.prefetch.cancel();
+    if (!preload.prefetch.claimed) preload.prefetch.cancel();
     return;
   }
   if (preload.kind === 'shell') {
@@ -123,7 +124,10 @@ export function selectedRecordRead(
   let recordHint = edge.documentRecordHint;
   if (recordHint !== undefined) {
     headerRules ??= judgeHeaderRulesAhead(edge, input.manifest, input.url, input.request.headers);
-    if (!publicRecordRoute(input, route, middleware, headerRules.response)) recordHint = undefined;
+    if (!publicRecordRoute(input, route, middleware, headerRules.response)) {
+      discardUnclaimedRecord(recordHint);
+      recordHint = undefined;
+    }
   }
   if (ready?.kind === 'generation') return { headerRules, recordHint, generationRead: ready.read };
   const prefetch =

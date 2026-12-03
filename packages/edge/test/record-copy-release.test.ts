@@ -185,6 +185,31 @@ describe('giving up a record copy after its existing read deadline', () => {
     vi.restoreAllMocks();
   });
 
+  it('releases a late cache body after the route discards its speculative read', async () => {
+    const { edge, match } = await fixture();
+    const incoming = Promise.withResolvers<Response | undefined>();
+    const controller = new AbortController();
+    const cancelled = vi.fn();
+    const pull = vi.fn();
+    match.mockReturnValue(incoming.promise);
+    const work = readCopy(edge, 'entry', MAX_AGE_MS, {
+      maximum: BYTES.byteLength,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => {
+      expect(match).toHaveBeenCalledTimes(1);
+    });
+    controller.abort();
+    const body = new ReadableStream<Uint8Array>({ pull, cancel: cancelled }, { highWaterMark: 0 });
+    const hit = copy(body);
+    hit.headers.set('content-length', String(BYTES.byteLength));
+    incoming.resolve(hit);
+    await work;
+
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(pull).not.toHaveBeenCalled();
+  });
+
   it('retries an unbounded cache hit after routing and leaves genuine misses settled', async () => {
     const { edge, match } = await fixture();
     const unknownLength = () => copy(new Response(BYTES).body);
@@ -193,10 +218,12 @@ describe('giving up a record copy after its existing read deadline', () => {
       .mockResolvedValueOnce(unknownLength())
       .mockResolvedValueOnce(unknownLength());
 
-    await expect(readCopy(edge, 'entry', MAX_AGE_MS, BYTES.byteLength)).resolves.toBeUndefined();
+    await expect(
+      readCopy(edge, 'entry', MAX_AGE_MS, { maximum: BYTES.byteLength }),
+    ).resolves.toBeUndefined();
     expect(match).toHaveBeenCalledTimes(1);
 
-    await expect(readCopy(edge, 'entry', MAX_AGE_MS, BYTES.byteLength)).resolves.toBe(
+    await expect(readCopy(edge, 'entry', MAX_AGE_MS, { maximum: BYTES.byteLength })).resolves.toBe(
       'read-after-routing',
     );
 

@@ -30,7 +30,7 @@ export function matchingRecord(
   pathname: string,
 ): PrefetchedDocumentRecord | undefined {
   const candidate = input.edge.documentRecordHint?.candidate;
-  if (candidate?.available !== true) return;
+  if (candidate?.available !== true || input.url.search !== '') return;
   const target = candidate.target;
   return target.scopeId === key.scopeId &&
     target.entryId === key.entryId &&
@@ -55,7 +55,10 @@ export function predictedRecord(
   const memory = edge.runtime.memory;
   const localCopy =
     maxAgeMs > 0 && !memory.generations.has(id) && !memory.kvAnswered.has(id)
-      ? readCopy(edge, id, maxAgeMs, MAX_PREFETCHED_RECORD_BYTES)
+      ? readCopy(edge, id, maxAgeMs, {
+          maximum: MAX_PREFETCHED_RECORD_BYTES,
+          signal: prefetch.signal,
+        })
       : undefined;
   return { kind: 'predicted', entry, prefetch, localCopy };
 }

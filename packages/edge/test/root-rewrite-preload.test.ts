@@ -32,6 +32,7 @@ const NESTED = {
 };
 const HINTS = [ROOT, { path: PREFIX.fromPrefix, target: PREFIX.toPrefix }, NESTED];
 const SCOPE = 'scope_root_hint';
+const CANCELLED_ROUTE = '/cancelled-prediction';
 const REDIRECT = 'https://site.example/welcome';
 
 async function fixture(
@@ -378,26 +379,61 @@ describe('a declared document rewrite can start a record read beside middleware'
     await waitOnExecutionContext(test.ctx);
   });
 
-  it('falls back to canonical storage if middleware makes the selected response private', async () => {
-    const test = await fixture(ROOT);
-    const hint = hostHint(test.target, new Uint8Array(await packed(test.target)).buffer);
-    await hint.candidate.settled;
+  it.each([
+    {
+      path: ROOT.path,
+      responseHeaders: {
+        'x-middleware-rewrite': CANCELLED_ROUTE,
+        'set-cookie': 'locale=en; Path=/',
+      },
+    },
+    {
+      path: ROOT.path,
+      responseHeaders: { 'x-middleware-rewrite': `${CANCELLED_ROUTE}?source=middleware` },
+    },
+    {
+      path: `${ROOT.path}?source=original`,
+      responseHeaders: { 'x-middleware-rewrite': CANCELLED_ROUTE },
+    },
+  ] satisfies { path: string; responseHeaders: Record<string, string> }[])(
+    'releases a refused hint before the fallback response for $path with $responseHeaders',
+    async ({ path, responseHeaders }) => {
+      const test = await fixture({ path: ROOT.path, target: CANCELLED_ROUTE });
+      const cancelled = vi.fn();
+      const stream = new ReadableStream<Uint8Array>({ cancel: cancelled });
+      const candidate = startDocumentRecordPrefetch(
+        { get: () => Promise.resolve(stream) } as unknown as KVNamespace,
+        test.target,
+        new AbortController().signal,
+      );
+      const hint = { candidate, verified: vi.fn() };
+      const canonical = Promise.withResolvers<ArrayBuffer | null>();
 
-    test.middleware.mockResolvedValue(
-      new Response(null, {
-        headers: { 'x-middleware-rewrite': ROOT.target, 'set-cookie': 'locale=en; Path=/' },
-      }),
-    );
+      test.reads.mockReturnValue(canonical.promise);
 
-    const response = await test.serve(ROOT.path, {}, hint);
+      test.middleware.mockResolvedValue(new Response(null, { headers: responseHeaders }));
 
-    await expect(response.text()).resolves.toBe(test.document.shellText + test.document.suffixText);
-    expect(hint.candidate.used).toBe(false);
-    expect(hint.verified).not.toHaveBeenCalled();
-    expect(test.reads).toHaveBeenCalledTimes(1);
+      const serving = test.serve(path, {}, hint);
+      try {
+        await vi.waitFor(() => {
+          expect(test.reads).toHaveBeenCalledTimes(1);
+        });
 
-    await waitOnExecutionContext(test.ctx);
-  });
+        expect(cancelled).toHaveBeenCalledTimes(1);
+        expect(candidate.claimed).toBe(false);
+        expect(hint.verified).not.toHaveBeenCalled();
+      } finally {
+        canonical.resolve(null);
+      }
+      const response = await serving;
+
+      await expect(response.text()).resolves.toBe(
+        test.document.shellText + test.document.suffixText,
+      );
+
+      await waitOnExecutionContext(test.ctx);
+    },
+  );
 
   it.each(['absent', 'oversize', 'old', 'wrong path', 'digest'] as const)(
     'lets the regular lookup answer a %s candidate',

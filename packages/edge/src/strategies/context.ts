@@ -162,6 +162,7 @@ export function edgeContextFor(
     privateDelivery: state.privateDelivery,
     documentRecordHint:
       input.documentRecordHint !== undefined &&
+      input.url.search === '' &&
       !state.validated &&
       !state.privateDelivery &&
       state.cacheApi &&
