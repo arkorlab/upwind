@@ -157,11 +157,13 @@ function wrapper(dir: string, modulePath: string, methods: readonly string[]): s
 }
 
 export interface RustRouteScan {
+  readonly distDir: string;
   readonly directories: Set<string>;
   readonly inputs: Set<string>;
   readonly sourcePages: string[];
   readonly entries: Map<string, PreparedEntry>;
   readonly recoveryDirectories: Set<string>;
+  readonly inputDirectories: Set<string>;
 }
 
 interface RustRouteDirectory {
@@ -173,6 +175,7 @@ interface RustRouteDirectory {
 }
 
 interface Discovery {
+  distDir: string;
   extensions: readonly string[];
   directories: Set<string>;
   routes: RustRouteDirectory[];
@@ -214,7 +217,12 @@ async function discover(directory: string, segment: string, discovery: Discovery
     });
   }
   for (const child of files) {
-    if (child.isDirectory() && !child.name.startsWith('_') && !BUILD_DIRECTORIES.has(child.name)) {
+    if (
+      child.isDirectory() &&
+      !child.name.startsWith('_') &&
+      !BUILD_DIRECTORIES.has(child.name) &&
+      path.join(directory, child.name) !== discovery.distDir
+    ) {
       await discover(path.join(directory, child.name), `${segment}/${child.name}`, discovery);
     }
   }
@@ -224,12 +232,18 @@ interface PreparedEntry {
   readonly failed: boolean;
   readonly content: string;
   readonly inputs: ReadonlySet<string>;
+  readonly directoryInputs: readonly string[];
 }
 
 export interface RustRouteRefresh {
   readonly previous: RustRouteScan;
   /** Undefined when a change could affect the whole dependency graph. */
   readonly changedPaths: ReadonlySet<string> | undefined;
+}
+
+interface Preparation {
+  readonly refresh?: RustRouteRefresh | undefined;
+  readonly distDir?: string | undefined;
 }
 
 interface PrepareOptions {
@@ -245,6 +259,19 @@ function failedCompilerInputs(error: unknown): string[] {
   return error.inputs.filter(
     (input: unknown): input is string => typeof input === 'string' && path.isAbsolute(input),
   );
+}
+
+/** Cargo's depfile can name a directory verbatim for build.rs rerun-if-changed directives. */
+async function directoryInputs(files: ReadonlySet<string>): Promise<string[]> {
+  const directories: string[] = [];
+  for (const file of files) {
+    try {
+      if ((await lstat(file)).isDirectory()) directories.push(file);
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
+  }
+  return directories;
 }
 
 async function compileEntry(
@@ -273,7 +300,12 @@ async function compileEntry(
     console.error(`@stayingupwind/adapter: ${sourcePath}: ${message}`);
     body = `throw new Error(${jsLiteral(message)});\nexport function GET() {}\n`;
   }
-  return { content: `${GENERATED}${hash(body)}\n${body}`, inputs, failed };
+  return {
+    content: `${GENERATED}${hash(body)}\n${body}`,
+    inputs,
+    failed,
+    directoryInputs: options.development ? await directoryInputs(inputs) : [],
+  };
 }
 
 /** An editor or another config process may have changed the entry while Cargo was compiling. */
@@ -300,8 +332,12 @@ async function preparedEntry(
   if (
     cached !== undefined &&
     changes !== undefined &&
+    !cached.failed &&
     cached.content === existing &&
-    [...changes].every((file) => !cached.inputs.has(file))
+    [...changes].every(
+      (file) =>
+        !cached.inputs.has(file) && cached.directoryInputs.every((dir) => !isUnder(dir, file)),
+    )
   ) {
     return cached;
   }
@@ -336,27 +372,40 @@ async function prepareEntry(
 
 /** A missing Rust module may be created beneath an existing directory in a local path
  * dependency. Watch the source trees of failed crates until Cargo supplies a successful trace. */
-async function watchMissingModules(directory: string, scan: RustRouteScan): Promise<void> {
-  if (scan.directories.has(directory) || scan.recoveryDirectories.has(directory)) return;
+export function ignoredWatchDirectory(directory: string, distDir: string): boolean {
+  const name = path.basename(directory);
+  return name === 'target' || BUILD_DIRECTORIES.has(name) || directory === distDir;
+}
+
+async function collectWatchTree(
+  directory: string,
+  watched: Set<string>,
+  scan: RustRouteScan,
+): Promise<void> {
+  if (watched.has(directory) || ignoredWatchDirectory(directory, scan.distDir)) return;
   try {
     if (!(await lstat(directory)).isDirectory()) return;
     const children = await readdir(directory, { withFileTypes: true });
-    scan.recoveryDirectories.add(directory);
+    watched.add(directory);
     for (const child of children) {
-      if (child.isDirectory() && child.name !== 'target' && !BUILD_DIRECTORIES.has(child.name)) {
-        await watchMissingModules(path.join(directory, child.name), scan);
-      }
+      // Dirent.isDirectory excludes symlinks and prevents cycles or escaping the declared tree.
+      if (child.isDirectory())
+        await collectWatchTree(path.join(directory, child.name), watched, scan);
     }
   } catch (error) {
     if (!missing(error)) throw error;
   }
 }
 
-async function collectRecoveryDirectories(scan: RustRouteScan): Promise<void> {
+async function collectDependencyDirectories(scan: RustRouteScan): Promise<void> {
   for (const entry of scan.entries.values()) {
+    for (const dir of entry.directoryInputs)
+      await collectWatchTree(dir, scan.inputDirectories, scan);
     if (!entry.failed) continue;
     for (const input of entry.inputs) {
-      if (input.endsWith('.rs')) await watchMissingModules(path.dirname(input), scan);
+      const dir = path.dirname(input);
+      if (input.endsWith('.rs') && !scan.directories.has(dir))
+        await collectWatchTree(dir, scan.recoveryDirectories, scan);
     }
   }
 }
@@ -406,18 +455,21 @@ async function prepareOnce(
   projectDir: string,
   extensions: readonly string[],
   development: boolean,
-  refresh?: RustRouteRefresh,
+  preparation: Preparation = {},
 ): Promise<RustRouteScan> {
+  const { refresh } = preparation;
   const scan: RustRouteScan = {
+    distDir: refresh?.previous.distDir ?? path.resolve(projectDir, preparation.distDir ?? '.next'),
     directories: new Set(),
     inputs: new Set(),
     sourcePages: [],
     entries: new Map(),
     recoveryDirectories: new Set(),
+    inputDirectories: new Set(),
   };
   const routes: RustRouteDirectory[] = [];
   const app = await findRustAppDir(projectDir);
-  const discovery = { extensions, directories: scan.directories, routes };
+  const discovery = { extensions, directories: scan.directories, routes, distDir: scan.distDir };
   if (app !== undefined) await discover(app, '', discovery);
   const cache = path.join(projectDir, RUST_ROUTES_DIR);
   const required = routes.some(({ source }) => source);
@@ -428,7 +480,7 @@ async function prepareOnce(
   for (const route of routes) {
     await prepareEntry(route, { projectDir, cache, development, refresh: reuse }, scan);
   }
-  if (development) await collectRecoveryDirectories(scan);
+  if (development) await collectDependencyDirectories(scan);
   await writeManifest(cache, scan.sourcePages, existingCache);
   return scan;
 }
@@ -437,19 +489,18 @@ export async function prepareRustRoutes(
   projectDir: string,
   extensions: readonly string[],
   development: boolean,
-  refresh?: RustRouteRefresh,
+  preparation: Preparation = {},
 ): Promise<RustRouteScan> {
+  const { refresh } = preparation;
   try {
-    return await prepareOnce(projectDir, extensions, development, refresh);
+    return await prepareOnce(projectDir, extensions, development, preparation);
   } catch (error) {
     // A dev server and a build may prepare this same checkout. Rediscover on a concurrent edit
     // so a completed Cargo invocation cannot resurrect a removed route or publish stale code.
     if (!(error instanceof ChangedRustRouteError)) throw error;
-    return prepareOnce(
-      projectDir,
-      extensions,
-      development,
-      refresh && { previous: refresh.previous, changedPaths: undefined },
-    );
+    return prepareOnce(projectDir, extensions, development, {
+      ...preparation,
+      refresh: refresh && { previous: refresh.previous, changedPaths: undefined },
+    });
   }
 }

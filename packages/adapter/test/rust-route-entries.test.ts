@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +16,8 @@ import {
 
 const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
 vi.mock(import('../src/rust-routes/compiler.ts'), () => ({ compileRustRoute: compiler }));
+// Longer than two watcher debounce periods, to catch a self-triggered rebuild.
+const SETTLE_MS = 200;
 const extensions = ['tsx', 'ts', 'page.mdx'];
 
 describe('rust App Router entries', () => {
@@ -255,6 +258,109 @@ describe('rust App Router entries', () => {
     }
   });
 
+  it('repairs untraced include_str! inputs on creation and in-place edits while reusing healthy routes', async () => {
+    await writeFile(source, 'include_str!("message.txt")');
+    const asset = path.join(directory, 'message.txt');
+    const healthy = path.join(app, 'route.rs');
+    await writeFile(healthy, 'GET');
+    compiler.mockImplementation(async ({ sourcePath, outputDir }) => {
+      const method = sourcePath === source ? await readFile(asset, 'utf8') : 'GET';
+      if (method === 'invalid') throw new Error('include invalid');
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: [method],
+        inputs: sourcePath === source ? [source, asset] : [healthy],
+      };
+    });
+    const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    try {
+      const scan = await prepareRustRoutes(project, extensions, true);
+      const close = watchRustRoutes(project, extensions, scan);
+      try {
+        const temporary = path.join(directory, '.upwind-temporary.tmp');
+        await writeFile(temporary, '');
+        await rm(temporary);
+        await writeFile(entry, await readFile(entry, 'utf8'));
+        await delay(SETTLE_MS);
+
+        expect(compiler).toHaveBeenCalledTimes(2);
+
+        await writeFile(asset, 'invalid');
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain('include invalid');
+        });
+        await writeFile(asset, 'POST');
+        await vi.waitFor(async () => {
+          await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+        });
+
+        expect(
+          compiler.mock.calls.filter(([options]) => options.sourcePath === healthy),
+        ).toHaveLength(1);
+      } finally {
+        close();
+      }
+    } finally {
+      report.mockRestore();
+    }
+  });
+
+  it('tracks descendants of a Cargo directory input without observing generated directories or symlinks', async () => {
+    const data = path.join(project, 'crate');
+    const nested = path.join(data, 'existing', 'added');
+    const childFile = path.join(nested, 'new.txt');
+    await mkdir(path.dirname(nested), { recursive: true });
+    const ignored = ['.git', '.next', '.upwind', 'node_modules', 'target', 'next-output'];
+    await Promise.all(ignored.map((name) => mkdir(path.join(data, name))));
+    await symlink(project, path.join(data, 'linked'), 'dir');
+    await writeFile(source, 'GET');
+    compiler.mockImplementation(async ({ outputDir }) => {
+      let method = 'GET';
+      try {
+        method = await readFile(childFile, 'utf8');
+      } catch {
+        /* not created yet */
+      }
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: [method],
+        inputs: [source, data],
+      };
+    });
+    const scan = await prepareRustRoutes(project, extensions, true, {
+      distDir: path.join(data, 'next-output'),
+    });
+
+    expect(scan.inputDirectories).toStrictEqual(new Set([data, path.dirname(nested)]));
+
+    const close = watchRustRoutes(project, extensions, scan);
+    try {
+      await Promise.all(
+        ignored.map((name) => writeFile(path.join(data, name, 'output.txt'), 'ignore')),
+      );
+      await delay(SETTLE_MS);
+
+      expect(compiler).toHaveBeenCalledTimes(1);
+
+      await mkdir(nested);
+      await vi.waitFor(() => {
+        expect(compiler.mock.calls.length).toBeGreaterThanOrEqual(2);
+      });
+      await writeFile(childFile, 'POST');
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+      });
+      await writeFile(childFile, 'DELETE');
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function DELETE(');
+      });
+    } finally {
+      close();
+    }
+  });
+
   it('rebuilds only consumers of an edited input and retains their individual dependency traces', async () => {
     const otherDir = path.join(app, 'other');
     const thirdDir = path.join(app, 'unrelated');
@@ -276,8 +382,7 @@ describe('rust App Router entries', () => {
     async function rebuild(changed: string | undefined): Promise<Set<string>> {
       compiler.mockClear();
       previous = await prepareRustRoutes(project, extensions, true, {
-        previous,
-        changedPaths: changed === undefined ? undefined : new Set([changed]),
+        refresh: { previous, changedPaths: changed === undefined ? undefined : new Set([changed]) },
       });
       return new Set(compiler.mock.calls.map(([options]) => options.sourcePath));
     }

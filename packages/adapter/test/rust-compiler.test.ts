@@ -110,10 +110,17 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       const template = new URL('../src/rust-routes/template/Cargo.toml', import.meta.url);
       const manifest = (await readFile(template, 'utf8')).replace('[workspace]', '');
       const lib = path.join(projectDir, 'shared', 'src', 'lib.rs');
-      const sharedManifest = path.join(projectDir, 'shared', 'Cargo.toml');
+      const sharedRoot = path.join(projectDir, 'shared');
+      const sharedManifest = path.join(sharedRoot, 'Cargo.toml');
+      const dataDirectory = path.join(sharedRoot, 'data');
       const workspace = path.join(projectDir, 'Cargo.toml');
       const nested = path.join(path.dirname(lib), 'messages', 'hello.rs');
       await mkdir(path.dirname(nested), { recursive: true });
+      await mkdir(dataDirectory);
+      await writeFile(
+        path.join(sharedRoot, 'build.rs'),
+        'fn main() { println!("cargo::rerun-if-changed=."); println!("cargo::rerun-if-changed=data"); }',
+      );
       await writeFile(lib, '#[path = "messages/hello.rs"] mod hello; pub use hello::MESSAGE;');
       await writeFile(nested, 'pub const MESSAGE: &str = ;');
       await writeFile(
@@ -129,7 +136,8 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
         sourcePath,
         ABI.replace('name.as_deref()', 'name.as_deref().or(Some(shared::MESSAGE))'),
       );
-      const options = { sourcePath, outputDir, projectDir };
+      // The shared Cargo package lives outside the Next.js app's project directory.
+      const options = { sourcePath, outputDir, projectDir: path.join(projectDir, 'app') };
 
       await expect(compileRustRoute(options)).rejects.toThrow('commit the Cargo lockfile');
 
@@ -154,6 +162,8 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
 
       expect(compiled.inputs).toStrictEqual(
         expect.arrayContaining([
+          sharedRoot,
+          dataDirectory,
           lib,
           nested,
           sharedManifest,

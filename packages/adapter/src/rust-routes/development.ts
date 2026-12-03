@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { isUnder } from '../fs.ts';
 import {
+  ignoredWatchDirectory,
   prepareRustRoutes,
   RUST_ROUTE_ENTRY,
   RUST_ROUTE_EXTENSION,
@@ -31,46 +32,69 @@ export function watchRustRoutes(
   let changedPaths: Set<string> | undefined = new Set();
   let closed = false;
 
-  function changed(directory: string, event: string, name: string | null): void {
-    if (name === null) {
-      changedPaths = undefined;
-    } else {
-      if (name === RUST_ROUTE_ENTRY || name.startsWith('.upwind-')) return;
-      const file = path.join(directory, name);
-      if (
-        name === 'Cargo.toml' ||
-        name === 'Cargo.lock' ||
-        (event === 'rename' && scan.directories.has(file))
-      ) {
-        changedPaths = undefined;
-      } else if (scan.inputs.has(file)) {
-        changedPaths?.add(file);
-      } else if (
-        name.endsWith('.rs') ||
-        (hasFailedRoutes && event === 'rename' && !scan.directories.has(directory))
-      ) {
-        // In a failed external crate this can be the directory containing a missing Rust module.
-        changedPaths = undefined;
-      } else if (event !== 'rename' || !scan.directories.has(directory)) {
-        return;
-      }
-      // Other app renames still trigger discovery (possibly a new directory or a JS collision).
-    }
-    schedule();
+  function discoverUnknown(directory: string, event: string): boolean {
+    const app = scan.directories.has(directory);
+    const rename = event === 'rename' && (app || hasFailedRoutes);
+    return rename || (hasFailedRoutes && (app || scan.recoveryDirectories.has(directory)));
   }
 
-  function updateWatchers(next: RustRouteScan): void {
+  function ignoreEvent(directory: string, file: string, name: string): boolean {
+    if (name === RUST_ROUTE_ENTRY || name.startsWith('.upwind-')) return true;
+    // An app may have a public /target segment; Cargo output directories elsewhere stay unwatched.
+    return (
+      ignoredWatchDirectory(file, scan.distDir) &&
+      !(name === 'target' && scan.directories.has(directory))
+    );
+  }
+
+  function changed(directory: string, event: string, name: string | null): void {
+    if (name === null) {
+      scheduleFullRefresh();
+      return;
+    }
+    const file = path.join(directory, name);
+    if (ignoreEvent(directory, file, name)) return;
+    if (
+      name === 'Cargo.toml' ||
+      name === 'Cargo.lock' ||
+      (event === 'rename' && scan.directories.has(file))
+    ) {
+      scheduleFullRefresh();
+    } else if (scan.inputs.has(file) || scan.inputDirectories.has(directory)) {
+      changedPaths?.add(file);
+      schedule();
+    } else if (name.endsWith('.rs')) {
+      scheduleFullRefresh();
+    } else if (discoverUnknown(directory, event)) {
+      // Failed Cargo invocations can omit include_str!, include_bytes! and build-script inputs.
+      // Rediscover on a plausible repair; an unchanged successful entry still has a complete trace.
+      schedule();
+    }
+  }
+
+  function invalidateExpandedDirectories(next: RustRouteScan): boolean {
     const recoveryExpanded = [...next.recoveryDirectories].some(
       (dir) => !scan.recoveryDirectories.has(dir),
     );
-    scan = next;
+    const addedInputs = [...next.inputDirectories].filter((dir) => !scan.inputDirectories.has(dir));
+    for (const dir of addedInputs) changedPaths?.add(dir);
     hasFailedRoutes = false;
     for (const [source, entry] of next.entries) {
       if (!entry.failed) continue;
       hasFailedRoutes = true;
       if (recoveryExpanded) changedPaths?.add(source);
     }
-    const directories = new Set([...next.directories, ...next.recoveryDirectories]);
+    return recoveryExpanded || addedInputs.length > 0;
+  }
+
+  function updateWatchers(next: RustRouteScan): void {
+    const expanded = invalidateExpandedDirectories(next);
+    scan = next;
+    const directories = new Set([
+      ...next.directories,
+      ...next.recoveryDirectories,
+      ...next.inputDirectories,
+    ]);
     for (const input of next.inputs) {
       if (!isUnder(cache, input)) directories.add(path.dirname(input));
     }
@@ -97,7 +121,7 @@ export function watchRustRoutes(
     }
     // A missing source may have appeared while Cargo was failing and before the new directory
     // acquired its own watcher. Check the failed routes once more to close that gap.
-    if (recoveryExpanded) schedule();
+    if (expanded) schedule();
   }
 
   async function refresh(): Promise<void> {
@@ -106,7 +130,7 @@ export function watchRustRoutes(
     const batch = { previous: scan, changedPaths };
     changedPaths = new Set();
     try {
-      const next = await prepareRustRoutes(projectDir, extensions, true, batch);
+      const next = await prepareRustRoutes(projectDir, extensions, true, { refresh: batch });
       if (!closed) updateWatchers(next);
     } catch (error) {
       // A conflict or filesystem error may have interrupted this batch before all consumers ran.
@@ -159,14 +183,16 @@ export function watchRustRoutes(
 /** In dev the first route can appear after startup. In a production build only a project with a
  * Rust route needs the extension; every other project's normal pageExtensions are unchanged. */
 export async function configureRustRoutes(
-  config: { pageExtensions?: string[] },
+  config: { pageExtensions?: string[]; distDir?: string },
   phase: string,
   projectDir: string,
 ): Promise<void> {
   const development = phase === 'phase-development-server';
   if (!development && phase !== 'phase-production-build') return;
   const extensions = config.pageExtensions ?? ['tsx', 'ts', 'jsx', 'js'];
-  const scan = await prepareRustRoutes(projectDir, extensions, development);
+  const scan = await prepareRustRoutes(projectDir, extensions, development, {
+    distDir: config.distDir,
+  });
   if (scan.sourcePages.length === 0 && (!development || scan.directories.size === 0)) return;
   if (!extensions.includes(RUST_ROUTE_EXTENSION)) {
     config.pageExtensions = [...extensions, RUST_ROUTE_EXTENSION];

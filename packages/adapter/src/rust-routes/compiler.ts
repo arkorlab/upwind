@@ -295,7 +295,7 @@ async function buildRoute(
   const dependencies = (await sourceInputs(wasm)).map((file) => path.resolve(exec.cwd, file));
   for (const file of manifests) inputs.add(file);
   for (const file of dependencies) {
-    if (localRoots.some((root) => isUnder(root, file))) inputs.add(file);
+    if (localRoots.some((root) => root === file || isUnder(root, file))) inputs.add(file);
   }
   const staging = await mkdtemp(path.join(output, 'bindgen-'));
   try {
