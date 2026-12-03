@@ -1,5 +1,5 @@
 import { type FSWatcher, watch } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -214,6 +214,72 @@ describe('rust route input watches', () => {
       expect(compiler).toHaveBeenCalledTimes(before);
 
       await writeFile(banner, 'POST');
+      await expectMethod('POST');
+    },
+  );
+
+  it.each(['asset', 'app', 'crate'] as const)(
+    'bounds failed builds that write untracked files in the %s directory and observes a later repair',
+    async (location) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const crate = path.join(project, 'crate');
+      const script = path.join(crate, 'build.rs');
+      const locations = { app, asset: path.dirname(input), crate };
+      const directory = locations[location];
+      const repair = path.join(directory, 'missing.txt');
+      await mkdir(crate);
+      await writeFile(script, 'healthy');
+      let failedRuns = 0;
+      let editTrackedAt = Infinity;
+      compiler.mockImplementation(async ({ outputDir }) => {
+        let method = 'GET';
+        if ((await readFile(script, 'utf8')) === 'repair') {
+          try {
+            method = await readFile(repair, 'utf8');
+          } catch {
+            failedRuns += 1;
+            const temporary = path.join(directory, `output-${failedRuns}.tmp`);
+            await writeFile(temporary, String(failedRuns));
+            await rename(temporary, path.join(directory, 'last-run.txt'));
+            if (failedRuns === editTrackedAt) {
+              await writeFile(script, 'healthy');
+              await delay(80);
+            }
+            throw new Error('missing build input');
+          }
+        }
+        return {
+          modulePath: path.join(outputDir, 'route.mjs'),
+          wasmPath: path.join(outputDir, 'route.wasm'),
+          inputs: [source, input, script],
+          assetInputs: [input, script],
+          methods: [method],
+        };
+      });
+      const initial = await prepareRustRoutes(project, extensions, true);
+      close = watchRustRoutes(project, extensions, initial);
+      await writeFile(script, 'repair');
+      await vi.waitFor(() => {
+        expect(failedRuns).toBeGreaterThanOrEqual(2);
+      });
+      await delay(250);
+      const settled = failedRuns;
+      await delay(250);
+
+      expect(failedRuns).toBe(settled);
+
+      // An idle edit to the very same path must work. During the follow-up it causes, a tracked
+      // input changes and must invalidate the route despite the build script's own output.
+      editTrackedAt = settled + 2;
+      await writeFile(path.join(directory, 'last-run.txt'), 'retry');
+      await expectMethod('GET');
+      await writeFile(script, 'repair');
+      await vi.waitFor(async () => {
+        await expect(readFile(path.join(app, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+          'missing build input',
+        );
+      });
+      await writeFile(repair, 'POST');
       await expectMethod('POST');
     },
   );

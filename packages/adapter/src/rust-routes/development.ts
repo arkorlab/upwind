@@ -17,6 +17,7 @@ import {
 
 const DEBOUNCE_MS = 50;
 const CARGO_MANIFEST = 'Cargo.toml';
+const CARGO_LOCK = 'Cargo.lock';
 const FIRST_WATCH_RETRY_MS = 200;
 const WATCH_RETRY_FACTOR = 4;
 const MAX_WATCH_RETRIES = 3;
@@ -44,16 +45,17 @@ function existingDirectory(file: string): boolean {
   }
 }
 
+function inputStamp(input: string): string | undefined {
+  try {
+    return fileStamp(lstatSync(input, { bigint: true, throwIfNoEntry: false }));
+  } catch {
+    return undefined;
+  }
+}
+
 function requiresInputCheck(input: string, scan: RustRouteScan): boolean {
   const entry = scan.entries.get(input);
-  if (entry === undefined) return true;
-  try {
-    return (
-      fileStamp(lstatSync(input, { bigint: true, throwIfNoEntry: false })) !== entry.sourceStamp
-    );
-  } catch {
-    return true;
-  }
+  return entry === undefined || inputStamp(input) !== entry.sourceStamp;
 }
 
 /** Next watches the generated JS. Rust sources and Cargo's other inputs can be outside that
@@ -76,7 +78,9 @@ export function watchRustRoutes(
   let hasFailedRoutes = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let refreshTask: Promise<void> | undefined;
-  let pending = false;
+  let pending: 'input' | 'probe' | undefined;
+  let probing = false;
+  const probeEvents = new Map<string, string | undefined>();
   let changedPaths: Set<string> | undefined = new Set();
   let closed = false;
 
@@ -87,7 +91,7 @@ export function watchRustRoutes(
         (event === 'rename' ||
           name.endsWith('.rs') ||
           name === CARGO_MANIFEST ||
-          name === 'Cargo.lock')) ||
+          name === CARGO_LOCK)) ||
       (hasFailedRoutes &&
         (app || scan.recoveryDirectories.has(directory) || failedInputParents.has(directory)))
     );
@@ -120,6 +124,46 @@ export function watchRustRoutes(
     return unregisteredDirectories.delete(file) || scan.directories.has(file);
   }
 
+  function appDeclaration(directory: string, name: string): boolean {
+    if (!scan.directories.has(directory)) return false;
+    if (name === 'route.rs') return true;
+    if (!scan.entries.has(path.join(directory, 'route.rs'))) return false;
+    return (
+      name === CARGO_MANIFEST ||
+      name === CARGO_LOCK ||
+      name === 'route.go' ||
+      extensions.some((extension) => name === `page.${extension}` || name === `route.${extension}`)
+    );
+  }
+
+  function acceptUnknown(file: string): boolean {
+    if (probing) {
+      // A build.rs may rewrite an untracked sibling on every failure. One follow-up can discover
+      // a concurrent repair; events produced by that follow-up cannot schedule another by themselves.
+      probeEvents.set(file, undefined);
+      return false;
+    }
+    // fs.watch may deliver a duplicate after the build completes. A later edit to the same file
+    // has a new stamp and is admitted even if no other input was touched.
+    return !probeEvents.has(file) || probeEvents.get(file) !== inputStamp(file);
+  }
+
+  function changedFile(directory: string, file: string, event: string, name: string): void {
+    if (ignoreEvent(directory, file, name)) return;
+    const tracked = scan.inputs.has(file) || scan.inputDirectories.has(directory);
+    if (!tracked && !discoverUnknown(directory, event, name)) return;
+    const inferred = !tracked && !appDeclaration(directory, name);
+    if (inferred && !acceptUnknown(file)) return;
+    if (name === CARGO_MANIFEST || name === CARGO_LOCK || (!tracked && name.endsWith('.rs'))) {
+      changedPaths = undefined;
+    } else {
+      // Failed Cargo invocations can omit include_str!, include_bytes! and build-script inputs.
+      // A build in progress may pick up this input and publish before the pending refresh runs.
+      changedPaths?.add(file);
+    }
+    schedule(inferred && (refreshTask !== undefined || pending === 'probe') ? 'probe' : 'input');
+  }
+
   function changed(directory: string, event: string, name: string | null): void {
     if (name === null) {
       scheduleFullRefresh();
@@ -137,17 +181,7 @@ export function watchRustRoutes(
       scheduleFullRefresh();
       return;
     }
-    if (ignoreEvent(directory, file, name)) return;
-    const tracked = scan.inputs.has(file) || scan.inputDirectories.has(directory);
-    if (!tracked && !discoverUnknown(directory, event, name)) return;
-    if (name === CARGO_MANIFEST || name === 'Cargo.lock' || (!tracked && name.endsWith('.rs'))) {
-      scheduleFullRefresh();
-    } else {
-      // Failed Cargo invocations can omit include_str!, include_bytes! and build-script inputs.
-      // A build in progress may pick up this input and publish before the pending refresh runs.
-      changedPaths?.add(file);
-      schedule();
-    }
+    changedFile(directory, file, event, name);
   }
 
   function repairParents(next: RustRouteScan): Set<string> {
@@ -328,7 +362,9 @@ export function watchRustRoutes(
 
   async function refresh(): Promise<void> {
     timer = undefined;
-    pending = false;
+    probing = pending === 'probe';
+    pending = undefined;
+    probeEvents.clear();
     const batch = { previous: scan, changedPaths };
     changedPaths = new Set();
     try {
@@ -340,6 +376,8 @@ export function watchRustRoutes(
       changedPaths = undefined;
       console.error('@stayingupwind/adapter: cannot refresh Rust routes:', error);
     } finally {
+      for (const file of probeEvents.keys()) probeEvents.set(file, inputStamp(file));
+      probing = false;
       refreshTask = undefined;
       schedulePending();
     }
@@ -351,18 +389,17 @@ export function watchRustRoutes(
   }
 
   function schedulePending(): void {
-    if (pending) schedule();
-  }
-
-  function schedule(): void {
-    if (closed) return;
-    pending = true;
-    if (refreshTask !== undefined) return;
+    if (closed || pending === undefined || refreshTask !== undefined) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       refreshTask = refresh();
     }, DEBOUNCE_MS);
     timer.unref();
+  }
+
+  function schedule(reason: 'input' | 'probe' = 'input'): void {
+    if (reason === 'input' || pending === undefined) pending = reason;
+    schedulePending();
   }
 
   function stop(): void {

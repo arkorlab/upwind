@@ -272,6 +272,65 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
     },
   );
 
+  it(
+    'tracks invalid workspace and external dependency manifests before compilation',
+    { timeout: TIMEOUT },
+    async () => {
+      const cwd = path.dirname(sourcePath);
+      const workspace = path.join(path.dirname(cwd), 'Cargo.toml');
+      const members = '[workspace]\nresolver = "3"\nmembers = ["hello"]\n';
+      const external = path.join(projectDir, 'external crate', 'Cargo.toml');
+      const dependency =
+        '[package]\nname = "external"\nversion = "0.0.0"\nedition = "2024"\n[lib]\npath = "lib.rs"\n';
+      const template = new URL('../src/rust-routes/template/', import.meta.url);
+      const manifest = (await readFile(new URL('Cargo.toml', template), 'utf8')).replace(
+        '[workspace]',
+        '',
+      );
+      await mkdir(path.dirname(external));
+      await writeFile(external, dependency);
+      await writeFile(path.join(path.dirname(external), 'lib.rs'), '');
+      await writeFile(workspace, members);
+      await writeFile(
+        path.join(cwd, 'Cargo.toml'),
+        `${manifest}\n[dependencies.external]\npath = "../../external crate"\n`,
+      );
+      await writeFile(
+        path.join(path.dirname(workspace), 'Cargo.lock'),
+        await readFile(new URL('Cargo.lock', template)),
+      );
+      await run('cargo', ['metadata', '--format-version', '1'], { cwd });
+      const options = { projectDir: cwd, sourcePath, outputDir, development: true };
+
+      // locate-project fails before it can print the enclosing workspace manifest.
+      await writeFile(workspace, '[workspace');
+
+      await expect(compileRustRoute(options)).rejects.toHaveProperty(
+        'inputs',
+        expect.arrayContaining([workspace]),
+      );
+
+      // fetch --locked can fail before any rustc JSON or depfile is available.
+      await writeFile(workspace, members);
+      await rm(external);
+      const missing = compileRustRoute(options);
+
+      await expect(missing).rejects.toHaveProperty('inputs', expect.arrayContaining([external]));
+      await expect(missing).rejects.toThrow(/failed to read/u);
+
+      await writeFile(external, '[package');
+      const invalid = compileRustRoute(options);
+
+      await expect(invalid).rejects.toHaveProperty('inputs', expect.arrayContaining([external]));
+      await expect(invalid).rejects.toHaveProperty('assetInputs', [sourcePath]);
+      await expect(invalid).rejects.toThrow(/unclosed table/u);
+
+      await writeFile(external, dependency);
+
+      await expect(compileRustRoute(options)).resolves.toHaveProperty('methods', ['GET', 'POST']);
+    },
+  );
+
   async function prepareManifest(layout: string): Promise<void> {
     if (layout !== 'workspace') return;
     const template = new URL('../src/rust-routes/template/', import.meta.url);

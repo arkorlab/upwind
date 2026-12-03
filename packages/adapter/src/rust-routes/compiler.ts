@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { promisify, stripVTControlCharacters } from 'node:util';
 
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { parseSync } from 'oxc-parser';
@@ -72,6 +72,22 @@ interface CargoMetadata {
     readonly manifest_path: string;
     readonly targets: readonly { readonly src_path: string }[];
   }[];
+}
+
+/** Cargo reports manifest loading failures on stderr before it starts its JSON message stream.
+ * A TOML diagnostic names its source relative to the command's cwd. An I/O or package error
+ * instead identifies its manifest in Cargo's cause chain. Keep both as exact file watches. */
+function recordManifestErrors(error: unknown, cwd: string, inputs: Set<string>): void {
+  if (!(error instanceof Error) || !('stdout' in error) || error.stdout !== '') return;
+  if (!('stderr' in error) || typeof error.stderr !== 'string') return;
+  for (const line of stripVTControlCharacters(error.stderr).split(/\r?\n/u)) {
+    const file =
+      /^\s*--> (.+):\d+:\d+$/u.exec(line)?.[1] ??
+      /^\s*(?:error: )?(?:failed to read|failed to parse manifest at|invalid potential workspace manifest:) `(.+)`$/u.exec(
+        line,
+      )?.[1];
+    if (file !== undefined && path.basename(file) === MANIFEST) inputs.add(path.resolve(cwd, file));
+  }
 }
 
 async function ensureBuildDirectory(directory: string): Promise<void> {
@@ -321,21 +337,31 @@ async function buildRoute(
   inputs.add(manifest);
   const manifestArgs = ['--manifest-path', manifest];
   const exec = { cwd: path.resolve(options.projectDir), maxBuffer: MAX_CARGO_OUTPUT };
-  const { stdout: workspace } = await run(
-    'cargo',
-    ['locate-project', '--workspace', '--message-format', 'plain', ...manifestArgs],
-    exec,
-  );
+  async function cargo(args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+    try {
+      const { stdout } = await run('cargo', args, { ...exec, env });
+      return stdout;
+    } catch (error) {
+      if (options.development === true) recordManifestErrors(error, exec.cwd, inputs);
+      throw error;
+    }
+  }
+  const workspace = await cargo([
+    'locate-project',
+    '--workspace',
+    '--message-format',
+    'plain',
+    ...manifestArgs,
+  ]);
   const workspaceManifest = workspace.trimEnd();
   const lock = path.join(path.dirname(workspaceManifest), LOCKFILE);
   inputs.add(workspaceManifest);
   inputs.add(lock);
   if (!(await exists(lock))) throw new Error(`${source}: commit the Cargo lockfile at ${lock}`);
-  await run('cargo', ['fetch', '--locked', '--target', TARGET, ...manifestArgs], exec);
+  await cargo(['fetch', '--locked', '--target', TARGET, ...manifestArgs]);
   let stdout: string;
   try {
-    ({ stdout } = await run(
-      'cargo',
+    stdout = await cargo(
       [
         'build',
         '--release',
@@ -349,14 +375,11 @@ async function buildRoute(
         ...manifestArgs,
       ],
       {
-        ...exec,
-        env: {
-          ...process.env,
-          CARGO_BUILD_BUILD_DIR: intermediate,
-          CARGO_BUILD_DEP_INFO_BASEDIR: target,
-        },
+        ...process.env,
+        CARGO_BUILD_BUILD_DIR: intermediate,
+        CARGO_BUILD_DEP_INFO_BASEDIR: target,
       },
-    ));
+    );
   } catch (error) {
     if (error instanceof Error) {
       await recordDiagnostics(error, workspaceManifest, assets);
