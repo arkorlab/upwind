@@ -122,6 +122,7 @@ async function readState(file: string): Promise<LinkState | null | undefined> {
 
 interface CargoLinkPlan {
   readonly cache: string | null;
+  readonly isProvisional: () => boolean;
   readonly save: (found: CargoLinks, files: readonly string[]) => Promise<CargoLinkPlan | null>;
 }
 
@@ -158,17 +159,20 @@ async function changedDuringBuild(file: string, since: number): Promise<boolean>
 function linkPlan(
   file: string,
   previous: LinkState | null | undefined,
-  selected: string | null,
   before: CargoLinks,
+  existing?: string | null,
 ): CargoLinkPlan {
+  const selected = existing === undefined ? privateCache() : existing;
+  let provisional = existing === undefined || (selected === null && previous === undefined);
   const since = Date.now();
   return {
     cache: selected,
+    isProvisional: () => provisional,
     async save(found, files) {
-      if (found.graph !== before.graph) return linkPlan(file, previous, privateCache(), found);
+      if (found.graph !== before.graph) return linkPlan(file, previous, found);
       for (const component of found.components) {
         if (!before.components.has(component) && (await changedDuringBuild(component, since)))
-          return linkPlan(file, previous, privateCache(), found);
+          return linkPlan(file, previous, found);
       }
       const state: LinkState = {
         paths: files.toSorted(compareCodeUnits),
@@ -181,6 +185,8 @@ function linkPlan(
       try {
         await writeFile(temp, json, { flag: 'wx' });
         await rename(temp, file);
+        // Once visible in the state file, another process can already be using this cache.
+        provisional = false;
       } finally {
         await rm(temp, { force: true });
       }
@@ -197,22 +203,31 @@ export async function prepareCargoLinks(
 ): Promise<CargoLinkPlan> {
   const file = path.join(output, CACHE_STATE);
   const stored = await readState(file);
-  const known = stored && (await usableLinks(stored.paths));
+  let known: CargoLinks | undefined;
+  if (stored) {
+    // Development knows its optional Cargo configs before the build, even when the last
+    // production graph omitted them. Snapshot those components now: unrelated writes in a
+    // missing config’s parent cannot then be mistaken for a link that vanished during Cargo.
+    const paths = new Set(stored.paths);
+    for (const seed of seeds) paths.add(seed);
+    known = await usableLinks([...paths]);
+    if (!known && seeds.length > 0) known = await usableLinks(stored.paths);
+  }
   const previous = stored && !known ? null : stored;
   // An invalid stored path invalidates its fingerprint. Invalid caller-supplied paths still
   // reach Cargo so its source diagnostic remains available to the development watcher.
   const start = known ?? (await usableLinks(seeds)) ?? (await cargoLinks([]));
+  if (!previous && (previous === null || start.links.size > 0))
+    return linkPlan(file, previous, start);
   let cache = previous?.cache ?? null;
-  if (!previous) {
-    if (previous === null || start.links.size > 0) cache = privateCache();
-  } else if (start.graph !== previous.graph) {
+  if (previous && start.graph !== previous.graph) {
     cache = createHash('sha256')
       .update(previous.cache ?? 'initial')
       .update(previous.graph)
       .update(start.graph)
       .digest('hex');
   }
-  return linkPlan(file, previous, cache, start);
+  return linkPlan(file, previous, start, cache);
 }
 
 export interface CargoInputs {

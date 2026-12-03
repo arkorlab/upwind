@@ -1,5 +1,15 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -7,6 +17,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { withCargoTarget } from '../src/rust-routes/cargo-target.ts';
+import { compileRustRoute } from '../src/rust-routes/compiler.ts';
 
 const run = promisify(execFile);
 const triple = 'wasm32-unknown-unknown';
@@ -16,12 +27,23 @@ async function fingerprint(target: string): Promise<string> {
   return target;
 }
 
+async function writeRoute(file: string, source: string, kind: string): Promise<void> {
+  if (kind === 'linked') {
+    const actual = path.join(path.dirname(file), 'actual.rs');
+    await writeFile(actual, source);
+    await symlink(actual, file);
+  } else {
+    await writeFile(file, source);
+  }
+}
+
 describe('incremental Cargo targets', () => {
   let project: string;
   let pool: string;
 
   beforeEach(async () => {
-    project = await mkdtemp(path.join(tmpdir(), 'upwind-cargo-cache-'));
+    const temporary = await realpath(tmpdir());
+    project = await mkdtemp(path.join(temporary, 'upwind-cargo-cache-'));
     pool = path.join(project, 'targets');
   });
 
@@ -63,6 +85,67 @@ describe('incremental Cargo targets', () => {
       'preserved',
     );
   });
+
+  it.runIf(process.env['UPWIND_TEST_RUST'] === '1')(
+    'discards unpublished Cargo caches on repeated first-build failures with a linked Cargo config',
+    async () => {
+      const sourcePath = path.join(project, 'route.rs');
+      await writeFile(sourcePath, 'compile_error!("unfinished handler");');
+      const config = path.join(project, '.cargo');
+      await mkdir(config);
+      await writeFile(path.join(project, 'shared.toml'), '[env]\nROUTE_MODE="local"');
+      await symlink('../shared.toml', path.join(config, 'config.toml'));
+      await writeFile(
+        path.join(project, 'Cargo.toml'),
+        '[package]\nname="unfinished"\nversion="0.1.0"\n[lib]\npath="route.rs"\ncrate-type=["cdylib"]',
+      );
+      await run('cargo', ['generate-lockfile', '--offline'], { cwd: project });
+      const options = { sourcePath, outputDir: pool, projectDir: project, development: true };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(compileRustRoute(options)).rejects.toThrow('unfinished handler');
+        await expect(readdir(path.join(pool, 'linked-cargo'))).resolves.toStrictEqual([]);
+      }
+
+      await expect(readFile(path.join(pool, 'cargo-links.json'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    },
+  );
+
+  it.runIf(process.env['UPWIND_TEST_RUST'] === '1').each(['ordinary', 'linked'])(
+    'keeps only the confirmed Cargo cache when an %s route discovers a linked asset',
+    { timeout: 180_000 },
+    async (kind) => {
+      const sourcePath = path.join(project, 'route.rs');
+      await writeRoute(
+        sourcePath,
+        'use wasm_bindgen::prelude::*; #[wasm_bindgen] pub fn get() -> String { include_str!("message").into() }',
+        kind,
+      );
+      const defaultTargets = path.join(pool, 'targets');
+      await mkdir(defaultTargets, { recursive: true });
+      await writeFile(path.join(project, 'text'), 'linked message');
+      await symlink('text', path.join(project, 'message'));
+      const options = { sourcePath, outputDir: pool, projectDir: project, development: true };
+      const compiled = await compileRustRoute(options);
+      const state = JSON.parse(await readFile(path.join(pool, 'cargo-links.json'), 'utf8')) as {
+        cache: string;
+      };
+      const caches = path.join(pool, 'linked-cargo');
+
+      expect(compiled.methods).toStrictEqual(['GET']);
+      expect(compiled.inputs).toContain(path.join(project, 'text'));
+
+      await expect(readdir(defaultTargets)).resolves.toStrictEqual([]);
+      await expect(readdir(caches)).resolves.toStrictEqual([state.cache]);
+
+      // This cache is now discoverable by other invocations. A later error must leave it available.
+      await writeFile(sourcePath, 'compile_error!("editing");');
+
+      await expect(compileRustRoute(options)).rejects.toThrow('editing');
+      await expect(readdir(caches)).resolves.toStrictEqual([state.cache]);
+    },
+  );
 
   it.runIf(process.env['UPWIND_TEST_RUST'] === '1')(
     'retains fresh dependencies and generated absolute OUT_DIR paths after a route edit',

@@ -9,7 +9,7 @@ import { parseSync } from 'oxc-parser';
 import { exists } from '../fs.ts';
 import { adapterRoot } from '../native/adapter-root.ts';
 import { recordCargoConfigInputs } from './cargo-config.ts';
-import { ensureBuildDirectory, withCargoTarget } from './cargo-target.ts';
+import { ensureBuildDirectory, withCargoCache, withCargoTarget } from './cargo-target.ts';
 import { publishGeneration } from './generation.ts';
 import { type CargoInputs, prepareCargoLinks, watchedCargoInputs } from './symlink-inputs.ts';
 import { writeWasmImports } from './wasm-imports.ts';
@@ -472,20 +472,26 @@ export async function compileRustRoute(options: RustRouteOptions): Promise<Compi
     for (let attempt = 0; attempt < MAX_LINK_ATTEMPTS; attempt++) {
       const current = trackedInputs();
       tracked = current;
-      let directory = output;
-      let intermediate = path.join(path.dirname(output), 'cargo-build');
-      if (links.cache !== null) {
-        const root = path.join(output, 'linked-cargo');
-        await ensureBuildDirectory(root);
-        directory = path.join(root, links.cache);
-        await ensureBuildDirectory(directory);
-        intermediate = path.join(directory, 'build');
-      }
-      const built = await withCargoTarget(path.join(directory, 'targets'), TARGET, (target) =>
-        buildRoute(options, current, intermediate, target),
+      const plan = links;
+      const { retry, ...compiled } = await withCargoCache(
+        output,
+        plan,
+        (directory, intermediate) => {
+          return withCargoTarget(
+            path.join(directory, 'targets'),
+            TARGET,
+            async (target) => {
+              const built = await buildRoute(options, current, intermediate, target);
+              const watched = await watchedCargoInputs(output, current, plan, development);
+              return { ...built, ...watched };
+            },
+            // A first default build can discover a link in its depfile. Its exclusive final
+            // target is no longer useful after retry, but other routes share its intermediates.
+            (result) => result.retry === undefined || !plan.isProvisional(),
+          );
+        },
       );
-      const { retry, ...watched } = await watchedCargoInputs(output, tracked, links, development);
-      if (retry === undefined) return { ...built, ...watched };
+      if (retry === undefined) return compiled;
       links = retry;
     }
     throw new Error(`${source}: Cargo input links kept changing during compilation`);
