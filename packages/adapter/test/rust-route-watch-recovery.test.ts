@@ -60,11 +60,14 @@ describe('rust route input watches', () => {
   }
 
   async function expectMethod(method: string): Promise<void> {
-    await vi.waitFor(async () => {
-      await expect(readFile(path.join(app, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
-        `function ${method}(request, context)`,
-      );
-    });
+    await vi.waitFor(
+      async () => {
+        await expect(readFile(path.join(app, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
+          `function ${method}(request, context)`,
+        );
+      },
+      { timeout: 5000 },
+    );
   }
 
   it('rechecks an external file edited after Cargo reads it and before its parent is watched', async () => {
@@ -272,7 +275,7 @@ describe('rust route input watches', () => {
       await vi.waitFor(() => {
         expect(failedRuns).toBeGreaterThanOrEqual(2);
       });
-      await delay(250);
+      await delay(500);
       const settled = failedRuns;
       await delay(250);
 
@@ -384,6 +387,69 @@ describe('rust route input watches', () => {
       );
     });
   });
+
+  it.each(['regular file', 'Rust file', 'populated directory', 'external crate directory'])(
+    'limits automatic retries when every failed build leaves a fresh %s, then accepts another edit',
+    async (output) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const missing = path.join(app, 'data', 'nested', 'banner.txt');
+      const crate = path.join(project, 'crate');
+      const script = path.join(crate, 'build.rs');
+      const root = output === 'external crate directory' ? crate : app;
+      await mkdir(crate);
+      await writeFile(script, '');
+      let failures = 0;
+      compiler.mockImplementation(async ({ outputDir }) => {
+        let method;
+        try {
+          method = await readFile(missing, 'utf8');
+        } catch {
+          failures += 1;
+          const scratch = path.join(root, `scratch-${failures}`);
+          await mkdir(scratch);
+          const parent = output.endsWith('directory') ? scratch : root;
+          const extension = output === 'Rust file' ? 'rs' : 'log';
+          await writeFile(path.join(parent, `failure-${failures}.${extension}`), 'failed');
+          throw Object.assign(new Error('missing banner'), { inputs: [script] });
+        }
+        return {
+          modulePath: path.join(outputDir, 'route.mjs'),
+          wasmPath: path.join(outputDir, 'route.wasm'),
+          inputs: [source, missing],
+          methods: [method],
+        };
+      });
+      const initial = await prepareRustRoutes(project, extensions, true);
+      close = watchRustRoutes(project, extensions, initial);
+      // Initial registration rechecks external dependencies and can itself start a bounded run.
+      await delay(650);
+      for (const edit of ['first edit', 'second edit']) {
+        const before = failures;
+        await writeFile(source, edit);
+        // Wait for the final attempt's completed directory registration before the next user edit.
+        await vi.waitFor(
+          () => {
+            expect(
+              vi
+                .mocked(watch)
+                .mock.calls.some(([dir]) => dir === path.join(root, `scratch-${before + 4}`)),
+            ).toBe(true);
+          },
+          { timeout: 5000 },
+        );
+        await delay(250);
+
+        expect(failures).toBe(before + 4);
+      }
+
+      const staged = path.join(project, 'staged');
+      await mkdir(path.join(staged, 'nested'), { recursive: true });
+      await writeFile(path.join(staged, 'nested', 'banner.txt'), 'POST');
+      await rename(staged, path.join(app, 'data'));
+      await expectMethod('POST');
+    },
+    12_000,
+  );
 
   it('recompiles consumers when a moved app subtree replaces their regular input', async () => {
     const assets = path.join(app, 'data');

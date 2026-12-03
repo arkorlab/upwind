@@ -352,6 +352,8 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 
 対応するメソッドの関数（`get`、`head`、`options`、`post`、`put`、`patch`、`delete`）だけを公開します。関数は非同期にもでき、Fetch のリクエストと App Router のパラメーターを受け取ります。`HEAD` と `OPTIONS` の既定の応答は Next.js が生成します。アップロードやレスポンスをストリーミングするには、本文の `ReadableStream` をそのまま渡します。上の例は Upwind が用意した固定バージョンの依存を使います。crate を追加する場合はルートと同じ場所に `Cargo.toml` を置き、`[lib]` の `path` に `route.rs`、`crate-type` に `["cdylib"]` を指定し、パッケージまたは workspace の `Cargo.lock` をコミットしてください。
 
+`next dev` では、入力が変わるとビルドに失敗したルートを再コンパイルします。ビルドスクリプトがソースツリーに新しいファイルを繰り返し書き込む場合、自動再試行は次の編集まで停止します。ビルド成果物は `OUT_DIR` に書き込み、外部の入力は `cargo::rerun-if-changed` で宣言してください。[Cargo のビルドスクリプト](https://doc.rust-lang.org/cargo/reference/build-scripts.html#outputs-of-the-build-script)
+
 既存プロジェクトでは、ビルド済みの Wasm と生成されたエントリーを除外するため、次の行を `.gitignore` に追加してください。最後の行は、`route.upwind-rust.js` という名前の App Router ディレクトリを Git の管理対象に残します。
 
 ```gitignore

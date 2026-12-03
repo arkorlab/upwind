@@ -230,6 +230,69 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
   );
 
   it(
+    'tracks the stdout rerun directives of a dependency build script that fails on its first run',
+    { timeout: TIMEOUT },
+    async () => {
+      const cwd = path.dirname(sourcePath);
+      const shared = path.join(projectDir, 'shared crate');
+      const assets = path.join(projectDir, 'site content');
+      const missing = path.join(assets, 'missing file.txt');
+      const legacy = path.join(assets, 'legacy file.txt');
+      const stderr = path.join(assets, 'stderr file.txt');
+      const malformed = path.join(assets, 'malformed file.txt');
+      const colored = path.join(assets, 'colored file.txt');
+      const template = new URL('../src/rust-routes/template/', import.meta.url);
+      const manifest = await readFile(new URL('Cargo.toml', template), 'utf8');
+      await mkdir(shared);
+      await mkdir(assets);
+      await writeFile(legacy, 'existing dependency');
+      await writeFile(
+        path.join(cwd, 'Cargo.lock'),
+        await readFile(new URL('Cargo.lock', template)),
+      );
+      await writeFile(
+        path.join(cwd, 'Cargo.toml'),
+        `${manifest}\n[dependencies.shared]\npath = "../../shared crate"\n`,
+      );
+      await writeFile(
+        path.join(shared, 'Cargo.toml'),
+        '[package]\nname = "shared"\nversion = "0.0.0"\nedition = "2024"\n[lib]\npath = "lib.rs"\n',
+      );
+      await writeFile(path.join(shared, 'lib.rs'), '');
+      await writeFile(
+        path.join(shared, 'build.rs'),
+        `fn main() {
+    println!("cargo::rerun-if-changed=../site content/missing file.txt");
+    println!("   cargo:rerun-if-changed=../site content/legacy file.txt   ");
+    eprintln!("cargo::rerun-if-changed=../site content/stderr file.txt");
+    println!("message cargo:rerun-if-changed=../site content/malformed file.txt");
+    println!("\\x1b[32mcargo::rerun-if-changed=../site content/colored file.txt\\x1b[0m");
+    std::fs::read("../site content/missing file.txt").expect("missing site content");
+}`,
+      );
+      await run('cargo', ['metadata', '--format-version', '1'], { cwd });
+      const options = { projectDir: cwd, outputDir, sourcePath, development: true };
+      const failed = compileRustRoute(options);
+
+      await expect(failed).rejects.toThrow('missing site content');
+      await expect(failed).rejects.toHaveProperty(
+        'inputs',
+        expect.arrayContaining([missing, legacy]),
+      );
+
+      for (const file of [stderr, malformed, colored]) {
+        await expect(failed).rejects.toHaveProperty('inputs', expect.not.arrayContaining([file]));
+      }
+
+      await expect(failed).rejects.toHaveProperty('assetInputs', [sourcePath]);
+
+      await writeFile(missing, 'available after the first build');
+
+      await expect(compileRustRoute(options)).resolves.toHaveProperty('methods', ['GET', 'POST']);
+    },
+  );
+
+  it(
     'tracks Cargo config discovery, recursive includes and legacy precedence',
     { timeout: TIMEOUT },
     async () => {

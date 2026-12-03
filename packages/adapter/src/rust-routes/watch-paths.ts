@@ -1,4 +1,4 @@
-import type { BigIntStats } from 'node:fs';
+import { type BigIntStats, readdirSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -13,6 +13,19 @@ export function fileStamp(info: BigIntStats | undefined): string | undefined {
 
 export function watchPathUnavailable(error: unknown): boolean {
   return UNAVAILABLE_WATCH_PATH.has((error as NodeJS.ErrnoException).code ?? '');
+}
+
+/** A moved app subtree is already recursively discovered. Read just the immediate entries of
+ * its newly attached watches so a populated subtree can repair an unreported build.rs input. */
+export function hasRegularFile(directory: string, accepts: (name: string) => boolean): boolean {
+  try {
+    return readdirSync(directory, { withFileTypes: true }).some(
+      (file) => file.isFile() && accepts(file.name),
+    );
+  } catch (error) {
+    if (!watchPathUnavailable(error)) throw error;
+    return false;
+  }
 }
 
 export function discoverableAppDirectory(directory: string, distDir: string): boolean {

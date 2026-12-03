@@ -47,7 +47,7 @@ interface CargoMessage {
   readonly reason: string;
   readonly package_id?: string;
   readonly manifest_path?: string;
-  readonly target?: { readonly src_path: string };
+  readonly target?: { readonly src_path: string; readonly kind?: readonly string[] };
   readonly filenames?: readonly string[];
   readonly message?: {
     readonly rendered: string;
@@ -142,6 +142,55 @@ function cargoMessages(stdout: string): CargoMessage[] {
   return messages;
 }
 
+function buildScriptDirectories(messages: CargoMessage[]): Map<string, string> {
+  const packages = new Map<string, string>();
+  for (const message of messages) {
+    if (
+      message.reason !== 'compiler-artifact' ||
+      message.package_id?.startsWith('path+') !== true ||
+      message.target?.kind?.includes('custom-build') !== true ||
+      message.manifest_path === undefined ||
+      message.filenames === undefined
+    )
+      continue;
+    for (const file of message.filenames) packages.set(file, path.dirname(message.manifest_path));
+  }
+  return packages;
+}
+
+/** Cargo forwards a failed build script's stdout in its stderr diagnostic. Match the executable
+ * to the local package's JSON artifact so relative directives use the script's working directory. */
+function recordBuildScriptInputs(
+  messages: CargoMessage[],
+  error: Error,
+  inputs: Set<string>,
+): void {
+  if (!('stderr' in error) || typeof error.stderr !== 'string') return;
+  const packages = buildScriptDirectories(messages);
+  const failures = error.stderr.split(/^(?=\S+: failed to run custom build command for )/mu);
+  for (const failure of failures) {
+    const [header = '', blank, cause, processLine = '', section, ...lines] =
+      failure.split(/\r?\n/u);
+    if (
+      blank !== '' ||
+      cause !== 'Caused by:' ||
+      section !== '  --- stdout' ||
+      !stripVTControlCharacters(header).startsWith('error: failed to run custom build command for ')
+    )
+      continue;
+    const executable = /^ {2}process didn't exit successfully: `(.+)` \([^\r\n]+\)$/u.exec(
+      processLine,
+    )?.[1];
+    const directory = packages.get(executable ?? '');
+    if (directory === undefined) continue;
+    for (const line of lines) {
+      if (line === '  --- stderr' || (line !== '' && !line.startsWith('  '))) break;
+      const dependency = /^cargo::?rerun-if-changed=(.+)$/u.exec(line.trim())?.[1];
+      if (dependency !== undefined) inputs.add(path.resolve(directory, dependency));
+    }
+  }
+}
+
 /** rustc reports the unresolved path in its diagnostic, and the calling Rust source in its span.
  * A user-authored `compile_error!` can contain the same prose. Only accept include expansions
  * or a highlighted module declaration, and never interpret rendered diagnostics or suggestions. */
@@ -186,10 +235,13 @@ async function recordDiagnostics(
   error: Error,
   workspace: string,
   inputs: Set<string>,
+  buildScriptInputs?: Set<string>,
 ): Promise<void> {
   if (!('stdout' in error) || typeof error.stdout !== 'string') return;
+  const messages = cargoMessages(error.stdout);
+  if (buildScriptInputs !== undefined) recordBuildScriptInputs(messages, error, buildScriptInputs);
   const diagnostics = [];
-  for (const entry of cargoMessages(error.stdout)) {
+  for (const entry of messages) {
     const diagnostic = entry.message;
     if (entry.reason !== 'compiler-message' || diagnostic?.level !== 'error') continue;
     diagnostics.push(diagnostic.rendered);
@@ -376,13 +428,22 @@ async function buildRoute(
       ],
       {
         ...process.env,
+        // Cargo's auto/never modes also strip ANSI from the script's own stdout, which can
+        // make a styled log line look like a rerun directive in the failed-build diagnostic.
+        ...(options.development === true && { CARGO_TERM_COLOR: 'always' }),
         CARGO_BUILD_BUILD_DIR: intermediate,
         CARGO_BUILD_DEP_INFO_BASEDIR: target,
       },
     );
   } catch (error) {
     if (error instanceof Error) {
-      await recordDiagnostics(error, workspaceManifest, assets);
+      await recordDiagnostics(
+        error,
+        workspaceManifest,
+        assets,
+        options.development === true ? inputs : undefined,
+      );
+      if (options.development === true) error.message = stripVTControlCharacters(error.message);
       await recordLocalTargets(manifest, exec.cwd, inputs);
     }
     throw error;
