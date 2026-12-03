@@ -186,6 +186,7 @@ async function main(): Promise<void> {
   say('installing and building');
   succeed('npm', ['install', '--no-audit', '--no-fund'], dir);
   succeed(process.execPath, [cliOf(dir), 'build', dir], dir);
+  succeed(process.execPath, ['check-browser-polyfills.mjs'], dir);
   say('checking the build once');
   checkOnce(dir);
   say('serving it');

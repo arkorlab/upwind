@@ -176,7 +176,26 @@ describe('native trace context through real app Function assembly', () => {
     const code = await readFile(appFile, 'utf8');
 
     expect(built.spec.mainModule).toBe('index.mjs');
+    expect(built.spec.compatibilityFlags).not.toContain('enable_request_signal');
     expect(code).not.toContain('__UPWIND_NATIVE_');
     expect(code).toContain('Worker');
+  });
+
+  it.each(['app', 'middleware'] as const)(
+    'propagates requests to the private Go Proxy from %s Workers',
+    async (kind) => {
+      const input = await placementInput(directory, kind, true);
+      const built = await buildFunction({ ...input, goProxy: true });
+
+      expect(built.spec.compatibilityFlags).toContain('enable_request_signal');
+      expect(built.spec.compatibilityFlags).toContain('request_signal_passthrough');
+    },
+  );
+
+  it('enables request signals for app Workers in a build with Go routes', async () => {
+    const input = await placementInput(directory, 'app', true);
+    const built = await buildFunction({ ...input, goRoutes: true });
+
+    expect(built.spec.compatibilityFlags).toContain('enable_request_signal');
   });
 });

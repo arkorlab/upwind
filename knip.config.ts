@@ -51,12 +51,13 @@ const config: KnipConfig = {
       entry: ['src/native/{function,environment,cache-host}.ts'],
       ignoreDependencies: ['cloudflare', 'arkor'],
     },
-    // Seven entry points, and `exports` names the `dist` they are built into — so the sources behind
+    // `exports` names the `dist` the SDK entry points are built into — so the sources behind
     // them are named here rather than looked for through files this has not built.
     'packages/sdk': {
       entry: [
-        'src/{index,db,kv,blob,durable-object,ai,service,websocket}.ts',
+        'src/{index,db,kv,blob,durable-object,ai,service,websocket,errors}.ts',
         'scripts/check-ai-types.ts',
+        'test/consumer-types/errors.ts',
         'test/consumer-types/logs.ts',
         'test/consumer-types/service.ts',
         'test/consumer-types/websocket.ts',
@@ -100,6 +101,7 @@ const config: KnipConfig = {
   ignore: [
     'fixtures/**',
     'web-site/**',
+    'examples/next-go/**',
     // Pinned public compiler inputs are copied into an isolated CI project with its own install.
     'tools/native-pages-handler-profile/fixture/**',
     // Cases copied out of Next.js's own suite, which the deploy tests write into its checkout.

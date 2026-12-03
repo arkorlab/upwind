@@ -21,6 +21,7 @@ import {
   type ProjectingEntry,
   verifyingRecords,
 } from './projection-records.ts';
+import { deliverRecordCopyPurges, type RecordCopyPurger } from './record-copy-purges.ts';
 import { dataRecordJson, generationRecordBytes, projectionMemoryOf } from './records.ts';
 import type { EntryRow } from './rows.ts';
 import { rememberSeedFailure } from './seed-repair.ts';
@@ -60,6 +61,7 @@ export interface SettleDeps {
   readonly packSchemaVersion?: 1 | 2 | undefined;
   readonly repairNamespace?: string | undefined;
   readonly kv: KvSink;
+  readonly recordCopyPurger?: RecordCopyPurger | undefined;
   readonly blobs: BlobStore;
   /** What the host keeps of the scope's history, told each change and published after it. */
   readonly history: ScopeHistory;
@@ -75,7 +77,7 @@ export interface SettleDeps {
    * answered, so that the rest is owed to that alarm even if the object is reset — a deploy, say —
    * before the run is over; the object keeps running the rest otherwise.
    */
-  readonly continueSoon: () => Promise<void>;
+  readonly continueSoon: (delayMs?: number) => Promise<void>;
   /**
    * Where the run says how long what its change's answer waits on took (`Timing`): a data write's,
    * which its answer says, whether or not the write committed anything (`settlePending`).
@@ -643,17 +645,22 @@ export async function publishPending(
 ): Promise<SettleOutcome> {
   const waited =
     projection.early || deps.timing === undefined ? deps : timedDeps(deps, deps.timing);
-  const [records, delivery, historyContinued] = await deps.history.publish(waited);
+  const [[records, delivery, historyContinued], copies] = await Promise.all([
+    deps.history.publish(waited),
+    deps.recordCopyPurger === undefined
+      ? undefined
+      : deliverRecordCopyPurges(deps, deps.recordCopyPurger),
+  ]);
   const rejected = [
     failure(deps, 'history storage', records),
     failure(deps, 'history delivery', delivery),
   ];
-  const failed = projection.failed || rejected.includes(true);
-  const pending = workRemains(deps);
+  const failed = projection.failed || rejected.includes(true) || copies === 'failed';
+  const pending = workRemains(deps) || copies === 'more' || copies === 'failed';
   return {
     pending,
     failed,
-    continued: historyContinued === true || projection.continued,
+    continued: historyContinued === true || projection.continued || copies === 'more',
     ...(projection.controlTagsFailed === true && { controlTagsFailed: true }),
     ...(pending && !failed && waitOf(deps)),
   };

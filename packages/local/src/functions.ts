@@ -12,6 +12,7 @@ import {
   PRIMARY_FUNCTION,
 } from '@stayingupwind/core/bundle';
 import type { AppRuntime } from '@stayingupwind/core/manifest';
+import { GO_PROXY_BINDING, goProxyGuest } from '@stayingupwind/core/paas/go-proxy';
 import type { ServiceBinding, TextBinding } from '@stayingupwind/deploy/bindings';
 
 import { jsonImportsOf } from './json-imports.ts';
@@ -181,6 +182,19 @@ function functionWorker(
   };
 }
 
+function withGoProxy(bindings: FunctionBindings, service: string): FunctionBindings {
+  const taken =
+    [...bindings.text, ...bindings.services].some(({ name }) => name === GO_PROXY_BINDING) ||
+    [bindings.stores?.kvNamespaces, bindings.stores?.r2Buckets, bindings.stores?.d1Databases].some(
+      (store) => store !== undefined && Object.hasOwn(store, GO_PROXY_BINDING),
+    );
+  if (taken) throw new Error(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
+  return {
+    ...bindings,
+    services: [...bindings.services, { name: GO_PROXY_BINDING, service }],
+  };
+}
+
 /**
  * The deployment's Functions as Workers of the stack, from the build's own blobs: every app
  * Function, the first (`app`) first, and the middleware's where the build has one — each given the
@@ -193,7 +207,7 @@ export function deploymentFunctions(
   bundleDir: string,
   bundle: Pick<
     DeploymentBundle,
-    'deploymentId' | 'durableObjects' | 'cloudflareWorkflows' | 'functions'
+    'deploymentId' | 'durableObjects' | 'cloudflareWorkflows' | 'functions' | 'middleware'
   >,
   bindings: FunctionBindings,
 ): DeploymentFunctions {
@@ -221,12 +235,29 @@ export function deploymentFunctions(
     const scriptName = `${SCRIPT_PREFIX}${name}`;
     return { name, scriptName, spec };
   });
-  const workers = apps.map((app) => functionWorker(blobs, app.scriptName, app.spec, appBindings));
+  const guest = goProxyGuest(bundle);
+  const guestName =
+    guest === 'goProxy' ? `${SCRIPT_PREFIX}go-proxy` : `${SCRIPT_PREFIX}${MIDDLEWARE}`;
+  const callerBindings = guest === undefined ? appBindings : withGoProxy(appBindings, guestName);
+  const workers = apps.map((app) =>
+    functionWorker(blobs, app.scriptName, app.spec, callerBindings),
+  );
   const split = apps.filter((app) => app.name !== PRIMARY_FUNCTION);
   const { middleware } = bundle.functions;
   const middlewareScriptName = `${SCRIPT_PREFIX}${MIDDLEWARE}`;
   if (middleware !== undefined) {
-    workers.push(functionWorker(blobs, middlewareScriptName, middleware, appBindings));
+    workers.push(
+      functionWorker(
+        blobs,
+        middlewareScriptName,
+        middleware,
+        guest === 'goProxy' ? callerBindings : appBindings,
+      ),
+    );
+  }
+  const backgroundWorkers = [...(workflows?.workers ?? [])];
+  if (bundle.functions.goProxy !== undefined) {
+    backgroundWorkers.push(functionWorker(blobs, guestName, bundle.functions.goProxy, appBindings));
   }
   return {
     app: {
@@ -238,6 +269,6 @@ export function deploymentFunctions(
       }),
     },
     workers,
-    ...(workflows !== undefined && { backgroundWorkers: workflows.workers }),
+    ...(backgroundWorkers.length > 0 && { backgroundWorkers }),
   };
 }

@@ -42,7 +42,7 @@ const HTTP_SERVICE_UNAVAILABLE = 503;
 const BLOB_PATH = /^\/(?<hash>[\da-f]{64})$/u;
 const MANIFEST_PATH = /^\/manifests\/(?<hash>[\da-f]{64})$/u;
 /** One range of bytes; several, or another unit, are answered with the whole object, as allowed. */
-const SINGLE_BYTE_RANGE = /^bytes=(?<start>\d*)-(?<end>\d*)$/u;
+const SINGLE_BYTE_RANGE = /^bytes=(?<start>\d*)-(?<end>\d*)$/iu;
 
 const ONE_YEAR_SECONDS = 31_536_000;
 const ONE_DAY_SECONDS = 86_400;

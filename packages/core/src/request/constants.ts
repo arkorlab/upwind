@@ -26,6 +26,15 @@ export const NEXT_RESUME_STATE_LENGTH_HEADER = 'x-next-resume-state-length';
 export const NEXT_DID_POSTPONE_HEADER = 'x-nextjs-postponed';
 export const NEXT_IS_PRERENDER_HEADER = 'x-nextjs-prerender';
 /**
+ * Next.js 16.5's mark on a document whose prelude went out without its metadata (`0`): a shell
+ * rendered while the metadata was dynamic, or the shell Cache Components recovers an error with
+ * (`server/app-render/app-render.ts`). It tells the platform that a visitor needing a complete
+ * head should not be answered with that shell. Only a document says it: Next.js takes it off a
+ * page's Flight payload and segments (`getRscHeaders`, `build/adapter/build-complete.ts`), and off
+ * an RSC answer from an entry the document's render shares (`build/templates/app-page-runtime.ts`).
+ */
+export const NEXT_PRELUDE_METADATA_HEADER = 'x-next-prelude-metadata';
+/**
  * Marks a Pages Router data request for the middleware and the page. A client cannot send it, since
  * it is one of the headers stripped below, so whoever routes the request sets it from the path.
  */
@@ -93,6 +102,24 @@ export const NAVIGATION_REQUEST_HEADERS = {
  * tell apart is a guess, for whatever must not act on one — the response may be thrown away unread.
  */
 export const PREFETCH_HINT_HEADERS: readonly string[] = ['sec-purpose', 'purpose', 'x-moz'];
+
+const CONTENT_LENGTH_HEADER = 'content-length';
+
+/**
+ * What describes a shipped file's bytes on the wire, which no rule of `next.config` says otherwise
+ * about, whether the edge judges the rule on the request or the manifest stores what it sets on the
+ * file (`StaticFileEntry.headers`): the length, the coding, the range sent, the entity and whether
+ * ranges of it are offered — every one the edge's own account of the bytes it sends from storage.
+ * Not the type: a rule may set that, as Next.js's file server lets one (`send` sets a type only
+ * where none is set), which is how an extensionless `public/` file is given one.
+ */
+export const SHIPPED_FILE_ENTITY_HEADERS: ReadonlySet<string> = new Set([
+  'accept-ranges',
+  'content-encoding',
+  'content-range',
+  CONTENT_LENGTH_HEADER,
+  'etag',
+]);
 
 /** Request headers that must never be forwarded from clients to the origin. */
 export const HOP_BY_HOP_HEADERS: readonly string[] = [
@@ -214,6 +241,9 @@ export const SHELL_RESPONSE_HEADER_ALLOWLIST: readonly string[] = [
   // Says a document may be prerendered from another origin of the site: without it, a browser
   // cancels a speculation rule's cross-origin prerender, which is served the shell like any other.
   'supports-loading-mode',
+  // A document's alone, and taken off what is served of a page beside it (`PAGE_ENTITY_HEADERS` at
+  // the edge, `outputHeaders` in the runtime), as Next.js takes it off.
+  NEXT_PRELUDE_METADATA_HEADER,
 ];
 
 /**
@@ -233,7 +263,7 @@ export const STORED_RESPONSE_HEADER_DENYLIST: readonly string[] = [
   'date',
   'expires',
   'pragma',
-  'content-length',
+  CONTENT_LENGTH_HEADER,
   'content-encoding',
   ...HOP_BY_HOP_HEADERS,
   'x-next-cache-tags',
@@ -293,7 +323,7 @@ export const SHARED_CACHE_CONTROL_HEADERS: readonly string[] = [
  */
 export const PASSTHROUGH_RESPONSE_HEADER_DENYLIST: readonly string[] = [
   ...HOP_BY_HOP_HEADERS,
-  'content-length',
+  CONTENT_LENGTH_HEADER,
   ...SHARED_CACHE_CONTROL_HEADERS,
   'x-next-cache-tags',
   'x-middleware-set-cookie',

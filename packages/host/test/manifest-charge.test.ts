@@ -1,11 +1,13 @@
 import {
   buildProjectManifest,
+  COMPACT_TABLES_SCHEMA_VERSION,
   type DynamicRoute,
   MAX_MANIFEST_BYTES,
   parseProjectManifest,
   type ProjectManifest,
   serializeManifest,
   type RouteEntry,
+  type RouteSegment,
 } from '@stayingupwind/core/manifest';
 import { encodeUtf8 } from '@stayingupwind/core/util';
 import { describe, expect, it } from 'vitest';
@@ -172,6 +174,111 @@ describe('the memory held by a manifest’s member routes', () => {
     ).toBe(shared);
     expect(manifestCharge(parsed, bytes) > EDGE_ISOLATE_BUDGET_BYTES).toBe(!shared);
     expect(manifestCharge(ordinary, ordinaryBytes)).toBeLessThan(EDGE_ISOLATE_BUDGET_BYTES);
+  });
+});
+
+const SEGMENT_ARTIFACT = {
+  sha256: 'd'.repeat(64),
+  byteLength: 12,
+  contentType: 'text/x-component',
+  encoding: 'identity' as const,
+};
+
+function encodedSegment(): RouteSegment {
+  return {
+    artifact: { ...SEGMENT_ARTIFACT },
+    encodings: {
+      br: { ...SEGMENT_ARTIFACT, encoding: 'br' },
+      gzip: { ...SEGMENT_ARTIFACT, encoding: 'gzip', crc32: 1 },
+    },
+  };
+}
+
+function compactRoute(pathname: string): RouteEntry {
+  return {
+    pathname,
+    status: 200,
+    shell: SEGMENT_ARTIFACT,
+    headers: {},
+    cache: { entryId: pathname, kind: 'app-page', delivery: 'complete' },
+  };
+}
+
+describe('the memory held by compact route tables', () => {
+  const plain = {
+    ...manifestOf([]),
+    schemaVersion: COMPACT_TABLES_SCHEMA_VERSION,
+    routes: { '/first': compactRoute('/first'), '/second': compactRoute('/second') },
+  } satisfies ProjectManifest;
+  const tag = { kind: 'next-explicit' as const, value: 'a-shared-cache-membership' };
+
+  it('charges each retained list slot and map slot even when every slot refers to one value', () => {
+    const routes = Object.fromEntries(
+      Object.entries(plain.routes).map(([name, route]) => {
+        return [
+          name,
+          {
+            ...route,
+            cache: { ...route.cache!, buildTags: [{ ...tag }, { ...tag }] },
+            segments: { '/layout': encodedSegment(), '/page': encodedSegment() },
+          },
+        ];
+      }),
+    );
+    const assembled = { ...plain, routes };
+    const stored = serializeManifest(assembled);
+    const parsed = parseProjectManifest(stored);
+    const first = parsed.routes['/first']!;
+    const second = parsed.routes['/second']!;
+
+    expect(first.cache?.buildTags).not.toBe(second.cache?.buildTags);
+    expect(first.cache?.buildTags?.[0]).toBe(second.cache?.buildTags?.[1]);
+    expect(first.segments).not.toBe(second.segments);
+    expect(first.segments?.['/layout']).toBe(second.segments?.['/page']);
+
+    const containersAndSlots = 4 * 80 + 4 * 8 + 4 * 48;
+    // A tag plus a descriptor, identity artifact, encodings map, and two encoded artifacts.
+    const sharedValues = 6 * 80;
+
+    expect(manifestCharge(parsed, 0) - manifestCharge(plain, 0)).toBe(
+      containersAndSlots + sharedValues,
+    );
+    expect(manifestCharge(assembled, 0) - manifestCharge(plain, 0)).toBe(
+      containersAndSlots + 4 * sharedValues,
+    );
+  });
+
+  it('charges an empty list and map on each route that stores them', () => {
+    const first = plain.routes['/first'];
+    const listed = {
+      ...plain,
+      routes: {
+        ...plain.routes,
+        '/first': { ...first, cache: { ...first.cache!, buildTags: [] }, segments: {} },
+      },
+    };
+
+    expect(manifestCharge(listed, 0) - manifestCharge(plain, 0)).toBe(2 * 80);
+  });
+
+  it.each([3, 4, 5, 6, 7, 8])('keeps the original charge for version %i', (schemaVersion) => {
+    const first = plain.routes['/first'];
+    const inline = {
+      ...plain,
+      schemaVersion,
+      ...(schemaVersion === 7 && { staticFileRequestKeys: true }),
+      routes: {
+        ...plain.routes,
+        '/first': {
+          ...first,
+          cache: { ...first.cache!, buildTags: [tag, tag] },
+          segments: { '/page': { artifact: SEGMENT_ARTIFACT } },
+        },
+      },
+    };
+    const stored = parseProjectManifest(JSON.stringify(inline));
+
+    expect(manifestCharge(stored, 0) - manifestCharge(plain, 0)).toBe(3 * 80);
   });
 });
 
@@ -407,5 +514,108 @@ describe('the memory held by version-three Pages authority', () => {
     };
 
     expect(manifestCharge(listed, 0) - manifestCharge(plain, 0)).toBe(7 * 80);
+  });
+});
+
+/** A file listed with `headers` stored on it, or none. */
+function storedFile(seed: string, headers?: Readonly<Record<string, string>>) {
+  return {
+    sha256: seed.repeat(64),
+    byteLength: 1,
+    contentType: 'text/plain',
+    immutable: false,
+    ...(headers !== undefined && { headers }),
+  };
+}
+
+/**
+ * Four files, each storing what `headersOf` gives it — nothing, where it is not given — and the
+ * manifest saying they store some where they do, as one built from them says (`staticFileHeaders`).
+ */
+function listing(headersOf?: (seed: string) => Readonly<Record<string, string>>): ProjectManifest {
+  const seeds = ['a', 'b', 'c', 'd'];
+  return {
+    ...manifestOf([]),
+    staticFiles: Object.fromEntries(
+      seeds.map((seed) => [`/${seed}.txt`, storedFile(seed, headersOf?.(seed))]),
+    ),
+    ...(headersOf !== undefined && { staticFileHeaders: true as const }),
+  };
+}
+
+const POLICY_SET = { 'x-content-type-options': 'nosniff' };
+
+/**
+ * The headers a build with `i18n` stores on its files (`StaticFileEntry.headers`): an object beside
+ * the entry for each set, charged once however many files the stored manifest's reading hands it.
+ */
+describe('the header sets stored on files', () => {
+  it('charges each set once for the files that share it, and nothing where none is stored', () => {
+    const plain = manifestCharge(listing(), JSON_BYTES);
+    const read = parseProjectManifest(serializeManifest(listing(() => POLICY_SET)));
+    const other = { 'x-frame-options': 'DENY' };
+    const two = listing((seed) => (seed === 'd' ? other : POLICY_SET));
+
+    expect(read.staticFiles?.['/a.txt']?.headers).toBe(read.staticFiles?.['/b.txt']?.headers);
+    expect(manifestCharge(read, JSON_BYTES) - plain).toBe(ENTRY_BYTES);
+    expect(manifestCharge(two, JSON_BYTES) - plain).toBe(2 * ENTRY_BYTES);
+  });
+
+  /** One assembled and not yet stored holds a copy on each file, and is charged for each. */
+  it('charges every copy a manifest not read from storage holds', () => {
+    const plain = manifestCharge(listing(), JSON_BYTES);
+    const copies = listing(() => ({ ...POLICY_SET }));
+
+    expect(manifestCharge(copies, JSON_BYTES) - plain).toBe(4 * ENTRY_BYTES);
+  });
+
+  /** A set a file's prefixed spelling is given apart (`assetPrefixHeaders`) is one object more. */
+  it('charges the set a prefixed spelling is given apart once as well', () => {
+    const plain = manifestCharge(listing(), JSON_BYTES);
+    const base = listing(() => POLICY_SET);
+    const prefixedSet = { 'x-prefixed': 'yes' };
+    const files = Object.entries(base.staticFiles ?? {}).map(([pathname, file]) => {
+      const prefixedFile = { ...file, assetPrefixHeaders: prefixedSet };
+      return [pathname, prefixedFile] as const;
+    });
+    const withPrefixed = { ...base, staticFiles: Object.fromEntries(files) };
+
+    expect(manifestCharge(withPrefixed, JSON_BYTES) - plain).toBe(2 * ENTRY_BYTES);
+  });
+
+  /**
+   * Asked of the manifest alone: one that does not say its files store any has none of them looked
+   * at, which a set on a file of it, which no build leaves there, shows by going uncharged.
+   */
+  it('looks at no file of a manifest that does not say they store any', () => {
+    const plain = manifestCharge(listing(), JSON_BYTES);
+    const unsaid = { ...listing(() => POLICY_SET) };
+    delete unsaid.staticFileHeaders;
+
+    expect(manifestCharge(unsaid, JSON_BYTES) - plain).toBe(0);
+  });
+});
+
+describe('split exact path storage', () => {
+  it('charges the restored split pathname tables even when their serialized spellings were shared', () => {
+    const paths = Array.from({ length: 30 }, (_, i) => `/catalog/"商品"/${i}`);
+    const exactPathnames = Object.fromEntries(paths.map((path) => [path, true as const]));
+    const exactFunctions = Object.fromEntries(paths.map((path) => [path, 'app-2']));
+    const base = manifestOf([]);
+    const split = {
+      ...base,
+      schemaVersion: 9 as const,
+      exactPathnames,
+      exactFunctions,
+      app: { ...base.app, functions: { 'app-2': 'two' } },
+    };
+    const packed = { ...split, schemaVersion: 10 as const };
+    const oldBytes = encodeUtf8(serializeManifest(split)).byteLength;
+    const packedBytes = encodeUtf8(serializeManifest(packed)).byteLength;
+
+    expect(packedBytes).toBeLessThan(oldBytes);
+    expect(manifestCharge(packed, packedBytes)).toBeGreaterThanOrEqual(
+      manifestCharge(split, oldBytes),
+    );
   });
 });

@@ -1,16 +1,37 @@
 import type { ProjectManifest } from '@stayingupwind/core/manifest';
+import {
+  classifyRequest,
+  isWebSocketUpgrade,
+  NEXT_ACTION_HEADER,
+  NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+  type RequestClass,
+  ROUTER_PROTOCOL_HEADERS,
+  RSC_CACHE_BUSTING_QUERY,
+  RSC_HEADER,
+  VALIDATION_HEADER,
+} from '@stayingupwind/core/request';
+import type { HostCredentials } from '@stayingupwind/host/credentials';
 import type { EdgePointer } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from '../bindings.ts';
+import { discardUnclaimedRecord } from '../cache/document-record-prefetch.ts';
+import { classificationReadsCredentials } from '../classification-credentials.ts';
 import type { EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
 import { observeTerminal } from '../handlers/observer.ts';
 import { serviceUnavailableResponse } from '../handlers/responses.ts';
+import { withoutCredentials } from '../handlers/routing-headers.ts';
 import { coloOf, type IncomingRequest } from '../request-context.ts';
 import type { RoutingInput } from '../route.ts';
 import type { StaticFileContext } from '../strategies/context.ts';
-import { getManifest, getPolicyForPointer, type PolicyLookup } from './manifest.ts';
-import { usableManifest } from './pointer.ts';
+import {
+  getManifest,
+  getPolicyForPointer,
+  type ManifestCopy,
+  type PolicyLookup,
+  type RequestManifestView,
+} from './manifest.ts';
+import { pointerView, usableManifest } from './pointer.ts';
 import { manifestStateFromPointer, policyFromPointer, type PreviewState } from './state.ts';
 import { heldBehind, type Lookup, MISSING } from './storage.ts';
 
@@ -30,14 +51,86 @@ export interface PointerReads {
   readonly manifestLookup: Promise<Lookup<ProjectManifest>>;
 }
 
+/** A router request or Pages data URL keeps its ordinary representation selection. */
+function mayRequestFile(url: URL, headers: Headers, classified: RequestClass): boolean {
+  return (
+    (classified.kind === 'immutable-asset-candidate' ||
+      (classified.kind === 'passthrough' &&
+        (classified.reason === 'sec-fetch-dest' ||
+          (classified.reason === 'next-internal' && url.pathname.startsWith('/_next/static/'))))) &&
+    !url.pathname.includes('/_next/data/') &&
+    !url.searchParams.has(RSC_CACHE_BUSTING_QUERY) &&
+    ROUTER_PROTOCOL_HEADERS.every((name) => !headers.has(name))
+  );
+}
+
+/** A malformed marker or one stripped as a host credential needs canonical routing. */
+function ambiguousMarkers(
+  headers: Headers,
+  raw: Headers,
+  rsc: string | null,
+  segment: string | null,
+): boolean {
+  return (
+    segment === '' ||
+    (rsc !== null && rsc !== '1') ||
+    (headers !== raw &&
+      (rsc !== raw.get(RSC_HEADER) || segment !== raw.get(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER)))
+  );
+}
+
+/** Classify only the wire representation. The loaded manifest still decides routing and admission. */
+export function requestManifestView(
+  request: Pick<Request, 'method' | 'headers'>,
+  url: URL,
+  pointer: EdgePointer,
+  credentials: HostCredentials,
+): RequestManifestView | undefined {
+  if (
+    pointer.mode !== 'edge' ||
+    pointer.app === undefined ||
+    request.method !== 'GET' ||
+    request.headers.has(VALIDATION_HEADER) ||
+    isWebSocketUpgrade(request)
+  )
+    return;
+  const headers = classificationReadsCredentials(credentials, false)
+    ? withoutCredentials(request.headers, credentials)
+    : request.headers;
+  if (headers.has(NEXT_ACTION_HEADER)) return;
+  const rsc = headers.get(RSC_HEADER);
+  const segment = headers.get(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER);
+  if (ambiguousMarkers(headers, request.headers, rsc, segment)) return;
+  const classified = classifyRequest({
+    method: request.method,
+    headers,
+    url,
+    manifest: undefined,
+    deployment: pointer.deployment,
+  });
+  if (mayRequestFile(url, request.headers, classified)) return 'static';
+  if (rsc === '1' && segment === null && classified.kind === 'rsc') return 'flight';
+  if (classified.kind !== 'passthrough' || classified.reason !== 'no-manifest') return;
+  return rsc === '1' ? 'segment' : 'document';
+}
+
 /** The policy and the manifest the pointer names, read together; neither rejects. */
 export function startReads(input: {
   readonly env: EdgeBindings;
   readonly ctx: ExecutionContext;
   readonly runtime: EdgeRuntime;
   readonly pointer: EdgePointer;
+  readonly request?: IncomingRequest;
+  readonly url?: URL;
+  readonly host?: Pick<EdgeHost, 'credentials'>;
+  readonly manifestCopy?: ManifestCopy | undefined;
 }): PointerReads {
-  const { env, ctx, runtime, pointer } = input;
+  const { env, ctx, runtime, pointer, request, url, host } = input;
+  const views = pointer.manifestViews;
+  const kind =
+    views === undefined || request === undefined || url === undefined || host === undefined
+      ? undefined
+      : requestManifestView(request, url, pointer, host.credentials);
   return {
     policyLookup: getPolicyForPointer(env, runtime, pointer, heldBehind(ctx)),
     manifestLookup:
@@ -46,6 +139,10 @@ export function startReads(input: {
         : getManifest(env, runtime, pointer.manifestId, {
             namedSince: pointer.updatedAt,
             keep: heldBehind(ctx),
+            manifestCopy:
+              kind === 'document' || views === undefined ? input.manifestCopy : undefined,
+            view: pointerView(pointer, kind),
+            fileRequest: kind === 'static' ? url : undefined,
           }),
   };
 }
@@ -59,6 +156,9 @@ export interface PointerRequest {
   readonly runtime: EdgeRuntime;
   readonly host: EdgeHost;
   readonly pointer: EdgePointer;
+  /** Optional local copy for the deployment the host has admitted this request to. */
+  readonly manifestCopy?: ManifestCopy | undefined;
+  readonly documentRecordHint?: RoutingInput['documentRecordHint'];
   /** The host's native handler entry, for cumulative document timings (`RequestTimings`). */
   readonly requestStartedAt?: number | undefined;
   /** How long the pointer's lookup took (`RequestTimings`). */
@@ -82,6 +182,14 @@ export async function servePointerRequest(
   reads?: PointerReads,
 ): Promise<Response> {
   const { request, url, env, ctx, runtime, host, pointer } = input;
+  let documentRecordHint = input.documentRecordHint;
+  if (
+    documentRecordHint !== undefined &&
+    (url.search !== '' || pointer.hasGates === true || pointer.requiresGate === true)
+  ) {
+    discardUnclaimedRecord(documentRecordHint);
+    documentRecordHint = undefined;
+  }
   const manifestStarted = runtime.now();
   const { policyLookup, manifestLookup } = reads ?? startReads(input);
   const answeredPolicy = (async () => {
@@ -92,12 +200,17 @@ export async function servePointerRequest(
   ctx.waitUntil(answeredPolicy);
   // A non-read request cannot be answered from a shipped file, image or page. One Worker needs
   // no routing tables to receive it, and runs the application's middleware itself. Keep the read
-  // for its response's cache invalidations without putting it before dispatch or the first byte.
+  // for its response's cache invalidations without putting it before dispatch or the first byte —
+  // unless the pointer says the deployment declares a gate, by either marker: a request of a gated
+  // route is its gate's to admit whatever its method (`routeOtherMethod`), and only the manifest says
+  // which routes are. A deployment that declares none waits for nothing more than it did.
   const independent =
     request.method !== 'GET' &&
     request.method !== 'HEAD' &&
     pointer.app !== undefined &&
-    pointer.app.functions === undefined;
+    pointer.app.functions === undefined &&
+    pointer.hasGates !== true &&
+    pointer.requiresGate !== true;
   const manifestReady = independent
     ? (async () => {
         const stored = await manifestLookup;
@@ -121,13 +234,10 @@ export async function servePointerRequest(
     // The pointer selected this name. A shipped file uses none of the policy's settings.
     policy: { id: pointer.policyId },
   };
-  // With no routing manifest a read may be of any gated route. The publisher's pointer keeps
-  // that admission requirement independently of the manifest; a failed read must not erase it.
-  if (
-    pointer.hasGates === true &&
-    state.manifest === undefined &&
-    (request.method === 'GET' || request.method === 'HEAD')
-  ) {
+  // With no routing manifest a request of any method may be of any gated route. The publisher's
+  // pointer keeps that admission requirement independently of the manifest; a failed read must not
+  // erase it.
+  if (pointer.hasGates === true && state.manifest === undefined) {
     const reason = 'gate-manifest-unavailable';
     observeTerminal(host, {
       projectId: pointer.projectId,
@@ -159,6 +269,7 @@ export async function servePointerRequest(
     state,
     timings,
     servedAgain: input.servedAgain,
+    documentRecordHint,
     observePassthrough: input.observePassthrough,
   };
   const routing: DeferredRoutingInput = {

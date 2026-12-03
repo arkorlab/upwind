@@ -294,7 +294,7 @@ async function profile(root: string): Promise<Applied[]> {
   for (const patch of PATCHES) {
     for (const file of files) {
       const name = `/node_modules/next/${path.relative(root, file).split(path.sep).join('/')}`;
-      if (!patch.target.test(name)) {
+      if (!patch.target.test(name) || patch.matchesFile?.(name, CONTEXT) === false) {
         continue;
       }
       const source = await readFile(file, 'utf8');
@@ -380,10 +380,12 @@ function checkClaims(fixture: string, coverage: FixtureCoverage, byName: Patches
  */
 async function checkFixtureClaims(byName: Patches): Promise<string[]> {
   const problems: string[] = [];
-  for (const [fixture, coverage] of Object.entries(FIXTURE_COVERAGE)) {
-    if (!(await exists(path.join(REPO, 'fixtures', fixture)))) {
+  const fixtures: Readonly<Record<string, FixtureCoverage>> = FIXTURE_COVERAGE;
+  for (const [fixture, coverage] of Object.entries(fixtures)) {
+    const source = coverage.sourceFixture ?? fixture;
+    if (!(await exists(path.join(REPO, 'fixtures', source, 'package.json')))) {
       problems.push(
-        `${fixture} is in tools/next-matrix's coverage, and fixtures/${fixture} is not there to build`,
+        `${fixture} is in tools/next-matrix's coverage, and fixtures/${source} has no package.json to build`,
       );
     }
     problems.push(...checkClaims(fixture, coverage, byName));

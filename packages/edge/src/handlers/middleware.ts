@@ -27,6 +27,7 @@ import type { DispatchApp } from '../edge-runtime.ts';
 import { passthroughHeaders } from '../forwarding.ts';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeMetric } from '../observability/metrics.ts';
+import { inEdgeSpan } from '../observability/spans.ts';
 import { stampLogCorrelation } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { layConfiguredUnder } from './configured-headers.ts';
@@ -37,6 +38,7 @@ import {
   externalRewriteRefused,
 } from './external-rewrite-target.ts';
 import { observeRequestMetric } from './observer.ts';
+import { markPassthrough } from './passthrough-response.ts';
 import {
   anonymousRequest,
   badGatewayResponse,
@@ -462,7 +464,9 @@ async function runMiddlewareIn(
   let dispatched: Promise<Response> | undefined;
   const startedAt = edge.runtime.now();
   try {
-    dispatched = dispatch(target.scriptName, forwarded, budget?.limits);
+    dispatched = inEdgeSpan(edge.runtime, 'edge.middleware', () =>
+      dispatch(target.scriptName, forwarded, budget?.limits),
+    );
     response = await (budget === undefined
       ? dispatched
       : withDeadline(dispatched, budget.timeoutMs, 'middleware'));
@@ -719,7 +723,7 @@ export async function followExternalRewrite(
   responseHeaders.set(EDGE_DEBUG_HEADER, `passthrough;reason=${EXTERNAL_REWRITE}`);
   applyCspReporting(responseHeaders, edge.cspReportingPath);
   recordMiddlewareAnswer(edge, EXTERNAL_REWRITE, { ...answered, fetched });
-  return answer;
+  return markPassthrough(answer, EXTERNAL_REWRITE);
 }
 
 /**
@@ -766,5 +770,5 @@ export function middlewareResponse(
   headers.set(EDGE_DEBUG_HEADER, 'passthrough;reason=middleware');
   applyCspReporting(headers, edge.cspReportingPath);
   recordMiddlewareAnswer(edge, 'middleware', answered);
-  return answer;
+  return markPassthrough(answer, 'middleware');
 }

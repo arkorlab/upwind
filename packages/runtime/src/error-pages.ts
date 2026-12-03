@@ -8,7 +8,7 @@ import { invokeEdgeHandler } from './edge-invoke.ts';
 import { type Entry, entryFor, nodeHandlerOf } from './entries.ts';
 import { initUrlOf, stripPlatformHeaders } from './incoming.ts';
 import type { FailureAnswer } from './node-bridge.ts';
-import { entrypointKindOf, getStore, type Store } from './store.ts';
+import { hasGoRuntime, entrypointKindOf, getStore, type Store } from './store.ts';
 
 /**
  * The pages the build made for a miss and for a failure, and the hooks Next.js asks the platform
@@ -77,7 +77,9 @@ async function renderedPage(
   if (context === undefined) {
     return false;
   }
-  const id = `${getStore().manifest.config.basePath}${page}`;
+  const store = getStore();
+  const id = `${store.manifest.config.basePath}${page}`;
+  if (hasGoRuntime && store.goRoutes?.has(id) === true) return false;
   const handler = await nodeHandlerOf(context.tables, id);
   if (handler === undefined) {
     return false;

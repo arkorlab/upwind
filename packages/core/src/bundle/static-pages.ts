@@ -1,11 +1,11 @@
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '../cache/static-page-version.ts';
 import { staticPageHeadersAllowSharing } from '../cache/static-pages.ts';
+import { primaryPrerenders } from './documents.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
 import type { Prerender } from './schema.ts';
 import {
   completePrerenders,
   prerenderResponseHeaders,
-  primaryPrerenders,
   reproducesDynamicRouting,
   type ServingBundle,
 } from './serving.ts';

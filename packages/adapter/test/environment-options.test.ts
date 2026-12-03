@@ -20,6 +20,13 @@ describe("the default export's options", () => {
     expect(environmentOptions()).toStrictEqual({});
   });
 
+  it('enables Go placement on a CLI that supports split routing, independently of its cache', () => {
+    vi.stubEnv('UPWIND_BUILD_SPLIT_ROUTING', '1');
+    vi.stubEnv('UPWIND_CACHE_HOST_MODULE', '');
+
+    expect(environmentOptions()).toStrictEqual({ functions: { splitRouting: true } });
+  });
+
   it('are the cache host a deploy names, and what it leaves out of a Function beside it', () => {
     vi.stubEnv('UPWIND_CACHE_HOST_MODULE', HOST);
 

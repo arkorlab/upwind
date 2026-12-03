@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -8,6 +7,7 @@ import {
   assertNodeManifestConsumer,
   type NodeManifestConsumerInput,
 } from '../src/node-manifest-consumers.ts';
+import { resolvePinnedNext } from './fixtures/pinned-next.ts';
 
 const SPECIFIER = 'next/dist/build/templates/app-page-runtime.js';
 const PRODUCER = {
@@ -89,7 +89,7 @@ describe('sealed Next manifest consumers', () => {
 
   it('recognizes the exact published 16.4.3 app-page template export scaffold without evaluating it', async () => {
     const template = await readFile(
-      fileURLToPath(import.meta.resolve('next/dist/build/templates/app-page.js')),
+      resolvePinnedNext('next/dist/build/templates/app-page.js'),
       'utf8',
     );
     const code = template
@@ -113,7 +113,7 @@ describe('sealed Next manifest consumers', () => {
     'does not trust an export-helper %s after matching its declaration',
     async (change) => {
       const template = await readFile(
-        fileURLToPath(import.meta.resolve('next/dist/build/templates/app-page.js')),
+        resolvePinnedNext('next/dist/build/templates/app-page.js'),
         'utf8',
       );
       const replacement = {

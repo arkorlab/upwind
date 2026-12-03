@@ -31,14 +31,17 @@ const ROUTE = {
 const PAGE = '/[locale]/docs/[[...slug]]';
 const ORIGIN = 'https://site.example';
 
-/** A prerender of `template`: a class the build keeps for some of its values, a member, or its own. */
-function prerenderOf(pathname: string, template: string) {
+/**
+ * A prerender of `template`: a class the build keeps for some of its values, a member, or its own —
+ * each in a group of its own, as the build writes them, whose document is its shortest pathname.
+ */
+function prerenderOf(pathname: string, template: string, groupId = 1) {
   return {
     id: pathname,
     pathname,
     route: template,
     parentOutputId: template,
-    groupId: 1,
+    groupId,
     routeType: 'page' as const,
   };
 }
@@ -55,7 +58,9 @@ function manifestOf(
       poweredByHeader: true,
     },
     entrypoints: [{ id: template, kind: 'app-page', pathname: template }],
-    prerenders: [...prerendered, template].map((pathname) => prerenderOf(pathname, template)),
+    prerenders: [...prerendered, template].map((pathname, index) =>
+      prerenderOf(pathname, template, index + 1),
+    ),
     staticFiles: [],
   };
 }
@@ -81,6 +86,33 @@ function storeFrom(manifest: Parameters<typeof routerPathnames>[0]): Store {
     ...routerPathnames(manifest),
   } as unknown as Store;
 }
+
+describe('the parameters sent to a Go route', () => {
+  it('passes a Go handler the final escaped destination and only the application query', () => {
+    const route = '/shop/items/[...id]';
+    const manifest = manifestOf(route, []);
+    const store = {
+      ...storeFrom({
+        ...manifest,
+        config: { ...manifest.config, basePath: '/shop' },
+        entrypoints: [{ id: route, kind: 'app-route', pathname: route, runtime: 'go' }],
+        prerenders: [],
+      }),
+      goRoutes: new Set([route]),
+    };
+    const target = {
+      pathname: '/shop/items/a%2Fb/c',
+      query: { nxtPid: 'a/b/c', nxtIkey: 'secret', tag: ['one', 'two'], id: 'from-rewrite' },
+    };
+
+    const resolved = resolvedOf(store, route, target, {
+      url: new URL('/shop/alias', ORIGIN),
+      rewrite: new URL('/shop/items/a%2Fb/c', ORIGIN),
+    });
+
+    expect(resolved.url).toBe('/shop/items/a%2Fb/c?tag=one&tag=two&id=from-rewrite');
+  });
+});
 
 /** Where routing ends for a path, by the routes `next build` 16.4.0 wrote, the class's first. */
 async function routed(

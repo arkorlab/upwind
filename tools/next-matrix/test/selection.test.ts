@@ -13,6 +13,7 @@ describe('dedicated proof fixture selection', () => {
     const selected = selectFixtures(fixtures, undefined);
 
     expect(selected.map((fixture) => fixture.name)).toStrictEqual([
+      'next-webpack',
       'next-websocket',
       'next-edge-instrumentation-baseline',
       'next-edge-instrumentation',
@@ -28,14 +29,14 @@ describe('dedicated proof fixture selection', () => {
     }).not.toThrow();
   });
 
-  it.each(fixtures.filter((fixture) => fixture.proofVersion !== undefined))(
-    'runs $name only for an explicit name and its exact resolved version',
+  it.each(fixtures.filter((fixture) => fixture.proofVersions !== undefined))(
+    'runs $name only for an explicit name and its supported proof versions',
     (fixture) => {
       const selected = selectFixtures(fixtures, fixture.name);
 
       expect(selected.map((entry) => entry.name)).toStrictEqual([fixture.name]);
       expect(() => {
-        checkFixtureVersions(selected, [fixture.proofVersion ?? '']);
+        checkFixtureVersions(selected, fixture.proofVersions ?? []);
       }).not.toThrow();
       expect(() => {
         checkFixtureVersions(selected, ['unsupported']);

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
 import { bundleConfig } from '../src/bundle-config.ts';
+import { carriedBypassFor } from '../src/bypass-for.ts';
 import {
   type BuildContext,
   collectEntrypoints,
@@ -138,6 +139,35 @@ function group(pathnames: readonly string[], sourceRoute = '/r'): Outputs['prere
 }
 
 describe('collectEntrypoints', () => {
+  it('routes a Go output by its prefixed pathname and packages only the Wasm bridge', () => {
+    const pathname = '/docs/api/[id]';
+    const build = outputs({
+      appRoutes: [
+        {
+          ...route({ pathname, id: '/api/[id]', filePath: '/project/.next/server/go-routes' }),
+          type: AdapterOutputType.APP_ROUTE,
+          runtime: 'go',
+          assets: { 'native.json': '/project/.next/server/app/api/[id]/route.native.json' },
+        },
+      ],
+    });
+    const filePath = '/project/.arkor/work/go-routes/entry-0.mjs';
+    const wasmPath = '/project/.arkor/work/go-routes/routes.wasm';
+    const collected = collectEntrypoints(build, new Map([[pathname, { filePath, wasmPath }]]));
+
+    expect(collected.entrypoints).toStrictEqual([
+      { id: pathname, pathname, kind: 'app-route', runtime: 'go' },
+    ]);
+    expect(collected.modules).toStrictEqual([{ id: pathname, filePath }]);
+    expect(collected.wasm).toStrictEqual([wasmPath]);
+    expect(collected.routes[0]).toMatchObject({
+      wasm: [wasmPath],
+      chunks: [],
+    });
+    expect(collected.routes[0]?.assets).toStrictEqual({ 'routes.wasm': wasmPath });
+    expect(() => collectEntrypoints(build)).toThrow('no compiled Go/Wasm handler');
+  });
+
   it('names one entry per built module and its traced server chunks', () => {
     const chunk = '/project/.next/server/chunks/ssr/[root]__1.js';
     const collected = collectEntrypoints(
@@ -413,6 +443,29 @@ describe('middlewareOutput', () => {
     expect(middlewareOutput(outputs({ middleware }))).toBe(middleware);
     expect(middlewareOutput(outputs({ middleware: edge }))).toBe(edge);
     expect(middlewareOutput(outputs({}))).toBeUndefined();
+  });
+});
+
+describe('carriedBypassFor', () => {
+  it('carries the conditions a route is matched on as they are', () => {
+    const conditions = [
+      { type: 'header' as const, key: 'next-action' },
+      { type: 'header' as const, key: 'content-type', value: 'multipart/form-data;.*' },
+      { type: 'cookie' as const, key: '__prerender_bypass', value: 'token' },
+    ];
+
+    expect(carriedBypassFor(conditions)).toStrictEqual(conditions);
+    expect(carriedBypassFor([])).toStrictEqual([]);
+  });
+
+  // Next.js 16.5 writes one only for an adapter that declares `supportsPrerenderMethodBypass`.
+  it('refuses a condition on the request method, which no route condition can stand for', () => {
+    const conditions = [
+      { type: 'method' as const, value: 'POST' },
+      { type: 'cookie' as const, key: '__prerender_bypass', value: 'token' },
+    ];
+
+    expect(() => carriedBypassFor(conditions)).toThrow(/POST method/u);
   });
 });
 

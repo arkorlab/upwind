@@ -15,8 +15,10 @@
 /** The patch names more than one of the lists below spells, kept in one place. */
 const FETCH_CACHE_WAIT_UNTIL = 'fetch-cache-wait-until';
 const GRAPH_MANIFESTS = 'graph-manifests';
+const LOAD_MANIFEST = 'load-manifest';
 const RESOURCE_CACHE_BRIDGE = 'resource-cache-bridge';
 const TURBOPACK_RUNTIME = 'turbopack-runtime';
+const WEBPACK_RUNTIME = 'webpack-runtime';
 /** The same runtime chunk's roots, rewritten wherever the runtime is (`patches/turbopack-root.ts`). */
 const TURBOPACK_ROOT = 'turbopack-root';
 /**
@@ -43,7 +45,7 @@ const PACKAGE_PATCHES = [
   GRAPH_MANIFESTS,
   'hanging-input-abort',
   'instrumentation',
-  'load-manifest',
+  LOAD_MANIFEST,
   'resume-cache-limit',
   'task-timers',
 ] as const;
@@ -59,13 +61,16 @@ const PACKAGE_PATCHES = [
 export type Expected = string | readonly string[];
 
 export interface FixtureCoverage {
+  readonly bundler?: 'webpack';
   /** A variant may copy another fixture before removing its project instrumentation hook. */
   readonly sourceFixture?: string;
   readonly removeOwnInstrumentation?: boolean;
+  /** Replace proxy.go in a copied fixture to exercise an alternate static matcher declaration. */
+  readonly goProxyFile?: string;
   /** A fixture may configure the built adapter with its own generic host hooks. */
   readonly adapterFile?: string;
-  /** A dedicated proof: opt in with `--fixture` and use exactly this resolved Next.js version. */
-  readonly proofVersion?: string;
+  /** A dedicated proof: opt in with `--fixture` and use one of these resolved Next.js versions. */
+  readonly proofVersions?: readonly string[];
   /** The physical output in dependency records; omitted for the usual `.next/`. */
   readonly buildDirectory?: string;
   /** Every patch a build of this fixture has to apply, in one Function or the other. */
@@ -86,7 +91,41 @@ export function namesIn(expected: readonly Expected[]): string[] {
   return expected.flatMap((one) => (typeof one === 'string' ? [one] : [...one]));
 }
 
+const NEXT_GO_RC5 = '16.5.0-rc.5';
+const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
+
 export const FIXTURE_COVERAGE = {
+  'next-webpack': {
+    bundler: 'webpack',
+    expected: [WEBPACK_RUNTIME],
+    chunks: [WEBPACK_RUNTIME],
+  },
+  'next-go-proxy': {
+    adapterFile: ADAPTER_FILE,
+    proofVersions: ['16.5.0-rc.6', '16.5.0'],
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-go-proxy-path': {
+    adapterFile: ADAPTER_FILE,
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
+    sourceFixture: 'next-go-proxy',
+    goProxyFile: 'proxy-path.go.fixture',
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-go-routes-single': {
+    sourceFixture: 'next-go-routes',
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-go-routes': {
+    adapterFile: ADAPTER_FILE,
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
   'next-websocket': {
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'websocket-response'],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'websocket-response'],
@@ -117,13 +156,13 @@ export const FIXTURE_COVERAGE = {
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-large-prerender-bodies': {
-    proofVersion: '16.4.5',
+    proofVersions: ['16.4.5'],
     adapterFile: ADAPTER_FILE,
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-twoslash': {
-    proofVersion: '16.4.5',
+    proofVersions: ['16.4.5'],
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },

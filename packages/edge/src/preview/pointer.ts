@@ -1,11 +1,11 @@
-import type { AppRuntime, ProjectManifest } from '@stayingupwind/core/manifest';
+import type { ProjectManifest } from '@stayingupwind/core/manifest';
 import type { EdgePointer } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from '../bindings.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
 import { type HeldPointer, routeSuspectKey } from '../memory/caches.ts';
 import { logWarn } from '../observability/logger.ts';
-import { getManifest, getPolicyForPointer } from './manifest.ts';
+import { getManifest, getPolicyForPointer, type ManifestViewRead } from './manifest.ts';
 import { boundedLookup, type HoldRefresh, type Lookup, MISSING } from './storage.ts';
 
 export const EDGE_MODE: EdgePointer['mode'] = 'edge';
@@ -79,6 +79,8 @@ function holdAbsent(runtime: EdgeRuntime, key: string): Lookup<never> {
 export interface LiveRead<T> {
   readonly holdRefresh: HoldRefresh;
   readonly observer?: T | undefined;
+  /** Called after this request issues its cold KV read, while the pointer is still unknown. */
+  readonly coldStarted?: (() => void) | undefined;
 }
 
 /**
@@ -355,6 +357,23 @@ async function loadPointer<P extends EdgePointer>(at: KeyRead<P>): Promise<Looku
   return answered.read;
 }
 
+/** How live reads and document read-ahead verify a physical representation. */
+export function pointerView(
+  pointer: EdgePointer,
+  kind: ManifestViewRead['kind'] | undefined,
+): ManifestViewRead | undefined {
+  const { app, manifestViews } = pointer;
+  if (kind === undefined || app === undefined || manifestViews === undefined) return;
+  return {
+    kind,
+    views: manifestViews,
+    accepts: (manifest) => {
+      const mismatch = manifestMismatch(pointer, manifest);
+      return mismatch === undefined && manifest.app.scriptName === app.scriptName;
+    },
+  };
+}
+
 /** What a refresh behind the response reads with. */
 interface PointerReads {
   readonly env: EdgeBindings;
@@ -398,6 +417,7 @@ async function readAhead(
         keep: holdRefresh,
         holdAbsence: false,
         live: true,
+        view: pointerView(next, 'document'),
       }),
     );
   }
@@ -429,7 +449,8 @@ function changesSettings(served: EdgePointer | null, next: EdgePointer): boolean
       (next.cspNonce === true &&
         ((served.cspNonceMode ?? 'enforce') !== (next.cspNonceMode ?? 'enforce') ||
           (served.cspStrictDynamic === true) !== (next.cspStrictDynamic === true))) ||
-      served.cacheApi !== next.cacheApi)
+      served.cacheApi !== next.cacheApi ||
+      served.cacheApiRetention !== next.cacheApiRetention)
   );
 }
 
@@ -554,11 +575,22 @@ async function refreshPointer<P extends EdgePointer>(
  */
 async function loadObserved<P extends EdgePointer>(
   at: KeyRead<P>,
-  observer: unknown,
+  live: LiveRead<unknown> | undefined,
 ): Promise<Lookup<P>> {
   const { kind, runtime, key } = at;
   const startedAt = runtime.now();
-  const loaded = await loadPointer(at);
+  const loading = loadPointer(at);
+  if (live?.coldStarted !== undefined) {
+    try {
+      live.coldStarted();
+    } catch (error) {
+      logWarn('the host cold-read hook threw', {
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const loaded = await loading;
+  const observer = live?.observer;
   if (observer !== undefined && kind.observer !== undefined && loaded.kind !== 'unavailable') {
     const read = {
       key,
@@ -628,7 +660,7 @@ export function createPointerReader<P extends EdgePointer, T>(
         if (runtime.memory.absentPointers.get(key) !== undefined) {
           return MISSING;
         }
-        return loadObserved({ kind, env, runtime, key }, live?.observer);
+        return loadObserved({ kind, env, runtime, key }, live);
       }
       if (!cached.stale) {
         return fromMemory(cached.value);
@@ -658,27 +690,23 @@ export function createPointerReader<P extends EdgePointer, T>(
 }
 
 /**
- * The deployment a manifest was built for. A manifest read under its digest skips the schema
- * (`vouchedManifest`), and one written before every manifest named its Functions names none.
- */
-function builtFor(manifest: { readonly app?: AppRuntime | undefined }): string | undefined {
-  return manifest.app?.deploymentId;
-}
-
-/**
  * Why the manifest a pointer names is no manifest to serve from, if it is not: one proved against
  * another origin than the pointer names (`origin-mismatch`), or another deployment's than the one
  * the pointer sends requests to — another project's, or built for other Workers
  * (`deployment-mismatch`). Served from, its shells would be resumed, and its routes and files
  * answered, for an application it is not. Judged on what was read, and nothing more.
  */
-function manifestMismatch(pointer: EdgePointer, manifest: ProjectManifest): string | undefined {
-  if (manifest.origin.host !== pointer.originHost) {
+function manifestMismatch(
+  pointer: EdgePointer,
+  // A digest-vouched record skips the full schema; older records can omit their Functions.
+  manifest: Partial<Pick<ProjectManifest, 'projectId' | 'origin' | 'app'>>,
+): string | undefined {
+  if (manifest.origin?.host !== pointer.originHost) {
     return 'origin-mismatch';
   }
   if (
     manifest.projectId !== pointer.projectId ||
-    (pointer.app !== undefined && builtFor(manifest) !== pointer.app.deploymentId)
+    (pointer.app !== undefined && manifest.app?.deploymentId !== pointer.app.deploymentId)
   ) {
     return 'deployment-mismatch';
   }

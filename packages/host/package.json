@@ -24,6 +24,10 @@
     "./credentials": "./src/credentials/index.ts",
     "./delivery": "./src/delivery/index.ts",
     "./domains": "./src/domains/index.ts",
+    "./manifest-brotli": {
+      "types": "./src/manifest-brotli.d.ts",
+      "default": "./src/manifest-brotli.ts"
+    },
     "./next-support": "./src/next-support/index.ts",
     "./prefetch-audit": "./src/prefetch-audit.ts",
     "./preloads": "./src/preloads/index.ts",

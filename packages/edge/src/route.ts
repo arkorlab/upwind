@@ -11,6 +11,7 @@ import { resolvePolicy } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from './bindings.ts';
 import { transferInvalidations } from './cache/condemned.ts';
+import type { DocumentRecordHint } from './cache/document-record-prefetch.ts';
 import { manifestForClassification, servedAtEdge } from './classification.ts';
 import type { EdgeHost } from './edge-host.ts';
 import type { EdgeRuntime } from './edge-runtime.ts';
@@ -36,7 +37,6 @@ import {
   type MiddlewareOutcome,
   type MiddlewareTiming,
 } from './handlers/middleware.ts';
-import { observeTerminal } from './handlers/observer.ts';
 import {
   finishObserved,
   type ObservePassthrough,
@@ -49,12 +49,11 @@ import {
   PATTERN_BUDGET,
   passthroughReason,
 } from './handlers/passthrough.ts';
-import { safeDiagnosticField, serviceUnavailableResponse } from './handlers/responses.ts';
+import { safeDiagnosticField } from './handlers/responses.ts';
 import { routeHostedBody } from './handlers/route-body.ts';
 import { headersToClassify } from './handlers/routing-headers.ts';
 import { routeHostedStaticPage } from './handlers/static-page.ts';
 import { hostedFirst } from './hosted-first.ts';
-import type { EdgeMetric } from './observability/metrics.ts';
 import { withPatternBudget } from './pattern-budget.ts';
 import {
   type DeferredRoutingInput,
@@ -67,10 +66,19 @@ import { EDGE_MODE } from './preview/pointer.ts';
 import { notDeployed, type PreviewState } from './preview/state.ts';
 import { coloOf, forwardingFor, type IncomingRequest } from './request-context.ts';
 import { lookAtScopeOf } from './scope-look.ts';
-import type { EdgeContext, RequestTimings, StaticFileContext } from './strategies/context.ts';
+import { edgeContextFor, type RequestTimings } from './strategies/context.ts';
 import { edgeStrategyRegistry } from './strategies/registry.ts';
+import { answeredUnavailable, terminalObserver } from './terminal-outcome.ts';
 
-export { type PointerReads, type PointerRequest, startReads } from './preview/pointer-request.ts';
+export {
+  type DocumentRecordHint,
+  type DocumentRecordTarget,
+  MAX_PREFETCHED_RECORD_BYTES,
+  type PrefetchedDocumentRecord,
+  startDocumentRecordPrefetch,
+} from './cache/document-record-prefetch.ts';
+export type { PointerReads, PointerRequest } from './preview/pointer-request.ts';
+export { requestManifestView, startReads } from './preview/pointer-request.ts';
 
 /**
  * A request whose project is known, from the reads its pointer names to the answer: what is left to
@@ -87,6 +95,11 @@ const FUNCTION_PROBE = 'function-probe';
 const NOT_DEPLOYED = 'not-deployed';
 /** Why a capture its gate asked for went to the route's Function (`GateCapture`). */
 const GATE_CAPTURE = 'gate-capture';
+/**
+ * Why a request of a deployment its pointer says is gated was answered 503: no gate can be found
+ * for it, since the manifest that names the gates was not read, or names none.
+ */
+const GATE_UNAVAILABLE = 'gate-unavailable';
 
 /** A request routed by the edge, with what it knows of the project and what it waited on for it. */
 export interface RoutingInput {
@@ -98,6 +111,7 @@ export interface RoutingInput {
   readonly host: EdgeHost;
   readonly state: PreviewState;
   readonly timings: RequestTimings;
+  readonly documentRecordHint?: DocumentRecordHint | undefined;
   /**
    * The request routed again from the pointer KV holds now, past this isolate's copy: a live
    * request's way back when the Workers it was served by (`served`) are gone (`answeredAgain`, in
@@ -155,7 +169,7 @@ interface Counted {
 
 function passthroughFor(
   input: ManifestRoutingInput,
-  reason: string,
+  reason?: string,
   middleware?: MiddlewareOutcome & Partial<MiddlewareTiming>,
   { route, waited, capture }: Counted = {},
 ): Promise<Response> {
@@ -195,7 +209,8 @@ function passthroughFor(
       },
     }),
     function: input.state.function,
-    reason,
+    reason: reason ?? safeDiagnosticField(input.state.passthroughReason),
+    pointerReason: reason === undefined ? input.state.passthroughReason : undefined,
     validated: input.state.validated,
     // A capture's answer is the render the Function made for the gate that asked, kept by nobody.
     privateDelivery: capture !== undefined || input.state.privateDelivery,
@@ -240,50 +255,6 @@ function passthroughFor(
 /** Serve the pointer's manifest as soon as the answer's required reads have arrived. */
 export function serveFromPointer(input: PointerRequest, reads?: PointerReads): Promise<Response> {
   return servePointerRequest(input, routeRequest, reads);
-}
-
-/** Everything a handler may touch, once the manifest is known. */
-function edgeContextFor(
-  input: RoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): EdgeContext;
-function edgeContextFor(
-  input: ManifestRoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): StaticFileContext;
-function edgeContextFor(
-  input: ManifestRoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): StaticFileContext {
-  const { request, env, ctx, runtime, host, state, servedAgain } = input;
-  return {
-    env,
-    ctx,
-    runtime,
-    host,
-    forwarding,
-    app: state.app,
-    originalUrl: undefined,
-    policy: state.policy,
-    cspNonce: state.cspNonce,
-    cspNonceMode: state.cspNonceMode,
-    cspStrictDynamic: state.cspStrictDynamic,
-    cspReportingPath: state.cspReportingPath,
-    cacheApi: state.cacheApi,
-    privateDelivery: state.privateDelivery,
-    assetMaxBytes: manifest.assetPolicy.maxBytes,
-    projectId: state.projectId,
-    manifestId: state.manifestId,
-    colo: coloOf(request),
-    validated: state.validated,
-    demotedRoutes: state.demotedRoutes,
-    timings: input.timings,
-    // As a passthrough's (`passthroughFor`).
-    ...(servedAgain !== undefined && { whenGone: () => servedAgain(state.app) }),
-  };
 }
 
 /**
@@ -350,13 +321,47 @@ function routeWithinBudget(input: GateObservedRoutingInput): Promise<Response> {
   // sending it there would arrive straight back here and go round again. The same whichever
   // hostname it came in on.
   if (notDeployed(state)) {
-    observeTerminalFor(input, url.pathname, NOT_DEPLOYED);
-    return Promise.resolve(serviceUnavailableResponse(NOT_DEPLOYED));
+    return answeredUnavailable(input, NOT_DEPLOYED);
   }
-  // The core classifier decides which non-read requests are Actions and which are other methods;
-  // neither can use a manifest's files or pages. A single Function may reach here before its
-  // manifest, and a split deployment has already read its tables to choose the right Function.
   if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return routeOtherMethod(input, forwarding);
+  }
+  // A request of a route the build declared a gate for is the gate's to answer first, before any
+  // other decision of the edge's (`handlers/gate.ts`). A deployment that declares none is asked
+  // this, and nothing more.
+  const { manifest } = state;
+  if (manifest?.gates === undefined && state.requiresGate === true && !state.validated) {
+    return answeredUnavailable(input, GATE_UNAVAILABLE);
+  }
+  if (manifest?.gates === undefined) {
+    return routeWithManifest(input, forwarding);
+  }
+  const observe = terminalObserver(input);
+  return routeThroughGate(gateInputOf(input, manifest, forwarding, observe), (directive) => {
+    return directive === undefined
+      ? routeGatedManifest(input, forwarding)
+      : routeAsDirected(input, manifest, forwarding, directive);
+  });
+}
+
+/**
+ * A request of a method but `GET` and `HEAD`, handed to the application's Function as the core
+ * classifier names it — a Server Action, or another method — since neither can use a manifest's files
+ * or pages. A single Function may reach here before its manifest, and a split deployment has already
+ * read its tables to choose the right Function. Of a deployment whose pointer says it declares a
+ * gate, the pointer had the request wait for its manifest (`servePointerRequest`), and a request of a
+ * gated route is handed on only once its gate passes a probe of it (`routeThroughGate`): the Function
+ * renders the route for it as for a read. Its gate directs nothing else of it — no capture, no shell
+ * (`captureOf`, `shellOf`) — so a pass is the one word acted on, and its answer kept inside the gate's
+ * response boundary as a read's is (`insideGate`). A deployment that declares none is asked whether it
+ * does, and nothing more.
+ */
+function routeOtherMethod(
+  input: GateObservedRoutingInput,
+  forwarding: ForwardingContext,
+): Promise<Response> {
+  const { request, url, state } = input;
+  const handOn = (): Promise<Response> => {
     const classification = classifyRequest({
       method: request.method,
       url,
@@ -364,27 +369,18 @@ function routeWithinBudget(input: GateObservedRoutingInput): Promise<Response> {
       manifest: undefined,
       deployment: undefined,
     });
-    return passthrough(passthroughReason(classification));
-  }
-  // A request of a route the build declared a gate for is the gate's to answer first, before any
-  // other decision of the edge's (`handlers/gate.ts`). A deployment that declares none is asked
-  // this, and nothing more.
-  const { manifest } = state;
-  if (manifest?.gates === undefined && state.requiresGate === true && !state.validated) {
-    observeTerminalFor(input, url.pathname, 'gate-unavailable');
-    return Promise.resolve(serviceUnavailableResponse('gate-unavailable'));
-  }
-  if (manifest?.gates === undefined) {
-    return routeWithManifest(input, forwarding);
-  }
-  const observe = (pathname: string, outcome: string, extra: Partial<EdgeMetric>): void => {
-    observeTerminalFor(input, pathname, outcome, extra);
+    return passthroughFor(input, passthroughReason(classification));
   };
-  return routeThroughGate(gateInputOf(input, manifest, forwarding, observe), (directive) => {
-    return directive === undefined
-      ? routeGatedManifest(input, forwarding)
-      : routeAsDirected(input, manifest, forwarding, directive);
-  });
+  const { manifest } = state;
+  if (manifest?.gates === undefined) {
+    return state.requiresGate === true && !state.validated
+      ? answeredUnavailable(input, GATE_UNAVAILABLE)
+      : handOn();
+  }
+  const observe = terminalObserver(input);
+  return routeThroughGate(gateInputOf(input, manifest, forwarding, observe), () =>
+    insideGate(input, handOn),
+  );
 }
 
 /**
@@ -480,36 +476,14 @@ async function insideGate(
   }
 }
 
-/** The same request context accompanies every terminal routing outcome. */
-function observeTerminalFor(
-  input: ManifestRoutingInput,
-  pathname: string,
-  outcomeKind: string,
-  extra?: Partial<EdgeMetric>,
-): void {
-  const { request, state } = input;
-  observeTerminal(input.host, {
-    projectId: state.projectId,
-    pathname,
-    outcomeKind,
-    colo: coloOf(request) ?? '',
-    manifestId: state.manifestId,
-    policyId: state.policy.id,
-    pointerLookupMs: input.timings.pointerMs,
-    manifestLookupMs: input.timings.manifestMs,
-    ...extra,
-  });
-}
-
 /** Read the policy only once the request is known to need an edge strategy. */
 function routeWithManifest(
   input: ManifestRoutingInput,
   forwarding: ForwardingContext,
 ): Promise<Response> {
   const { request, url, state } = input;
-  const passthrough = (reason: string): Promise<Response> => passthroughFor(input, reason);
   if (isWebSocketUpgrade(request)) {
-    return passthrough('websocket-upgrade');
+    return passthroughFor(input, 'websocket-upgrade');
   }
   if (state.manifest?.cache !== undefined) {
     transferInvalidations(
@@ -519,8 +493,8 @@ function routeWithManifest(
     );
   }
   if (state.mode !== EDGE_MODE || state.manifest === undefined) {
-    // This pointer field is opaque; internal middleware reasons retain their structured fields.
-    return passthrough(safeDiagnosticField(state.passthroughReason));
+    // The pointer supplies its own opaque reason when the request has no decision of its own.
+    return passthroughFor(input);
   }
   const classifiedHeaders = headersToClassify(
     state.manifest,
@@ -536,18 +510,18 @@ function routeWithManifest(
     deployment: state.manifest.deployment,
   });
   if (!servedAtEdge(classification)) {
-    return passthrough(passthroughReason(classification));
+    return passthroughFor(input, passthroughReason(classification));
   }
   // The asset path fetches the file and answers with it: a `HEAD` of one is the origin's, as it was
   // before `HEAD` was classified with `GET`.
   if (classification.kind === ASSET_CLASS && request.method === 'HEAD') {
-    return passthrough('head');
+    return passthroughFor(input, 'head');
   }
   if (classification.kind === ROUTE_BODY_CLASS && request.method === 'HEAD') {
-    return passthrough('route-body-head');
+    return passthroughFor(input, 'route-body-head');
   }
   if (classification.kind === STATIC_PAGE_CLASS && request.method === 'HEAD') {
-    return passthrough('static-page-head');
+    return passthroughFor(input, 'static-page-head');
   }
   const manifest = state.manifest;
   return afterPolicy(input, (ready) =>

@@ -1,6 +1,7 @@
 import {
   type Entrypoint,
   isNodeContainerFunction,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
   ONE_PASS_SPLIT_BUNDLE_VERSION,
   packPrerenders,
   type Prerender,
@@ -19,6 +20,7 @@ import {
   type BuiltFunction,
   type EntryModule,
 } from './function.ts';
+import { goFunctionLayout, separateGoRouteIds } from './go-layout.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import type { TextModule } from './manifests.ts';
 import { instrumentationEntryTraces } from './native-addon-entries.ts';
@@ -85,6 +87,13 @@ export interface HookParts {
 
 /** Everything a Function of this build is built from, whichever routes it holds. */
 export interface FunctionsContext {
+  readonly bundler?: PatchContext['bundler'];
+  /** The app delegates to the deployment's Go Proxy through a Worker service binding. */
+  readonly hasGoProxy?: boolean | undefined;
+  /** All app Functions route by the deployment's manifest, including handoffs to Go owners. */
+  readonly goRoutes?: boolean | undefined;
+  /** The host can route this deployment between separate JS and Go Workers. */
+  readonly isolateGoRoutes?: boolean | undefined;
   readonly ctx: BuildContext;
   readonly outDir: string;
   readonly blobs: BlobStore;
@@ -152,6 +161,7 @@ export async function patchFor(
   return {
     projectDir: context.ctx.projectDir,
     distDir: context.ctx.distDir,
+    bundler: context.bundler,
     chunks,
     copies: await sameChunks(chunks, {
       carried: carriesMaps(context.sourceMaps),
@@ -249,6 +259,26 @@ export function partsOf(
   };
 }
 
+/** The inputs left to the ordinary Worker planner after another backend takes its routes. */
+export function contextForRoutes(
+  context: FunctionsContext,
+  ids: ReadonlySet<string>,
+): FunctionsContext {
+  const parts = partsOf(context, { name: PRIMARY_FUNCTION, routes: ids });
+  const known = new Set(context.routes.map((route) => route.id));
+  return {
+    ...context,
+    routes: parts.routes,
+    modules: parts.modules,
+    chunks: parts.chunks,
+    wasm: parts.wasm,
+    edgeEntries: parts.edge,
+    files: { ...context.files, app: parts.files },
+    manifests: parts.manifests,
+    shipped: context.shipped.filter((blob) => carriesBlob(blob, ids, known)),
+  };
+}
+
 /**
  * An app Function: every route's, or — for a build that split its routes — the ones `held` names,
  * with the middleware's code, which every app Function carries to run whenever the edge did not.
@@ -269,6 +299,8 @@ export async function appFunctionInput(
   );
   return {
     kind: 'app',
+    goRoutes: context.goRoutes,
+    goProxy: context.hasGoProxy,
     ...(held !== undefined && held.name !== PRIMARY_FUNCTION && { name: held.name }),
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
@@ -319,14 +351,18 @@ export async function buildAppFunction(
 export async function buildMiddlewareFunction(
   context: FunctionsContext,
   runtimeManifest: string,
+  middleware = context.middleware,
+  name?: 'goProxy',
 ): Promise<BuiltFunction | undefined> {
-  const { ctx, middleware, hook } = context;
+  const { ctx, hook } = context;
   if (middleware.output === undefined) {
     return undefined;
   }
   const wasm = await collectWasm(ctx.distDir, [...middleware.wasm, ...hook.wasm], middleware.edge);
   return buildFunction({
     kind: 'middleware',
+    name,
+    goProxy: context.hasGoProxy,
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     clientAssetPrefix: nextClientAssetPrefix(ctx.config),
@@ -392,11 +428,9 @@ function finalSize(name: string, built: BuiltFunction): void {
 }
 
 /**
- * The application's app Functions: one, as it always was, unless the host splits (`budget`) and
- * that one is past the budgets — then as many as the plan makes, each with its own routes.
- *
- * The one Function is built first either way. Within the budgets it is the build; past them, what it
- * measured is what the plan is weighed with, and it is set aside for the Functions the plan makes.
+ * The application's app Functions. Split-capable hosts isolate Go in mixed deployments. The
+ * ordinary Worker routes are built together and weighed against the host's optional size budgets;
+ * above budget the planner uses those measurements to build a Worker for each group of routes.
  *
  * And laid out again, the same way, with the host's large page bodies left out, where the host left
  * that to the limit and a Function of the first layout is past it (`withinTheLimit`). A split that
@@ -449,6 +483,9 @@ export async function layOutAppFunctions<
   },
 ): Promise<AppFunctions<M, BuiltFunction>> {
   appFunctionLimit(options.reservedFunctions);
+  const go = separateGoRouteIds(context, runtimeManifest.entrypoints);
+  if (go !== undefined)
+    return goFunctionLayout(context, runtimeManifest, budget, { ...options, go });
   const { weighOnly } = options;
   const single = await buildAppFunction(
     context,
@@ -469,7 +506,7 @@ export async function layOutAppFunctions<
     return whole;
   }
   const { middleware, hook, ctx } = context;
-  const every = everyFunction(ctx.config.basePath);
+  const every = everyFunction(ctx.config.basePath, runtimeManifest.entrypoints);
   const plan = await planSplit({
     routes: context.routes,
     shipped: context.shipped,
@@ -501,7 +538,7 @@ export async function layOutAppFunctions<
   const placements = placementsOf(plan);
   const split: M = {
     ...runtimeManifest,
-    v: ONE_PASS_SPLIT_BUNDLE_VERSION,
+    v: context.hasGoProxy === true ? GO_PROXY_SPLIT_BUNDLE_VERSION : ONE_PASS_SPLIT_BUNDLE_VERSION,
     entrypoints: placedEntrypoints(runtimeManifest.entrypoints, placements),
   };
   const json = runtimeManifestJson(split);

@@ -27,6 +27,7 @@ export const WORKER_COMPATIBILITY_FLAGS = [
   'nodejs_als',
   'nodejs_compat',
   'nodejs_compat_populate_process_env',
+  'request_signal_passthrough',
   'nodejs_compat_v2',
   'streams_enable_constructors',
   'url_standard',

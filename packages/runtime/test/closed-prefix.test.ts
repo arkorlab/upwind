@@ -33,11 +33,13 @@ function prerender(pathname: string, route: string, fields: Partial<Prerender> =
   return { id: pathname, pathname, route, parentOutputId: route, groupId: 1, ...fields };
 }
 
+// Each in a group of its own, as the build writes them, whose document is its shortest pathname.
 const PRERENDERS = [
   // The route's own entry, which the build closed.
   prerender(ROUTE, ROUTE, { allowQuery: ['nxtPtop', 'nxtPbottom'] }),
   // The class whose leading parameter it resolved: a member's entry of a route that blocks.
   prerender(CLASS, ROUTE, {
+    groupId: 2,
     routeType: 'page',
     response: 'empty',
     compute: 'blocking',
@@ -45,6 +47,7 @@ const PRERENDERS = [
   }),
   // A member the build rendered, which its own route's matchers reach.
   prerender('/closed-prefix/t1/b1', ROUTE, {
+    groupId: 3,
     routeType: 'page',
     response: 'complete',
     compute: 'static',
@@ -89,6 +92,48 @@ describe('a class narrower than its route', () => {
     const locale = prerender('/en/blog/[slug]', route, { routeType: 'fallback' });
 
     expect(routerPathnames(manifestOf([locale], route)).pathnames).toStrictEqual([route]);
+  });
+
+  /**
+   * Next.js 16.5 classifies a shell's Flight payload as it classifies the shell
+   * (`getRscPrerenderClassification`), and each payload has as many segments as the route. Neither
+   * the class's payload nor the route's own template's is a document, and neither is a name, as
+   * neither was before 16.5. A closed route's member still names its payload.
+   */
+  it('names no Flight payload Next.js 16.5 classifies as a shell or a fallback', () => {
+    const html = {
+      sha256: 'a'.repeat(64),
+      byteLength: 10,
+      contentType: 'text/html; charset=utf-8',
+    };
+    const rsc = { sha256: 'b'.repeat(64), byteLength: 10, contentType: 'text/x-component' };
+    const dynamic = { response: 'empty', compute: 'dynamic' } as const;
+    const member = { routeType: 'page', response: 'complete', compute: 'static' } as const;
+    const prerenders = [
+      prerender(ROUTE, ROUTE, { routeType: 'fallback', ...dynamic, body: html }),
+      prerender(`${ROUTE}.rsc`, ROUTE, { routeType: 'fallback', ...dynamic }),
+      prerender(CLASS, ROUTE, { groupId: 2, routeType: 'shell', ...dynamic, body: html }),
+      prerender(`${CLASS}.rsc`, ROUTE, { groupId: 2, routeType: 'shell', ...dynamic, body: rsc }),
+      prerender('/closed-prefix/t2/b1', ROUTE, {
+        groupId: 3,
+        ...member,
+        parentFallbackMode: false,
+        body: html,
+      }),
+      prerender('/closed-prefix/t2/b1.rsc', ROUTE, {
+        groupId: 3,
+        ...member,
+        parentFallbackMode: false,
+        body: rsc,
+      }),
+    ];
+
+    expect(routerPathnames(manifestOf(prerenders)).pathnames).toStrictEqual([
+      ROUTE,
+      CLASS,
+      '/closed-prefix/t2/b1',
+      '/closed-prefix/t2/b1.rsc',
+    ]);
   });
 
   /** In a build split across app Functions, the class's member goes where its route's code is. */

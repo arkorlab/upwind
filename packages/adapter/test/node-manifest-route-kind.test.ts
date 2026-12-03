@@ -14,13 +14,11 @@ import {
   projectNodeManifestTurbopackFactory,
   type NodeManifestTurbopackModuleId,
 } from '../src/node-manifest-turbopack.ts';
+import { resolvePinnedNext } from './fixtures/pinned-next.ts';
 
 const PRIMARY_SHA = '4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea';
 async function primaryInitializer(): Promise<string> {
-  const primary = await readFile(
-    new URL(import.meta.resolve('next/dist/server/route-kind.js')),
-    'utf8',
-  );
+  const primary = await readFile(resolvePinnedNext('next/dist/server/route-kind.js'), 'utf8');
   if (createHash('sha256').update(primary).digest('hex') !== PRIMARY_SHA)
     throw new Error('Expected fixed published RouteKind source');
   const parsed: unknown = parseAst(primary);

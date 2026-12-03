@@ -37,6 +37,11 @@ import {
 } from './delivery.ts';
 import { deploymentFingerprintOf } from './fingerprint.ts';
 import {
+  publishDocumentViews,
+  type PublishedManifestViews,
+  storedManifests,
+} from './manifest-views.ts';
+import {
   assembleManifest,
   oversizedManifest,
   routedPages,
@@ -44,7 +49,11 @@ import {
   unsupportedNext,
 } from './manifest.ts';
 import { edgePointerOf } from './pointer.ts';
+import { DeployRefusalError } from './refusal.ts';
 import { DOCUMENT_KIND, type ShellToEncode, shellsOf } from './shells.ts';
+import type { FileHeadersOutcome } from './static-files.ts';
+
+export { type DeployRefusalCode, DeployRefusalError } from './refusal.ts';
 
 /**
  * A deployment made from its build in one process, as two calls — `stageDeployment`, which imports
@@ -123,24 +132,13 @@ export interface DeployTarget {
   readonly cache?: DeployCache | undefined;
 }
 
-/** Why a deployment was refused: a code to branch on, beside the message that says why. */
-export type DeployRefusalCode =
-  | 'backend_unsupported'
-  | 'bundle_invalid'
-  | 'cache_scope_conflict'
-  | 'policy_reserved';
-
-export class DeployRefusalError extends Error {
-  readonly code: DeployRefusalCode;
-
-  constructor(message: string, options: ErrorOptions & { readonly code: DeployRefusalCode }) {
-    super(message, options);
-    this.name = 'DeployRefusalError';
-    this.code = options.code;
-  }
-}
-
 export interface StageInput {
+  /** Publish smaller manifests for individual request kinds alongside the canonical one. */
+  readonly requestManifestViews?: boolean | undefined;
+  /** Opt into schema 9 when smaller, after the host's serving and rollback readers support it. */
+  readonly compactManifestTables?: boolean | undefined;
+  /** Permit the schema-10 representation of split exact paths when it saves bytes. */
+  readonly compactExactPaths?: boolean | undefined;
   readonly bundle: DeploymentBundle;
   /** The bundle as it was stored, which the deployment's fingerprint is the digest of. */
   readonly json: string;
@@ -162,6 +160,7 @@ export interface StageInput {
 }
 
 export interface StagedDeployment {
+  readonly manifestViews?: PublishedManifestViews | undefined;
   readonly manifest: ProjectManifest;
   readonly manifestId: string;
   /** The manifest as it is stored, which its id is the digest of. */
@@ -173,6 +172,12 @@ export interface StagedDeployment {
    * read from the bucket: a publication reads each again, as it stands then.
    */
   readonly blobs: readonly BlobRef[];
+  /**
+   * Whether the manifest's files store the headers the rules of `next.config` set on them, and why
+   * not where they were left out (`FileHeadersOutcome`, of the assembly): the deployment is staged
+   * all the same, and a deployer that tells its user one thing about it tells them this.
+   */
+  readonly fileHeaders: FileHeadersOutcome;
 }
 
 /** Entries per call: within `MAX_SEED_BATCH`, and as many as a failed call has to send again. */
@@ -422,14 +427,25 @@ export async function stageDeployment(
     preloads,
     recoverySource: input.recoverySource,
     runtimeCache: target.cache !== undefined,
+    compactManifestTables: input.compactManifestTables,
+    requestManifestViews: input.requestManifestViews,
+    compactExactPaths: input.compactExactPaths,
   });
   if (assembled.kind === 'refused') {
     throw new DeployRefusalError(assembled.reason, { code: 'bundle_invalid' });
   }
   const blobs = await stageBlobs(target, input);
   const token = target.cache === undefined ? undefined : await seedCache(target.cache, input);
-  const { manifest, manifestId, serialized } = assembled;
-  return { manifest, manifestId, serialized, token, blobs };
+  const { manifest, manifestId, manifestViews, serialized, fileHeaders } = assembled;
+  return {
+    manifest,
+    manifestId,
+    ...(manifestViews !== undefined && { manifestViews }),
+    serialized,
+    token,
+    blobs,
+    fileHeaders,
+  };
 }
 
 /**
@@ -604,6 +620,32 @@ async function manifestOf(
   return manifest;
 }
 
+async function storeBucketManifest(
+  bucket: DeployBucket,
+  id: string,
+  serialized: string,
+): Promise<void> {
+  const key = r2ManifestKey(id);
+  await bucket.put(key, serialized, { contentType: 'application/json' });
+  await readBack((name) => bucket.get(name), key, {
+    sha256: id,
+    byteLength: encodeUtf8(serialized).byteLength,
+  });
+}
+
+async function storeNamespaceManifest(
+  kv: DeployNamespace,
+  id: string,
+  serialized: string,
+): Promise<void> {
+  const key = kvManifestKey(id);
+  await kv.put(key, serialized);
+  await readBack((name) => kv.get(name), key, {
+    sha256: id,
+    byteLength: encodeUtf8(serialized).byteLength,
+  });
+}
+
 /**
  * Publish a staged deployment: the manifest stored, every shell it names placed, then the manifest
  * where the edge reads it — and the pointer that sends the site's requests to it, under its policy,
@@ -615,7 +657,7 @@ async function manifestOf(
  */
 export async function publishDeployment(
   target: DeployTarget,
-  staged: Pick<StagedDeployment, 'blobs' | 'manifestId' | 'serialized'>,
+  staged: Pick<StagedDeployment, 'blobs' | 'manifestId' | 'serialized' | 'manifestViews'>,
   input: PublishInput,
 ): Promise<EdgePointer> {
   const unimplemented = unimplementedBackend(input.policy);
@@ -634,25 +676,31 @@ export async function publishDeployment(
   if (oversized !== undefined) {
     throw new DeployRefusalError(oversized, { code: 'backend_unsupported' });
   }
+  const stored = await storedManifests(manifest, staged, input.cspNonce === true);
   await requireBlobs(target, staged.blobs, manifest);
-  const stored: BlobRef = {
-    sha256: staged.manifestId,
-    byteLength: encodeUtf8(staged.serialized).byteLength,
-  };
-  await target.bucket.put(r2ManifestKey(staged.manifestId), staged.serialized, {
-    contentType: 'application/json',
-  });
-  await readBack((key) => target.bucket.get(key), r2ManifestKey(staged.manifestId), stored);
+  for (const [id, serialized] of stored.objects) {
+    await storeBucketManifest(target.bucket, id, serialized);
+  }
   for (const shell of placements) {
     await placeShell(target, input.policy.shell.backend, shell);
   }
-  await target.edgeState.put(kvManifestKey(staged.manifestId), staged.serialized);
-  await readBack((key) => target.edgeState.get(key), kvManifestKey(staged.manifestId), stored);
+  for (const [id, serialized] of stored.objects) {
+    await storeNamespaceManifest(target.edgeState, id, serialized);
+  }
+  const manifestViews = await publishDocumentViews(
+    target.edgeState,
+    stored,
+    async ({ id, serialized }) => {
+      await storeBucketManifest(target.bucket, id, serialized);
+      await storeNamespaceManifest(target.edgeState, id, serialized);
+    },
+  );
   return edgePointerOf(
     { projectId: manifest.projectId, originHost: manifest.origin.host },
     {
       fingerprint: manifest.deployment,
       manifestId: staged.manifestId,
+      manifestViews,
       requiresGate: manifest.gates !== undefined,
       policyId: input.policy.id,
       app: manifest.app,

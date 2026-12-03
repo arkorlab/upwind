@@ -98,6 +98,8 @@ export interface EntryModule {
 export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
 export interface BuildFunctionInput {
+  readonly goRoutes?: boolean | undefined;
+  readonly goProxy?: boolean | undefined;
   readonly kind: FunctionKind;
   /**
    * The Function's own name, where it is not its kind: `app-2`, `app-3`… for the app Functions
@@ -310,6 +312,8 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     kind: input.kind,
     name: nameOf(input),
     workflowSdk: input.workflowSdk === true,
+    goRoutes: input.goRoutes === true,
+    goProxy: input.goProxy === true,
     modules: codeModules(nameOf(input)),
     edge: input.edgeEntries.length > 0,
     wasm: input.wasm.hasCandidates,
@@ -580,7 +584,13 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
       mainModule: RUNTIME_MODULE,
       modules,
       compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
-      compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
+      compatibilityFlags: [
+        ...FUNCTION_COMPATIBILITY_FLAGS,
+        ...(input.goRoutes === true || input.goProxy === true
+          ? ['enable_request_signal' as const]
+          : []),
+        ...(input.goProxy === true ? ['request_signal_passthrough' as const] : []),
+      ],
     },
     dependencies,
     sourceMaps: await builtSourceMaps(input, { name, app: appFile, edge }),

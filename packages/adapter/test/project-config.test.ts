@@ -183,6 +183,59 @@ describe('readProjectConfig', () => {
     });
   });
 
+  it('reads document rewrite hints only from the project or host configuration', async () => {
+    const hint = {
+      rootRewriteHint: '/welcome/',
+      documentRewriteHint: { fromPrefix: '/guides', toPrefix: '/en/guides' },
+    };
+    for (const file of ['upwind.json', 'host.json']) {
+      await expect(readProjectConfig(projectWith(file, hint), EARLIER)).resolves.toStrictEqual({
+        file,
+        crons: [],
+        ...hint,
+      });
+    }
+
+    await expect(readProjectConfig(projectWith('vercel.json', hint))).resolves.toStrictEqual({
+      file: 'vercel.json',
+      crons: [],
+    });
+  });
+
+  it.each([
+    '/',
+    'welcome',
+    '//site.example/welcome',
+    '/welcome?lang=x',
+    '/welcome#section',
+    '/[language]',
+    '/:language',
+    '/items/*',
+    '/a/../b',
+    '/a/%2e/b',
+    '/a//b',
+    '/bad%ZZ',
+  ])('refuses an ambiguous root rewrite hint %s', async (rootRewriteHint) => {
+    const dir = projectWith('upwind.json', { rootRewriteHint });
+
+    await expect(readProjectConfig(dir)).rejects.toThrow(/upwind\.json: rootRewriteHint/u);
+  });
+
+  it.each([
+    { fromPrefix: '/', toPrefix: '/guides' },
+    { fromPrefix: '/guides/', toPrefix: '/en/guides' },
+    { fromPrefix: '/guides', toPrefix: '/guides' },
+    { fromPrefix: '/guides', toPrefix: '/en/[page]' },
+    { fromPrefix: '/guides', toPrefix: '/en/%2e%2e/guides' },
+    { fromPrefix: '/en%2Fguides', toPrefix: '/guides' },
+    { fromPrefix: '/en%252Fguides', toPrefix: '/guides' },
+    { fromPrefix: '/guides', toPrefix: '/en/guides?draft' },
+  ])('refuses an ambiguous document rewrite hint %j', async (documentRewriteHint) => {
+    const dir = projectWith('upwind.json', { documentRewriteHint });
+
+    await expect(readProjectConfig(dir)).rejects.toThrow(/upwind\.json: documentRewriteHint/u);
+  });
+
   it('reads an upwind.jsonc with the comments and trailing commas the name promises', async () => {
     const dir = await projectDir({
       'upwind.jsonc': `{

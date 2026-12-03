@@ -6,6 +6,7 @@ import type { AdapterOutput } from 'next';
 
 import { jsLiteral } from './codegen.ts';
 import { exists } from './fs.ts';
+import type { GoRouteOutput } from './go-route-output.ts';
 import { arkorWasmGlobal, type WasmCollector } from './wasm.ts';
 
 /**
@@ -75,11 +76,13 @@ type AppRouteOutput = AdapterOutput['APP_ROUTE'];
 
 /** The flow route among a build's outputs, when the project uses the SDK. */
 export function flowRouteOf(
-  appRoutes: readonly AppRouteOutput[],
+  appRoutes: readonly (AppRouteOutput | GoRouteOutput)[],
   basePath: string,
 ): AppRouteOutput | undefined {
   const pathname = `${basePath}${WORKFLOW_FLOW_PATH}`;
-  return appRoutes.find((output) => output.pathname === pathname);
+  return appRoutes.find(
+    (output): output is AppRouteOutput => output.runtime !== 'go' && output.pathname === pathname,
+  );
 }
 
 /**

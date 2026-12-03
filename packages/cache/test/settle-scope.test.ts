@@ -1,11 +1,12 @@
 import { kvTagKey, tagIdFor } from '@stayingupwind/core/cache';
 import { createId } from '@stayingupwind/core/util';
-import { runInDurableObject } from 'cloudflare:test';
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CacheScope } from '../src/scope/cache-scope.ts';
 import { NO_HISTORY, NOTHING_PUBLISHED } from '../src/scope/history.ts';
+import type { RecordCopyPurger } from '../src/scope/record-copy-purges.ts';
 import { scopeStub } from '../src/scope/stub.ts';
 
 const NOW = 1_800_000_000_000;
@@ -23,6 +24,61 @@ function watched(promise: Promise<unknown>) {
 }
 
 describe('a scope whose host records history', () => {
+  it('recovers queued record purges through the alarm on a new scope instance', async () => {
+    const scopeId = createId('dpl');
+    const stub = scopeStub(env, scopeId);
+    const entryId = createId('ent');
+    const purge = vi.fn<RecordCopyPurger>(() => Promise.resolve());
+    class PurgingScope extends CacheScope {
+      static override readonly recordCopyPurgerOf = () => purge;
+    }
+    await runInDurableObject(stub, async (_instance, state) => {
+      const scope = new PurgingScope(state, { ...env, ARKOR_TEST_HOOKS: '1' });
+      await scope.seedScope(
+        {
+          scope: {
+            scopeId,
+            organizationId: 'owner',
+            projectId: 'site',
+            environmentId: 'production',
+            deploymentId: scopeId,
+            keySchemaVersion: 1,
+            buildId: 'build',
+          },
+        },
+        Date.now(),
+      );
+      await scope.testSettled();
+      // The durable state after projection, immediately before attempting the hand-off.
+      state.storage.sql.exec(
+        'INSERT INTO record_copy_interests (entry_id, revision, expires_at, obsolete) VALUES (?, 3, ?, 1)',
+        entryId,
+        Date.now() + 30 * 60_000,
+      );
+      let armed: number | null = null;
+      purge.mockImplementationOnce(async () => {
+        armed = await state.storage.getAlarm();
+        throw new Error('purge interrupted');
+      });
+      await scope.alarm();
+
+      expect(purge).toHaveBeenCalledTimes(1);
+      expect(armed).toBeGreaterThan(0);
+      expect(armed).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+    });
+    await evictDurableObject(stub);
+    await runInDurableObject(stub, async (_instance, state) => {
+      const scope = new PurgingScope(state, env);
+      await scope.alarm();
+
+      expect(purge).toHaveBeenCalledTimes(2);
+      expect(purge).toHaveBeenLastCalledWith(scopeId, [{ entryId, revision: 3 }]);
+      expect(
+        state.storage.sql.exec('SELECT revision FROM record_copy_interests').toArray(),
+      ).toStrictEqual([]);
+    });
+  });
+
   it('acknowledges a later invalidation after KV publication while prior history still runs', async () => {
     const scopeId = createId('dpl');
     await runInDurableObject(scopeStub(env, scopeId), async (_instance, state) => {

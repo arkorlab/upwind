@@ -162,6 +162,93 @@ function load(...owners: string[]): NativeLoad[] {
   ];
 }
 
+function layOutGo(paths: string[], isolateGoRoutes: boolean, budget?: typeof BUDGET) {
+  const routes = paths.map((id) => route(id));
+  const all = manifest(routes);
+  const entrypoints = all.entrypoints.map((entry) =>
+    entry.id.startsWith('/go') ? { ...entry, runtime: 'go' as const } : entry,
+  );
+  return layOutAppFunctions(
+    { ...context(routes), goRoutes: true, isolateGoRoutes },
+    { ...all, entrypoints },
+    budget,
+    { weighOnly: false },
+  );
+}
+
+describe('the Go Function owner', () => {
+  beforeEach(() => {
+    vi.mocked(buildFunction).mockReset().mockImplementation(worker);
+  });
+
+  it('explains the missing private Go Proxy service when a native app Function is selected', async () => {
+    const routes = [route('/native')];
+
+    await expect(
+      nativeFunctionLayout({ ...context(routes), hasGoProxy: true }, manifest(routes), {
+        budget: undefined,
+        loads: load('/native'),
+        weighOnly: false,
+      }),
+    ).rejects.toThrow('Node Container cannot access the private Go Proxy service binding');
+  });
+
+  it('places every Go entry in one sibling and keeps shared error pages in both', async () => {
+    const result = await layOutGo(['/js', '/go-a', '/go-b', '/_not-found'], true);
+
+    expect(result.built.map((item) => item.name)).toStrictEqual(['app', 'app-2']);
+
+    const calls = vi.mocked(buildFunction).mock.calls.map(([input]) => input);
+
+    expect(calls.map((input) => input.entries.map(({ id }) => id))).toStrictEqual([
+      ['/js', '/_not-found'],
+      ['/go-a', '/go-b', '/_not-found'],
+    ]);
+    expect(calls[0]?.runtimeManifest).toBe(calls[1]?.runtimeManifest);
+    expect(result.runtimeManifest.entrypoints).toContainEqual({
+      id: '/go-a',
+      pathname: '/go-a',
+      kind: 'app-route',
+      runtime: 'go',
+      function: 'app-2',
+    });
+  });
+
+  it.each([
+    { paths: ['/js', '/go'], enabled: false },
+    { paths: ['/go', '/_not-found', '/_global-error'], enabled: true },
+  ])('keeps one Worker for $paths with split routing $enabled', async ({ paths, enabled }) => {
+    const result = await layOutGo(paths, enabled);
+
+    expect(result.built.map((item) => item.name)).toStrictEqual(['app']);
+  });
+
+  it('preserves the JS size budget with one reserved Go owner and consistent final manifests', async () => {
+    const result = await layOutGo(['/js-1', '/js-2', '/go'], true, BUDGET);
+
+    expect(result.built.map(({ name }) => name)).toStrictEqual(['app', 'app-2', 'app-3']);
+
+    const uploads = vi
+      .mocked(buildFunction)
+      .mock.calls.slice(-3)
+      .map(([input]) => input);
+
+    expect(new Set(uploads.map(({ runtimeManifest }) => runtimeManifest)).size).toBe(1);
+    expect(uploads.map((input) => input.entries.map(({ id }) => id))).toStrictEqual([
+      ['/js-1'],
+      ['/js-2'],
+      ['/go'],
+    ]);
+    expect(result.runtimeManifest.entrypoints).toContainEqual({
+      id: '/go',
+      pathname: '/go',
+      kind: 'app-route',
+      runtime: 'go',
+      function: 'app-3',
+    });
+  });
+});
+
 describe('native Function ownership', () => {
   it('keeps independent routes separate but preserves one shared built module', () => {
     const routes = [
@@ -297,6 +384,74 @@ describe('native Function reserved layout', () => {
     vi.mocked(buildFunction).mockReset().mockImplementation(worker);
     vi.mocked(buildNodeFunction).mockReset().mockImplementation(node);
   });
+
+  it('reports a shared native load that would move a Go/Wasm route into Node', async () => {
+    const routes = [route('/go'), route('/native')];
+    const built = manifest(routes);
+    const entrypoints = built.entrypoints.map((entry) =>
+      entry.id === '/go' ? { ...entry, runtime: 'go' as const } : entry,
+    );
+
+    await expect(
+      nativeFunctionLayout(
+        context(routes),
+        { ...built, entrypoints },
+        {
+          budget: undefined,
+          loads: load('/_middleware'),
+          weighOnly: false,
+        },
+      ),
+    ).rejects.toThrow('move a Go/Wasm entrypoint out of its Worker');
+  });
+
+  it.each([false, true])(
+    'keeps Go status paths out of the native owner (JS Worker: %s)',
+    async (hasJS) => {
+      const paths = ['/404', '/500'];
+      const routes = [
+        ...paths.map((id) => route(id)),
+        route('/native'),
+        route('/_not-found', 'app-page'),
+        ...(hasJS ? [route('/js')] : []),
+      ];
+      const input = manifest(routes);
+      const entrypoints = input.entrypoints.map((entry) =>
+        paths.includes(entry.id) ? { ...entry, runtime: 'go' as const } : entry,
+      );
+      const result = await nativeFunctionLayout(
+        { ...context(routes), goRoutes: true, isolateGoRoutes: true },
+        { ...input, entrypoints },
+        { budget: undefined, loads: load('/native'), weighOnly: false },
+      );
+      const nodeInputs = vi
+        .mocked(buildNodeFunction)
+        .mock.calls.map(([part]) => part.entries.map(({ id }) => id));
+      const workers = vi
+        .mocked(buildFunction)
+        .mock.calls.slice(-(result.built.length - 1))
+        .map(([part]) => part.entries.map(({ id }) => id));
+
+      expect(nodeInputs).toStrictEqual([['/native', '/_not-found']]);
+      expect(workers).toStrictEqual([
+        ...(hasJS ? [['/_not-found', '/js']] : []),
+        ['/404', '/500', '/_not-found'],
+      ]);
+      expect(
+        result.runtimeManifest.entrypoints.filter((entry) => paths.includes(entry.id)),
+      ).toStrictEqual(
+        paths.map((id) => {
+          return {
+            id,
+            pathname: id,
+            kind: 'app-route',
+            runtime: 'go',
+            ...(hasJS && { function: 'app-2' }),
+          };
+        }),
+      );
+    },
+  );
 
   it('passes computed trusted config to both final build backends without adding it to runtime data', async () => {
     const routes = [route('/worker'), route('/native')];

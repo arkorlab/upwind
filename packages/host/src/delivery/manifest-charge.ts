@@ -1,4 +1,11 @@
-import type { ProjectManifest } from '@stayingupwind/core/manifest';
+import type { GenerationTag } from '@stayingupwind/core/cache';
+import {
+  COMPACT_TABLES_SCHEMA_VERSION,
+  EXACT_ROUTING_SCHEMA_VERSION,
+  type ProjectManifest,
+  type RouteSegment,
+} from '@stayingupwind/core/manifest';
+import { encodeUtf8 } from '@stayingupwind/core/util';
 
 const KIB = 1024;
 const MIB = KIB * KIB;
@@ -25,7 +32,10 @@ export const EDGE_ISOLATE_BUDGET_BYTES = EDGE_ISOLATE_BUDGET_MIB * MIB;
  * rule, which is more than every one of those took.
  */
 const MANIFEST_JSON_FACTOR = 1.5;
+const NEEDS_JSON_ENCODING = /[^\u{20}-\u{7E}]|["\\]/u;
 const MANIFEST_OBJECT_BYTES = 80;
+/** The retained pointer for every array position, including positions naming the same tag. */
+const ARRAY_SLOT_BYTES = 8;
 const FALLBACK_ENTRY_OBJECTS = 4;
 /**
  * Each pathname a split deployment names an app Function for (`exactFunctions`) is charged 48 bytes
@@ -38,7 +48,8 @@ const FALLBACK_ENTRY_OBJECTS = 4;
  * 174,800, just after the table grew: 29.4 MB held, charged 21.4 MB. An entry's JSON, 16 bytes
  * charged one and a half times, comes to 24 of those 72, and 48 covers the rest. At 80, as for an
  * entry of its own, each would be charged 104 bytes, more than any took, and a manifest of such
- * pathnames refused past some 207 thousand of them rather than 245 thousand.
+ * pathnames refused past some 207 thousand of them rather than 245 thousand. A compact route's
+ * segment map also keeps a keyed slot for every pathname that points to a shared descriptor.
  */
 const PATHNAME_TABLE_BYTES = 48;
 
@@ -127,23 +138,97 @@ function ruleObjects(
   return objects;
 }
 
-/** Each route and its build memberships, which storage does not intern. */
-function routeObjects(manifest: ProjectManifest): number {
+/** A compact route keeps its own list and positions. Several positions can name one tag. */
+function tagListCharge(tags: readonly GenerationTag[], seen: WeakSet<GenerationTag>): number {
+  let bytes = MANIFEST_OBJECT_BYTES + ARRAY_SLOT_BYTES * tags.length;
+  for (const tag of tags) {
+    if (!seen.has(tag)) {
+      seen.add(tag);
+      bytes += MANIFEST_OBJECT_BYTES;
+    }
+  }
+  return bytes;
+}
+
+/** A route keeps a pathname map. Each distinct stored descriptor owns its artifact and encodings. */
+function segmentMapCharge(
+  segments: Readonly<Record<string, RouteSegment>>,
+  seen: WeakSet<RouteSegment>,
+): number {
+  let bytes = MANIFEST_OBJECT_BYTES;
+  for (const segment of Object.values(segments)) {
+    bytes += PATHNAME_TABLE_BYTES;
+    if (!seen.has(segment)) {
+      seen.add(segment);
+      // The descriptor and identity artifact; each optional encoding belongs to this descriptor.
+      bytes +=
+        MANIFEST_OBJECT_BYTES *
+        (2 + (segment.encodings === undefined ? 0 : 1 + keysOf(segment.encodings)));
+    }
+  }
+  return bytes;
+}
+
+/** Every route keeps its own entry. Earlier formats charge the build memberships inline. */
+function routeCharge(manifest: ProjectManifest): number {
+  const routes = Object.values(manifest.routes);
+  let bytes = MANIFEST_OBJECT_BYTES * routes.length;
+  if (manifest.schemaVersion < COMPACT_TABLES_SCHEMA_VERSION) {
+    for (const route of routes) {
+      bytes += MANIFEST_OBJECT_BYTES * listObjects(route.cache?.buildTags);
+    }
+    return bytes;
+  }
+  let tags: WeakSet<GenerationTag> | undefined;
+  let segments: WeakSet<RouteSegment> | undefined;
+  for (const route of routes) {
+    const buildTags = route.cache?.buildTags;
+    if (buildTags !== undefined) {
+      tags ??= new WeakSet();
+      bytes += tagListCharge(buildTags, tags);
+    }
+    if (route.segments !== undefined) {
+      segments ??= new WeakSet();
+      bytes += segmentMapCharge(route.segments, segments);
+    }
+  }
+  return bytes;
+}
+
+/**
+ * The header sets a manifest's files store (`StaticFileEntry.headers`), each charged once however
+ * many files name it: a stored manifest holds a set once in its tables, and reading it hands every
+ * file sharing the set the one object (`fromStoredManifest`). Counted by that object, as a class's
+ * shared conditions are (`ruleObjects`) — so a manifest assembled before it is stored, whose files
+ * each hold a copy, is charged for every copy, which is more than its reading takes. Asked only of a
+ * manifest that says its files store any (`staticFileHeaders`): every other one is charged as it
+ * was, with not one of its files looked at again.
+ */
+function fileHeaderObjects(manifest: ProjectManifest): number {
+  const files = manifest.staticFiles;
+  if (files === undefined || manifest.staticFileHeaders !== true) {
+    return 0;
+  }
+  const sets = new WeakSet<Readonly<Record<string, string>>>();
   let objects = 0;
-  for (const route of Object.values(manifest.routes)) {
-    // Build tags are not stored in an interned table. Even equal or shared input arrays become
-    // a separate array and separate tag objects for each route after JSON is read.
-    objects += 1 + listObjects(route.cache?.buildTags);
+  for (const file of Object.values(files)) {
+    // A file's own set, and the one its spelling under the asset prefix is set where that differs.
+    for (const headers of [file.headers, file.assetPrefixHeaders]) {
+      if (headers !== undefined && !sets.has(headers)) {
+        sets.add(headers);
+        objects += 1;
+      }
+    }
   }
   return objects;
 }
 
 /**
- * The routes, files and pathnames a manifest lists, and the objects of its rules. A pathname found
+ * The files and pathnames a manifest lists, and the objects of its rules. A pathname found
  * to be of a gated route (`gatedPathnames`) is charged as an entry of its own: unlike one a split
  * deployment names a Function for, it may be a template no other table lists.
  */
-function manifestObjects(manifest: ProjectManifest): number {
+function manifestObjects(manifest: ProjectManifest, exactPathCount: number): number {
   let bodies = 0;
   if (manifest.routeBodies !== undefined) {
     // The table, each entry and its optional condition list/objects are held beside the JSON.
@@ -170,9 +255,9 @@ function manifestObjects(manifest: ProjectManifest): number {
   }
   return (
     bodies +
-    routeObjects(manifest) +
     keysOf(manifest.staticFiles) +
-    keysOf(manifest.exactPathnames) +
+    fileHeaderObjects(manifest) +
+    exactPathCount +
     keysOf(manifest.filesystemPages) +
     keysOf(manifest.gates) +
     keysOf(manifest.gatedPathnames) +
@@ -181,6 +266,33 @@ function manifestObjects(manifest: ProjectManifest): number {
     ruleObjects(manifest.headerRules, manifest.foldedHeaderRules) +
     ruleObjects(manifest.middleware?.matchers)
   );
+}
+
+/**
+ * Both restored maps still occupy their ordinary slots. Bound the JSON bytes the compact
+ * representation removed: each exact member omits `:true,`, each owner omits its quoted name
+ * and punctuation, and a spelling in both maps was quoted twice. The packed field names and
+ * group delimiters already cost more than the two former field names. This is calculated from
+ * the decoded entries, independent of any size claimed by a publisher.
+ */
+function expandedExactBytes(manifest: ProjectManifest, exactPathCount: number): number {
+  if (manifest.schemaVersion !== EXACT_ROUTING_SCHEMA_VERSION) return 0;
+  const { exactFunctions, exactPathnames } = manifest;
+  if (exactFunctions === undefined || exactPathnames === undefined) return 0;
+  let bytes = ':true,'.length * exactPathCount;
+  for (const path in exactFunctions) {
+    if (!Object.hasOwn(exactFunctions, path)) continue;
+    const owner = exactFunctions[path];
+    if (owner === undefined) continue;
+    bytes += owner.length + ':"",'.length;
+    if (Object.hasOwn(exactPathnames, path)) {
+      // Ordinary ASCII pathnames encode verbatim between quotes; allocate only for exceptions.
+      bytes += NEEDS_JSON_ENCODING.test(path)
+        ? encodeUtf8(JSON.stringify(path)).byteLength
+        : path.length + 2;
+    }
+  }
+  return bytes;
 }
 
 /**
@@ -193,9 +305,11 @@ function manifestObjects(manifest: ProjectManifest): number {
  * less than it takes, it was held as if it fit, and two of them could take the isolate's memory.
  */
 export function manifestCharge(manifest: ProjectManifest, jsonBytes: number): number {
+  const exactPathCount = keysOf(manifest.exactPathnames);
   return (
-    MANIFEST_JSON_FACTOR * jsonBytes +
-    MANIFEST_OBJECT_BYTES * manifestObjects(manifest) +
+    MANIFEST_JSON_FACTOR * (jsonBytes + expandedExactBytes(manifest, exactPathCount)) +
+    routeCharge(manifest) +
+    MANIFEST_OBJECT_BYTES * manifestObjects(manifest, exactPathCount) +
     PATHNAME_TABLE_BYTES * keysOf(manifest.exactFunctions)
   );
 }

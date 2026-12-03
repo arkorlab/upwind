@@ -21,12 +21,13 @@ import {
   invokeEntry,
   notFoundResponse,
   resume,
+  routeBodyResponse,
   type RoutedInput,
   staticResponse,
   withCacheState,
 } from './serve.ts';
-import { findShell, generationPathname, isClassShell, type Store } from './store.ts';
-import { renderedBy } from './with-body.ts';
+import { hasGoRuntime, findShell, generationPathname, isClassShell, type Store } from './store.ts';
+import { renderedBy, serveGoRoute } from './with-body.ts';
 
 /**
  * The outputs of an entry beside its document, which the Function answers itself: a Pages Router
@@ -204,6 +205,9 @@ export async function serveRouteHandler(
   store: Store,
   resolved: Resolved,
 ): Promise<Response> {
+  if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
+    return serveGoRoute(input, resolved);
+  }
   const entry = await entryFor(input, resolved.route);
   if (entry === undefined) {
     return notFoundResponse();
@@ -239,7 +243,7 @@ export async function serveRouteHandler(
   return (
     current ??
     withCacheState(
-      staticResponse(store, built, recordedContentType(built), built.initialStatus ?? HTTP_OK),
+      routeBodyResponse(store, built, recordedContentType(built), built.initialStatus ?? HTTP_OK),
       'HIT',
     )
   );

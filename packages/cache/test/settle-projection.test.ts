@@ -17,6 +17,12 @@ import { wantedRecords } from '../src/scope/commit-record.ts';
 import { NO_HISTORY, NOTHING_PUBLISHED } from '../src/scope/history.ts';
 import { planInvalidate } from '../src/scope/invalidations.ts';
 import type { BlobStore } from '../src/scope/io.ts';
+import { acknowledge } from '../src/scope/projection-records.ts';
+import {
+  confirmRecordCopy,
+  deliverRecordCopyPurges,
+  type RecordCopyPurger,
+} from '../src/scope/record-copy-purges.ts';
 import { applySchema } from '../src/scope/schema.ts';
 import { applySeedScope, planSeedEntries } from '../src/scope/seed.ts';
 import { countSettleFailures } from '../src/scope/settle-retry.ts';
@@ -186,6 +192,59 @@ async function fixture(storage: DurableObjectStorage, scopeId: string) {
 }
 
 describe('the projection acknowledgment boundary', () => {
+  it('durably retires only registered older revisions and retries a failed hand-off', async () => {
+    await inScope(async (storage, scopeId) => {
+      const f = await fixture(storage, scopeId);
+      const continueSoon = vi.fn<SettleDeps['continueSoon']>(() => Promise.resolve());
+      const deps = { ...f.deps, continueSoon };
+      const { entryId } = f;
+      const purge = vi.fn<RecordCopyPurger>(() => Promise.resolve());
+      const confirm = (revision: number) => confirmRecordCopy(storage.sql, entryId, revision, NOW);
+      const repeated = [confirm(2), confirm(3), confirm(3)];
+      const first = acknowledge(deps, [{ entryId, kvRevision: 3 }]);
+      const unchanged = await deliverRecordCopyPurges(deps, purge);
+
+      expect({
+        repeated,
+        first,
+        unchanged,
+        purges: purge.mock.calls,
+        alarms: continueSoon.mock.calls,
+      }).toStrictEqual({
+        repeated: [false, true, true],
+        first: new Set([entryId]),
+        unchanged: 'done',
+        purges: [],
+        alarms: [],
+      });
+
+      storage.sql.exec('UPDATE entries SET record_revision = 4 WHERE entry_id = ?', entryId);
+      const next = acknowledge(deps, [{ entryId, kvRevision: 4 }]);
+
+      expect({ next, old: confirm(3), current: confirm(4) }).toStrictEqual({
+        next: new Set([entryId]),
+        old: false,
+        current: true,
+      });
+
+      purge.mockRejectedValueOnce(new Error('host unavailable'));
+
+      await expect(deliverRecordCopyPurges(deps, purge)).resolves.toBe('failed');
+      expect(continueSoon).toHaveBeenCalledWith(5 * 60_000);
+      expect(continueSoon).toHaveBeenCalledBefore(purge);
+
+      const retried = await deliverRecordCopyPurges(deps, purge);
+      const drained = await deliverRecordCopyPurges(deps, purge);
+      const expected = [scopeId, [{ entryId, revision: 3 }]];
+
+      expect({ retried, drained, deliveries: purge.mock.calls }).toStrictEqual({
+        retried: 'done',
+        drained: 'done',
+        deliveries: [expected, expected],
+      });
+    });
+  });
+
   it('waits for its record and tag, then acknowledges before history', async () => {
     await inScope(async (storage, scopeId) => {
       const f = await fixture(storage, scopeId);

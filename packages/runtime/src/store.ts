@@ -64,7 +64,11 @@ interface RouteShells {
   readonly patterns: readonly { pattern: RegExp; prerender: Prerender }[];
 }
 
+/** Bundled as a constant so ordinary builds omit the Go dispatch path entirely. */
+export const hasGoRuntime = typeof __UPWIND_GO_ROUTES__ === 'undefined' || __UPWIND_GO_ROUTES__;
+
 export interface Store {
+  readonly goRoutes?: ReadonlySet<string>;
   readonly manifest: RuntimeManifest;
   readonly prerendersById: ReadonlyMap<string, Prerender>;
   readonly prerendersByPathname: ReadonlyMap<string, Prerender>;
@@ -406,16 +410,22 @@ export function getStore(): Store {
   const staticFiles = new Map(manifest.staticFiles.map((file) => [file.pathname, file]));
   // At most one entry for each blob the manifest names.
   const absent = new Set<string>();
+  // Read once for the shells and for the names the router resolves exactly (`routerPathnames`).
+  const isDocument = documentPrerenders(manifest.prerenders, manifest.entrypoints);
   shared.store = {
     manifest,
+    ...(hasGoRuntime && {
+      goRoutes: new Set(
+        manifest.entrypoints
+          .filter((entry) => entry.kind === 'app-route' && entry.runtime === 'go')
+          .map((entry) => entry.pathname),
+      ),
+    }),
     prerendersById,
     prerendersByPathname,
-    shellsByRoute: buildShells(
-      manifest.prerenders,
-      documentPrerenders(manifest.prerenders, manifest.entrypoints),
-    ),
+    shellsByRoute: buildShells(manifest.prerenders, isDocument),
     staticFiles,
-    ...namedExactly(manifest),
+    ...namedExactly(manifest, isDocument),
     dynamicRoutes: routerDynamicRoutes(manifest),
     renderedPages: renderedPages(manifest),
     readBlob(sha256) {

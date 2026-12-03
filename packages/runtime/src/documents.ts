@@ -28,7 +28,14 @@ import {
   staticResponse,
 } from './serve.ts';
 import { staticFileResponse } from './static-file.ts';
-import { entrypointKindOf, findShell, isClassShell, type Store } from './store.ts';
+import {
+  hasGoRuntime,
+  getStore,
+  entrypointKindOf,
+  findShell,
+  isClassShell,
+  type Store,
+} from './store.ts';
 
 export { afterRouting, staticFileResponse } from './static-file.ts';
 
@@ -337,6 +344,7 @@ async function notFoundEntry(
 ): Promise<{ readonly entry: Entry; readonly route: string } | undefined> {
   for (const name of [NOT_FOUND_ENTRY_ID, NOT_FOUND_PAGE]) {
     const route = `${basePath}${name}`;
+    if (hasGoRuntime && getStore().goRoutes?.has(route) === true) continue;
     const entry = await entryFor(input, route);
     if (entry !== undefined) {
       return { entry, route };

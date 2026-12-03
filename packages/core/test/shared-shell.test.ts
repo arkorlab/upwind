@@ -31,6 +31,9 @@ describe('a shared resumable terminal shell', () => {
     { routeType: 'route' },
     { response: 'complete' },
     { compute: 'blocking' },
+    // Next.js 16.5's name for a postponed shell with nothing in it, which 16.4 called `blocking`.
+    { response: 'empty', compute: 'dynamic' },
+    { compute: 'dynamic' },
     { partialFallback: true },
     { allowQuery: ['nxtPtwo'] },
     { allowQuery: ['search'] },

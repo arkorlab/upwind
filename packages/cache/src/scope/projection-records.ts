@@ -4,6 +4,7 @@ import {
   forgetVerifiedArtifactFailures,
 } from './artifacts.ts';
 import { markRecordWritten } from './entries.ts';
+import { retireRecordCopyRevisions } from './record-copy-purges.ts';
 import type { RecordDeps } from './records.ts';
 import type { EntryRow, GenerationRow } from './rows.ts';
 import { forgetSeedFailure } from './seed-repair.ts';
@@ -62,6 +63,7 @@ export function acknowledge(deps: SettleDeps, projected: readonly ProjectedEntry
     if (acknowledged.length === 0) {
       return;
     }
+    retireRecordCopyRevisions(deps.sql, acknowledged);
     const revision = readRevision(deps.sql) + 1;
     commitRevision(deps.sql, revision);
     deps.history.append(

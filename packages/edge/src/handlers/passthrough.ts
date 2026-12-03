@@ -29,12 +29,14 @@ import type { EdgeRuntime } from '../edge-runtime.ts';
 import { buildPassthroughRequest, passthroughHeaders } from '../forwarding.ts';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeMetric } from '../observability/metrics.ts';
+import { inEdgeSpan } from '../observability/spans.ts';
 import { stripEdgeHeaders } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { laterHeaderRules, layConfiguredOver } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
+import { markPassthrough } from './passthrough-response.ts';
 import {
   anonymousRequest,
   badGatewayResponse,
@@ -215,6 +217,8 @@ export interface PassthroughInput {
     | ((invalidated: { readonly value: string; readonly bound: string | null }) => void)
     | undefined;
   readonly reason: string;
+  /** The pointer's own reason, before escaping it for the diagnostic header and metric. */
+  readonly pointerReason?: string | undefined;
   /** The request carried a validation header the edge accepted, so the candidate answered it. */
   readonly validated?: boolean | undefined;
   /**
@@ -603,6 +607,10 @@ function anonymous(input: PassthroughInput): boolean {
 }
 
 export function handlePassthrough(input: PassthroughInput): Promise<Response> {
+  return inEdgeSpan(input.runtime, 'edge.passthrough', () => servePassthrough(input));
+}
+
+function servePassthrough(input: PassthroughInput): Promise<Response> {
   const detached =
     input.waitUntil !== undefined &&
     input.request.method === 'POST' &&
@@ -657,7 +665,8 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
   }
   // Read off the request as the Worker is handed it: the middleware's URL and headers, where the
   // edge ran it, and the forwarding headers.
-  const fn = input.function ?? functionOfRequest(input.app, input.manifest, originRequest);
+  const fn =
+    input.function ?? functionOfRequest(input.app, input.manifest, originRequest, input.reason);
   const startedAt = input.runtime.now();
   const pending = fetchUpstream(input.runtime, input.app, originRequest, {
     function: fn,
@@ -709,5 +718,5 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
   applyCspReporting(headers, input.app === undefined ? undefined : input.cspReportingPath);
   // After the response exists, so nothing the client waits for is behind it.
   reportPassthrough(input, input.reason, startedAt, pending);
-  return response;
+  return markPassthrough(response, input.pointerReason ?? input.reason);
 }

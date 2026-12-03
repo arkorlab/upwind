@@ -38,6 +38,7 @@ import {
   readHead,
   resolveEntry,
 } from './reads.ts';
+import type { RecordCopyPurger } from './record-copy-purges.ts';
 import { isRepairPending, type RepairPending } from './repair-jobs.ts';
 import { RepairRunner } from './repair-runner.ts';
 import {
@@ -52,7 +53,7 @@ import { tickScope } from './scope-tick.ts';
 import { seedRepairCopier } from './seed-repair-copy.ts';
 import type { SeedRepairVerification } from './seed-repair.ts';
 import * as seed from './seed.ts';
-import { countSettleFailures, retryDelayMs, settleRetryMs } from './settle-retry.ts';
+import { retryDelayMs } from './settle-retry.ts';
 import { chainSettlePhases } from './settle-schedule.ts';
 import {
   type OwnRecords,
@@ -107,6 +108,9 @@ const UNKNOWN = { empty: { kind: 'unknown' } } as const;
  */
 const SEED = { seed: { kind: 'conflict', reason: 'the scope is retired' }, atOnce: true } as const;
 export class CacheScope extends DurableObject<CacheBindings> {
+  /** A host that can purge revision tags in every enabled zone supplies this sink. */
+  static readonly recordCopyPurgerOf?: (env: CacheBindings) => RecordCopyPurger | undefined;
+
   /** The history a host keeps of each scope, made as each object is (`history.ScopeHistory`): none here. */
   static readonly historyOf: history.HistoryFactory = () => history.NO_HISTORY;
   readonly #mutations = new ScopeQueue();
@@ -136,7 +140,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
   constructor(ctx: DurableObjectState, env: CacheBindings) {
     super(ctx, env);
     this.#history = new.target.historyOf(env, () => this.#faults);
-    this.#scope = new ScopeContext(ctx, this.#history);
+    this.#scope = new ScopeContext(ctx, this.#history, new.target.recordCopyPurgerOf?.(env));
     this.#pipeline = new MutationPipeline({
       storage: this.ctx.storage,
       queue: this.#mutations,
@@ -189,6 +193,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
       sql: this.#sql,
       ...this.#scope.identity,
       kv: kvSink(this.env.CACHE_STATE, faults),
+      recordCopyPurger: this.#scope.recordCopyPurger,
       blobs: this.#blobs(),
       history: this.#history,
       log: this.#log,
@@ -196,7 +201,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
       transaction: (body) => this.ctx.storage.transactionSync(body),
       sliceMs: this.#limits.projectionSliceMs,
       othersWaiting: () => this.#waiting > 0,
-      continueSoon: () => this.#armAlarm(Date.now()),
+      continueSoon: (delayMs = 0) => this.#armAlarm(Date.now() + delayMs),
     };
   }
 
@@ -290,13 +295,12 @@ export class CacheScope extends DurableObject<CacheBindings> {
         this.#historyWaiting -= 1;
       },
       historyWaiting: () => this.#historyWaiting > 0,
-      after: this.#afterSettle.bind(this),
     };
   }
 
   /**
    * An alarm's settle, whole, and whether it left anything owed: a run that could not deliver an
-   * event or write a record ends as any other does, with its retry armed (`#afterSettle`).
+   * event or write a record ends as any other does, with its retry armed (`scopeCompletion`).
    */
   async #settleOwes(): Promise<boolean> {
     const ended: { outcome?: SettleOutcome } = {};
@@ -304,29 +308,6 @@ export class CacheScope extends DurableObject<CacheBindings> {
       ended.outcome = outcome;
     }).done;
     return ended.outcome === undefined || ended.outcome.failed || ended.outcome.pending;
-  }
-
-  /**
-   * What a settle leaves for the next one: how many have failed in a row, and — when work is still
-   * owed — the alarm that comes back for it (`settleRetryMs`): at once for the rest of a rewrite a
-   * run cut at its slice while making progress, which is no failure however many of its records
-   * did fail, and after a backoff otherwise.
-   *
-   * The count is bookkeeping, and a failure to write it is logged and let go: the next settle
-   * counts again. The alarm is not. Owed work that nothing is armed to come back for waits for
-   * whatever change arrives next, which may be none; so a failure to arm it goes to the caller —
-   * the change whose settle owed the work, and the one party that can try again — or, for the
-   * alarm's own settle, to the runtime, which retries a failed alarm. A change answered before its
-   * run was over — any whose delivery and tag records went out, since what the host's history owes
-   * follows the answer, and any that owed no such record (`AT_ONCE`) — has gone by then: the
-   * failure is logged, and what is owed waits for the next change's run to arm the alarm, or for
-   * the one armed before that change was answered (`#mutate`).
-   */
-  async #afterSettle(outcome: SettleOutcome): Promise<void> {
-    const failures = countSettleFailures(this.#sql, this.#log, outcome);
-    if (outcome.failed || outcome.pending) {
-      await this.#armAlarm(Date.now() + settleRetryMs(outcome, failures));
-    }
   }
 
   /** The alarm is one per object: it fires at the earliest of what anything asked for. */
@@ -617,6 +598,11 @@ export class CacheScope extends DurableObject<CacheBindings> {
     return this.#scope.tables
       ? recordAnswers.readCurrentRecord(this.#deps(), entry, after)
       : undefined;
+  }
+
+  /** Record interest at the authority before an edge writes a long-lived copy of this revision. */
+  confirmRecordCopy(entryId: string, revision: number): boolean {
+    return this.#scope.confirmRecordCopy(entryId, revision);
   }
 
   readEntry(entryId: string, now: number): Contract.ReadEntryResult {

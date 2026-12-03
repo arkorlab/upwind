@@ -1,14 +1,16 @@
-export { negotiateContentEncoding } from './accept.ts';
+export { acceptsHtml, negotiateContentEncoding } from './accept.ts';
 export { hasRouteBodyControlHeader } from './route-bodies.ts';
 export {
   bypassForHolds,
   compiledBoundedHtmlLimitedBots,
+  isNextOwnList,
   judgesHtmlLimitedBots,
   MAX_TESTED_USER_AGENT_LENGTH,
   NEXT_HTML_LIMITED_BOTS,
   passesOnEveryAgent,
   runsBoundedHtmlLimitedBots,
   wantsBlockingMetadata,
+  writtenFromList,
 } from './blocking-metadata.ts';
 export {
   acceptsCspNonce,
@@ -25,6 +27,7 @@ export {
   classifyRequest,
   classifyStaticFile,
   hasBypassCookie,
+  isAnonymousDocumentNavigation,
   type PassthroughReason,
   type RequestClass,
 } from './classify.ts';

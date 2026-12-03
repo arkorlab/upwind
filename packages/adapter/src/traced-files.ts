@@ -310,7 +310,7 @@ export function tracedFiles(
   const paths = buildPaths(projectDir, distDir);
   const files = new Map<string, TracedFile>();
   const assets: Asset[] = outputs.flatMap((output) =>
-    output.runtime === 'edge' ? [] : Object.entries(output.assets),
+    output.runtime === 'edge' || output.runtime === 'go' ? [] : Object.entries(output.assets),
   );
   for (const [logical, filePath] of assets) {
     collectFile(files, paths, { projectDir, distDir, repoRoot, logical, filePath });

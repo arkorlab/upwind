@@ -20,7 +20,7 @@ export interface ByteRange {
 const IF_NONE_MATCH = 'if-none-match';
 
 /** One range of bytes; several, or another unit, are answered with the whole file, as allowed. */
-const SINGLE_BYTE_RANGE = /^bytes=(?<start>\d*)-(?<end>\d*)$/u;
+const SINGLE_BYTE_RANGE = /^bytes=(?<start>\d*)-(?<end>\d*)$/iu;
 
 /**
  * Whether the request holds the answer to a precondition it fails, as Next.js's file server judges

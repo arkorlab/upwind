@@ -1,6 +1,11 @@
 import { canonicalJson, sha256HexOfText } from '../artifact/hash.ts';
 import { MAX_IMMUTABLE_ASSET_BYTES } from '../assets/admission.ts';
-import type { RouteGates, RouterReferences } from '../bundle/carried.ts';
+import {
+  type DocumentRewriteHint,
+  rewriteHintsOf,
+  type RouteGates,
+  type RouterReferences,
+} from '../bundle/carried.ts';
 import type { DeploymentFingerprint } from '../deployment/fingerprint.ts';
 import type { ImagesConfig } from '../images/config.ts';
 import { compareCodeUnits } from '../util/bytes.ts';
@@ -40,7 +45,7 @@ import {
 } from './schema.ts';
 import { spellsPrefixOf } from './spelled-prefix.ts';
 import { staticPageFields } from './static-pages.ts';
-import { fromStoredManifest, readManifestJson, toStoredManifest } from './stored.ts';
+import { fromStoredManifest, headersFlag, readManifestJson, toStoredManifest } from './stored.ts';
 
 const PAGES_FALLBACK_PRIVACY = 3;
 const DEFAULT_FIRST_BYTE_TIMEOUT_MS = 15_000;
@@ -71,6 +76,8 @@ export interface BuildProjectManifestInput {
   readonly app: AppRuntime;
   readonly staticFiles?: Record<string, StaticFileEntry> | undefined;
   readonly middleware?: { readonly matchers: readonly MiddlewareMatcher[] } | undefined;
+  readonly rootRewriteHint?: string | undefined;
+  readonly documentRewriteHint?: DocumentRewriteHint | undefined;
   readonly dynamicRoutes?: readonly DynamicRoute[] | undefined;
   readonly trailingSlash?: boolean | undefined;
   readonly reservedRoutes?: readonly ReservedRoute[] | undefined;
@@ -140,12 +147,14 @@ function staticFileFields(
   input: BuildProjectManifestInput,
 ): Pick<
   ProjectManifest,
+  | 'staticFileHeaders'
   | 'staticFileLocales'
   | 'staticFileAssetPrefix'
   | 'staticFileRequestKeys'
   | 'staticFileTrailingSlash'
 > {
   return {
+    ...headersFlag(input.staticFiles),
     ...(input.staticFileLocales !== undefined && { staticFileLocales: input.staticFileLocales }),
     ...(input.staticFileAssetPrefix !== undefined && {
       staticFileAssetPrefix: input.staticFileAssetPrefix,
@@ -291,6 +300,7 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     app: input.app,
     ...(input.staticFiles !== undefined && { staticFiles: input.staticFiles }),
     ...(input.middleware !== undefined && { middleware: input.middleware }),
+    ...rewriteHintsOf(input),
     ...(input.dynamicRoutes !== undefined && { dynamicRoutes: input.dynamicRoutes }),
     ...(input.trailingSlash === true && { trailingSlash: true }),
     ...(input.reservedRoutes !== undefined && { reservedRoutes: input.reservedRoutes }),
@@ -693,20 +703,4 @@ export function staticFileBuildWithoutDpl(
   return kept && file.dplOnly === true ? undefined : file;
 }
 
-/**
- * Exact-match route lookup (case-sensitive, no trailing-slash normalization), of the pathname as
- * the request spelled it and then as Next.js finds the page it asks for (`pageKeyOf`). A route is
- * named by the spelling a request asks for it by — behind the slash, for an application that
- * keeps its pages there — so the other spelling finds nothing, and is Next.js's to redirect.
- */
-export function findRouteEntry(
-  manifest: ProjectManifest,
-  pathname: string,
-): RouteEntry | undefined {
-  const named =
-    manifest.routeBodies === undefined && manifest.staticPages === undefined
-      ? manifest.routes
-      : manifest.exactPathnames;
-  const key = named === undefined ? undefined : pageKeyOf(named, pathname, manifest);
-  return key === undefined ? undefined : manifest.routes[key];
-}
+export { findRouteEntry, rootRewriteEntry } from './page-keys.ts';

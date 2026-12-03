@@ -54,6 +54,13 @@ or by environment, which is how a host builds an application without touching it
 NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter'))") next build
 ```
 
+With the adapter configured, run `next build --webpack` to build for Cloudflare Workers. The
+Webpack matrix covers SSR and PPR pages using Next.js's default Node.js route runtime, including
+serving a prerendered shell and resuming its dynamic content. Static exports also accept Webpack.
+If you customize Webpack's server `output.chunkFilename`, use a canonical relative `.js` path under
+Next.js's `server/chunks` directory, for example `lazy/[name].js`. The adapter rejects emitted chunk
+names containing `.` or `..` path segments because the Worker's lookup table uses the traced filenames.
+
 ## WebSocket route handlers
 
 A dynamic App Router `GET` can return a native Cloudflare `Response` with status `101` and a
@@ -155,6 +162,14 @@ Before 16.4 Next.js turns it off again for a static export, in `finalizeConfig`,
 run, and such an export's hashed names are read off the rule its own server answers them by.
 `next/image` is left as the application configured it: the edge optimizes `/_next/image`.
 
+For production Turbopack builds using Next.js's default browser targets, the adapter replaces
+the built-in client polyfills with a fallback for `URL.canParse`. The supported browsers already
+implement the other methods. This applies to both routers and both deployment targets. The
+adapter checks the installed Next.js polyfill and browser floor before adding the browser alias.
+A production Browserslist configuration takes precedence, as does a project alias that matches
+the bootstrap import (`../build/polyfills/polyfill-module`) or its generated destination
+(`./.arkor/browser-polyfills.mjs`). An unrecognized Next.js implementation keeps its own polyfills.
+
 The route table goes into the bundle as the build wrote it, collapsed or not. 16.4 collapses it by
 default (`experimental.collapseAdapterRoutes`): a dynamic page and its `.rsc` and per-segment forms
 become one entry whose destination ends in the suffix that matched (`/blog/[slug]$2`), and a run of
@@ -185,11 +200,31 @@ the project's own (`src/project-config.ts`). Four names are looked for directly 
 **the first that exists is the whole of the configuration**; they are not merged, because merging
 means deciding which file wins a key neither meant to share.
 
-| Read              | Bundle field             | Held to                                                                                                                                                                           |
-| ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crons[]`         | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
-| `functions.split` | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
-| anything else     | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
+| Read                  | Bundle field             | Held to                                                                                                                                                                           |
+| --------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crons[]`             | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
+| `functions.split`     | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
+| `rootRewriteHint`     | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                        |
+| `documentRewriteHint` | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                            |
+| anything else         | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
+
+When middleware commonly rewrites `/` to a partially prerendered page, set
+`"rootRewriteHint": "/welcome"` in `upwind.json` to let the edge prepare that page while
+middleware runs. The pathname must match the published page exactly, including any base path or
+trailing slash. A concrete page generated from a dynamic route qualifies. Publication omits the
+hint if this build has no resumable page at that pathname. Middleware still chooses the response
+on each request, including redirects and rewrites to other pages.
+
+When middleware commonly rewrites a group of pages, set
+`"documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" }`.
+Use two distinct, concrete, non-root path prefixes in request URL spelling, each without a trailing
+slash. They match whole segments and preserve the remaining path. For example, a browser opening
+`/guides/setup` can start reading the generated document for `/en/guides/setup` while middleware
+runs. Only anonymous HTML `GET` navigations qualify. The edge skips prefetches and requests carrying
+cookies, authorization headers, or a host-defined credential header. The destination must be a
+concrete, resumable page in the build. When the source
+already resolves to a generated page, including through a dynamic route, the edge uses its existing
+document read. Middleware still determines the response, including redirects.
 
 An `upwind.config.ts` is evaluated by Node itself — type stripping, no build step, erasable syntax
 only — and may export a function, so what a project declares can be computed. A file that will not
@@ -318,10 +353,10 @@ the two checks described under "Which Next.js" below, and recorded per build in
 
 | Where                                                                                                                                                                      | What                                                                                                                                                                                                                                                                                                                                                                                                             | Why, and what guards it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.next/server/chunks/[turbopack]_runtime.js`, `.next/server/chunks/ssr/[turbopack]_runtime.js`                                                                             | the two `require(path.resolve(RUNTIME_ROOT, chunkPath))` sites become a static table (`turbopack-runtime` patch); a chunk whose code another chunk has is loaded from that one's file (`same-chunks.ts`)                                                                                                                                                                                                         | The deployment runtime resolves only the names in the bundle; a table is what Rolldown can follow. Exactly two sites per file, or the build fails. Only Turbopack builds are accepted. Turbopack writes the same chunk under several names, and the bundle carried each; two chunks are the same when their code is, once the map comment, the `debugId` and `chunkId` comments and the first-line statement recording that id are set aside                                                                                                                                                                                                                                                      |
+| `.next/server/chunks/[turbopack]_runtime.js`, `.next/server/chunks/ssr/[turbopack]_runtime.js`                                                                             | the two `require(path.resolve(RUNTIME_ROOT, chunkPath))` sites become a static table (`turbopack-runtime` patch); a chunk whose code another chunk has is loaded from that one's file (`same-chunks.ts`)                                                                                                                                                                                                         | The deployment runtime resolves only the names in the bundle; a table is what Rolldown can follow. Exactly two sites per file, or the build fails. Turbopack writes the same chunk under several names, and the bundle carried each; two chunks are the same when their code is, once the map comment, the `debugId` and `chunkId` comments and the first-line statement recording that id are set aside                                                                                                                                                                                                                                                                                          |
 | `.next/server/chunks/[turbopack]_runtime.js`, `.next/server/chunks/ssr/[turbopack]_runtime.js`                                                                             | `RUNTIME_ROOT` and `ABSOLUTE_ROOT`, both `path.resolve(__filename, …)`, are resolved from the runtime's own path under `/bundle` instead (`turbopack-root` patch)                                                                                                                                                                                                                                                | bundled into the Function's module, `__filename` is at the top of the module tree, so both roots were `/`: a file a server module refers to by URL (`new URL('./data.json', import.meta.url)`, which Turbopack copies to `server/assets` and the Function now carries) was read from `/server/assets/…`, where nothing is. One of each per file, and none left over, or the build fails                                                                                                                                                                                                                                                                                                           |
 | `next/dist/server/lib/router-utils/instrumentation-globals.external.js`                                                                                                    | the computed `require` of the hook becomes the hook's file, or an empty module when the app has none (`instrumentation` patch)                                                                                                                                                                                                                                                                                   | one site, or the build fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `next/dist/server/load-manifest.external.js`                                                                                                                               | `readFileSync(path)` + `vm.runInNewContext` become a JSON read (`load-manifest` patch); the JSON is what `evaluateManifestScript` produced at build time with the same `vm` evaluation Next.js would run, in a context holding `process.env.NEXT_DEPLOYMENT_ID` = the bundle's deployment id                                                                                                                     | four sites, no `vm` left, or the build fails. `test/manifests.test.ts` compares every manifest of every built app with Next.js's own `evalManifest`. A missing manifest still surfaces as Next.js's own invariant ("The manifests singleton was not initialized"), since Next.js swallows the read's failure                                                                                                                                                                                                                                                                                                                                                                                      |
+| `next/dist/server/load-manifest.external.js`                                                                                                                               | The Worker reads JSON produced by `evaluateManifestScript` at build time with the deployment id. The `load-manifest` patch replaces `vm.runInNewContext` or the `vm.compileFunction` loader in Next.js 16.5.                                                                                                                                                                                                     | four sites, no `vm` left, or the build fails. `test/manifests.test.ts` compares every manifest of every built app with Next.js's own `evalManifest`. A missing manifest still surfaces as Next.js's own invariant ("The manifests singleton was not initialized"), since Next.js swallows the read's failure                                                                                                                                                                                                                                                                                                                                                                                      |
 | the Turbopack WebAssembly loader for the Node.js runtime, wherever the version keeps it: the server chunk it was moved into (16.3), or the Turbopack runtime itself (16.2) | its two entry points — `compileModule`/`instantiate` in the module, `loadWebAssemblyModule`/`loadWebAssembly` in the runtime — become reads of the module the Function carries, keyed by the `.wasm` path relative to `distDir` (`wasm-loader` and `runtime-wasm-loader`, both in `patches/wasm-loader.ts`)                                                                                                      | Turbopack's loader reads the file off disk with `createReadStream` and compiles it with `WebAssembly.compileStreaming`: a Function has no file, and would compile it in every application instance. Only the registration is rewritten — the read itself is a named declaration or an inlined expression depending on how many ways the build imports a `.wasm`, and what is left of it is unreferenced. Neither file has a fixed name, so each is found by what only it carries — the module by its two marks together, the runtime by assigning a _function_ to `contextPrototype.w` where 16.3 assigns the root — and the build asserts one of them fired when an entrypoint named WebAssembly |
 | `next/dist/server/app-render/cache-signal.js`, and the copy inside each `next/dist/compiled/next-server/*.runtime.prod.js`                                                 | the signal arms its pending task through a generation guard, so cancelling it does not depend on the timer being cleared (`cache-signal-timers` patch)                                                                                                                                                                                                                                                           | under `cacheComponents` every dynamic `import()` is tracked on one signal per application instance, and a timer it scheduled in one request cannot be cleared from another ("Cannot perform I/O on behalf of a different request") — measured, and refused the same way whether or not that request has ended, so a timer that fires anyway would wake the listeners a round of the event loop early. With the guard the clear is only an optimization                                                                                                                                                                                                                                            |
 | `next/dist/server/use-cache/use-cache-wrapper.js`, the ESM copy beside it, and the server chunk a build compiled it into                                                   | both places that read `skipCrossRequestDedupe` read `true`: a `"use cache"` invocation joins only an invocation of its own request, and registers itself for no other request to join (`use-cache-cross-request` patch)                                                                                                                                                                                          | from 16.3 a module-scope map lets a request join another request's invocation of the same key and tee the stream of its entry. An entry read from a cache handler is a body of the request that read it, and teeing it from another request throws ("Cannot perform I/O on behalf of a different request") and leaves it locked, so every fork after it fails as well — raced in workerd by `fixtures/next-use-cache-concurrency`. Each read is found by the debug message beside it, once to each copy of the wrapper, or the build fails; 16.2 deduplicates nothing and is left as it is                                                                                                        |
@@ -790,8 +825,7 @@ servable from the edge.
 
 ## Not supported, and not prepared for
 
-builds by webpack (except for a static export, which carries no built code and so is taken from any
-bundler); what a cache handler of the application's reads at run time through `node:fs` (what it
+What a cache handler of the application's reads at run time through `node:fs` (what it
 imports is bundled with it, but nothing traces it apart from the whole server, so a file it reads is
 not carried), and one that is an ES module awaiting at its top level (the Function's bundle is
 CommonJS, and Rolldown refuses it); revalidation of a route on the edge runtime (its outputs are
@@ -961,17 +995,18 @@ captured from the query, a header or a cookie, or one a pattern of the applicati
 (`:id(\d+)`), may hold `/` and `..`, and so reaches every route. A redirect, or a rewrite to another
 origin (`http://` or `https://`), reaches none of the routes.
 
-The host binds a gate under each name, and its edge asks the route's gate about every `GET` and
-`HEAD` of the route — a document, a router's request for its payload, a prefetch, a Pages Router
-page's props — before it serves the request anything. An answer that says `x-upwind-gate: pass` has
+The host binds a gate under each name, and its edge asks the route's gate about every request of
+the route, whatever its method, before it serves the request anything or hands it to the Function.
+A `GET` or `HEAD` — a document, a router's request for its payload, a prefetch, a Pages Router
+page's props — is asked as itself, any other by a probe. An answer that says `x-upwind-gate: pass` has
 the request served as though there were no gate, with its answer kept from shared caches even
 where the application permits public caching: the gate admitted this visitor alone. The browser's
 own cache directives remain. That restriction also applies when a routing pattern exceeds its
 allowance after admission and the Function answers the fallback. Any other is the answer, kept nowhere. A gate that
 cannot be reached is a `503`, never what was kept of the route. A publisher also carries
-`hasGates: true` on the deployment's pointer. If its routing manifest cannot be read, every `GET`
-and `HEAD` is answered `503`: without the routing table the edge cannot prove that the request is
-of an ungated route. The marker is retained whenever the same deployment's pointer is rebuilt;
+`hasGates: true` on the deployment's pointer. If its routing manifest cannot be read, every request,
+whatever its method, is answered `503`: without the routing table the edge cannot prove that the
+request is of an ungated route. The marker is retained whenever the same deployment's pointer is rebuilt;
 an ungated or legacy pointer omits it and keeps its existing fallback behavior. A gated pointer uses
 version 2 together with `hasGates: true`; an ungated pointer keeps version 1 and its existing bytes.
 A reader that knows only version 1 rejects the entire gated pointer before routing or Function
@@ -980,12 +1015,49 @@ it. Hosts composing their own pointer schema preserve this pairing; those select
 members also require a gate-capable pointer version when any reachable member is gated. During a
 mixed rollout an old reader serves none of the newly gated deployment, so deploy gate-capable
 readers first to preserve availability. A legacy `requiresGate`-only version 1 pointer retains that
-independent admission marker without acquiring `hasGates` or version 2. A request of any other method goes
-to the Function, as it does without a gate. Nor is a gated route an image the optimizer may take:
+independent admission marker without acquiring `hasGates` or version 2. Nor is a gated route an
+image the optimizer may take:
 `/_next/image` answers a source of one `400`, as it answers a source that is no image, before
 anything is fetched or kept — what it optimizes is kept for every visitor, and a gated route's
 every answer is its gate's. An image of a gated route is marked `unoptimized`, so that the browser
 asks for it at its route, of its gate.
+
+Every other method is asked about as well — a Server Action's `POST`, a form's, a `PUT`, a
+`DELETE`, an `OPTIONS` — since the Function answers a request of a gated route whatever its method,
+and an App Router page renders for a `POST` as it does for a `GET`. The gate is handed a probe in
+the request's place: a `GET` of the same URL, on the visitor's other headers, with
+`x-upwind-gate-method` naming the method it stands for, and with nothing of the request's body —
+no `content-*` header, no `transfer-encoding`, `trailer`, `expect`, `digest` or `repr-digest` —
+and no validator or range (`if-match`, `if-none-match`, `if-modified-since`, `if-unmodified-since`,
+`if-range`, `range`). A `GET` or `HEAD` asked as itself never carries `x-upwind-gate-method`, and
+whatever a visitor sends under that name is taken off. The body is never read, copied or held for
+the gate: where the gate passes the probe, the visitor's request goes to the Function as it came,
+body intact, its answer kept from shared caches as an admitted read's is. Any other answer — a
+refusal, a redirect to sign in — is the visitor's, as it is for a read, and a gate that cannot be
+reached is a `503`. A gate with no reason to tell the two apart answers a probe as it answers a
+`GET` of the route, which admits no one a read would not. A probe takes no shell and asks no
+capture: a shell answered to one is a `503`, and a capture asked beside a pass is the pass alone. A
+gate that said it decides documents alone (`x-upwind-gate-scope: documents`) is asked about such a
+request all the same, every time.
+
+`OPTIONS` is no exception, a CORS preflight included. The Function answers an `OPTIONS` of the route
+as the application does — a route handler's own, or the page — so leaving it unasked would leave a
+method that reaches the route past its gate, and nothing the edge can read tells a browser's
+preflight from one a client made up. A preflight never carries the visitor's cookies or other
+credentials (the Fetch standard sends it without them), so a gate that admits by session refuses
+one, and the cross-origin request it was for is then never sent. A gate that is to admit such
+requests passes a probe whose `x-upwind-gate-method` is `OPTIONS` and that carries
+`access-control-request-method`, judging it by its `origin`. A same-origin request is never
+preflighted.
+
+Only a deployment that declares a gate pays for any of this. A request of another method of a
+single Function is handed on before its manifest is read, unless the pointer says the deployment is
+gated — `hasGates: true`, or the legacy `requiresGate: true` — when it waits for the manifest, which
+says whether its route is gated, and a gated route's waits for its gate as well. A deployment
+without gates waits for nothing it did not wait for before. A pointer published before
+`requiresGate` existed carries neither marker, so the edge cannot tell its gated deployment from one
+without gates until the manifest is read, and hands its other methods on unasked: publish such a
+pointer again.
 
 Accepted validation requests keep this restriction: bypassing a route's admission gate to prove a
 candidate does not make that route a source for the image optimizer. Validate such an image at its own

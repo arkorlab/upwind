@@ -22,18 +22,30 @@ import {
 } from '@stayingupwind/core/request';
 import { type ResolvedPolicy, runtimeCacheOf } from '@stayingupwind/host/delivery';
 
-import { type RecordRead, serveCachedDocument, startRecordRead } from '../cache/document.ts';
+import { discardUnclaimedRecord } from '../cache/document-record-prefetch.ts';
+import { serveCachedDocument } from '../cache/document.ts';
 import type { GenerationKey } from '../cache/generation-loader.ts';
-import { type MemberRead, startMemberRead, upgradesMember } from '../cache/member.ts';
+import type { MemberRead } from '../cache/member.ts';
 import { partialFallbackInHand } from '../cache/partial-fallback.ts';
 import { allowAnotherAsk, shouldAsk } from '../cache/regenerate.ts';
-import { memberEntryKey, type RewriteSeen, rewriteSeenKey } from '../memory/caches.ts';
+import {
+  MAX_REMEMBERED_PATHNAME_CHARS,
+  memberEntryKey,
+  type RewriteSeen,
+  rewriteSeenKey,
+} from '../memory/caches.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
 import { withJudgedRules } from './configured-headers.ts';
 import { type DocumentInput, handleDocument } from './document.ts';
 import { serveMemberWithoutShell, type Unserved } from './hosted-member.ts';
 import { composePagesData, composePayload, composeSegment } from './hosted-parts.ts';
+import {
+  abandon,
+  type Preload,
+  preloadFor,
+  memberReadFor,
+  selectedRecordRead,
+} from './hosted-preload.ts';
 import {
   bypassed,
   generationKeyOf,
@@ -41,6 +53,7 @@ import {
   middlewareRequestsFlight,
   offTheEdge,
   requestAsLeft,
+  rewriteHintTarget,
 } from './hosted-route.ts';
 import { serveHostedFile, shippedFileAt } from './hosted-static-file.ts';
 import {
@@ -53,7 +66,7 @@ import {
   middlewareResponse,
   runMiddleware,
 } from './middleware.ts';
-import { abandonShellRead, withShellAccounting } from './observer.ts';
+import { withShellAccounting } from './observer.ts';
 import { PATTERN_BUDGET, type PassthroughWait, passthroughReason } from './passthrough.ts';
 
 export interface HostedDocumentInput {
@@ -103,40 +116,6 @@ function forRouter(
   return ROUTER_CLASSES.has(classification.kind);
 }
 
-/** What a document's read ahead of the middleware is: the build's shell, or the entry's record. */
-type Preload =
-  | { readonly kind: 'shell'; readonly entry: RouteEntry; readonly read: Promise<ShellLoadResult> }
-  | {
-      readonly kind: 'generation';
-      readonly entry: RouteEntry;
-      readonly key: GenerationKey;
-      /** The record's read, and the build's shell beside a record this isolate holds nothing of. */
-      readonly read: RecordRead;
-      /** The member's own record beside the class shell's, when the policy upgrades members. */
-      readonly member: MemberRead | undefined;
-    };
-
-/**
- * The member's own record, when the policy upgrades members: the route is a class (its pathname
- * the template of a dynamic route), the entry an App Router page's, and the request is for a
- * member of the class. Its read starts at once, beside the class shell's.
- */
-function memberReadFor(
-  input: HostedDocumentInput,
-  entry: RouteEntry,
-  scopeId: string,
-  pathname: string,
-): MemberRead | undefined {
-  const settings = runtimeCacheOf(input.edge.policy);
-  if (!upgradesMember(settings, entry, pathname)) {
-    return undefined;
-  }
-  // Keyed, as the runtime keys it, by the route the build filed the class under; by the template
-  // where a manifest from before that was named says nothing of it.
-  const route = entry.cache?.route ?? entry.pathname;
-  return startMemberRead(input.edge, settings, { scopeId, route, pathname });
-}
-
 /**
  * The route a hosted document request is served, once the middleware has had its say. A rewrite
  * is looked up the way the client's own URL was — an exact route first, then the class of a
@@ -171,51 +150,6 @@ function hostedEntry(
       ? undefined
       : matchDynamicRoute(manifest, url, routedHeaders))
   );
-}
-
-/**
- * Let a read the response will not wait for finish: it fills the isolate's memory for the next
- * request that wants it, and a read torn down with the response would fill nothing.
- */
-function abandon(edge: EdgeContext, preload: Preload | undefined): void {
-  if (preload === undefined) return;
-  if (preload.kind === 'shell') {
-    abandonShellRead(edge, preload.read);
-    return;
-  }
-  edge.ctx.waitUntil(preload.read.load);
-  if (preload.read.shell !== undefined) {
-    abandonShellRead(edge, preload.read.shell);
-  }
-  if (preload.member !== undefined) {
-    edge.ctx.waitUntil(preload.member.pending);
-  }
-}
-
-function preloadFor(
-  input: HostedDocumentInput,
-  target: { readonly entry: RouteEntry; readonly pathname: string; readonly guessed: boolean },
-): Preload {
-  const { entry, pathname } = target;
-  const key = generationKeyOf(input, entry);
-  if (key === undefined) {
-    return { kind: 'shell', entry, read: loadShell(entry.shell, input.resolved.shell, input.edge) };
-  }
-  const settings = runtimeCacheOf(input.edge.policy);
-  // Beside a member's own record, the build's shell is not read ahead (`startRecordRead`). Nor
-  // beside the record of a route only guessed at, nor that route's member: a record and a shell, or
-  // a class and a member, each read the data center's copy beside KV or storage, and a guess the
-  // middleware does not bear out would hold four of the six connections a request has while the
-  // route it did settle on read its own (`cache/document.ts`). The shell is read once the record
-  // says it is the one to serve, and the member once the middleware has settled the route
-  // (`memberFor`).
-  const build =
-    target.guessed || upgradesMember(settings, entry, pathname)
-      ? undefined
-      : { entry, resolved: input.resolved };
-  const read = startRecordRead(input.edge, key, settings, build);
-  const member = target.guessed ? undefined : memberReadFor(input, entry, key.scopeId, pathname);
-  return { kind: 'generation', entry, key, read, member };
 }
 
 /**
@@ -283,12 +217,6 @@ function preloadTarget(
 }
 
 const UNSERVED: RewriteSeen = { kind: 'unserved' };
-
-/**
- * The longest pathname the rewrite memo remembers, as asked for or as rewritten to. Far longer than
- * any page's, and short enough that a memo full of them is a few megabytes.
- */
-const MAX_REMEMBERED_PATHNAME_CHARS = 1024;
 
 /**
  * Remember what the middleware did with the document's pathname: the route it rewrote the request
@@ -361,73 +289,83 @@ function memberFor(
  */
 export async function routeHostedDocument(input: HostedDocumentInput): Promise<Response> {
   const { request, url, edge, manifest } = input;
-  // Validation proves the shell and its continuation, under the route's own key; what the
-  // middleware would make of the request — a redirect, a cookie — is not what is being proved.
-  if (edge.validated) {
-    return serveHostedDocument(input, { kind: 'skipped', reason: 'validated' }, undefined);
-  }
-  if (!middlewareMatches(edge, manifest, url, request.headers)) {
-    return serveHostedDocument(input, { kind: 'skipped', reason: 'unmatched' }, undefined);
-  }
-  // A middleware answers a request for a page's props in a way of its own — a rewrite or a
-  // redirect is said in headers for the client's router (`x-nextjs-rewrite`) — which the edge does
-  // not reproduce: such a request is the Function's, which runs the middleware itself. A build with
-  // a middleware holds no props for the edge (`routePagesData`); this keeps it so for one that did.
-  if (input.classification.kind === PAGES_DATA) {
-    return input.passthrough(PAGES_DATA);
-  }
-  const headerRules = judgeHeaderRulesAhead(edge, manifest, url, request.headers);
-  const seen = rewriteSeen(input);
-  // The shell the request is served — or the record it is the current generation of — is read
-  // while the middleware runs, so the two costs overlap: the middleware most often leaves the route
-  // alone, and the read is then already done when the document is composed. A route it rewrote this
-  // pathname onto before is read instead (`preloadTarget`). A guess the middleware does not bear
-  // out is let go, and that read stays useful for the next request that lands on the route. A
-  // `HEAD` reads nothing ahead, and nor does a route already off the edge, demoted or suspect
-  // (`preloadTarget`).
-  const target = preloadTarget(input, seen);
-  const preload = target === undefined ? undefined : preloadFor(input, target);
-  const accounted =
-    preload === undefined || (preload.kind === 'generation' && preload.read.shell === undefined)
-      ? input
-      : withShellAccounting(input);
-  const middlewareStarted = edge.runtime.now();
-  const decided = await runMiddleware(edge, request);
-  const middlewareMs = edge.runtime.now() - middlewareStarted;
-  // With the rules judged on the request as it came, for the Function a request the middleware lets
-  // on may be handed to, which leaves them for the edge to lay (`withJudgedRules`).
-  const middleware = withJudgedRules(decided, headerRules.response, manifest);
-  const answered = {
-    pathname: url.pathname,
-    middlewareMs: middleware.middlewareMs,
-    dispatches: dispatchedFor(middleware),
-    configured: headerRules.response,
-  };
-  if (middleware.kind === 'responded') {
-    if (preload !== undefined) {
-      abandon(accounted.edge, preload);
+  /* eslint-disable @typescript-eslint/return-await -- Cleanup belongs to the routing decision, before the outgoing response settles. */
+  try {
+    // Validation proves the shell and its continuation, under the route's own key; what the
+    // middleware would make of the request — a redirect, a cookie — is not what is being proved.
+    if (edge.validated) {
+      return serveHostedDocument(input, { kind: 'skipped', reason: 'validated' }, undefined);
     }
-    return middlewareResponse(accounted.edge, request, middleware.response, answered);
-  }
-  if (middleware.kind === 'failed' || middleware.kind === 'external-rewrite') {
-    if (preload !== undefined) {
-      abandon(accounted.edge, preload);
+    if (!middlewareMatches(edge, manifest, url, request.headers)) {
+      return serveHostedDocument(input, { kind: 'skipped', reason: 'unmatched' }, undefined);
     }
-    // A failed middleware's time goes with the request it was given up for, as a file's does.
-    return middleware.kind === 'failed'
-      ? accounted.passthrough(middlewareFailedReason(middleware.cause), middleware)
-      : followExternalRewrite(accounted.edge, request, middleware, answered);
+    // A middleware answers a request for a page's props in a way of its own — a rewrite or a
+    // redirect is said in headers for the client's router (`x-nextjs-rewrite`) — which the edge does
+    // not reproduce: such a request is the Function's, which runs the middleware itself. A build with
+    // a middleware holds no props for the edge (`routePagesData`); this keeps it so for one that did.
+    if (input.classification.kind === PAGES_DATA) {
+      return input.passthrough(PAGES_DATA);
+    }
+    const headerRules = judgeHeaderRulesAhead(edge, manifest, url, request.headers);
+    const seen = rewriteSeen(input);
+    // The shell the request is served — or the record it is the current generation of — is read
+    // while the middleware runs, so the two costs overlap: the middleware most often leaves the route
+    // alone, and the read is then already done when the document is composed. A route it rewrote this
+    // pathname onto before is read instead (`preloadTarget`). A guess the middleware does not bear
+    // out is let go, and that read stays useful for the next request that lands on the route. A
+    // `HEAD` reads nothing ahead, and nor does a route already off the edge, demoted or suspect
+    // (`preloadTarget`).
+    const target = preloadTarget(input, seen) ?? rewriteHintTarget(input, seen);
+    const preload = target === undefined ? undefined : preloadFor(input, target);
+    const accounted =
+      preload === undefined ||
+      preload.kind === 'predicted' ||
+      (preload.kind === 'generation' && preload.read.shell === undefined)
+        ? input
+        : withShellAccounting(input);
+    const middlewareStarted = edge.runtime.now();
+    const decided = await runMiddleware(edge, request);
+    const middlewareMs = edge.runtime.now() - middlewareStarted;
+    // With the rules judged on the request as it came, for the Function a request the middleware lets
+    // on may be handed to, which leaves them for the edge to lay (`withJudgedRules`).
+    const middleware = withJudgedRules(decided, headerRules.response, manifest);
+    const answered = {
+      pathname: url.pathname,
+      middlewareMs: middleware.middlewareMs,
+      dispatches: dispatchedFor(middleware),
+      configured: headerRules.response,
+    };
+    if (middleware.kind === 'responded') {
+      if (preload !== undefined) {
+        abandon(accounted.edge, preload);
+      }
+      return middlewareResponse(accounted.edge, request, middleware.response, answered);
+    }
+    if (middleware.kind === 'failed' || middleware.kind === 'external-rewrite') {
+      if (preload !== undefined) {
+        abandon(accounted.edge, preload);
+      }
+      // A failed middleware's time goes with the request it was given up for, as a file's does.
+      return middleware.kind === 'failed'
+        ? accounted.passthrough(middlewareFailedReason(middleware.cause), middleware)
+        : followExternalRewrite(accounted.edge, request, middleware, answered);
+    }
+    // What the document reports it waited on includes the middleware from here on.
+    const timed = {
+      ...accounted.edge,
+      timings: {
+        ...edge.timings,
+        middlewareMs,
+        middlewareDispatchMs: middleware.middlewareMs,
+      },
+    };
+    return serveAfterItsMiddleware({ ...accounted, edge: timed, headerRules }, middleware, preload);
+  } finally {
+    // Routing has synchronously chosen its generation read (including a memory hit), a fallback,
+    // or a terminal response. Release its unused prediction before waiting on that response.
+    discardUnclaimedRecord(edge.documentRecordHint);
   }
-  // What the document reports it waited on includes the middleware from here on.
-  const timed = {
-    ...accounted.edge,
-    timings: {
-      ...edge.timings,
-      middlewareMs,
-      middlewareDispatchMs: middleware.middlewareMs,
-    },
-  };
-  return serveAfterItsMiddleware({ ...accounted, edge: timed, headerRules }, middleware, preload);
+  /* eslint-enable @typescript-eslint/return-await */
 }
 
 /**
@@ -548,7 +486,7 @@ function composePartialFallback(
         ...(partial.key !== undefined && { [CACHE_ENTRY_HEADER]: partial.key.entryId }),
       }
     : undefined;
-  if (ready?.kind === 'generation') abandon(input.edge, ready);
+  if (ready !== undefined && ready.kind !== 'shell') abandon(input.edge, ready);
   return handleDocument({
     ...document,
     shellRead: ready?.kind === 'shell' ? ready.read : undefined,
@@ -598,23 +536,12 @@ function composeHostedDocument(
   }
   const settings = runtimeCacheOf(input.edge.policy);
   const { pathname } = requestAsLeft(input, middleware).url;
-  // Beside a member's own record, the build's shell is not read ahead (`startRecordRead`), nor for
-  // a `HEAD`, which reads it only when the record ends in a build complete in itself.
-  const build =
-    upgradesMember(settings, entry, pathname) || input.request.method === 'HEAD'
-      ? undefined
-      : { entry, resolved: input.resolved };
-  // The record the first byte waits on goes out before the member's own beside it. A rewrite can
-  // leave the reads started ahead of the middleware for the route the URL named still out, and a
-  // request's connections are few (`cache/document.ts`): the read the response is gated on is not
-  // the one left queued.
-  const generationRead =
-    ready?.kind === 'generation' ? ready.read : startRecordRead(input.edge, key, settings, build);
+  const selected = selectedRecordRead(input, { entry, key, pathname, middleware, settings }, ready);
   return serveCachedDocument({
     ...document,
     key,
     settings,
-    generationRead,
+    ...selected,
     member: memberFor(input, { entry, key, pathname }, ready),
     passthrough: input.passthrough,
   });

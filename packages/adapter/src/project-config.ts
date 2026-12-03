@@ -2,6 +2,12 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import {
+  type DocumentRewriteHint,
+  documentRewriteHintSchema,
+  rewriteHintsOf,
+  rootRewriteHintSchema,
+} from '@stayingupwind/core/bundle';
 import { type CronJob, cronsSchema } from '@stayingupwind/core/cron';
 import * as z from '@stayingupwind/core/schema';
 import { parse as parseJsonc, type ParseError, printParseErrorCode } from 'jsonc-parser';
@@ -72,6 +78,8 @@ export interface ProjectConfig {
   /** The file the configuration came from, relative to the project directory; for messages. */
   readonly file: string | undefined;
   readonly crons: readonly CronJob[];
+  readonly rootRewriteHint?: string | undefined;
+  readonly documentRewriteHint?: DocumentRewriteHint | undefined;
   /** Read from this adapter's own files and a host's, never from `vercel.json`. */
   readonly split?: ProjectSplit | undefined;
   /**
@@ -192,6 +200,8 @@ const deploySchema = z
 export type DeployConfig = z.infer<typeof deploySchema>;
 
 const upwindConfigSchema = projectConfigSchema.extend({
+  rootRewriteHint: rootRewriteHintSchema.optional(),
+  documentRewriteHint: documentRewriteHintSchema.optional(),
   functions: functionsSchema.optional(),
   deploy: deploySchema.optional(),
 });
@@ -356,6 +366,7 @@ export async function readProjectConfig(
   return {
     file,
     crons: parsed.data.crons ?? [],
+    ...rewriteHintsOf(parsed.data),
     ...(split !== undefined && { split }),
     ...(deploy !== undefined && { deploy }),
   };

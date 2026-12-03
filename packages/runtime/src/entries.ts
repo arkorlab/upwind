@@ -253,6 +253,16 @@ function standsFor(load: Thunk<unknown>, module: unknown): boolean {
   return kept === undefined || (kept.kind === 'evaluated' && kept.module === module);
 }
 
+/** Load a Go app route's generated Web handler from the app bundle. */
+export async function goHandlerOf(
+  tables: EntryTables,
+  id: string,
+): Promise<WebHandler | undefined> {
+  const load = tables.app.entries[id];
+  if (load === undefined) return undefined;
+  return (await evaluated(load, id, tables.waitUntil)).handler as WebHandler;
+}
+
 /** The entrypoint for `id`, loaded: its module is evaluated here, on the first request for it. */
 export async function entryFor(tables: EntryTables, id: string): Promise<Entry | undefined> {
   const edge = tables.edge.entries[id];

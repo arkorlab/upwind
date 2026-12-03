@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { seedRouteFor } from '../../host/src/bundle/cache-seed.ts';
-import type { DeploymentBundle, Prerender, Route, RouterReferences } from '../src/bundle/schema.ts';
+import { documentPrerenders } from '../src/bundle/documents.ts';
+import { shippedFileHeadersOf } from '../src/bundle/file-headers.ts';
+import { nativeBuildPatterns } from '../src/bundle/pattern-matcher.ts';
+import {
+  type DeploymentBundle,
+  deploymentBundleSchema,
+  type Prerender,
+  type Route,
+  type RouterReferences,
+} from '../src/bundle/schema.ts';
 import { prefetchSegments, routePagesData, routePayloads } from '../src/bundle/segments.ts';
 import {
   cacheablePrerenders,
@@ -45,6 +54,7 @@ import {
 } from './fixtures/bundle.ts';
 
 const EVERY_PATH = { source: '/(.*)', sourceRegex: String.raw`^(?:\/(.*))(?:\/)?$` };
+const EVERY_PATH_DENIED = { ...EVERY_PATH, headers: { 'X-Frame-Options': 'DENY' } };
 
 function ids(prerenders: readonly { id: string }[]): string[] {
   return prerenders.map((prerender) => prerender.id);
@@ -66,6 +76,63 @@ function servedPast(rule: Route): string[] {
 }
 
 describe('edgeServablePrerenders', () => {
+  it('serves resumable HTML while its empty RSC payload and empty pages need request-time rendering', () => {
+    const fixture = fixtureBundle();
+    const bundle = deploymentBundleSchema.parse({
+      ...fixture,
+      prerenders: fixture.prerenders.map((prerender) => {
+        return prerender.id === '/index.rsc' || prerender.id === '/stream'
+          ? { ...prerender, response: 'empty', compute: 'dynamic' }
+          : prerender;
+      }),
+    });
+
+    expect(ids(edgeServablePrerenders(bundle))).toContain('/');
+    expect(ids(completePrerenders(bundle))).not.toContain('/');
+    expect(routePayloads(bundle, { complete: true })).toStrictEqual([]);
+
+    const seeds = ids(cacheablePrerenders(bundle));
+
+    expect(seeds).toContain('/');
+    expect(seeds).not.toContain('/index.rsc');
+    expect(seeds).not.toContain('/stream');
+  });
+
+  it('requires request-time rendering for a dynamic output even if a build includes a body', async () => {
+    const prerender = { ...rootPrerender(), compute: 'dynamic' as const };
+    const seed = seedRouteFor(fixtureBundle(), prerender, {
+      scopeId: 'dpl_dynamic',
+      generatedAt: 1_800_000_000_000,
+    });
+
+    await expect(seed).resolves.toBeUndefined();
+  });
+
+  // What 16.4 called `empty`/`blocking`: a postponed shell with nothing in it, which 16.5 calls
+  // `empty`/`dynamic` (`getPprAppPageClassification`).
+  it('neither resumes nor serves whole a page or a shell Next.js 16.5 classifies empty and dynamic', () => {
+    const fixture = fixtureBundle();
+    const bundle = deploymentBundleSchema.parse({
+      ...fixture,
+      prerenders: fixture.prerenders.map((prerender) => {
+        if (prerender.id === '/') {
+          return { ...prerender, response: 'empty', compute: 'dynamic' };
+        }
+        return prerender.id === '/items/[id]'
+          ? { ...prerender, routeType: 'shell', response: 'empty', compute: 'dynamic' }
+          : prerender;
+      }),
+    });
+    const served = ids(edgeServablePrerenders(bundle, { complete: true }));
+    const seeds = ids(cacheablePrerenders(bundle));
+
+    expect(served).toContain('/static');
+    expect(served).not.toContain('/');
+    expect(served).not.toContain('/items/[id]');
+    expect(seeds).not.toContain('/');
+    expect(seeds).not.toContain('/items/[id]');
+  });
+
   it('serves the pages with a shell and the state that resumes it, and the reachable class shell', () => {
     expect(edgeServablePrerenders(fixtureBundle()).map((prerender) => prerender.id)).toStrictEqual([
       '/',
@@ -739,6 +806,102 @@ function finishedRootUnder(basePath: string): DeploymentBundle {
 }
 
 describe('routePayloads', () => {
+  // Next.js 16.5 gives the Flight output the same page classification as its HTML document.
+  it.each([
+    ['/', '/index.rsc'],
+    ['/static', '/static.rsc'],
+    ['/manual.rsc', '/manual.rsc.rsc'],
+  ])('serves %s as the document and %s as its router payload', (pathname, flightPath) => {
+    const document = {
+      ...staticPrerender(),
+      id: pathname,
+      pathname,
+      route: pathname,
+      parentOutputId: pathname,
+    };
+    const flight = payloadTwin(pathname, {
+      id: flightPath,
+      pathname: flightPath,
+      routeType: 'page',
+      response: 'complete',
+      compute: 'static',
+    });
+    const bundle = { ...fixtureBundle(), prerenders: [document, flight] };
+
+    expect(ids(edgeServablePrerenders(bundle, { complete: true }))).toStrictEqual([pathname]);
+    expect(payloads(bundle, { complete: true })).toStrictEqual([[pathname, flightPath]]);
+  });
+
+  it('serves every concrete HTML page in a shared dynamic route group', () => {
+    const group = { route: '/items/[id]', parentOutputId: '/items/[id]', groupId: 2 };
+    const prerenders = ['/items/a', '/items/longer'].flatMap((pathname) => {
+      return [
+        { ...staticPrerender(), ...group, id: pathname, pathname },
+        payloadTwin(pathname, {
+          ...group,
+          routeType: 'page',
+          response: 'complete',
+          compute: 'static',
+          body: { ...ROOT_RSC, contentType: 'Text/X-Component; charset=utf-8' },
+        }),
+      ];
+    });
+    const bundle = { ...fixtureBundle(), prerenders };
+
+    expect(ids(edgeServablePrerenders(bundle, { complete: true }))).toStrictEqual([
+      '/items/a',
+      '/items/longer',
+    ]);
+    expect(payloads(bundle, { complete: true })).toStrictEqual([
+      ['/items/a', '/items/a.rsc'],
+      ['/items/longer', '/items/longer.rsc'],
+    ]);
+  });
+
+  it('recognizes a classified fallback document when both it and its Flight output are bodiless', () => {
+    const route = '/items/[id]';
+    const flight = payloadTwin(route, {
+      routeType: 'fallback',
+      response: 'empty',
+      compute: 'blocking',
+      body: undefined,
+    });
+    const document = { ...flight, id: route, pathname: route, htmlSize: 0 };
+    const prerenders = [flight, document];
+    const isDocument = documentPrerenders(prerenders, fixtureBundle().entrypoints);
+
+    expect(isDocument(document)).toBe(true);
+    expect(isDocument(flight)).toBe(false);
+  });
+
+  // Next.js 16.5 classifies a page's Flight payload as it classifies the page, and leaves out the
+  // payload's bytes where they are not whole (`getRscPrerenderClassification`).
+  it('reads no Flight payload Next.js 16.5 classifies empty and dynamic as a document', () => {
+    const dynamic = { response: 'empty', compute: 'dynamic', body: undefined } as const;
+    const fallback = payloadTwin('/items/[id]', { groupId: 2, routeType: 'fallback', ...dynamic });
+    const page = payloadTwin('/stream', { groupId: 4, routeType: 'page', ...dynamic });
+    // A payload whose bytes the build wrote all the same is told apart by their media type.
+    const written = payloadTwin('/static', {
+      routeType: 'page',
+      response: 'empty',
+      compute: 'dynamic',
+    });
+    const bundle = fixtureBundle();
+    const prerenders = [...bundle.prerenders, fallback, page, written];
+    const isDocument = documentPrerenders(prerenders, bundle.entrypoints);
+
+    expect([fallback, page, written].filter((prerender) => isDocument(prerender))).toStrictEqual(
+      [],
+    );
+    expect(ids(prerenders.filter((prerender) => isDocument(prerender)))).toStrictEqual([
+      '/',
+      '/items/[id]',
+      '/static',
+      '/stream',
+      '/_global-error',
+    ]);
+  });
+
   it('answers for a page the build finished, from the twin it wrote beside the document', () => {
     expect(payloads(withPayload(), { complete: true })).toStrictEqual([['/static', '/static.rsc']]);
     expect(payloads(withPayload({ basePath: '/app' }), { complete: true })).toStrictEqual([
@@ -1272,6 +1435,7 @@ describe('shellHeaders', () => {
 
   it('folds in an unconditional header rule that matches, never a conditional one', () => {
     const root = rootPrerender();
+    const localized = fixtureBundle({ i18n: true, headerRules: [EVERY_PATH_DENIED] });
     const bundle = fixtureBundle({
       headerRules: [
         { ...EVERY_PATH, headers: { 'X-Frame-Options': 'DENY' } },
@@ -1285,7 +1449,12 @@ describe('shellHeaders', () => {
     expect(shellHeaders(bundle, root)).not.toHaveProperty('x-other');
     // These three, and the three `next build` writes into `onMatch`, for the edge to judge.
     expect(headerRulesOf(bundle)).toHaveLength(6);
-    expect(headerRulesOf(fixtureBundle({ i18n: true }))).toStrictEqual([]);
+    // A build with `i18n` publishes none for the edge to judge on each request: its shipped files
+    // carry what the unconditional ones set on each instead, judged when the manifest is written.
+    expect(headerRulesOf(localized)).toStrictEqual([]);
+    expect(shippedFileHeadersOf(localized, nativeBuildPatterns)?.('/hello.txt')).toStrictEqual({
+      'x-frame-options': 'DENY',
+    });
   });
 
   /** A header rule too: one written for `/STATIC` sets its headers on the page at `/static`. */
@@ -1308,6 +1477,10 @@ describe('shellHeaders', () => {
    * `Service-Worker-Allowed` allows: a rule `next build` writes itself, whose pattern names the
    * whole path. The edge publishes no rules for a build whose routing it does not reproduce — one
    * with `i18n` — and the worker was refused registration.
+   *
+   * The application's own rule is not among them, and the script went out without the headers it
+   * set — `X-Frame-Options`, as here, or a policy. It is carried on the file instead, beside the
+   * scope, judged when the manifest is written (`shippedFileHeadersOf`).
    */
   it('publishes the rules next build writes itself for a build the edge does not route', () => {
     const serviceWorker = {
@@ -1319,7 +1492,7 @@ describe('shellHeaders', () => {
     const bundle = fixtureBundle({
       basePath: '/base',
       i18n: true,
-      headerRules: [serviceWorker, { ...EVERY_PATH, headers: { 'X-Frame-Options': 'DENY' } }],
+      headerRules: [serviceWorker, EVERY_PATH_DENIED],
     });
 
     expect(headerRulesOf(bundle)).toStrictEqual([
@@ -1329,6 +1502,12 @@ describe('shellHeaders', () => {
         phase: 'beforeMiddleware',
       },
     ]);
+    expect(
+      shippedFileHeadersOf(
+        bundle,
+        nativeBuildPatterns,
+      )?.('/base/_next/static/service-worker/sw.js'),
+    ).toStrictEqual({ 'service-worker-allowed': '/base', 'x-frame-options': 'DENY' });
   });
 
   /**
@@ -1893,6 +2072,103 @@ describe('dynamicRouting', () => {
     expect(functionFor(unsplit, new URL('https://example.test/items/one'), new Headers())).toBe(
       'app',
     );
+  });
+});
+
+describe('split Function placement for internal afterFiles rewrites', () => {
+  const rewrite: Route = {
+    sourceRegex: String.raw`^/export(?:/(.+?))?\.txt$`,
+    destination: '/en/items/$1',
+  };
+  const bundle = partialFunctionBundle('', false);
+  const publication = (afterFiles: Route[], beforeFiles: Route[] = []): ProjectManifest =>
+    functionManifest({ ...bundle, routing: { ...bundle.routing, afterFiles, beforeFiles } });
+  const url = new URL('https://example.test/export/widget.txt?view=plain');
+  const headers = new Headers();
+
+  it('uses the rewritten destination only to select the first Function', () => {
+    const manifest = parseProjectManifest(serializeManifest(publication([rewrite])));
+
+    expect(functionFor(manifest, url, headers)).toBe('app-2');
+    expect(url.pathname).toBe('/export/widget.txt');
+    expect(url.search).toBe('?view=plain');
+    expect(isReserved(manifest, url, headers, false)).toBe(true);
+    expect(
+      functionFor(publication([{ ...rewrite, destination: '/ja/items/fixed' }]), url, headers),
+    ).toBe('app-2');
+    expect(functionFor(manifest, url, headers, 'POST')).toBeUndefined();
+  });
+
+  it.each(['/export.txt', '/export/...txt', '/export/%2e%2e.txt', '/export/a%2Fb.txt'])(
+    'leaves ambiguous captures to the Function for %s',
+    (path) => {
+      expect(functionFor(publication([rewrite]), new URL(path, url), headers)).toBeUndefined();
+    },
+  );
+
+  it('keeps source precedence and defers to the runtime for conflicting destinations', () => {
+    const page = partialFunctionBundle('', false);
+    const exact = ['/export/widget.txt', '/en/items/special'].map((pathname) => {
+      return {
+        id: pathname,
+        pathname,
+        kind: 'app-page' as const,
+        function: 'app-3',
+      };
+    });
+    const manifest = functionManifest({
+      ...page,
+      entrypoints: [...page.entrypoints, ...exact],
+      routing: { ...page.routing, afterFiles: [rewrite] },
+    });
+
+    expect(functionFor(manifest, url, headers)).toBe('app-3');
+    expect(functionFor(manifest, new URL('/export/special.txt', url), headers)).toBeUndefined();
+  });
+
+  it('honors earlier rules and middleware before predicting a destination', () => {
+    const conditional = { ...rewrite, has: [{ type: 'header' as const, key: 'x-alias' }] };
+    const manifest = publication([conditional, rewrite]);
+
+    expect(functionFor(manifest, url, new Headers({ 'x-alias': 'override' }))).toBeUndefined();
+    expect(functionFor(manifest, url, headers)).toBe('app-2');
+    expect(functionFor(publication([rewrite], [rewrite]), url, headers)).toBeUndefined();
+    expect(
+      functionFor(
+        {
+          ...manifest,
+          middleware: { matchers: [{ sourceRegex: '^/export/' }] },
+        },
+        url,
+        headers,
+      ),
+    ).toBeUndefined();
+  });
+
+  it.each(['https://other.example/file', '//other.example/file', '/x?path=$1', '/x/$2', '/x/../y'])(
+    'does not publish unsupported destination %s',
+    (destination) => {
+      const manifest = publication([{ ...rewrite, destination }]);
+
+      expect(manifest.reservedRoutes?.[0]?.dispatchDestination).toBeUndefined();
+      expect(functionFor(manifest, url, headers)).toBeUndefined();
+    },
+  );
+
+  it('keeps older publications and unsplit builds on their existing paths', () => {
+    const manifest = publication([rewrite]);
+    const old = { ...manifest, reservedRoutes: [{ sourceRegex: rewrite.sourceRegex }] };
+
+    expect(functionFor(old, url, headers)).toBeUndefined();
+
+    const single = fixtureBundle();
+    const unsplit = functionManifest({
+      ...single,
+      routing: { ...single.routing, afterFiles: [rewrite] },
+    });
+
+    expect(unsplit.reservedRoutes).toContainEqual({ sourceRegex: rewrite.sourceRegex });
+    expect(functionFor(unsplit, url, headers)).toBe('app');
   });
 });
 

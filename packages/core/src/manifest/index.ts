@@ -25,6 +25,7 @@ export {
   DEFAULT_CONTINUATION_CONFIG,
   fileRequestPathOf,
   findRouteEntry,
+  rootRewriteEntry,
   findStaticFile,
   MAX_MANIFEST_BYTES,
   staticFileBuildWithoutDpl,
@@ -36,7 +37,9 @@ export {
 } from './manifest.ts';
 export { functionFor, functionScript } from './functions.ts';
 export { gateFor, type RouteGate } from './gates.ts';
+export { documentRewriteEntry } from './page-keys.ts';
 export { parsePreloads, serializePreloads } from './preloads.ts';
+export { literalDocumentPath, literalDocumentRequestPath } from './rewrite-path.ts';
 export {
   type AppRuntime,
   appRuntimeSchema,
@@ -48,6 +51,8 @@ export {
   headerRuleSchema,
   type ContinuationConfig,
   continuationConfigSchema,
+  COMPACT_TABLES_SCHEMA_VERSION,
+  EXACT_ROUTING_SCHEMA_VERSION,
   type DynamicRoute,
   dynamicRouteSchema,
   MANIFEST_SCHEMA_VERSION,
@@ -85,8 +90,10 @@ export {
   type StaticFileLocales,
 } from './schema.ts';
 export { spellsPrefixOf } from './spelled-prefix.ts';
-export { fromStoredManifest } from './stored.ts';
+export { compactManifestForStorage, fromStoredManifest } from './stored.ts';
 
 export { findRouteBody } from './route-bodies.ts';
 
 export { findStaticPage, findPagesFallback } from './static-pages.ts';
+
+export type { ManifestViews } from './views.ts';

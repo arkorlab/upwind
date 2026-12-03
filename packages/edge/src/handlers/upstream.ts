@@ -1,8 +1,19 @@
-import { type AppRuntime, functionFor, type ProjectManifest } from '@stayingupwind/core/manifest';
-import { PatternBudgetExceededError } from '@stayingupwind/core/request';
+import {
+  type AppRuntime,
+  functionFor,
+  isReserved,
+  type ProjectManifest,
+  rootRewriteEntry,
+} from '@stayingupwind/core/manifest';
+import {
+  acceptsHtml,
+  PatternBudgetExceededError,
+  PREFETCH_HINT_HEADERS,
+} from '@stayingupwind/core/request';
 
 import { withScopeRevision } from '../cache/scope-signal.ts';
-import type { EdgeRuntime } from '../edge-runtime.ts';
+import type { DispatchApp, EdgeRuntime } from '../edge-runtime.ts';
+import { inDispatchSpan } from '../observability/spans.ts';
 import { stampLogCorrelation } from '../request-context.ts';
 import { dispatchSplitApp, NoApplicationError, NoDispatchError, unsent } from './app-dispatch.ts';
 export {
@@ -27,12 +38,34 @@ export function functionOfRequest(
   app: AppRuntime | undefined,
   manifest: ProjectManifest | undefined,
   request: Request,
+  reason?: string,
 ): string | undefined {
   if (manifest === undefined || app?.functions === undefined) {
     return undefined;
   }
   try {
-    return functionFor(manifest, new URL(request.url), request.headers);
+    const url = new URL(request.url);
+    const owner = functionFor(manifest, url, request.headers, request.method);
+    // Only ordinary HTML clients with no Fetch Metadata take this fallback. The selected Worker
+    // still runs middleware on the original request, including locale redirects and cookies.
+    if (
+      owner !== undefined ||
+      reason !== 'sec-fetch-dest' ||
+      manifest.rootRewriteHint === undefined ||
+      url.pathname !== '/' ||
+      request.method !== 'GET'
+    )
+      return owner;
+    const { headers } = request;
+    if (
+      headers.has('sec-fetch-dest') ||
+      headers.has('sec-fetch-mode') ||
+      PREFETCH_HINT_HEADERS.some((name) => headers.has(name)) ||
+      !acceptsHtml(headers.get('accept')) ||
+      isReserved(manifest, url, headers, false)
+    )
+      return undefined;
+    return rootRewriteEntry(manifest)?.function;
   } catch (error) {
     // A pattern of the application's the edge does not run against this request
     // (`budgetPatterns`): the tables cannot say, and the first Worker hands it to the right one.
@@ -44,6 +77,7 @@ export function functionOfRequest(
 }
 
 interface UpstreamTarget {
+  readonly continuation?: true;
   readonly function?: string | undefined;
   readonly scopeId?: string | undefined;
   readonly logCorrelationId?: (() => string) | undefined;
@@ -63,7 +97,8 @@ export function fetchUpstream(
   if (app === undefined) {
     return unsent(new NoApplicationError());
   }
-  if (runtime.dispatchApp === undefined) {
+  const { dispatchApp, tracing } = runtime;
+  if (dispatchApp === undefined) {
     return unsent(new NoDispatchError());
   }
   // Told where the deployment's scope stands, as this isolate last found it: a Function behind it
@@ -71,16 +106,27 @@ export function fetchUpstream(
   // different from the deployment id used while the manifest is still being read.
   const told = withScopeRevision(runtime, target?.scopeId ?? app.deploymentId, request);
   stampLogCorrelation(told, target?.logCorrelationId);
+  // Trace each actual attempt. A split request's own promise identifies its progress even
+  // while a second attempt is pending, and an unsent request above keeps its own identity.
+  const dispatch: DispatchApp =
+    tracing === undefined
+      ? dispatchApp
+      : (script, forwarded) => {
+          const operation = target?.continuation === true ? 'edge.resume' : 'edge.dispatch';
+          return inDispatchSpan(tracing, operation, () =>
+            dispatchApp.call(runtime, script, forwarded),
+          );
+        };
   if (app.functions === undefined) {
     // Catch only the synchronous call; awaiting or observing it would wrap its normal promise.
     // eslint-disable-next-line sonarjs/no-try-promise
     try {
-      return runtime.dispatchApp(app.scriptName, told);
+      return dispatch.call(runtime, app.scriptName, told);
     } catch (error) {
       // Preserve the host's failure value, as the split async dispatcher does.
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
       return Promise.reject(error);
     }
   }
-  return dispatchSplitApp(runtime.dispatchApp, app, told, target?.function);
+  return dispatchSplitApp(dispatch, app, told, target?.function);
 }

@@ -33,6 +33,7 @@ import {
   NEXT_RESUME_STATE_LENGTH_HEADER,
   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
   PREFETCH_HINT_HEADERS,
+  ROUTER_PROTOCOL_HEADERS,
   ROUTER_REQUEST_HEADERS,
   RSC_CACHE_BUSTING_QUERY,
   RSC_HEADER,
@@ -349,6 +350,21 @@ function classifyByNavigationHints(headers: Headers): RequestClass | undefined {
   return undefined;
 }
 
+/** An ordinary anonymous browser opening a document, for optional work specific to these visits. */
+export function isAnonymousDocumentNavigation(method: string, headers: Headers): boolean {
+  return (
+    method === 'GET' &&
+    headers.get(FETCH_DEST_HEADER) === DOCUMENT_FETCH_DESTINATION &&
+    headers.get(FETCH_MODE_HEADER) === NAVIGATION_FETCH_MODE &&
+    !headers.has('cookie') &&
+    !headers.has('authorization') &&
+    !headers.has('proxy-authorization') &&
+    PREFETCH_HINT_HEADERS.every((name) => !headers.has(name)) &&
+    ROUTER_PROTOCOL_HEADERS.every((name) => !headers.has(name)) &&
+    acceptsHtml(headers.get('accept'))
+  );
+}
+
 const STATIC_FILE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 
 /**
@@ -411,8 +427,16 @@ function staticFileBuild(
   }
   if (file.previous?.deploymentId === dplId) {
     // A name kept with the build before beside it is not a content hash (`previous`), so neither
-    // are its bytes, whatever the entry says of its own build.
-    return { ...file.previous, immutable: false };
+    // are its bytes, whatever the entry says of its own build. What the rules set on the name is the
+    // name's, whichever build's bytes answer it, as the rules the edge judges itself are.
+    return {
+      ...file.previous,
+      immutable: false,
+      ...(file.headers !== undefined && { headers: file.headers }),
+      ...(file.assetPrefixHeaders !== undefined && {
+        assetPrefixHeaders: file.assetPrefixHeaders,
+      }),
+    };
   }
   return undefined;
 }

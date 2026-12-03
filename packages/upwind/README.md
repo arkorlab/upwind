@@ -28,14 +28,14 @@ until its host provisions Workflow execution; it does not silently omit their cl
 
 ### 日本語
 
-`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録を渡すと、Cloudflare の
-`WorkflowEntrypoint` クラスを Miniflare で実行します。ステップ、スリープ、イベント待機、
-インスタンス操作とローカルストレージを利用でき、リモートリソースの作成や認証情報は不要です。
-通常のページ配信とは独立してクラスをビルドし、SDK のインポートや名前の参照だけでは実行を開始しません。
+`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録情報を渡すと、Cloudflare の
+`WorkflowEntrypoint` クラスを Miniflare で実行できます。ステップの実行、スリープ、イベントの待機、
+インスタンスの操作、ローカルストレージの利用に、リモートリソースの作成や認証情報の設定は不要です。
+クラスはページ配信用のコードとは別にビルドされます。SDK をインポートしたり、名前でワークフローを取得したりするだけでは、実行は始まりません。
 
-`upwind build` 後の `upwind preview` でも、ビルド済みのクラスと `deploy.storage` に宣言した
-KV・R2・D1 をローカルで実行できます。preview のストレージとインスタンス状態は終了時に破棄します。
-コードの変更を反映するには再ビルドしてください。
+`upwind build` 後に `upwind preview` を実行すると、ビルド済みのクラスをローカルで動かせます。
+`deploy.storage` に宣言した KV・R2・D1 も利用できます。プレビューを終了すると、ストレージのデータと
+ワークフローインスタンスの状態は破棄されます。コードの変更を反映するには再ビルドしてください。
 
 ## Workers AI
 
@@ -65,16 +65,16 @@ service binding under the declared name in `this.env`, rather than the account-w
 
 ### 日本語
 
-`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を明示します。通常の開発とビルドでは
-推論を実行できません。実際の Workers AI を使う場合だけ、自分の Cloudflare アカウントの
+`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を指定してください。通常の設定では、
+開発時もビルド時も推論を実行できません。Workers AI で実際に推論を行う場合は、自分の Cloudflare アカウントの
 `CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を設定し、`upwind dev --remote-ai` を実行します。
-推論はそのアカウントへ課金されます。起動時にモデルの呼び出しや自動ログインは行いません。
-接続や認証が失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
+推論にかかる料金は、そのアカウントに請求されます。起動時にモデルを呼び出したり、自動でログインしたりすることはありません。
+接続や認証に失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
 
-SDK は `run(model, inputs)` のみ提供し、第三引数、AI Gateway、外部プロバイダー、私有 LoRA、
-Batch、WebSocket は提供しません。既定アクセサーは AI が一つの場合に選択し、複数の場合は
-`ai(name)` を使います。有料推論をビルドやプリフェッチで実行しないよう、POST Route Handler から
-明示的に呼び出してください。
+SDK が提供するのは `run(model, inputs)` のみです。第 3 引数、AI Gateway、外部プロバイダー、非公開の LoRA、
+Batch、WebSocket には対応していません。AI バインディングが 1 つなら既定のアクセサーで取得できます。
+複数ある場合は `ai(name)` で名前を指定してください。ビルドやプリフェッチの際に有料の推論が実行されないよう、
+推論は POST Route Handler から明示的に呼び出してください。
 
 `upwind dev` runs a Next.js development server behind upwind's own front door.
 
@@ -92,7 +92,7 @@ arrangement below as well, where the prefix is reserved inside Next.js's own rou
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
-  ✓ Next.js 16.4.6 ready in 1127ms
+  ✓ Next.js 16.5.0 ready in 1127ms
 ```
 
 A deployment has an edge in front of it, and the platform's own paths are the edge's to serve. Under
@@ -121,12 +121,16 @@ everything the old one loaded, so `upwind dev` is two processes — a supervisor
 serves. Exit code 77 means "start me again"; that is Next.js's own `RESTART_EXIT_CODE`, and both a
 change to `next.config` and the error overlay's restart button leave with it.
 
-The third thing that parent does is write `AGENTS.md` (and, before Next.js 16.4, a `CLAUDE.md`
-beside it). Run by an AI coding agent against a project whose agent-rules block is missing or out of
-date, `next dev` writes the current one — the block that says this major is not the Next.js the
-agent was trained on. `upwind dev` asks the project's own Next.js to do exactly that, so the files
-say what that Next.js says, and `agentRules: false` in `next.config` turns it off here as it does
-there.
+The third thing that parent does is keep `AGENTS.md` (and, before Next.js 16.4, a `CLAUDE.md`
+beside it) the way `next dev` keeps it. `next dev` maintains blocks of its own there: the agent-rules
+block, which says this major is not the Next.js the agent was trained on, and from 16.5 a second one,
+telling an agent to follow the upgrade reminders Next.js prints. When each is written is the
+release's call — 16.3 and 16.4 write the rules block only when an AI coding agent runs the server,
+16.5 on every run — and `upwind dev` does not make it: it has the project's own Next.js keep them,
+from 16.4 by calling the very functions `next dev` calls, in the same order and with the same
+switches, so the file ends up as that release's `next dev` would leave it. `agentRules: false` and
+`experimental.agentUpgrade: false` in `next.config` take the blocks out here as they do there; on
+16.3, which never takes the rules block out, `agentRules: false` stops it being written.
 
 The banner says one more thing when it has to: a project whose Next.js is older than the newest
 release carrying security fixes is told so, right under the version line. `upwind` and
@@ -178,7 +182,7 @@ is not working.
 $ curl -s localhost:3000/__upwind
 {
   "upwind": "0.4.0",
-  "next": "16.4.6",
+  "next": "16.5.0",
   "ready": true,
   "address": "http://localhost:3000",
   "prefix": "/__upwind",
@@ -504,7 +508,8 @@ Vercel: each a `GET` of its path on the site, on its schedule, read in UTC.
   250 on Workers Paid, across its Workers.
 - **As Vercel sends them.** A job goes through the edge like a visitor's request, with
   `user-agent: upwind-cron/1.0`, the schedule it fired on in `x-vercel-cron-schedule`, and
-  `Authorization: Bearer <CRON_SECRET>` where `CRON_SECRET` is among `deploy.secrets` with a value.
+  `Authorization: Bearer <CRON_SECRET>` if `deploy.secrets` names `CRON_SECRET` and the environment
+  supplies it, or any `--env-file` sets it.
   It is tried once, and its answer read to its end; nothing is retried, and a run can be missed, so
   a job should not mind running twice or not at all. What it was answered is in the edge's logs.
 - **A rollback reads `CRON_SECRET` as a deploy does**, from the environment where
@@ -569,22 +574,28 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 ```
 upwind dev [directory]
 upwind build [directory]
+upwind start [directory]
 upwind preview [directory]
 upwind deploy [directory]
 upwind deployments [directory]
 upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 upwind destroy [directory] --yes
 
-  -p, --port <port>      Port to listen on, `dev` and `preview` (default: $PORT, else 3000)
-  -H, --hostname <host>  Hostname to bind, `dev` only (default: every interface)
+  -p, --port <port>      Port to listen on, `dev`, `preview` and `start` (default: $PORT, else 3000)
+  -H, --hostname <host>  Hostname to bind, `dev` (default: 127.0.0.1) and `start`
+                         (default: $UPWIND_NODE_HOSTNAME, else 0.0.0.0)
+      --target <target>  Build for `cloudflare` (default) or native `node`
+      --origin <url>     Trusted public origin, `start` only
+      --cache-dir <dir>  Persistent native cache directory, `start` only
+      --keepAliveTimeout <ms>  Idle connection lifetime after an answer, `start` only (default: Node.js's)
       --remote-ai        Enable declared Workers AI bindings, `dev` only
       --check            Ask the build once and stop, rather than serve it, `preview` only
       --crons            Fire the build's cron jobs on their schedules, `preview` only
       --dry-run          Say what a deploy would do and change nothing, `deploy` only
       --build-only       Build for a deploy and stop, `deploy` only
       --prebuilt         Deploy what --build-only built, `deploy` only
-      --env-file <file>  Secrets for the Functions, for `deploy` and `preview`; CRON_SECRET,
-                         for `rollback`; may repeat
+      --env-file <file>  Secrets for the Functions, for `deploy` and `preview`; the server's
+                         environment, for `start`; CRON_SECRET, for `rollback`; may repeat
       --keep <n>         Deployments kept to roll back to, `deploy` only (default: 5)
       --message <text>   What the deployment is noted as, `deploy` only
       --reset-cache-key  Give the runtime cache a new key, `deploy` only
@@ -599,9 +610,9 @@ upwind destroy [directory] --yes
 Under `upwind dev`, a port already in use moves up, up to ten times, as `next dev` does; `upwind
 preview` refuses one, as `next start` does. `next dev`'s other flags —
 `--experimental-https`, `--inspect`, `--turbopack`, `--webpack` — are refused rather than quietly
-ignored; the bundler is Next.js's own default, which is Turbopack, and which is the only one
-`@stayingupwind/adapter` can build. `next build`'s own flags are not forwarded either: a project that
-needs one runs `next build` itself, with the `next.config` above.
+ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag to a production
+build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
+SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
 
 ## Licence
 

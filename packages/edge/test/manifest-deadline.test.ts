@@ -1,4 +1,4 @@
-import { serializeManifest } from '@stayingupwind/core/manifest';
+import { type ProjectManifest, serializeManifest } from '@stayingupwind/core/manifest';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -112,6 +112,210 @@ describe('a cold manifest cannot outlive its backend read budget', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('admits a matching local copy beside KV without starting the durable hedge after it wins', async () => {
+    const test = await fixture();
+    const { manifestId } = test.site;
+    const read = vi.fn(() => Promise.resolve(test.bytes));
+    const accept = vi.fn(
+      (manifest: ProjectManifest) => manifest.projectId === test.site.pointer.projectId,
+    );
+    const verified = vi.fn();
+    const kept: Promise<void>[] = [];
+    const options = {
+      manifestCopy: { read, accept, verified },
+      keep(work: Promise<void>) {
+        kept.push(work);
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      const result = await getManifest(test.bindings, test.runtime, manifestId, options);
+
+      expect(result.kind).toBe('found');
+      expect(accept.mock.calls[0]?.[0]).toBe(test.runtime.memory.manifests.get(manifestId));
+      expect(test.get).toHaveBeenCalledBefore(read);
+      expect(verified).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(HEDGE_MS);
+
+      expect(test.getObject).not.toHaveBeenCalled();
+
+      await getManifest(test.bindings, test.runtime, manifestId, options);
+
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(accept).toHaveBeenCalledTimes(1);
+      expect(test.get).toHaveBeenCalledTimes(1);
+    } finally {
+      test.release();
+
+      await Promise.all(kept);
+    }
+  });
+
+  it('uses the verified prefetched bytes while the local copy and regular store are pending', async () => {
+    const test = await fixture();
+    const { manifestId } = test.site;
+    const waiting = Promise.withResolvers<undefined>();
+    const read = vi.fn((_id: string, signal: AbortSignal) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          waiting.resolve(undefined);
+        },
+        { once: true },
+      );
+      return waiting.promise;
+    });
+    const prefetched = { read: vi.fn(() => Promise.resolve(test.bytes)), used: vi.fn() };
+    const verified = vi.fn();
+    try {
+      const result = await getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read, prefetched, verified },
+      });
+
+      expect(result.kind).toBe('found');
+      expect(test.get).toHaveBeenCalledBefore(prefetched.read);
+      expect(prefetched.used).toHaveBeenCalledTimes(1);
+      expect(verified).toHaveBeenCalledWith(manifestId, test.bytes, expect.anything());
+      expect(read.mock.calls[0]?.[1].aborted).toBe(true);
+      expect(test.getObject).not.toHaveBeenCalled();
+    } finally {
+      test.release();
+    }
+  });
+
+  it('retains the local candidate when the prefetched bytes fail the selected digest', async () => {
+    const test = await fixture();
+    const { manifestId } = test.site;
+    const local = Promise.withResolvers<ArrayBuffer>();
+    const refused = Promise.withResolvers<undefined>();
+    vi.spyOn(console, 'warn').mockImplementation(() => {
+      refused.resolve(undefined);
+    });
+    const prefetched = { read: () => Promise.resolve(Uint8Array.of(123, 125)), used: vi.fn() };
+    try {
+      const result = getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read: () => local.promise, prefetched },
+      });
+      await refused.promise;
+      local.resolve(test.bytes);
+
+      expect((await result).kind).toBe('found');
+      expect(prefetched.used).not.toHaveBeenCalled();
+    } finally {
+      test.release();
+    }
+  });
+
+  it.each([
+    ['missing', () => null],
+    ['found', (bytes: ArrayBuffer) => bytes],
+  ] as const)(
+    'lets the regular stores report %s after the host declines a digest-valid local copy',
+    async (outcome, regular) => {
+      const test = await fixture();
+      const { manifestId } = test.site;
+      const declined = Promise.withResolvers<undefined>();
+      const accept = vi.fn((manifest: ProjectManifest) => {
+        declined.resolve(undefined);
+        return manifest.projectId === 'different-project';
+      });
+      const read = () => Promise.resolve(test.bytes);
+      const waiting = getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read, accept },
+      });
+      try {
+        await declined.promise;
+
+        expect(test.runtime.memory.manifests.get(manifestId)).toBeUndefined();
+        expect(test.runtime.memory.absentManifests.get(manifestId)).toBeUndefined();
+
+        test.kv.resolve(regular(test.bytes));
+
+        expect((await waiting).kind).toBe(outcome);
+        expect(accept).toHaveBeenCalledTimes(1);
+      } finally {
+        test.release();
+      }
+    },
+  );
+
+  it.each([
+    [
+      'found',
+      (test: Awaited<ReturnType<typeof fixture>>) => {
+        test.kv.resolve(test.bytes);
+      },
+      1,
+    ],
+    [
+      'unavailable',
+      (test: Awaited<ReturnType<typeof fixture>>) => {
+        test.kv.reject(new Error('backend unavailable'));
+      },
+      0,
+    ],
+  ] as const)(
+    'lets a regular %s answer cancel a stalled local copy',
+    async (outcome, settle, writes) => {
+      const test = await fixture();
+      const { manifestId } = test.site;
+      const cancelled = vi.fn();
+      const read = (_id: string, signal: AbortSignal): Promise<undefined> => {
+        return new Promise((resolve) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              cancelled();
+              resolve(undefined);
+            },
+            { once: true },
+          );
+        });
+      };
+      const verified = vi.fn();
+      const result = getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read, verified },
+      });
+      settle(test);
+      try {
+        expect((await result).kind).toBe(outcome);
+        expect(cancelled).toHaveBeenCalledTimes(1);
+        expect(verified).toHaveBeenCalledTimes(writes);
+        expect(test.runtime.memory.absentManifests.get(manifestId)).toBeUndefined();
+      } finally {
+        test.release();
+      }
+    },
+  );
+
+  it('rejects different bytes from the local copy and retains the verified regular answer', async () => {
+    const test = await fixture();
+    const { manifestId } = test.site;
+    const wrong = Uint8Array.of(123, 125);
+    const verified = vi.fn();
+    const read = vi.fn(() => Promise.resolve(wrong));
+    const refused = Promise.withResolvers<undefined>();
+    vi.spyOn(console, 'warn').mockImplementation(() => {
+      refused.resolve(undefined);
+    });
+    try {
+      const waiting = getManifest(test.bindings, test.runtime, manifestId, {
+        manifestCopy: { read, verified },
+      });
+      await refused.promise;
+
+      expect(test.runtime.memory.absentManifests.get(manifestId)).toBeUndefined();
+
+      test.kv.resolve(test.bytes);
+
+      expect((await waiting).kind).toBe('found');
+      expect(verified).toHaveBeenCalledWith(manifestId, test.bytes, expect.anything());
+    } finally {
+      test.release();
+    }
   });
 
   it.each(['missing', 'stalled'] as const)(

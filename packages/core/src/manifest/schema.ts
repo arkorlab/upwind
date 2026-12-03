@@ -1,5 +1,7 @@
 import { artifactRefSchema, sha256HexSchema, shellEncodingsSchema } from '../artifact/artifact.ts';
 import {
+  documentRewriteHintSchema,
+  rootRewriteHintSchema,
   routeGatesSchema,
   routeHasSchema,
   routerReferencesSchema,
@@ -46,6 +48,11 @@ const PAGES_FALLBACK_PRIVACY = 3;
  * fallback authority could serve a loading shell without generating its concrete member. Version-3
  * `staticPages` members require the same reader even without a loading table. Ordinary manifests
  * keep 6 or 7; earlier readers refuse the unsupported version.
+ *
+ * 9: the stored tables may also hold build tags and segment descriptors. Their references need
+ * a version-9 reader. The optional writer keeps the build's earlier format when it saves no bytes.
+ *
+ * 10: a split build can store exact path membership and Function ownership together.
  */
 /** The unchanged writer version for manifests that use canonical static-file keys. */
 export const MANIFEST_SCHEMA_VERSION = 6;
@@ -53,6 +60,8 @@ export const MANIFEST_SCHEMA_VERSION = 6;
 export const REQUEST_FILE_KEYS_SCHEMA_VERSION = 7;
 /** Paired Pages members and loading classes require a reader that understands version three. */
 export const PAGES_FALLBACK_SCHEMA_VERSION = 8;
+export const COMPACT_TABLES_SCHEMA_VERSION = 9;
+export const EXACT_ROUTING_SCHEMA_VERSION = 10;
 /** The first version a manifest may store what its routes repeat in `tables` at (above). */
 export const TABLES_SCHEMA_VERSION = 6;
 /** The version before, which `routerReferences` was first published at. */
@@ -75,6 +84,8 @@ export const READ_MANIFEST_SCHEMA_VERSIONS = [
   ...CANONICAL_FILE_SCHEMA_VERSIONS,
   REQUEST_FILE_KEYS_SCHEMA_VERSION,
   PAGES_FALLBACK_SCHEMA_VERSION,
+  COMPACT_TABLES_SCHEMA_VERSION,
+  EXACT_ROUTING_SCHEMA_VERSION,
 ] as const;
 const HTTP_OK = 200;
 
@@ -399,6 +410,30 @@ export const staticFileEntrySchema = staticFileBytesSchema
      * for the name by their deployment, and get the bytes that deployment gave it.
      */
     previous: staticFileBytesSchema.extend({ deploymentId: z.string().min(1) }).optional(),
+    /**
+     * What the rules of `next.config` with no condition set on the file, for a build whose rules
+     * the edge does not judge on each request (one with `i18n`): judged against the path Next.js's
+     * router matches when the manifest was written (`shippedFileHeadersOf`), each name lowercased,
+     * and laid on the file's answer as a rule the edge judges itself is — over its own lifetime and
+     * its type, never over what describes its bytes on the wire (`SHIPPED_FILE_ENTITY_HEADERS`).
+     * Absent where the rules set nothing, and for every file of a build whose rules the edge judges
+     * itself; present on any file only beside `staticFileHeaders`.
+     *
+     * A reader that does not know the field drops it, and serves the file without them, as every
+     * file of such a build was served before the field existed — which is why it is no schema
+     * version (see `MANIFEST_SCHEMA_VERSION`). Stored by its place in the manifest's `tables`, as a
+     * route's headers are (`stored.ts`).
+     */
+    headers: z.record(z.string(), z.string()).optional(),
+    /**
+     * The same, for the file asked for under the application's asset prefix
+     * (`staticFileAssetPrefix`), which is how its pages ask for every file of its `_next`: the
+     * rules are judged on the path asked for, and one written for `/assets/_next/static/:path*` or
+     * for `/_next/static/:path*` sets its headers on that spelling alone. Present only where the
+     * two spellings are set different headers — an empty record where the prefixed one is set none
+     * — and absent where they agree, which a rule over every path leaves them doing.
+     */
+    assetPrefixHeaders: z.record(z.string(), z.string()).optional(),
   })
   .superRefine((entry, ctx) => {
     // On the manifest's own build, `dplOnly` would name no deployment to answer, and a reader that
@@ -487,6 +522,8 @@ export type DynamicRoute = z.infer<typeof dynamicRouteSchema>;
  */
 const reservedRouteSchema = middlewareMatcherSchema.extend({
   beforeFiles: z.literal(true).optional(),
+  /** An internal afterFiles destination used only to select the first split Function to ask. */
+  dispatchDestination: z.string().startsWith('/').optional(),
 });
 export type ReservedRoute = z.infer<typeof reservedRouteSchema>;
 /** Pathnames Next.js resolves exactly, ahead of its dynamic routes, that hold no shell. */
@@ -599,6 +636,10 @@ const projectFields = {
   pagesFallbacks: z.record(z.string().startsWith('/'), pagesFallbackEntrySchema).optional(),
   /** The application's middleware matchers: a document these match is not served without it. */
   middleware: middlewareConfigSchema.optional(),
+  /** A concrete, resumable document the build proved for a speculative root rewrite read. */
+  rootRewriteHint: rootRewriteHintSchema.optional(),
+  /** Optional segment prefixes for preparing a generated document while middleware runs. */
+  documentRewriteHint: documentRewriteHintSchema.optional(),
   /**
    * The application's dynamic routes in Next.js's own order, so a pathname no exact route names
    * can still be served the shell of the class it belongs to — and only when Next.js itself
@@ -676,6 +717,18 @@ const projectFields = {
    * before it was published, whose reader leaves that spelling to the Function.
    */
   staticFileTrailingSlash: z.literal(true).optional(),
+  /**
+   * Some file stores the headers the rules set on it (`StaticFileEntry.headers`, and
+   * `assetPrefixHeaders`), and a stored manifest names them by their place in its `tables`: what a
+   * reader asks before it looks at any
+   * file, so that a manifest whose files store none — every one but a build with `i18n`'s, and every
+   * one from before the field — costs its reading and its charge nothing more than it did
+   * (`fromStoredManifest`, `manifestCharge`). Written from the files by whatever builds the manifest
+   * (`buildProjectManifest`).
+   *
+   * A reader that does not know the field drops it, as it drops the files' headers it stands for.
+   */
+  staticFileHeaders: z.literal(true).optional(),
   /**
    * What Next.js's router reads of a request's path as it is written, before it decodes anything:
    * the base path, and in an application with `i18n`, the locale behind it — every one of its
@@ -758,7 +811,11 @@ export const projectManifestSchema = z.discriminatedUnion('schemaVersion', [
     }),
   z.object({
     ...manifestFields,
-    schemaVersion: z.literal(PAGES_FALLBACK_SCHEMA_VERSION),
+    schemaVersion: z.literal([
+      PAGES_FALLBACK_SCHEMA_VERSION,
+      COMPACT_TABLES_SCHEMA_VERSION,
+      EXACT_ROUTING_SCHEMA_VERSION,
+    ]),
     ...projectFields,
     staticFileRequestKeys: z.literal(true).optional(),
   }),
