@@ -760,7 +760,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         config.supportsImmutableAssets = true;
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
-          checkCustomWebpackChunks(config, projectDir);
+          checkCustomWebpackChunks(config);
           renderInOneProcessForStorage(config);
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.

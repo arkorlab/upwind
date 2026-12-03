@@ -47,7 +47,10 @@ async function heldPage(
         if (sawShell || length < shell.length) continue;
         const initial = Buffer.concat(chunks);
         assert.deepEqual(initial.subarray(0, shell.length), shell);
-        assert.ok(!initial.includes(`<span>${HELD_VISITOR}</span>`), 'Visitor HTML preceded release');
+        assert.ok(
+          !initial.includes(`<span>${HELD_VISITOR}</span>`),
+          'Visitor HTML preceded release',
+        );
         waitingFor = 'the continuation fetch';
         await Promise.race([entered, expired.promise]);
         sawShell = true;
