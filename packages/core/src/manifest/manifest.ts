@@ -97,6 +97,8 @@ export interface BuildProjectManifestInput {
   readonly htmlLimitedBots?: string | undefined;
   /** Whether the build's Next.js streams a partially prerendered page to crawlers it lists not. */
   readonly crawlersStreamed?: boolean | undefined;
+  /** Whether the build leaves the agents its list names to the stored document (Next.js 16.5). */
+  readonly htmlLimitedBotPrerenders?: boolean | undefined;
   readonly staticFileLocales?: StaticFileLocales | undefined;
   readonly staticFileAssetPrefix?: StaticFileAssetPrefix | undefined;
   readonly staticFileRequestKeys?: boolean | undefined;
@@ -113,13 +115,17 @@ export interface BuildProjectManifestInput {
   readonly cache?: ManifestCache | undefined;
 }
 
-/** Who the application sends blocking metadata to, and whether its Next.js streams to the rest. */
+/**
+ * Who the application sends blocking metadata to, whether its Next.js streams to the rest, and
+ * whether its routes leave those it sends it to to the stored document.
+ */
 function crawlerFields(
   input: BuildProjectManifestInput,
-): Pick<ProjectManifest, 'htmlLimitedBots' | 'crawlersStreamed'> {
+): Pick<ProjectManifest, 'htmlLimitedBots' | 'crawlersStreamed' | 'htmlLimitedBotPrerenders'> {
   return {
     ...(input.htmlLimitedBots !== undefined && { htmlLimitedBots: input.htmlLimitedBots }),
     ...(input.crawlersStreamed === true && { crawlersStreamed: true as const }),
+    ...(input.htmlLimitedBotPrerenders === true && { htmlLimitedBotPrerenders: true as const }),
   };
 }
 

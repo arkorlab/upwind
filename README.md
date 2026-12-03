@@ -306,6 +306,28 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 
 The adapter's README lists [every field it reads from Next.js](packages/adapter/README.md) and what that field becomes in the bundle. The patches it applies to Next.js's output are listed in [`packages/adapter/src/patches/index.ts`](packages/adapter/src/patches/index.ts).
 
+### Crawlers and link previews
+
+**An HTML-limited bot is sent a page's metadata in its `<head>`.** It is a crawler or a link preview that reads only the HTML it is sent: one on Next.js's own list (Bingbot, Twitterbot, Slackbot, `facebookexternalhit` and others), or one your [`htmlLimitedBots`][html-limited-bots] names in its place, tested anywhere in the user agent, in any case. Every other visitor, Googlebot included — it runs a browser — is streamed the metadata after the shell. What such a bot is served depends on the Next.js you build with:
+
+| Next.js   | An HTML-limited bot on a partially prerendered page                                                                                                                                                                                      |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 16.2      | Rendered whole by the Function, as is every crawler, Googlebot included                                                                                                                                                                  |
+| 16.3–16.4 | Rendered whole by the Function; every other crawler is served the shell from storage                                                                                                                                                     |
+| 16.5      | Served the stored document, the shell and the rest, like any visitor, unless that document went out without its metadata (`x-next-prelude-metadata: 0`); only then is the page rendered whole for it, and nothing of that render is kept |
+
+A page the build finished is served from storage to every visitor on every version. On 16.5 the adapter asks for the last row (`supportsHtmlLimitedBotPrerenders`) only with Cache Components on and a list the edge can run itself; otherwise the build keeps the 16.3–16.4 behaviour. A route segment or a payload the client router fetches is never withheld from anyone.
+
+The limits:
+
+- **512 characters.** The edge tests a list of your own against a user agent up to 512 characters long, and takes a longer one for a bot, leaving it to the Function, which tests it as Next.js does. Next.js's own list is tested at any length.
+- **1024 characters.** From 16.5, Next.js takes a longer user agent for no bot at all, and so does the Function.
+- **4096 bytes.** On 16.5, a list longer than 4096 bytes in UTF-8 keeps the 16.3–16.4 behaviour, as does one the edge cannot run itself: one that does not compile, or whose cost the length of a user agent does not bound. Under a list the edge cannot run, every visitor that names a user agent is rendered whole by the Function, whichever it names.
+
+**You can see which pages this applies to.** A document whose shell went out without its metadata carries `x-next-prelude-metadata: 0` on the response, as Next.js answers with it; the metadata it is missing is streamed after the shell to every other visitor.
+
+[html-limited-bots]: https://nextjs.org/docs/app/api-reference/config/next-config-js/htmlLimitedBots
+
 ### Caching
 
 **The cache is the host's, and it is chosen at build time.** The runtime hands every cache read and write — except those your own handlers take (below) — to a module the host names in an adapter of its own, `createAdapter({ cacheHostModule })`. The default adapter names none. `upwind build` names Upwind's runtime cache to it through the environment, so its bundle keeps a cache wherever one is bound: under `upwind preview`, and when deployed by `upwind deploy`. Where none is bound, and in a bundle from a plain `next build`, the app serves what the build produced and revalidates nothing.

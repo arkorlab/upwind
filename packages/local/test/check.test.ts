@@ -1811,6 +1811,7 @@ type HeldOtherwise = {
       | 'spelledPrefix'
       | 'htmlLimitedBots'
       | 'crawlersStreamed'
+      | 'htmlLimitedBotPrerenders'
       | 'cache'
   ]?: ProjectManifest[Field] | undefined;
 } & { readonly routes?: ProjectManifest['routes'] };
@@ -9033,16 +9034,22 @@ describe('what the check makes of the middleware', () => {
       const result = await checkStack(
         stackOf([], files, {
           htmlLimitedBots: 'Chrome',
-          held: { cache: undefined, htmlLimitedBots: undefined, crawlersStreamed: true },
+          held: {
+            cache: undefined,
+            htmlLimitedBots: undefined,
+            crawlersStreamed: true,
+            htmlLimitedBotPrerenders: true,
+          },
         }),
       );
 
       expect(result.failures.map((failure) => failure.path)).toStrictEqual([
         'htmlLimitedBots',
         'crawlersStreamed',
+        'htmlLimitedBotPrerenders',
         'cache',
       ]);
-      expect(result.failures[2]?.reason).toBe(
+      expect(result.failures[3]?.reason).toBe(
         `held by the manifest the edge serves by with cache null, not the {"keySchemaVersion":${String(KEY_SCHEMA_VERSION)},"scopeId":"dpl_site"} a deploy derives from the build`,
       );
     });

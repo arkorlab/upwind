@@ -13,6 +13,7 @@ import {
 import { servable } from './cache/servable.ts';
 import { foundDynamic } from './dynamic-misses.ts';
 import type { GenerationSource } from './generation-source.ts';
+import { type Withheld, withheldFrom } from './incoming.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
 import { withHeadersChanged } from './reframe.ts';
 import {
@@ -52,6 +53,27 @@ export interface Want {
   readonly url: string;
   /** A static RSC prefetch may use the captured payload without rendering its dynamic holes. */
   readonly prefetch?: boolean | undefined;
+  /**
+   * Whether a document stored with these headers is withheld from the visitor, who is sent the
+   * page rendered whole instead (`withheldOf`): asked of a document alone, never of a payload or a
+   * segment. Absent where no stored document is withheld from anyone.
+   */
+  readonly withheld?: Withheld | undefined;
+}
+
+/**
+ * Who the documents this deployment stores are withheld from: where its build serves the agents
+ * `htmlLimitedBots` names the stored document (`htmlLimitedBotPrerenders`, Next.js 16.5), a
+ * document that went out without its metadata, from a visitor Next.js sends blocking metadata to
+ * (`withheldFrom`) — whom Next.js's own platform renders the page whole for, and keeps nothing of.
+ * `undefined` on a deployment whose build kept the list's condition in its routes: such a visitor is
+ * rendered whole before any document is looked at (`serveDocument`).
+ */
+export function withheldOf(input: RoutedInput, store: Store): Withheld | undefined {
+  const { config } = store.manifest;
+  return config.htmlLimitedBotPrerenders === true
+    ? withheldFrom(input.request, config.htmlLimitedBots)
+    : undefined;
 }
 
 export interface Answer extends Want {
@@ -107,7 +129,11 @@ function renderedOutput(
     : render.html;
 }
 
-/** The visitor's answer from a render; `undefined` when the render has no such output. */
+/**
+ * The visitor's answer from a render; `undefined` when the render has no such output. A document
+ * the render made that is withheld from the visitor (`Want.withheld`) is not sent: the page is
+ * rendered whole for them instead, and that render is answered.
+ */
 export async function answerFromRender(
   input: RoutedInput,
   handler: NodeHandler,
@@ -117,6 +143,10 @@ export async function answerFromRender(
   const resumed = resumeRsc(input, handler, want, render.postponed);
   if (resumed !== undefined) {
     return resumed;
+  }
+  // Rendered as the request came, with nothing to resume and nothing kept.
+  if (want.representation === 'html' && want.withheld?.(render.headers) === true) {
+    return resume({ input, handler, postponed: undefined, url: want.url });
   }
   const body = renderedOutput(render, want.representation);
   if (body === undefined) {
@@ -177,7 +207,11 @@ export function resumeRsc(
 
 /** What the edge asks for on a document's behalf: the document itself. */
 export function documentWant(input: RoutedInput, store: Store, route: string): Want {
-  return { representation: 'html', url: resumeUrlOf(store, route, input.request) };
+  return {
+    representation: 'html',
+    url: resumeUrlOf(store, route, input.request),
+    withheld: withheldOf(input, store),
+  };
 }
 
 /**

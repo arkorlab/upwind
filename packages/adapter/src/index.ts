@@ -15,7 +15,7 @@ import {
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
 import { SECURITY_RELEASE_URL, securityFloorOf } from '@stayingupwind/core/next';
-import type { AdapterOutput, NextAdapter, NextAdapterCapabilities } from 'next';
+import type { AdapterOutput, NextAdapter } from 'next';
 
 import {
   type AppFunctions,
@@ -33,6 +33,7 @@ import {
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
+import { declaredCapabilities } from './capabilities.ts';
 import {
   type BuildContext,
   bundleRouting,
@@ -177,6 +178,7 @@ async function onBuildComplete(
   ctx: BuildContext,
   options: AdapterOptions,
   edgeHosts: readonly string[],
+  botPrerenders: boolean,
 ): Promise<void> {
   const exported = isStaticExport(ctx.config);
   if (!exported) {
@@ -274,7 +276,7 @@ async function onBuildComplete(
     deploymentId: id,
     nextVersion: ctx.nextVersion,
     buildId: ctx.buildId,
-    config: bundleConfig(ctx.config, await imagesConfig(ctx)),
+    config: bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders),
     routing,
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints,
@@ -742,6 +744,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
   checkSplitOptions(options.functions?.split);
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
+  // What `getCapabilities` answered, for `onBuildComplete` to hold the build's outputs to.
+  const capabilities = declaredCapabilities();
   return {
     name: 'upwind',
     // Asked once by Next.js 16.5, after `modifyConfig` and before it writes the outputs, and read
@@ -749,7 +753,9 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     // `supportsPrerenderMethodBypass` has an App Router page's prerender bypassed on `POST` in place
     // of a Server Action's header and a multipart body, a condition the bundle leaves out
     // (`carriedBypassFor`): no prerender is served to anything but a read, on either target.
-    getCapabilities: (): NextAdapterCapabilities => ({ supportsPrerenderMethodBypass: true }),
+    // `supportsHtmlLimitedBotPrerenders` has the list's user-agent condition left out instead, where
+    // the edge and the runtime can judge the list themselves (`servesBotsFromPrerenders`).
+    getCapabilities: ({ config }) => capabilities.declare(config),
     async modifyConfig(config, context) {
       const { phase } = context;
       const projectDir = projectDirOf(context);
@@ -792,12 +798,13 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       return config;
     },
     async onBuildComplete(ctx) {
+      const botPrerenders = capabilities.botPrerendersOf(ctx);
       if (target === 'node') {
         const { emitNativeDeployment } = await import('./native/emit.ts');
-        await emitNativeDeployment(ctx, options);
+        await emitNativeDeployment(ctx, { ...options, botPrerenders });
         return;
       }
-      await onBuildComplete(ctx, options, edgeHosts);
+      await onBuildComplete(ctx, options, edgeHosts, botPrerenders);
     },
   };
 }

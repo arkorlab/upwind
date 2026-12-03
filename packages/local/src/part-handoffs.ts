@@ -408,7 +408,8 @@ function unheldHandoffFailure(stack: CheckedStack, part: Part, read: HandedOn): 
  * Why a part handed on for Next.js to render itself (`bypass-for`) should not have been: its route's
  * `bypassFor` holds not for the request as the middleware left it — on the route it left it on — nor
  * does a draft mode's cookie stand (`bypassed` in the edge); nor, for a member of a class, is its
- * agent sent blocking metadata (`serveMemberWithoutShell`).
+ * agent sent blocking metadata (`serveMemberWithoutShell`), but where the build leaves such agents
+ * to the stored document.
  */
 function bypassHandoffFailure(
   stack: CheckedStack,
@@ -425,7 +426,12 @@ function bypassHandoffFailure(
     decided?.kind === 'continue'
       ? decided.requestHeaders.get('user-agent')
       : (read.asked['user-agent'] ?? null);
-  const blocking = route.pathname.includes('[') && wantsBlockingMetadata(agent, stack.manifest);
+  // Where the build leaves the list's agents to the stored document (`htmlLimitedBotPrerenders`),
+  // none is handed on for it here: the member's record decides, and the reason is `bot`.
+  const blocking =
+    stack.manifest.htmlLimitedBotPrerenders !== true &&
+    route.pathname.includes('[') &&
+    wantsBlockingMetadata(agent, stack.manifest);
   return blocking || bypassedFor(stack, { ...part, route }, read)
     ? undefined
     : "for its route's bypassFor, which holds not for the request, nor does a draft mode's cookie stand";
