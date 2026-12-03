@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { BuildOptions } from '../../src/build/args.ts';
 import { spawnBuild } from '../../src/build/run.ts';
 import { ADAPTER_PATH_ENV } from '../../src/dev/adapter.ts';
 import { projectWith } from '../deploy/project.ts';
@@ -29,29 +30,28 @@ describe('the split routing available to a CLI build', () => {
         env: { NODE_ENV: 'production' as const },
         extraEnv: { UPWIND_CACHE_HOST_MODULE: '/test/host' },
       };
-      const capabilities = async (): Promise<unknown> =>
-        JSON.parse(await readFile(path.join(projectDir, 'capabilities'), 'utf8'));
+      const capabilities = async (options: BuildOptions, forDeploy = false): Promise<unknown> => {
+        await expect(spawnBuild(options, { ...run, forDeploy })).resolves.toBe(0);
 
-      await expect(spawnBuild({ projectDir }, run)).resolves.toBe(0);
-      await expect(capabilities()).resolves.toStrictEqual({ routing: '1' });
-      await expect(spawnBuild({ projectDir }, { ...run, forDeploy: true })).resolves.toBe(0);
-      await expect(capabilities()).resolves.toStrictEqual({ routing: '1', deploySplit: '1' });
-      await expect(spawnBuild({ projectDir, target: 'node' }, run)).resolves.toBe(0);
-      await expect(capabilities()).resolves.toStrictEqual({});
+        return JSON.parse(await readFile(path.join(projectDir, 'capabilities'), 'utf8'));
+      };
+      const deploy = { routing: '1', deploySplit: '1' };
+
+      await expect(capabilities({ projectDir })).resolves.toStrictEqual({ routing: '1' });
+      await expect(capabilities({ projectDir }, true)).resolves.toStrictEqual(deploy);
+      await expect(capabilities({ projectDir, target: 'node' })).resolves.toStrictEqual({});
 
       vi.stubEnv(
         ADAPTER_PATH_ENV,
         path.join(projectDir, 'node_modules/@stayingupwind/adapter/index.js'),
       );
-      await expect(spawnBuild({ projectDir }, { ...run, forDeploy: true })).resolves.toBe(0);
-      await expect(capabilities()).resolves.toStrictEqual({ routing: '1', deploySplit: '1' });
+
+      await expect(capabilities({ projectDir }, true)).resolves.toStrictEqual(deploy);
 
       vi.stubEnv(ADAPTER_PATH_ENV, '/another/adapter.js');
 
-      await expect(spawnBuild({ projectDir }, run)).resolves.toBe(0);
-      await expect(capabilities()).resolves.toStrictEqual({});
-      await expect(spawnBuild({ projectDir }, { ...run, forDeploy: true })).resolves.toBe(0);
-      await expect(capabilities()).resolves.toStrictEqual({});
+      await expect(capabilities({ projectDir })).resolves.toStrictEqual({});
+      await expect(capabilities({ projectDir }, true)).resolves.toStrictEqual({});
     } finally {
       await rm(projectDir, { recursive: true, force: true });
     }
