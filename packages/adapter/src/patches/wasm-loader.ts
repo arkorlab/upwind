@@ -1,4 +1,5 @@
 import { jsLiteral } from '../codegen.ts';
+import { inlineWasmRegistration } from './inline-wasm-loader.ts';
 import { type Patch, Rewrite } from './types.ts';
 
 /**
@@ -176,7 +177,7 @@ function loaderAt(source: string, read: number): LoaderRegistration | undefined 
 function loaderRegistrations(source: string): LoaderRegistration[] {
   const found = new Map<number, LoaderRegistration>();
   for (const read of source.matchAll(READS_A_FILE)) {
-    const registration = loaderAt(source, read.index);
+    const registration = inlineWasmRegistration(source, read.index) ?? loaderAt(source, read.index);
     if (registration !== undefined) {
       found.set(registration.at, registration);
     }

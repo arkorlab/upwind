@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+
 import { isNodeContainerFunction, MAX_APP_FUNCTIONS } from '@stayingupwind/core/bundle';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -162,21 +164,21 @@ function load(...owners: string[]): NativeLoad[] {
   ];
 }
 
-function layOutGo(paths: string[], isolateGoRoutes: boolean, budget?: typeof BUDGET) {
+function layOutGo(paths: string[], isolateWasmRoutes: boolean, budget?: typeof BUDGET) {
   const routes = paths.map((id) => route(id));
   const all = manifest(routes);
   const entrypoints = all.entrypoints.map((entry) =>
     entry.id.startsWith('/go') ? { ...entry, runtime: 'go' as const } : entry,
   );
   return layOutAppFunctions(
-    { ...context(routes), goRoutes: true, isolateGoRoutes },
+    { ...context(routes), goRoutes: true, isolateWasmRoutes },
     { ...all, entrypoints },
     budget,
     { weighOnly: false },
   );
 }
 
-describe('the Go Function owner', () => {
+describe('the Wasm Function owners', () => {
   beforeEach(() => {
     vi.mocked(buildFunction).mockReset().mockImplementation(worker);
   });
@@ -221,6 +223,43 @@ describe('the Go Function owner', () => {
     const result = await layOutGo(paths, enabled);
 
     expect(result.built.map((item) => item.name)).toStrictEqual(['app']);
+  });
+
+  it.each([
+    { js: ['/js'], enabled: true, owners: [['/js'], ['/go'], ['/rust', '/404']] },
+    { js: [], enabled: true, owners: [['/go'], ['/rust', '/404']] },
+    { js: ['/js'], enabled: false, owners: [['/js', '/go', '/rust', '/404']] },
+  ])('places Rust and Go routes with split routing $enabled and JS paths $js', async (test) => {
+    const wasmFile = fileURLToPath(
+      new URL('../../../fixtures/next-minimal/wasm/add.wasm', import.meta.url),
+    );
+    const routes = [...test.js, '/go', '/rust', '/404'].map((id) => {
+      return {
+        ...route(id),
+        wasm: id === '/rust' || id === '/404' ? [wasmFile] : [],
+      };
+    });
+    const all = manifest(routes);
+    const entrypoints = all.entrypoints.map((entry) => {
+      if (entry.id === '/go') return { ...entry, runtime: 'go' as const };
+      if (entry.id === '/rust' || entry.id === '/404')
+        return { ...entry, sourceLanguage: 'rust' as const };
+      return entry;
+    });
+    const built = await layOutAppFunctions(
+      { ...context(routes), goRoutes: true, isolateWasmRoutes: test.enabled, wasm: [wasmFile] },
+      { ...all, entrypoints },
+      undefined,
+      { weighOnly: false },
+    );
+    const calls = vi.mocked(buildFunction).mock.calls.map(([input]) => input);
+
+    expect(calls.map((input) => input.entries.map(({ id }) => id))).toStrictEqual(test.owners);
+    expect(calls.map((input) => input.wasm.hasCandidates)).toStrictEqual(
+      test.owners.map((ids) => ids.includes('/rust')),
+    );
+    expect(new Set(calls.map((input) => input.runtimeManifest)).size).toBe(1);
+    expect(built.built).toHaveLength(test.owners.length);
   });
 
   it('preserves the JS size budget with one reserved Go owner and consistent final manifests', async () => {
@@ -420,7 +459,7 @@ describe('native Function reserved layout', () => {
         paths.includes(entry.id) ? { ...entry, runtime: 'go' as const } : entry,
       );
       const result = await nativeFunctionLayout(
-        { ...context(routes), goRoutes: true, isolateGoRoutes: true },
+        { ...context(routes), goRoutes: true, isolateWasmRoutes: true },
         { ...input, entrypoints },
         { budget: undefined, loads: load('/native'), weighOnly: false },
       );

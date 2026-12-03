@@ -11,6 +11,7 @@ import {
   type GoRouteSource,
 } from './go-routes/compiler.ts';
 import { adapterRoot } from './native/adapter-root.ts';
+import { readRustSourcePages } from './rust-routes/entries.ts';
 
 interface GoInputs {
   readonly routes: readonly GoRouteSource[];
@@ -111,7 +112,9 @@ export async function collectWorkerEntrypoints(
   const routes = outputs.appRoutes.filter(
     (route): route is GoRouteOutput => route.runtime === 'go',
   );
-  if (goProxy === undefined && routes.length === 0) return collectEntrypoints(outputs);
+  const rust = await readRustSourcePages(ctx.projectDir);
+  if (goProxy === undefined && routes.length === 0)
+    return collectEntrypoints(outputs, undefined, rust);
   const app =
     routes.length === 0
       ? undefined
@@ -121,7 +124,7 @@ export async function collectWorkerEntrypoints(
           outDir,
         );
   return {
-    ...collectEntrypoints(outputs, app?.entries),
+    ...collectEntrypoints(outputs, app?.entries, rust),
     ...(app !== undefined && { goRoutes: true }),
     ...(goProxy !== undefined && { goProxy }),
   };

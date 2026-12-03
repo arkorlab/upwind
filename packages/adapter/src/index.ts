@@ -69,12 +69,13 @@ import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
+import { configureRustRoutes } from './rust-routes/development.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import {
   buildSplitBudget,
   checkSplitOptions,
   type FunctionRoutingOptions,
-  isolateGoRoutes,
+  isolateWasmRoutes,
 } from './split.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
@@ -314,7 +315,7 @@ async function onBuildComplete(
     middleware: placement.app,
     hasGoProxy,
     ...collected,
-    isolateGoRoutes: isolateGoRoutes(options.functions, projectConfig.split),
+    isolateWasmRoutes: isolateWasmRoutes(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,
@@ -670,7 +671,7 @@ export interface AdapterOptions {
   /**
    * How the application's routes are spread across app Functions.
    *
-   * A host with split routing places a mixed application's Go routes in a dedicated Worker.
+   * A host with split routing places a mixed application's Rust and Go routes in separate Workers.
    * `split` additionally lets a large application run as several Workers by size: the build makes
    * the one Function and weighs it, and when it is past `maxMiB` — or its code is past
    * `maxCodeMiB`, which is what a Function's start is spent compiling — it plans the routes into as
@@ -747,6 +748,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     async modifyConfig(config, context) {
       const { phase } = context;
       const projectDir = projectDirOf(context);
+      await configureRustRoutes(config, phase, projectDir);
       if (phase === 'phase-development-server') {
         // `/__upwind` belongs to `upwind dev`, which is in front of this server. See `dev-prefix.ts`
         // for why a front door that already holds the path still wants the reservation, and why

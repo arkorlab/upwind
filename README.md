@@ -288,6 +288,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 | `next/image`                                                      | Optimized at the edge                                                              |
 | `next/og`                                                         | Drawn by the build, or by the Function where the route is dynamic                  |
 | WebAssembly                                                       | Compiled once, at upload                                                           |
+| Rust Route Handlers                                               | `app/**/route.rs` on Workers ([below](#rust-route-handlers))                       |
 | Go Route Handlers (experimental)                                  | Compiled to WebAssembly ([below](#go-route-handlers))                              |
 | Go Proxy (experimental)                                           | Dedicated Worker, with support for conditional [matchers](#go-proxy-on-workers)    |
 | `instrumentation.ts`, Draft Mode                                  |                                                                                    |
@@ -324,6 +325,36 @@ The adapter's README lists [every field it reads from Next.js](packages/adapter/
 **The Workflow SDK.** A build that uses it runs its workflows and steps in a Function of their own, on the SDK's QuickJS engine, and keeps its runs in a World the host names, `createAdapter({ workflowWorldModule })`. The host delivers the SDK's queue to that Function, and nothing a visitor sends reaches it. The adapter's README says [what the host provides](packages/adapter/README.md#the-workflow-sdk).
 
 **Cloudflare Workflows** are supported separately. The adapter produces isolated native class artifacts, the SDK exposes scoped instance controls, and `upwind dev` and `upwind preview` run the classes in Miniflare. Hosted execution and resource isolation are supplied by a supporting host; see [the adapter contract](packages/adapter/README.md#cloudflare-workflows).
+
+### Rust Route Handlers
+
+Upwind recognizes `route.rs` in the App Router with Turbopack. For example, create `app/api/hello/[name]/route.rs` (or the same path under `src/app`):
+
+```rust
+use wasm_bindgen::prelude::*;
+use web_sys::{Request, Response};
+
+#[wasm_bindgen]
+pub fn get(_request: Request, params: js_sys::Object) -> Result<Response, JsValue> {
+    let name = js_sys::Reflect::get(&params, &"name".into())?
+        .as_string()
+        .unwrap_or_default();
+    Response::new_with_opt_str(Some(&format!("Hello, {name}!")))
+}
+```
+
+Install the build tools below, then run `upwind dev` and request `/api/hello/Ada`. The same handler ships with `upwind build`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked --version 0.2.130 wasm-bindgen-cli
+```
+
+Export the methods you implement (`get`, `head`, `options`, `post`, `put`, `patch`, `delete`). A handler can be async and receives the Fetch request and the App Router parameters. Next.js supplies the default HEAD and OPTIONS responses. To stream an upload or response, pass the body's `ReadableStream` through. For additional dependencies, place a `Cargo.toml` beside the route with `[lib]` pointing to `route.rs`, `crate-type = ["cdylib"]`, and commit the package or workspace lockfile. The single-file example uses Upwind's locked dependencies.
+
+In existing projects, add `.upwind/` and `route.upwind-rust.js` to `.gitignore`. Upwind writes the compiled modules and the generated Next.js entries there.
+
+Each Rust handler runs at request time. The Worker receives its precompiled Wasm with the deployment and initializes it on first use. On split-capable hosts, a mixed app places the Rust routes in a separate Worker so requests to JavaScript routes can start independently. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) · [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 
 ### Go Route Handlers
 

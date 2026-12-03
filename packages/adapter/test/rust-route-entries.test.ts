@@ -1,0 +1,191 @@
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { compileRustRoute } from '../src/rust-routes/compiler.ts';
+import { watchRustRoutes } from '../src/rust-routes/development.ts';
+import {
+  prepareRustRoutes,
+  readRustSourcePages,
+  RUST_ROUTE_ENTRY,
+  RUST_ROUTES_DIR,
+} from '../src/rust-routes/entries.ts';
+
+const compiler = vi.hoisted(() => vi.fn<typeof compileRustRoute>());
+vi.mock(import('../src/rust-routes/compiler.ts'), () => ({ compileRustRoute: compiler }));
+const extensions = ['tsx', 'ts', 'page.mdx'];
+
+describe('rust App Router entries', () => {
+  let project: string;
+  let app: string;
+  let directory: string;
+  let entry: string;
+  let source: string;
+
+  beforeEach(async () => {
+    project = await mkdtemp(path.join(tmpdir(), 'upwind-rust-entry-'));
+    app = path.join(project, 'src/app');
+    directory = path.join(app, '(shop)', '%5Fapi', '[id]');
+    await mkdir(directory, { recursive: true });
+    entry = path.join(directory, RUST_ROUTE_ENTRY);
+    source = path.join(directory, 'route.rs');
+    compiler.mockReset().mockImplementation(async ({ sourcePath, outputDir }) => {
+      const methods = (await readFile(sourcePath, 'utf8')).split(' ');
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods,
+        inputs: [sourcePath],
+      };
+    });
+  });
+
+  afterEach(async () => {
+    await rm(project, { recursive: true, force: true });
+  });
+
+  it('keeps the Next route and methods and reads params after routing', async () => {
+    await writeFile(source, 'GET POST');
+    const scan = await prepareRustRoutes(project, extensions, false);
+
+    expect(scan.sourcePages).toStrictEqual(['/(shop)/_api/[id]/route']);
+    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set(scan.sourcePages));
+
+    const content = await readFile(entry, 'utf8');
+
+    expect(content).toContain('export async function GET(');
+    expect(content).toContain('export async function POST(');
+    expect(content).toContain('await connection()');
+    expect(content).toContain('return rust.GET(request, (await context.params) ?? {})');
+    expect(content).not.toMatch(/function (?:HEAD|OPTIONS|DELETE)\(/u);
+  });
+
+  it('keeps unchanged entries stable and cleans up the last route', async () => {
+    await writeFile(source, 'GET');
+    await prepareRustRoutes(project, extensions, false);
+    const before = (await stat(entry)).mtimeMs;
+    await prepareRustRoutes(project, extensions, false);
+
+    expect((await stat(entry)).mtimeMs).toBe(before);
+
+    await rm(source);
+    await prepareRustRoutes(project, extensions, false);
+
+    await expect(stat(entry)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readRustSourcePages(project)).resolves.toStrictEqual(new Set());
+  });
+
+  it('uses no Cargo or generated files for ordinary apps, private segments and shadowed src/app', async () => {
+    await writeFile(source, 'GET');
+    await mkdir(path.join(project, 'app/_tools'), { recursive: true });
+    await writeFile(path.join(project, 'app/_tools/route.rs'), 'GET');
+    await writeFile(path.join(project, 'app/page.rs'), 'Rust helper');
+    await writeFile(path.join(project, 'app/page.tsx'), '');
+    const scan = await prepareRustRoutes(project, extensions, false);
+
+    expect(scan.sourcePages).toStrictEqual([]);
+    expect(compiler).not.toHaveBeenCalled();
+    await expect(stat(path.join(project, RUST_ROUTES_DIR))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it.each(['route.go', 'route.ts', 'route.page.mdx', 'page.tsx'])(
+    'reports the conflicting %s before running Cargo',
+    async (name) => {
+      await writeFile(source, 'GET');
+      await writeFile(path.join(directory, name), '');
+
+      await expect(prepareRustRoutes(project, extensions, false)).rejects.toThrow(
+        `conflicts with ${name}`,
+      );
+      expect(compiler).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves an edited generated entry on rebuild and after removing its Rust source', async () => {
+    await writeFile(source, 'GET');
+    await prepareRustRoutes(project, extensions, false);
+    const changed = `${await readFile(entry, 'utf8')}// user edit\n`;
+    await writeFile(entry, changed);
+
+    await expect(prepareRustRoutes(project, extensions, false)).rejects.toThrow('reserved');
+
+    await rm(source);
+
+    await expect(prepareRustRoutes(project, extensions, false)).rejects.toThrow('reserved');
+    await expect(readFile(entry, 'utf8')).resolves.toBe(changed);
+  });
+
+  it('leaves an unrelated file reached through a cache symlink alone', async () => {
+    const elsewhere = path.join(project, 'elsewhere');
+    await mkdir(elsewhere);
+    await mkdir(path.join(project, '.upwind'));
+    await symlink(elsewhere, path.join(project, RUST_ROUTES_DIR), 'dir');
+    const unrelated = path.join(elsewhere, 'entries.json');
+    await writeFile(unrelated, 'keep me');
+    await prepareRustRoutes(project, extensions, false);
+
+    await expect(readFile(unrelated, 'utf8')).resolves.toBe('keep me');
+
+    await writeFile(source, 'GET');
+
+    await expect(prepareRustRoutes(project, extensions, false)).rejects.toThrow('real directory');
+    expect(compiler).not.toHaveBeenCalled();
+  });
+
+  it('recovers from a compile error in an external crate when that same input is fixed', async () => {
+    await writeFile(source, 'GET');
+    const dependency = path.join(project, 'message.txt');
+    await writeFile(dependency, 'GET');
+    compiler.mockImplementation(async ({ outputDir }) => {
+      const method = await readFile(dependency, 'utf8');
+      if (method === 'invalid') throw new Error('invalid dependency');
+      return {
+        modulePath: path.join(outputDir, 'route.mjs'),
+        wasmPath: path.join(outputDir, 'route.wasm'),
+        methods: [method],
+        inputs: [dependency],
+      };
+    });
+    const scan = await prepareRustRoutes(project, extensions, true);
+    const close = watchRustRoutes(project, extensions, scan);
+    const report = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    try {
+      await writeFile(dependency, 'invalid');
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('invalid dependency');
+      });
+      await writeFile(dependency, 'POST');
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+      });
+    } finally {
+      close();
+      report.mockRestore();
+    }
+  });
+
+  it('watches the first route appearing, method edits and removal in a live dev session', async () => {
+    const scan = await prepareRustRoutes(project, extensions, true);
+    const close = watchRustRoutes(project, extensions, scan);
+    try {
+      await writeFile(source, 'GET');
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function GET(');
+      });
+      await writeFile(source, 'POST');
+      await vi.waitFor(async () => {
+        await expect(readFile(entry, 'utf8')).resolves.toContain('function POST(');
+      });
+      await rm(source);
+      await vi.waitFor(async () => {
+        await expect(stat(entry)).rejects.toMatchObject({ code: 'ENOENT' });
+      });
+    } finally {
+      close();
+    }
+  });
+});

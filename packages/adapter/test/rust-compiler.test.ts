@@ -1,0 +1,157 @@
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { compileRustRoute } from '../src/rust-routes/compiler.ts';
+
+const run = promisify(execFile);
+const TIMEOUT = 180_000;
+const ABI = `
+use wasm_bindgen::prelude::*;
+use web_sys::{Request, Response};
+
+#[wasm_bindgen]
+pub async fn get(_request: Request, params: js_sys::Object) -> Result<Response, JsValue> {
+    let name = js_sys::Reflect::get(&params, &"name".into())?.as_string();
+    Response::new_with_opt_str(name.as_deref())
+}
+
+#[wasm_bindgen]
+pub fn post(request: Request) -> Result<Response, JsValue> {
+    Response::new_with_opt_readable_stream(request.body().as_ref())
+}`;
+
+// The Rust workflow installs the same compiler, target and bindgen CLI used by a published build.
+describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', () => {
+  let projectDir: string;
+  let outputDir: string;
+  let sourcePath: string;
+
+  beforeEach(async () => {
+    projectDir = await mkdtemp(path.join(tmpdir(), 'upwind rust project-'));
+    outputDir = path.join(projectDir, '.upwind', 'compile');
+    sourcePath = path.join(projectDir, 'app', 'hello', 'route.rs');
+    await mkdir(path.dirname(sourcePath), { recursive: true });
+    await writeFile(path.join(projectDir, 'package.json'), '{"type":"commonjs"}');
+    await writeFile(sourcePath, ABI);
+  });
+
+  afterEach(async () => {
+    await rm(projectDir, { recursive: true, force: true });
+  });
+
+  it(
+    'compiles single-file methods and preserves a streaming Fetch body across the Wasm boundary',
+    { timeout: TIMEOUT },
+    async () => {
+      const options = { sourcePath, outputDir, projectDir };
+      const compiled = await compileRustRoute(options);
+
+      expect(compiled.methods).toStrictEqual(['GET', 'POST']);
+      expect(compiled.inputs).toStrictEqual([sourcePath]);
+      await expect(compileRustRoute(options)).resolves.toStrictEqual(compiled);
+
+      const { initSync, get, post } = (await import(
+        pathToFileURL(path.join(path.dirname(compiled.modulePath), 'bindings.js')).href
+      )) as {
+        initSync: (input: { module: WebAssembly.Module }) => void;
+        get: (request: Request, params: { name: string }) => Promise<Response>;
+        post: (request: Request) => Response;
+      };
+      initSync({ module: await WebAssembly.compile(await readFile(compiled.wasmPath)) });
+      const url = 'https://example.com/hello';
+
+      await expect((await get(new Request(url), { name: 'Ada' })).text()).resolves.toBe('Ada');
+
+      const stream = new TransformStream<Uint8Array, Uint8Array>();
+      // Node's Fetch requires duplex to construct a Request whose body is a stream.
+      const init: RequestInit & { duplex: 'half' } = {
+        method: 'POST',
+        body: stream.readable,
+        duplex: 'half',
+      };
+      const response = post(new Request(url, init));
+      const text = response.text();
+      const writer = stream.writable.getWriter();
+      await writer.write(new TextEncoder().encode('after headers'));
+      await writer.close();
+
+      await expect(text).resolves.toBe('after headers');
+
+      const siblingSource = path.join(projectDir, 'app', 'sibling', 'route.rs');
+      const siblingOutput = path.join(path.dirname(outputDir), 'sibling');
+      await mkdir(path.dirname(siblingSource), { recursive: true });
+      await writeFile(siblingSource, ABI.replace('pub async fn get(', 'pub async fn put('));
+      await writeFile(sourcePath, ABI.replace('pub async fn get(', 'pub async fn patch('));
+      const [edited, sibling] = await Promise.all([
+        compileRustRoute(options),
+        compileRustRoute({ projectDir, sourcePath: siblingSource, outputDir: siblingOutput }),
+      ]);
+
+      expect([sibling.methods, edited.methods]).toStrictEqual([
+        ['POST', 'PUT'],
+        ['POST', 'PATCH'],
+      ]);
+      expect(edited.modulePath).not.toBe(compiled.modulePath);
+      await expect(readFile(compiled.wasmPath)).resolves.toBeDefined();
+    },
+  );
+
+  it(
+    'uses a workspace lockfile and tracks a local dependency outside the route',
+    { timeout: TIMEOUT },
+    async () => {
+      const manifestPath = path.join(path.dirname(sourcePath), 'Cargo.toml');
+      const template = new URL('../src/rust-routes/template/Cargo.toml', import.meta.url);
+      const manifest = (await readFile(template, 'utf8')).replace('[workspace]', '');
+      const lib = path.join(projectDir, 'shared', 'src', 'lib.rs');
+      const sharedManifest = path.join(projectDir, 'shared', 'Cargo.toml');
+      const workspace = path.join(projectDir, 'Cargo.toml');
+      await mkdir(path.dirname(lib), { recursive: true });
+      await writeFile(lib, 'pub const MESSAGE: &str = "hello";');
+      await writeFile(
+        sharedManifest,
+        '[package]\nname = "shared"\nversion = "0.0.0"\nedition = "2024"\n',
+      );
+      await writeFile(
+        workspace,
+        '[workspace]\nresolver = "3"\nmembers = ["app/hello", "shared"]\n',
+      );
+      await writeFile(manifestPath, `${manifest}\n[dependencies.shared]\npath = "../../shared"\n`);
+      await writeFile(
+        sourcePath,
+        ABI.replace('name.as_deref()', 'name.as_deref().or(Some(shared::MESSAGE))'),
+      );
+      const options = { sourcePath, outputDir, projectDir };
+
+      await expect(compileRustRoute(options)).rejects.toThrow('commit the Cargo lockfile');
+
+      const lock = path.join(projectDir, 'Cargo.lock');
+      // Keep the tested dependency versions from the adapter's own lock, adding the local member.
+      await writeFile(
+        lock,
+        await readFile(new URL('../src/rust-routes/template/Cargo.lock', import.meta.url)),
+      );
+      await run('cargo', ['metadata', '--format-version', '1'], { cwd: projectDir });
+      const compiled = await compileRustRoute(options);
+
+      expect(compiled.inputs).toStrictEqual(
+        expect.arrayContaining([lib, sharedManifest, manifestPath, sourcePath, lock, workspace]),
+      );
+
+      const originalLock = await readFile(lock, 'utf8');
+      await writeFile(
+        sharedManifest,
+        (await readFile(sharedManifest, 'utf8')).replace('0.0.0', '1.0.0'),
+      );
+
+      await expect(compileRustRoute(options)).rejects.toThrow(/lock/iu);
+      await expect(readFile(lock, 'utf8')).resolves.toBe(originalLock);
+    },
+  );
+});

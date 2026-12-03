@@ -167,6 +167,24 @@ describe('collectEntrypoints', () => {
     expect(() => collectEntrypoints(build)).toThrow('no compiled Go/Wasm handler');
   });
 
+  it('identifies a Rust source by its App Router page while keeping the compiled Next module', () => {
+    const pathname = '/docs/api/[id]';
+    const sourcePage = '/(handlers)/api/[id]/route';
+    const rust = { ...route({ pathname, sourcePage }), type: AdapterOutputType.APP_ROUTE as const };
+    const js = { ...rust, pathname: '/docs/js', sourcePage: '/js/route' };
+    const collected = collectEntrypoints(
+      outputs({ appRoutes: [rust, js] }),
+      undefined,
+      new Set([sourcePage]),
+    );
+
+    expect(collected.entrypoints).toStrictEqual([
+      { id: pathname, pathname, kind: 'app-route', sourceLanguage: 'rust' },
+      { id: js.pathname, pathname: js.pathname, kind: 'app-route' },
+    ]);
+    expect(collected.modules[0]).toStrictEqual({ id: pathname, filePath: rust.filePath });
+  });
+
   it('names one entry per built module and its traced server chunks', () => {
     const chunk = '/project/.next/server/chunks/ssr/[root]__1.js';
     const collected = collectEntrypoints(

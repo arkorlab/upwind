@@ -288,6 +288,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 | `next/image`                                                                | エッジで最適化                                                                                 |
 | `next/og`                                                                   | 静的ルートではビルド時に、動的ルートでは Function で生成                                       |
 | WebAssembly                                                                 | アップロード時に 1 度だけコンパイル                                                            |
+| Rust Route Handler                                                          | Workers で `app/**/route.rs` を実行（[下記](#rust-route-handler)を参照）                       |
 | Go Route Handler（実験的）                                                  | WebAssembly にコンパイル（[下記](#go-route-handler)を参照）                                    |
 | Go Proxy（実験的）                                                          | 専用 Worker で実行。条件付き [matcher](#workers-で-go-proxy-を実行する) に対応                 |
 | `instrumentation.ts`、Draft Mode                                            |                                                                                                |
@@ -324,6 +325,36 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 **Workflow SDK。** Workflow SDK を使用する場合、ワークフローとステップは専用の Function 内で SDK の QuickJS エンジンを使って実行され、Run はホストが指定した World（`createAdapter({ workflowWorldModule })`）に保存されます。SDK のキューからその Function への配送はホストが行い、利用者からのリクエストは届きません。ホストが用意するものについては、[アダプターの README（英語）](packages/adapter/README.md#the-workflow-sdk)を参照してください。
 
 **Cloudflare Workflows** は別途サポートしています。アダプターは分離されたネイティブクラスの成果物を生成し、SDK はスコープ付きのインスタンス操作を提供します。`upwind dev` と `upwind preview` では Miniflare 上で実行できます。ホスト環境での実行とリソース分離は、対応するホストが提供します。[アダプター仕様](packages/adapter/README.md#cloudflare-workflows)（英語）を参照してください。
+
+### Rust Route Handler
+
+Upwind では、Turbopack を使う App Router に `route.rs` を置けます。例えば、`app/api/hello/[name]/route.rs`（または `src/app` 配下の同じパス）に次の関数を書きます。
+
+```rust
+use wasm_bindgen::prelude::*;
+use web_sys::{Request, Response};
+
+#[wasm_bindgen]
+pub fn get(_request: Request, params: js_sys::Object) -> Result<Response, JsValue> {
+    let name = js_sys::Reflect::get(&params, &"name".into())?
+        .as_string()
+        .unwrap_or_default();
+    Response::new_with_opt_str(Some(&format!("Hello, {name}!")))
+}
+```
+
+次のツールをビルド環境に用意して `upwind dev` を実行すると、`/api/hello/Ada` で応答を確認できます。`upwind build` で同じハンドラーを Workers 向けにビルドできます。
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked --version 0.2.130 wasm-bindgen-cli
+```
+
+対応するメソッドの関数（`get`、`head`、`options`、`post`、`put`、`patch`、`delete`）だけを公開します。関数は非同期にもでき、Fetch のリクエストと App Router のパラメーターを受け取ります。`HEAD` と `OPTIONS` の既定の応答は Next.js が生成します。アップロードやレスポンスをストリーミングするには、本文の `ReadableStream` をそのまま渡します。上の例は Upwind が用意した固定バージョンの依存を使います。crate を追加する場合はルートと同じ場所に `Cargo.toml` を置き、`[lib]` の `path` に `route.rs`、`crate-type` に `["cdylib"]` を指定し、パッケージまたは workspace の `Cargo.lock` をコミットしてください。
+
+既存プロジェクトでは、生成される Wasm と Next.js のエントリーを除外するため、`.gitignore` に `.upwind/` と `route.upwind-rust.js` を追加してください。
+
+Rust ハンドラーはリクエスト時に実行されます。Worker はデプロイ時にコンパイルされた Wasm を受け取り、初回の呼び出しで初期化します。複数の Worker にルーティングできるホストでは、Rust を使うルートを専用 Worker に配置するため、JavaScript のルートは独立して起動できます。[Cloudflare Workers の Rust サポート](https://developers.cloudflare.com/workers/languages/rust/)・[Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 
 ### Go Route Handler
 
