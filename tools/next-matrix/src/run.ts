@@ -521,7 +521,10 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     });
     // These releases are known to carry the replaceable bootstrap. An unknown upstream
     // implementation stays intact until the adapter has checked its browser requirements.
-    if (fixture.name === 'next-minimal' && (version === '16.2.0' || version === '16.4.6')) {
+    if (
+      fixture.name === 'next-minimal' &&
+      (version === '16.2.0' || version === '16.4.6' || version === '16.5.0')
+    ) {
       await run(process.execPath, ['check-browser-polyfills.mjs'], app);
     }
     return { fixture: fixture.name, version, problems: await checkOutput(fixture, app) };
