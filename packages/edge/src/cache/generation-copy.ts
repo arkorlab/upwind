@@ -110,12 +110,13 @@ async function matchCopy(
   edge: EdgeContext,
   recordKey: string,
   reading: CacheBody,
+  maximum?: number,
 ): Promise<RecordCopy | undefined> {
   const stamped = await matchStamped(edge, recordKey);
   if (stamped === undefined) {
     return undefined;
   }
-  const pending = reading.open(stamped.hit);
+  const pending = reading.open(stamped.hit, undefined, maximum);
   return pending === undefined
     ? undefined
     : { ...stamped.stamps, bytes: reading.finish(await pending) };
@@ -144,6 +145,17 @@ function young(
   return now - stamps.keptAt < maxAgeMs || (allowConfirmed && now < confirmedThrough(stamps));
 }
 
+export function currentRecordCopy(
+  edge: EdgeContext,
+  copy: RecordCopy | undefined,
+  maxAgeMs: number,
+): RecordCopy | undefined {
+  const allowConfirmed = edge.extendedRecordCopies === true && !edge.privateDelivery;
+  return copy !== undefined && young(edge.runtime.now(), copy, maxAgeMs, allowConfirmed)
+    ? copy
+    : undefined;
+}
+
 /**
  * This data center's copy of a record, when it has one young enough to answer. Never rejects: a
  * Cache API that fails, or is slower than its budget, has no copy, and KV answers as it would have.
@@ -155,18 +167,16 @@ export async function readCopy(
   edge: EdgeContext,
   recordKey: string,
   maxAgeMs: number,
+  maximum?: number,
 ): Promise<RecordCopy | undefined> {
   const reading = new CacheBody();
   try {
     const copy = await withDeadline(
-      matchCopy(edge, recordKey, reading),
+      matchCopy(edge, recordKey, reading, maximum),
       COPY_READ_BUDGET_MS,
       'record copy read',
     );
-    const allowConfirmed = edge.extendedRecordCopies === true && !edge.privateDelivery;
-    return copy !== undefined && young(edge.runtime.now(), copy, maxAgeMs, allowConfirmed)
-      ? copy
-      : undefined;
+    return currentRecordCopy(edge, copy, maxAgeMs);
   } catch (error) {
     reading.stop();
     logWarn('record copy read failed', { key: recordKey, detail: errorDetail(error) });

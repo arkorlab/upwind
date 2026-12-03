@@ -144,7 +144,13 @@ export async function adoptDecoded(
   decoded: Decoded,
   from: { readonly origin: Origin; readonly byteLength: number; readonly wanted?: () => boolean },
 ): Promise<Adoption> {
-  const refused = await untrusted(decoded, read.key, from.origin);
+  // A promoted KV stream already passed the identity, transport and body digest checks.
+  const checked =
+    from.origin.kind === 'kv' &&
+    read.options.prefetch?.checked(decoded) === true &&
+    decoded.pack.header.scopeId === read.key.scopeId &&
+    decoded.pack.header.entryId === read.key.entryId;
+  const refused = checked ? undefined : await untrusted(decoded, read.key, from.origin);
   if (refused !== undefined) {
     logWarn(refused, { key: read.recordKey });
     return { kind: 'unusable', reason: 'corrupt' };

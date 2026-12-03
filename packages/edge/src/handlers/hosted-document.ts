@@ -22,9 +22,9 @@ import {
 } from '@stayingupwind/core/request';
 import { type ResolvedPolicy, runtimeCacheOf } from '@stayingupwind/host/delivery';
 
-import { type RecordRead, serveCachedDocument, startRecordRead } from '../cache/document.ts';
+import { serveCachedDocument } from '../cache/document.ts';
 import type { GenerationKey } from '../cache/generation-loader.ts';
-import { type MemberRead, startMemberRead, upgradesMember } from '../cache/member.ts';
+import type { MemberRead } from '../cache/member.ts';
 import { partialFallbackInHand } from '../cache/partial-fallback.ts';
 import { allowAnotherAsk, shouldAsk } from '../cache/regenerate.ts';
 import {
@@ -34,11 +34,17 @@ import {
   rewriteSeenKey,
 } from '../memory/caches.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
 import { withJudgedRules } from './configured-headers.ts';
 import { type DocumentInput, handleDocument } from './document.ts';
 import { serveMemberWithoutShell, type Unserved } from './hosted-member.ts';
 import { composePagesData, composePayload, composeSegment } from './hosted-parts.ts';
+import {
+  abandon,
+  type Preload,
+  preloadFor,
+  memberReadFor,
+  selectedRecordRead,
+} from './hosted-preload.ts';
 import {
   bypassed,
   generationKeyOf,
@@ -59,7 +65,7 @@ import {
   middlewareResponse,
   runMiddleware,
 } from './middleware.ts';
-import { abandonShellRead, withShellAccounting } from './observer.ts';
+import { withShellAccounting } from './observer.ts';
 import { PATTERN_BUDGET, type PassthroughWait, passthroughReason } from './passthrough.ts';
 
 export interface HostedDocumentInput {
@@ -109,40 +115,6 @@ function forRouter(
   return ROUTER_CLASSES.has(classification.kind);
 }
 
-/** What a document's read ahead of the middleware is: the build's shell, or the entry's record. */
-type Preload =
-  | { readonly kind: 'shell'; readonly entry: RouteEntry; readonly read: Promise<ShellLoadResult> }
-  | {
-      readonly kind: 'generation';
-      readonly entry: RouteEntry;
-      readonly key: GenerationKey;
-      /** The record's read, and the build's shell beside a record this isolate holds nothing of. */
-      readonly read: RecordRead;
-      /** The member's own record beside the class shell's, when the policy upgrades members. */
-      readonly member: MemberRead | undefined;
-    };
-
-/**
- * The member's own record, when the policy upgrades members: the route is a class (its pathname
- * the template of a dynamic route), the entry an App Router page's, and the request is for a
- * member of the class. Its read starts at once, beside the class shell's.
- */
-function memberReadFor(
-  input: HostedDocumentInput,
-  entry: RouteEntry,
-  scopeId: string,
-  pathname: string,
-): MemberRead | undefined {
-  const settings = runtimeCacheOf(input.edge.policy);
-  if (!upgradesMember(settings, entry, pathname)) {
-    return undefined;
-  }
-  // Keyed, as the runtime keys it, by the route the build filed the class under; by the template
-  // where a manifest from before that was named says nothing of it.
-  const route = entry.cache?.route ?? entry.pathname;
-  return startMemberRead(input.edge, settings, { scopeId, route, pathname });
-}
-
 /**
  * The route a hosted document request is served, once the middleware has had its say. A rewrite
  * is looked up the way the client's own URL was — an exact route first, then the class of a
@@ -177,52 +149,6 @@ function hostedEntry(
       ? undefined
       : matchDynamicRoute(manifest, url, routedHeaders))
   );
-}
-
-/**
- * Let a read the response will not wait for finish: it fills the isolate's memory for the next
- * request that wants it, and a read torn down with the response would fill nothing.
- */
-function abandon(edge: EdgeContext, preload: Preload | undefined): void {
-  if (preload === undefined) return;
-  if (preload.kind === 'shell') {
-    abandonShellRead(edge, preload.read);
-    return;
-  }
-  preload.read.sample?.routed('abandoned');
-  edge.ctx.waitUntil(preload.read.load);
-  if (preload.read.shell !== undefined) {
-    abandonShellRead(edge, preload.read.shell);
-  }
-  if (preload.member !== undefined) {
-    edge.ctx.waitUntil(preload.member.pending);
-  }
-}
-
-function preloadFor(
-  input: HostedDocumentInput,
-  target: { readonly entry: RouteEntry; readonly pathname: string; readonly guessed: boolean },
-): Preload {
-  const { entry, pathname } = target;
-  const key = generationKeyOf(input, entry);
-  if (key === undefined) {
-    return { kind: 'shell', entry, read: loadShell(entry.shell, input.resolved.shell, input.edge) };
-  }
-  const settings = runtimeCacheOf(input.edge.policy);
-  // Beside a member's own record, the build's shell is not read ahead (`startRecordRead`). Nor
-  // beside the record of a route only guessed at, nor that route's member: a record and a shell, or
-  // a class and a member, each read the data center's copy beside KV or storage, and a guess the
-  // middleware does not bear out would hold four of the six connections a request has while the
-  // route it did settle on read its own (`cache/document.ts`). The shell is read once the record
-  // says it is the one to serve, and the member once the middleware has settled the route
-  // (`memberFor`).
-  const build =
-    target.guessed || upgradesMember(settings, entry, pathname)
-      ? undefined
-      : { entry, resolved: input.resolved };
-  const read = startRecordRead(input.edge, key, settings, build);
-  const member = target.guessed ? undefined : memberReadFor(input, entry, key.scopeId, pathname);
-  return { kind: 'generation', entry, key, read, member };
 }
 
 /**
@@ -389,7 +315,9 @@ export async function routeHostedDocument(input: HostedDocumentInput): Promise<R
   const target = preloadTarget(input, seen) ?? rewriteHintTarget(input, seen);
   const preload = target === undefined ? undefined : preloadFor(input, target);
   const accounted =
-    preload === undefined || (preload.kind === 'generation' && preload.read.shell === undefined)
+    preload === undefined ||
+    preload.kind === 'predicted' ||
+    (preload.kind === 'generation' && preload.read.shell === undefined)
       ? input
       : withShellAccounting(input);
   const middlewareStarted = edge.runtime.now();
@@ -549,7 +477,7 @@ function composePartialFallback(
         ...(partial.key !== undefined && { [CACHE_ENTRY_HEADER]: partial.key.entryId }),
       }
     : undefined;
-  if (ready?.kind === 'generation') abandon(input.edge, ready);
+  if (ready !== undefined && ready.kind !== 'shell') abandon(input.edge, ready);
   return handleDocument({
     ...document,
     shellRead: ready?.kind === 'shell' ? ready.read : undefined,
@@ -599,23 +527,12 @@ function composeHostedDocument(
   }
   const settings = runtimeCacheOf(input.edge.policy);
   const { pathname } = requestAsLeft(input, middleware).url;
-  // Beside a member's own record, the build's shell is not read ahead (`startRecordRead`), nor for
-  // a `HEAD`, which reads it only when the record ends in a build complete in itself.
-  const build =
-    upgradesMember(settings, entry, pathname) || input.request.method === 'HEAD'
-      ? undefined
-      : { entry, resolved: input.resolved };
-  // The record the first byte waits on goes out before the member's own beside it. A rewrite can
-  // leave the reads started ahead of the middleware for the route the URL named still out, and a
-  // request's connections are few (`cache/document.ts`): the read the response is gated on is not
-  // the one left queued.
-  const generationRead =
-    ready?.kind === 'generation' ? ready.read : startRecordRead(input.edge, key, settings, build);
+  const selected = selectedRecordRead(input, { entry, key, pathname, middleware, settings }, ready);
   return serveCachedDocument({
     ...document,
     key,
     settings,
-    generationRead,
+    ...selected,
     member: memberFor(input, { entry, key, pathname }, ready),
     passthrough: input.passthrough,
   });

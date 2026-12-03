@@ -12,7 +12,7 @@ const TIMED_OUT = 'delivery record read timed out';
 export class DocumentRecordSample {
   readonly #now: () => number;
   readonly #report: (timing: DocumentRecordTiming) => void;
-  readonly #startedAt: number;
+  #startedAt: number;
   #firstByteAt: number | undefined;
   #endedAt: number | undefined;
   #eofAt: number | undefined;
@@ -130,6 +130,17 @@ export class DocumentRecordSample {
       reader.releaseLock();
       this.#reader = undefined;
     }
+  }
+
+  prefetched(
+    times: { startedAt: number; firstByteAt: number | undefined; endedAt: number | undefined },
+    byteLength: number,
+  ): void {
+    this.#startedAt = times.startedAt;
+    this.#firstByteAt = times.firstByteAt;
+    this.#eofAt = times.endedAt;
+    this.#bytes = byteLength;
+    this.finish('bytes');
   }
 
   finish(outcome: Outcome): void {

@@ -157,6 +157,7 @@ export interface PointerRequest {
   readonly pointer: EdgePointer;
   /** Optional local copy for the deployment the host has admitted this request to. */
   readonly manifestCopy?: ManifestCopy | undefined;
+  readonly documentRecordHint?: RoutingInput['documentRecordHint'];
   /** The host's native handler entry, for cumulative document timings (`RequestTimings`). */
   readonly requestStartedAt?: number | undefined;
   /** How long the pointer's lookup took (`RequestTimings`). */
@@ -259,6 +260,10 @@ export async function servePointerRequest(
     state,
     timings,
     servedAgain: input.servedAgain,
+    documentRecordHint:
+      pointer.hasGates === true || pointer.requiresGate === true
+        ? undefined
+        : input.documentRecordHint,
     observePassthrough: input.observePassthrough,
   };
   const routing: DeferredRoutingInput = {

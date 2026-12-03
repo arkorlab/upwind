@@ -12,10 +12,20 @@ import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
 import { buildWasInvalidated } from './build-invalidated.ts';
 import { condemnedIn } from './condemned.ts';
 import { decideGeneration, type GenerationDecision } from './decision.ts';
+import {
+  type DocumentRecordHint,
+  MAX_PREFETCHED_RECORD_BYTES,
+  publicDocumentRecord,
+} from './document-record-prefetch.ts';
 import { type DocumentRecordSample, sampleDocumentRecord } from './document-record-sample.ts';
 import { followRegeneration, readAbsentRecordBehind } from './generation-current.ts';
 import { heldGeneration, readReplacementBehind, readServedAgain } from './generation-hold.ts';
-import { type GenerationKey, type GenerationLoad, readGeneration } from './generation-loader.ts';
+import {
+  type GenerationKey,
+  type GenerationLoad,
+  type LoadOptions,
+  readGeneration,
+} from './generation-loader.ts';
 import { memberInHand, type MemberLoad, type MemberRead } from './member.ts';
 import {
   allowAnotherAsk,
@@ -71,6 +81,7 @@ export interface RecordRead {
 interface BuildShell {
   readonly entry: RouteEntry;
   readonly resolved: ResolvedPolicy<EdgeContext>;
+  readonly hint?: Pick<LoadOptions, 'prefetch' | 'localCopy'> | undefined;
 }
 
 /**
@@ -94,7 +105,7 @@ export function startRecordRead(
     edge,
     key,
     settings,
-    sample === undefined ? undefined : { documentSample: sample },
+    sample === undefined ? build?.hint : { ...build?.hint, documentSample: sample },
   );
   sample?.observe(load);
   // Nor while reads the request keeps past its answer are still out (`keptReadsOut`): a pointer's
@@ -116,6 +127,7 @@ function abandonShell(edge: EdgeContext, read: RecordRead): void {
 }
 
 export interface CachedDocumentInput extends Omit<DocumentInput, 'shellRead' | 'generation'> {
+  readonly recordHint?: DocumentRecordHint | undefined;
   readonly key: GenerationKey;
   readonly settings: RuntimeCacheSettings;
   /** The record's read, started ahead of the middleware; `undefined` starts one now. */
@@ -234,6 +246,32 @@ function followAsked(
   };
 }
 
+function withLearnedRecord(
+  input: CachedDocumentInput,
+  pack: DecodedGenerationPack,
+  target: RegenerationTarget,
+  onServed: (() => void) | undefined,
+): (() => void) | undefined {
+  const hint = input.recordHint;
+  if (
+    hint === undefined ||
+    target.member === true ||
+    pack.header.pathname !== input.entry.pathname ||
+    pack.html.buffer.byteLength > MAX_PREFETCHED_RECORD_BYTES ||
+    !publicDocumentRecord(pack, input.edge.runtime.now())
+  )
+    return onServed;
+  return () => {
+    onServed?.();
+    try {
+      const { pathname, scopeId, entryId, revision } = pack.header;
+      hint.verified({ pathname, scopeId, entryId, revision }, pack.html.buffer.byteLength);
+    } catch {
+      // Optional host observation cannot change which generation is served.
+    }
+  };
+}
+
 /** Serve a record fresh or stale; stale, regenerated behind the response. */
 function serveRecord(
   decided: Decided,
@@ -293,12 +331,16 @@ function serveRecord(
       // a regeneration asked before: one this request asked for has not begun, and a read now would
       // find nothing of it, where its follow-up reads once it has (`followed`). A member's upgrade,
       // asked beside a fresh record, replaces nothing served here.
-      onServed:
+      onServed: withLearnedRecord(
+        input,
+        decision.pack,
+        target,
         wanted === target
           ? () => {
               readTargetAgain(input, target, asked !== target);
             }
           : undefined,
+      ),
     },
   });
 }
