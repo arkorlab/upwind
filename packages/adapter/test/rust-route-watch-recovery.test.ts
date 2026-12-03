@@ -53,10 +53,10 @@ describe('rust route input watches', () => {
     await rm(project, { force: true, recursive: true });
   });
 
-  function inputWatches(): FSWatcher[] {
+  function inputWatches(directory = path.dirname(input)): FSWatcher[] {
     const calls = vi.mocked(watch).mock;
     return calls.results.flatMap((result, index) => {
-      return calls.calls[index]?.[0] === path.dirname(input) && result.type === 'return'
+      return calls.calls[index]?.[0] === directory && result.type === 'return'
         ? [result.value]
         : [];
     });
@@ -237,6 +237,25 @@ describe('rust route input watches', () => {
     'bounds failed builds that write untracked files in the %s directory and observes a later repair',
     async (location) => {
       vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const preparations = vi.spyOn(
+        await import('../src/rust-routes/entries.ts'),
+        'prepareRustRoutes',
+      );
+      async function waitForIdle(): Promise<void> {
+        await vi.waitFor(
+          async () => {
+            const pass = preparations.mock.results.at(-1);
+            if (pass?.type !== 'return') throw new Error('missing Rust route preparation');
+            await pass.value;
+            // Allow a queued debounce to start its next pass. A slow Cargo or publication
+            // cannot look idle just because the compiler's invocation count is unchanged.
+            await delay(250);
+
+            expect(preparations.mock.results.at(-1)).toBe(pass);
+          },
+          { timeout: 5000 },
+        );
+      }
       const crate = path.join(project, 'crate');
       const script = path.join(crate, 'build.rs');
       const locations = { app, asset: path.dirname(input), crate };
@@ -246,17 +265,10 @@ describe('rust route input watches', () => {
       await writeFile(script, 'healthy');
       let failedRuns = 0;
       let editTrackedAt = Infinity;
-      let addMissingAt = Infinity;
-      let awaitUserEdit = false;
+      let repairReads: number | undefined;
+      const probing = Promise.withResolvers<undefined>();
+      const releaseProbe = Promise.withResolvers<undefined>();
       const lastRun = path.join(directory, 'last-run.txt');
-      async function armRepairAfterUserEdit(): Promise<void> {
-        if (!awaitUserEdit) return;
-        if ((await readFile(lastRun, 'utf8')) !== 'one more try')
-          throw new Error('missing build input');
-        // Count the follow-up from the build that actually observed the simulated edit.
-        addMissingAt = failedRuns + 1;
-        awaitUserEdit = false;
-      }
       compiler.mockImplementation(async ({ outputDir }) => {
         let method = 'GET';
         if ((await readFile(script, 'utf8')) === 'repair') {
@@ -264,7 +276,16 @@ describe('rust route input watches', () => {
             method = await readFile(repair, 'utf8');
           } catch {
             failedRuns += 1;
-            await armRepairAfterUserEdit();
+            if (repairReads !== undefined) {
+              repairReads += 1;
+              // The first failed read installs recovery watches. Hold their confirmation
+              // probe after its own failed read so it can observe the editor's new file.
+              if (repairReads === 2) {
+                probing.resolve(undefined);
+                await releaseProbe.promise;
+              }
+              throw new Error('missing build input');
+            }
             const temporary = path.join(directory, `output-${failedRuns}.tmp`);
             await writeFile(temporary, String(failedRuns));
             await rename(temporary, lastRun);
@@ -274,11 +295,6 @@ describe('rust route input watches', () => {
             );
             if (failedRuns === editTrackedAt) {
               await writeFile(script, 'healthy');
-              await delay(80);
-            }
-            if (failedRuns === addMissingAt) {
-              // Model an editor providing a different missing input after this build already read it.
-              await writeFile(repair, 'POST');
               await delay(80);
             }
             throw new Error('missing build input');
@@ -298,25 +314,34 @@ describe('rust route input watches', () => {
       await vi.waitFor(() => {
         expect(failedRuns).toBeGreaterThanOrEqual(2);
       });
-      await delay(500);
+      await waitForIdle();
       const settled = failedRuns;
-      await delay(250);
 
-      expect(failedRuns).toBe(settled);
+      expect(settled).toBeLessThanOrEqual(4);
 
       // An idle edit to the very same path must work. During the follow-up it causes, a tracked
       // input changes and must invalidate the route despite the build script's own output.
       editTrackedAt = settled + 2;
       await writeFile(lastRun, 'retry');
       await expectMethod('GET');
-      awaitUserEdit = true;
-      await writeFile(script, 'repair');
-      await vi.waitFor(async () => {
-        await expect(readFile(path.join(app, RUST_ROUTE_ENTRY), 'utf8')).resolves.toContain(
-          'missing build input',
-        );
-      });
-      await writeFile(lastRun, 'one more try');
+      await waitForIdle();
+      repairReads = 0;
+      try {
+        await writeFile(script, 'repair');
+        await probing.promise;
+        const watcher = inputWatches(directory).at(-1);
+        if (watcher === undefined) throw new Error(`missing recovery watcher for ${directory}`);
+        const delivered = vi.fn();
+        watcher.on('change', (_event, filename) => {
+          if (filename === path.basename(repair)) delivered();
+        });
+        await writeFile(repair, 'POST');
+        await vi.waitFor(() => {
+          expect(delivered).toHaveBeenCalledWith();
+        });
+      } finally {
+        releaseProbe.resolve(undefined);
+      }
       await expectMethod('POST');
     },
     12_000,
