@@ -2,6 +2,7 @@
 
 [English](README.md)
 
+トップページでは、[Go Proxy](proxy.go) が保存済みの言語設定を優先し、初回はブラウザーの設定から英語か日本語を選びます。
 `東京` などの文字を入力すると、その文字から決まる左右対称のアイコンを生成します。
 [Go Route Handler](app/api/identicon/route.go) が Go の標準ライブラリで入力をハッシュ化し、
 PNG を描きます。画面に表示する Go のバージョンと実行対象は、その画像のレスポンスヘッダーから取得します。
@@ -21,10 +22,16 @@ pnpm dev
 ```
 
 [localhost:3000](http://localhost:3000) を開きます。英語のページは `/`、日本語は `/ja` です。
-`/` では、手動で選んだ言語を優先し、初回はブラウザーの言語設定を使います。
 どちらのページもビルド時に生成し、文字を送信したときや例を選んだときに Go が画像を描きます。
 その文字列は `/ja?seed=東京` のようにアドレスに残るため、共有したリンクを開くと同じアイコンが表示され、
 言語を切り替えても引き継がれます。
+
+Go Proxy の動作は、日本語を優先するリクエストで確認できます。次の例では、クエリ文字列を保持した
+`/ja?seed=go` への `307` リダイレクトが返ります。
+
+```sh
+curl -I -H 'Accept-Language: ja-JP, en;q=0.5' 'http://localhost:3000/?seed=go'
+```
 
 API は `curl` からも試せます。
 
@@ -44,7 +51,7 @@ HTTP 400 を返します。本番ビルドは `pnpm build` のあとに `pnpm st
 Arkor で `arkorlab/upwind` をインポートし、ブランチに `main`、**Root directory** に
 `examples/next-go` を指定します。Next.js のプリセットとサンプルのロックファイルを使用します。
 ビルド時に Arkor が upwind アダプターを適用します。アプリは Turbopack と Next.js の
-実験的な Go Route Handler を使用します。[Arkor の Git デプロイガイド](https://www.arkor.dev/ja/docs/deployments/git)
+実験的な Go Proxy と Go Route Handler を使用します。[Arkor の Git デプロイガイド](https://www.arkor.dev/ja/docs/deployments/git)
 
 このサンプルを動かすオープンソースのアダプターを応援していただける方は、
 [GitHub で upwind にスターをお願いします](https://github.com/arkorlab/upwind)。

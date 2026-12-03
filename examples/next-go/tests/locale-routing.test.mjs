@@ -5,40 +5,7 @@ import test from 'node:test';
 // Next installs this global at server startup.
 globalThis.AsyncLocalStorage ??= AsyncLocalStorage;
 const { NextRequest } = await import('next/server.js');
-const { unstable_doesMiddlewareMatch } = await import('next/experimental/testing/server.js');
-const { config, proxy } = await import('../proxy.ts');
 const { POST } = await import('../app/language/[locale]/route.ts');
-
-test('the compiled Next proxy matcher covers the locale entry URLs only', () => {
-  const headers = { 'accept-language': 'ja-JP' };
-  const cookies = { locale: 'ja' };
-  assert.equal(unstable_doesMiddlewareMatch({ config, url: '/en' }), true);
-  assert.equal(unstable_doesMiddlewareMatch({ config, url: '/' }), false);
-  assert.equal(unstable_doesMiddlewareMatch({ config, url: '/', headers }), true);
-  assert.equal(unstable_doesMiddlewareMatch({ config, url: '/', cookies }), true);
-  for (const url of ['/ja', '/en/unknown', '/api/identicon', '/_next/static/chunks/app.js']) {
-    assert.equal(unstable_doesMiddlewareMatch({ config, url, headers, cookies }), false, url);
-  }
-  assert.equal(
-    unstable_doesMiddlewareMatch({ config, url: '/', headers, cookies: { locale: 'en' } }),
-    false,
-  );
-});
-
-test('only an English document navigation saves a choice on the /en redirect', () => {
-  for (const [method, headers, saved] of [
-    ['GET', { accept: 'text/html' }, true],
-    ['HEAD', { accept: 'text/html' }, false],
-    ['GET', { accept: 'text/x-component' }, false],
-    ['GET', { accept: 'text/html', 'sec-purpose': 'PreFetch;prerender' }, false],
-    ['GET', { accept: 'text/html', purpose: 'PREFETCH' }, false],
-    ['GET', { accept: 'text/html', 'x-moz': 'Prefetch' }, false],
-  ]) {
-    const response = proxy(new NextRequest('https://demo.example/en', { method, headers }));
-    assert.equal(response.status, 308);
-    assert.equal(response.headers.has('set-cookie'), saved);
-  }
-});
 
 function choose(url, headers) {
   return POST(new NextRequest(url, { method: 'POST', headers }), {
