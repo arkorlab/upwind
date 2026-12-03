@@ -86,6 +86,7 @@ export interface HookParts {
 
 /** Everything a Function of this build is built from, whichever routes it holds. */
 export interface FunctionsContext {
+  readonly bundler?: PatchContext['bundler'];
   /** All app Functions route by the deployment's manifest, including handoffs to Go owners. */
   readonly goRoutes?: boolean | undefined;
   /** The host can route this deployment between separate JS and Go Workers. */
@@ -157,6 +158,7 @@ export async function patchFor(
   return {
     projectDir: context.ctx.projectDir,
     distDir: context.ctx.distDir,
+    bundler: context.bundler,
     chunks,
     copies: await sameChunks(chunks, {
       carried: carriesMaps(context.sourceMaps),

@@ -69,7 +69,7 @@ A Next.js 16 app with Tailwind 4, wired to both commands, installed, and committ
 flowchart TB
   subgraph build ["upwind build · on your machine or in CI"]
     direction LR
-    app["Your Next.js app"] --> nb["next build · Turbopack"]
+    app["Your Next.js app"] --> nb["next build"]
     nb -- "Adapter API" --> ad["@stayingupwind/adapter"]
   end
 
@@ -101,7 +101,6 @@ flowchart TB
 <details>
 <summary><b>Not a fit yet if…</b></summary>
 
-- **you build with webpack.** It is not supported; see [what it serves](#-what-it-serves).
 - **you deploy somewhere other than a Cloudflare account of your own.** That is the one place `upwind deploy` deploys to — with custom domains attached by hand, and no cron jobs yet; anywhere else needs a host that takes the bundle. See the note above.
 - **you need 1.0 guarantees.** See [the status note](#status).
 
@@ -177,7 +176,7 @@ my-app
 
 ### Add upwind to an existing app
 
-Your app needs Next.js in [the supported range](#-which-nextjs), built with Turbopack.
+Your app needs Next.js in [the supported range](#-which-nextjs).
 
 1. Install the CLI and the adapter:
 
@@ -211,6 +210,8 @@ Your app needs Next.js in [the supported range](#-which-nextjs), built with Turb
    ```
 
    In a CommonJS `next.config.js`, `require.resolve('@stayingupwind/adapter')` does the same. If the same app also deploys to Vercel, set `adapterPath` only when the `VERCEL` environment variable is unset: an adapter named in `next.config` takes over the build on Vercel too. [upwind's readme](packages/upwind/README.md#on-vercel) shows the conditional form.
+
+For a Webpack build, set `adapterPath` as shown above and run `pnpm exec next build --webpack`. The Webpack compatibility matrix covers server-side rendering (SSR) and Partial Prerendering (PPR) on Cloudflare Workers for pages using Next.js's default Node.js route runtime. Static exports (`output: 'export'`) also work.
 
 Then add `.arkor/`, which a build writes, and `.upwind/`, where local storage is kept, to `.gitignore`.
 
@@ -357,7 +358,7 @@ New projects get Next.js's own `AGENTS.md`, and `upwind dev` keeps it current th
 | **Cache** (ISR, `"use cache"`, `fetch`) | In memory and on disk, or a `cacheHandler` you write | Kept by the host, through a cache module named when the bundle is built: `upwind build` names upwind's runtime cache, which `upwind preview` and `upwind deploy` serve; a plain `next build` names none, and its bundle caches nothing |
 | **Cron jobs**                           | —                                                    | `crons` in `upwind.config.ts` or `vercel.json`, checked at build time                                                                                                                                                                  |
 | **Local storage**                       | —                                                    | D1, KV and R2 under `.upwind/`, read through `@stayingupwind/sdk`                                                                                                                                                                      |
-| **Bundler**                             | Turbopack or webpack                                 | Turbopack                                                                                                                                                                                                                              |
+| **Bundler**                             | Turbopack or webpack                                 | Turbopack by default, or Webpack for Node.js-runtime SSR and PPR on Workers and for static exports                                                                                                                                     |
 
 **Leaving takes one diff.** Put `next dev` and `next build` back in `package.json`, and remove the two devDependencies and the `adapterPath` line. What you would have to replace is code that reads storage through `@stayingupwind/sdk`, and any crons in `upwind.config.*`.
 
@@ -409,7 +410,6 @@ Apart from `--port` and `--hostname`, `next dev`'s flags — `--experimental-htt
 <details>
 <summary><b>Not supported</b></summary>
 
-- **webpack builds.** Turbopack only; a static export is taken from any bundler, since it carries no built code.
 - **Revalidating a route on the edge runtime.** Its outputs are served as built, or rendered in full on each request.
 - **`experimental.optimizeCss`.** It reads built stylesheets off a disk a Function does not have; the first render that needs it fails, and says why.
 - **`partialFallback`.** Recorded in the bundle, not acted on.

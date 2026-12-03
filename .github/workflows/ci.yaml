@@ -237,12 +237,11 @@ jobs:
         run: pnpm --filter @stayingupwind/core exec vitest run --config vitest.config.mts test/bytes.test.ts
       # Packing the generated application needs the same built packages as the unit suites.
       - run: pnpm build
-      # One real Next.js build plus an HTTP request through the emitted Function. The remaining
-      # fixtures and Next.js releases stay in the scheduled matrix workflow.
-      - name: External output integration
+      - name: Turbopack external output and Webpack server rendering
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-external-output --versions "$matrix_next_version"
+          pnpm check:matrix --fixture next-webpack --versions "$matrix_next_version"
       - name: WebSocket Worker and development integration
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"

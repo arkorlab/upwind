@@ -69,7 +69,7 @@ Tailwind 4 を導入し、upwind の開発・ビルドコマンドを設定し�
 flowchart TB
   subgraph build ["upwind build · 手元のマシンや CI で"]
     direction LR
-    app["Next.js アプリ"] --> nb["next build · Turbopack"]
+    app["Next.js アプリ"] --> nb["next build"]
     nb -- "Adapter API" --> ad["@stayingupwind/adapter"]
   end
 
@@ -101,7 +101,6 @@ flowchart TB
 <details>
 <summary><b>まだ向いていないケース</b></summary>
 
-- **webpack でビルドしている場合。** webpack には対応していません。[配信できるもの](#-配信できるもの)を参照してください。
 - **1 コマンドでアプリをビルドしてデプロイしたい場合。** upwind が行うのは、バンドルの生成までです。上の注記を参照してください。
 - **1.0 相当の安定性が必要な場合。** [リリース状況についての注記](#status)を参照してください。
 
@@ -177,7 +176,7 @@ my-app
 
 ### 既存のアプリに入れる
 
-[対応範囲](#-対応する-nextjs)の Next.js を使い、Turbopack でビルドしていることが前提です。
+[対応範囲](#-対応する-nextjs)の Next.js を使ってください。
 
 1. CLI とアダプターをインストールします。
 
@@ -211,6 +210,8 @@ my-app
    ```
 
    CommonJS の `next.config.js` なら、`require.resolve('@stayingupwind/adapter')` で同じことができます。同じアプリを Vercel にもデプロイするなら、`adapterPath` は環境変数 `VERCEL` が設定されていないときだけ指定してください。`next.config` で指定したアダプターは、Vercel 上のビルドでも使われてしまうからです。条件付きの書き方は [upwind の README](packages/upwind/README.md#on-vercel)（英語）にあります。
+
+Webpack を使うには、上の例のように `adapterPath` を設定して `pnpm exec next build --webpack` を実行します。Webpack の互換性テストでは、Next.js 既定の Node.js ランタイムを使うページを対象に、Cloudflare Workers 上でのサーバーサイドレンダリング（SSR）と Partial Prerendering（PPR）を確認します。静的エクスポート（`output: 'export'`）にも対応しています。
 
 最後に、ビルドが書き出す `.arkor/` と、ローカルのストレージが置かれる `.upwind/` を `.gitignore` に加えてください。
 
@@ -360,7 +361,7 @@ D1 データベース、KV 名前空間、R2 バケットを、デプロイ先�
 | **キャッシュ**（ISR、`"use cache"`、`fetch`） | メモリーとディスク、または自作の `cacheHandler`    | ビルド時に指定したモジュールを通じてホストが保持します。`upwind build` は upwind のランタイムキャッシュを指定し、`upwind preview` と `upwind deploy` がそのキャッシュを使います。`next build` を直接実行すると、モジュールが指定されず、キャッシュは利用されません |
 | **cron ジョブ**                               | —                                                  | `upwind.config.ts` か `vercel.json` の `crons`。ビルド時に検査されます                                                                                                                                                                                             |
 | **ローカルのストレージ**                      | —                                                  | `@stayingupwind/sdk` で `.upwind/` 以下の D1、KV、R2 にアクセス                                                                                                                                                                                                    |
-| **バンドラー**                                | Turbopack か webpack                               | Turbopack                                                                                                                                                                                                                                                          |
+| **バンドラー**                                | Turbopack か webpack                               | 既定は Turbopack。Webpack は Workers 上の Node.js ランタイムの SSR・PPR と静的エクスポートに対応                                                                                                                                                                   |
 
 **upwind の利用をやめる場合も、変更は 1 つの差分に収まります。** `package.json` のスクリプトを `next dev` と `next build` に戻し、2 つの devDependencies と `adapterPath` の行を削除してください。置き換えが必要なのは、`@stayingupwind/sdk` でストレージにアクセスするコードと、`upwind.config.*` に定義した cron ジョブだけです。
 
@@ -410,7 +411,6 @@ upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 <details>
 <summary><b>対応していないもの</b></summary>
 
-- **webpack でのビルド。** Turbopack のみです。静的エクスポートはビルドされたコードを含まないので、どのバンドラーのものでも受け付けます。
 - **edge ランタイムのルートの再検証。** ビルド済みの出力をそのまま配信するか、リクエストごとに全体をレンダリングします。
 - **`experimental.optimizeCss`。** ビルド済みのスタイルシートを、Function では利用できないディスクから読み込もうとするため、読み込みが必要な最初のレンダリングでエラーになり、理由が表示されます。
 - **`partialFallback`。** バンドルには記録しますが、実行時の処理には使いません。
