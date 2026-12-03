@@ -16,6 +16,7 @@ import { createId, isId } from '@stayingupwind/core/util';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { type BlobStore, contentTypeFor } from './blobs.ts';
+import { carriedBypassFor } from './bypass-for.ts';
 import type { EdgeEntry } from './edge.ts';
 import { exists } from './fs.ts';
 import type { EntryModule } from './function.ts';
@@ -397,6 +398,7 @@ function routeOf(
 
 /** What the bundle records about a prerender, apart from its blobs. */
 function prerenderFields(output: PrerenderOutput, route: string): Prerender {
+  const { bypassFor } = output.config;
   return {
     id: output.id,
     pathname: output.pathname,
@@ -425,7 +427,7 @@ function prerenderFields(output: PrerenderOutput, route: string): Prerender {
     ...(output.pprChain !== undefined && { pprChain: output.pprChain }),
     ...(output.config.allowQuery !== undefined && { allowQuery: output.config.allowQuery }),
     ...(output.config.allowHeader !== undefined && { allowHeader: output.config.allowHeader }),
-    ...(output.config.bypassFor !== undefined && { bypassFor: output.config.bypassFor }),
+    ...(bypassFor !== undefined && { bypassFor: carriedBypassFor(bypassFor) }),
     ...(output.parentFallbackMode !== undefined && {
       parentFallbackMode: output.parentFallbackMode,
     }),
