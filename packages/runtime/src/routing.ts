@@ -574,13 +574,16 @@ function isTemplate(pathname: string): boolean {
  * The route a rewrite landed on, where `@next/routing` let a dynamic route claim a page of the
  * build's own.
  *
- * After a `next.config` rewrite, `@next/routing` asks its dynamic routes before the pathnames the
- * build named (`checkDynamicRoutes` ahead of `matchesPathname`, in its `afterFiles` and `fallback`
- * phases; the latest canary too). Next.js's own router looks the rewritten path up in the
- * filesystem first, and only then among the dynamic routes. So a rewrite of `/rewrite-1` to
- * `/ssr-page` was answered by `pages/[id].js`, which matches `/ssr-page` as well. A path that names
- * a page of its own — an entrypoint, or a file the build wrote for a page — is that page, and the
- * parameters the dynamic route wrote into the query are no parameters of it.
+ * After a `next.config` rewrite, Next.js's own router looks the rewritten path up in the filesystem
+ * first, and only then among the dynamic routes. Before 16.5, `@next/routing` asked its dynamic
+ * routes first (`checkDynamicRoutes` ahead of `matchesPathname`, in its `afterFiles` and `fallback`
+ * phases), so a rewrite of `/rewrite-1` to `/ssr-page` was answered by `pages/[id].js`, which
+ * matches `/ssr-page` as well. From 16.5 it looks the path up by name first (vercel/next.js#101934),
+ * but by the names it is handed as they are, where Next.js's filesystem check finds a page decoded
+ * as well (`getItem`): a path a rewrite spells as none of them — escaped otherwise than the runtime
+ * spells a name (`namesWithSpellings`) — still lands on a dynamic route that matches it. A path that
+ * names a page of its own — an entrypoint, or a file the build wrote for a page — is that page, and
+ * the parameters the dynamic route wrote into the query are no parameters of it.
  */
 export function landedRoute(
   store: Store,

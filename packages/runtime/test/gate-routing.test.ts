@@ -180,12 +180,17 @@ describe('where the router lands a request a gate is asked of', () => {
     await expect(landing(deployment(), '/POSTS/abc')).resolves.toBe(POST);
   });
 
+  /**
+   * The router lands it on the spelling the runtime hands it (`namesWithSpellings`), ahead of the
+   * catch-all that also matches it, and the page served is the one that spelling names.
+   */
   it('lands a rewrite to a page of its own written escaped on that page', async () => {
     const store = deployment({
       afterFiles: [{ sourceRegex: '^/alias$', destination: '/private%2Farea' }],
     });
 
-    await expect(landing(store, '/alias')).resolves.toBe('/private/area');
+    await expect(landing(store, '/alias')).resolves.toBe('/private%2Farea');
+    await expect(servedPage(store, '/alias')).resolves.toBe('/private/area');
   });
 
   /**

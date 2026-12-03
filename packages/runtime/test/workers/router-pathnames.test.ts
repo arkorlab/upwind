@@ -1113,9 +1113,10 @@ describe('what a resolved route is looked up as', () => {
 });
 
 /**
- * After a `next.config` rewrite, `@next/routing` asks its dynamic routes before the pathnames the
- * build named, where Next.js's router looks in the filesystem first: a rewrite of `/rewrite-1` to
- * `/ssr-page` was answered by `pages/[id].js`, which matches `/ssr-page` as well.
+ * After a `next.config` rewrite, Next.js's router looks in the filesystem first. Before 16.5,
+ * `@next/routing` asked its dynamic routes first: a rewrite of `/rewrite-1` to `/ssr-page` was
+ * answered by `pages/[id].js`, which matches `/ssr-page` as well. From 16.5 it looks up the names it
+ * is handed first, as they are: a page spelled as none of them still lands on the dynamic route.
  */
 describe('the route a rewrite lands on', () => {
   const ID_ROUTE = {
@@ -1167,17 +1168,23 @@ describe('the route a rewrite lands on', () => {
   }
 
   it.each([
-    { destination: '/ssr-page?from=config', page: '/ssr-page', query: { from: 'config' } },
-    { destination: '/about-a', page: '/about-a', query: {} },
-    // Spelled escaped, as a destination is written: the page the build named `/hello world`.
-    { destination: '/hello%20world', page: '/hello world', query: {} },
+    {
+      destination: '/ssr-page?from=config',
+      routed: '/ssr-page',
+      page: '/ssr-page',
+      query: { from: 'config' },
+    },
+    { destination: '/about-a', routed: '/about-a', page: '/about-a', query: {} },
+    // Spelled escaped, as a destination is written: the page the build named `/hello world`. The
+    // router is handed the build's names alone here, and no spelling of one.
+    { destination: '/hello%20world', routed: '/[id]', page: '/hello world', query: {} },
   ])(
     'is the page the build named for $page, not a dynamic route that also matches it',
-    async ({ destination, page, query }) => {
+    async ({ destination, routed, page, query }) => {
       const { store, route, target } = await routedTo(destination);
 
       // What `@next/routing` answers on its own.
-      expect(route).toBe('/[id]');
+      expect(route).toBe(routed);
 
       const landed = landedRoute(store, route, target);
 
