@@ -837,6 +837,16 @@ takes every such key a client sends out of the query before it runs the middlewa
 request (`dropRouteParameterKeys`, in `packages/runtime/src/incoming.ts`), so a page of either router
 is handed only the parameters routing matched from its path.
 
+From 16.5 a `"use cache"` entry is keyed by the function's code hash, the Next.js version and a hash
+of the environment variables it reads, where the build wrote that metadata — Turbopack does, with
+`experimental.durableUseCacheEntries`, on by default — rather than by the build. Such an entry could
+outlive a deploy whose code did not change. The cache this adapter gives Next.js is the deployment's
+own (its scope is the deployment id), so nothing is reused across deployments, as before 16.5, and
+the keys are held as they come: nothing here reads their shape. A project that brings its own
+`cacheHandlers` store and shares it across deployments or environments will reuse entries across
+them, and only what the key holds tells them apart: statically named `process.env` reads, not
+bindings or other data the function reads, nor the rewrites this adapter makes to Next.js's code.
+
 ### What a build before 16.3 does not carry
 
 16.2 reaches the whole of this adapter. Three of the things the bundle is built out of arrived in
