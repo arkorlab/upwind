@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/great-wave.webp" width="100%" alt="Katsushika Hokusai, The Great Wave off Kanagawa, from Thirty-six Views of Mount Fuji (detail, monochrome)">
+<img src=".github/assets/banner.webp" width="100%" alt="Upwind: The Open-source Next.js Adapter. Oddphin, Arkor's dolphin, leaps from a wave drawn after Hokusai's The Great Wave off Kanagawa.">
 
 # Upwind
 
@@ -39,7 +39,7 @@ In development, Upwind puts a front door in front of the dev server: a thin laye
 - **`upwind start`** serves a build made with `--target=node` as [a plain Node.js server](#on-nodejs).
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"darkMode": true, "background": "#121212", "primaryColor": "#1f1f1f", "primaryTextColor": "#f8f8f8", "primaryBorderColor": "#424242", "nodeTextColor": "#f8f8f8", "textColor": "#f8f8f8", "lineColor": "#7a7a7a", "secondaryColor": "#1f1f1f", "tertiaryColor": "#121212", "clusterBkg": "#121212", "clusterBorder": "#292929", "titleColor": "#f8f8f8", "edgeLabelBackground": "#1f1f1f"}}}%%
 flowchart TB
   subgraph build ["upwind build · local or CI"]
     direction LR
@@ -259,7 +259,7 @@ A host of another kind can take `.arkor/` instead, and provide the scheduling. W
 <summary><b>How <code>upwind dev</code> wraps <code>next dev</code></b></summary>
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"darkMode": true, "background": "#121212", "primaryColor": "#1f1f1f", "primaryTextColor": "#f8f8f8", "primaryBorderColor": "#424242", "nodeTextColor": "#f8f8f8", "textColor": "#f8f8f8", "lineColor": "#7a7a7a", "secondaryColor": "#1f1f1f", "tertiaryColor": "#121212", "clusterBkg": "#121212", "clusterBorder": "#292929", "titleColor": "#f8f8f8", "edgeLabelBackground": "#1f1f1f"}}}%%
 flowchart LR
   client["browser · curl · tools"] --> door["upwind dev<br/>holds the port"]
   door -- "/__upwind<br/>/__upwind/health" --> own["answered by Upwind"]
@@ -308,7 +308,7 @@ The adapter's README lists [every field it reads from Next.js](packages/adapter/
 
 ### Caching
 
-**The cache is the host's, and it is chosen at build time.** The runtime hands every cache read and write — except those your own handlers take (below) — to a module the host names in an adapter of its own, `createAdapter({ cacheHostModule })`. The default adapter names none. `upwind build` names Upwind's runtime cache to it through the environment, so its bundle keeps a cache wherever one is bound: under `upwind preview`, and when deployed by `upwind deploy`. Where none is bound, and in a bundle from a plain `next build`, the app serves what the build produced and revalidates nothing.
+**The cache is the host's, and it is chosen at build time.** The runtime hands every cache read and write — except those your own handlers take (below) — to a module the host names in an adapter of its own, `createAdapter({ cacheHostModule })`. The default adapter names none. `upwind build` names Upwind's runtime cache to it through the environment, so its bundle keeps a cache wherever one is bound: under `upwind preview`, and when deployed by `upwind deploy`. Where none is bound, and in a bundle from a plain `next build` with the default adapter, the app serves what the build produced and revalidates nothing.
 
 **Your own handlers run inside the Function.** A build that configures `cacheHandler` or `cacheHandlers` bundles each module into the Function, and says so in a warning. A static export has no Function to run one, so it bundles none.
 
@@ -562,7 +562,7 @@ This is a useful local preflight, not an exact CI transcript. CI shards lint and
 
 ## License
 
-Licensed under either of the [MIT license](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option. The [NOTICE](NOTICE) says what is included from Next.js, and under which terms.
+Licensed under either of the [MIT license](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option, except for the Oddphin artwork and the banner at the top, which neither license covers. The [NOTICE](NOTICE) says so, and what is included from Next.js and under which terms.
 
 <div align="center">
 
