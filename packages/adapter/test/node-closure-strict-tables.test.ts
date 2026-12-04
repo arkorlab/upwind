@@ -145,3 +145,68 @@ describe('a registration this proof cannot read in full', () => {
     },
   );
 });
+
+/** A Webpack server chunk's own statements: each module factory writes its own `module` parameter. */
+const WEBPACK_MODULES =
+  'exports.id=123,exports.ids=[123],exports.modules={4567:(e,t,r)=>{e.exports=[{a:1}]},' +
+  '890:(module,exports,r)=>{module.exports=[{b:2},r(4567)]},' +
+  `12:(module)=>{module.exports=[load(),2,${SAFE}]}};`;
+
+describe('an exports table written to another object than the chunk module', () => {
+  it.each([
+    ['data export in a module map', 'exports.modules={123:m=>{m.exports=[{}]}}'],
+    ['Webpack server chunk', `"use strict";${WEBPACK_MODULES}`],
+    [
+      'Webpack server chunk in a CommonJS wrapper',
+      `var require_123=/* @__PURE__ */__commonJSMin(((exports)=>{${WEBPACK_MODULES}}));`,
+    ],
+  ])('accepts a %s', (_title, source) => {
+    expect(dynamicNodeClosureRefusal(CHUNK, source)).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'external import in a numeric-ID table',
+      'exports.modules={1:e=>{e.exports=[1,c=>c.y("external")]}};',
+      'an unproved Turbopack external import',
+    ],
+    [
+      'Node module loader',
+      'exports.modules={1:(e,t,r)=>{e.exports=[require("node:module")._load("x")]}};',
+      'an unproved Node module loader or code compiler',
+    ],
+  ])('still refuses a Webpack factory with an %s', (_title, source, refusal) => {
+    expect(dynamicNodeClosureRefusal(CHUNK, source)).toBe(refusal);
+  });
+});
+
+describe('a registration of the chunk module that no longer looks like one', () => {
+  const hidden = `[load(),2,${SAFE}]`;
+
+  it.each([
+    ['function the chunk calls', `function register(){module.exports=${hidden}}register();`],
+    ['block', `if(ready){module.exports=${hidden}}`],
+    ['module map', `exports.modules={1:()=>{module.exports=${hidden}}};`],
+    ['declared alias', `const own=module;own.exports=${hidden};`],
+    ['function given the module', `((own)=>{own.exports=${hidden}})(module);`],
+    [
+      'function in a CommonJS wrapper',
+      `var require_x=__commonJSMin(((exports,module)=>{function register(){module.exports=${hidden}}register();}));`,
+    ],
+    [
+      'renamed wrapper parameter',
+      `wrap((exports,module2)=>{const own=module2;(function(){own.exports=${hidden}})()});`,
+    ],
+  ])('is read strictly, and refused, inside a %s', (_title, source) => {
+    expect(dynamicNodeClosureRefusal(CHUNK, source)).toBe(TABLE_REFUSAL);
+  });
+
+  it('tracks the factories of a registration hidden in a function', () => {
+    expect(
+      dynamicNodeClosureRefusal(
+        CHUNK,
+        'function register(){module.exports=["named",c=>c.y("external")]}register();',
+      ),
+    ).toBe('an unproved Turbopack external import');
+  });
+});
