@@ -1,0 +1,19 @@
+[package]
+name = "upwind-rust-palette"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "route.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+js-sys = "=0.3.107"
+wasm-bindgen = "=0.2.130"
+web-sys = { version = "=0.3.107", features = ["Headers", "Request", "Response", "ResponseInit", "Url", "UrlSearchParams"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
