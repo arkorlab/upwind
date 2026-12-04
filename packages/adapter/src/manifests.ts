@@ -216,8 +216,10 @@ export async function collectManifests(
   projectDir: string,
   distDir: string,
   deploymentId: string,
-  evaluation: ManifestEvaluation,
+  // How the installed Next.js evaluates a manifest, asked of it here when the caller has not.
+  evaluation?: ManifestEvaluation,
 ): Promise<TextModule[]> {
+  const form = evaluation ?? (await manifestEvaluationOf(projectDir));
   const paths = buildPaths(projectDir, distDir);
   const files: string[] = [];
   const buildId = path.join(distDir, 'BUILD_ID');
@@ -236,7 +238,7 @@ export async function collectManifests(
     }
     const routeFiles = await walk(routeDir);
     for (const file of routeFiles) {
-      const module = await routeManifestModule(paths, file, deploymentId, evaluation);
+      const module = await routeManifestModule(paths, file, deploymentId, form);
       if (module !== undefined) {
         modules.push(module);
       }
