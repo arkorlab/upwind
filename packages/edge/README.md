@@ -27,6 +27,14 @@ apart, and an observer that is told what each answer cost. `EdgeRuntime` is how 
 what is outside it: a Function, the image transformer, the blob Worker, the clock, the isolate's
 memory, and whatever takes its reports. Everything else is the edge's.
 
+Hosts can supply `EdgeHost.tieredRecordCopies` alongside `recordCopies` for deployments that select
+`cacheApiRetention: "extended"`. On an anonymous HTML navigation, the edge waits for the selected
+public route and a regional miss before allowing a shared copy to compete with KV. It verifies the
+copy's bytes, freshness, and current published revision. A ready prediction or regional hit serves
+directly. When a prediction falls through to ordinary KV, the shared lookup can use the remaining
+capacity once the prediction and local reads finish. A delivered document from ordinary KV can
+populate the shared cache in the background after pending reads and copy confirmations finish.
+
 `./standalone/worker` is the edge as a Worker of its own, for a host with no deployment service of
 its own. It serves one site, with its pointer pinned on the Worker or kept in `EDGE_STATE`, and its
 Functions reached over service bindings. The other entry points are its parts, for a host that

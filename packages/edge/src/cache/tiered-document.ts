@@ -68,9 +68,16 @@ function currentCopy(
   );
 }
 
-/** A lagging KV value cannot settle an opted-in read after this isolate saw a newer tier revision. */
-export function behindTieredRevision(edge: EdgeContext, read: Read, answer: KvAnswer): boolean {
-  if (answer.kind !== 'bytes') return false;
+/** An unhinted read may recover the generation a previous tier hit proved. Predictions retain
+ * their original native fallback as soon as it answers, including predictions discarded by routing.
+ */
+export function waitForKnownTier(edge: EdgeContext, read: Read, answer: KvAnswer): boolean {
+  if (
+    answer.kind !== 'bytes' ||
+    edge.documentRecordHint?.candidate !== undefined ||
+    read.options.prefetch !== undefined
+  )
+    return false;
   const floor = tieredRevisionOf(edge.runtime.memory, read.recordKey);
   if (floor === undefined) return false;
   const decoded = decodeGenerationPack(new Uint8Array(answer.bytes));
@@ -119,9 +126,7 @@ export async function chooseTiered(
   const candidate = boundedCandidate(edge, read, tiered);
   const first = await Promise.race([kv, candidate]);
   if ('candidate' in first) return first;
-  return read.options.prefetch === undefined && behindTieredRevision(edge, read, first)
-    ? candidate
-    : { kv: first };
+  return waitForKnownTier(edge, read, first) ? candidate : { kv: first };
 }
 
 export async function acceptTiered(
@@ -303,7 +308,7 @@ export class TieredDocumentRead {
   /** The foreground has composed the complete response, or its continuation finished successfully. */
   delivered(pack: DecodedGenerationPack): void {
     if (
-      this.#ordinary !== undefined ||
+      this.#edge.documentRecordHint?.candidate?.used === true ||
       this.#selected?.pathname !== pack.header.pathname ||
       pack.html.buffer.byteLength > MAX_TIERED_RECORD_BYTES
     )
@@ -324,16 +329,16 @@ export function tieredDocumentRead(
     edge.validated ||
     edge.app === undefined ||
     edge.host.tieredRecordCopies === undefined ||
-    (edge.documentRecordHint?.candidate !== undefined &&
-      (edge.documentRecordHint.candidate !== prefetch ||
-        tieredRevisionOf(edge.runtime.memory, kvGenerationKey(key.scopeId, key.entryId)) ===
-          undefined)) ||
     copyMaxAgeMs(edge, settings) <= 0 ||
     edge.runtime.memory.kvAnswered.has(kvGenerationKey(key.scopeId, key.entryId))
   )
     return;
   beginTieredBudget(edge.ctx);
-  if (prefetch !== undefined) edge.ctx.waitUntil(trackTieredCompetitor(edge.ctx, prefetch.settled));
+  // Even a prediction rejected by negotiation may still own its KV connection. It cannot
+  // supply bytes here; only its native settlement matters for the selected route's capacity.
+  const prediction = edge.documentRecordHint?.candidate ?? prefetch;
+  if (prediction !== undefined)
+    edge.ctx.waitUntil(trackTieredCompetitor(edge.ctx, prediction.settled));
   return new TieredDocumentRead(
     edge,
     edge.host.tieredRecordCopies,

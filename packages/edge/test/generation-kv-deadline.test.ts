@@ -242,15 +242,45 @@ function alterTierCandidate(test: Awaited<ReturnType<typeof tierFixture>>, failu
   }
 }
 
-async function hintedTierVisit(test: Awaited<ReturnType<typeof tierFixture>>, revision: number) {
-  const found = await record(revision);
+async function settledPrediction(bytes: ArrayBuffer | null) {
   const prefetch = startDocumentRecordPrefetch(
-    { get: () => Promise.resolve(new Response(found.bytes).body) } as unknown as KVNamespace,
+    {
+      get: () => Promise.resolve(bytes === null ? null : new Response(bytes).body),
+    } as unknown as KVNamespace,
     { ...KEY, pathname: '/', revision: 2 },
     new AbortController().signal,
   );
   await prefetch.settled;
-  return serveHintedTier(test, prefetch, createExecutionContext());
+  return prefetch;
+}
+
+async function hintedTierVisit(test: Awaited<ReturnType<typeof tierFixture>>, revision: number) {
+  const found = await record(revision);
+  return serveHintedTier(test, await settledPrediction(found.bytes), createExecutionContext());
+}
+
+function serveNegotiatedApplication(script: string): Promise<Response> {
+  const response =
+    script === 'negotiation-middleware'
+      ? new Response(null, { headers: { 'x-middleware-next': '1', vary: 'Accept' } })
+      : htmlResponse('application render');
+  return Promise.resolve(response);
+}
+
+function negotiatingMiddleware(test: Awaited<ReturnType<typeof tierFixture>>) {
+  const pointer = {
+    ...test.site.pointer,
+    app: { ...test.site.pointer.app!, middlewareScriptName: 'negotiation-middleware' },
+  };
+  return {
+    ...test,
+    site: { ...test.site, pointer },
+    manifest: { ...test.manifest, middleware: { matchers: [{ sourceRegex: '^/.*$' }] } },
+    edge: {
+      ...test.edge,
+      runtime: { ...test.edge.runtime, dispatchApp: serveNegotiatedApplication },
+    },
+  };
 }
 
 function serveHintedTier(
@@ -415,20 +445,66 @@ describe('tiered document records', () => {
     await waitOnExecutionContext(ctx);
   });
 
-  it('keeps a current hinted response ahead of new reads', async () => {
+  it('serves a healthy cold-isolate hint without primary or tier work', async () => {
     const test = await tierFixture();
     const kv = holdKv();
-
-    rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 3, test.edge.runtime.now);
-
     const visit = await hintedTierVisit(test, 3);
     const response = await visit.response;
 
     await expect(response.text()).resolves.toBe(new TextDecoder().decode(RECORD_HTML));
-    expect(test.read).not.toHaveBeenCalled();
-    expect(kv.get).not.toHaveBeenCalled();
 
     await waitOnExecutionContext(visit.edge.ctx);
+
+    expect(test.read).not.toHaveBeenCalled();
+    expect(test.currentPublishedRevision).not.toHaveBeenCalled();
+    expect(test.fill).not.toHaveBeenCalled();
+    expect(kv.get).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'negotiated'])(
+    'lets the first public navigation use the tier after a %s prediction',
+    async (kind) => {
+      const base = await tierFixture();
+      const test = kind === 'negotiated' ? negotiatingMiddleware(base) : base;
+      const kv = holdKv();
+      const prediction = await settledPrediction(kind === 'missing' ? null : base.recordCopy.bytes);
+      const visit = serveHintedTier(test, prediction, createExecutionContext());
+      const response = await visit.response;
+
+      expect(response.headers.get('x-arkor-edge')).toContain('gen-tiered-cache');
+      expect(prediction.used).toBe(false);
+      expect(kv.get).toHaveBeenCalledTimes(1);
+
+      kv.pending.resolve(base.recordCopy.bytes);
+      await waitOnExecutionContext(visit.edge.ctx);
+
+      expect(test.fill).not.toHaveBeenCalled();
+    },
+  );
+
+  it('primes a cold tier after ordinary KV serves the first visit with an unusable hint', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const proof = Promise.withResolvers<number | undefined>();
+
+    test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
+    const prediction = await settledPrediction((await record(1)).bytes);
+    const visit = serveHintedTier(test, prediction, createExecutionContext());
+
+    await test.entered.promise;
+
+    kv.pending.resolve(test.recordCopy.bytes);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('gen-kv');
+    expect(prediction.used).toBe(false);
+    expect(test.fill).not.toHaveBeenCalled();
+
+    proof.resolve(3);
+    await waitOnExecutionContext(visit.edge.ctx);
+
+    expect(test.fill).toHaveBeenCalledTimes(1);
   });
 
   it('hands a superseded native answer on without waiting for pending hinted tier proof', async () => {

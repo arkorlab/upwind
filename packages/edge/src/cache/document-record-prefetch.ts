@@ -214,9 +214,10 @@ export class PrefetchedDocumentRecord {
     if (decoded.kind !== 'ok') return;
     const { pack } = decoded;
     const { header } = pack;
-    const minimumRevision = (): number => {
-      return Math.max(this.target.revision, tieredRevisionOf(edge.runtime.memory, recordKey) ?? -1);
-    };
+    const targetRevision = this.target.revision;
+    function minimumRevision(): number {
+      return Math.max(targetRevision, tieredRevisionOf(edge.runtime.memory, recordKey) ?? -1);
+    }
     if (
       header.scopeId !== this.target.scopeId ||
       header.entryId !== this.target.entryId ||

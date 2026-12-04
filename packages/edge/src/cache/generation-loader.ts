@@ -36,7 +36,7 @@ import { askKv, selectedKv, type KvAnswer } from './generation-kv.ts';
 import { trackTieredCleanup } from './tiered-budget.ts';
 import {
   acceptTiered,
-  behindTieredRevision,
+  waitForKnownTier,
   chooseTiered,
   tieredKvUpdate,
   type TieredDocumentRead,
@@ -544,11 +544,7 @@ async function taggedCopy(pending: CopiedRead['copy']) {
 async function loadBeside(edge: EdgeContext, read: CopiedRead): Promise<GenerationLoad> {
   const first = await Promise.race([read.kv, taggedCopy(read.copy)]);
   if ('copy' in first) return copyFirst(edge, read, first.copy);
-  if (
-    read.options.prefetch === undefined &&
-    read.options.tiered !== undefined &&
-    behindTieredRevision(edge, read, first)
-  ) {
+  if (read.options.tiered !== undefined && waitForKnownTier(edge, read, first)) {
     return copyFirst(edge, read, await read.copy);
   }
   if (first.kind === 'failed') {
