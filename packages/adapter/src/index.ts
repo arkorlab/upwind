@@ -62,7 +62,7 @@ import {
 import { collectWorkerEntrypoints } from './go-route-modules.ts';
 import { instrumentationOf, writeClientInstrumentation } from './instrumentation.ts';
 import { readKeptMaps } from './kept-maps.ts';
-import { collectManifests } from './manifests.ts';
+import { collectManifests, manifestEvaluationOf } from './manifests.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
@@ -198,7 +198,14 @@ async function onBuildComplete(
   // Next.js's build manifests are what its route modules read at request time. A static export
   // has no route module in the Function, and the middleware Function has none either, so nothing
   // there would ever read one: shipping them would be bytes in a Function that never opens them.
-  const manifests = exported ? [] : await collectManifests(ctx.projectDir, ctx.distDir, id);
+  const manifests = exported
+    ? []
+    : await collectManifests(
+        ctx.projectDir,
+        ctx.distDir,
+        id,
+        await manifestEvaluationOf(ctx.projectDir),
+      );
   const collected = await collectWorkerEntrypoints(ctx, workflow.outputs, outDir);
   const { entrypoints, sourcePages, edgeEntries } = collected;
   const { prerenders, ...pageBodies } = await collectPageBodies({
