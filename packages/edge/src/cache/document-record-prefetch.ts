@@ -226,6 +226,7 @@ export class PrefetchedDocumentRecord {
       return;
     // Recheck cancellation after the asynchronous digest operations.
     if (!this.available) return;
+    if (header.revision < (edge.runtime.memory.tieredRevisions.get(recordKey) ?? -1)) return;
     this.#decoded = decoded;
     return bytes;
   }

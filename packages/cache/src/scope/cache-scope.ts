@@ -183,15 +183,15 @@ export class CacheScope extends DurableObject<CacheBindings> {
   }
 
   get #log(): Logger {
-    return (this.#logger ??= createLogger({ scopeId: this.#scope.scopeId }));
+    this.#logger ??= createLogger({ scopeId: this.#scope.scopeId });
+    return this.#logger;
   }
 
   #deps(): SettleDeps {
-    const faults = (): TestFaults => this.#faults;
     return {
       sql: this.#sql,
       ...this.#scope.identity,
-      kv: kvSink(this.env.CACHE_STATE, faults),
+      kv: kvSink(this.env.CACHE_STATE, () => this.#faults),
       recordCopyPurger: this.#scope.recordCopyPurger,
       blobs: this.#blobs(),
       history: this.#history,

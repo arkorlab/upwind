@@ -160,7 +160,7 @@ export type GenerationLoad =
   /** A record that cannot be read as one; it is never taken for a generation. */
   | {
       readonly kind: 'unusable';
-      readonly reason: 'corrupt' | 'unsupported';
+      readonly reason: 'corrupt' | 'unsupported' | 'superseded';
       readonly lookupMs: number;
     }
   /**

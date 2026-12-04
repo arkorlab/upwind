@@ -86,7 +86,7 @@ async function matchStamped(
   recordKey: string,
 ): Promise<{ readonly hit: Response; readonly stamps: CopyStamps } | undefined> {
   const cache = await caches.open(edge.host.names.recordCache);
-  const hit = await trackTieredCompetitor(edge.ctx, cache.match(copyRequest(edge, recordKey)));
+  const hit = await cache.match(copyRequest(edge, recordKey));
   if (hit === undefined) {
     return undefined;
   }
@@ -128,7 +128,7 @@ async function matchCopy(
 }
 
 async function matchStamps(edge: EdgeContext, recordKey: string): Promise<CopyStamps | undefined> {
-  const stamped = await matchStamped(edge, recordKey);
+  const stamped = await trackTieredCompetitor(edge.ctx, matchStamped(edge, recordKey));
   if (stamped === undefined) {
     return undefined;
   }
@@ -197,7 +197,7 @@ export async function readCopy(
   try {
     signal?.throwIfAborted();
     const copy = await withDeadline(
-      matchCopy(edge, recordKey, reading, bounded?.maximum),
+      trackTieredCompetitor(edge.ctx, matchCopy(edge, recordKey, reading, bounded?.maximum)),
       COPY_READ_BUDGET_MS,
       'record copy read',
     );

@@ -17,7 +17,7 @@ function track<T>(reads: Set<Promise<unknown>> | undefined, operation: Promise<T
     const settled = () => {
       reads.delete(operation);
     };
-    void operation.then(settled, settled);
+    void operation.then(settled).catch(settled);
   }
   return operation;
 }
@@ -45,6 +45,6 @@ export async function waitForTieredFillRoom(
   const reads = pending.get(ctx);
   if (reads === undefined) return;
   while (!signal.aborted && (reads.competitors.size > 0 || reads.cleanup.size > 0)) {
-    await Promise.allSettled([...reads.competitors, ...reads.cleanup]);
+    await Promise.allSettled(reads.competitors.size > 0 ? reads.competitors : reads.cleanup);
   }
 }

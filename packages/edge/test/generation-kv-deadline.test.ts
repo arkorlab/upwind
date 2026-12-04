@@ -146,6 +146,7 @@ function serve(
       host: test.edge.host,
       pointer: test.site.pointer,
       pointerMs: 0,
+      documentRecordHint: test.edge.documentRecordHint,
       privateDelivery: false,
       cspReportingPath: undefined,
     },
@@ -213,11 +214,47 @@ async function tierFixture() {
     extendedRecordCopies: true,
     host: {
       ...test.edge.host,
-      recordCopies: { cacheTagOf: () => 'copy-tag', confirmRevision: async () => true },
+      recordCopies: { cacheTagOf: () => 'copy-tag', confirmRevision: () => Promise.resolve(true) },
       tieredRecordCopies: { read, currentPublishedRevision, fill },
     },
   };
   return { ...test, edge, read, currentPublishedRevision, fill, entered, recordCopy };
+}
+
+function alterTierCandidate(test: Awaited<ReturnType<typeof tierFixture>>, failure: string): void {
+  const current = test.recordCopy;
+  if (failure === 'superseded') test.currentPublishedRevision.mockResolvedValueOnce(4);
+  else if (failure === 'expired' || failure === 'corrupt') {
+    const bytes = new Uint8Array(current.bytes).slice().buffer;
+    if (failure === 'corrupt') new Uint8Array(bytes)[bytes.byteLength - 1] = 0;
+
+    test.read.mockImplementationOnce(() => {
+      test.entered.resolve(undefined);
+
+      return Promise.resolve({
+        bytes,
+        revision: 3,
+        until: failure === 'expired' ? NOW : NOW + 1000,
+      });
+    });
+  }
+}
+
+async function hintedTierVisit(test: Awaited<ReturnType<typeof tierFixture>>, revision: number) {
+  const found = await record(revision);
+  const prefetch = startDocumentRecordPrefetch(
+    { get: () => Promise.resolve(new Response(found.bytes).body) } as unknown as KVNamespace,
+    { ...KEY, pathname: '/', revision: 2 },
+    new AbortController().signal,
+  );
+  await prefetch.settled;
+  const edge = {
+    ...test.edge,
+    ctx: createExecutionContext(),
+    documentRecordHint: { candidate: prefetch, verified: vi.fn() },
+  };
+  const pointer = { ...test.site.pointer, cacheApiRetention: 'extended' as const };
+  return { edge, response: serve({ ...test, edge, site: { ...test.site, pointer } }) };
 }
 
 describe('tiered document records', () => {
@@ -240,6 +277,7 @@ describe('tiered document records', () => {
       kv.pending.resolve(test.recordCopy.bytes);
       await response;
       await waitOnExecutionContext(test.edge.ctx);
+
       expect(test.fill).toHaveBeenCalledTimes(mode === 'extended' ? 1 : 0);
     },
   );
@@ -250,11 +288,16 @@ describe('tiered document records', () => {
     const shell = Promise.withResolvers<undefined>();
     const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
     await kv.entered.promise;
+
     expect(test.read).not.toHaveBeenCalled();
+
     pending.tiered!.selected('/', new AbortController().signal, shell.promise);
     await Promise.resolve();
+
     expect(test.read).not.toHaveBeenCalled();
+
     shell.resolve(undefined);
+
     await expect(pending.load).resolves.toMatchObject({
       kind: 'generation',
       source: 'tiered-cache',
@@ -265,8 +308,10 @@ describe('tiered document records', () => {
       ...KEY,
     });
     expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+
     kv.pending.resolve((await record(2)).bytes);
     await waitOnExecutionContext(test.edge.ctx);
+
     expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
 
     // Next visit gets the already cached older KV response before its local match answers.
@@ -274,31 +319,153 @@ describe('tiered document records', () => {
     const old = (await record(2)).bytes;
     kv.get.mockResolvedValueOnce(old);
     const local = Promise.withResolvers<Response | undefined>();
+
     test.match.mockReturnValueOnce(local.promise);
+
     const next = startRecordRead(edge, KEY, test.settings, undefined);
     next.tiered!.selected('/', new AbortController().signal, undefined);
     local.resolve(undefined);
+
     await expect(next.load).resolves.toMatchObject({
       kind: 'generation',
       source: 'tiered-cache',
       pack: { header: { revision: 3 } },
     });
+
     await waitOnExecutionContext(edge.ctx);
+
     expect(edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
   });
+
+  it('lets a tier answer alongside ordinary KV when the selected hint lags behind its last hit', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const first = startRecordRead(test.edge, KEY, test.settings, undefined);
+    first.tiered!.selected('/', new AbortController().signal, undefined);
+
+    await expect(first.load).resolves.toMatchObject({ source: 'tiered-cache' });
+
+    kv.pending.resolve((await record(2)).bytes);
+    await waitOnExecutionContext(test.edge.ctx);
+    const next = Promise.withResolvers<ArrayBuffer | null>();
+    kv.get.mockReturnValueOnce(next.promise);
+    const visit = await hintedTierVisit(test, 2);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('tiered-cache');
+    expect(test.read).toHaveBeenCalledTimes(2);
+    expect(kv.get).toHaveBeenCalledTimes(2);
+
+    next.resolve((await record(2)).bytes);
+    await waitOnExecutionContext(visit.edge.ctx);
+  });
+
+  it('keeps a current hinted response ahead of new reads', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+
+    test.edge.runtime.memory.tieredRevisions.set(RECORD_KEY, 3);
+
+    const visit = await hintedTierVisit(test, 3);
+    const response = await visit.response;
+
+    await expect(response.text()).resolves.toBe(new TextDecoder().decode(RECORD_HTML));
+    expect(test.read).not.toHaveBeenCalled();
+    expect(kv.get).not.toHaveBeenCalled();
+
+    await waitOnExecutionContext(visit.edge.ctx);
+  });
+
+  it('hands a superseded native answer on without waiting for pending hinted tier proof', async () => {
+    const test = await tierFixture();
+    const proof = Promise.withResolvers<number | undefined>();
+
+    test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
+    test.edge.runtime.memory.tieredRevisions.set(RECORD_KEY, 3);
+
+    const kv = holdKv();
+    const visit = await hintedTierVisit(test, 2);
+
+    await test.entered.promise;
+
+    kv.pending.resolve((await record(2)).bytes);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('superseded-record');
+
+    proof.resolve(3);
+    await waitOnExecutionContext(visit.edge.ctx);
+  });
+
+  it('keeps the current authority generation when a KV refresh lags behind a tier revision', async () => {
+    const test = await fixture(true);
+    const kv = holdKv();
+    const newer = await record(4);
+    const held = {
+      pack: newer.pack,
+      bytes: newer.bytes.byteLength,
+      readAt: NOW,
+      authorityConfirmedAt: NOW,
+    };
+    const { memory } = test.edge.runtime;
+    memory.tieredRevisions.set(RECORD_KEY, 3);
+    memory.generations.set(RECORD_KEY, held, held.bytes);
+
+    const next = readGeneration(test.edge, KEY, test.settings);
+    kv.pending.resolve((await record(2)).bytes);
+
+    await expect(next).resolves.toMatchObject({
+      source: 'memory',
+      pack: { header: { revision: 4 } },
+    });
+
+    await waitOnExecutionContext(test.edge.ctx);
+
+    expect(memory.generations.get(RECORD_KEY)).toBe(held);
+  });
+
+  it.each(['older', 'absent'])(
+    'hands a cookie visit to the application when its KV record is %s after a tier hit',
+    async (answer) => {
+      const dispatchApp = vi.fn(() => Promise.resolve(htmlResponse('current application render')));
+      const test = await fixture(true, { now: () => NOW + 700_000, dispatchApp });
+
+      test.edge.runtime.memory.tieredRevisions.set(RECORD_KEY, 3);
+
+      const kv = holdKv();
+      const expired = await record(2);
+      const response = serve(test, navigation('/', { headers: { cookie: 'analytics=yes' } }));
+      kv.pending.resolve(answer === 'older' ? expired.bytes : null);
+      const rendered = await response;
+
+      await expect(rendered.text()).resolves.toContain('current application render');
+      expect(rendered.headers.get('x-arkor-edge')).toContain('superseded-record');
+      expect(dispatchApp).toHaveBeenCalledTimes(1);
+
+      await waitOnExecutionContext(test.edge.ctx);
+    },
+  );
 
   it('returns KV while a revision check is pending and never fills from an unserved candidate', async () => {
     const test = await tierFixture();
     const proof = Promise.withResolvers<number | undefined>();
+
     test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
     const kv = holdKv();
     const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
     pending.tiered!.selected('/', new AbortController().signal, undefined);
+
     await test.entered.promise;
+
     kv.pending.resolve(test.recordCopy.bytes);
+
     await expect(pending.load).resolves.toMatchObject({ kind: 'generation', source: 'kv' });
+
     proof.resolve(3);
     await waitOnExecutionContext(test.edge.ctx);
+
     expect(test.fill).not.toHaveBeenCalled();
   });
 
@@ -316,21 +483,32 @@ describe('tiered document records', () => {
         },
       },
     };
+
     test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
     const kv = holdKv();
     const read = startRecordRead(edge, KEY, test.settings, undefined);
     read.tiered!.selected('/', new AbortController().signal, undefined);
+
     await test.entered.promise;
+
     kv.pending.resolve(test.recordCopy.bytes);
+
     await expect(read.load).resolves.toMatchObject({ source: 'kv' });
+
     read.tiered!.delivered(test.recordCopy.pack);
     await scheduler.wait(0);
+
     expect(test.fill).not.toHaveBeenCalled();
+
     proof.resolve(3);
     await scheduler.wait(0);
+
     expect(test.fill).not.toHaveBeenCalled();
+
     confirmation.resolve(true);
     await waitOnExecutionContext(edge.ctx);
+
     expect(test.fill).toHaveBeenCalledTimes(1);
   });
 
@@ -343,10 +521,15 @@ describe('tiered document records', () => {
       { ...test.settings, cacheApiMaxAgeMs: 0 },
       undefined,
     );
+
     expect(read.tiered).toBeUndefined();
+
     kv.pending.resolve(test.recordCopy.bytes);
+
     await expect(read.load).resolves.toMatchObject({ source: 'kv' });
+
     await waitOnExecutionContext(test.edge.ctx);
+
     expect(test.read).not.toHaveBeenCalled();
     expect(test.fill).not.toHaveBeenCalled();
   });
@@ -356,30 +539,22 @@ describe('tiered document records', () => {
     async (failure) => {
       const test = await tierFixture();
       const kv = holdKv();
-      const current = test.recordCopy;
-      if (failure === 'superseded') test.currentPublishedRevision.mockResolvedValueOnce(4);
-      if (failure === 'expired' || failure === 'corrupt') {
-        const bytes = new Uint8Array(current.bytes).slice().buffer;
-        if (failure === 'corrupt') new Uint8Array(bytes)[bytes.byteLength - 1] = 0;
-        test.read.mockImplementationOnce(() => {
-          test.entered.resolve(undefined);
-          return Promise.resolve({
-            bytes,
-            revision: 3,
-            until: failure === 'expired' ? NOW : NOW + 1000,
-          });
-        });
-      }
+      alterTierCandidate(test, failure);
       const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
       pending.tiered!.selected(
         failure === 'different route' ? '/another' : '/',
         new AbortController().signal,
         undefined,
       );
+
       await test.entered.promise;
+
       kv.pending.resolve(null);
+
       await expect(pending.load).resolves.toMatchObject({ kind: 'none' });
+
       await waitOnExecutionContext(test.edge.ctx);
+
       expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
     },
   );
@@ -393,7 +568,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
 
   it('serves ordinary KV after a stalled prediction and releases its late stream', async () => {
     const { edge, current, ordinary, headers, candidate } = await competingReads();
-    const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+    const loading = selectedKv(edge, RECORD_KEY, candidate);
     await vi.advanceTimersByTimeAsync(99);
 
     expect(ordinary.get).not.toHaveBeenCalled();
@@ -421,7 +596,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
     'keeps verified bytes that arrive after %i ms if ordinary KV has not answered',
     async (delay) => {
       const { edge, current, ordinary, headers, candidate } = await competingReads();
-      const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+      const loading = selectedKv(edge, RECORD_KEY, candidate);
       await vi.advanceTimersByTimeAsync(delay);
       headers.resolve(new Response(current.bytes).body);
 
@@ -438,7 +613,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
     const { edge, ordinary, headers, candidate } = await competingReads();
     let answer: Awaited<ReturnType<typeof selectedKv>> | undefined;
     const loading = (async () => {
-      answer = await selectedKv(edge, RECORD_KEY, candidate, undefined);
+      answer = await selectedKv(edge, RECORD_KEY, candidate);
     })();
     await vi.advanceTimersByTimeAsync(1999);
 
@@ -475,7 +650,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
     async (_kind, fail) => {
       const { edge, current, ordinary, headers, candidate } = await competingReads();
       ordinary.get.mockImplementation(fail);
-      const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+      const loading = selectedKv(edge, RECORD_KEY, candidate);
       await vi.advanceTimersByTimeAsync(110);
 
       expect(ordinary.get).toHaveBeenCalledTimes(1);
@@ -496,7 +671,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
     const hashing = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(pending.promise);
     headers.resolve(new Response(current.bytes).body);
     await candidate.settled;
-    const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+    const loading = selectedKv(edge, RECORD_KEY, candidate);
     await vi.advanceTimersByTimeAsync(101);
 
     expect(hashing).toHaveBeenCalledTimes(1);

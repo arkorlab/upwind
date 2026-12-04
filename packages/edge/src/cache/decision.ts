@@ -112,6 +112,9 @@ export function decideGeneration(
       return { kind: 'build', reason: 'no-record', lookupMs: load.lookupMs };
     }
     case 'unusable': {
+      if (load.reason === 'superseded') {
+        return { kind: 'passthrough', reason: 'superseded-record', lookupMs: load.lookupMs };
+      }
       return { kind: 'build', reason: load.reason, lookupMs: load.lookupMs };
     }
     case 'unavailable': {

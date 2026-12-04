@@ -64,9 +64,12 @@ export function cacheSignals(authority: AuthorityHost): CacheSignalsClass {
       return record;
     }
 
-    async currentPublishedRevision(target: RecordTarget): Promise<number | undefined> {
+    async currentPublishedRevision(
+      target: RecordTarget | null | undefined,
+    ): Promise<number | undefined> {
       if (
-        !target ||
+        target === undefined ||
+        target === null ||
         typeof target.scopeId !== 'string' ||
         !isScopeId(target.scopeId) ||
         typeof target.entryId !== 'string' ||

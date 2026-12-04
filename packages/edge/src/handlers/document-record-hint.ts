@@ -13,6 +13,7 @@ import {
 } from '../cache/document-record-prefetch.ts';
 import { readCopy, type PredictedCopy } from '../cache/generation-copy.ts';
 import { copyMaxAgeMs, type GenerationKey } from '../cache/generation-loader.ts';
+import { beginTieredBudget } from '../cache/tiered-budget.ts';
 import type { HostedDocumentInput } from './hosted-document.ts';
 import type { MiddlewareOutcome } from './middleware.ts';
 
@@ -53,6 +54,12 @@ export function predictedRecord(
   const id = kvGenerationKey(prefetch.target.scopeId, prefetch.target.entryId);
   const maxAgeMs = copyMaxAgeMs(edge, settings);
   const memory = edge.runtime.memory;
+  if (
+    maxAgeMs > 0 &&
+    edge.extendedRecordCopies === true &&
+    edge.host.tieredRecordCopies !== undefined
+  )
+    beginTieredBudget(edge.ctx);
   const localCopy =
     maxAgeMs > 0 && !memory.generations.has(id) && !memory.kvAnswered.has(id)
       ? readCopy(edge, id, maxAgeMs, {
@@ -69,15 +76,17 @@ export function predictedRecord(
 const HTTP_OK = 200;
 
 function selectedHeaders(headers: Iterable<[string, string]>): Iterable<[string, string]> {
-  return Array.from(headers, ([name, value]) => [
-    name,
-    name.toLowerCase() === 'vary'
-      ? value
-          .split(',')
-          .filter((field) => field.trim().toLowerCase() !== 'accept')
-          .join(', ')
-      : value,
-  ]);
+  return Array.from(headers, ([name, value]): [string, string] => {
+    return [
+      name,
+      name.toLowerCase() === 'vary'
+        ? value
+            .split(',')
+            .filter((field) => field.trim().toLowerCase() !== 'accept')
+            .join(', ')
+        : value,
+    ];
+  });
 }
 
 export function publicRecordRoute(

@@ -253,13 +253,16 @@ describe('the projection acknowledgment boundary', () => {
       const owner = { projectId: 'site', deploymentId: scopeId };
       const other = { ...owner, projectId: 'other' };
       const current = (now = NOW) => currentPublishedRevision(storage.sql, entryId, owner, now);
+
       expect(confirmRecordCopy(storage.sql, entryId, 3, { now: NOW, owner: other })).toBe(false);
       expect(current()).toBeUndefined();
       expect(confirmRecordCopy(storage.sql, entryId, 3, { now: NOW, owner })).toBe(true);
       expect(current()).toBe(3);
       expect(currentPublishedRevision(storage.sql, entryId, other, NOW)).toBeUndefined();
       expect(current(Number.MAX_SAFE_INTEGER)).toBeUndefined();
+
       storage.sql.exec('UPDATE entries SET record_revision = 4 WHERE entry_id = ?', entryId);
+
       expect(current()).toBeUndefined();
     });
   });

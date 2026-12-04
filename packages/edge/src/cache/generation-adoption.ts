@@ -1,6 +1,6 @@
 import {
   type DecodedGenerationPack,
-  type decodeGenerationPack,
+  decodeGenerationPack,
   verifyGenerationPack,
 } from '@stayingupwind/core/cache';
 import { allowRecoveryScript } from '@stayingupwind/core/request';
@@ -10,6 +10,7 @@ import { RECOVERY_SCRIPT_CSP_SOURCE } from '@stayingupwind/host/splice';
 import { LONGEST_COPY_AGE_MS } from '../memory/invalidations.ts';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
+import type { RecordBytes } from './cache-body.ts';
 import { isInvalidated } from './condemned.ts';
 import type { GenerationKey, HeldGeneration, Read } from './generation-hold.ts';
 import { transportableIds } from './generation-identities.ts';
@@ -57,7 +58,12 @@ export type Adoption =
       readonly revision: number;
       readonly pack: DecodedGenerationPack;
     }
-  | { readonly kind: 'unusable'; readonly reason: 'corrupt' | 'unsupported' };
+  | { readonly kind: 'unusable'; readonly reason: 'corrupt' | 'unsupported' }
+  | {
+      readonly kind: 'unusable';
+      readonly reason: 'superseded';
+      readonly pack: DecodedGenerationPack;
+    };
 
 export type Decoded = Extract<ReturnType<typeof decodeGenerationPack>, { kind: 'ok' }>;
 
@@ -132,6 +138,25 @@ function authorityConfirmation(
     : undefined;
 }
 
+function newerGeneration(
+  edge: EdgeContext,
+  read: Read,
+  pack: DecodedGenerationPack,
+  origin: Origin,
+): Adoption | undefined {
+  const { revision } = pack.header;
+  const floor = edge.runtime.memory.tieredRevisions.get(read.recordKey) ?? -1;
+  if (origin.kind === 'kv' && revision < floor) {
+    edge.runtime.memory.kvAnswered.delete(read.recordKey);
+  }
+  const later = heldLater(edge, read.recordKey, revision);
+  if (later !== undefined && later.pack.header.revision >= floor) {
+    return { kind: 'behind', held: later, revision, pack };
+  }
+  if (revision < floor) return { kind: 'unusable', reason: 'superseded', pack };
+  return undefined;
+}
+
 /**
  * Hold a decoded record: checked for what its origin has to prove, its policy widened for the
  * recovery script where a resume completes it, and set in this isolate's memory in place of
@@ -156,20 +181,12 @@ export async function adoptDecoded(
     return { kind: 'unusable', reason: 'corrupt' };
   }
   if (from.wanted?.() === false) return { kind: 'unusable', reason: 'unsupported' };
-  const floor = edge.runtime.memory.tieredRevisions.get(read.recordKey);
-  if (floor !== undefined && decoded.pack.header.revision < floor) {
-    if (from.origin.kind === 'kv') edge.runtime.memory.kvAnswered.delete(read.recordKey);
-    return { kind: 'unusable', reason: 'unsupported' };
-  }
   const pack =
     decoded.pack.header.headers[CSP_HEADER] === undefined || decoded.pack.postponed === undefined
       ? decoded.pack
       : withRecoveryPermitted(decoded.pack);
-  const { revision } = pack.header;
-  const later = heldLater(edge, read.recordKey, revision);
-  if (later !== undefined) {
-    return { kind: 'behind', held: later, revision, pack };
-  }
+  const prior = newerGeneration(edge, read, pack, from.origin);
+  if (prior !== undefined) return prior;
   const readAt = edge.runtime.now();
   // There is a record, condemned or not: an absence held of it no longer stands.
   edge.runtime.memory.absentRecords.delete(read.recordKey);
@@ -196,6 +213,27 @@ export async function adoptDecoded(
   edge.runtime.memory.generations.set(read.recordKey, held, bytes);
   read.adopted.held = held;
   return { kind: 'adopted', pack, readAt };
+}
+
+export async function adopt(
+  edge: EdgeContext,
+  read: Read,
+  bytes: RecordBytes,
+  origin: Origin,
+): Promise<Adoption> {
+  const decoded =
+    read.options.prefetch?.verifiedBytes(bytes) ??
+    decodeGenerationPack(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  if (decoded.kind !== 'ok') {
+    logWarn('delivery record unusable', {
+      key: read.recordKey,
+      kind: decoded.kind,
+      origin: origin.kind,
+    });
+    return { kind: 'unusable', reason: decoded.kind };
+  }
+  const byteLength = bytes instanceof Uint8Array ? bytes.buffer.byteLength : bytes.byteLength;
+  return adoptDecoded(edge, read, decoded, { origin, byteLength });
 }
 
 /**

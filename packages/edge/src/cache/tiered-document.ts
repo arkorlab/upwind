@@ -13,7 +13,10 @@ import type { EdgeHost, TieredRecordCopy, TieredRecordTarget } from '../edge-hos
 import { keptReadsOut } from '../preview/storage.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { isInvalidated } from './condemned.ts';
-import { RECORD_READ_BUDGET_MS } from './document-record-prefetch.ts';
+import {
+  type PrefetchedDocumentRecord,
+  RECORD_READ_BUDGET_MS,
+} from './document-record-prefetch.ts';
 import { adoptDecoded, copyMaxAgeMs, type Decoded } from './generation-adoption.ts';
 import type { GenerationKey, GenerationLoad, Read } from './generation-hold.ts';
 import { transportableIds } from './generation-identities.ts';
@@ -22,6 +25,7 @@ import {
   beginTieredBudget,
   tieredCompetitors,
   trackTieredCleanup,
+  trackTieredCompetitor,
   waitForTieredFillRoom,
 } from './tiered-budget.ts';
 
@@ -88,22 +92,35 @@ export async function tieredKvUpdate(
   return undefined;
 }
 
+async function boundedCandidate(
+  edge: EdgeContext,
+  read: Read,
+  tiered: TieredDocumentRead,
+): Promise<{ candidate: VerifiedTieredRecord | undefined }> {
+  try {
+    const candidate = await withDeadline(
+      tiered.candidate(edge),
+      Math.max(0, RECORD_READ_BUDGET_MS - (edge.runtime.now() - read.startedAt)),
+      'tiered document read',
+    );
+    return { candidate };
+  } catch {
+    return { candidate: undefined };
+  }
+}
+
 export async function chooseTiered(
   edge: EdgeContext,
   read: Read,
   kv: Promise<KvAnswer>,
   tiered: TieredDocumentRead,
 ): Promise<{ candidate: VerifiedTieredRecord | undefined } | { kv: KvAnswer }> {
-  const candidate = withDeadline(
-    tiered.candidate(edge),
-    Math.max(0, RECORD_READ_BUDGET_MS - (edge.runtime.now() - read.startedAt)),
-    'tiered document read',
-  ).then(
-    (value) => ({ candidate: value }),
-    () => ({ candidate: undefined }),
-  );
-  const first = await Promise.race([kv.then((value) => ({ kv: value })), candidate]);
-  return 'kv' in first && behindTieredRevision(edge, read, first.kv) ? candidate : first;
+  const candidate = boundedCandidate(edge, read, tiered);
+  const first = await Promise.race([kv, candidate]);
+  if ('candidate' in first) return first;
+  return read.options.prefetch === undefined && behindTieredRevision(edge, read, first)
+    ? candidate
+    : { kv: first };
 }
 
 export async function acceptTiered(
@@ -113,9 +130,12 @@ export async function acceptTiered(
 ): Promise<GenerationLoad | undefined> {
   const { pack } = candidate.decoded;
   const { revision } = pack.header;
-  const current = () =>
-    edge.runtime.now() < candidate.until &&
-    !isInvalidated(edge.runtime.memory, pack, edge.app?.deploymentId);
+  const current = (): boolean => {
+    return (
+      edge.runtime.now() < candidate.until &&
+      !isInvalidated(edge.runtime.memory, pack, edge.app?.deploymentId)
+    );
+  };
   const adopted = await adoptDecoded(edge, read, candidate.decoded, {
     origin: { kind: 'copy', revision, extendedOnly: true },
     byteLength: candidate.bytes.byteLength,
@@ -147,6 +167,7 @@ export async function acceptTiered(
 
 /** One foreground read. No subrequest starts until the middleware and the local copy have answered. */
 export class TieredDocumentRead {
+  readonly #ordinary: PromiseWithResolvers<boolean> | undefined;
   readonly #route = Promise.withResolvers<Routed | undefined>();
   readonly #controller = new AbortController();
   #selected: Routed | undefined;
@@ -154,55 +175,16 @@ export class TieredDocumentRead {
   readonly #host: Host;
   readonly #target: TieredRecordTarget;
 
-  constructor(edge: EdgeContext, host: Host, target: TieredRecordTarget) {
-    beginTieredBudget(edge.ctx);
+  constructor(
+    edge: EdgeContext,
+    host: Host,
+    target: TieredRecordTarget,
+    prefetch?: PrefetchedDocumentRecord,
+  ) {
+    if (prefetch !== undefined) this.#ordinary = Promise.withResolvers<boolean>();
     this.#edge = edge;
     this.#host = host;
     this.#target = target;
-  }
-
-  selected(pathname: string, signal: AbortSignal, shell: Promise<unknown> | undefined): void {
-    this.#selected = { pathname, signal, shell };
-    this.#route.resolve(this.#selected);
-  }
-
-  cancel(): void {
-    this.#route.resolve(undefined);
-    this.#controller.abort();
-  }
-
-  async candidate(edge: EdgeContext): Promise<VerifiedTieredRecord | undefined> {
-    try {
-      const route = await this.#route.promise;
-      if (route === undefined || this.#controller.signal.aborted || route.signal.aborted) return;
-      // The native KV read is already running. Release both build-shell connections before the
-      // tier GET and the authority RPC (including its DO call), leaving room for resume.
-      if (route.shell !== undefined) await route.shell;
-      const pending = tieredCompetitors(edge.ctx);
-      if (pending !== undefined)
-        await withDeadline(pending, RECORD_READ_BUDGET_MS, 'tiered lookup capacity');
-      if (
-        this.#controller.signal.aborted ||
-        route.signal.aborted ||
-        abandoned.has(edge.ctx) ||
-        keptReadsOut(edge.ctx)
-      )
-        return;
-      const signal = AbortSignal.any([
-        route.signal,
-        this.#controller.signal,
-        AbortSignal.timeout(RECORD_READ_BUDGET_MS),
-      ]);
-
-      const [copy, revision] = await Promise.all([
-        trackTieredCleanup(edge.ctx, this.#host.read(this.#target, signal)),
-        trackTieredCleanup(edge.ctx, this.#host.currentPublishedRevision(this.#target)),
-      ]);
-      if (signal.aborted || !currentCopy(copy, revision, edge.runtime.now())) return;
-      return await this.#verify(copy, route.pathname, signal);
-    } catch {
-      return undefined;
-    }
   }
 
   async #verify(
@@ -237,16 +219,6 @@ export class TieredDocumentRead {
     return { decoded, until: deadline, bytes: copy.bytes };
   }
 
-  /** The foreground has composed the complete response, or its continuation finished successfully. */
-  delivered(pack: DecodedGenerationPack): void {
-    if (
-      this.#selected?.pathname !== pack.header.pathname ||
-      pack.html.buffer.byteLength > MAX_TIERED_RECORD_BYTES
-    )
-      return;
-    this.#edge.ctx.waitUntil(this.#fillWhenIdle(pack, this.#selected.signal));
-  }
-
   async #fillWhenIdle(pack: DecodedGenerationPack, requestSignal: AbortSignal): Promise<void> {
     try {
       // waitUntil starts work immediately. Yield the response turn first, then drain native
@@ -270,12 +242,76 @@ export class TieredDocumentRead {
       // A missed cache fill can be retried by a later navigation.
     }
   }
+
+  selected(pathname: string, signal: AbortSignal, shell: Promise<unknown> | undefined): void {
+    this.#selected = { pathname, signal, shell };
+    this.#route.resolve(this.#selected);
+  }
+
+  ordinaryStarted(): void {
+    this.#ordinary?.resolve(true);
+  }
+
+  cancel(): void {
+    this.#ordinary?.resolve(false);
+    this.#route.resolve(undefined);
+    this.#controller.abort();
+  }
+
+  async candidate(edge: EdgeContext): Promise<VerifiedTieredRecord | undefined> {
+    try {
+      const route = await this.#route.promise;
+      if (route === undefined || (this.#ordinary !== undefined && !(await this.#ordinary.promise)))
+        return;
+      this.#controller.signal.throwIfAborted();
+      route.signal.throwIfAborted();
+      // The native KV read is already running. Release both build-shell connections before the
+      // tier GET and the authority RPC (including its DO call), leaving room for resume.
+      if (route.shell !== undefined) await route.shell;
+      const pending = tieredCompetitors(edge.ctx);
+      if (pending !== undefined)
+        await withDeadline(pending, RECORD_READ_BUDGET_MS, 'tiered lookup capacity');
+      if (
+        this.#controller.signal.aborted ||
+        route.signal.aborted ||
+        abandoned.has(edge.ctx) ||
+        keptReadsOut(edge.ctx)
+      )
+        return;
+      const signal = AbortSignal.any([
+        route.signal,
+        this.#controller.signal,
+        AbortSignal.timeout(RECORD_READ_BUDGET_MS),
+      ]);
+
+      const [copy, revision] = await Promise.all([
+        trackTieredCleanup(edge.ctx, this.#host.read(this.#target, signal)),
+        trackTieredCleanup(edge.ctx, this.#host.currentPublishedRevision(this.#target)),
+      ]);
+      if (signal.aborted || !currentCopy(copy, revision, edge.runtime.now())) return;
+      return await this.#verify(copy, route.pathname, signal);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The foreground has composed the complete response, or its continuation finished successfully. */
+  delivered(pack: DecodedGenerationPack): void {
+    if (
+      this.#ordinary !== undefined ||
+      this.#selected?.pathname !== pack.header.pathname ||
+      pack.html.buffer.byteLength > MAX_TIERED_RECORD_BYTES
+    )
+      return;
+    this.#edge.ctx.waitUntil(this.#fillWhenIdle(pack, this.#selected.signal));
+  }
 }
 
 export function tieredDocumentRead(
   edge: EdgeContext,
   key: GenerationKey,
   settings: RuntimeCacheSettings,
+  prefetch?: PrefetchedDocumentRecord,
 ): TieredDocumentRead | undefined {
   if (
     edge.extendedRecordCopies !== true ||
@@ -283,14 +319,23 @@ export function tieredDocumentRead(
     edge.validated ||
     edge.app === undefined ||
     edge.host.tieredRecordCopies === undefined ||
-    edge.documentRecordHint?.candidate !== undefined ||
+    (edge.documentRecordHint?.candidate !== undefined &&
+      (edge.documentRecordHint.candidate !== prefetch ||
+        !edge.runtime.memory.tieredRevisions.has(kvGenerationKey(key.scopeId, key.entryId)))) ||
     copyMaxAgeMs(edge, settings) <= 0 ||
     edge.runtime.memory.kvAnswered.has(kvGenerationKey(key.scopeId, key.entryId))
   )
     return;
-  return new TieredDocumentRead(edge, edge.host.tieredRecordCopies, {
-    projectId: edge.projectId,
-    deploymentId: edge.app.deploymentId,
-    ...key,
-  });
+  beginTieredBudget(edge.ctx);
+  if (prefetch !== undefined) edge.ctx.waitUntil(trackTieredCompetitor(edge.ctx, prefetch.settled));
+  return new TieredDocumentRead(
+    edge,
+    edge.host.tieredRecordCopies,
+    {
+      projectId: edge.projectId,
+      deploymentId: edge.app.deploymentId,
+      ...key,
+    },
+    prefetch,
+  );
 }

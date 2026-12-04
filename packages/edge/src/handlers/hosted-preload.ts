@@ -69,6 +69,7 @@ export function abandon(edge: EdgeContext, preload: Preload | undefined): void {
     abandonShellRead(edge, preload.read);
     return;
   }
+  preload.read.tiered?.cancel();
   preload.read.sample?.routed('abandoned');
   edge.ctx.waitUntil(preload.read.load);
   if (preload.read.shell !== undefined) {
@@ -115,6 +116,20 @@ interface SelectedRoute {
   readonly settings: RuntimeCacheSettings;
 }
 
+function selectedHint(
+  input: HostedDocumentInput,
+  route: SelectedRoute,
+  ready: Preload | undefined,
+  considerHint: boolean,
+) {
+  const prefetch = considerHint
+    ? matchingRecord(input, route.entry, route.key, route.pathname)
+    : undefined;
+  return prefetch === undefined
+    ? undefined
+    : { prefetch, localCopy: ready?.kind === 'predicted' ? ready.localCopy : undefined };
+}
+
 export function selectedRecordRead(
   input: HostedDocumentInput,
   route: SelectedRoute,
@@ -134,12 +149,7 @@ export function selectedRecordRead(
 
   if (ready?.kind === 'generation' && ready.read.tiered === undefined)
     return { headerRules, recordHint, generationRead: ready.read };
-  const prefetch =
-    recordHint === undefined ? undefined : matchingRecord(input, entry, key, pathname);
-  const hint =
-    prefetch === undefined
-      ? undefined
-      : { prefetch, localCopy: ready?.kind === 'predicted' ? ready.localCopy : undefined };
+  const hint = selectedHint(input, route, ready, recordHint !== undefined);
   // The primary record is started before a possible member read. Where the latter also races storage
   // or a HEAD reads no body, keep the two build-shell connections available.
   const build =
@@ -148,11 +158,9 @@ export function selectedRecordRead(
       : { entry, resolved: input.resolved, hint };
   const generationRead =
     ready?.kind === 'generation' ? ready.read : startRecordRead(edge, key, settings, build);
-  if (
-    generationRead.tiered !== undefined &&
-    input.manifest.gates === undefined &&
-    !upgradesMember(settings, entry, pathname)
-  ) {
+  const tiered = generationRead.tiered;
+  if (tiered === undefined) return { headerRules, recordHint, generationRead };
+  if (input.manifest.gates === undefined && !upgradesMember(settings, entry, pathname)) {
     headerRules ??= judgeHeaderRulesAhead(edge, input.manifest, input.url, input.request.headers);
     if (
       publicRecordRoute(
@@ -162,8 +170,11 @@ export function selectedRecordRead(
         headerRules.response,
       )
     ) {
-      generationRead.tiered.selected(pathname, input.request.signal, generationRead.shell);
+      tiered.selected(pathname, input.request.signal, generationRead.shell);
+      return { headerRules, recordHint, generationRead };
     }
   }
+  // A regional record already known to be older cannot wait for approval of a refused route.
+  tiered.cancel();
   return { headerRules, recordHint, generationRead };
 }

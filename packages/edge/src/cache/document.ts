@@ -1,4 +1,4 @@
-import type { DecodedGenerationPack } from '@stayingupwind/core/cache';
+import { kvGenerationKey, type DecodedGenerationPack } from '@stayingupwind/core/cache';
 import type { RouteEntry } from '@stayingupwind/core/manifest';
 import type { ResolvedPolicy, RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
@@ -103,7 +103,7 @@ export function startRecordRead(
     return { load: Promise.resolve(held), shell: undefined };
   }
   const sample = sampleDocumentRecord(edge, key);
-  const tiered = tieredDocumentRead(edge, key, settings);
+  const tiered = tieredDocumentRead(edge, key, settings, build?.hint?.prefetch);
   const options =
     sample === undefined && tiered === undefined
       ? build?.hint
@@ -281,7 +281,9 @@ function afterDocumentDelivery(
 ): (() => void) | undefined {
   const tiered = input.generationRead?.tiered;
   return tiered !== undefined && decision.source === 'kv' && target.member !== true
-    ? () => tiered.delivered(decision.pack)
+    ? () => {
+        tiered.delivered(decision.pack);
+      }
     : undefined;
 }
 
@@ -499,11 +501,21 @@ function serveBuild(decided: Decided, read: RecordRead, reason: string): Promise
     // The read that found nothing to serve was waited for all the same.
     return input.noBuild(decided.recordMs);
   }
-  if (buildWasInvalidated(input.edge.runtime.memory, input.key.scopeId, input.entry.cache)) {
+  const { memory } = input.edge.runtime;
+  const invalidated = buildWasInvalidated(memory, input.key.scopeId, input.entry.cache);
+  if (
+    invalidated ||
+    memory.tieredRevisions.get(kvGenerationKey(input.key.scopeId, input.key.entryId)) !== undefined
+  ) {
     abandonShell(input.edge, read);
-    return input.passthrough('build-invalidated', input.middleware, input.entry.pathname, {
-      recordLookupMs: decided.recordMs,
-    });
+    return input.passthrough(
+      invalidated ? 'build-invalidated' : 'superseded-record',
+      input.middleware,
+      input.entry.pathname,
+      {
+        recordLookupMs: decided.recordMs,
+      },
+    );
   }
   const recordRead = { lookupMs: decided.recordMs, description: reason };
   return handleDocument({
