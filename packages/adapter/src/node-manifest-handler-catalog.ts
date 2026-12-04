@@ -9,9 +9,12 @@ import { NEXT_16_4_4_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handle
 import { NEXT_16_4_5_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-4-5-reference.ts';
 import { NEXT_16_4_3_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-reference.ts';
 
+/**
+ * The handler module. Each release pins its own bytes (`node-next-release.ts`), and a reference
+ * applies only to the release whose bytes it pins: 16.4.3 to 16.4.6 publish the same module, and
+ * 16.5.0 its own, for which no reference has been compiled yet.
+ */
 export const NODE_MANIFEST_HANDLER_MODULE = 'dist/server/route-modules/pages/pages-handler.js';
-export const NODE_MANIFEST_HANDLER_SHA256 =
-  'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1';
 
 export interface NodeManifestHandlerSourcePin {
   readonly relative: string;

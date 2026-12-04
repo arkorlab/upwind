@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { isReviewedFrameworkSource } from '../src/node-manifest-framework.ts';
 import {
   isForeignReleaseSource,
+  isReleasePath,
   isReleaseSource,
   NATIVE_NEXT_RELEASES,
   nativeNextReleaseAt,
@@ -21,20 +22,41 @@ const INSTALLED = [
   { version: '16.4.4', root: path.dirname(require.resolve('next-16-4-4/package.json')) },
   { version: '16.4.5', root: path.dirname(require.resolve('next-16-4-5/package.json')) },
   { version: '16.4.6', root: path.dirname(require.resolve('next-16-4-6/package.json')) },
+  // The catalog's Next.js, until a later release takes its place.
+  { version: '16.5.0', root: path.dirname(require.resolve('next/package.json')) },
 ] as const;
-/** Reviewed sources the two releases publish with the same bytes. */
+/** Reviewed sources every release publishes with the same bytes. */
 const SHARED = [
   'dist/server/route-modules/app-page/module.compiled.js',
-  'dist/server/route-modules/app-page/module.js',
   'dist/server/route-modules/app-route/module.compiled.js',
-  'dist/server/route-modules/app-route/module.js',
   'dist/server/load-components.js',
   'dist/server/route-modules/pages-api/module.compiled.js',
   'dist/server/route-modules/pages-api/module.js',
   'dist/server/route-modules/pages/module.compiled.js',
   'dist/server/route-modules/pages/module.js',
-  'dist/server/route-modules/route-module.js',
 ];
+/** Sources 16.4.3 to 16.4.6 publish alike and 16.5.0 anew, which each release now pins. */
+const LATER = [
+  'dist/build/templates/app-route.js',
+  'dist/build/templates/pages-api.js',
+  'dist/server/load-manifest.external.js',
+  'dist/server/route-kind.js',
+  'dist/server/route-modules/app-page/module.js',
+  'dist/server/route-modules/app-route/module.js',
+  'dist/server/route-modules/route-module.js',
+  'dist/server/route-modules/pages/pages-handler.js',
+] as const;
+/**
+ * The fixed dependencies each guard qualifies by their bytes alone, which every release from 16.4.4
+ * publishes alike (`node-jwt-compiler-profiles.ts`, `node-ws-loader-proof.ts`,
+ * `node-next-require-hook-proof.ts`).
+ */
+const GUARDED = {
+  'dist/compiled/fast-jwt/index.js':
+    '8cc4cea3ed6b85a6771a2546bbb88dcd1ca21e6061d89057728d3da4ecccfabf',
+  'dist/compiled/ws/index.js': 'af354cb13a11abe910cdbcb70943cb450b01b24f322026ae3f88d428d148395d',
+  'dist/server/require-hook.js': 'e82f0ceba88d025c725ea3062974ad9d7a54a892df8c34a525cb129202387db8',
+} as const;
 
 function sha256(file: string): string {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -59,7 +81,7 @@ describe('the Next.js releases the native Node path qualifies', () => {
 
       expect(release?.packageJsonSha256).toBe(sha256(path.join(root, 'package.json')));
       expect(nativeNextReleaseAt(root)).toBe(release);
-      expect(sources).toHaveLength(13);
+      expect(sources).toHaveLength(21);
       expect(sources.filter(({ expected, actual }) => expected !== actual)).toStrictEqual([]);
       expect(shared).toStrictEqual([]);
     },
@@ -92,8 +114,8 @@ describe('the Next.js releases the native Node path qualifies', () => {
   });
 
   it('takes the sources 16.4.6 publishes as 16.4.5 does as either one’s own', () => {
-    const previous = NATIVE_NEXT_RELEASES.at(-2);
-    const latest = NATIVE_NEXT_RELEASES.at(-1);
+    const previous = NATIVE_NEXT_RELEASES.at(-3);
+    const latest = NATIVE_NEXT_RELEASES.at(-2);
     const template = 'dist/build/templates/app-page-runtime.js';
     const pages = 'dist/compiled/next-server/pages.runtime.prod.js';
     const appRoute = 'dist/compiled/next-server/app-route.runtime.prod.js';
@@ -128,6 +150,41 @@ describe('the Next.js releases the native Node path qualifies', () => {
     }).toThrow(TypeError);
     expect(older?.source(runtime)).toBe(pinned);
   });
+
+  it('pins the sources 16.5.0 changed for each release, and 16.4.3 to 16.4.6 alike', () => {
+    const latest = NATIVE_NEXT_RELEASES.at(-1);
+    const earlier = NATIVE_NEXT_RELEASES.slice(0, -1);
+
+    expect(latest?.version).toBe('16.5.0');
+
+    for (const relative of LATER) {
+      const shared = earlier[0]?.source(relative);
+
+      expect(isReleasePath(relative)).toBe(true);
+      expect(earlier.map((release) => release.source(relative))).toStrictEqual(
+        earlier.map(() => shared),
+      );
+      expect(latest?.source(relative)).not.toBe(shared);
+      expect(isForeignReleaseSource(latest!, relative, shared ?? '')).toBe(true);
+      expect(isForeignReleaseSource(earlier[0]!, relative, latest?.source(relative) ?? '')).toBe(
+        true,
+      );
+    }
+
+    expect(nativeNextReleaseOf(latest!.packageJsonSha256, '16.5.0')).toBe(latest);
+    expect(nativeNextReleaseOf(latest!.packageJsonSha256, '16.4.6')).toBeUndefined();
+  });
+
+  it.each(INSTALLED.filter(({ version }) => version !== '16.4.3'))(
+    'publishes in $version the fast-jwt, ws and require hook bytes the guards qualify',
+    ({ root }) => {
+      const actual = Object.fromEntries(
+        Object.keys(GUARDED).map((relative) => [relative, sha256(path.join(root, relative))]),
+      );
+
+      expect(actual).toStrictEqual(GUARDED);
+    },
+  );
 
   it('names a release by its exact package bytes and version together', () => {
     const [older, newer] = NATIVE_NEXT_RELEASES;

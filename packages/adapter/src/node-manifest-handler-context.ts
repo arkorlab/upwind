@@ -13,7 +13,6 @@ import {
 import {
   NODE_MANIFEST_HANDLER_MODULE,
   NODE_MANIFEST_HANDLER_PROFILES,
-  NODE_MANIFEST_HANDLER_SHA256,
   type NodeManifestHandlerProfile,
 } from './node-manifest-handler-catalog.ts';
 import { compareNodeManifestHandlerGraphs } from './node-manifest-handler-graph.ts';
@@ -59,6 +58,7 @@ import type {
   NodeManifestTurbopackGraphFactory,
   NodeManifestTurbopackGraphFile,
 } from './node-manifest-turbopack-graph.ts';
+import { isReleaseSource, nativeNextReleaseAt } from './node-next-release.ts';
 
 const CONTEXT: unique symbol = Symbol('private Pages handler comparison context');
 export interface NodeManifestHandlerContext {
@@ -185,6 +185,42 @@ function current(context: NodeManifestHandlerContext): State {
   return state;
 }
 
+/**
+ * The pinned sources of each static profile that applies to the release the package at `nextRoot`
+ * is: a reference compiled with another release's handler never applies to it. A release that no
+ * reference applies to is refused by name.
+ */
+async function releasePins(
+  nextRoot: string,
+): Promise<ReadonlyMap<NodeManifestHandlerProfile, readonly NodeManifestHandlerFile[]>> {
+  const release = nativeNextReleaseAt(nextRoot);
+  const handler = release?.source(NODE_MANIFEST_HANDLER_MODULE);
+  if (release === undefined || handler === undefined) return refuse('Next.js release');
+  const pins = new Map<NodeManifestHandlerProfile, readonly NodeManifestHandlerFile[]>();
+  for (const profile of NODE_MANIFEST_HANDLER_PROFILES) {
+    const producers = profile.sources.filter(
+      (pin) => pin.relative === NODE_MANIFEST_HANDLER_MODULE,
+    );
+    if (
+      ![1].includes(profile.version) ||
+      !['getHandler'].includes(profile.exportName) ||
+      profile.declaredExport.length === 0 ||
+      producers.every((pin) => !isReleaseSource(NODE_MANIFEST_HANDLER_MODULE, pin.sha256))
+    )
+      return refuse('unqualified static profile producer');
+    if (producers.every((pin) => pin.sha256 !== handler)) continue;
+    const files: NodeManifestHandlerFile[] = [];
+    for (const pin of profile.sources)
+      files.push(await checkedNodeManifestHandlerPin(nextRoot, pin));
+    pins.set(profile, Object.freeze(files));
+  }
+  if (pins.size === 0)
+    return refuse(
+      `for Next.js ${release.version}: no reviewed getHandler reference was compiled with it yet`,
+    );
+  return pins;
+}
+
 /** Only the unexported real consumer may mint this context; no caller reference/catalog is accepted. */
 export async function qualifyNodeManifestHandlerContext(
   input: ContextInput,
@@ -238,25 +274,7 @@ export async function qualifyNodeManifestHandlerContext(
     NODE_MANIFEST_HANDLER_PROFILES.some((profile) => profile.literalSlots.length > 0)
   )
     await assertCurrentNodeManifestCompilerRoot(binding.proof, binding.input);
-  const pins = new Map<NodeManifestHandlerProfile, readonly NodeManifestHandlerFile[]>();
-  for (const profile of NODE_MANIFEST_HANDLER_PROFILES) {
-    if (
-      ![1].includes(profile.version) ||
-      !['getHandler'].includes(profile.exportName) ||
-      profile.declaredExport.length === 0 ||
-      profile.sources.every((pin) => {
-        return !(
-          pin.relative === NODE_MANIFEST_HANDLER_MODULE &&
-          pin.sha256 === NODE_MANIFEST_HANDLER_SHA256
-        );
-      })
-    )
-      return refuse('unqualified static profile producer');
-    const files: NodeManifestHandlerFile[] = [];
-    for (const pin of profile.sources)
-      files.push(await checkedNodeManifestHandlerPin(nextRoot, pin));
-    pins.set(profile, Object.freeze(files));
-  }
+  const pins = await releasePins(nextRoot);
   const state: State = {
     input,
     captured,
@@ -325,7 +343,7 @@ export function nodeManifestHandlerMember(
   const state = current(context);
   if (!actualUse(state, input)) return undefined;
   const profiles = NODE_MANIFEST_HANDLER_PROFILES.filter(
-    (profile) => profile.declaredExport === input.exportName,
+    (profile) => state.pins.has(profile) && profile.declaredExport === input.exportName,
   );
   if (profiles.length === 0) return undefined;
   const actual = nodeManifestHandlerActualData({

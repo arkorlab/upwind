@@ -60,10 +60,17 @@ function routeSource(producer: string): string {
   ].join('\n');
 }
 
-async function fixture(directory: string, directRuntime?: (typeof APP_PAGE_RUNTIMES)[number]) {
+/** The published package a fixture copies: next@16.4.3, or the catalog's next@16.5.0. */
+type Published = 'next-16-4-3' | 'next';
+
+async function fixture(
+  directory: string,
+  directRuntime?: (typeof APP_PAGE_RUNTIMES)[number],
+  published: Published = 'next-16-4-3',
+) {
   // Read published source without importing or evaluating a Next.js module.
   const evaluatorFile = fileURLToPath(
-    import.meta.resolve('next-16-4-3/dist/server/load-manifest.external.js'),
+    import.meta.resolve(`${published}/dist/server/load-manifest.external.js`),
   );
   const originalRoot = path.resolve(path.dirname(evaluatorFile), '../..');
   const root = path.join(directory, 'node_modules/next');
@@ -96,7 +103,12 @@ async function fixture(directory: string, directRuntime?: (typeof APP_PAGE_RUNTI
     appEntrySource(entries, { external: true, runtimeDistDir: distDir, nodeRequestMeta: true }),
   ].join('\n');
   await mkdir(path.dirname(manifest), { recursive: true });
-  await writeFile(path.join(root, 'package.json'), PINNED_NEXT_PACKAGE_JSON);
+  await writeFile(
+    path.join(root, 'package.json'),
+    published === 'next-16-4-3'
+      ? PINNED_NEXT_PACKAGE_JSON
+      : await readFile(path.join(originalRoot, 'package.json')),
+  );
   await writeFile(manifest, withDeploymentId());
   await writeFile(route, routeSource(producer));
   await writeFile(analysisEntry, rootCode);
@@ -644,6 +656,55 @@ describe('original Node manifest operation proof', () => {
     expect(() => proof.inspectionCode(current.evaluator, second)).toThrow(
       'extra retained VM operation',
     );
+    expect(dynamicNodeClosureRefusal(current.evaluator, inspection)).toBe(
+      'an unproved Node module loader or code compiler',
+    );
+  });
+
+  it('certifies 16.5.0’s one compiled manifest function in its own release', async () => {
+    const current = await fixture(directory, undefined, 'next');
+    const proof = await proveNodeManifests(current.input, current.graph);
+    const inspection = proof.inspectionCode(current.evaluator, current.source);
+    const second = `${current.source}\n(0, _vm.compileFunction)(other, ['globalThis', 'process'], {filename: path});`;
+    const extra = `${current.source}\n_vm.runInNewContext(other,contextObject);`;
+
+    expect(current.source).toContain('(0, _vm.compileFunction)(content, [');
+    expect([
+      dynamicNodeClosureRefusal(current.evaluator, current.source),
+      dynamicNodeClosureRefusal(current.evaluator, inspection),
+    ]).toStrictEqual(['an unproved Node module loader or code compiler', undefined]);
+    expect(() => proof.inspectionCode(current.evaluator, second)).toThrow(
+      'extra retained VM operation',
+    );
+    // 16.5.0's evaluator performs no runInNewContext, so one is never masked in it.
+    expect(
+      dynamicNodeClosureRefusal(current.evaluator, proof.inspectionCode(current.evaluator, extra)),
+    ).toBe('an unproved Node module loader or code compiler');
+    expect(proof.files.map((source) => path.basename(source.file))).toContain('package.json');
+  });
+
+  it.each([
+    ['16.5.0 evaluator in a 16.4.3 package', 'next-16-4-3', 'next'],
+    ['16.4.3 evaluator in a 16.5.0 package', 'next', 'next-16-4-3'],
+  ] as const)('refuses a %s', async (_title, published, other) => {
+    const current = await fixture(directory, undefined, published);
+    const code = await readFile(
+      fileURLToPath(import.meta.resolve(`${other}/dist/server/load-manifest.external.js`)),
+    );
+    await writeFile(current.evaluator, code);
+    current.graph.sources.set(current.evaluator, { file: current.evaluator, sha256: digest(code) });
+
+    await expect(proveNodeManifests(current.input, current.graph)).rejects.toThrow(
+      'Unproved Next.js client manifest release source identity',
+    );
+  });
+
+  it('masks only the form of VM operation its own reviewed evaluator performs', async () => {
+    const current = await fixture(directory);
+    const proof = await proveNodeManifests(current.input, current.graph);
+    const compiled = `${current.source}\n(0, _vm.compileFunction)(other, ['globalThis', 'process'], {filename: path})(target, process);`;
+    const inspection = proof.inspectionCode(current.evaluator, compiled);
+
     expect(dynamicNodeClosureRefusal(current.evaluator, inspection)).toBe(
       'an unproved Node module loader or code compiler',
     );
