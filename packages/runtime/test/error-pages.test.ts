@@ -2,11 +2,12 @@ import { IncomingMessage, type ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { Writable } from 'node:stream';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
 import { InvalidatedTags, RequestWrites, withRequestContext } from '../src/cache/context.ts';
-import { entryFor } from '../src/entries.ts';
-import { render404 } from '../src/error-pages.ts';
+import { entryFor, nodeHandlerOf } from '../src/entries.ts';
+import { failureAnswer, render404 } from '../src/error-pages.ts';
+import type { FailureAnswer } from '../src/invocation.ts';
 import { getStore, type Store } from '../src/store.ts';
 
 vi.mock(import('../src/entries.ts'), () => {
@@ -19,6 +20,14 @@ vi.mock(import('../src/entries.ts'), () => {
 vi.mock(import('../src/store.ts'), async (importOriginal) => {
   return {
     ...(await importOriginal()),
+    rustStatusFiles: {
+      '/site/404': {
+        pathname: '/site/404',
+        blob: { sha256: '0'.repeat(64), byteLength: 12, contentType: 'text/html' },
+        immutable: false,
+      },
+      '/site/500': null,
+    },
     getStore: vi.fn(),
   };
 });
@@ -57,6 +66,10 @@ function render(answer: Response, response: CapturedResponse, method = 'GET'): P
     },
   } as unknown as Store);
   vi.mocked(entryFor).mockResolvedValue({ kind: 'edge', handler: () => Promise.resolve(answer) });
+  return requestRender(render404, response, method);
+}
+
+function requestRender(renderer: FailureAnswer, response: CapturedResponse, method = 'GET') {
   const active = new IncomingMessage(new Socket());
   active.method = method;
   active.url = '/missing';
@@ -74,7 +87,7 @@ function render(answer: Response, response: CapturedResponse, method = 'GET'): P
       invalidated: new InvalidatedTags(),
       writes: new RequestWrites(),
     },
-    () => render404(active, response as unknown as ServerResponse),
+    () => renderer(active, response as unknown as ServerResponse),
   );
 }
 
@@ -188,5 +201,37 @@ describe('an edge not-found copied into an active Node response', () => {
     expect(response.statusCode).toBe(307);
     expect(response.headers.get('location')).toBe('/moved');
     expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('status URLs owned by Rust handlers', () => {
+  it('serves the original private 404 HTML and skips the Rust 500 when a page fails', async () => {
+    const store = {
+      manifest: {
+        config: { basePath: '/site' },
+        entrypoints: [
+          { pathname: '/site/404', kind: 'app-route', sourceLanguage: 'rust' },
+          { pathname: '/site/500', kind: 'app-route', sourceLanguage: 'rust' },
+          { pathname: '/site/broken', kind: 'pages' },
+        ],
+      },
+      staticFiles: new Map(),
+      prerendersByPathname: new Map(),
+      readBlob: () => new TextEncoder().encode('fallback 404'),
+    } as unknown as Store;
+    vi.mocked(getStore).mockReturnValue(store);
+    const missing = new CapturedResponse();
+    await requestRender(render404, missing);
+
+    expect(missing.statusCode).toBe(404);
+    expect(missing.chunks).toStrictEqual(['fallback 404']);
+
+    const failure = failureAnswer(store, { kind: 'node', handler: vi.fn() }, '/site/broken');
+    assert.isDefined(failure);
+    const failed = new CapturedResponse();
+    await requestRender(failure, failed);
+
+    expect(failed.statusCode).toBe(500);
+    expect(nodeHandlerOf).not.toHaveBeenCalled();
   });
 });
