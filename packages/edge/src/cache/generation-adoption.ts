@@ -8,6 +8,7 @@ import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 import { RECOVERY_SCRIPT_CSP_SOURCE } from '@stayingupwind/host/splice';
 
 import { LONGEST_COPY_AGE_MS } from '../memory/invalidations.ts';
+import { tieredRevisionOf } from '../memory/tiered-revisions.ts';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import type { RecordBytes } from './cache-body.ts';
@@ -145,7 +146,7 @@ function newerGeneration(
   origin: Origin,
 ): Adoption | undefined {
   const { revision } = pack.header;
-  const floor = edge.runtime.memory.tieredRevisions.get(read.recordKey) ?? -1;
+  const floor = tieredRevisionOf(edge.runtime.memory, read.recordKey) ?? -1;
   if (origin.kind === 'kv' && revision < floor) {
     edge.runtime.memory.kvAnswered.delete(read.recordKey);
   }

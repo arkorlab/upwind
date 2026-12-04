@@ -14,6 +14,7 @@ import { trackTieredCleanup } from './tiered-budget.ts';
 
 const PREFETCH_HEAD_START_MS = 100;
 interface CompetingRead {
+  readonly tiered: LoadOptions['tiered'];
   readonly record: PrefetchedDocumentRecord;
   readonly taking: Promise<ArrayBuffer | undefined>;
 }
@@ -119,7 +120,7 @@ export function askKv(
       const native = trackTieredCleanup(edge.ctx, acceptNative(operation, finish, nativeFailed));
       if (competing !== undefined) {
         // The native binding can outlive a response won by the earlier, verified read.
-        heldBehind(edge.ctx)(native);
+        heldBehind(edge.ctx, competing.tiered?.signal)(native);
       }
     } catch (error) {
       nativeFailed(error);
@@ -156,7 +157,7 @@ export async function selectedKv(
     bytes = await withDeadline(taking, PREFETCH_HEAD_START_MS, 'document record prefetch');
   } catch {
     // A late positive may still save the first byte while ordinary KV is waiting for headers.
-    competing = { record: prefetch, taking };
+    competing = { record: prefetch, taking, tiered: options.tiered };
   }
   if (bytes === undefined) {
     const remaining = RECORD_READ_BUDGET_MS - (edge.runtime.now() - start);

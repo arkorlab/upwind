@@ -10,6 +10,7 @@ import { withDeadline } from '@stayingupwind/core/util';
 import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
 import type { EdgeHost, TieredRecordCopy, TieredRecordTarget } from '../edge-host.ts';
+import { rememberTieredRevision, tieredRevisionOf } from '../memory/tiered-revisions.ts';
 import { keptReadsOut } from '../preview/storage.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { isInvalidated } from './condemned.ts';
@@ -70,7 +71,7 @@ function currentCopy(
 /** A lagging KV value cannot settle an opted-in read after this isolate saw a newer tier revision. */
 export function behindTieredRevision(edge: EdgeContext, read: Read, answer: KvAnswer): boolean {
   if (answer.kind !== 'bytes') return false;
-  const floor = edge.runtime.memory.tieredRevisions.get(read.recordKey);
+  const floor = tieredRevisionOf(edge.runtime.memory, read.recordKey);
   if (floor === undefined) return false;
   const decoded = decodeGenerationPack(new Uint8Array(answer.bytes));
   return decoded.kind === 'ok' && decoded.pack.header.revision < floor;
@@ -149,9 +150,9 @@ export async function acceptTiered(
       lookupMs: edge.runtime.now() - read.startedAt,
     };
   if (adopted.kind === 'adopted' && current()) {
-    const { generations, tieredRevisions } = edge.runtime.memory;
-    if ((tieredRevisions.get(read.recordKey) ?? -1) > revision) return;
-    tieredRevisions.set(read.recordKey, revision);
+    const { generations } = edge.runtime.memory;
+    if ((tieredRevisionOf(edge.runtime.memory, read.recordKey) ?? -1) > revision) return;
+    rememberTieredRevision(edge.runtime.memory, read.recordKey, revision, edge.runtime.now);
     const previous = generations.get(read.recordKey);
     if (previous !== undefined && previous.pack.header.revision < revision)
       generations.delete(read.recordKey);
@@ -248,6 +249,10 @@ export class TieredDocumentRead {
     this.#route.resolve(this.#selected);
   }
 
+  get signal(): AbortSignal {
+    return this.#controller.signal;
+  }
+
   ordinaryStarted(): void {
     this.#ordinary?.resolve(true);
   }
@@ -275,7 +280,7 @@ export class TieredDocumentRead {
         this.#controller.signal.aborted ||
         route.signal.aborted ||
         abandoned.has(edge.ctx) ||
-        keptReadsOut(edge.ctx)
+        keptReadsOut(edge.ctx, this.signal)
       )
         return;
       const signal = AbortSignal.any([
@@ -321,7 +326,8 @@ export function tieredDocumentRead(
     edge.host.tieredRecordCopies === undefined ||
     (edge.documentRecordHint?.candidate !== undefined &&
       (edge.documentRecordHint.candidate !== prefetch ||
-        !edge.runtime.memory.tieredRevisions.has(kvGenerationKey(key.scopeId, key.entryId)))) ||
+        tieredRevisionOf(edge.runtime.memory, kvGenerationKey(key.scopeId, key.entryId)) ===
+          undefined)) ||
     copyMaxAgeMs(edge, settings) <= 0 ||
     edge.runtime.memory.kvAnswered.has(kvGenerationKey(key.scopeId, key.entryId))
   )

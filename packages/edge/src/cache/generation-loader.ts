@@ -5,6 +5,7 @@ import {
 } from '@stayingupwind/core/cache';
 import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
+import { tieredRevisionOf } from '../memory/tiered-revisions.ts';
 import { logWarn } from '../observability/logger.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import type { EdgeContext } from '../strategies/context.ts';
@@ -270,7 +271,7 @@ async function keepLatest(edge: EdgeContext, read: BesideRead, record: Verified)
     return (
       latest() &&
       untouched() &&
-      (edge.runtime.memory.tieredRevisions.get(read.recordKey) ?? -1) <= record.revision
+      (tieredRevisionOf(edge.runtime.memory, read.recordKey) ?? -1) <= record.revision
     );
   };
   if (wanted()) {

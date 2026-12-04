@@ -297,8 +297,6 @@ export interface EdgeMemory {
    * data center, as fast as its copy in the Cache API would, so no copy is read beside it.
    */
   readonly kvAnswered: TtlCache<string, true>;
-  /** Highest published revision a tier proved, without retaining its anonymous-only bytes. */
-  readonly tieredRevisions: TtlCache<string, number>;
   /** The entry ids of members this isolate has derived, by scope, route and pathname. */
   readonly memberEntries: TtlCache<string, string>;
   /** What the middleware last did with a document's pathname, by manifest and pathname. */
@@ -368,7 +366,6 @@ export function createEdgeMemory(now: () => number, options: EdgeMemoryOptions =
     scopes,
     claimedElsewhere: new TtlCache(CLAIM_MS, SCOPES_MAX_ENTRIES, now),
     kvAnswered: new TtlCache(KV_ANSWER_HELD_MS, KV_ANSWERED_MAX_ENTRIES, now),
-    tieredRevisions: new TtlCache(REGENERATION_MEMORY_TTL_MS, KV_ANSWERED_MAX_ENTRIES, now),
     memberEntries: new TtlCache(MEMBER_ENTRY_TTL_MS, MEMBER_ENTRY_MAX_ENTRIES, now, {
       maxBytes: MEMBER_ENTRY_MEMORY_BYTES,
       sizeOf: memberEntryBytes,

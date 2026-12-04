@@ -1,4 +1,4 @@
-import { kvGenerationKey, type DecodedGenerationPack } from '@stayingupwind/core/cache';
+import type { DecodedGenerationPack } from '@stayingupwind/core/cache';
 import type { RouteEntry } from '@stayingupwind/core/manifest';
 import type { ResolvedPolicy, RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
@@ -9,7 +9,7 @@ import type { PassthroughWait } from '../handlers/passthrough.ts';
 import { keptReadsOut } from '../preview/storage.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
-import { buildWasInvalidated } from './build-invalidated.ts';
+import { buildFallbackRefusal } from './build-invalidated.ts';
 import { condemnedIn } from './condemned.ts';
 import { decideGeneration, type GenerationDecision } from './decision.ts';
 import {
@@ -501,21 +501,12 @@ function serveBuild(decided: Decided, read: RecordRead, reason: string): Promise
     // The read that found nothing to serve was waited for all the same.
     return input.noBuild(decided.recordMs);
   }
-  const { memory } = input.edge.runtime;
-  const invalidated = buildWasInvalidated(memory, input.key.scopeId, input.entry.cache);
-  if (
-    invalidated ||
-    memory.tieredRevisions.get(kvGenerationKey(input.key.scopeId, input.key.entryId)) !== undefined
-  ) {
+  const refusal = buildFallbackRefusal(input.edge.runtime.memory, input.key, input.entry.cache);
+  if (refusal !== undefined) {
     abandonShell(input.edge, read);
-    return input.passthrough(
-      invalidated ? 'build-invalidated' : 'superseded-record',
-      input.middleware,
-      input.entry.pathname,
-      {
-        recordLookupMs: decided.recordMs,
-      },
-    );
+    return input.passthrough(refusal, input.middleware, input.entry.pathname, {
+      recordLookupMs: decided.recordMs,
+    });
   }
   const recordRead = { lookupMs: decided.recordMs, description: reason };
   return handleDocument({

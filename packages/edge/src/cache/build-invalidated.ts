@@ -1,7 +1,9 @@
-import { tagKindOf } from '@stayingupwind/core/cache';
+import { kvGenerationKey, tagKindOf } from '@stayingupwind/core/cache';
 import type { RouteCache } from '@stayingupwind/core/manifest';
 
 import type { EdgeMemory } from '../memory/caches.ts';
+import { tieredRevisionOf } from '../memory/tiered-revisions.ts';
+import type { GenerationKey } from './generation-hold.ts';
 
 /**
  * A build shell is older than every invalidation of its deployment's scope (`scope/seed.ts`).
@@ -26,4 +28,19 @@ export function buildWasInvalidated(
   return tags.some(
     (tag) => tag.kind === tagKindOf(tag.value) && (invalidations.tags.get(tag.value) ?? 0) > 0,
   );
+}
+
+/** HTML and router parts can use immutable build bytes only while the build still describes the entry. */
+export function buildFallbackRefusal(
+  memory: EdgeMemory,
+  key: GenerationKey,
+  cache: RouteCache | undefined,
+  acceptedRevision?: number,
+): 'build-invalidated' | 'superseded-record' | undefined {
+  if (acceptedRevision === undefined && buildWasInvalidated(memory, key.scopeId, cache))
+    return 'build-invalidated';
+  const floor = tieredRevisionOf(memory, kvGenerationKey(key.scopeId, key.entryId));
+  return floor !== undefined && (acceptedRevision === undefined || acceptedRevision < floor)
+    ? 'superseded-record'
+    : undefined;
 }

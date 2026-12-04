@@ -22,6 +22,8 @@ import { selectedKv } from '../src/cache/generation-kv.ts';
 import { readGeneration } from '../src/cache/generation-loader.ts';
 import type { DocumentRecordTiming, EdgeRuntime } from '../src/edge-runtime.ts';
 import { createEdgeMemory, memberEntryKey } from '../src/memory/caches.ts';
+import { rememberTieredRevision } from '../src/memory/tiered-revisions.ts';
+import { heldBehind } from '../src/preview/storage.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import type { EdgeContext } from '../src/strategies/context.ts';
@@ -248,13 +250,41 @@ async function hintedTierVisit(test: Awaited<ReturnType<typeof tierFixture>>, re
     new AbortController().signal,
   );
   await prefetch.settled;
+  return serveHintedTier(test, prefetch, createExecutionContext());
+}
+
+function serveHintedTier(
+  test: Awaited<ReturnType<typeof tierFixture>>,
+  prefetch: ReturnType<typeof startDocumentRecordPrefetch>,
+  ctx: ExecutionContext,
+) {
   const edge = {
     ...test.edge,
-    ctx: createExecutionContext(),
+    ctx,
     documentRecordHint: { candidate: prefetch, verified: vi.fn() },
   };
   const pointer = { ...test.site.pointer, cacheApiRetention: 'extended' as const };
   return { edge, response: serve({ ...test, edge, site: { ...test.site, pointer } }) };
+}
+
+async function slowHintedVisit(other?: Promise<void>) {
+  const test = await tierFixture();
+  rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 3, test.edge.runtime.now);
+  const kv = holdKv();
+  const ctx = createExecutionContext();
+  if (other !== undefined) heldBehind(ctx)(other);
+  const prediction = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+  const old = await record(2);
+  const prefetch = startDocumentRecordPrefetch(
+    { get: () => prediction.promise } as unknown as KVNamespace,
+    { ...KEY, pathname: '/', revision: 2 },
+    new AbortController().signal,
+  );
+  const visit = serveHintedTier(test, prefetch, ctx);
+  await kv.entered.promise;
+  prediction.resolve(new Response(old.bytes).body);
+  await prefetch.settled;
+  return { test, kv, old, visit, ctx };
 }
 
 describe('tiered document records', () => {
@@ -360,11 +390,36 @@ describe('tiered document records', () => {
     await waitOnExecutionContext(visit.edge.ctx);
   });
 
+  it('races the tier beside its own native KV after a slow, stale hint', async () => {
+    const { test, visit, kv, old, ctx } = await slowHintedVisit();
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('tiered-cache');
+    expect(test.read).toHaveBeenCalledTimes(1);
+
+    kv.pending.resolve(old.bytes);
+    await waitOnExecutionContext(ctx);
+  });
+
+  it('reserves room for unrelated kept reads after a slow, stale hint', async () => {
+    const other = Promise.withResolvers<undefined>();
+    const { test, visit, kv, old, ctx } = await slowHintedVisit(other.promise);
+    await scheduler.wait(0);
+    kv.pending.resolve(old.bytes);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('superseded-record');
+    expect(test.read).not.toHaveBeenCalled();
+
+    other.resolve(undefined);
+    await waitOnExecutionContext(ctx);
+  });
+
   it('keeps a current hinted response ahead of new reads', async () => {
     const test = await tierFixture();
     const kv = holdKv();
 
-    test.edge.runtime.memory.tieredRevisions.set(RECORD_KEY, 3);
+    rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 3, test.edge.runtime.now);
 
     const visit = await hintedTierVisit(test, 3);
     const response = await visit.response;
@@ -382,7 +437,7 @@ describe('tiered document records', () => {
 
     test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
 
-    test.edge.runtime.memory.tieredRevisions.set(RECORD_KEY, 3);
+    rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 3, test.edge.runtime.now);
 
     const kv = holdKv();
     const visit = await hintedTierVisit(test, 2);
@@ -409,7 +464,7 @@ describe('tiered document records', () => {
       authorityConfirmedAt: NOW,
     };
     const { memory } = test.edge.runtime;
-    memory.tieredRevisions.set(RECORD_KEY, 3);
+    rememberTieredRevision(memory, RECORD_KEY, 3, test.edge.runtime.now);
     memory.generations.set(RECORD_KEY, held, held.bytes);
 
     const next = readGeneration(test.edge, KEY, test.settings);
@@ -431,7 +486,7 @@ describe('tiered document records', () => {
       const dispatchApp = vi.fn(() => Promise.resolve(htmlResponse('current application render')));
       const test = await fixture(true, { now: () => NOW + 700_000, dispatchApp });
 
-      test.edge.runtime.memory.tieredRevisions.set(RECORD_KEY, 3);
+      rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 3, test.edge.runtime.now);
 
       const kv = holdKv();
       const expired = await record(2);

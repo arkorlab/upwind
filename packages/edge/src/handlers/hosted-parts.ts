@@ -21,7 +21,7 @@ import {
   type ShellDeliveryStrategy,
 } from '@stayingupwind/host/delivery';
 
-import { buildWasInvalidated } from '../cache/build-invalidated.ts';
+import { buildFallbackRefusal } from '../cache/build-invalidated.ts';
 import { CacheBody } from '../cache/cache-body.ts';
 import { condemnedIn, transferInvalidations } from '../cache/condemned.ts';
 import { decideGeneration, type GenerationDecision } from '../cache/decision.ts';
@@ -360,17 +360,15 @@ function answerBuildPart(
   generation: Extract<PartGeneration, { readonly kind: 'build' }>,
 ): Promise<Response> {
   if (part.buildPart === undefined) return fallback();
-  // A fresh accepted build record already proved its revision against every observed receipt.
-  const key =
-    generation.acceptedRecord === undefined ? generationKeyOf(input, part.entry) : undefined;
+  const accepted = generation.acceptedRecord?.header;
+  const key = accepted ?? generationKeyOf(input, part.entry);
   if (key !== undefined) {
-    transferInvalidations(input.edge.runtime.memory, input.edge.app?.deploymentId, key.scopeId);
-  }
-  if (
-    key !== undefined &&
-    buildWasInvalidated(input.edge.runtime.memory, key.scopeId, part.entry.cache)
-  ) {
-    return fallback();
+    const { memory } = input.edge.runtime;
+    // A fresh accepted build record already passed the invalidation checks at its own revision.
+    if (accepted === undefined)
+      transferInvalidations(memory, input.edge.app?.deploymentId, key.scopeId);
+    if (buildFallbackRefusal(memory, key, part.entry.cache, accepted?.revision) !== undefined)
+      return fallback();
   }
   return answer(input, {
     entry: part.entry,

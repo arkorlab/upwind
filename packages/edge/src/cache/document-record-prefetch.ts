@@ -7,6 +7,7 @@ import {
   verifyGenerationPack,
 } from '@stayingupwind/core/cache';
 
+import { tieredRevisionOf } from '../memory/tiered-revisions.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { isInvalidated } from './condemned.ts';
 import { transportableIds } from './generation-identities.ts';
@@ -213,10 +214,13 @@ export class PrefetchedDocumentRecord {
     if (decoded.kind !== 'ok') return;
     const { pack } = decoded;
     const { header } = pack;
+    const minimumRevision = (): number => {
+      return Math.max(this.target.revision, tieredRevisionOf(edge.runtime.memory, recordKey) ?? -1);
+    };
     if (
       header.scopeId !== this.target.scopeId ||
       header.entryId !== this.target.entryId ||
-      header.revision < this.target.revision ||
+      header.revision < minimumRevision() ||
       header.pathname !== this.target.pathname ||
       !publicDocumentRecord(pack, edge.runtime.now()) ||
       !transportableIds(pack) ||
@@ -224,9 +228,9 @@ export class PrefetchedDocumentRecord {
       isInvalidated(edge.runtime.memory, pack, edge.app?.deploymentId)
     )
       return;
-    // Recheck cancellation after the asynchronous digest operations.
+    // Another request may cancel the prediction or establish a higher revision during the digest.
     if (!this.available) return;
-    if (header.revision < (edge.runtime.memory.tieredRevisions.get(recordKey) ?? -1)) return;
+    if (header.revision < minimumRevision()) return;
     this.#decoded = decoded;
     return bytes;
   }
