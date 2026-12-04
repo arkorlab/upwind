@@ -38,6 +38,7 @@ import type {
   Read as HoldRead,
 } from './generation-hold.ts';
 import { askKv, selectedKv, type KvAnswer } from './generation-kv.ts';
+import { acceptTiered, type TieredDocumentRead } from './tiered-document.ts';
 
 /**
  * The delivery record of an entry: the current generation of a hosted application's route, as
@@ -489,6 +490,52 @@ async function copyFirst(
   return { copy: await copy };
 }
 
+/** A tier candidate never delays KV. It is scoped to the selected request and cannot grant an isolate hold. */
+async function afterLocalMiss(
+  edge: EdgeContext,
+  read: CopiedRead,
+  tiered: TieredDocumentRead,
+  unusable: RecordCopy | undefined,
+): Promise<GenerationLoad> {
+  try {
+    const first = await Promise.race([
+      kvFirst(read.kv),
+      tiered.candidate(edge).then((candidate) => ({ candidate })),
+    ]);
+    if ('candidate' in first && first.candidate !== undefined) {
+      const candidate = first.candidate;
+      const load = await acceptTiered(edge, read, candidate);
+      if (load !== undefined) {
+        const { revision } = candidate.decoded.pack.header;
+        // KV in this data center can still name an older revision. Reconcile a verified
+        // same/newer answer normally; never seed memory or the local cache from older bytes.
+        edge.ctx.waitUntil(
+          (async () => {
+            const answer = await read.kv;
+            if (answer.kind === 'failed') return;
+            const decoded =
+              answer.kind === 'bytes'
+                ? decodeGenerationPack(new Uint8Array(answer.bytes))
+                : undefined;
+            if (decoded?.kind === 'ok' && decoded.pack.header.revision >= revision) {
+              await answerFromKv(edge, read, answer, unusable);
+            } else {
+              // No positive KV window for a region known to be behind the published record.
+              edge.runtime.memory.kvAnswered.delete(read.recordKey);
+              if (unusable !== undefined)
+                await dropCopyIfStill(edge, read.recordKey, read.maxAgeMs, unusable);
+            }
+          })(),
+        );
+        return load;
+      }
+    }
+    return answerFromKv(edge, read, 'kv' in first ? first.kv : await read.kv, unusable);
+  } finally {
+    tiered.cancel();
+  }
+}
+
 /**
  * The record from whichever of the two has it first.
  *
@@ -507,7 +554,10 @@ async function loadBeside(edge: EdgeContext, read: CopiedRead): Promise<Generati
       edge.ctx.waitUntil(confirmCopy(edge, read, copy));
       return outcome.load;
     }
-    return answerFromKv(edge, read, await read.kv, outcome?.kind === 'unusable' ? copy : undefined);
+    const unusable = outcome?.kind === 'unusable' ? copy : undefined;
+    if (read.options.tiered !== undefined)
+      return afterLocalMiss(edge, read, read.options.tiered, unusable);
+    return answerFromKv(edge, read, await read.kv, unusable);
   }
   if (first.kv.kind === 'failed') {
     const copy = await read.copy;

@@ -36,6 +36,7 @@ import {
   shouldAsk,
   triggerDetached,
 } from './regenerate.ts';
+import { tieredDocumentRead, type TieredDocumentRead } from './tiered-document.ts';
 
 /**
  * A hosted application's document, served from its runtime cache: the entry's record decides
@@ -65,6 +66,7 @@ import {
  * read beside it.
  */
 export interface RecordRead {
+  readonly tiered?: TieredDocumentRead | undefined;
   readonly sample?: DocumentRecordSample | undefined;
   readonly load: Promise<GenerationLoad>;
   /**
@@ -101,12 +103,12 @@ export function startRecordRead(
     return { load: Promise.resolve(held), shell: undefined };
   }
   const sample = sampleDocumentRecord(edge, key);
-  const load = readGeneration(
-    edge,
-    key,
-    settings,
-    sample === undefined ? build?.hint : { ...build?.hint, documentSample: sample },
-  );
+  const tiered = tieredDocumentRead(edge, key);
+  const options =
+    sample === undefined && tiered === undefined
+      ? build?.hint
+      : { ...build?.hint, documentSample: sample, tiered };
+  const load = readGeneration(edge, key, settings, options);
   sample?.observe(load);
   // Nor while reads the request keeps past its answer are still out (`keptReadsOut`): a pointer's
   // refresh, a policy's, the slower of a manifest's two copies. Beside them, the shell's two would
@@ -116,7 +118,7 @@ export function startRecordRead(
     build === undefined || keptReadsOut(edge.ctx)
       ? undefined
       : loadShell(build.entry.shell, build.resolved.shell, edge);
-  return { load, shell, sample };
+  return { load, shell, sample, tiered };
 }
 
 /** A record answers: the build's shell read beside it is left to finish, into memory. */
@@ -248,10 +250,23 @@ function followAsked(
 
 function withLearnedRecord(
   input: CachedDocumentInput,
-  pack: DecodedGenerationPack,
+  { pack, source }: Pick<Extract<GenerationDecision, { kind: 'serve' }>, 'pack' | 'source'>,
   target: RegenerationTarget,
   onServed: (() => void) | undefined,
 ): (() => void) | undefined {
+  const tiered = input.generationRead?.tiered;
+  let served = onServed;
+  if (
+    tiered !== undefined &&
+    target.member !== true &&
+    pack.header.pathname === input.entry.pathname &&
+    source === 'kv'
+  ) {
+    served = () => {
+      onServed?.();
+      tiered.served(pack);
+    };
+  }
   const hint = input.recordHint;
   if (
     hint === undefined ||
@@ -260,9 +275,9 @@ function withLearnedRecord(
     pack.html.buffer.byteLength > MAX_PREFETCHED_RECORD_BYTES ||
     !publicDocumentRecord(pack, input.edge.runtime.now())
   )
-    return onServed;
+    return served;
   return () => {
-    onServed?.();
+    served?.();
     try {
       const { pathname, scopeId, entryId, revision } = pack.header;
       hint.verified({ pathname, scopeId, entryId, revision }, pack.html.buffer.byteLength);
@@ -333,7 +348,7 @@ function serveRecord(
       // asked beside a fresh record, replaces nothing served here.
       onServed: withLearnedRecord(
         input,
-        decision.pack,
+        decision,
         target,
         wanted === target
           ? () => {

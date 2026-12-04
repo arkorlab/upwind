@@ -63,9 +63,26 @@ export function predictedRecord(
   return { kind: 'predicted', entry, prefetch, localCopy };
 }
 
+/** An exact selected route may share its underlying pack after Accept negotiation completes.
+ * The middleware's headers are still applied to the response for this request.
+ */
+const HTTP_OK = 200;
+
+function selectedHeaders(headers: Iterable<[string, string]>): Iterable<[string, string]> {
+  return Array.from(headers, ([name, value]) => [
+    name,
+    name.toLowerCase() === 'vary'
+      ? value
+          .split(',')
+          .filter((field) => field.trim().toLowerCase() !== 'accept')
+          .join(', ')
+      : value,
+  ]);
+}
+
 export function publicRecordRoute(
   input: HostedDocumentInput,
-  route: { entry: RouteEntry; pathname: string },
+  route: { entry: RouteEntry; pathname: string; afterNegotiation?: true },
   middleware: MiddlewareOutcome,
   rules: ConfiguredHeaders | undefined,
 ): boolean {
@@ -80,10 +97,17 @@ export function publicRecordRoute(
     return false;
   if (
     middleware.kind === 'continue' &&
-    (middleware.url.search !== '' ||
+    ((route.afterNegotiation === true &&
+      middleware.rewriteStatus !== undefined &&
+      middleware.rewriteStatus !== HTTP_OK) ||
+      middleware.url.search !== '' ||
       middleware.routeBodyPrivate === true ||
       middleware.setCookie !== undefined ||
-      !staticPageHeadersAllowSharing(middleware.responseHeaders) ||
+      !staticPageHeadersAllowSharing(
+        route.afterNegotiation
+          ? selectedHeaders(middleware.responseHeaders)
+          : middleware.responseHeaders,
+      ) ||
       !isAnonymousDocumentNavigation('GET', middleware.requestHeaders) ||
       input.edge.host.credentials.headers.some((name) => middleware.requestHeaders.has(name)))
   )

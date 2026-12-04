@@ -233,6 +233,9 @@ export function gateObservation(original: EdgeHost): {
     get recordCopies() {
       return original.recordCopies;
     },
+    get tieredRecordCopies() {
+      return original.tieredRecordCopies;
+    },
     get gates() {
       return original.gates;
     },

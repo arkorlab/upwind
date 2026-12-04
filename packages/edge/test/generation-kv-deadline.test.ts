@@ -198,6 +198,127 @@ async function competingReads() {
   return { edge, settings, current, ordinary, headers, candidate };
 }
 
+async function tierFixture() {
+  const test = await fixture(true);
+  const recordCopy = await record();
+  const entered = Promise.withResolvers<undefined>();
+  const read = vi.fn(() => {
+    entered.resolve(undefined);
+    return Promise.resolve({ bytes: recordCopy.bytes, revision: 3, until: NOW + 30_000 });
+  });
+  const currentPublishedRevision = vi.fn((): Promise<number | undefined> => Promise.resolve(3));
+  const fill = vi.fn(() => Promise.resolve());
+  const edge = {
+    ...test.edge,
+    extendedRecordCopies: true,
+    host: {
+      ...test.edge.host,
+      recordCopies: { cacheTagOf: () => 'copy-tag', confirmRevision: async () => true },
+      tieredRecordCopies: { read, currentPublishedRevision, fill },
+    },
+  };
+  return { ...test, edge, read, currentPublishedRevision, fill, entered, recordCopy };
+}
+
+describe('tiered document records', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['extended', 'standard', 'private navigation'])(
+    'primes from the actual document delivery only for an eligible %s visit',
+    async (mode) => {
+      const test = await tierFixture();
+      const kv = holdKv();
+      const pointer = {
+        ...test.site.pointer,
+        ...(mode !== 'standard' && { cacheApiRetention: 'extended' as const }),
+      };
+      const request =
+        mode === 'private navigation'
+          ? navigation('/', { headers: { cookie: 'signedin=yes' } })
+          : navigation('/');
+      const response = serve({ ...test, site: { ...test.site, pointer } }, request);
+      kv.pending.resolve(test.recordCopy.bytes);
+      await response;
+      await waitOnExecutionContext(test.edge.ctx);
+      expect(test.fill).toHaveBeenCalledTimes(mode === 'extended' ? 1 : 0);
+    },
+  );
+
+  it('serves a verified published revision after the route and local miss, preserving the concurrent KV read', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const shell = Promise.withResolvers<undefined>();
+    const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
+    await kv.entered.promise;
+    expect(test.read).not.toHaveBeenCalled();
+    pending.tiered!.selected('/', new AbortController().signal, shell.promise);
+    await Promise.resolve();
+    expect(test.read).not.toHaveBeenCalled();
+    shell.resolve(undefined);
+    await expect(pending.load).resolves.toMatchObject({
+      kind: 'generation',
+      source: 'tiered-cache',
+    });
+    expect(test.currentPublishedRevision).toHaveBeenCalledWith({
+      projectId: test.edge.projectId,
+      deploymentId: test.edge.app?.deploymentId,
+      ...KEY,
+    });
+    expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+    kv.pending.resolve((await record(2)).bytes);
+    await waitOnExecutionContext(test.edge.ctx);
+    expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+  });
+
+  it('returns KV while a revision check is pending and never fills from an unserved candidate', async () => {
+    const test = await tierFixture();
+    const proof = Promise.withResolvers<number | undefined>();
+    test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+    const kv = holdKv();
+    const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
+    pending.tiered!.selected('/', new AbortController().signal, undefined);
+    await test.entered.promise;
+    kv.pending.resolve(test.recordCopy.bytes);
+    await expect(pending.load).resolves.toMatchObject({ kind: 'generation', source: 'kv' });
+    proof.resolve(3);
+    await waitOnExecutionContext(test.edge.ctx);
+    expect(test.fill).not.toHaveBeenCalled();
+  });
+
+  it.each(['superseded', 'expired', 'different route', 'corrupt'])(
+    'discards a %s tier result without holding its bytes',
+    async (failure) => {
+      const test = await tierFixture();
+      const kv = holdKv();
+      const current = test.recordCopy;
+      if (failure === 'superseded') test.currentPublishedRevision.mockResolvedValueOnce(4);
+      if (failure === 'expired' || failure === 'corrupt') {
+        const bytes = new Uint8Array(current.bytes).slice().buffer;
+        if (failure === 'corrupt') new Uint8Array(bytes)[bytes.byteLength - 1] = 0;
+        test.read.mockImplementationOnce(() => {
+          test.entered.resolve(undefined);
+          return Promise.resolve({
+            bytes,
+            revision: 3,
+            until: failure === 'expired' ? NOW : NOW + 1000,
+          });
+        });
+      }
+      const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
+      pending.tiered!.selected(
+        failure === 'different route' ? '/another' : '/',
+        new AbortController().signal,
+        undefined,
+      );
+      await test.entered.promise;
+      kv.pending.resolve(null);
+      await expect(pending.load).resolves.toMatchObject({ kind: 'none' });
+      await waitOnExecutionContext(test.edge.ctx);
+      expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+    },
+  );
+});
+
 describe('a selected prefetch shares the ordinary record deadline', () => {
   afterEach(() => {
     vi.useRealTimers();

@@ -5,6 +5,7 @@ import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { CacheBody, type RecordBytes } from './cache-body.ts';
 import { copyRegistration, type CopyRegistration } from './record-copy-retention.ts';
+import { trackTieredCompetitor } from './tiered-budget.ts';
 
 /**
  * A data center's copy of a delivery record, kept in the Cache API beside KV.
@@ -85,7 +86,7 @@ async function matchStamped(
   recordKey: string,
 ): Promise<{ readonly hit: Response; readonly stamps: CopyStamps } | undefined> {
   const cache = await caches.open(edge.host.names.recordCache);
-  const hit = await cache.match(copyRequest(edge, recordKey));
+  const hit = await trackTieredCompetitor(edge.ctx, cache.match(copyRequest(edge, recordKey)));
   if (hit === undefined) {
     return undefined;
   }

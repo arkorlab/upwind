@@ -5,6 +5,7 @@ import { discardUnclaimedRecord } from '../cache/document-record-prefetch.ts';
 import { type CachedDocumentInput, type RecordRead, startRecordRead } from '../cache/document.ts';
 import type { GenerationKey } from '../cache/generation-loader.ts';
 import { type MemberRead, startMemberRead, upgradesMember } from '../cache/member.ts';
+import { disallowTieredRead } from '../cache/tiered-document.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
 import {
@@ -59,6 +60,7 @@ export function memberReadFor(
  */
 export function abandon(edge: EdgeContext, preload: Preload | undefined): void {
   if (preload === undefined) return;
+  disallowTieredRead(edge);
   if (preload.kind === 'predicted') {
     if (!preload.prefetch.claimed) preload.prefetch.cancel();
     return;
@@ -129,7 +131,9 @@ export function selectedRecordRead(
       recordHint = undefined;
     }
   }
-  if (ready?.kind === 'generation') return { headerRules, recordHint, generationRead: ready.read };
+
+  if (ready?.kind === 'generation' && ready.read.tiered === undefined)
+    return { headerRules, recordHint, generationRead: ready.read };
   const prefetch =
     recordHint === undefined ? undefined : matchingRecord(input, entry, key, pathname);
   const hint =
@@ -142,5 +146,24 @@ export function selectedRecordRead(
     upgradesMember(settings, entry, pathname) || input.request.method === 'HEAD'
       ? undefined
       : { entry, resolved: input.resolved, hint };
-  return { headerRules, recordHint, generationRead: startRecordRead(edge, key, settings, build) };
+  const generationRead =
+    ready?.kind === 'generation' ? ready.read : startRecordRead(edge, key, settings, build);
+  if (
+    generationRead.tiered !== undefined &&
+    input.manifest.gates === undefined &&
+    !upgradesMember(settings, entry, pathname)
+  ) {
+    headerRules ??= judgeHeaderRulesAhead(edge, input.manifest, input.url, input.request.headers);
+    if (
+      publicRecordRoute(
+        input,
+        { ...route, afterNegotiation: true },
+        middleware,
+        headerRules.response,
+      )
+    ) {
+      generationRead.tiered.selected(pathname, input.request.signal, generationRead.shell);
+    }
+  }
+  return { headerRules, recordHint, generationRead };
 }
