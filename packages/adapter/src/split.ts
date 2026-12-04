@@ -60,7 +60,7 @@ export interface FunctionRoutingOptions {
   readonly split?: SplitOptions | undefined;
 }
 
-export function isolateGoRoutes(
+export function isolateWasmRoutes(
   host: FunctionRoutingOptions | undefined,
   project: ProjectSplit | undefined,
 ): boolean {
@@ -158,8 +158,10 @@ export function everyFunction(
   entries: readonly Entrypoint[],
 ): ReadonlySet<string> {
   const shared = new Set([MIDDLEWARE_ENTRY_ID, ...ERROR_PAGES.map((page) => `${basePath}${page}`)]);
-  // A Go Route Handler can have the same pathname as a fallback document. Only its owner ships it.
-  for (const entry of entries) if (entry.runtime === 'go') shared.delete(entry.id);
+  // A Wasm Route Handler can have the same pathname as a fallback document. Only its owner ships it.
+  for (const entry of entries) {
+    if (entry.runtime === 'go' || entry.sourceLanguage === 'rust') shared.delete(entry.id);
+  }
   return shared;
 }
 

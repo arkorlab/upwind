@@ -48,6 +48,7 @@ import {
   FUNCTION_BANNER,
 } from './patches/index.ts';
 import { bundleRuntimeModule } from './runtime-bundle.ts';
+import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import {
   carriesMaps,
   codeModules,
@@ -99,6 +100,7 @@ export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
 export interface BuildFunctionInput {
   readonly goRoutes?: boolean | undefined;
+  readonly rustStatusFiles?: RustStatusFiles | undefined;
   readonly goProxy?: boolean | undefined;
   readonly kind: FunctionKind;
   /**
@@ -313,6 +315,7 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     name: nameOf(input),
     workflowSdk: input.workflowSdk === true,
     goRoutes: input.goRoutes === true,
+    rustStatusFiles: input.rustStatusFiles,
     goProxy: input.goProxy === true,
     modules: codeModules(nameOf(input)),
     edge: input.edgeEntries.length > 0,

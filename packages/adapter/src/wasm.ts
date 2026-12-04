@@ -5,6 +5,7 @@ import { sha256Hex } from '@stayingupwind/core/artifact';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import type { EdgeEntry } from './edge.ts';
+import { webpackRustAssetDigest } from './rust-routes/webpack-assets.ts';
 
 /**
  * The WebAssembly a build produced, and how it reaches the code that asks for it.
@@ -228,7 +229,14 @@ export async function collectWasm(
     const sha256 = await collector.offer(filePath);
     if (inside(distDir, filePath)) {
       collector.publish(sha256, arkorWasmGlobal(sha256));
-      emitted.set(path.resolve(filePath), { filePath, sha256 });
+      const webpackDigest = filePath.endsWith('.wasm.bin')
+        ? webpackRustAssetDigest(distDir, filePath)
+        : undefined;
+      if (webpackDigest === undefined) emitted.set(path.resolve(filePath), { filePath, sha256 });
+      else if (webpackDigest !== sha256)
+        throw new Error(
+          `@stayingupwind/adapter: Webpack Rust Wasm digest mismatch for ${filePath}`,
+        );
     }
   }
   for (const entry of edgeEntries) {

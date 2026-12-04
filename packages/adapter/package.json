@@ -41,7 +41,8 @@
     "@stayingupwind/runtime": "workspace:*",
     "jsonc-parser": "catalog:",
     "oxc-parser": "catalog:",
-    "rolldown": "catalog:"
+    "rolldown": "catalog:",
+    "smol-toml": "catalog:"
   },
   "devDependencies": {
     "@oxc-project/types": "catalog:",
