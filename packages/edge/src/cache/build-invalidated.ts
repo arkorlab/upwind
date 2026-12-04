@@ -1,8 +1,8 @@
-import { kvGenerationKey, tagKindOf } from '@stayingupwind/core/cache';
+import { tagKindOf } from '@stayingupwind/core/cache';
 import type { RouteCache } from '@stayingupwind/core/manifest';
 
 import type { EdgeMemory } from '../memory/caches.ts';
-import { tieredRevisionOf } from '../memory/tiered-revisions.ts';
+import { tierSupersedes } from '../memory/tiered-revisions.ts';
 import type { GenerationKey } from './generation-hold.ts';
 
 /**
@@ -39,8 +39,5 @@ export function buildFallbackRefusal(
 ): 'build-invalidated' | 'superseded-record' | undefined {
   if (acceptedRevision === undefined && buildWasInvalidated(memory, key.scopeId, cache))
     return 'build-invalidated';
-  const floor = tieredRevisionOf(memory, kvGenerationKey(key.scopeId, key.entryId));
-  return floor !== undefined && (acceptedRevision === undefined || acceptedRevision < floor)
-    ? 'superseded-record'
-    : undefined;
+  return tierSupersedes(memory, key, acceptedRevision) ? 'superseded-record' : undefined;
 }

@@ -20,9 +20,10 @@ import { DocumentRecordSample } from '../src/cache/document-record-sample.ts';
 import { startRecordRead } from '../src/cache/document.ts';
 import { selectedKv } from '../src/cache/generation-kv.ts';
 import { readGeneration } from '../src/cache/generation-loader.ts';
+import { acceptTiered } from '../src/cache/tiered-document.ts';
 import type { DocumentRecordTiming, EdgeRuntime } from '../src/edge-runtime.ts';
 import { createEdgeMemory, memberEntryKey } from '../src/memory/caches.ts';
-import { rememberTieredRevision } from '../src/memory/tiered-revisions.ts';
+import { rememberTieredRevision, tieredRevisionOf } from '../src/memory/tiered-revisions.ts';
 import { heldBehind } from '../src/preview/storage.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
@@ -67,7 +68,7 @@ async function record(
   const decoded = decodeGenerationPack(bytes);
   if (decoded.kind !== 'ok') throw new Error('record fixture did not decode');
   if (!(bytes.buffer instanceof ArrayBuffer)) throw new TypeError('record buffer must be owned');
-  return { bytes: bytes.buffer, pack: decoded.pack };
+  return { bytes: bytes.buffer, pack: decoded.pack, decoded };
 }
 
 async function fixture(
@@ -665,6 +666,40 @@ describe('tiered document records', () => {
     expect(test.fill).not.toHaveBeenCalled();
   });
 
+  it('rejects a held generation when a later tier proof lands during adoption', async () => {
+    const test = await tierFixture();
+    const ahead = await record(4);
+    const held = { pack: ahead.pack, bytes: ahead.bytes.byteLength, readAt: NOW };
+    const { memory, now } = test.edge.runtime;
+    memory.generations.set(RECORD_KEY, held, held.bytes);
+    const { decoded } = test.recordCopy;
+    vi.spyOn(memory.generations, 'get').mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        rememberTieredRevision(memory, RECORD_KEY, 5, now);
+        memory.generations.delete(RECORD_KEY);
+      });
+      return held;
+    });
+    const read = {
+      key: KEY,
+      recordKey: RECORD_KEY,
+      options: {},
+      startedAt: NOW,
+      copies: true,
+      heldRevision: 4,
+      heldAtStart: held,
+      adopted: { held: undefined },
+    };
+    const result = await acceptTiered(test.edge, read, {
+      decoded,
+      bytes: test.recordCopy.bytes,
+      until: NOW + 1000,
+    });
+
+    expect(result).toBeUndefined();
+    expect(tieredRevisionOf(memory, RECORD_KEY)).toBe(5);
+  });
+
   it.each(['superseded', 'expired', 'different route', 'corrupt'])(
     'discards a %s tier result without holding its bytes',
     async (failure) => {
@@ -672,6 +707,7 @@ describe('tiered document records', () => {
       const kv = holdKv();
       alterTierCandidate(test, failure);
       const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
+      const verifying = vi.spyOn(pending.tiered!, 'candidate');
       pending.tiered!.selected(
         failure === 'different route' ? '/another' : '/',
         new AbortController().signal,
@@ -680,13 +716,18 @@ describe('tiered document records', () => {
 
       await test.entered.promise;
 
-      kv.pending.resolve(null);
+      await expect(verifying.mock.results[0]!.value).resolves.toBeUndefined();
 
-      await expect(pending.load).resolves.toMatchObject({ kind: 'none' });
+      kv.pending.resolve((await record(4)).bytes);
+
+      await expect(pending.load).resolves.toMatchObject({
+        source: 'kv',
+        pack: { header: { revision: 4 } },
+      });
 
       await waitOnExecutionContext(test.edge.ctx);
 
-      expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+      expect(tieredRevisionOf(test.edge.runtime.memory, RECORD_KEY)).toBeUndefined();
     },
   );
 });

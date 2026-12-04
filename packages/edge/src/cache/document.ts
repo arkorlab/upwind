@@ -321,6 +321,7 @@ function serveRecord(
       : undefined;
   return handleDocument({
     ...document,
+    selectedRecord: decision.pack.header,
     generation: {
       pack: decision.pack,
       validity: decision.validity,
@@ -511,6 +512,7 @@ function serveBuild(decided: Decided, read: RecordRead, reason: string): Promise
   const recordRead = { lookupMs: decided.recordMs, description: reason };
   return handleDocument({
     ...decided.document,
+    selectedRecord: input.key,
     recordRead,
     shellRead: read.shell,
     onBuildServed: buildRecordRefresh(input, reason),

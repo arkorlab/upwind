@@ -147,28 +147,33 @@ export async function acceptTiered(
     byteLength: candidate.bytes.byteLength,
     wanted: current,
   });
-  if (adopted.kind === 'behind')
+  if (adopted.kind === 'unusable') return;
+  // A concurrent request can replace the held generation or advance the tier floor during adoption.
+  const { memory } = edge.runtime;
+  const floor = tieredRevisionOf(memory, read.recordKey) ?? -1;
+  const held = memory.generations.get(read.recordKey);
+  if (
+    held !== undefined &&
+    held.pack.header.revision > revision &&
+    held.pack.header.revision >= floor
+  ) {
     return {
       kind: 'generation',
-      pack: adopted.held.pack,
+      pack: held.pack,
       source: 'memory',
       lookupMs: edge.runtime.now() - read.startedAt,
     };
-  if (adopted.kind === 'adopted' && current()) {
-    const { generations } = edge.runtime.memory;
-    if ((tieredRevisionOf(edge.runtime.memory, read.recordKey) ?? -1) > revision) return;
-    rememberTieredRevision(edge.runtime.memory, read.recordKey, revision, edge.runtime.now);
-    const previous = generations.get(read.recordKey);
-    if (previous !== undefined && previous.pack.header.revision < revision)
-      generations.delete(read.recordKey);
-    return {
-      kind: 'generation',
-      pack: adopted.pack,
-      source: 'tiered-cache',
-      lookupMs: adopted.readAt - read.startedAt,
-    };
   }
-  return undefined;
+  if (adopted.kind !== 'adopted' || revision < floor || !current()) return;
+  rememberTieredRevision(memory, read.recordKey, revision, edge.runtime.now);
+  if (held !== undefined && held.pack.header.revision < revision)
+    memory.generations.delete(read.recordKey);
+  return {
+    kind: 'generation',
+    pack: adopted.pack,
+    source: 'tiered-cache',
+    lookupMs: adopted.readAt - read.startedAt,
+  };
 }
 
 /** One foreground read. No subrequest starts until the middleware and the local copy have answered. */

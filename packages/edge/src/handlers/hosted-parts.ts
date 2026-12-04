@@ -37,7 +37,7 @@ import { finishShellBody } from '../strategies/shell-loader.ts';
 import { generationKeyOf, requestAsLeft } from './hosted-route.ts';
 import { dispatchedFor, type MiddlewareOutcome, routedHeaders } from './middleware.ts';
 import type { PassthroughWait } from './passthrough.ts';
-import { handleSegment, type RouterPart } from './segment.ts';
+import { handleSegment, type RouterPart, type SegmentInput } from './segment.ts';
 
 /**
  * Router prefetches, whole Flight and Pages Router props selected after middleware routing.
@@ -214,6 +214,7 @@ interface Answer {
   readonly kind: RouterPart;
   readonly segment: RouteSegment;
   readonly startedAt: number;
+  readonly selectedRecord?: SegmentInput['selectedRecord'];
   readonly generation?: Extract<PartGeneration, { kind: 'runtime' }> | undefined;
   readonly strategy?: ShellDeliveryStrategy<EdgeContext> | undefined;
   readonly onUnavailable?: ((storageReads: number) => Promise<Response>) | undefined;
@@ -289,6 +290,7 @@ function answer(input: PartInput, answered: Answer): Promise<Response> {
             cacheState: answered.generation.validity === 'stale' ? 'STALE' : 'HIT',
           },
     onUnavailable: answered.onUnavailable,
+    selectedRecord: answered.selectedRecord,
     middleware: middleware.kind === 'continue' ? middleware : undefined,
     middlewareDispatches: dispatchedFor(middleware),
     detached: answered.detached,
@@ -356,7 +358,7 @@ function refreshPart(
 function answerBuildPart(
   input: PartInput,
   part: PartAnswer,
-  fallback: () => Promise<Response>,
+  fallback: (waited?: PassthroughWait) => Promise<Response>,
   generation: Extract<PartGeneration, { readonly kind: 'build' }>,
 ): Promise<Response> {
   if (part.buildPart === undefined) return fallback();
@@ -375,6 +377,10 @@ function answerBuildPart(
     middleware: part.middleware,
     kind: part.kind,
     segment: part.buildPart,
+    selectedRecord:
+      key === undefined
+        ? undefined
+        : { key, fallback: (storageReads) => fallback({ storageReads }) },
     startedAt: part.startedAt,
   });
 }
@@ -435,14 +441,16 @@ async function answerPart(input: PartInput, part: PartAnswer): Promise<Response>
       };
     },
   };
+  const handOn = (storageReads: number) => fallback({ regeneration: detached, storageReads });
   return answer(input, {
     entry,
     middleware,
     kind,
     startedAt,
     generation,
+    selectedRecord: { key: generation.pack.header, fallback: handOn },
     strategy,
-    onUnavailable: (storageReads) => fallback({ regeneration: detached, storageReads }),
+    onUnavailable: handOn,
     detached,
     segment: {
       artifact: {

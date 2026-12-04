@@ -16,6 +16,7 @@ import {
   type SpliceOutcome,
 } from '@stayingupwind/host/splice';
 
+import type { GenerationKey } from '../cache/generation-hold.ts';
 import { logWarn } from '../observability/logger.ts';
 import { serverTiming, type ServerTimingEntry } from '../observability/server-timing.ts';
 import type { EdgeContext } from '../strategies/context.ts';
@@ -31,6 +32,7 @@ import {
 import {
   delegateCorruptDocument,
   delegateSandboxedDocument,
+  delegateSupersededDocument,
   headToApplication,
 } from './document-handoffs.ts';
 import {
@@ -94,6 +96,8 @@ export interface DocumentInput {
   readonly shellRead: Promise<ShellLoadResult> | undefined;
   /** The generation to serve instead of the build's shell; `undefined` serves the build's. */
   readonly generation: ServedGeneration | undefined;
+  /** The cache entry selected for delivery; an immutable fallback has no accepted revision. */
+  readonly selectedRecord?: (GenerationKey & { readonly revision?: number }) | undefined;
   /** A built partial fallback asks for its completed shell beside the resume it already needs. */
   readonly buildRegeneration?: Readonly<Record<string, string>> | undefined;
   /** Return this build's regeneration ask if its resume is abandoned before the runtime answers. */
@@ -641,8 +645,8 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
           headers: toldBesideResume(input, generation),
         });
   // The resume goes with a client that leaves before a splice holds it (`followClient`).
-  const { upstream, clientLeft, ended, release } = followResume(input, handle);
-  servedFromRecord(edge, generation);
+  const resume = followResume(input, handle);
+  const { upstream, clientLeft, ended, release } = resume;
   const shell = await shellLookup;
   if (shell.kind !== 'ok') {
     // The dispatch is still in flight and nothing is going to read it; hand it to the runtime so it
@@ -679,6 +683,9 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
     shell: delivery,
     storageReads: storageReadsFor(input, shell, encodedRead, encoded),
   };
+  const superseded = delegateSupersededDocument(input, handle, resume, read.storageReads);
+  if (superseded !== undefined) return superseded;
+  servedFromRecord(edge, generation);
   if (handle === undefined || upstream === undefined) {
     const outcome: SpliceOutcome = { kind: 'ok', suffixBytes: 0, originFirstByteMs: 0, totalMs: 0 };
     edge.ctx.waitUntil(reportOutcome({ input, outcome, ...read, subrequests: 0, head }));

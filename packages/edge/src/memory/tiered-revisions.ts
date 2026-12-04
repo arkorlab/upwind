@@ -1,5 +1,7 @@
+import { kvGenerationKey } from '@stayingupwind/core/cache';
 import { TtlCache } from '@stayingupwind/core/util';
 
+import type { GenerationKey } from '../cache/generation-hold.ts';
 import type { EdgeMemory } from './caches.ts';
 
 const REVISION_TTL_MS = 3_600_000;
@@ -10,6 +12,14 @@ const tieredRevisions = new WeakMap<EdgeMemory, TtlCache<string, number>>();
 
 export function tieredRevisionOf(memory: EdgeMemory, recordKey: string): number | undefined {
   return tieredRevisions.get(memory)?.get(recordKey);
+}
+
+/** Recheck at delivery after waiting for bytes. Isolates without a tier proof allocate no record key. */
+export function tierSupersedes(memory: EdgeMemory, key: GenerationKey, revision?: number): boolean {
+  const revisions = tieredRevisions.get(memory);
+  if (revisions === undefined) return false;
+  const floor = revisions.get(kvGenerationKey(key.scopeId, key.entryId));
+  return floor !== undefined && (revision === undefined || revision < floor);
 }
 
 export function rememberTieredRevision(
