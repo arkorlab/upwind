@@ -467,6 +467,7 @@ function composeDocument(input: DocumentInput, composition: Composition): Respon
   }
   response.headers.append('server-timing', serverTiming(entries));
   input.onBuildServed?.();
+  if (composition.complete) input.generation?.onDelivered?.();
   return response;
 }
 
@@ -731,6 +732,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
     (async (): Promise<void> => {
       const outcome = await splice.outcome;
       ended(outcome);
+      if (outcome.kind === 'ok') generation?.onDelivered?.();
       // Where the resume went, as far as it got: the Worker that answered or failed, or the one it
       // was still out to when the first-byte timeout ended it — the report waits for none of them.
       const dispatched = dispatchedSoFar(handle.response);

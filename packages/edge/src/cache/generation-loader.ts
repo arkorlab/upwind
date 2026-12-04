@@ -38,7 +38,14 @@ import type {
   Read as HoldRead,
 } from './generation-hold.ts';
 import { askKv, selectedKv, type KvAnswer } from './generation-kv.ts';
-import { acceptTiered, type TieredDocumentRead } from './tiered-document.ts';
+import { trackTieredCleanup } from './tiered-budget.ts';
+import {
+  acceptTiered,
+  behindTieredRevision,
+  chooseTiered,
+  tieredKvUpdate,
+  type TieredDocumentRead,
+} from './tiered-document.ts';
 
 /**
  * The delivery record of an entry: the current generation of a hosted application's route, as
@@ -281,7 +288,10 @@ async function keepLatest(edge: EdgeContext, read: BesideRead, record: Verified)
   const untouched = (): boolean =>
     !isInvalidated(edge.runtime.memory, record.pack, edge.app?.deploymentId);
   const latest = (): boolean => heldLater(edge, read.recordKey, record.revision) === undefined;
-  const wanted = (): boolean => latest() && untouched();
+  const wanted = (): boolean =>
+    latest() &&
+    untouched() &&
+    (edge.runtime.memory.tieredRevisions.get(read.recordKey) ?? -1) <= record.revision;
   if (wanted()) {
     await keepCopyAhead(edge, read.recordKey, record, { maxAgeMs: read.maxAgeMs, wanted });
   }
@@ -365,7 +375,9 @@ async function answerFromKv(
   unusable: RecordCopy | undefined,
 ): Promise<GenerationLoad> {
   const { load, verified } = await readKv(edge, read, answer);
-  edge.ctx.waitUntil(settleCopy(edge, read, { answer, verified }, unusable));
+  edge.ctx.waitUntil(
+    trackTieredCleanup(edge.ctx, settleCopy(edge, read, { answer, verified }, unusable)),
+  );
   return load;
 }
 
@@ -480,16 +492,6 @@ async function confirmCopy(edge: EdgeContext, read: CopiedRead, copy: RecordCopy
   }
 }
 
-async function kvFirst(kv: Promise<KvAnswer>): Promise<{ readonly kv: KvAnswer }> {
-  return { kv: await kv };
-}
-
-async function copyFirst(
-  copy: Promise<RecordCopy | undefined>,
-): Promise<{ readonly copy: RecordCopy | undefined }> {
-  return { copy: await copy };
-}
-
 /** A tier candidate never delays KV. It is scoped to the selected request and cannot grant an isolate hold. */
 async function afterLocalMiss(
   edge: EdgeContext,
@@ -498,10 +500,7 @@ async function afterLocalMiss(
   unusable: RecordCopy | undefined,
 ): Promise<GenerationLoad> {
   try {
-    const first = await Promise.race([
-      kvFirst(read.kv),
-      tiered.candidate(edge).then((candidate) => ({ candidate })),
-    ]);
+    const first = await chooseTiered(edge, read, read.kv, tiered);
     if ('candidate' in first && first.candidate !== undefined) {
       const candidate = first.candidate;
       const load = await acceptTiered(edge, read, candidate);
@@ -511,20 +510,13 @@ async function afterLocalMiss(
         // same/newer answer normally; never seed memory or the local cache from older bytes.
         edge.ctx.waitUntil(
           (async () => {
-            const answer = await read.kv;
-            if (answer.kind === 'failed') return;
-            const decoded =
-              answer.kind === 'bytes'
-                ? decodeGenerationPack(new Uint8Array(answer.bytes))
-                : undefined;
-            if (decoded?.kind === 'ok' && decoded.pack.header.revision >= revision) {
-              await answerFromKv(edge, read, answer, unusable);
-            } else {
-              // No positive KV window for a region known to be behind the published record.
-              edge.runtime.memory.kvAnswered.delete(read.recordKey);
+            const answer = await tieredKvUpdate(edge, read, read.kv, revision);
+            if (answer === undefined) {
               if (unusable !== undefined)
                 await dropCopyIfStill(edge, read.recordKey, read.maxAgeMs, unusable);
+              return;
             }
+            await answerFromKv(edge, read, answer, unusable);
           })(),
         );
         return load;
@@ -546,9 +538,15 @@ async function afterLocalMiss(
  * that failed waits for the copy, which is then the only record there is.
  */
 async function loadBeside(edge: EdgeContext, read: CopiedRead): Promise<GenerationLoad> {
-  const first = await Promise.race([kvFirst(read.kv), copyFirst(read.copy)]);
-  if ('copy' in first) {
-    const { copy } = first;
+  const first = await Promise.race([
+    read.kv.then((kv) => ({ kv })),
+    read.copy.then((copy) => ({ copy })),
+  ]);
+  if (
+    'copy' in first ||
+    (read.options.tiered !== undefined && behindTieredRevision(edge, read, first.kv))
+  ) {
+    const copy = 'copy' in first ? first.copy : await read.copy;
     const outcome = copy === undefined ? undefined : await fromCopy(edge, read, copy);
     if (copy !== undefined && outcome?.kind === 'served') {
       edge.ctx.waitUntil(confirmCopy(edge, read, copy));

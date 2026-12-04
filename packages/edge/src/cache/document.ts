@@ -103,7 +103,7 @@ export function startRecordRead(
     return { load: Promise.resolve(held), shell: undefined };
   }
   const sample = sampleDocumentRecord(edge, key);
-  const tiered = tieredDocumentRead(edge, key);
+  const tiered = tieredDocumentRead(edge, key, settings);
   const options =
     sample === undefined && tiered === undefined
       ? build?.hint
@@ -250,23 +250,10 @@ function followAsked(
 
 function withLearnedRecord(
   input: CachedDocumentInput,
-  { pack, source }: Pick<Extract<GenerationDecision, { kind: 'serve' }>, 'pack' | 'source'>,
+  pack: DecodedGenerationPack,
   target: RegenerationTarget,
   onServed: (() => void) | undefined,
 ): (() => void) | undefined {
-  const tiered = input.generationRead?.tiered;
-  let served = onServed;
-  if (
-    tiered !== undefined &&
-    target.member !== true &&
-    pack.header.pathname === input.entry.pathname &&
-    source === 'kv'
-  ) {
-    served = () => {
-      onServed?.();
-      tiered.served(pack);
-    };
-  }
   const hint = input.recordHint;
   if (
     hint === undefined ||
@@ -275,9 +262,9 @@ function withLearnedRecord(
     pack.html.buffer.byteLength > MAX_PREFETCHED_RECORD_BYTES ||
     !publicDocumentRecord(pack, input.edge.runtime.now())
   )
-    return served;
+    return onServed;
   return () => {
-    served?.();
+    onServed?.();
     try {
       const { pathname, scopeId, entryId, revision } = pack.header;
       hint.verified({ pathname, scopeId, entryId, revision }, pack.html.buffer.byteLength);
@@ -285,6 +272,17 @@ function withLearnedRecord(
       // Optional host observation cannot change which generation is served.
     }
   };
+}
+
+function afterDocumentDelivery(
+  input: CachedDocumentInput,
+  decision: Extract<GenerationDecision, { kind: 'serve' }>,
+  target: RegenerationTarget,
+): (() => void) | undefined {
+  const tiered = input.generationRead?.tiered;
+  return tiered !== undefined && decision.source === 'kv' && target.member !== true
+    ? () => tiered.delivered(decision.pack)
+    : undefined;
 }
 
 /** Serve a record fresh or stale; stale, regenerated behind the response. */
@@ -346,9 +344,10 @@ function serveRecord(
       // a regeneration asked before: one this request asked for has not begun, and a read now would
       // find nothing of it, where its follow-up reads once it has (`followed`). A member's upgrade,
       // asked beside a fresh record, replaces nothing served here.
+      onDelivered: afterDocumentDelivery(input, decision, target),
       onServed: withLearnedRecord(
         input,
-        decision,
+        decision.pack,
         target,
         wanted === target
           ? () => {

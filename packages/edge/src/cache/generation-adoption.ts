@@ -156,6 +156,11 @@ export async function adoptDecoded(
     return { kind: 'unusable', reason: 'corrupt' };
   }
   if (from.wanted?.() === false) return { kind: 'unusable', reason: 'unsupported' };
+  const floor = edge.runtime.memory.tieredRevisions.get(read.recordKey);
+  if (floor !== undefined && decoded.pack.header.revision < floor) {
+    if (from.origin.kind === 'kv') edge.runtime.memory.kvAnswered.delete(read.recordKey);
+    return { kind: 'unusable', reason: 'unsupported' };
+  }
   const pack =
     decoded.pack.header.headers[CSP_HEADER] === undefined || decoded.pack.postponed === undefined
       ? decoded.pack

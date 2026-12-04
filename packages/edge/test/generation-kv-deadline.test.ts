@@ -268,6 +268,23 @@ describe('tiered document records', () => {
     kv.pending.resolve((await record(2)).bytes);
     await waitOnExecutionContext(test.edge.ctx);
     expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+
+    // Next visit gets the already cached older KV response before its local match answers.
+    const edge = { ...test.edge, ctx: createExecutionContext() };
+    const old = (await record(2)).bytes;
+    kv.get.mockResolvedValueOnce(old);
+    const local = Promise.withResolvers<Response | undefined>();
+    test.match.mockReturnValueOnce(local.promise);
+    const next = startRecordRead(edge, KEY, test.settings, undefined);
+    next.tiered!.selected('/', new AbortController().signal, undefined);
+    local.resolve(undefined);
+    await expect(next.load).resolves.toMatchObject({
+      kind: 'generation',
+      source: 'tiered-cache',
+      pack: { header: { revision: 3 } },
+    });
+    await waitOnExecutionContext(edge.ctx);
+    expect(edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
   });
 
   it('returns KV while a revision check is pending and never fills from an unserved candidate', async () => {
@@ -282,6 +299,55 @@ describe('tiered document records', () => {
     await expect(pending.load).resolves.toMatchObject({ kind: 'generation', source: 'kv' });
     proof.resolve(3);
     await waitOnExecutionContext(test.edge.ctx);
+    expect(test.fill).not.toHaveBeenCalled();
+  });
+
+  it('defers a fill until the losing revision proof and local copy confirmation have finished', async () => {
+    const test = await tierFixture();
+    const proof = Promise.withResolvers<number | undefined>();
+    const confirmation = Promise.withResolvers<boolean>();
+    const edge = {
+      ...test.edge,
+      host: {
+        ...test.edge.host,
+        recordCopies: {
+          ...test.edge.host.recordCopies,
+          confirmRevision: () => confirmation.promise,
+        },
+      },
+    };
+    test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+    const kv = holdKv();
+    const read = startRecordRead(edge, KEY, test.settings, undefined);
+    read.tiered!.selected('/', new AbortController().signal, undefined);
+    await test.entered.promise;
+    kv.pending.resolve(test.recordCopy.bytes);
+    await expect(read.load).resolves.toMatchObject({ source: 'kv' });
+    read.tiered!.delivered(test.recordCopy.pack);
+    await scheduler.wait(0);
+    expect(test.fill).not.toHaveBeenCalled();
+    proof.resolve(3);
+    await scheduler.wait(0);
+    expect(test.fill).not.toHaveBeenCalled();
+    confirmation.resolve(true);
+    await waitOnExecutionContext(edge.ctx);
+    expect(test.fill).toHaveBeenCalledTimes(1);
+  });
+
+  it('performs no tiered work when copy age is zero', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const read = startRecordRead(
+      test.edge,
+      KEY,
+      { ...test.settings, cacheApiMaxAgeMs: 0 },
+      undefined,
+    );
+    expect(read.tiered).toBeUndefined();
+    kv.pending.resolve(test.recordCopy.bytes);
+    await expect(read.load).resolves.toMatchObject({ source: 'kv' });
+    await waitOnExecutionContext(test.edge.ctx);
+    expect(test.read).not.toHaveBeenCalled();
     expect(test.fill).not.toHaveBeenCalled();
   });
 

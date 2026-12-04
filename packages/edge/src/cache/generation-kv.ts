@@ -9,6 +9,7 @@ import {
   RECORD_READ_BUDGET_MS,
 } from './document-record-prefetch.ts';
 import type { DocumentRecordSample } from './document-record-sample.ts';
+import { trackTieredCleanup } from './tiered-budget.ts';
 
 const PREFETCH_HEAD_START_MS = 100;
 interface CompetingRead {
@@ -114,7 +115,7 @@ export function askKv(
         sample === undefined
           ? binding.get(recordKey, { type: 'arrayBuffer', cacheTtl: RECORD_KV_CACHE_TTL_SECONDS })
           : sample.read(binding, recordKey, RECORD_KV_CACHE_TTL_SECONDS);
-      const native = acceptNative(operation, finish, nativeFailed);
+      const native = trackTieredCleanup(edge.ctx, acceptNative(operation, finish, nativeFailed));
       if (competing !== undefined) {
         // The native binding can outlive a response won by the earlier, verified read.
         heldBehind(edge.ctx)(native);

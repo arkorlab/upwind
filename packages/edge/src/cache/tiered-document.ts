@@ -6,16 +6,24 @@ import {
   verifyGenerationPack,
   type DecodedGenerationPack,
 } from '@stayingupwind/core/cache';
+import { withDeadline } from '@stayingupwind/core/util';
+import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
 import type { EdgeHost, TieredRecordCopy, TieredRecordTarget } from '../edge-host.ts';
 import { keptReadsOut } from '../preview/storage.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { isInvalidated } from './condemned.ts';
 import { RECORD_READ_BUDGET_MS } from './document-record-prefetch.ts';
-import { adoptDecoded, type Decoded } from './generation-adoption.ts';
+import { adoptDecoded, copyMaxAgeMs, type Decoded } from './generation-adoption.ts';
 import type { GenerationKey, GenerationLoad, Read } from './generation-hold.ts';
 import { transportableIds } from './generation-identities.ts';
-import { beginTieredBudget, tieredCompetitors } from './tiered-budget.ts';
+import type { KvAnswer } from './generation-kv.ts';
+import {
+  beginTieredBudget,
+  tieredCompetitors,
+  trackTieredCleanup,
+  waitForTieredFillRoom,
+} from './tiered-budget.ts';
 
 const abandoned = new WeakSet<ExecutionContext>();
 
@@ -55,6 +63,49 @@ function currentCopy(
   );
 }
 
+/** A lagging KV value cannot settle an opted-in read after this isolate saw a newer tier revision. */
+export function behindTieredRevision(edge: EdgeContext, read: Read, answer: KvAnswer): boolean {
+  if (answer.kind !== 'bytes') return false;
+  const floor = edge.runtime.memory.tieredRevisions.get(read.recordKey);
+  if (floor === undefined) return false;
+  const decoded = decodeGenerationPack(new Uint8Array(answer.bytes));
+  return decoded.kind === 'ok' && decoded.pack.header.revision < floor;
+}
+
+/** A missed or lagging KV read cannot undo the winning tier proof. */
+export async function tieredKvUpdate(
+  edge: EdgeContext,
+  read: Read,
+  kv: Promise<KvAnswer>,
+  revision: number,
+): Promise<KvAnswer | undefined> {
+  const answer = await kv;
+  if (answer.kind === 'failed') return;
+  const decoded =
+    answer.kind === 'bytes' ? decodeGenerationPack(new Uint8Array(answer.bytes)) : undefined;
+  if (decoded?.kind === 'ok' && decoded.pack.header.revision >= revision) return answer;
+  edge.runtime.memory.kvAnswered.delete(read.recordKey);
+  return undefined;
+}
+
+export async function chooseTiered(
+  edge: EdgeContext,
+  read: Read,
+  kv: Promise<KvAnswer>,
+  tiered: TieredDocumentRead,
+): Promise<{ candidate: VerifiedTieredRecord | undefined } | { kv: KvAnswer }> {
+  const candidate = withDeadline(
+    tiered.candidate(edge),
+    Math.max(0, RECORD_READ_BUDGET_MS - (edge.runtime.now() - read.startedAt)),
+    'tiered document read',
+  ).then(
+    (value) => ({ candidate: value }),
+    () => ({ candidate: undefined }),
+  );
+  const first = await Promise.race([kv.then((value) => ({ kv: value })), candidate]);
+  return 'kv' in first && behindTieredRevision(edge, read, first.kv) ? candidate : first;
+}
+
 export async function acceptTiered(
   edge: EdgeContext,
   read: Read,
@@ -77,13 +128,20 @@ export async function acceptTiered(
       source: 'memory',
       lookupMs: edge.runtime.now() - read.startedAt,
     };
-  if (adopted.kind === 'adopted' && current())
+  if (adopted.kind === 'adopted' && current()) {
+    const { generations, tieredRevisions } = edge.runtime.memory;
+    if ((tieredRevisions.get(read.recordKey) ?? -1) > revision) return;
+    tieredRevisions.set(read.recordKey, revision);
+    const previous = generations.get(read.recordKey);
+    if (previous !== undefined && previous.pack.header.revision < revision)
+      generations.delete(read.recordKey);
     return {
       kind: 'generation',
       pack: adopted.pack,
       source: 'tiered-cache',
       lookupMs: adopted.readAt - read.startedAt,
     };
+  }
   return undefined;
 }
 
@@ -121,7 +179,8 @@ export class TieredDocumentRead {
       // tier GET and the authority RPC (including its DO call), leaving room for resume.
       if (route.shell !== undefined) await route.shell;
       const pending = tieredCompetitors(edge.ctx);
-      if (pending !== undefined) await pending;
+      if (pending !== undefined)
+        await withDeadline(pending, RECORD_READ_BUDGET_MS, 'tiered lookup capacity');
       if (
         this.#controller.signal.aborted ||
         route.signal.aborted ||
@@ -136,8 +195,8 @@ export class TieredDocumentRead {
       ]);
 
       const [copy, revision] = await Promise.all([
-        this.#host.read(this.#target, signal),
-        this.#host.currentPublishedRevision(this.#target),
+        trackTieredCleanup(edge.ctx, this.#host.read(this.#target, signal)),
+        trackTieredCleanup(edge.ctx, this.#host.currentPublishedRevision(this.#target)),
       ]);
       if (signal.aborted || !currentCopy(copy, revision, edge.runtime.now())) return;
       return await this.#verify(copy, route.pathname, signal);
@@ -178,25 +237,35 @@ export class TieredDocumentRead {
     return { decoded, until: deadline, bytes: copy.bytes };
   }
 
-  /** Seed only once a verified KV generation has actually started serving this navigation. */
-  served(pack: DecodedGenerationPack): void {
+  /** The foreground has composed the complete response, or its continuation finished successfully. */
+  delivered(pack: DecodedGenerationPack): void {
     if (
       this.#selected?.pathname !== pack.header.pathname ||
       pack.html.buffer.byteLength > MAX_TIERED_RECORD_BYTES
     )
       return;
-    const until = publicDocumentRecordDeadline(pack, this.#edge.runtime.now());
-    if (
-      until === undefined ||
-      isInvalidated(this.#edge.runtime.memory, pack, this.#target.deploymentId)
-    )
-      return;
-    this.#edge.ctx.waitUntil(this.#fill(pack.header.revision, until));
+    this.#edge.ctx.waitUntil(this.#fillWhenIdle(pack, this.#selected.signal));
   }
 
-  async #fill(revision: number, until: number): Promise<void> {
+  async #fillWhenIdle(pack: DecodedGenerationPack, requestSignal: AbortSignal): Promise<void> {
     try {
-      await this.#host.fill(this.#target, revision, until);
+      // waitUntil starts work immediately. Yield the response turn first, then drain native
+      // operations, including a losing noncancelable authority RPC and both local-copy confirmations.
+      await scheduler.wait(0);
+      const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(RECORD_READ_BUDGET_MS)]);
+      await withDeadline(
+        waitForTieredFillRoom(this.#edge.ctx, signal),
+        RECORD_READ_BUDGET_MS,
+        'tiered fill capacity',
+      );
+      if (signal.aborted || abandoned.has(this.#edge.ctx) || keptReadsOut(this.#edge.ctx)) return;
+      const until = publicDocumentRecordDeadline(pack, this.#edge.runtime.now());
+      if (
+        until === undefined ||
+        isInvalidated(this.#edge.runtime.memory, pack, this.#target.deploymentId)
+      )
+        return;
+      await this.#host.fill(this.#target, pack.header.revision, until);
     } catch {
       // A missed cache fill can be retried by a later navigation.
     }
@@ -206,6 +275,7 @@ export class TieredDocumentRead {
 export function tieredDocumentRead(
   edge: EdgeContext,
   key: GenerationKey,
+  settings: RuntimeCacheSettings,
 ): TieredDocumentRead | undefined {
   if (
     edge.extendedRecordCopies !== true ||
@@ -213,6 +283,8 @@ export function tieredDocumentRead(
     edge.validated ||
     edge.app === undefined ||
     edge.host.tieredRecordCopies === undefined ||
+    edge.documentRecordHint?.candidate !== undefined ||
+    copyMaxAgeMs(edge, settings) <= 0 ||
     edge.runtime.memory.kvAnswered.has(kvGenerationKey(key.scopeId, key.entryId))
   )
     return;

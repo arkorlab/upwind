@@ -134,6 +134,8 @@ export interface ServedGeneration {
    * resume for its regeneration to ride.
    */
   readonly onServed: (() => void) | undefined;
+  /** Cache priming after composing a complete document or finishing its streamed continuation. */
+  readonly onDelivered?: (() => void) | undefined;
   /** The gate whose shell this is, where a gate answered with one; none for a record. */
   readonly gate?: ServedGate | undefined;
 }
