@@ -9,6 +9,7 @@ import {
   type NodeClosureBuiltin as Builtin,
   type NodeClosureOrigin as Origin,
 } from './node-closure-assigned-origins.ts';
+import { nodeClosureFactories } from './node-closure-factories.ts';
 import { globalPatternRefusal } from './node-closure-globals.ts';
 import {
   analyzeAssignedNodeHosts,
@@ -210,72 +211,6 @@ function isForbiddenOrigin(origin: Origin | undefined): boolean {
       return VM_COMPILERS.has(origin.member);
     }
   }
-}
-
-function exportTable(assignment: Node): Node | undefined {
-  if (assignment.type !== 'AssignmentExpression' || assignment['operator'] !== '=')
-    return undefined;
-  const left = assignment['left'];
-  const right = assignment['right'];
-  // Rolldown may rename the CommonJS wrapper's module parameter. Its exports table and the
-  // numeric-id/factory protocol remain the same; no ordinary geometry member identifies it.
-  return isNode(left) &&
-    left.type === 'MemberExpression' &&
-    isIdentifier(left['object']) &&
-    memberOf(left) === 'exports' &&
-    isNode(right) &&
-    right.type === 'ArrayExpression'
-    ? right
-    : undefined;
-}
-
-function exportTables(program: Node): Node[] {
-  const tables: Node[] = [];
-  const pending = [program];
-  for (let assignment = pending.pop(); assignment !== undefined; assignment = pending.pop()) {
-    const children = childVisits(assignment, []);
-    for (const child of children) pending.push(child.node);
-    const table = exportTable(assignment);
-    if (table !== undefined) tables.push(table);
-  }
-  return tables;
-}
-
-function registerFactory(element: Node, factories: Map<Node, string | null>): void {
-  if (element.type !== 'ArrowFunctionExpression' && element.type !== 'FunctionExpression') return;
-  const context = listOf(element, 'params')[0];
-  if (context !== undefined) factories.set(element, isIdentifier(context) ? context.name : null);
-}
-
-function scanFactoryTable(table: Node, tables: Node[], factories: Map<Node, string | null>): void {
-  let hasId = false;
-  const elements = listOf(table, 'elements').entries();
-  for (const [index, element] of elements) {
-    if (!isNode(element)) {
-      hasId = false;
-      continue;
-    }
-    if (index === 0 && element.type === 'ArrayExpression') {
-      tables.push(element);
-      hasId = false;
-      continue;
-    }
-    if (element.type === 'Literal' && typeof element['value'] === 'number') {
-      hasId = true;
-      continue;
-    }
-    if (hasId) registerFactory(element, factories);
-    hasId = false;
-  }
-}
-
-/** Reuse Turbopack's numeric-id/factory table shape, rather than a property's spelling alone. */
-function factoriesOf(program: Node): Map<Node, string | null> {
-  const factories = new Map<Node, string | null>();
-  const tables = exportTables(program);
-  for (let table = tables.pop(); table !== undefined; table = tables.pop())
-    scanFactoryTable(table, tables, factories);
-  return factories;
 }
 
 function installImports(scope: Scope, imports: ReadonlyMap<Node, Origin>): void {
@@ -509,7 +444,7 @@ export function dynamicNodeClosureRefusal(
   if (hasRetainedWorkerCapability(walk(parsed), nativeBindings(parsed)))
     return 'an unproved Node Worker native-child closure';
   const imports = importedOrigins(program);
-  const factories = factoriesOf(program);
+  const { contexts: factories, unproved } = nodeClosureFactories(program);
   const { visits: all, contexts } = visits(program, imports, factories);
   const metadataRoots = nodeNextCacheWriteSites(loaders?.nextCacheWrite, file, code, program);
   const assigned = analyzeAssignedNodeHosts(all, metadataRoots);
@@ -518,6 +453,7 @@ export function dynamicNodeClosureRefusal(
     assignedDiagnostic: assigned.diagnostic,
   });
   const serverChunk = /[/\\]server[/\\]chunks[/\\]/u.test(file);
+  if (serverChunk && unproved) return 'an unproved Turbopack factory table';
   if (serverChunk && [...factories.values()].includes(null))
     return 'an unproved Turbopack factory context';
   const jwtSite = nodeJwtCompilerSite(jwt, file, code, program);
