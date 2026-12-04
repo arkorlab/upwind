@@ -328,6 +328,8 @@ The adapter's README lists [every field it reads from Next.js](packages/adapter/
 
 ### Rust Route Handlers
 
+The [palette example](examples/next-rust) parses a hex color in Rust and returns five swatches as a downloadable SVG.
+
 Upwind recognizes `route.rs` in the App Router. Turbopack is the default. For the experimental Webpack build on Workers, run `next build --webpack` with the default Node.js route runtime. To add a handler, create `app/api/hello/[name]/route.rs` or the same path under `src/app`.
 
 ```rust

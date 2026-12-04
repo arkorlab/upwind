@@ -10,6 +10,7 @@ on:
       - 'packages/runtime/**'
       - 'tools/next-matrix/**'
       - 'fixtures/next-rust-routes/**'
+      - 'examples/next-rust/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/rust-route-handlers.yaml'
   workflow_dispatch:
@@ -55,6 +56,13 @@ jobs:
         env:
           UPWIND_TEST_RUST: '1'
       - run: pnpm --filter @stayingupwind/adapter build
+      - name: Build and test the Rust palette example
+        working-directory: examples/next-rust
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm build
+          node tests/worker.mjs
       - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes
       - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes-single
       - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes-webpack
