@@ -20,6 +20,7 @@ import type { BlobStore } from '../src/scope/io.ts';
 import { acknowledge } from '../src/scope/projection-records.ts';
 import {
   confirmRecordCopy,
+  currentPublishedRevision,
   deliverRecordCopyPurges,
   type RecordCopyPurger,
 } from '../src/scope/record-copy-purges.ts';
@@ -199,7 +200,8 @@ describe('the projection acknowledgment boundary', () => {
       const deps = { ...f.deps, continueSoon };
       const { entryId } = f;
       const purge = vi.fn<RecordCopyPurger>(() => Promise.resolve());
-      const confirm = (revision: number) => confirmRecordCopy(storage.sql, entryId, revision, NOW);
+      const confirm = (revision: number) =>
+        confirmRecordCopy(storage.sql, entryId, revision, { now: NOW });
       const repeated = [confirm(2), confirm(3), confirm(3)];
       const first = acknowledge(deps, [{ entryId, kvRevision: 3 }]);
       const unchanged = await deliverRecordCopyPurges(deps, purge);
@@ -242,6 +244,26 @@ describe('the projection acknowledgment boundary', () => {
         drained: 'done',
         deliveries: [expected, expected],
       });
+    });
+  });
+
+  it('attests a current registered revision only for its owning deployment', async () => {
+    await inScope(async (storage, scopeId) => {
+      const { entryId } = await fixture(storage, scopeId);
+      const owner = { projectId: 'site', deploymentId: scopeId };
+      const other = { ...owner, projectId: 'other' };
+      const current = (now = NOW) => currentPublishedRevision(storage.sql, entryId, owner, now);
+
+      expect(confirmRecordCopy(storage.sql, entryId, 3, { now: NOW, owner: other })).toBe(false);
+      expect(current()).toBeUndefined();
+      expect(confirmRecordCopy(storage.sql, entryId, 3, { now: NOW, owner })).toBe(true);
+      expect(current()).toBe(3);
+      expect(currentPublishedRevision(storage.sql, entryId, other, NOW)).toBeUndefined();
+      expect(current(Number.MAX_SAFE_INTEGER)).toBeUndefined();
+
+      storage.sql.exec('UPDATE entries SET record_revision = 4 WHERE entry_id = ?', entryId);
+
+      expect(current()).toBeUndefined();
     });
   });
 

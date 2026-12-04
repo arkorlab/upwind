@@ -9,9 +9,12 @@ import {
   RECORD_READ_BUDGET_MS,
 } from './document-record-prefetch.ts';
 import type { DocumentRecordSample } from './document-record-sample.ts';
+import type { LoadOptions } from './generation-hold.ts';
+import { trackTieredCleanup } from './tiered-budget.ts';
 
 const PREFETCH_HEAD_START_MS = 100;
 interface CompetingRead {
+  readonly tiered: LoadOptions['tiered'];
   readonly record: PrefetchedDocumentRecord;
   readonly taking: Promise<ArrayBuffer | undefined>;
 }
@@ -114,10 +117,10 @@ export function askKv(
         sample === undefined
           ? binding.get(recordKey, { type: 'arrayBuffer', cacheTtl: RECORD_KV_CACHE_TTL_SECONDS })
           : sample.read(binding, recordKey, RECORD_KV_CACHE_TTL_SECONDS);
-      const native = acceptNative(operation, finish, nativeFailed);
+      const native = trackTieredCleanup(edge.ctx, acceptNative(operation, finish, nativeFailed));
       if (competing !== undefined) {
         // The native binding can outlive a response won by the earlier, verified read.
-        heldBehind(edge.ctx)(native);
+        heldBehind(edge.ctx, competing.tiered?.signal)(native);
       }
     } catch (error) {
       nativeFailed(error);
@@ -143,8 +146,9 @@ export async function selectedKv(
   edge: EdgeContext,
   recordKey: string,
   prefetch: PrefetchedDocumentRecord,
-  sample: DocumentRecordSample | undefined,
+  options: Pick<LoadOptions, 'tiered' | 'documentSample'> = {},
 ): Promise<KvAnswer> {
+  const sample = options.documentSample;
   const start = edge.runtime.now();
   const taking = verifiedBytes(edge, recordKey, prefetch);
   let bytes: ArrayBuffer | undefined;
@@ -153,11 +157,15 @@ export async function selectedKv(
     bytes = await withDeadline(taking, PREFETCH_HEAD_START_MS, 'document record prefetch');
   } catch {
     // A late positive may still save the first byte while ordinary KV is waiting for headers.
-    competing = { record: prefetch, taking };
+    competing = { record: prefetch, taking, tiered: options.tiered };
   }
   if (bytes === undefined) {
     const remaining = RECORD_READ_BUDGET_MS - (edge.runtime.now() - start);
-    if (remaining > 0) return askKv(edge, recordKey, sample, { budgetMs: remaining, competing });
+    if (remaining > 0) {
+      const native = askKv(edge, recordKey, sample, { budgetMs: remaining, competing });
+      options.tiered?.ordinaryStarted();
+      return native;
+    }
     prefetch.cancel();
     sample?.finish('timeout');
     return { kind: 'failed', detail: 'delivery record read timed out' };

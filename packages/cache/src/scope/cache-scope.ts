@@ -38,7 +38,7 @@ import {
   readHead,
   resolveEntry,
 } from './reads.ts';
-import type { RecordCopyPurger } from './record-copy-purges.ts';
+import type { RecordCopyOwner, RecordCopyPurger } from './record-copy-purges.ts';
 import { isRepairPending, type RepairPending } from './repair-jobs.ts';
 import { RepairRunner } from './repair-runner.ts';
 import {
@@ -188,11 +188,10 @@ export class CacheScope extends DurableObject<CacheBindings> {
   }
 
   #deps(): SettleDeps {
-    const faults = (): TestFaults => this.#faults;
     return {
       sql: this.#sql,
       ...this.#scope.identity,
-      kv: kvSink(this.env.CACHE_STATE, faults),
+      kv: kvSink(this.env.CACHE_STATE, () => this.#faults),
       recordCopyPurger: this.#scope.recordCopyPurger,
       blobs: this.#blobs(),
       history: this.#history,
@@ -595,14 +594,18 @@ export class CacheScope extends DurableObject<CacheBindings> {
 
   /** A newer route record from the authority's current state, without leasing or writing it. */
   async currentRecord(entry: string, after: number): Promise<ArrayBuffer | undefined> {
-    return this.#scope.tables
-      ? recordAnswers.readCurrentRecord(this.#deps(), entry, after)
-      : undefined;
+    if (!this.#scope.tables) return;
+    return recordAnswers.readCurrentRecord(this.#deps(), entry, after);
+  }
+
+  /** Check a registered revision without fetching or changing the generation. */
+  currentPublishedRevision(entryId: string, owner: RecordCopyOwner): number | undefined {
+    return this.#scope.currentPublishedRevision(entryId, owner);
   }
 
   /** Record interest at the authority before an edge writes a long-lived copy of this revision. */
-  confirmRecordCopy(entryId: string, revision: number): boolean {
-    return this.#scope.confirmRecordCopy(entryId, revision);
+  confirmRecordCopy(entryId: string, revision: number, owner?: RecordCopyOwner): boolean {
+    return this.#scope.confirmRecordCopy(entryId, revision, owner);
   }
 
   readEntry(entryId: string, now: number): Contract.ReadEntryResult {

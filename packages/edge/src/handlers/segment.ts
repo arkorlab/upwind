@@ -21,7 +21,9 @@ import {
 import type { ShellDeliveryStrategy } from '@stayingupwind/host/delivery';
 import { brotliWire, gzipWire } from '@stayingupwind/host/splice';
 
+import type { GenerationKey } from '../cache/generation-hold.ts';
 import type { DetachedRegeneration } from '../cache/regenerate.ts';
+import { tierSupersedes } from '../memory/tiered-revisions.ts';
 import type { EdgeMetric } from '../observability/metrics.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { loadShell, storageReadsOf } from '../strategies/shell-loader.ts';
@@ -82,6 +84,13 @@ export interface SegmentInput {
   /** Runtime parts belong to the held HTML generation, including its partial Flight state. */
   readonly generation?:
     | { readonly partial: boolean; readonly cacheState: 'HIT' | 'STALE' }
+    | undefined;
+  /** The record selected before artifact I/O. Its application answers a superseded part. */
+  readonly selectedRecord?:
+    | {
+        readonly key: GenerationKey & { readonly revision?: number };
+        readonly fallback: (storageReads: number) => Promise<Response>;
+      }
     | undefined;
   /** Its Function can answer an unavailable runtime artifact, counting the reads already made. */
   readonly onUnavailable?: ((storageReads: number) => Promise<Response>) | undefined;
@@ -433,6 +442,13 @@ export async function handleSegment(input: SegmentInput): Promise<Response> {
   const rendering = fallback === undefined ? negotiated : identity;
   const loaded = fallback ?? first;
   const reads = storageReadsOf(first) + (fallback === undefined ? 0 : storageReadsOf(fallback));
+  const record = input.selectedRecord;
+  if (
+    record !== undefined &&
+    tierSupersedes(edge.runtime.memory, record.key, record.key.revision)
+  ) {
+    return record.fallback(reads);
+  }
   if (loaded.kind !== 'ok') {
     if (input.onUnavailable !== undefined) return input.onUnavailable(reads);
     recordDelivery(input, {

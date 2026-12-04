@@ -1,4 +1,5 @@
 import { sha256Hex } from '@stayingupwind/core/artifact';
+import { kvGenerationKey } from '@stayingupwind/core/cache';
 import { EDGE_DEBUG_HEADER, EDGE_VALIDATED_HEADER } from '@stayingupwind/core/request';
 import { encodeUtf8 } from '@stayingupwind/core/util';
 import { DEFAULT_DELIVERY_POLICY, type ShellRead } from '@stayingupwind/host/delivery';
@@ -8,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { handleSegment, type RouterPart, type SegmentInput } from '../src/handlers/segment.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
+import { rememberTieredRevision } from '../src/memory/tiered-revisions.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import type { EdgeContext } from '../src/strategies/context.ts';
 
@@ -353,6 +355,23 @@ describe('the ownership of a segment delivery', () => {
       expect(metric).not.toHaveBeenCalled();
     },
   );
+
+  it('hands off an already selected record superseded during its artifact read', async () => {
+    const { input, metric, getShell } = await inputFor();
+    const key = { scopeId: 'scope', entryId: 'entry', revision: 6 };
+    const { memory, now } = input.edge.runtime;
+    getShell.mockImplementationOnce(() => {
+      rememberTieredRevision(memory, kvGenerationKey(key.scopeId, key.entryId), 7, now);
+      return Promise.resolve({ bytes: BODY, source: 'kv', latencyMs: 0 });
+    });
+    const fresh = new Response('current application part');
+    const fallback = vi.fn(() => Promise.resolve(fresh));
+    const response = await handleSegment({ ...input, selectedRecord: { key, fallback } });
+
+    expect(response).toBe(fresh);
+    expect(fallback).toHaveBeenCalledExactlyOnceWith(1);
+    expect(metric).not.toHaveBeenCalled();
+  });
 
   it('keeps a successful delivery and its read count', async () => {
     const { input, metric, getShell } = await inputFor();

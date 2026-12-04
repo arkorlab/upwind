@@ -1,8 +1,12 @@
 import { sandboxBlocksRecovery } from '@stayingupwind/core/request';
+import type { ContinuationHandle } from '@stayingupwind/host/delivery';
 
+import { tierSupersedes } from '../memory/tiered-revisions.ts';
 import type { ShellLoadResult } from '../strategies/shell-loader.ts';
+import type { followResume } from './document-upstream.ts';
 import type { DocumentInput } from './document.ts';
 import { abandonShellRead, withShellAccounting } from './observer.ts';
+import { dispatchesMade } from './upstream.ts';
 
 /**
  * The documents the edge hands to the application's Worker whole rather than compose itself
@@ -66,4 +70,31 @@ export function delegateSandboxedDocument(
   const accounted = withShellAccounting(input);
   abandonShellRead(accounted.edge, shellLookup);
   return accounted.passthrough('csp-sandbox', input.middleware, entry.pathname);
+}
+
+/** An overlapping request may establish a newer revision while the shell or rendering is read. */
+export function delegateSupersededDocument(
+  input: DocumentInput,
+  handle: ContinuationHandle | undefined,
+  resume: ReturnType<typeof followResume>,
+  storageReads: number,
+): Promise<Response> | undefined {
+  const selected = input.selectedRecord;
+  if (
+    selected === undefined ||
+    !tierSupersedes(input.edge.runtime.memory, selected, selected.revision)
+  )
+    return;
+  const reason = 'superseded-record';
+  const resumeDispatches = handle === undefined ? 0 : dispatchesMade(handle.response);
+  if (handle !== undefined) {
+    resume.clientLeft();
+    handle.abort(reason);
+    input.edge.ctx.waitUntil(resume.release());
+  }
+  return input.passthrough(reason, input.middleware, input.entry.pathname, {
+    storageReads,
+    resumeDispatches,
+    regeneration: input.generation?.detached,
+  });
 }

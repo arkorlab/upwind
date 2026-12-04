@@ -10,6 +10,7 @@ import type { PredictedCopy } from './generation-copy.ts';
 import { readCurrentBehind } from './generation-current.ts';
 import { readGeneration } from './generation-loader.ts';
 import { lookAtScopeBehind } from './scope-signal.ts';
+import type { TieredDocumentRead } from './tiered-document.ts';
 
 /**
  * What an isolate holds of an entry's delivery record, and how it serves it: the front of every
@@ -88,6 +89,7 @@ export interface HeldGeneration {
 }
 
 export interface LoadOptions {
+  readonly tiered?: TieredDocumentRead | undefined;
   readonly prefetch?: PrefetchedDocumentRecord | undefined;
   readonly localCopy?: Promise<PredictedCopy> | undefined;
   /** Owned by a sampled foreground document read. */
@@ -132,7 +134,7 @@ export interface Read extends RecordName {
   readonly adopted: { held: HeldGeneration | undefined };
 }
 
-type GenerationSource = 'memory' | 'cache-api' | 'kv';
+type GenerationSource = 'memory' | 'cache-api' | 'kv' | 'tiered-cache';
 
 export type GenerationLoad =
   | {
@@ -158,7 +160,7 @@ export type GenerationLoad =
   /** A record that cannot be read as one; it is never taken for a generation. */
   | {
       readonly kind: 'unusable';
-      readonly reason: 'corrupt' | 'unsupported';
+      readonly reason: 'corrupt' | 'unsupported' | 'superseded';
       readonly lookupMs: number;
     }
   /**
