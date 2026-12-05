@@ -88,7 +88,7 @@ jobs:
           fetch-depth: 0
       # For `node`, below, to be the version this repository is written for rather than whichever
       # one the runner image happens to carry.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
 
@@ -259,7 +259,7 @@ jobs:
       # And a release dispatched from the default branch would save into that branch's caches for
       # its other runs. A release installs from the registry, against the lockfile, and pays the
       # minute that costs.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
 
@@ -436,7 +436,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$VERIFIED_COMMIT"
           test "$(git ls-remote --refs origin "refs/tags/${TAG}" | cut -f1)" = "$VERIFIED_TAG_OBJECT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
           # Deliberately no `cache`: nothing is installed here, and a cache is what a poisoned
@@ -619,7 +619,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$VERIFIED_COMMIT"
           test "$(git ls-remote --refs origin "refs/tags/${TAG}" | cut -f1)" = "$VERIFIED_TAG_OBJECT"
       # Trusted inline JSON readers inspect metadata without executing checked-out modules.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
 
@@ -687,7 +687,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$VERIFIED_COMMIT"
           test "$(git ls-remote --refs origin "refs/tags/${TAG}" | cut -f1)" = "$VERIFIED_TAG_OBJECT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
       # The documents the publish job made of the tree it published, rather than a second pair made
