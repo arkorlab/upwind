@@ -593,7 +593,7 @@ class RequestIO:
 
     def read(self, size: int) -> asyncio.Future[bytes]:
         """A read of the body, done on the request's reading thread, which the first read of a body
-        not yet done starts. A read the application no longer waits for may be cancelled."""
+        not yet done starts. A read nobody will take may be cancelled (`drop`)."""
         if self.reads is None:
             if self.body.done:
                 future: asyncio.Future[bytes] = self.loop.create_future()
@@ -633,6 +633,13 @@ class RequestIO:
                 self.loop.call_soon_threadsafe(settle, future, None, error)
             else:
                 self.loop.call_soon_threadsafe(settle, future, result, None)
+
+
+def drop(future: asyncio.Future[Any]) -> None:
+    """Gives up a future nobody takes: one not done is cancelled, so that its end is not
+    delivered, and one that has failed has its error taken, so that it is not logged as lost."""
+    if not future.cancel() and not future.cancelled():
+        future.exception()
 
 
 def settle(future: asyncio.Future[Any], result: Any, error: BaseException | None) -> None:
@@ -929,6 +936,7 @@ class Request(http.server.BaseHTTPRequestHandler):
         closed = loop.create_future()
         unwatch: Callable[[], None] | None = None
         read = False
+        pending: asyncio.Future[bytes] | None = None
         response: dict[str, Any] = {}
 
         def finish() -> None:
@@ -936,7 +944,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                 answered.set_result(None)
 
         async def receive() -> dict[str, Any]:
-            nonlocal read, unwatch
+            nonlocal read, unwatch, pending
             if answered.done():
                 # As ASGI has it, after the response: whatever of the body is left unread.
                 return {"type": "http.disconnect"}
@@ -945,20 +953,18 @@ class Request(http.server.BaseHTTPRequestHandler):
                     unwatch = self.watch_close(loop, closed)
                 await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
                 return {"type": "http.disconnect"}
-            reading = worker.read(CHUNK)
+            # A read that an earlier `receive` stopped waiting for (a timeout, a check for a
+            # disconnect that does not wait) is this one's, so that what it gets is not lost.
+            if pending is None:
+                pending = worker.read(CHUNK)
+            reading = pending
             if not reading.done():
-                try:
-                    await asyncio.wait({reading, answered}, return_when=asyncio.FIRST_COMPLETED)
-                finally:
-                    # A read the response's end overtook, or that the application stopped waiting
-                    # for, is given up; it ends once the application returns (`RequestIO.serve`).
-                    reading.cancel()
+                await asyncio.wait({reading, answered}, return_when=asyncio.FIRST_COMPLETED)
             if answered.done():
                 # The response ended while the read waited: as after the response, the client is
                 # gone, and what the read got is not delivered.
-                if not reading.cancelled():
-                    reading.exception()
                 return {"type": "http.disconnect"}
+            pending = None
             data = reading.result()
             if not data:
                 read = True
@@ -988,6 +994,10 @@ class Request(http.server.BaseHTTPRequestHandler):
             finish()
             if unwatch is not None:
                 unwatch()
+            if pending is not None:
+                # A read nobody takes now: one still waiting ends once the application has
+                # returned (`RequestIO.serve`), and is not delivered.
+                drop(pending)
         if not getattr(self, "_headers_sent", False):
             # A client that has gone gets nothing, and an application that stopped for it did not fail.
             if closed.done():

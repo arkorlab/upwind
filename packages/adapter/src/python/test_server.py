@@ -345,6 +345,27 @@ FILES = {
             await send({"type": "http.response.start", "status": 200, "headers": []})
             await send({"type": "http.response.body", "body": str(len(message["body"])).encode()})
     """,
+    "api/gives_up_a_read.py": """
+        import asyncio
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            # As an application that stops waiting for a read (a timeout, a check for a disconnect
+            # that does not wait), then reads the body.
+            try:
+                await asyncio.wait_for(receive(), 0.1)
+            except TimeoutError:
+                pass
+            body = b""
+            while True:
+                message = await receive()
+                body += message.get("body", b"")
+                if not message.get("more_body"):
+                    break
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"[" + body + b"]"})
+    """,
     "api/answers_then_waits.py": """
         import asyncio
         import os
@@ -452,6 +473,7 @@ ENTRIES = {
     "/api/answers_first": "api/answers_first.py",
     "/api/answers_early": "api/answers_early.py",
     "/api/first_read": "api/first_read.py",
+    "/api/gives_up_a_read": "api/gives_up_a_read.py",
     "/api/answers_then_waits": "api/answers_then_waits.py",
     "/api/lifespan_fails": "api/lifespan_fails.py",
     "/api/flaky": "api/flaky.py",
@@ -648,6 +670,21 @@ class ServerTest(unittest.TestCase):
             # The one byte sent, while the client withholds the other 99.
             self.assertTrue(received.startswith(b"HTTP/1.1 200 "))
             self.assertTrue(received.endswith(b"\r\n\r\n1"))
+        finally:
+            connection.close()
+
+    def test_keeps_what_a_read_an_asgi_application_gave_up_on_gets(self) -> None:
+        connection = self.held_request("/api/gives_up_a_read", b"content-length: 4\r\n\r\n")
+        try:
+            # After the application has stopped waiting for its first read.
+            time.sleep(0.3)
+            connection.sendall(b"abcd")
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            self.assertTrue(received.startswith(b"HTTP/1.1 200 "))
+            self.assertTrue(received.endswith(b"\r\n\r\n[abcd]"))
         finally:
             connection.close()
 

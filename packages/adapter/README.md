@@ -913,7 +913,9 @@ one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, w
 writes are done on its request's own thread, and reads of the body on another of the request's,
 so that a client that sends or reads slowly holds up no other request, and a read that waits for
 the body holds up no write of the response; each of whose `http.request` messages brings what of
-the body has come, up to 64 KiB, rather than wait for more; which receives `http.disconnect` once the client has closed the
+the body has come, up to 64 KiB, rather than wait for more, and a receive it stopped waiting
+for (a timeout, a check for a disconnect that does not wait) leaves what it would have brought
+to the next; which receives `http.disconnect` once the client has closed the
 connection or its response has ended (whatever of the body it left unread, even in a receive
 that was already waiting for it), and not before while
 the connection is open; and whose response ends with its last body message: what it does after (a background task) holds up no
