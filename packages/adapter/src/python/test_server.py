@@ -183,6 +183,23 @@ FILES = {
             await send({"type": "http.response.start", "status": 200, "headers": [(b"bad name", b"x")]})
             await send({"type": "http.response.body", "body": b"injected"})
     """,
+    "api/status_wsgi.py": """
+        import urllib.parse
+
+        def app(environ, start_response):
+            start_response(urllib.parse.unquote(environ["HTTP_X_STATUS"]), [])
+            return [b"status"]
+    """,
+    "api/status_handler.py": """
+        import urllib.parse
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200, urllib.parse.unquote(self.headers["x-reason"]))
+                self.end_headers()
+                self.wfile.write(b"status")
+    """,
     "api/挨拶.py": """
         def app(environ, start_response):
             start_response("200 OK", [])
@@ -214,6 +231,8 @@ ENTRIES = {
     "/api/injected": "api/injected.py",
     "/api/injected_wsgi": "api/injected_wsgi.py",
     "/api/injected_asgi": "api/injected_asgi.py",
+    "/api/status_wsgi": "api/status_wsgi.py",
+    "/api/status_handler": "api/status_handler.py",
     "/api/挨拶": "api/挨拶.py",
     "/api/waits": "api/waits.py",
     "/api/handler": "api/handler.py",
@@ -378,6 +397,32 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/x", entry="/api/raises")[0], 500)
         status, headers, _ = self.request("POST", "/x", entry="/api/raises", body=b"")
         self.assertEqual((status, "x-started" in headers), (500, False))
+
+    def test_answers_500_alone_for_a_handler_that_fails_after_a_continue(self) -> None:
+        status, headers, _ = self.request(
+            "POST", "/x", entry="/api/raises", body=b"x", headers={"expect": "100-continue"}
+        )
+        self.assertEqual((status, "x-started" in headers), (500, False))
+
+    def test_answers_500_for_a_status_line_that_would_end_the_line(self) -> None:
+        attack = "OK%0D%0Aset-cookie: session=attacker"
+        for entry, headers in (
+            ("/api/status_wsgi", {"x-status": f"200 {attack}"}),
+            ("/api/status_wsgi", {"x-status": "2000 OK"}),
+            ("/api/status_wsgi", {"x-status": "%EF%BC%92%EF%BC%90%EF%BC%90 OK"}),
+            ("/api/status_handler", {"x-reason": attack}),
+        ):
+            with self.subTest(entry=entry, headers=headers):
+                status, sent, _ = self.request("GET", "/x", entry=entry, headers=headers)
+                self.assertEqual((status, "set-cookie" in sent), (500, False))
+        for entry, headers, expected in (
+            ("/api/status_wsgi", {"x-status": "201 Made it"}, 201),
+            ("/api/status_wsgi", {"x-status": "202"}, 202),
+            ("/api/status_handler", {"x-reason": "Fine\tthanks"}, 200),
+        ):
+            with self.subTest(entry=entry, headers=headers):
+                status, _, body = self.request("GET", "/x", entry=entry, headers=headers)
+                self.assertEqual((status, body), (expected, b"status"))
 
     def test_answers_500_for_a_header_that_would_end_the_header(self) -> None:
         for entry, headers in (

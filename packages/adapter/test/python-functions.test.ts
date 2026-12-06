@@ -45,6 +45,8 @@ describe('definesPythonEntry', () => {
     ['a nested target', '[(config, app), rest] = make()\n'],
     ['an unpacked target', 'settings, *app = make()\n'],
     ['one after an inline suite on its own line', 'def helper(): pass\napp = make()\n'],
+    ['a parenthesized name', '(app) = make()\n'],
+    ['a starred target in brackets', '[settings, *app] = make()\n'],
   ])('finds %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(true);
   });
@@ -64,6 +66,12 @@ describe('definesPythonEntry', () => {
     ['one in an inline if, after a semicolon', 'if ready: x = 1; app = make()\n'],
     ['a keyword argument in a subscript', 'routes[run(app=make())] = 1\n'],
     ['a default value', 'def make(app=None): pass\n'],
+    ['an inline suite that assigns', 'def configure(config, app, debug): app.debug = debug\n'],
+    ['an inline if that assigns', 'if ready: app = make()\n'],
+    ['a lambda in a subscript', 'callbacks = {}\ncallbacks[lambda app: (0, app)] = True\n'],
+    ['a tuple key in a subscript', 'cache[tuple((region, app, env) for app in apps)] = result\n'],
+    ['a subscript of a parenthesized name', '(app)[0] = 1\n'],
+    ['an attribute in a target list', 'module.app, other = make()\n'],
   ])('finds no entry in %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(false);
   });

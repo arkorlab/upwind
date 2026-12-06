@@ -215,8 +215,10 @@ const DEFINITION = /^(?:async\s+)?(?:def|class)\s+(app|application|handler)\b/u;
 const IMPORTED_AS = /\bas\s+(app|application|handler)\s*(?:,|\)|$)/u;
 const FROM_IMPORT = /^from\s+\S+\s+import\s+/u;
 const IMPORT = /^(?:from|import)\s/u;
-/** What may stand in a target list around its names: brackets and a starred name's `*`. */
-const TARGET_PUNCTUATION = /[()*[\]]/gu;
+/** The brackets a target list unpacks into: `(app, settings)` and `[app, settings]`. */
+const UNPACKING: ReadonlySet<string> = new Set(['(', '[']);
+/** A starred target's `*` (`settings, *app`). */
+const STARRED = /^\*\s*/u;
 
 function entryName(name: string): string | undefined {
   const trimmed = name.trim();
@@ -255,6 +257,36 @@ function splitOutsideBrackets(text: string, at: (index: number) => boolean): str
   return parts;
 }
 
+/** Where the bracket that opens `text` closes, or -1 if it does not. */
+function closingIndex(text: string): number {
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (OPENING.has(character)) depth += 1;
+    else if (CLOSING.has(character)) {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The entry a target list binds: a name of it, or of a list it unpacks into, however nested
+ * (`[(config, app), rest]`, `settings, *app`). An attribute (`module.app`) or a subscript
+ * (`routes[app]`) binds no name, whatever it holds.
+ */
+function targetEntry(targets: string): string | undefined {
+  const parts = splitOutsideBrackets(targets, (index) => targets[index] === ',');
+  for (const part of parts) {
+    const target = part.trim().replace(STARRED, '');
+    const unpacked = UNPACKING.has(target.charAt(0)) && closingIndex(target) === target.length - 1;
+    const found = unpacked ? targetEntry(target.slice(1, -1)) : entryName(target);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 /**
  * The entry an assignment binds, plain, annotated or unpacked (`(app, settings) = make()`): a name
  * of a target before the last `=` outside brackets. A name in a call's arguments
@@ -264,11 +296,7 @@ function assignedEntry(flat: string): string | undefined {
   const targets = splitOutsideBrackets(flat, (index) => assignsAt(flat, index)).slice(0, -1);
   for (const target of targets) {
     const [unannotated = ''] = splitOutsideBrackets(target, (index) => target[index] === ':');
-    const found = unannotated
-      .replaceAll(TARGET_PUNCTUATION, ' ')
-      .split(',')
-      .map((name) => entryName(name))
-      .find((name) => name !== undefined);
+    const found = targetEntry(unannotated);
     if (found !== undefined) return found;
   }
   return undefined;
@@ -280,6 +308,9 @@ function boundEntry(statement: Statement): string | undefined {
   const definition = DEFINITION.exec(bare);
   if (definition !== null) return definition[1];
   if (IMPORT.test(bare)) return importedEntry(statement.raw.trim());
+  // What a one-line compound statement assigns (`if ready: app = make()`) is its suite's, and its
+  // header's names (`def configure(config, app): app.debug = True`) are not targets.
+  if (COMPOUND.test(bare)) return undefined;
   return assignedEntry(statement.flat.trim());
 }
 
