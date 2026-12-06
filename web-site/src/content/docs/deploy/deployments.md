@@ -26,7 +26,7 @@ upwind: shop, 4 deployments on shop-edge
   dpl_9vRk2LmQ7xTn4WcJ8bYhP  live          version 1f0e7c2a… (#14)  Fix checkout (3c9a1e2)
   dpl_4fJq8ZrT2mKx9WbN3cYhV  kept          version 7a2b91d4… (#13)  upwind deploy dpl_4fJq8ZrT2mKx9WbN3cYhV
   dpl_7HsWq3NxK2pLm9RtV4zYc  kept          version 03dd5e88… (#12)  upwind deploy dpl_7HsWq3NxK2pLm9RtV4zYc
-  dpl_2BnTy6GvX8kQs5MhR3wJd  cleaned up    version c41e0b97… (#9)   upwind deploy dpl_2BnTy6GvX8kQs5MhR3wJd
+  dpl_2BnTy6GvX8kQs5MhR3wJd  cleaned up    version c41e0b97… (#9)  upwind deploy dpl_2BnTy6GvX8kQs5MhR3wJd
 ```
 
 Each line is a deployment, its status, the edge version that serves it (with Cloudflare's version number), and the message it was deployed with (`--message`, or `upwind deploy <deployment>` by default; a rollback's version is noted `upwind rollback to <deployment>`). Deployments are listed by when they were **first** deployed, newest first: a deployment you rolled back to does not move up.
@@ -97,7 +97,7 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.d
 
 ::pm{type="exec" cmd="upwind rollback --to dpl_7HsWq3NxK2pLm9RtV4zYc"}
 
-A deployment that cannot be published again is **passed over** when you did not name it — with `warning: <why>; trying the deployment before it` — and **refused** when you did. It cannot be published again when:
+A deployment that cannot be rolled back to is **passed over** when you did not name it, and **refused** when you did. It cannot be rolled back to when:
 
 - its edge version is older than the 100 Cloudflare keeps, or holds no pointer;
 - its Functions are no longer on the account (`cleaned up`);
@@ -106,7 +106,9 @@ A deployment that cannot be published again is **passed over** when you did not 
 - its cache scope was retired by a cleanup that stopped before deleting its Functions;
 - its build declares route gates, which a rollback binds none of.
 
-When every candidate is passed over, the rollback fails with `no deployment before the live one can be rolled back to; each one tried was passed over:` and the reasons. Deploy the build you want again instead.
+The first three are read from the account, and a deployment they rule out is passed over without a word. The rest are found only when the rollback tries to publish the deployment again; one passed over for them is named, with `warning: <why>; trying the deployment before it`.
+
+When no candidate is left, the rollback fails with `no deployment before the live one can be rolled back to` — followed by `; each one tried was passed over:` and the reasons, when it tried to publish any. Deploy the build you want again instead.
 
 ### What a rollback changes, and what it does not
 
@@ -195,11 +197,11 @@ Without `--yes` it does nothing: `destroy deletes the project's site, every depl
 
 In order, it deletes the edge first (so nothing is served half-deleted), the Functions, the cache Workers (`<name>-cache-read`, `<name>-prefetch`, `<name>-cache` with its Durable Objects), every object in `<name>-artifacts` (through the deploy agent), the agent, and the edge's and cache's KV namespaces. Then:
 
-|                                                      | Without `--include-storage`                      | With `--include-storage`                                                                                                    |
-| ---------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| D1 databases and KV namespaces from `deploy.storage` | Kept, with their data                            | Deleted, with their data                                                                                                    |
-| R2 buckets from `deploy.storage`                     | Kept                                             | Deleted if empty; one that still holds objects is kept and listed `which still holds objects: empty it, and run this again` |
-| `<name>-artifacts`                                   | Kept, empty, with the record of the storage left | Deleted, unless storage was left                                                                                            |
+|                                                      | Without `--include-storage`                                                             | With `--include-storage`                                                                                                    |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| D1 databases and KV namespaces from `deploy.storage` | Kept, with their data                                                                   | Deleted, with their data                                                                                                    |
+| R2 buckets from `deploy.storage`                     | Kept                                                                                    | Deleted if empty; one that still holds objects is kept and listed `which still holds objects: empty it, and run this again` |
+| `<name>-artifacts`                                   | Kept, empty, with the record of the storage left; deleted when there is no such storage | Deleted, unless storage was left                                                                                            |
 
 `destroy` refuses to touch what Upwind did not make: `<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed`, or, with Workers named for the project but no bucket, `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are`.
 

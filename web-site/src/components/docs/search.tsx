@@ -100,10 +100,15 @@ export function DocsSearch({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `openDialog` reads refs only
   }, []);
 
+  // Whether the index is loading or loaded, as a ref: the shortcut's listener is the first render's,
+  // and a `state` it read would be `idle` forever — every ⌘K would fetch the index again.
+  const requested = useRef(false);
+
   function load(): void {
-    if (state.status === 'loading' || state.status === 'ready') {
+    if (requested.current) {
       return;
     }
+    requested.current = true;
     setState({ status: 'loading' });
     fetch(indexPath)
       .then(async (response) => {
@@ -117,6 +122,8 @@ export function DocsSearch({
           setState({ status: 'ready', index });
         },
         () => {
+          // A failed fetch is tried again the next time the dialog opens.
+          requested.current = false;
           setState({ status: 'failed' });
         },
       );

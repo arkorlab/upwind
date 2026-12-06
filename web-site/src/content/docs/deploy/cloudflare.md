@@ -64,7 +64,7 @@ Do not change application code, `next.config`, or any other file than the Upwind
 :::steps
 1. Name the project
 
-   Every Worker, namespace and bucket a deploy makes is named after the project. Without `deploy.name`, the name comes from `package.json`'s `name`: the scope dropped, lowercased, each run of other characters turned into one hyphen, cut to 24 characters. Set it yourself so it never changes under you:
+   Every Worker, namespace and bucket a deploy makes is named after the project. Without `deploy.name`, the name comes from `package.json`'s `name`: the scope dropped, lowercased, each run of other characters turned into one hyphen, started at its first letter, cut to 24 characters, and any trailing hyphen dropped. Set it yourself so it never changes under you:
 
    ```ts title="upwind.config.ts"
    export default {
@@ -106,8 +106,8 @@ Do not change application code, `next.config`, or any other file than the Upwind
 
    ```console nocopy
    upwind: finding or making the stores
-   upwind: uploaded shop-cache
    upwind: uploaded shop-cache-read
+   upwind: uploaded shop-cache
    upwind: uploaded shop-prefetch
    upwind: staging dpl_4fJq8ZrT2mKx9WbN3cYhV
    upwind: uploaded shop-b7kq2mx4ntz6vr3wy5pd2jhce-app
@@ -129,7 +129,7 @@ If you add a `package.json` script for it, avoid the name `deploy`: `pnpm deploy
 
 ## The `deploy` settings
 
-`upwind deploy`, `upwind preview` and `upwind rollback` read the `deploy` section of your project's Upwind config. The first of these files that exists is read, whole; the files are never merged:
+`upwind deploy`, `upwind preview` and `upwind rollback` read the `deploy` section of your project's Upwind config; `upwind deployments` and `upwind destroy` read it for the project's name. The first of these files that exists is read, whole; the files are never merged:
 
 1. `upwind.config.ts` — typed, and may compute what it declares or export a function that returns the config (or a promise of it). Node runs it with type stripping, so use only erasable TypeScript syntax.
 2. `upwind.jsonc` — the same, with comments.
@@ -385,7 +385,7 @@ The cron jobs your project declares (`crons` in the Upwind config, or in `vercel
 - **A job goes through the edge like a visitor's request**, to the first hostname the site is reached on, with `user-agent: upwind-cron/1.0`, the schedule in `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is among the secrets.
 - **It is tried once**, and its answer is read to the end. Nothing is retried, and a run can be missed, so write a job that does not mind running twice or not at all. The edge's logs show what each job was answered.
 - **Triggers are set once the new deployment has the traffic**, and a rollback sets them back to its deployment's jobs. Where they cannot be set, the deployment is still live, the run fails, and deploying the live deployment again sets them.
-- **Limits:** Cloudflare may take up to 15 minutes to fire a trigger it was just given, and an account holds 5 Cron Triggers on Workers Free and 250 on Workers Paid, across all its Workers. See Cloudflare's [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+- **Limits:** Cloudflare documents that a trigger it was just given may take up to 15 minutes to fire, and that an account holds 5 Cron Triggers on Workers Free and 250 on Workers Paid, across all its Workers. See Cloudflare's [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
 
 ## Content Security Policy nonces
 
@@ -417,19 +417,19 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 ## Limits
 
-| Limit                                | Value                     | Source                                                                              |
-| ------------------------------------ | ------------------------- | ----------------------------------------------------------------------------------- |
-| Workers per account                  | 500                       | Workers Paid; a deploy refuses to go past it.                                       |
-| Variables and secrets per Function   | 128                       | Workers Paid.                                                                       |
-| Size of one variable or secret       | 5,120 bytes               | Cloudflare.                                                                         |
-| Size of one Function                 | 64 MiB (67,108,864 bytes) | Cloudflare; the adapter splits a large app into several Functions to stay under it. |
-| Edge versions Cloudflare keeps       | the newest 100            | Older deployments cannot be rolled back to, whatever `keep` says.                   |
-| Cron Triggers per account            | 5 (Free), 250 (Paid)      | Cloudflare.                                                                         |
-| `deploy.keep` / `--keep`             | 0–50                      | Upwind.                                                                             |
-| `deploy.hostnames`, `deploy.secrets` | 100 each                  | Upwind.                                                                             |
-| `deploy.checks`                      | 1–20                      | Upwind.                                                                             |
-| `--message`                          | 200 characters            | Upwind.                                                                             |
-| Cron jobs per project                | 100                       | Upwind.                                                                             |
+| Limit                                | Value                     | Source                                                                                                                                                                    |
+| ------------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers per account                  | 500                       | Workers Paid; a deploy refuses to go past it.                                                                                                                             |
+| Variables and secrets per Function   | 128                       | Workers Paid.                                                                                                                                                             |
+| Size of one variable or secret       | 5,120 bytes               | Cloudflare.                                                                                                                                                               |
+| Size of one Function, unpacked       | 64 MiB (67,108,864 bytes) | Cloudflare; the adapter splits a large app into several Functions to stay under it. Cloudflare also limits a Worker's compressed size, and refuses one past it at upload. |
+| Edge versions Cloudflare keeps       | the newest 100            | Older deployments cannot be rolled back to, whatever `keep` says.                                                                                                         |
+| Cron Triggers per account            | 5 (Free), 250 (Paid)      | Cloudflare.                                                                                                                                                               |
+| `deploy.keep` / `--keep`             | 0–50                      | Upwind.                                                                                                                                                                   |
+| `deploy.hostnames`, `deploy.secrets` | 100 each                  | Upwind.                                                                                                                                                                   |
+| `deploy.checks`                      | 1–20                      | Upwind.                                                                                                                                                                   |
+| `--message`                          | 200 characters            | Upwind.                                                                                                                                                                   |
+| Cron jobs per project                | 100                       | Upwind.                                                                                                                                                                   |
 
 The project lock uses one R2 bucket while a command holds it, and two more management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Cloudflare bills Workers, KV, R2, D1 and Images usage on your account as it bills any other.
 
@@ -476,7 +476,7 @@ Every message starts with `upwind:`. Problems found before the account is read a
 | `<deployment> was given the edge's traffic, and <host> did not answer as it in time; it may still be on its way`                     | Exit 3. Open `/__upwind/deployment` on the site in a minute. On a first deployment, a new `workers.dev` name can take a while to resolve.                                                                                                                        |
 | `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                           | Someone split the edge's traffic in the dashboard. Give one version 100% and run again.                                                                                                                                                                          |
 | `the edge's deployment changed while this run checked …; this run switched nothing and put nothing back — run it again`              | Someone else changed the edge during the run. Run again.                                                                                                                                                                                                         |
-| `Cloudflare answered <METHOD> <path> with <status>: …`                                                                               | Cloudflare refused a request. A 403 usually means a permission is missing from the token. A request answered 429 or 5xx was already tried up to 5 times.                                                                                                         |
+| `Cloudflare answered <METHOD> <path> with <status>: …`                                                                               | Cloudflare refused a request. A 403 usually means a permission is missing from the token. A read, or a write that is safe to repeat, answered 429 or 5xx was already tried up to 5 times.                                                                        |
 | `warning: the deployment is live, and older ones were not cleaned up: …; the next deploy tries again`                                | Nothing to do; the next deploy cleans up.                                                                                                                                                                                                                        |
 
 ## Related

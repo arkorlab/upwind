@@ -67,7 +67,7 @@ Do not change application code or next.config. Report the files you changed, the
    ```
 :::
 
-You can also select the target without the flag: set `UPWIND_BUILD_TARGET=node` in the build's environment (it works for a direct `next build` with the adapter, too), or create the adapter with `target: 'node'` in your own adapter module. When two of these disagree the build fails: `@stayingupwind/adapter: target node conflicts with UPWIND_BUILD_TARGET=cloudflare`. `--target` takes only `cloudflare` (the default) or `node`.
+You can also select the target without the flag: set `UPWIND_BUILD_TARGET=node` in the build's environment (it works for a direct `next build` with the adapter, too), or create the adapter with `target: 'node'` in your own adapter module. `--target` sets `UPWIND_BUILD_TARGET` for the build, so the flag wins over a variable already in the environment. When your adapter's `target` disagrees with the flag or the variable, the build fails: `@stayingupwind/adapter: target node conflicts with UPWIND_BUILD_TARGET=cloudflare`. `--target` takes only `cloudflare` (the default) or `node`.
 
 ## What the build writes
 
@@ -263,7 +263,7 @@ A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node
 | ``no native artifact was found; run `upwind build --target=node` first``                | Build for Node first. A Cloudflare build in `.arkor/` is not a Node artifact.                   |
 | `unsupported native artifact format`                                                    | `.arkor/node/manifest.json` was written by another version of the adapter. Build again.         |
 | `` `--target` must be `cloudflare` or `node` ``                                         | Fix the flag.                                                                                   |
-| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                 | The flag, the environment variable or your adapter's `target` disagree. Remove one.             |
+| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                 | Your adapter's `target` disagrees with `--target` or `UPWIND_BUILD_TARGET`. Remove one.         |
 | `ECONNRESET` at your proxy or client                                                    | Set `--keepAliveTimeout` above the proxy's idle timeout.                                        |
 | A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.            |
 | `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.           |

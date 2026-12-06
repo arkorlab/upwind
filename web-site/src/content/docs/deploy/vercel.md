@@ -25,7 +25,7 @@ Vercel sets the `VERCEL` environment variable in its builds. When `VERCEL` is se
 upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.
 ```
 
-Why: an adapter named in a build takes the deployment over. On Vercel the deployment is Vercel's — it does not read `.arkor/` — and with an adapter named, `next build` stops writing file traces Vercel's own build relies on. On Next.js 16.3, `next-server.js.nft.json` and `next-minimal-server.js.nft.json` are missing from `.next/` when an adapter is named, and present when none is.
+Why: an adapter named in a build takes the deployment over. On Vercel the deployment is Vercel's — it does not read `.arkor/` — and with an adapter named, `next build` stops writing file traces Vercel's own build relies on. On Next.js 16.3 and 16.4.5, `next-server.js.nft.json` and `next-minimal-server.js.nft.json` are missing from `.next/` when an adapter is named, and present when none is.
 
 ## Make `next.config` conditional
 
@@ -63,7 +63,7 @@ Make this Upwind project build as a normal Next.js deployment on Vercel, without
 1. Open `next.config.ts` (or `next.config.mjs`/`next.config.js`). Find `adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter')`.
 2. Make it conditional: add `const onVercel = process.env.VERCEL !== undefined && process.env.VERCEL !== '';` above the config, and replace the `adapterPath` line with `...(onVercel ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),`. Keep every other option and the existing imports.
 3. Keep the `build` script in package.json as `upwind build`.
-4. Search the code for imports from `@stayingupwind/sdk` (`db`, `kv`, `blob`, `ai`, `durableObject`) and `@stayingupwind/auth`. List each file that uses them: on Vercel no storage is published, so those calls fail there. Do not change them; tell me.
+4. Search the code for imports from `@stayingupwind/sdk` and its subpaths (`db`, `d1`, `kv`, `blob`, `ai`, `durableObject`) and `@stayingupwind/auth`. List each file that uses them: on Vercel no storage is published, so those calls fail there. Do not change them; tell me.
 5. Verify: run the build script normally and confirm `.arkor/bundle.json` is written. Then run it with `VERCEL=1` in the environment and confirm it prints `upwind: VERCEL is set, so this command names no adapter…`, that the build succeeds, and that `.next/next-server.js.nft.json` exists.
 
 Do not add a vercel.json unless I ask. Report the diff of next.config and the list from step 4.
@@ -95,13 +95,13 @@ With `NEXT_ADAPTER_PATH` set to anything non-empty, `upwind build` behaves as it
 
 The conditional `next.config` is all the code needs to deploy to both. Each platform then reads its own configuration:
 
-|               | On Vercel                                                                               | With Upwind (Cloudflare, or another host)                                                                                                                    |
-| ------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Build         | `upwind build` → plain `next build`                                                     | `upwind build` → Upwind bundle in `.arkor/`                                                                                                                  |
-| Deploy        | Vercel                                                                                  | [`upwind deploy`](/docs/deploy/cloudflare), or [another host](/docs/deploy/other-hosts)                                                                      |
-| Cron jobs     | `crons` in `vercel.json`                                                                | `crons` in `upwind.config.ts`, `upwind.jsonc` or `upwind.json` — or in `vercel.json` when none of those exists                                               |
-| Cron requests | `GET` of the path, with `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set | `GET` of the path, sent as Vercel sends it, with the same `Authorization` header when `CRON_SECRET` is among the deploy's secrets — so one route serves both |
-| Storage       | Not published                                                                           | Bound to every Function                                                                                                                                      |
+|               | On Vercel                                                                               | With Upwind (Cloudflare, or another host)                                                                                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build         | `upwind build` → plain `next build`                                                     | `upwind build` → Upwind bundle in `.arkor/`                                                                                                                                                                                                                   |
+| Deploy        | Vercel                                                                                  | [`upwind deploy`](/docs/deploy/cloudflare) :badge[Next release]{tone="next"}, or [another host](/docs/deploy/other-hosts)                                                                                                                                     |
+| Cron jobs     | `crons` in `vercel.json`                                                                | `crons` in `upwind.config.ts`, `upwind.jsonc` or `upwind.json` — or in `vercel.json` when none of those exists                                                                                                                                                |
+| Cron requests | `GET` of the path, with `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set | With `upwind deploy` :badge[Next release]{tone="next"}: a `GET` of the path, sent as Vercel sends it, with the same `Authorization` header when `CRON_SECRET` is among the deploy's secrets — so one route serves both. Another host sends them as it chooses |
+| Storage       | Not published                                                                           | Bound to every Function                                                                                                                                                                                                                                       |
 
 `upwind deploy` :badge[Next release]{tone="next"} always names the adapter, whatever `VERCEL` says — it builds a deployment of its own.
 
@@ -130,7 +130,7 @@ Both read the schedule in UTC, in the same five-field dialect. See [Scheduled wo
 
 On Vercel, no Upwind adapter runs and no Upwind runtime serves your app. Everything that comes from them is absent:
 
-- **Storage.** `db`, `kv`, `blob`, `ai` and `durableObject` from `@stayingupwind/sdk` find nothing to reach, and throw — for example: `` `db` found no storage published in this run, so there is no D1 database to reach: … ``. They work in `upwind dev` on your machine, which makes this easy to miss. See [Storage](/docs/storage/overview).
+- **Storage.** `db`, `kv`, `blob`, `ai` and `durableObject` from `@stayingupwind/sdk` find nothing to reach, and throw — for example: `` `db` found no storage published in this run, so there is no D1 database to reach: … ``. The lookups by name, such as `d1('DB')` and `kv('SESSIONS')`, answer `undefined` instead. They work in `upwind dev` on your machine (on 0.4.0, with the dev script in [`upwind dev` stops at start in 0.4.0](/docs/resources/release-status#upwind-dev-stops-at-start-in-040)), which makes this easy to miss. See [Storage](/docs/storage/overview).
 - **Auth's defaults.** `@stayingupwind/auth` stores users in "the one D1 database your deployment published" by default, and there is none on Vercel: set `database` to one Vercel's functions can reach. A production run with no signing key answers 500 and names the variable to set, so set `AUTH_SECRET` in Vercel's environment variables. See [Auth](/docs/storage/auth).
 - **Cloudflare features.** [Durable Objects](/docs/storage/durable-objects), [Containers](/docs/storage/containers), [Workers AI](/docs/storage/ai), Cloudflare [Workflows](/docs/storage/workflows) and [service bindings](/docs/storage/services).
 - **Upwind's serving layer.** The edge, the runtime cache, [route gates](/docs/develop/route-gates), [Go](/docs/develop/go) route handlers and the [Go proxy](/docs/develop/go-proxy). Vercel's own routing and caching serve the app instead.

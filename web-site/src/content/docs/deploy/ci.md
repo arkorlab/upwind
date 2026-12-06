@@ -90,7 +90,7 @@ Better still, add them to a GitHub **environment** (for example `production`) wi
 
 ### Build without credentials, deploy with them
 
-The safe shape is two jobs. The **build** job runs your code — `next build`, your config, every dependency's scripts — and holds no secret. The **deploy** job holds the token and runs none of that: it installs without install scripts and deploys exactly what the build job made.
+The safe shape is two jobs. The **build** job runs your code — `next build`, your config, every dependency's scripts — and holds no secret. The **deploy** job holds the token and builds nothing: it installs without install scripts, reads your Upwind config only after the token is out of its environment, and deploys exactly what the build job made.
 
 ```yaml title=".github/workflows/deploy.yaml"
 name: Deploy
