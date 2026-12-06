@@ -366,6 +366,49 @@ FILES = {
             await send({"type": "http.response.start", "status": 200, "headers": []})
             await send({"type": "http.response.body", "body": b"[" + body + b"]"})
     """,
+    "api/receives_together.py": """
+        import asyncio
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            # As an application that waits for two messages at once.
+            first, second = await asyncio.gather(receive(), receive())
+            body = first.get("body", b"") + b"|" + second.get("body", b"")
+            message = second
+            while message.get("more_body"):
+                message = await receive()
+                body += message.get("body", b"")
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"[" + body + b"]"})
+    """,
+    "api/checks_for_disconnect.py": """
+        import asyncio
+
+        async def check(receive):
+            # As Starlette's `Request.is_disconnected()`: a receive that stops at its first wait.
+            try:
+                async with asyncio.timeout(0):
+                    return await receive()
+            except TimeoutError:
+                return None
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await check(receive)
+            # The body comes meanwhile, and the read the check left gets it.
+            await asyncio.sleep(0.3)
+            await check(receive)
+            body = b""
+            while True:
+                message = await receive()
+                body += message.get("body", b"")
+                if not message.get("more_body"):
+                    break
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"[" + body + b"]"})
+    """,
     "api/answers_then_waits.py": """
         import asyncio
         import os
@@ -474,6 +517,8 @@ ENTRIES = {
     "/api/answers_early": "api/answers_early.py",
     "/api/first_read": "api/first_read.py",
     "/api/gives_up_a_read": "api/gives_up_a_read.py",
+    "/api/receives_together": "api/receives_together.py",
+    "/api/checks_for_disconnect": "api/checks_for_disconnect.py",
     "/api/answers_then_waits": "api/answers_then_waits.py",
     "/api/lifespan_fails": "api/lifespan_fails.py",
     "/api/flaky": "api/flaky.py",
@@ -702,6 +747,59 @@ class ServerTest(unittest.TestCase):
                     self.assertTrue(received.endswith(answer))
                 finally:
                     connection.close()
+
+    def test_gives_each_of_two_asgi_receives_its_own_part_of_the_body(self) -> None:
+        connection = self.held_request("/api/receives_together", b"content-length: 4\r\n\r\n")
+        try:
+            # Both receives wait before any of the body has come.
+            time.sleep(0.2)
+            connection.sendall(b"ab")
+            time.sleep(0.2)
+            connection.sendall(b"cd")
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            self.assertTrue(received.endswith(b"\r\n\r\n[ab|cd]"))
+        finally:
+            connection.close()
+
+    def test_leaves_a_read_done_to_the_receive_after_a_check_for_a_disconnect(self) -> None:
+        connection = self.held_request("/api/checks_for_disconnect", b"content-length: 4\r\n\r\n")
+        try:
+            time.sleep(0.1)
+            connection.sendall(b"abcd")
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            self.assertTrue(received.endswith(b"\r\n\r\n[abcd]"))
+        finally:
+            connection.close()
+
+    def test_closes_a_connection_whose_client_withholds_its_body(self) -> None:
+        # As Node.js's own server: 300 seconds; shortened here to see it close.
+        self.assertEqual(server.Request.timeout, 300)
+        idle = server.Request.timeout
+        server.Request.timeout = 0.5
+        try:
+            for entry in ("/api/handler", "/api/gives_up_a_read"):
+                with self.subTest(entry=entry):
+                    connection = self.held_request(entry, b"content-length: 4\r\n\r\nab")
+                    try:
+                        connection.settimeout(5)
+                        started = time.monotonic()
+                        received = b""
+                        while chunk := connection.recv(65536):
+                            received += chunk
+                        # Answered, or closed, once the client has sent nothing for the timeout.
+                        self.assertLess(time.monotonic() - started, 4)
+                        self.assertFalse(received.startswith(b"HTTP/1.1 200 "))
+                    finally:
+                        connection.close()
+                    self.wait_until_active(0)
+        finally:
+            server.Request.timeout = idle
 
     def test_cancels_an_asgi_lifespan_that_failed_to_start(self) -> None:
         self.assertEqual(self.request("GET", "/x", entry="/api/lifespan_fails")[0], 500)

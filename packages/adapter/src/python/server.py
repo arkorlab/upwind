@@ -98,6 +98,10 @@ ENTRY_NAMES = ("app", "application", "handler")
 DEFAULT_PORT = 8080
 DRAIN_SECONDS = 30.0
 LIFESPAN_SHUTDOWN_SECONDS = 10.0
+# How long a connection waits on its client before it is closed: for the request, for more of
+# its body, or for room to write the response. A client that declares a body and withholds it
+# holds its threads no longer than this, as Node.js's own server ends such a request.
+IDLE_SECONDS = 300.0
 CHUNK = 65536
 # A request target's characters (RFC 9112): visible ASCII; anything else is percent-encoded.
 TARGET_SAFE = "".join(chr(code) for code in range(0x21, 0x7F))
@@ -655,6 +659,10 @@ class Request(http.server.BaseHTTPRequestHandler):
     """One connection: the host's control requests, or a request for a function."""
 
     protocol_version = "HTTP/1.1"
+    # The socket's timeout (`StreamRequestHandler.setup`): a read or write that waits longer fails,
+    # and a function waiting on it sees the error. Only waiting on the client counts, not the time
+    # a function takes.
+    timeout = IDLE_SECONDS
     server: Server
 
     def handle(self) -> None:
@@ -945,31 +953,38 @@ class Request(http.server.BaseHTTPRequestHandler):
 
         async def receive() -> dict[str, Any]:
             nonlocal read, unwatch, pending
-            if answered.done():
-                # As ASGI has it, after the response: whatever of the body is left unread.
-                return {"type": "http.disconnect"}
-            if read:
-                if unwatch is None:
-                    unwatch = self.watch_close(loop, closed)
-                await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
-                return {"type": "http.disconnect"}
-            # A read that an earlier `receive` stopped waiting for (a timeout, a check for a
-            # disconnect that does not wait) is this one's, so that what it gets is not lost.
-            if pending is None:
-                pending = worker.read(CHUNK)
-            reading = pending
-            if not reading.done():
+            while True:
+                if answered.done():
+                    # As ASGI has it, after the response: whatever of the body is left unread.
+                    return {"type": "http.disconnect"}
+                if read:
+                    if unwatch is None:
+                        unwatch = self.watch_close(loop, closed)
+                    await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
+                    return {"type": "http.disconnect"}
+                # A read that an earlier `receive` stopped waiting for (a timeout, a check for a
+                # disconnect that does not wait) is this one's, so that what it gets is not lost.
+                if pending is None:
+                    pending = worker.read(CHUNK)
+                reading = pending
+                # Waited for even when done (`asyncio.wait` always yields), so that a `receive`
+                # cancelled before it began, as Starlette's check for a disconnect is, stops here
+                # and leaves the read for the next.
                 await asyncio.wait({reading, answered}, return_when=asyncio.FIRST_COMPLETED)
-            if answered.done():
-                # The response ended while the read waited: as after the response, the client is
-                # gone, and what the read got is not delivered.
-                return {"type": "http.disconnect"}
-            pending = None
-            data = reading.result()
-            if not data:
-                read = True
-                return {"type": "http.request", "body": b"", "more_body": False}
-            return {"type": "http.request", "body": data, "more_body": True}
+                if answered.done():
+                    # The response ended while the read waited: as after the response, the client
+                    # is gone, and what the read got is not delivered.
+                    return {"type": "http.disconnect"}
+                if pending is not reading:
+                    # Another `receive` that waited with this one took the read: this one goes on
+                    # to the next, so that no part of the body is delivered twice.
+                    continue
+                pending = None
+                data = reading.result()
+                if not data:
+                    read = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                return {"type": "http.request", "body": data, "more_body": True}
 
         async def send(message: dict[str, Any]) -> None:
             kind = message["type"]
