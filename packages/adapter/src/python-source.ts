@@ -119,9 +119,11 @@ function literalEnd(
   let position = start;
   while (position < source.length) {
     const character = source.charAt(position);
-    // A backslash escapes the next character for where a string ends, raw or not; `{{` is a brace.
+    // A backslash escapes the next character for where a string ends, raw or not, but not a brace
+    // of `stops`, which keeps its meaning (`rf"\{{"` is a backslash and a brace, `f"\{x}"` a
+    // backslash and a field); `{{` is a brace.
     const escaped =
-      character === '\\' ||
+      (character === '\\' && !stops.has(source.charAt(position + 1))) ||
       (character === '{' && source[position + 1] === '{' && stops.has(character));
     const ends =
       (delimiter.length === 1 && character === '\n') ||

@@ -884,8 +884,9 @@ one (`__init__`, `setup`, `do_<METHOD>`, `finish`), a WSGI application through `
 `start_response` (`wsgi.input` ends with the body, and `wsgi.input_terminated` says so: a chunked
 body has no `CONTENT_LENGTH`, so an application that reads only up to it reads nothing), and an ASGI
 one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, whose blocking
-reads and writes are done on its request's own thread, so that a client that sends or reads slowly
-holds up no other request; which receives `http.disconnect` once the client has closed the
+writes are done on its request's own thread, and reads of the body on another of the request's,
+so that a client that sends or reads slowly holds up no other request, and a read that waits for
+the body holds up no write of the response; which receives `http.disconnect` once the client has closed the
 connection or its response has ended (whatever of the body it left unread), and not before while
 the connection is open; and whose response ends with its last body message: what it does after (a background task) holds up no
 client, though its request is in flight until it returns. A module that fails to import, or defines none of the three, answers 500 and writes why to standard

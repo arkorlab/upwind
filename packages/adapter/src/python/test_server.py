@@ -322,6 +322,20 @@ FILES = {
             message = await receive()
             open(os.path.join(os.environ["LAZY_MARKER_DIR"], "after-answer-" + message["type"]), "w").close()
     """,
+    "api/answers_early.py": """
+        import asyncio
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            # As an application that gives up on a slow upload does: it waits for the body, and
+            # answers before it has come.
+            reading = asyncio.ensure_future(receive())
+            await asyncio.sleep(0.1)
+            await send({"type": "http.response.start", "status": 408, "headers": []})
+            await send({"type": "http.response.body", "body": b"too slow"})
+            reading.cancel()
+    """,
     "api/lifespan_fails.py": """
         import asyncio
         import os
@@ -412,6 +426,7 @@ ENTRIES = {
     "/api/initialized": "api/initialized.py",
     "/api/reads": "api/reads.py",
     "/api/answers_first": "api/answers_first.py",
+    "/api/answers_early": "api/answers_early.py",
     "/api/lifespan_fails": "api/lifespan_fails.py",
     "/api/flaky": "api/flaky.py",
     "/api/background": "api/background.py",
@@ -427,6 +442,11 @@ ENTRIES = {
     "/api/none": "api/none.py",
     "/api/methodless": "api/methodless.py",
 }
+
+
+def reading_threads() -> list[threading.Thread]:
+    """The threads reading an ASGI request's body (`server.RequestIO`)."""
+    return [thread for thread in threading.enumerate() if thread.name == server.BODY_THREAD]
 
 
 class ServerTest(unittest.TestCase):
@@ -556,6 +576,26 @@ class ServerTest(unittest.TestCase):
         finally:
             connection.close()
         self.wait_until_active(0)
+
+    def test_answers_while_an_asgi_application_waits_for_the_body(self) -> None:
+        connection = self.held_request("/api/answers_early", b"content-length: 100\r\n\r\nx")
+        try:
+            # Without the rest of the body, for which the application's read still waits.
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            self.assertTrue(received.startswith(b"HTTP/1.1 408 "))
+            self.assertTrue(received.endswith(b"too slow"))
+            self.wait_until_active(0)
+            # The read ends with the request, with the client's side of the connection still open.
+            deadline = time.monotonic() + 5
+            while reading_threads():
+                if time.monotonic() > deadline:
+                    self.fail("a read of the request's body outlived it")
+                time.sleep(0.02)
+        finally:
+            connection.close()
 
     def test_cancels_an_asgi_lifespan_that_failed_to_start(self) -> None:
         self.assertEqual(self.request("GET", "/x", entry="/api/lifespan_fails")[0], 500)

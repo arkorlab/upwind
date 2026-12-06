@@ -53,7 +53,8 @@ One request per connection: the response ends when the connection closes. The ho
 side of the connection open until it has read the response: once the request's body is read, an
 end of what the host sends is taken for the client gone, and an ASGI application hears
 `http.disconnect`, as it does once its response has ended. An application's own blocking reads
-and writes are done on its request's thread, so a slow client holds its own request alone. A
+and writes are done on its request's threads, so a slow client holds its own request alone, and
+a read waiting for the body holds up no write of the response. A
 response header with a line break or a character Latin-1 lacks, or a status line whose code is
 not three digits or whose reason has a line break or a control character, from any function,
 answers 500 instead of being written.
@@ -63,6 +64,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import hmac
 import http.server
 import importlib.abc
@@ -568,26 +570,53 @@ class Lifespans:
         return dict(started[3]) if started else {}
 
 
+Job = tuple[asyncio.Future[Any], Callable[..., Any], tuple[Any, ...]]
+# The name of a thread that reads an ASGI request's body.
+BODY_THREAD = "asgi-body"
+
+
 class RequestIO:
-    """An ASGI request's blocking reads and writes, done on its own connection's thread, which waits
-    for the application meanwhile: a client that sends or reads slowly holds its own request, and
-    no other's, as a thread per connection does for WSGI."""
+    """An ASGI request's blocking I/O, kept to the request, as a thread per connection keeps
+    WSGI's: its connection's thread writes the response while the application waits, and a thread
+    of the request's own, started once the request has a body to read, reads it. A client that
+    sends or reads slowly holds its own request and no other's, and a read that waits for the
+    client holds up no write: an application can answer before the body has come."""
 
-    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop, body: Body) -> None:
         self.loop = loop
-        self.jobs: queue.SimpleQueue[tuple[asyncio.Future[Any], Callable[..., Any], tuple[Any, ...]] | None] = (
-            queue.SimpleQueue()
-        )
+        self.body = body
+        self.writes: queue.SimpleQueue[Job | None] = queue.SimpleQueue()
+        self.reads: queue.SimpleQueue[Job | None] | None = None
 
-    async def call(self, function: Callable[..., Any], *args: Any) -> Any:
+    async def read(self, size: int) -> bytes:
+        if self.reads is None:
+            if self.body.done:
+                return b""
+            self.reads = queue.SimpleQueue()
+            threading.Thread(target=self.run, args=(self.reads,), name=BODY_THREAD, daemon=True).start()
+        return await self.submit(self.reads, self.body.read, size)
+
+    async def write(self, function: Callable[..., Any], *args: Any) -> Any:
+        return await self.submit(self.writes, function, *args)
+
+    async def submit(self, jobs: queue.SimpleQueue[Job | None], function: Callable[..., Any], *args: Any) -> Any:
         future = self.loop.create_future()
-        self.jobs.put((future, function, args))
+        jobs.put((future, function, args))
         return await future
 
-    def serve(self, done: concurrent.futures.Future[Any]) -> None:
-        """Does the request's jobs until the application has returned."""
-        done.add_done_callback(lambda _: self.jobs.put(None))
-        while (job := self.jobs.get()) is not None:
+    def serve(self, done: concurrent.futures.Future[Any], connection: socket.socket) -> None:
+        """Writes the response until the application has returned, then ends the reads: one the
+        application gave up on, still waiting for the client, ends as the body would."""
+        done.add_done_callback(lambda _: self.writes.put(None))
+        self.run(self.writes)
+        if self.reads is not None:
+            self.reads.put(None)
+            if not self.body.done:
+                with contextlib.suppress(OSError):
+                    connection.shutdown(socket.SHUT_RD)
+
+    def run(self, jobs: queue.SimpleQueue[Job | None]) -> None:
+        while (job := jobs.get()) is not None:
             future, function, args = job
             try:
                 result = function(*args)
@@ -856,9 +885,9 @@ class Request(http.server.BaseHTTPRequestHandler):
             "state": self.server.lifespans.state(app),
         }
         loop = self.server.lifespans.loop
-        worker = RequestIO(loop)
-        done = asyncio.run_coroutine_threadsafe(self.exchange(app, scope, body, worker), loop)
-        worker.serve(done)
+        worker = RequestIO(loop, body)
+        done = asyncio.run_coroutine_threadsafe(self.exchange(app, scope, worker), loop)
+        worker.serve(done, self.connection)
         done.result()
 
     def watch_close(self, loop: asyncio.AbstractEventLoop, closed: asyncio.Future[None]) -> Callable[[], None]:
@@ -882,7 +911,7 @@ class Request(http.server.BaseHTTPRequestHandler):
         loop.add_reader(descriptor, readable)
         return lambda: loop.remove_reader(descriptor)
 
-    async def exchange(self, app: Callable[..., Any], scope: dict[str, Any], body: Body, worker: RequestIO) -> None:
+    async def exchange(self, app: Callable[..., Any], scope: dict[str, Any], worker: RequestIO) -> None:
         loop = asyncio.get_running_loop()
         # Once the body is read, `receive` says the client is gone when the response has ended or
         # the client has closed the connection, and not before: an application listening for a
@@ -907,7 +936,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                     unwatch = self.watch_close(loop, closed)
                 await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
                 return {"type": "http.disconnect"}
-            data = await worker.call(body.read, CHUNK)
+            data = await worker.read(CHUNK)
             if not data:
                 read = True
                 return {"type": "http.request", "body": b"", "more_body": False}
@@ -926,7 +955,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                     return
                 data = message.get("body", b"")
                 more = message.get("more_body", False)
-                await worker.call(self.write_asgi, response, data, more)
+                await worker.write(self.write_asgi, response, data, more)
                 if not more:
                     finish()
 
@@ -942,7 +971,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                 return
             if "status" not in response:
                 raise RuntimeError("the ASGI application returned without a response")
-            await worker.call(self.write_asgi, response, b"", False)
+            await worker.write(self.write_asgi, response, b"", False)
 
     def write_asgi(self, response: dict[str, Any], data: bytes, more: bool) -> None:
         if not getattr(self, "_headers_sent", False):

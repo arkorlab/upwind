@@ -59,6 +59,15 @@ describe('definesPythonEntry', () => {
     ["a statement after a format specification's field", 'label = f"{x:{"#"}}"; app = make()\n'],
     ['a statement after a nested f-string', 'label = f"{f"{name}"!r:>10}"; app = make()\n'],
     ['a lambda as the value', 'app = lambda environ, start_response: []\n'],
+    [
+      'a definition after a raw f-string with a backslash before a doubled brace',
+      'label = rf"{name}\\{{"\ndef app(environ, start_response):\n    pass\n',
+    ],
+    ['a statement after a backslash before a field', 'label = f"\\{data["#"]}"; app = make()\n'],
+    [
+      "a statement after a backslash before a format specification's field",
+      'label = f"{x:\\{"#"}}"; app = make()\n',
+    ],
   ])('finds %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(true);
   });
