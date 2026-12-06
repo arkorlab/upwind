@@ -137,15 +137,26 @@ function parseMeta(meta) {
   return result;
 }
 
-/** What the copy button of a block puts on the clipboard: a session's commands, without `$ `. */
+/**
+ * What the copy button of a block puts on the clipboard: a session's commands, without `$ `. A
+ * command continued with a trailing `\` keeps its continuation lines; the output is left out.
+ */
 function copyableCode(code, lang) {
   if (lang !== 'shellsession') {
     return code;
   }
-  const commands = code
-    .split('\n')
-    .filter((line) => line.startsWith('$ '))
-    .map((line) => line.slice(2));
+  const commands = [];
+  let continued = false;
+  for (const line of code.split('\n')) {
+    if (line.startsWith('$ ')) {
+      commands.push(line.slice(2));
+    } else if (continued) {
+      commands.push(line);
+    } else {
+      continue;
+    }
+    continued = line.endsWith('\\');
+  }
   return commands.length === 0 ? code : commands.join('\n');
 }
 
@@ -220,9 +231,12 @@ function packageManagerCommands(file, node) {
       if (pkg === '') {
         fail(file, node, '::pm{type="create"} needs pkg="…"');
       }
+      // npm keeps the options it is given for itself: the initializer's go after `--`, as `npm init` documents.
+      const flag = args.search(/ -/u);
+      const npmArgs = flag === -1 ? args : `${args.slice(0, flag)} --${args.slice(flag)}`;
       return {
         pnpm: `pnpm create ${pkg}${args}`,
-        npm: `npm create ${pkg}@latest${args}`,
+        npm: `npm create ${pkg}@latest${npmArgs}`,
         yarn: `yarn create ${pkg}${args}`,
         bun: `bun create ${pkg}${args}`,
       };
