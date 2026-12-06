@@ -68,6 +68,14 @@ describe('definesPythonEntry', () => {
       "a statement after a backslash before a format specification's field",
       'label = f"{x:\\{"#"}}"; app = make()\n',
     ],
+    [
+      "a statement after a format specification's field that starts with a set",
+      'label = rf"{7:\\{{">4"}.pop()}}"; app = lambda environ, start_response: []\n',
+    ],
+    [
+      "a statement after a format specification's field that starts with a set, without a backslash",
+      'label = f"{7:{{">4"}.pop()}}"; app = make()\n',
+    ],
   ])('finds %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(true);
   });

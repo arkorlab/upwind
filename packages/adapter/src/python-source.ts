@@ -121,10 +121,11 @@ function literalEnd(
     const character = source.charAt(position);
     // A backslash escapes the next character for where a string ends, raw or not, but not a brace
     // of `stops`, which keeps its meaning (`rf"\{{"` is a backslash and a brace, `f"\{x}"` a
-    // backslash and a field); `{{` is a brace.
+    // backslash and a field). `{{` is a brace in a formatted string's text, but in a format
+    // specification it opens a field whose expression starts with a brace (`f"{x:{{4}.pop()}}"`).
     const escaped =
       (character === '\\' && !stops.has(source.charAt(position + 1))) ||
-      (character === '{' && source[position + 1] === '{' && stops.has(character));
+      (character === '{' && source[position + 1] === '{' && stops === FIELDS);
     const ends =
       (delimiter.length === 1 && character === '\n') ||
       stops.has(character) ||
