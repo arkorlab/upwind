@@ -277,26 +277,27 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ## 配信できるもの
 
-| 機能                                                                        | 補足                                                                                           |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| App Router: Server Components、ストリーミング、Server Actions               |                                                                                                |
-| Partial Prerendering、Cache Components                                      | シェルはストレージから、残りは Function から                                                   |
-| `"use cache"`、ISR、`revalidateTag` / `updateTag`、キャッシュされた `fetch` | ビルド時に指定したホストのキャッシュモジュールが保持（[キャッシュ](#キャッシュ)を参照）        |
-| 自作の `cacheHandler` / `cacheHandlers`                                     | Function に同梱（静的エクスポートは除く）                                                      |
-| Pages Router: `getStaticProps`、`getServerSideProps`、API ルート            | クライアントのルーターが要求する `_next/data` も                                               |
-| `proxy.ts` と、非推奨の `middleware.ts`                                     | 独立した Function にもなる                                                                     |
-| `export const runtime = 'edge'` のルート                                    | ビルド時の出力をそのまま配信するか、リクエストごとに全体をレンダリング                         |
-| `next/image`                                                                | エッジで最適化                                                                                 |
-| `next/og`                                                                   | 静的ルートではビルド時に、動的ルートでは Function で生成                                       |
-| WebAssembly                                                                 | アップロード時に 1 度だけコンパイル                                                            |
-| Rust Route Handler                                                          | Workers で `app/**/route.rs` を実行（[下記](#rust-route-handler)を参照）                       |
-| Go Route Handler（実験的）                                                  | WebAssembly にコンパイル（[下記](#go-route-handler)を参照）                                    |
-| Go Proxy（実験的）                                                          | 専用 Worker で実行。条件付き [matcher](#workers-で-go-proxy-を実行する) に対応                 |
-| `instrumentation.ts`、Draft Mode                                            |                                                                                                |
-| `basePath`、`trailingSlash`、`i18n`                                         |                                                                                                |
-| 静的エクスポート（`output: 'export'`）                                      | サーバー側の成果物を含まない、同じ形式のバンドル                                               |
-| cron ジョブ                                                                 | [`next.config` と同じディレクトリーで宣言](#定期実行)                                          |
-| Workflow SDK（`"use workflow"`、`workflow` 5.x）                            | flow ルートは独立した Function に。World はホストが用意（[ワークフロー](#ワークフロー)を参照） |
+| 機能                                                                                    | 補足                                                                                           |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| App Router: Server Components、ストリーミング、Server Actions                           |                                                                                                |
+| Partial Prerendering、Cache Components                                                  | シェルはストレージから、残りは Function から                                                   |
+| `"use cache"`、ISR、`revalidateTag` / `updateTag`、キャッシュされた `fetch`             | ビルド時に指定したホストのキャッシュモジュールが保持（[キャッシュ](#キャッシュ)を参照）        |
+| 自作の `cacheHandler` / `cacheHandlers`                                                 | Function に同梱（静的エクスポートは除く）                                                      |
+| Pages Router: `getStaticProps`、`getServerSideProps`、API ルート                        | クライアントのルーターが要求する `_next/data` も                                               |
+| `proxy.ts` と、非推奨の `middleware.ts`                                                 | 独立した Function にもなる                                                                     |
+| `export const runtime = 'edge'` のルート                                                | ビルド時の出力をそのまま配信するか、リクエストごとに全体をレンダリング                         |
+| `next/image`                                                                            | エッジで最適化                                                                                 |
+| `next/og`                                                                               | 静的ルートではビルド時に、動的ルートでは Function で生成                                       |
+| WebAssembly                                                                             | アップロード時に 1 度だけコンパイル                                                            |
+| Rust Route Handler                                                                      | Workers で `app/**/route.rs` を実行（[下記](#rust-route-handler)を参照）                       |
+| Go Route Handler（実験的）                                                              | WebAssembly にコンパイル（[下記](#go-route-handler)を参照）                                    |
+| Go Proxy（実験的）                                                                      | 専用 Worker で実行。条件付き [matcher](#workers-で-go-proxy-を実行する) に対応                 |
+| モジュールスコープで 1 度だけ作る PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに分けて使う（[PostgreSQL](#postgresql)を参照）                                  |
+| `instrumentation.ts`、Draft Mode                                                        |                                                                                                |
+| `basePath`、`trailingSlash`、`i18n`                                                     |                                                                                                |
+| 静的エクスポート（`output: 'export'`）                                                  | サーバー側の成果物を含まない、同じ形式のバンドル                                               |
+| cron ジョブ                                                                             | [`next.config` と同じディレクトリーで宣言](#定期実行)                                          |
+| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                        | flow ルートは独立した Function に。World はホストが用意（[ワークフロー](#ワークフロー)を参照） |
 
 ### 対応していないもの
 
@@ -487,6 +488,26 @@ export default async function Page() {
 ホストは、Dockerfile または既存のイメージから、オブジェクトの名前空間に Cloudflare Container を割り当てることもできます。クラスでは `ctx.container` または `@cloudflare/containers` を使い、Next.js からは同じ SDK のアクセサーでネイティブの名前空間にアクセスします。配信の経路に中継は増えません。設定はホストが管理します。[アダプター仕様](packages/adapter/README.md#container-enabled-objects)（英語）と[ローカルの Docker の設定](packages/upwind/README.md#local-containers)（英語）を参照してください。
 
 Container に対応したホストでは、実行時にネイティブアドオンを必要とする Next.js の Function を分離することもできます。アダプターは、そのルートを担当する Function だけを Node 用の成果物として生成し、ほかの Function は Workers のまま、既存のエッジキャッシュによる配信も変えません。ホストがバンドルのバージョン 11 と 12 に対応している必要があります。スタンドアロンの CLI では、イメージの自動プロビジョニングにはまだ対応していません。[ネイティブ Function の分類、成果物、制限](docs/native-functions.md)（英語）を参照してください。
+
+### PostgreSQL
+
+**モジュールスコープで 1 度だけ作るクライアントが、Node.js と同じように動きます。** Workers では、接続はそれを開いたリクエストに属します。プールした接続に次のリクエストが届くと、"Cannot perform I/O on behalf of a different request" で失敗します。`postgres`（postgres.js）と `pg` の `Pool` については、Function がリクエストごとに専用のクライアントを、コードが渡したオプションから作って使います。そのため、これらのドライバーが文書化しているモジュールスコープのクライアントは、そのままで動きます。
+
+```ts
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
+```
+
+- **接続はリクエストごとに専用です。** クエリ、トランザクション、応答後に `after()` が実行する処理は、そのリクエストの接続を使います。接続はリクエストの終了とともに閉じます。postgres.js が最初の接続でデータベースから取得した型の情報は、後のリクエストでも再利用し、取得し直しません。
+- **リクエストの外**（モジュールの評価中や Durable Object の中）と、クライアントを作ったリクエストの中では、コードが作ったクライアントをそのまま使います。
+- **ドライバーは Workers 向けのビルドを使います。** postgres.js は Workers 向けに公開されているビルド（`cloudflare:sockets` を使うもの）を使い、`pg` には Workers で読み込むソケットのモジュールを渡します。Drizzle など、どちらかのドライバーの上に作られたライブラリーは変更なしで動きます。
+- **`postgres` をサーバーのチャンクから外します**（`serverExternalPackages`）。プロジェクトがインストールしている場合だけで、Next.js が `pg` に対して既にしているのと同じです。こうすると Function が `postgres` を同梱します。ただし、プロジェクトが `transpilePackages` に挙げている場合は外しません。
+- **自分で接続する `pg` の `Client`** は、そのままです。
+- **接続はリクエストごとに開きます。** 接続数に上限があるデータベースに多くのリクエストが同時に届く場合は、コネクションプーラーを経由させてください。
+
+これは Cloudflare 向けにビルドした Function だけで行います。`next dev`、`next build` のプリレンダー、Node.js の Function では、ドライバーをそのまま使います。
 
 ## 定期実行
 

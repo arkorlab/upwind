@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { jsLiteral } from './codegen.ts';
+import { databasePoolsPlugin } from './database-pools.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { externalsPlugin } from './patches/index.ts';
@@ -157,6 +158,8 @@ export async function bundleLinkedExternals(input: {
     platform: 'node',
     plugins: [
       globalObjectPlugin(),
+      // The PostgreSQL drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
+      databasePoolsPlugin(),
       typescriptVfsPlugin(input),
       externalsPlugin((specifier) => externals.add(specifier)),
       linkedModuleURLsPlugin(),

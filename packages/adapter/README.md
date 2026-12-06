@@ -699,6 +699,43 @@ route with `runtime = 'edge'`, called twice. `fixtures/next-minimal` does the sa
 runtime, in both of the forms Turbopack compiles — `?module`, which compiles, and the plain
 import, which instantiates.
 
+## PostgreSQL clients
+
+A connection on Workers belongs to the request that opened it: once that request is done, the next
+request to reach it fails with "Cannot perform I/O on behalf of a different request". An
+application written for Node.js makes its `postgres` (postgres.js) client or its `pg` `Pool` once,
+at module scope, as both drivers document, and one isolate serves many requests, so such an
+application would fail on its second request. A Function built for Cloudflare serves each request
+from a client of its own instead:
+
+- **`modifyConfig`** adds `postgres` to `serverExternalPackages` where the project installs it and
+  neither lists it already nor transpiles it (Next.js refuses a package listed both ways). `pg` is
+  on Next.js's own list. Each chunk then names the package to the runtime, as `pg` already is, and
+  the Function bundles what it names (`linked-externals.ts`).
+- **The Function's bundler** — the app bundle's and the linked modules' — resolves each driver's
+  entry to a module of its own (`database-pools.ts`), whatever names it: `require`, `import()`, or
+  Turbopack's `<name>-<hash>` link. It hands the application the driver from
+  `@stayingupwind/runtime/database-pools`: postgres.js's factory, whose clients are served per
+  request, and `pg` with a `Pool` that is.
+- **Only these two packages resolve through their `workerd` export:** postgres.js to the build it
+  publishes for Workers, on `cloudflare:sockets`; and `pg-cloudflare`, which `pg` loads on Workers
+  and whose default export is an empty module. Adding the condition for every package would change
+  what everything else resolves to.
+
+What the runtime does with them is in `packages/runtime/src/database-pools.ts`: a client keeps the
+one the application made as a template, and a request is served by a client made from its options
+the first time the request uses one, kept by the request's context (`Symbol.for('@vercel/request-context')`)
+and collected with it. Outside a request, and in the request that made it, the template is used. A
+request's client is never ended: work `after()` runs may still be using it, and workerd closes what
+the request opened. postgres.js shares the template's parsed options, so what an ORM changed on it
+holds, and the array types its first connection fetched are not fetched again.
+
+`next dev`, the prerendering in `next build`, the `node` target and native Node Functions run the
+drivers as they are. A project that uses neither driver gets the same bundle as before.
+`test/database-pools.test.ts` runs both drivers, with Drizzle over each, in workerd against a
+PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
+app bundle, and as the linked ES modules a Turbopack chunk imports.
+
 ## The Workflow SDK
 
 A build that uses Vercel's Workflow SDK (`workflow`, its `"use workflow"` and `"use step"`
