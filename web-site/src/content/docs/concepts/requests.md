@@ -1,0 +1,231 @@
+---
+title: How a request is served
+description: A request from the browser to the edge and the Functions — static files, prerenders, Partial Prerendering, ISR, middleware, Server Actions, images — and the headers in between.
+sidebar: Requests
+---
+
+A deployed Upwind app has no server of its own. A request reaches an **edge** first, which answers whatever it can from storage, and wakes a **Function** only for what has to run code. This page follows a request through both, in the order they decide things. It is for application developers who want to know which of their pages cost a Function call, and for host implementers who build or run an edge.
+
+::diagram{name="request" alt="A browser's request reaches the edge, which reads the routing tables in bundle.json. In order, the edge may run the middleware Function (redirect, rewrite or answer), answer from storage (a static file, a prerendered shell, an ISR entry), or call the app Function with x-arkor-* headers. The app Function reads bindings through the SDK: D1, KV, R2, Workers AI and Durable Objects."}
+
+:::note[Which parts are released]
+The Function side — `@stayingupwind/runtime`, built into every Function — and the request classification in `@stayingupwind/core` are in the 0.4.0 release. Upwind's own edge, `@stayingupwind/edge`, runs under `upwind preview` and `upwind deploy`, which arrive with the next release. Until then, the edge is whatever your host runs, following the same contract.
+:::
+
+## The two halves
+
+|                          | The edge                                                                                      | The Function                                                                                 |
+| ------------------------ | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **What it is**           | A Worker in front of every deployment                                                         | `index.mjs` from `@stayingupwind/runtime`, with your app bundled in                          |
+| **What it reads**        | `bundle.json`'s routing tables, prerenders and static files, as the host published them       | `runtime.json`, Next.js's manifests, your code                                               |
+| **What it answers**      | Static files, optimized images, prefetch segments, prerendered pages and shells, cached pages | Everything that runs your code: renders, resumes, route handlers, Server Actions, API routes |
+| **Runs your middleware** | Yes, by calling the `middleware` Function                                                     | Yes, when the edge hands a request over whole                                                |
+| **Keeps a cache**        | Reads the runtime cache                                                                       | Reads and writes it through the cache host                                                   |
+
+The edge never runs your app's code. The Function never has to answer a static file. Between them, they speak the `x-arkor-*` protocol in `@stayingupwind/core`.
+
+## The order of decisions
+
+The edge classifies each request before it does anything else, with `classifyRequest` from `@stayingupwind/core`. The result is one class, or `passthrough` with a reason, which means: hand it to the Function. The order matters, because each step can end the decision.
+
+:::steps
+1. A file the build shipped
+
+   A `GET` or `HEAD` for a pathname in `staticFiles` is a **static file**, served from storage, whoever asks. Cookies, query keys and headers do not change the answer. The one exception is a `dpl` query naming a deployment that has no build of the file.
+
+2. The method
+
+   A `POST` with a `Next-Action` header is a **Server Action**, always the Function's. Any other method besides `GET` and `HEAD` goes to the Function (`method`). `HEAD` is treated as `GET`, and answered without a body. A request with a `Service-Worker` or `Range` header goes to the Function as well (`service-worker`, `range`).
+
+3. The path
+
+   `/.well-known/…` goes to the Function (`well-known`). Under `/_next/static/`, a content-hashed name is an **immutable asset** candidate; anything else under `/_next/` goes to the Function (`next-internal`).
+
+4. Router headers
+
+   A request with `RSC: 1` is a React Server Components request. A segment prefetch (`Next-Router-Segment-Prefetch`) is looked up later, with its route; a request for a page's whole payload may be answered from the build; every other RSC request is the Function's. Other router headers (`router-header`) and internal headers a client should not send (`internal-header`) go to the Function too.
+
+5. What pins the request
+
+   Draft mode and preview cookies (`__prerender_bypass`, `__next_preview_data`), `next-instant-navigation-testing`, and the edge's own recovery cookie `__arkor_edge_bypass` send the request to the Function (`bypass-cookie`). So do a `__vdpl` skew-protection cookie naming another deployment (`vdpl-mismatch`), an `_rsc` query without `RSC: 1`, the `__nextDataReq` or `__prerender_bypass` query keys, a query key starting `nxtP` or `nxtI` (`bypass-query`), and a `dpl` query naming another deployment (`dpl-mismatch`).
+
+6. Is it a navigation?
+
+   The edge serves a document only to a top-level browser navigation: `Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, and an `Accept` that takes HTML. A crawler's fetch with no Fetch Metadata counts, and so does a prefetch that Firefox sends with a resource's metadata. Everything else — an iframe, a `fetch()`, a client that sends no metadata — goes to the Function (`sec-fetch-dest`, `sec-fetch-mode`, `accept`), which costs it the shell but never breaks it.
+
+7. The route
+
+   A path with a repeated slash (`//`) goes to the Function, which redirects it as Next.js does. Otherwise the edge looks the pathname up among the routes the build proved it can serve. A crawler that Next.js would send a fully rendered page (`htmlLimitedBots`) goes to the Function (`bot`, `html-limited-bots`). A route the build did not prove goes to the Function (`route-not-proved`). What is left is a **document** the edge can answer.
+:::
+
+The middleware runs inside this, before the edge answers anything that depends on the route: see [Middleware](#middleware). A host that publishes no manifest for a deployment sends everything to the Function (`no-manifest`).
+
+## Static files
+
+Static files are `/_next/static/*`, everything in `public/`, and the small files Next.js emits. Each is a blob in storage, named by its SHA-256, with the `contentType` the bundle recorded.
+
+- **Immutable files** — those whose name Next.js derived from their content (`immutable: true`) — are cached forever and can be shared between deployments. The adapter turns on `supportsImmutableAssets`, so from Next.js 16.3 Next.js writes them under `/_next/static/immutable/`.
+- **Other files** are served with the headers `next.config` gives them.
+- **When the middleware matches a file's path**, the edge runs it first, starting the file read beside it, and answers as the middleware decides — a rewrite to another file, a redirect, or the file under the rewrite's status.
+
+The `app` Function also carries `/404`, `/500`, and small files outside `/_next/`, so it can answer its own misses and a rewrite that lands on one.
+
+## Prerendered pages
+
+A page the build rendered completely has a prerender whose `body` is the whole document. The edge answers a navigation to it from storage, with the prerender's `initialStatus` and `initialHeaders`, and wakes no Function.
+
+The same page asked for as React Server Components — a client-side navigation — is answered from the RSC prerender, and a router's segment prefetch from the segment's prerender (`segmentPath`). Where the host has no copy of a segment, the Function answers it from the bodies it carries.
+
+## Partial Prerendering
+
+With `cacheComponents`, a page's static parts are prerendered into a **shell**, and what depends on the request is postponed. Upwind splits that work between the edge and the Function:
+
+1. The edge sends the shell from storage at once. The visitor's first byte does not wait for any code.
+2. The edge asks the Function for the rest with `x-arkor-prerender: <prerender id>`. The Function reads the postponed state, renders only what the shell left out, and streams it back.
+3. The edge splices the continuation into the document as it arrives. The visitor is not sent the shell twice.
+
+For a shell the runtime regenerated rather than the build wrote, the postponed state travels in the request body: `x-arkor-resume-state: body` and `x-arkor-resume-state-length` say how much of it to read.
+
+If the continuation fails after the shell went out, the page's recovery script sets the `__arkor_edge_bypass` cookie for 30 seconds and reloads. With that cookie the request bypasses the edge's shells, and the Function renders the page whole. The script refuses to reload again within 10 seconds, so a visitor whose cookies are dropped cannot loop.
+
+Not every page can resume:
+
+- **A route on the edge runtime** renders with no postponed state, so it can never resume a shell. The bundle marks it `runtime: "edge"`, the edge is not told it may serve its shells, and the Function answers a resume asked of one with `500` and `<route> is on the edge runtime and cannot resume a shell`.
+- **A document that is not a navigation** (step 6 above) is answered whole by the Function.
+
+## ISR and the runtime cache
+
+A page with `revalidate`, a `"use cache"` result or a cached `fetch` is kept in the runtime cache, per deployment. When the edge has a cached generation of a page, it answers from it. When the generation is stale, it still answers from it and asks the Function to regenerate with `x-arkor-regenerate`:
+
+| `x-arkor-regenerate` | When                          | What the Function does                         |
+| -------------------- | ----------------------------- | ---------------------------------------------- |
+| `background`         | A stale generation was served | Answers, then regenerates in `waitUntil`       |
+| `foreground`         | No valid generation exists    | The render is the response; the commit follows |
+| `detached`           | A page nothing resumes        | Answers at once and regenerates in `waitUntil` |
+
+`x-arkor-cache-scope`, `x-arkor-cache-entry` and `x-arkor-cache-route` name what is regenerated; `x-arkor-generation` and `x-arkor-generation-seq` name the generation the new one replaces. The Function answers with `x-arkor-cache-outcome`, for the edge's metrics. One regeneration at a time holds a lease on an entry, so a burst of requests does not render the same page twice.
+
+[Caching](/docs/concepts/caching) explains entries, generations, tags and what happens without a cache host.
+
+## Middleware
+
+A `proxy.ts` (or the deprecated `middleware.ts`) is built twice: into the `app` Function, and into a `middleware` Function of its own. The second exists so the edge can run your middleware **before** it decides what to answer, without waking the whole app.
+
+When a request matches `middleware.matchers`, the edge calls the `middleware` Function with `x-arkor-middleware: 1`. It runs only the middleware, and returns Next.js's raw middleware response. The edge reads it as one of three results:
+
+| Result               | Signalled by                                                      | What the edge does                                                                                                                                                             |
+| -------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Responded**        | A redirect, or a whole response                                   | Sends it                                                                                                                                                                       |
+| **Continue**         | `x-middleware-next`, or `x-middleware-rewrite` to the same origin | Goes on with the (possibly rewritten) URL, the request headers the middleware set (`x-middleware-override-headers`, `x-middleware-request-*`), and the response headers to add |
+| **External rewrite** | `x-middleware-rewrite` to another origin                          | Fetches that URL                                                                                                                                                               |
+
+Cookies the middleware set travel to the render in `x-middleware-set-cookie`, so `cookies()` sees them as if the client had sent them. The middleware cannot set `cache-control`, `connection`, `content-encoding`, `content-length`, `content-type` or `transfer-encoding` on a response the edge composes, such as a shell from storage: the body, its encoding and its caching are the edge's.
+
+When the edge then hands the request to the `app` Function, it sends `x-arkor-middleware-done: 1` so the middleware does not run twice. A rewrite whose status was not 200 travels as `x-arkor-middleware-rewrite-status`, and the original URL as `x-arkor-original-url`. When the edge hands a request over without running the middleware, the `app` Function runs it itself, buffering up to `proxyClientMaxBodySize` of the body for it (10 MiB by default).
+
+The `middleware` Function answers every request that does not carry `x-arkor-middleware: 1` with `404`.
+
+## `_next/data` (Pages Router)
+
+The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<page>.json`.
+
+- For a page with `getStaticProps`, the build wrote the JSON as a prerender, and the edge answers it from storage.
+- For a page with `getServerSideProps`, it is an entrypoint of its own, and the Function renders it.
+- Every other `/_next/data` request is the Function's.
+
+`routing.shouldNormalizeNextData` says whether `/_next/data` URLs are normalized to the page's own path before routing, as Next.js does. The home page's output is named `/index`, and is offered under `/` too.
+
+## `/_next/image`
+
+`next/image` stays as you configured it. `/_next/image` is answered by the edge, within the bundle's `config.images`: the allowed `sizes`, `formats`, `qualities`, `remotePatterns`, `localPatterns`, `minimumCacheTTL` and `dangerouslyAllowSVG`. A local source is read from storage; a remote one is fetched.
+
+- **Under `upwind deploy`** :badge[Next release]{tone="next"}, the edge transforms images with Cloudflare Images when `deploy.images` is `true`. Without it, each image is answered as its source is.
+- **Under `upwind preview`** :badge[Next release]{tone="next"}, `deploy.images` uses Miniflare's Images binding: the same widths and formats, encoded by Miniflare.
+- **Under `upwind dev`**, Next.js's own dev server optimizes images, as `next dev` does.
+- **With a custom `loader`**, `config.images` is not carried, and your loader decides.
+
+## `next/og`
+
+An Open Graph image route that the build could render is a prerender, served from storage like any other. One that is dynamic is drawn by the Function. The adapter patches `next/og` to load its edge build lazily — on the first request that renders an image, not at Function start — and to read its fallback font from the Function instead of fetching it. Its WebAssembly is compiled once, when the Function is uploaded.
+
+## Routes on the edge runtime
+
+A route with `export const runtime = 'edge'`, and a `middleware.ts`, are built into `edge.cjs` inside the same Function, with `process.env.NEXT_RUNTIME` set to `"edge"`. Each route's code is evaluated on its first request.
+
+- A prerender that is complete at build time is still served from storage.
+- Anything else is rendered in full on each request: no shell, no resume.
+- There is no ISR for these routes, as Next.js documents. A cached `fetch` in one still uses the deployment's data cache.
+- Next.js refuses `runtime` route segment config when `cacheComponents` is on, so an app cannot have both edge routes and Partial Prerendering.
+
+The build lists every edge-runtime route in a warning, since a page among them is answered whole.
+
+## Server Actions
+
+A `POST` with `Next-Action` always reaches the `app` Function. An action that calls `updateTag`, or `revalidateTag` without a window, invalidates at once; the Function lists those tags on its response in `x-arkor-invalidated-tags`, so the edge drops what it holds before the caller reloads. Past 8,192 characters the header says `*`, every tag. When the host keeps revisions, `x-arkor-invalidated-revision` says which revision recorded them. The response waits until the host has recorded the invalidation, for at most 2 seconds.
+
+Next.js forwards an action to the page that has it, and fetches the RSC payload of the page an action redirects to, with `fetch()` to your own hostname. Every Function has the `global_fetch_strictly_public` flag, so that `fetch()` goes out the front door and reaches the app, as it would from `next start`.
+
+## Headers, redirects and rewrites
+
+`headers`, `redirects` and `rewrites` from `next.config` are in `routing` exactly as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
+
+- **Redirects** are answered with the status and `Location` Next.js gives them.
+- **Rewrites** within the app are followed; a rewrite to another origin is fetched from there.
+- **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. From the next release, the edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
+- **A static export** follows no rewrites, as under Next.js.
+
+## `basePath`, `trailingSlash` and `i18n`
+
+These are in the bundle's `config` and routing, and both halves read them:
+
+- **`basePath`.** Every static file's pathname is under it, and routing strips and restores it as Next.js does. The edge uses it to decide whether it can serve a dynamic route's shell.
+- **`trailingSlash`** and **`skipTrailingSlashRedirect`.** The trailing-slash redirect is a routing rule, answered without rendering anything. In a static export, `trailingSlash` decides which URL each exported file is served at.
+- **`i18n`.** Locale detection and locale prefixes are routing, as in Next.js. A build with `i18n` cannot use [route gates](/docs/develop/route-gates), which arrive with the next release.
+
+## Splitting across Functions
+
+When a host allows it and an app is past the host's size budget, the build splits the app's routes across several app Functions (`app`, `app-2`, …). Every one of them carries the whole route table. A Function handed a request for a route it does not hold answers `421 Misdirected Request` with `x-arkor-function` naming the Function that does, the request's own body unread, and `x-arkor-routed` with the routing it already did. The edge sends the request on once. A second `421` is not followed. See [Large apps](/docs/develop/large-apps).
+
+## The `x-arkor-*` headers
+
+Every header between the edge and a Function starts with `x-arkor-`. The runtime strips them all from the request before your app sees it, and the edge strips them from the response before the client does. In summary:
+
+| Header                                                                                       | Direction         | What it says                                                          |
+| -------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------- |
+| `x-arkor-middleware`                                                                         | edge → middleware | Run only the middleware                                               |
+| `x-arkor-middleware-done`                                                                    | edge → app        | The edge ran the middleware already                                   |
+| `x-arkor-middleware-rewrite-status`                                                          | edge → app        | The status the middleware gave its rewrite                            |
+| `x-arkor-original-url`                                                                       | edge → app        | The URL the client asked for, before a rewrite                        |
+| `x-arkor-prerender`, `x-arkor-prerender-escaped`                                             | edge → app        | Resume this prerender's shell                                         |
+| `x-arkor-resume-state`, `x-arkor-resume-state-length`                                        | edge → app        | The resume state is in the body, and how long it is                   |
+| `x-arkor-regenerate`                                                                         | edge → app        | Regenerate: `background`, `foreground` or `detached`                  |
+| `x-arkor-cache-scope`, `x-arkor-cache-entry`, `x-arkor-cache-route`, `x-arkor-cache-upgrade` | edge → app        | What a regeneration concerns                                          |
+| `x-arkor-generation`, `x-arkor-generation-seq`, `x-arkor-served`                             | edge → app        | The generation a regeneration replaces, and what the edge observed    |
+| `x-arkor-scope-revision`                                                                     | edge → app        | Where the scope's tags stand, so a Function that is behind catches up |
+| `x-arkor-routed`                                                                             | app → edge → app  | The routing a misdirected request already did                         |
+| `x-arkor-cache-outcome`                                                                      | app → edge        | What happened to a regeneration, for metrics                          |
+| `x-arkor-invalidated-tags`, `x-arkor-invalidated-revision`                                   | app → edge        | Tags the request invalidated at once                                  |
+| `x-arkor-function`                                                                           | app → edge        | With `421`: the Function that holds the route                         |
+| `x-arkor-ip-country`                                                                         | edge → app        | The visitor's country, left for your app to read                      |
+
+The next release adds `x-arkor-capture` and the `x-arkor-header-rules-*` headers. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
+
+## Related
+
+::::cards
+:::card{title="Caching" href="/docs/concepts/caching"}
+What the edge reads and the Function writes: entries, generations and tags.
+:::
+
+:::card{title="Build output" href="/docs/concepts/build-output"}
+The `routing`, `prerenders` and `staticFiles` the edge serves from.
+:::
+
+:::card{title="Protocol reference" href="/docs/reference/protocol"}
+Every `x-arkor-*` header in detail.
+:::
+
+:::card{title="Observability" href="/docs/develop/observability"}
+See what a request did, in development and in production.
+:::
+::::

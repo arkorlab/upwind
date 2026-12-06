@@ -4,9 +4,9 @@
 
 # Upwind
 
-**The standard way to self-host Next.js.**
+**Run your Next.js app on your own Cloudflare account, or on any Node.js server.**
 
-Deploy the `next build` you already run to Cloudflare or Node, with no rewrite and no fork.
+Upwind turns the `next build` you already run into one self-contained deployment, and serves it. No fork of Next.js, no rewrite of your app.
 
 [![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#which-nextjs)
@@ -15,28 +15,53 @@ Deploy the `next build` you already run to Cloudflare or Node, with no rewrite a
 [![CI](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/ci.yaml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/ci.yaml)
 [![Next.js matrix](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/next-matrix.yaml?branch=main&label=Next.js%20matrix&logo=nextdotjs&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/next-matrix.yaml)
 
-[Quick start](#quick-start) · [Deploy](#deploy) · [Why Upwind](#why-upwind) · [What it serves](#what-it-serves) · [Packages](#packages) · [FAQ](#faq) · [stayingupwind.com](https://www.stayingupwind.com)
+**[Documentation](https://www.stayingupwind.com/docs)** · [Quick start](#quick-start) · [Deploy](#deploy) · [What it serves](#what-it-serves) · [Packages](#packages) · [FAQ](#faq)
 
 **English** · [日本語](README.ja.md)
 
 </div>
 
+## What is it for?
+
+Deploying Next.js to Vercel just works, because Vercel knows how to turn a `next build` into a running site: which pages are plain files, which need a server, where the cache lives, how middleware runs. Anywhere else, something has to do that job. **Upwind is that something**, built on Next.js's own official [Adapter API](https://nextjs.org/docs/app/api-reference/adapters) rather than on a fork.
+
+Reach for it when you want:
+
+- **Your Next.js app on Cloudflare Workers, in your own account**, with a database (D1), a key-value store (KV) and object storage (R2) beside it that work the same on your laptop as in production.
+- **Your Next.js app on a plain Node.js server** you run yourself, built as one directory you can copy anywhere.
+- **To host other people's Next.js apps.** The build is one documented, versioned format, so a platform can serve it without reverse-engineering `.next/`.
+
+What you do day to day barely changes:
+
+| You run                                    | Instead of        | What you get                                                                                         |
+| ------------------------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm create upwind`                       | `create-next-app` | A Next.js 16 app with Tailwind 4, already wired to Upwind                                            |
+| `upwind dev`                               | `next dev`        | **Your own `next dev`**, same Turbopack and HMR, plus local storage and a status page at `/__upwind` |
+| `upwind build`                             | `next build`      | **Your own `next build`**, plus `.arkor/`: the whole deployment in one folder                        |
+| `upwind deploy`, or a host takes `.arkor/` | `vercel deploy`   | The app on your Cloudflare account, or wherever the bundle is served                                 |
+
+Your pages import nothing from Upwind, unless you choose its storage SDK, and leaving takes one diff.
+
 <a id="status"></a>
 
-**Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles. No release keeps a compatibility layer for the previous minor version. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
+> [!NOTE]
+> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.4.0**, with `upwind dev` and `upwind build`. `upwind preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start`, and several features below, are on `main` and ship with the next release — [the documentation](https://www.stayingupwind.com/docs/resources/release-status) marks each one. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
 
-## What is Upwind?
+> [!WARNING]
+> **Two known problems in 0.4.0, both fixed on `main`.** A project created today installs Next.js 16.5, which the 0.4.0 adapter cannot build: pin `next` to `16.4.5`. And `upwind dev` 0.4.0 stops at start with `failed to bridge Next cache module`: set the `dev` script to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) explains both.
 
-Upwind is the open-source adapter on Next.js's official [Adapter API](https://nextjs.org/docs/app/api-reference/adapters), and the runtime that serves what it builds. Your own `next build` writes one deployment bundle: the routing tables, every prerender and static file named by a hash of its content, and the Functions that run your code. Your app stays plain Next.js.
+## How it works
+
+Upwind is the open-source adapter on Next.js's official Adapter API, and the runtime that serves what it builds. Your own `next build` writes one deployment bundle: the routing tables, every prerender and static file named by a hash of its content, and the Functions that run your code. Your app stays plain Next.js.
 
 In development, Upwind puts a front door in front of the dev server: a thin layer on the same port that answers Upwind's own `/__upwind` paths, the way a deployment's edge answers the platform's own paths, and hands every other request to Next.js.
 
 - **`pnpm create upwind`** writes a Next.js 16 app with Tailwind 4, wired to Upwind, installed and committed. There is one template, so the only question it asks is where to put the app.
 - **`upwind dev`** runs your own Next.js dev server — the same Turbopack, HMR and error overlay — behind the front door.
 - **`upwind build`** runs your own `next build` with the adapter plugged in, and writes `.arkor/`: a `bundle.json`, every prerender and static file as a blob named by its hash, and the Functions that serve your app — `app`, plus `middleware` when the project has a `proxy.ts` or `middleware.ts`.
-- **`upwind preview`** serves a build on your machine as it is deployed: an edge in front, the runtime cache behind it. It builds nothing and deploys nothing.
-- **`upwind deploy`** builds the app and deploys it to [a Cloudflare account of your own](#to-cloudflare).
-- **`upwind start`** serves a build made with `--target=node` as [a plain Node.js server](#on-nodejs).
+- **`upwind preview`** _(next release)_ serves a build on your machine as it is deployed: an edge in front, the runtime cache behind it. It builds nothing and deploys nothing.
+- **`upwind deploy`** _(next release)_ builds the app and deploys it to [a Cloudflare account of your own](#to-cloudflare).
+- **`upwind start`** _(next release)_ serves a build made with `--target=node` as [a plain Node.js server](#on-nodejs).
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
@@ -77,6 +102,19 @@ flowchart TB
 
 </details>
 
+## Documentation
+
+Everything below is covered in depth, with copyable commands and a prompt to hand each task to your coding agent, at **[stayingupwind.com/docs](https://www.stayingupwind.com/docs)**:
+
+| Start here                                                                                   | Go deeper                                                                    | Look up                                                                       |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [What is Upwind?](https://www.stayingupwind.com/docs/get-started/what-is-upwind)             | [How it works](https://www.stayingupwind.com/docs/concepts/how-it-works)     | [CLI](https://www.stayingupwind.com/docs/reference/cli)                       |
+| [Quick start](https://www.stayingupwind.com/docs/get-started/quick-start)                    | [Build output](https://www.stayingupwind.com/docs/concepts/build-output)     | [Configuration](https://www.stayingupwind.com/docs/reference/configuration)   |
+| [Add Upwind to an existing app](https://www.stayingupwind.com/docs/get-started/existing-app) | [Storage and services](https://www.stayingupwind.com/docs/storage/overview)  | [SDK](https://www.stayingupwind.com/docs/reference/sdk)                       |
+| [Use Upwind with coding agents](https://www.stayingupwind.com/docs/get-started/agents)       | [Deploy to Cloudflare](https://www.stayingupwind.com/docs/deploy/cloudflare) | [Release status](https://www.stayingupwind.com/docs/resources/release-status) |
+
+Coding agents can read the whole documentation as Markdown from [`/llms.txt`](https://www.stayingupwind.com/llms.txt).
+
 ## Quick start
 
 You need **Node.js 24.10** or later. The commands use pnpm; `create-upwind` also installs with npm, Yarn or Bun (below).
@@ -101,7 +139,7 @@ Open <http://localhost:3000> and edit `app/page.tsx` — it is the Next.js dev s
 pnpm build   # upwind build: your own next build, with the adapter plugged in → the bundle
 ```
 
-To serve that bundle on your machine as it is deployed — an edge in front, the runtime cache behind it:
+To serve that bundle on your machine as it is deployed — an edge in front, the runtime cache behind it _(next release: `upwind preview` and the `preview` script are on `main`, not in 0.4.0)_:
 
 ```bash
 pnpm preview   # upwind preview: the build, at http://localhost:3000; it builds nothing
@@ -187,7 +225,7 @@ To use Webpack, configure `adapterPath` as shown above and run `pnpm exec next b
 
 ## Deploy
 
-A build is one directory, `.arkor/`. Upwind can deploy it to Cloudflare, build the app as a Node.js server instead, or leave the directory to a host.
+A build is one directory, `.arkor/`. Upwind can deploy it to Cloudflare, build the app as a Node.js server instead, or leave the directory to a host. The first two ship with the next release; [the documentation](https://www.stayingupwind.com/docs/deploy/cloudflare) has every step, setting and flag.
 
 ### To Cloudflare
 
@@ -634,7 +672,7 @@ It is a dev server's front door, and it keeps four rules:
 - `cache-control: no-store`.
 - It answers only when every host name a request carries is an IP address, `localhost` or a `*.localhost` name, or the one you passed to `--hostname`. So a page on a DNS-rebinding domain cannot pass as same-origin and read where your project is on disk.
 
-Like `next dev`, it listens on every network interface unless told otherwise, so anyone who can reach the port can read it — `projectDir` included. `-H localhost` keeps it to this machine.
+In 0.4.0, like `next dev`, it listens on every network interface unless told otherwise, so anyone who can reach the port can read it — `projectDir` included. `-H localhost` keeps it to this machine. From the next release, `upwind dev` listens on `127.0.0.1` unless you pass `--hostname`.
 
 </details>
 
