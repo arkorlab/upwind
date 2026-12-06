@@ -339,7 +339,9 @@ def served_handler(cls: type[http.server.BaseHTTPRequestHandler]) -> type[http.s
     """A request handler class as the server runs it, a subclass as Vercel's runtime runs it: its
     own `__init__`, `setup`, `handle` and `finish`, for one request on its connection. A status
     line or a header the server refuses is refused before it is buffered, and an
-    `Expect: 100-continue` the server has answered is not answered again."""
+    `Expect: 100-continue` the server has answered is not answered again. A timeout in its
+    `do_<METHOD>`, which the standard library's server takes for the request's end, is kept, so that
+    what it wrote is cut short (`Request.finish`)."""
 
     class Served(cls):  # type: ignore[valid-type,misc]
         def send_response_only(self, code: int, message: str | None = None) -> None:
@@ -352,6 +354,23 @@ def served_handler(cls: type[http.server.BaseHTTPRequestHandler]) -> type[http.s
             super().send_header(keyword, value)
 
         def handle_expect_100(self) -> bool:
+            return True
+
+        def parse_request(self) -> bool:
+            if not super().parse_request():
+                return False
+            name = f"do_{self.command}"
+            method = getattr(self, name, None)
+            if method is not None:
+
+                def timed(*args: Any, **kwargs: Any) -> Any:
+                    try:
+                        return method(*args, **kwargs)
+                    except TimeoutError:
+                        self._upwind_timed_out = True
+                        raise
+
+                setattr(self, name, timed)
             return True
 
         def handle_one_request(self) -> None:
@@ -850,10 +869,10 @@ class Request(http.server.BaseHTTPRequestHandler):
                 self._headers_sent = True
             self.wfile.write(data)
 
-        cls(HandlerConnection(self.connection, head, self.body(), send), self.client_address, self.server)  # type: ignore[arg-type]
-        # What the class wrote is its response; a write that failed is cut short (`finish`), though
-        # the standard library's server takes a timeout without raising it.
-        self.ended = True
+        handler = cls(HandlerConnection(self.connection, head, self.body(), send), self.client_address, self.server)  # type: ignore[arg-type]
+        # What the class wrote is its response, unless it timed out: the standard library's server
+        # takes a timeout without raising it. A write that failed is cut short too (`finish`).
+        self.ended = not getattr(handler, "_upwind_timed_out", False)
 
     def environ(self, url: Any) -> dict[str, Any]:
         path = urllib.parse.unquote(url.path or "/", encoding="latin-1")

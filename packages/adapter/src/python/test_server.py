@@ -503,6 +503,18 @@ FILES = {
                 self.wfile.write(b"part")
                 raise RuntimeError("failed after a part")
     """,
+    "api/cut_short_by_a_timeout.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"part")
+                # As a call to another service that times out, which the standard library's server
+                # takes for the end of the request without raising it.
+                raise TimeoutError("the rest did not come")
+    """,
     "api/cut_short_wsgi.py": """
         def app(environ, start_response):
             start_response("200 OK", [])
@@ -575,6 +587,7 @@ ENTRIES = {
     "/api/large_wsgi": "api/large_wsgi.py",
     "/api/large_asgi": "api/large_asgi.py",
     "/api/cut_short_handler": "api/cut_short_handler.py",
+    "/api/cut_short_by_a_timeout": "api/cut_short_by_a_timeout.py",
     "/api/cut_short_wsgi": "api/cut_short_wsgi.py",
     "/api/cut_short_asgi": "api/cut_short_asgi.py",
     "/api/waits": "api/waits.py",
@@ -591,6 +604,8 @@ ENTRIES = {
 
 # Functions that answer 16 MiB in one write.
 LARGE = ("/api/large_handler", "/api/large_wsgi", "/api/large_asgi")
+# Functions that fail after writing part of their response.
+CUT_SHORT = ("/api/cut_short_handler", "/api/cut_short_by_a_timeout", "/api/cut_short_wsgi", "/api/cut_short_asgi")
 
 
 def reading_threads() -> list[threading.Thread]:
@@ -892,7 +907,7 @@ class ServerTest(unittest.TestCase):
         idle = server.Request.timeout
         server.Request.timeout = 0.25
         try:
-            for entry in (*LARGE, "/api/cut_short_handler", "/api/cut_short_wsgi", "/api/cut_short_asgi"):
+            for entry in (*LARGE, *CUT_SHORT):
                 with self.subTest(entry=entry):
                     connection = self.narrow_request(entry)
                     try:
