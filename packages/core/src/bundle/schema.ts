@@ -287,7 +287,17 @@ export const prerenderSchema = z.object({
   allowQuery: z.array(z.string()).optional(),
   /** The request headers an ISR render may see. Never part of a cache key. */
   allowHeader: z.array(z.string()).optional(),
-  /** Run by the edge against the visitor's headers on every request for the page, as a route's are. */
+  /**
+   * Run by the edge against the visitor's headers on every request for the page, as a route's are,
+   * and by the runtime before it answers from the prerender: any one holding, the page is rendered
+   * for the request instead.
+   *
+   * Asked of reads alone. A request of any other method is never served a prerender — the edge hands
+   * it to the Function before it looks a route up (`classifyByMethod`), and the runtime to the
+   * route's handler — so the condition on `POST` that Next.js 16.5 writes for an adapter that
+   * declares `supportsPrerenderMethodBypass` holds for none of them, and the adapter leaves it out
+   * rather than add a condition type a reader from before it would refuse (`carriedBypassFor`).
+   */
   bypassFor: z.array(uploadedRouteHasSchema).optional(),
   /** `false`: the route admits no parameters beyond the prerendered ones; recorded, not relied on. */
   parentFallbackMode: z.union([z.boolean(), z.null(), z.string()]).optional(),
