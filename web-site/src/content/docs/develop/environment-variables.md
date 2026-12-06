@@ -180,7 +180,9 @@ Cron jobs are plain `GET` requests to a path of your app, so anybody who knows t
 
 ```ts title="app/api/nightly/route.ts"
 export async function GET(request: Request) {
-  if (request.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+  const secret = process.env.CRON_SECRET;
+  // Without a secret, `Bearer ${secret}` would be `Bearer undefined`, which anyone can send.
+  if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
     return new Response('Unauthorized', { status: 401 });
   }
   // … the job
