@@ -87,6 +87,23 @@ describe('definesPythonEntry', () => {
     ],
     ['an annotation that is a lambda', 'app: lambda: int = make()\n'],
     ['an annotation that is a lambda with a default', 'app: lambda x=0: int = make()\n'],
+    [
+      "a definition after a field's string continued over a Windows line end",
+      'label = f"{\'hello\\\r\nworld\'}"\r\napp = make()\r\n',
+    ],
+    [
+      'a statement after a string continued over a Windows line end',
+      "label = 'hello\\\r\nworld'; app = make()\r\n",
+    ],
+    ['one after a line continued over a Windows line end', 'app = \\\r\n    make()\r\n'],
+    [
+      'a definition after a comment that ends a classic Mac OS line',
+      'x = 1  # note\rapp = make()\r',
+    ],
+    [
+      'a statement after a string continued over a classic Mac OS line end',
+      "label = 'a\\\rb'; app = make()\r",
+    ],
   ])('finds %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(true);
   });
@@ -94,6 +111,10 @@ describe('definesPythonEntry', () => {
   it.each([
     ['a helper module', 'def authorized(headers):\n    return True\n'],
     ['one only inside a block', "if __name__ == '__main__':\n    app = make()\n"],
+    [
+      'one only inside a block, with Windows line ends',
+      "if __name__ == '__main__':\r\n    app = make()\r\n",
+    ],
     ['one only in a string', 'text = """\napp = make()\n"""\n'],
     ['one only in a comment', '# app = make()\nvalue = 1\n'],
     ['a keyword argument', 'run(app=make())\n'],

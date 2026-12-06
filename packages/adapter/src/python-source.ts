@@ -30,15 +30,17 @@ interface Scan {
 }
 
 const INDENTATION: ReadonlySet<string> = new Set([' ', '\t', '\f']);
-const LINE_END: ReadonlySet<string> = new Set(['\n', '\r']);
+/** A line's end, once the source's are translated (`topLevelStatements`). */
+const LINE_END = '\n';
+/** A Windows or a classic Mac OS line end, which Python reads as `\n`. */
+const OTHER_LINE_END = /\r\n?/gu;
 const OPENING: ReadonlySet<string> = new Set(['(', '[', '{']);
 const CLOSING: ReadonlySet<string> = new Set([')', ']', '}']);
 /** A string's prefix (`rb`, `f`…) and its quotes, at the longest: two letters and three quotes. */
 const STRING_START = /^[bfrtu]{0,2}("""|'''|"|')/iu;
 const LONGEST_STRING_START = 5;
-/** A backslash and the line end it escapes, at the longest: `\\\r\n`. */
-const CONTINUATION = /^\\(?:\r\n|\r|\n)/u;
-const LONGEST_CONTINUATION = 3;
+/** A backslash and the line end it escapes. */
+const CONTINUATION = '\\\n';
 const WORD = /\w/u;
 
 function append(scan: Scan, text: string): void {
@@ -61,7 +63,7 @@ function endStatement(scan: Scan): void {
 /** A comment: skipped to the end of its line. */
 function readComment(scan: Scan, character: string): boolean {
   if (character !== '#') return false;
-  const end = scan.source.indexOf('\n', scan.index);
+  const end = scan.source.indexOf(LINE_END, scan.index);
   scan.index = end === -1 ? scan.source.length : end;
   return true;
 }
@@ -74,8 +76,8 @@ function readLineStart(scan: Scan, character: string): boolean {
     scan.index += 1;
     return true;
   }
-  if (LINE_END.has(character) || readComment(scan, character)) {
-    if (LINE_END.has(character)) scan.index += 1;
+  if (character === LINE_END || readComment(scan, character)) {
+    if (character === LINE_END) scan.index += 1;
     scan.indented = false;
     return true;
   }
@@ -85,11 +87,8 @@ function readLineStart(scan: Scan, character: string): boolean {
 
 /** A backslash that joins a line to the next: one statement, read as a space. */
 function readContinuation(scan: Scan): boolean {
-  const continued = CONTINUATION.exec(
-    scan.source.slice(scan.index, scan.index + LONGEST_CONTINUATION),
-  );
-  if (continued === null) return false;
-  scan.index += continued[0].length;
+  if (!scan.source.startsWith(CONTINUATION, scan.index)) return false;
+  scan.index += CONTINUATION.length;
   scan.raw += ' ';
   scan.flat += ' ';
   scan.bare += ' ';
@@ -127,7 +126,7 @@ function literalEnd(
       (character === '\\' && !stops.has(source.charAt(position + 1))) ||
       (character === '{' && source[position + 1] === '{' && stops === FIELDS);
     const ends =
-      (delimiter.length === 1 && character === '\n') ||
+      (delimiter.length === 1 && character === LINE_END) ||
       stops.has(character) ||
       source.startsWith(delimiter, position);
     if (escaped) position += 2;
@@ -192,7 +191,7 @@ function specificationEnd(source: string, start: number, delimiter: string): num
 }
 
 function lineEnd(source: string, start: number): number {
-  const end = source.indexOf('\n', start);
+  const end = source.indexOf(LINE_END, start);
   return end === -1 ? source.length : end;
 }
 
@@ -237,7 +236,7 @@ function readBracket(scan: Scan, character: string): boolean {
 
 /** The end of a line: the end of a statement, unless brackets are open. */
 function readLineEnd(scan: Scan, character: string): boolean {
-  if (!LINE_END.has(character)) return false;
+  if (character !== LINE_END) return false;
   if (scan.depth === 0) endStatement(scan);
   else {
     scan.raw += ' ';
@@ -283,8 +282,11 @@ const READERS = [
 /**
  * The top-level statements of Python source, one string each, with strings, comments and what
  * brackets hold blanked: enough to see what a module binds at its top level without running it.
+ * Its line ends are read as Python's tokenizer reads them, every one a `\n`, so that a backslash
+ * escapes all of a Windows line end, in a string as outside one.
  */
-function topLevelStatements(source: string): readonly Statement[] {
+function topLevelStatements(written: string): readonly Statement[] {
+  const source = written.replaceAll(OTHER_LINE_END, '\n');
   const scan: Scan = {
     source,
     statements: [],
