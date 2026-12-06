@@ -459,10 +459,10 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(b'Hello from Python')
 ```
 
-- **What a module defines is served as Vercel serves it.** `handler` is a `BaseHTTPRequestHandler` subclass, and a request whose method it has no `do_<METHOD>` for answers 501. `app` or `application` is a WSGI or an ASGI application; an ASGI application's lifespan starts before its first request. A module that fails to import answers 500 and writes why to its log.
+- **What a module defines is served as Vercel serves it.** `handler` is a `BaseHTTPRequestHandler` subclass, run as a standard-library server runs it (`__init__`, `setup`, `do_<METHOD>`, `finish`), and a request whose method it has no `do_<METHOD>` for answers 501. `app` or `application` is a WSGI or an ASGI application; an ASGI application's lifespan starts before its first request. A module that fails to import answers 500 and writes why to its log.
 - **The functions share one environment.** The Python version is the nearest `.python-version`, else the nearest `requires-python`, else the version the nearest `Pipfile.lock` locked, each looked for from the function's directory up whichever file the dependencies come from: 3.12 by default, or 3.13 or 3.14. The dependencies are those of the nearest `pyproject.toml`, `Pipfile.lock`, `Pipfile` or `requirements.txt`. Every function must agree on both; a build where two differ says which.
 - **The project's root is the working directory, and first on the module path,** so `from api._http import respond` works. The project's files go with the functions, without `node_modules`, `.next`, the root `public`, `.upwind`, version control, virtual environments, caches, Node.js lockfiles and local `.env.*.local` files.
-- **A function sees the URL the client asked for.** `next.config`'s headers, redirects and rewrites, and the middleware, apply to it as to any route, and a rewrite that leads to a function hands it the original URL, as on Vercel.
+- **A function sees the URL the client asked for.** `next.config`'s headers, redirects and rewrites, and the middleware, apply to it as to any route, and a rewrite that leads to a function hands it the original URL, as on Vercel. A function answers its path even where a dynamic route of the app would match it (`api/report.py` beside `app/api/[id]/route.ts`), as on Vercel.
 - **A module is imported on its function's first request,** so a cold start imports what it serves and no more.
 - **An app without a Python Function** is built as before; its Functions carry none of this.
 
@@ -533,7 +533,7 @@ import postgres from 'postgres';
 export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
-- **A request's connections are its own.** Its queries, its transactions and the work `after()` runs once it has answered use them, and they close when the request is done. What postgres.js learns of the database's types on its first connection, later requests reuse rather than ask again.
+- **A request's connections are its own.** Its queries, its transactions and the work `after()` runs once it has answered use them, and they close when the request is done. What postgres.js learns of the database's types on its first connection, later requests reuse rather than ask again; a request that calls `sql.reserve()` asks again for the array types on each connection it opens after the call.
 - **Outside a request** — while the module is evaluated, or in a Durable Object — and in the request that made it, the client is the one your code made.
 - **The drivers are their Workers builds.** postgres.js is the build it publishes for Workers, on `cloudflare:sockets`, and `pg` gets the socket module it loads there. Drizzle, and anything else over either driver, works unchanged.
 - **postgres.js behaves there as on Node.js:** it reads `PGHOST`, `PGUSER`, `PGPASSWORD` and the rest of libpq's variables from the Function's environment, a connection with `sslmode=prefer` goes on without TLS where the server declines it, `sql.reserve()` gets a connection of its own, a method kept apart from the client (`const { unsafe } = sql`) still uses the request's connections, and a class hung on it (`sql.PostgresError`) can still be constructed and extended.

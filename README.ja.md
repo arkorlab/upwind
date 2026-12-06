@@ -456,10 +456,10 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(b'Hello from Python')
 ```
 
-- **モジュールが定義するものは、Vercel と同じように実行します。** `handler` は `BaseHTTPRequestHandler` のサブクラスで、対応する `do_<METHOD>` が無いメソッドのリクエストには 501 を返します。`app` と `application` は WSGI か ASGI のアプリケーションで、ASGI の lifespan は最初のリクエストの前に始まります。インポートに失敗したモジュールは 500 を返し、理由をログに書きます。
+- **モジュールが定義するものは、Vercel と同じように実行します。** `handler` は `BaseHTTPRequestHandler` のサブクラスで、標準ライブラリーのサーバーと同じように（`__init__`・`setup`・`do_<METHOD>`・`finish`）実行し、対応する `do_<METHOD>` が無いメソッドのリクエストには 501 を返します。`app` と `application` は WSGI か ASGI のアプリケーションで、ASGI の lifespan は最初のリクエストの前に始まります。インポートに失敗したモジュールは 500 を返し、理由をログに書きます。
 - **すべての関数が 1 つの環境を共有します。** Python のバージョンは、最も近い `.python-version`、次に最も近い `requires-python`、次に最も近い `Pipfile.lock` が固定したバージョンから決まります。どれも、依存をどのファイルから入れるかにかかわらず、関数のディレクトリーから上へ探します。既定は 3.12 で、3.13 と 3.14 も使えます。依存は、最も近い `pyproject.toml`・`Pipfile.lock`・`Pipfile`・`requirements.txt` から入れます。どちらもすべての関数で一致している必要があり、異なる場合はビルドがどの 2 つが異なるかを示します。
 - **プロジェクトのルートが作業ディレクトリーで、モジュールの検索パスの先頭です。** そのため `from api._http import respond` が動きます。関数にはプロジェクトのファイルが同梱されます。`node_modules`、`.next`、ルートの `public`、`.upwind`、バージョン管理、仮想環境、キャッシュ、Node.js のロックファイル、ローカルの `.env.*.local` は除きます。
-- **関数には、クライアントが要求した URL が届きます。** `next.config` の headers・redirects・rewrites と middleware は、ほかのルートと同じように適用されます。rewrite の先が関数の場合も、Vercel と同じく元の URL を渡します。
+- **関数には、クライアントが要求した URL が届きます。** `next.config` の headers・redirects・rewrites と middleware は、ほかのルートと同じように適用されます。rewrite の先が関数の場合も、Vercel と同じく元の URL を渡します。アプリの動的ルートが一致するパスでも、関数のパスには関数が応答します（`app/api/[id]/route.ts` と並ぶ `api/report.py`）。これも Vercel と同じです。
 - **モジュールは、その関数の最初のリクエストでインポートします。** コールドスタートでは、要求された関数だけをインポートします。
 - **Python Functions が無いアプリ**は、これまでどおりにビルドされ、Function にもこの仕組みは含まれません。
 
@@ -530,7 +530,7 @@ import postgres from 'postgres';
 export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
-- **接続はリクエストごとに専用です。** クエリ、トランザクション、応答後に `after()` が実行する処理は、そのリクエストの接続を使います。接続はリクエストの終了とともに閉じます。postgres.js が最初の接続でデータベースから取得した型の情報は、後のリクエストでも再利用し、取得し直しません。
+- **接続はリクエストごとに専用です。** クエリ、トランザクション、応答後に `after()` が実行する処理は、そのリクエストの接続を使います。接続はリクエストの終了とともに閉じます。postgres.js が最初の接続でデータベースから取得した型の情報は、後のリクエストでも再利用し、取得し直しません。ただし、`sql.reserve()` を呼んだリクエストでは、その後に開く接続のたびに配列型の情報を取得し直します。
 - **リクエストの外**（モジュールの評価中や Durable Object の中）と、クライアントを作ったリクエストの中では、コードが作ったクライアントをそのまま使います。
 - **ドライバーは Workers 向けのビルドを使います。** postgres.js は Workers 向けに公開されているビルド（`cloudflare:sockets` を使うもの）を使い、`pg` には Workers で読み込むソケットのモジュールを渡します。Drizzle など、どちらかのドライバーの上に作られたライブラリーは変更なしで動きます。
 - **postgres.js は Node.js と同じように動きます。** `PGHOST`・`PGUSER`・`PGPASSWORD` など libpq の環境変数を Function の環境から読みます。`sslmode=prefer` の接続は、サーバーが TLS を断れば TLS なしで続けます。`sql.reserve()` は専用の接続を得ます。クライアントから取り出したメソッド（`const { unsafe } = sql`）も、リクエストの接続を使います。クライアントにあるクラス（`sql.PostgresError`）は、そのまま `new` や継承に使えます。

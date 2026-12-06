@@ -96,20 +96,105 @@ function readContinuation(scan: Scan): boolean {
   return true;
 }
 
-/** Where a string that starts at `start`, after its opening quotes, ends. */
-function stringEnd(source: string, start: number, delimiter: string): number {
+/** A formatted string's prefix (`f`, `rf`, or a template string's `t`). */
+const FORMATTED = /[ft]/iu;
+
+/** What ends a string's literal text besides its quotes (`literalEnd`). */
+const PLAIN: ReadonlySet<string> = new Set();
+/** In a formatted string, a replacement field's `{`. */
+const FIELDS: ReadonlySet<string> = new Set(['{']);
+/** In a format specification, a field of its own, or the `}` that ends its field. */
+const SPECIFICATION: ReadonlySet<string> = new Set(['{', '}']);
+
+/**
+ * Where a string's literal text ends: at its closing quotes, at the line end of a one-line
+ * string, or on a character of `stops`.
+ */
+function literalEnd(
+  source: string,
+  start: number,
+  delimiter: string,
+  stops: ReadonlySet<string>,
+): number {
   let position = start;
   while (position < source.length) {
-    // A backslash escapes the next character for where a string ends, raw or not.
-    if (source[position] === '\\') {
-      position += 2;
-    } else if (source.startsWith(delimiter, position)) {
-      return position + delimiter.length;
-    } else if (delimiter.length === 1 && source[position] === '\n') {
-      return position;
-    } else {
+    const character = source.charAt(position);
+    // A backslash escapes the next character for where a string ends, raw or not; `{{` is a brace.
+    const escaped =
+      character === '\\' ||
+      (character === '{' && source[position + 1] === '{' && stops.has(character));
+    const ends =
+      (delimiter.length === 1 && character === '\n') ||
+      stops.has(character) ||
+      source.startsWith(delimiter, position);
+    if (escaped) position += 2;
+    else if (ends) return position;
+    else position += 1;
+  }
+  return source.length;
+}
+
+/** Where a string that starts at `index`, at its prefix, ends; -1 if none starts there. */
+function stringAt(source: string, index: number): number {
+  const opening = STRING_START.exec(source.slice(index, index + LONGEST_STRING_START));
+  if (opening === null || (index > 0 && WORD.test(source.charAt(index - 1)))) return -1;
+  const [prefix, delimiter = '"'] = opening;
+  const formatted = FORMATTED.test(prefix.slice(0, prefix.length - delimiter.length));
+  return stringEnd(source, index + prefix.length, delimiter, formatted);
+}
+
+/**
+ * Where a replacement field that starts at `start`, after its `{`, ends (after its `}`). Its
+ * expression may hold strings, with any quotes, the string's own included (Python 3.12, PEP 701),
+ * and brackets; a `:` outside them starts its format specification, text with fields of its own.
+ */
+function fieldEnd(source: string, start: number, delimiter: string): number {
+  let depth = 0;
+  let position = start;
+  while (position < source.length) {
+    const character = source.charAt(position);
+    const string = stringAt(source, position);
+    if (string !== -1) position = string;
+    else if (character === '#') position = lineEnd(source, position);
+    else if (OPENING.has(character)) {
+      depth += 1;
       position += 1;
-    }
+    } else if (character === '}' && depth === 0) return position + 1;
+    else if (CLOSING.has(character)) {
+      depth = Math.max(0, depth - 1);
+      position += 1;
+    } else if (character === ':' && depth === 0)
+      return specificationEnd(source, position + 1, delimiter);
+    else position += 1;
+  }
+  return source.length;
+}
+
+/** Where a format specification that starts at `start` ends: after its field's `}`. */
+function specificationEnd(source: string, start: number, delimiter: string): number {
+  let position = start;
+  while (position < source.length) {
+    position = literalEnd(source, position, delimiter, SPECIFICATION);
+    const character = source.charAt(position);
+    if (character === '{') position = fieldEnd(source, position + 1, delimiter);
+    else return character === '}' ? position + 1 : position;
+  }
+  return position;
+}
+
+function lineEnd(source: string, start: number): number {
+  const end = source.indexOf('\n', start);
+  return end === -1 ? source.length : end;
+}
+
+/** Where a string that starts at `start`, after its opening quotes, ends. */
+function stringEnd(source: string, start: number, delimiter: string, formatted: boolean): number {
+  let position = start;
+  while (position < source.length) {
+    position = literalEnd(source, position, delimiter, formatted ? FIELDS : PLAIN);
+    if (source.startsWith(delimiter, position)) return position + delimiter.length;
+    if (source.charAt(position) !== '{') return position;
+    position = fieldEnd(source, position + 1, delimiter);
   }
   return source.length;
 }
@@ -117,10 +202,8 @@ function stringEnd(source: string, start: number, delimiter: string): number {
 /** A string: kept as written, and blanked to `""` where it is not inside brackets. */
 function readString(scan: Scan): boolean {
   const { source, index } = scan;
-  const opening = STRING_START.exec(source.slice(index, index + LONGEST_STRING_START));
-  if (opening === null || (index > 0 && WORD.test(source.charAt(index - 1)))) return false;
-  const [prefix, delimiter = '"'] = opening;
-  const end = stringEnd(source, index + prefix.length, delimiter);
+  const end = stringAt(source, index);
+  if (end === -1) return false;
   scan.raw += source.slice(index, end);
   scan.flat += '""';
   if (scan.depth === 0) scan.bare += '""';
@@ -291,13 +374,33 @@ function targetEntry(targets: string): string | undefined {
   return undefined;
 }
 
+/** A `lambda`, whose parameters' defaults (`lambda x=0, app=1: x`) are no assignment's. */
+const LAMBDA = /(?<!\p{XID_Continue})lambda(?!\p{XID_Continue})/u;
+
+/** What of `text` is outside brackets. */
+function outsideBrackets(text: string): string {
+  let depth = 0;
+  let outside = '';
+  for (const character of text) {
+    if (OPENING.has(character)) {
+      if (depth === 0) outside += ' ';
+      depth += 1;
+    } else if (CLOSING.has(character)) depth = Math.max(0, depth - 1);
+    else if (depth === 0) outside += character;
+  }
+  return outside;
+}
+
 /**
  * The entry an assignment binds, plain, annotated or unpacked (`(app, settings) = make()`): a name
- * of a target before the last `=` outside brackets. A name in a call's arguments
- * (`run(app=make())`) or an annotation without a value binds nothing.
+ * of a target before the last `=` outside brackets, and before the value starts. A name in a
+ * call's arguments (`run(app=make())`), a lambda's default (`callback = lambda app=1: 0`) or an
+ * annotation without a value binds nothing.
  */
 function assignedEntry(flat: string): string | undefined {
-  const targets = splitOutsideBrackets(flat, (index) => assignsAt(flat, index)).slice(0, -1);
+  const parts = splitOutsideBrackets(flat, (index) => assignsAt(flat, index));
+  const value = parts.findIndex((part) => LAMBDA.test(outsideBrackets(part)));
+  const targets = parts.slice(0, value === -1 ? -1 : Math.min(value, parts.length - 1));
   for (const target of targets) {
     const [unannotated = ''] = splitOutsideBrackets(target, (index) => target[index] === ':');
     const found = targetEntry(unannotated);
