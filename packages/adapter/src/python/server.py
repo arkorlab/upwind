@@ -370,7 +370,10 @@ def served_handler(cls: type[http.server.BaseHTTPRequestHandler]) -> type[http.s
                         self._upwind_timed_out = True
                         raise
 
-                setattr(self, name, timed)
+                # Among the instance's own attributes, where the standard library's server finds it
+                # first, rather than through the class's `__setattr__` or a property: one with no
+                # setter still answers as it would. A method a property gives stays as it is.
+                vars(self)[name] = timed
             return True
 
         def handle_one_request(self) -> None:

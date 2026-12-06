@@ -51,6 +51,20 @@ FILES = {
                 self.end_headers()
                 self.wfile.write(data[::-1])
     """,
+    "api/property_handler.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            # A method a property with no setter gives, which the standard library's server calls.
+            @property
+            def do_GET(self):
+                return self.respond
+
+            def respond(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"from a property")
+    """,
     "api/wsgi.py": """
         def app(environ, start_response):
             body = environ["wsgi.input"].read()
@@ -592,6 +606,7 @@ ENTRIES = {
     "/api/cut_short_asgi": "api/cut_short_asgi.py",
     "/api/waits": "api/waits.py",
     "/api/handler": "api/handler.py",
+    "/api/property_handler": "api/property_handler.py",
     "/api/wsgi": "api/wsgi.py",
     "/api/asgi": "api/asgi.py",
     "/api/slow": "api/slow.py",
@@ -711,6 +726,8 @@ class ServerTest(unittest.TestCase):
         status, _, body = self.request("GET", "/internal", entry="/api/initialized", url="https://example.com/api/initialized?x=1")
         self.assertEqual((status, body), (200, b"hello world /api/initialized?x=1"))
         self.wait_for("handler-finished")
+        status, _, body = self.request("GET", "/internal", entry="/api/property_handler")
+        self.assertEqual((status, body), (200, b"from a property"))
 
     def test_keeps_a_client_that_sends_slowly_from_holding_up_other_asgi_requests(self) -> None:
         # More than the event loop's default executor has threads (32 at most).
