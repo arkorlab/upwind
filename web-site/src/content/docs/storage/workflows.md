@@ -34,7 +34,7 @@ Add a workflow written with Vercel's Workflow SDK to this Upwind (Next.js) app.
 1. Install `workflow` at version 5 or later with this project's package manager.
 2. In `next.config.ts`, wrap the existing config with `withWorkflow` from `workflow/next` (`export default withWorkflow(config)`), keeping `adapterPath` and every other setting as it is.
 3. Create `workflows/greet.ts`: a step function `shout(name: string)` that begins with the directive `'use step'` and returns `HELLO ${name.toUpperCase()}`, and an exported `greet(name: string)` that begins with `'use workflow'`, awaits `shout(name)`, awaits `sleep('1s')` from `workflow`, and returns `shout` of the first result.
-4. Create `app/api/greet/route.ts` with a `POST` that calls `start(greet, ['upwind'])` from `workflow/api` and returns `Response.json({ runId: run.runId })`.
+4. Create `app/api/greet/route.ts` with a `POST` that calls `start(greet, ['upwind'])` from `workflow/api` and returns `Response.json({ runId: run.runId })`. Anyone who can reach the route can start runs, so if the app has sign-in (`auth.ts` beside `app`, exporting `auth`), the `POST` first answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; if it has none, write the route without the check and tell me it needs one before it is deployed.
 5. Run the build script. Confirm it succeeds, that `.arkor/bundle.json` has a `workflow` entry whose `route` ends in `/.well-known/workflow/v1/flow`, and note whether the build printed the warning that the host named no World.
 
 Do not change other routes or pages. Report the files you changed, the `workflow` version installed, and the build's warnings.
@@ -74,9 +74,13 @@ export async function greet(name: string) {
 ```ts title="app/api/greet/route.ts"
 import { start } from 'workflow/api';
 
+import { auth } from '@/auth';
 import { greet } from '@/workflows/greet';
 
-export async function POST() {
+export async function POST(request: Request) {
+  // Anyone who can reach the route could start runs: signed-in users only.
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
   const run = await start(greet, ['upwind']);
   return Response.json({ runId: run.runId });
 }
@@ -121,15 +125,16 @@ The SDK builds a webhook's URL from `VERCEL_URL` on this engine, and from `local
 
 [Cloudflare Workflows](https://developers.cloudflare.com/workflows/) are classes with a `run(event, step)` method, run by Cloudflare's own durable execution engine. With Upwind you write the class in your project, a host registers it, and your app starts and controls runs through `@stayingupwind/sdk/workflow`. `upwind dev` and `upwind build` run registered classes locally, and `upwind preview` runs them from the build. No published package has this yet; build from the repository to try it.
 
-:::prompt{title="Add a Cloudflare Workflow" description="Paste into a coding agent in an Upwind app built from the repository's packages. It writes a Workflow class that waits for an approval, routes to start and approve runs, and runs it under `upwind dev`."}
-Add a Cloudflare Workflow to this Upwind app, run locally by `upwind dev`.
+:::prompt{title="Add a Cloudflare Workflow" description="Paste into a coding agent in an Upwind app built from the repository's packages, with sign-in. It writes a Workflow class that waits for an approval, routes to start, read and approve runs that check who is asking, and runs it under `upwind dev`."}
+Add a Cloudflare Workflow to this Upwind app, run locally by `upwind dev`. The Workflow binding lets the app control any run, so every route checks who is asking before it touches one.
 
-1. Confirm `upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk` are installed from the same build and that `@stayingupwind/sdk/workflow` resolves; stop and tell me if it does not (it is not in the 0.4.0 release).
+1. Confirm `upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk` are installed from the same build and that `@stayingupwind/sdk/workflow` resolves; stop and tell me if it does not (it is not in the 0.4.0 release). Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first. If `lib/admin.ts` does not exist, create it exporting `adminSession(requestHeaders: Headers)`: it returns `await auth.api.getSession({ headers: requestHeaders })` only when that session is not `null`, `session.user.emailVerified` is true, and `session.user.email`, lowercased, is one of the comma-separated addresses in `ADMIN_EMAILS` (trimmed, lowercased, empty entries ignored); otherwise `null`.
 2. Create `src/workflows/approval.ts` exporting `class Approval extends WorkflowEntrypoint` (from `cloudflare:workers`) whose `async run(event, step)` does `step.do('record', async () => ({ orderId: event.payload.orderId }))`, then `step.waitForEvent('approval', { type: 'approved', timeout: '1 hour' })`, then returns `step.do('finish', async () => ({ orderId: event.payload.orderId, approved: true }))`.
-3. Create `app/api/orders/route.ts` with a `POST` that reads `{ orderId }` from the JSON body (400 unless a non-empty string) and returns `{ id: run.id }` from `workflow.create({ params: { orderId } })`, using the default export of `@stayingupwind/sdk/workflow`. Create `app/api/orders/[id]/route.ts` with a `GET` returning `await (await workflow.get(id)).status()` and a `POST` that calls `sendEvent({ type: 'approved', payload: true })` on that instance.
-4. Start the dev server with `UPWIND_CLOUDFLARE_WORKFLOWS='[{"name":"APPROVALS","module":"src/workflows/approval.ts","className":"Approval"}]'` in its environment (not in `.env`). Wait for `http://localhost:3000/__upwind/health` to answer 200, create a run, check its status reaches `waiting`, approve it, and check its status reaches `complete`. Stop the server.
+3. Create `app/api/orders/route.ts` with a `POST` that answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; reads `{ orderId }` from the JSON body (400 unless it matches `^[\w-]{1,64}$`); creates a run with `workflow.create({ id: 'order-' + crypto.randomUUID(), params: { orderId } })`, using the default export of `@stayingupwind/sdk/workflow`; records who started it with `store.put('run:' + run.id, session.user.id)`, using the default export of `@stayingupwind/sdk/kv` as `store`; and returns `{ id: run.id }`.
+4. Create `app/api/orders/[id]/route.ts`. Its `GET` answers 401 without a session, and 404 unless `await store.get('run:' + id)` is the session's user id or `await adminSession(request.headers)` is not `null`; then it returns `await (await workflow.get(id)).status()`. Its `POST` approves: it answers 403 unless `await adminSession(request.headers)` is not `null`, then calls `sendEvent({ type: 'approved', payload: true })` on that instance. The person who started a run does not approve it.
+5. Start the dev server with `UPWIND_CLOUDFLARE_WORKFLOWS='[{"name":"APPROVALS","module":"src/workflows/approval.ts","className":"Approval"}]'` in its environment (not in `.env`). Wait for `http://localhost:3000/__upwind/health` to answer 200, and fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables). Without signing in, confirm that `POST /api/orders` answers 401, `GET /api/orders/order-x` answers 401, and `POST /api/orders/order-x` answers 403. Stop the server.
 
-Do not change other routes or configuration. Report the files you created, the statuses you saw, and every line the dev server printed starting with `upwind:`.
+Do not change other routes or configuration, and do not let any of the routes act without its check. Report the files you created, the answers you got, and every line the dev server printed starting with `upwind:`, and tell me how to try the whole flow: put my address in `ADMIN_EMAILS` in `.env.local`, sign in, start a run, and approve it.
 :::
 
 ### Write the class
@@ -188,12 +193,22 @@ Each registration becomes `functions.cloudflareWorkflows[name]`, whose main modu
 
 ```ts title="app/api/orders/route.ts"
 import { workflow } from '@stayingupwind/sdk';
+import store from '@stayingupwind/sdk/kv';
+
+import { auth } from '@/auth';
 
 export async function POST(request: Request) {
-  const { orderId } = (await request.json()) as { orderId: string };
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
+  const { orderId } = (await request.json()) as { orderId?: unknown };
+  if (typeof orderId !== 'string' || !/^[\w-]{1,64}$/.test(orderId)) {
+    return new Response('orderId is required', { status: 400 });
+  }
   const approvals = workflow<{ orderId: string }>('APPROVALS');
   if (approvals === undefined) return new Response('Approvals unavailable', { status: 503 });
-  const run = await approvals.create({ id: `order-${orderId}`, params: { orderId } });
+  const run = await approvals.create({ id: `order-${crypto.randomUUID()}`, params: { orderId } });
+  // Who started it: a route that reads or controls the run checks this first.
+  await store.put(`run:${run.id}`, session.user.id);
   return Response.json({ id: run.id }, { status: 202 });
 }
 ```
@@ -201,7 +216,13 @@ export async function POST(request: Request) {
 ```ts title="app/api/orders/[id]/approve/route.ts"
 import workflow from '@stayingupwind/sdk/workflow';
 
-export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+import { adminSession } from '@/lib/admin';
+
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // Approving is for an approver, not for whoever started the run (see Authentication).
+  if ((await adminSession(request.headers)) === null) {
+    return new Response('Forbidden', { status: 403 });
+  }
   const run = await workflow.get((await params).id);
   await run.sendEvent({ type: 'approved', payload: true });
   return Response.json(await run.status());
@@ -229,6 +250,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 - **Lookup and import start nothing.** `workflow('APPROVALS')` and the default import make no request; only an operation does.
 - **Start runs at request time**: from a Server Action or a Route Handler answering `POST`, never while a page prerenders.
 - **No credentials in your code.** Every operation goes through a binding the host scoped to your project's Workflow; you pass no account, tenant or deployment.
+- **Check who is asking before every operation.** That binding authorizes your app, not the visitor: it creates, reads and approves any run your app asks it to. A route that starts a run needs a session; a route that reads or controls one needs the run to be the visitor's (recorded when it started, as above) or the visitor to be allowed to act on any run, such as an administrator. See [Authentication](/docs/storage/auth#check-who-is-asking-where-you-write). An id in the URL is what the caller sent, not proof of anything.
 - **Not available:** streaming subscriptions to an instance, and batch deletion.
 
 ### Locally
