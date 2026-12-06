@@ -111,7 +111,7 @@ export default config;
 
 ## Upload from a Route Handler
 
-A Route Handler has no body limit of Next.js's own. Read the body and store it:
+A Route Handler has no body limit of Next.js's own, so set one yourself: count the bytes as they arrive, and stop reading past the limit. Then store what you read:
 
 ```ts title="app/api/uploads/[name]/route.ts"
 import bucket from '@stayingupwind/sdk/blob';
@@ -129,24 +129,52 @@ const INLINE_TYPES = new Set([
   'text/plain',
 ]);
 
+const MAX_BYTES = 10 * 1024 * 1024; // 10 MiB
+
+/** The body, or `null` once it passes `limit` bytes. Nothing larger is held in memory. */
+async function readAtMost(request: Request, limit: number): Promise<Uint8Array | null> {
+  // A declared length is only a claim, but one over the limit can be refused before reading.
+  if (Number(request.headers.get('content-length')) > limit) return null;
+  if (request.body === null) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 export async function PUT(request: Request, { params }: { params: Promise<{ name: string }> }) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (session === null) return new Response('Sign in first', { status: 401 });
   const { name } = await params;
   if (!/^[\w.-]{1,200}$/.test(name)) return new Response('Bad name', { status: 400 });
 
+  const body = await readAtMost(request, MAX_BYTES);
+  if (body === null) return new Response('Too large', { status: 413 });
+
   // The client chose the type: keep it only when it is one of those, and make anything else a download.
   const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
   // Under the user's own prefix: one user cannot overwrite another's file.
-  const object = await bucket.put(
-    `uploads/${session.user.id}/${name}`,
-    await request.arrayBuffer(),
-    {
-      httpMetadata: INLINE_TYPES.has(type)
-        ? { contentType: type }
-        : { contentType: 'application/octet-stream', contentDisposition: 'attachment' },
-    },
-  );
+  const object = await bucket.put(`uploads/${session.user.id}/${name}`, body, {
+    httpMetadata: INLINE_TYPES.has(type)
+      ? { contentType: type }
+      : { contentType: 'application/octet-stream', contentDisposition: 'attachment' },
+  });
   return Response.json({ key: object.key, size: object.size, etag: object.etag }, { status: 201 });
 }
 ```
@@ -159,13 +187,13 @@ $ curl -X PUT --data-binary @report.pdf -H 'content-type: application/pdf' \
 
 `$SESSION_COOKIE` is the `cookie` header of a browser signed in to the app, copied from its developer tools; without it the route answers 401.
 
-`await request.arrayBuffer()` holds the whole body in memory, which a Function has a limited amount of. For files larger than you want to hold at once, use a [multipart upload](#upload-in-parts).
+The route holds the body in memory before `put`, which a Function has a limited amount of: that is why it reads at most `MAX_BYTES`, and answers 413 past it, whatever the client declared. Never call `await request.arrayBuffer()` on a body you have not bounded. For files larger than you want to hold at once, use a [multipart upload](#upload-in-parts), with a limit on each part.
 
 :::note[Why not pass `request.body` straight to `put`?]
 R2 accepts a `ReadableStream` only when its length is known in advance. Under `upwind dev`, a request's body reaches the local bucket as a stream of unknown length, so `put` refuses it. A `string`, an `ArrayBuffer`, a typed array or a `Blob` (a `File` is one) always works.
 :::
 
-Who may upload is yours to decide. Check the session, as the route above does, and the size (`Content-Length` or the bytes you read) and the type before you `put`.
+Who may upload is yours to decide. Check the session, the size and the type before you `put`, as the route above does. Count the bytes you read rather than trusting `Content-Length`, which the client sets.
 
 ## Serve a file
 
@@ -369,15 +397,15 @@ Two more limits apply before R2's: Next.js's Server Action body limit (1 MB by d
 
 ## Troubleshooting
 
-| You see                                                                                                                                                              | Why                                                                                                          | Fix                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| `` `blob` found no storage published in this run, … ``                                                                                                               | The code runs under a plain `next dev`, `next build`, a test runner, or a deploy's build while prerendering. | Use `upwind dev` and `upwind build`; read at request time in a deployment.                    |
-| `` `blob` found 2 R2 buckets published — … — and will not choose between them ``                                                                                     | Two buckets are published.                                                                                   | Use `blob('NAME')`.                                                                           |
-| `TypeError: Provided readable stream must have a known length (request/response body or readable half of FixedLengthStream)` from `put`                              | The stream's length is not known.                                                                            | Pass `await request.arrayBuffer()` or `await file.arrayBuffer()`, or use a multipart upload.  |
-| A Server Action upload fails for larger files                                                                                                                        | Next.js's 1 MB Server Action body limit.                                                                     | Raise `experimental.serverActions.bodySizeLimit`, or upload through a Route Handler.          |
-| Files download instead of displaying, or display as text                                                                                                             | No `contentType` was stored, or it is not a type the route shows inline.                                     | Store an allowed `httpMetadata.contentType`; see [Files people upload](#files-people-upload). |
-| `list` objects have empty `httpMetadata` and `customMetadata`                                                                                                        | They are left out unless asked for.                                                                          | Pass `include: ['httpMetadata', 'customMetadata']`.                                           |
-| `Argument of type 'Headers' is not assignable …` or `Argument of type 'ReadableStream<any>' is not assignable to parameter of type 'BodyInit …'` from the type check | The bucket's types are Cloudflare's, not the DOM's.                                                          | Cast where they meet, as in [Serve a file](#serve-a-file).                                    |
+| You see                                                                                                                                                              | Why                                                                                                          | Fix                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `` `blob` found no storage published in this run, … ``                                                                                                               | The code runs under a plain `next dev`, `next build`, a test runner, or a deploy's build while prerendering. | Use `upwind dev` and `upwind build`; read at request time in a deployment.                                                                                         |
+| `` `blob` found 2 R2 buckets published — … — and will not choose between them ``                                                                                     | Two buckets are published.                                                                                   | Use `blob('NAME')`.                                                                                                                                                |
+| `TypeError: Provided readable stream must have a known length (request/response body or readable half of FixedLengthStream)` from `put`                              | The stream's length is not known.                                                                            | Read the body with a size limit, as in [Upload from a Route Handler](#upload-from-a-route-handler), or pass `await file.arrayBuffer()`, or use a multipart upload. |
+| A Server Action upload fails for larger files                                                                                                                        | Next.js's 1 MB Server Action body limit.                                                                     | Raise `experimental.serverActions.bodySizeLimit`, or upload through a Route Handler.                                                                               |
+| Files download instead of displaying, or display as text                                                                                                             | No `contentType` was stored, or it is not a type the route shows inline.                                     | Store an allowed `httpMetadata.contentType`; see [Files people upload](#files-people-upload).                                                                      |
+| `list` objects have empty `httpMetadata` and `customMetadata`                                                                                                        | They are left out unless asked for.                                                                          | Pass `include: ['httpMetadata', 'customMetadata']`.                                                                                                                |
+| `Argument of type 'Headers' is not assignable …` or `Argument of type 'ReadableStream<any>' is not assignable to parameter of type 'BodyInit …'` from the type check | The bucket's types are Cloudflare's, not the DOM's.                                                          | Cast where they meet, as in [Serve a file](#serve-a-file).                                                                                                         |
 
 ## Related
 
