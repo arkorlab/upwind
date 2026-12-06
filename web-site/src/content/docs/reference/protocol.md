@@ -7,7 +7,7 @@ sidebar: Protocol
 A deployment has two halves. The **edge** is a Worker in front of every request: it serves static files and prerendered shells from storage, runs the middleware first where it can, and decides what to hand on. The **Functions** are the app's own Workers, built by the [adapter](/docs/reference/adapter) and running `@stayingupwind/runtime`. This page is the contract between them. The constants live in [`packages/core/src/paas/protocol.ts`](https://github.com/arkorlab/upwind/blob/main/packages/core/src/paas/protocol.ts) and [`packages/core/src/request`](https://github.com/arkorlab/upwind/blob/main/packages/core/src/request/constants.ts); both sides import them. For the picture before the details, read [Requests](/docs/concepts/requests) and [Caching](/docs/concepts/caching).
 
 :::note
-Every name below is the platform's. Nothing here is an API for app code: the edge strips every client-sent header that starts with `x-arkor-`, `x-upwind-`, `x-middleware-`, `x-prerender-`, `x-nextjs-`, `x-next-`, `x-invoke-`, `cf-` or `x-forwarded-`, and the runtime strips the request headers below before Next.js sees the request.
+Every name below is the platform's. Nothing here is an API for app code: the edge strips every client-sent header that starts with `x-arkor-`, `x-upwind-`, `x-middleware-`, `x-prerender-`, `x-nextjs-`, `x-next-`, `x-invoke-`, `cf-` or `x-forwarded-` (except `x-middleware-prefetch`, which Next.js's Pages Router sends and which is left on), and the runtime strips the request headers below before Next.js sees the request.
 :::
 
 ## Request headers
@@ -67,11 +67,11 @@ Sent by a Function to the edge. The edge removes every `x-arkor-*` header before
 | `x-arkor-invalidated-revision`       | decimal                                        | Beside the tags: the scope revision the host recorded them at. A record written at or after it is untouched.                                                                                                                                                                     | 0.4.0        |
 | `x-arkor-function`                   | Function name                                  | On a `421` only. See [Misdirected requests](#misdirected-requests).                                                                                                                                                                                                              | 0.4.0        |
 | `x-arkor-routed`                     | opaque                                         | On a `421`, where the request was routed before the Function found the route elsewhere                                                                                                                                                                                           | 0.4.0        |
-| `x-arkor-header-rules-left`          | present                                        | Answer to `x-arkor-header-rules-judged`: the runtime laid none of the earlier header rules, so the edge lays the ones it judged. A runtime that does not send it laid them itself.                                                                                               | Next release |
+| `x-arkor-header-rules-left`          | `1`                                            | Answer to `x-arkor-header-rules-judged`: the runtime laid none of the earlier header rules, so the edge lays the ones it judged. A runtime that does not send it laid them itself.                                                                                               | Next release |
 | `x-arkor-header-rules-after`         | field names                                    | Beside `-left`: response fields routing set after those rules; the edge keeps them above its earlier rules and the middleware's. Always written by the runtime, even empty.                                                                                                      | Next release |
 | `x-arkor-header-rules-after-cookies` | decimal                                        | How many cookies those later fields append; the edge puts earlier cookies before that block                                                                                                                                                                                      | Next release |
 
-The edge also writes one header to clients, for debugging: `x-arkor-edge`. On a request it handed on, its value is `passthrough;reason=<reason>`, with `;fn=<Function>` for a validated request to a split deployment. `x-arkor-edge-validated: 1` says a validation request (`x-arkor-validation`, removed by the edge) was accepted.
+The edge also writes one header to clients, for debugging: `x-arkor-edge`. On a request it handed on, its value is `passthrough;reason=<reason>`, with `;m=`, `;policy=` and `;scope=` for a foreground regeneration (`reason=regenerate`), and `;fn=<Function>` for a validated request to a split deployment. `x-arkor-edge-validated: 1` says a validation request (`x-arkor-validation`, removed by the edge) was accepted.
 
 ## Request classification
 
@@ -98,7 +98,7 @@ The checks run in this order; the first that decides wins:
 1. **A static file** of the manifest, for `GET` or `HEAD`. More than one `dpl` query value, or one that does not match, is `dpl-mismatch`.
 2. **Method.** `POST` with `next-action` is `action`. Anything but `GET` and `HEAD` is `method`.
 3. **`service-worker` or `range` header**: `service-worker`, `range`.
-4. **Pages Router fallback and `_next/data`** requests.
+4. **Pages Router fallback (Next release) and `_next/data`** requests.
 5. **Path.** `/.well-known/` is `well-known`. `/_next/static/` is an `immutable-asset-candidate` when the name is hashed, else `next-internal`. Any other `/_next/` is `next-internal`.
 6. **Router headers.** `rsc: 1` without a segment prefetch is `rsc` (or `rsc-payload` where the edge can answer it). Any of `next-router-state-tree`, `next-router-prefetch`, `next-router-segment-prefetch` without `rsc: 1`, or `next-action`, is `router-header`.
 7. **Route bodies and static pages** (Next release), with their own bypass checks.
@@ -196,9 +196,9 @@ Before routing, the runtime removes `nxtP…` and `nxtI…` query keys and catch
 | ---- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | 1    | `x-arkor-middleware: 1`                        | Middleware only                                                                                 |
 | 2    | This is a middleware Function                  | `404 middleware function`                                                                       |
-| 3    | A WebSocket upgrade                            | Full handling                                                                                   |
+| 3    | A WebSocket upgrade (Next release)             | Full handling                                                                                   |
 | 4    | The route is in another Function               | `421` ([above](#misdirected-requests))                                                          |
-| 5    | `x-arkor-capture: 1`                           | Capture                                                                                         |
+| 5    | `x-arkor-capture: 1` (Next release)            | Capture                                                                                         |
 | 6    | `x-arkor-regenerate: detached`                 | Detached regeneration                                                                           |
 | 7    | `x-arkor-regenerate: foreground`               | Foreground regeneration                                                                         |
 | 8    | A prerender id or `x-arkor-resume-state: body` | Resume                                                                                          |
@@ -230,7 +230,9 @@ What a host binds to each app Function, and what the runtime publishes from it:
 | `NEXT_DEPLOYMENT_ID`                                      | text       | The deployment id                                                                                                                                                                                                           |
 | `NEXT_PRIVATE_RESPONSE_CACHE_TTL`                         | text       | `1`                                                                                                                                                                                                                         |
 
-The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'` or `'middleware'`) and `__ARKOR_FUNCTION_NAME__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`.
+A Node.js Function (next release) is configured through one variable instead, `ARKOR_NODE_RUNTIME`, from which the runtime builds these entries over the process's own environment: `ARKOR_RUNTIME` is `node-container`, `ARKOR_RESOURCES` lists only services, and the cache, prefetch, `ARKOR_MONITOR`, `ARKOR_MONITOR_TOKEN` and `ARKOR_OIDC` entries appear where the configuration names those capabilities (`ARKOR_CACHE_TOKEN` then reads `delegated`).
+
+The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__` and `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK); on `main` also `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__` and `__UPWIND_GO_PROXY__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`.
 
 ## The manifest
 

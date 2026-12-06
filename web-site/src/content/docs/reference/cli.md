@@ -171,12 +171,12 @@ upwind build [directory] [--target <cloudflare|node>]
 | ------------------- | ---------------------- | ------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `--target <target>` | `cloudflare` \| `node` | `cloudflare` | Next release | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
 
-Any other value is an error: ``--target must be `cloudflare` or `node` ``. The 0.4.0 release takes no option but `--help` and `--version`.
+Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build. The 0.4.0 release takes no option but `--help` and `--version`.
 
 ### What it does
 
-1. It finds the project's `next` package. If it is missing, it stops: ``no `next` is installed in <dir> — `upwind build` builds the project's own Next.js, so install it there first``.
-2. It finds `@stayingupwind/adapter` in the project. If it is missing (and the build is not on Vercel), it stops: ``@stayingupwind/adapter is not installed in <dir>, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant``.
+1. It finds `@stayingupwind/adapter` in the project. If it is missing (and the build is not on Vercel), it stops: ``@stayingupwind/adapter is not installed in <dir>, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant``.
+2. It finds the project's `next` package. If it is missing, it stops: ``no `next` is installed in <dir> — `upwind build` builds the project's own Next.js, so install it there first``.
 3. If the project has an [auth config](/docs/reference/auth), it writes the auth route and the development signing key.
 4. It runs `node <project's next> build <dir>` with the project as the working directory and stdio inherited. It forwards `SIGINT` and `SIGTERM` to the build.
 
@@ -191,11 +191,13 @@ The child build gets this environment, on top of the current one:
 | `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                             | Upwind's runtime cache host, unless `NEXT_ADAPTER_PATH` was already set or a host is already named.                                       | Next release |
 | `UPWIND_BUILD_TARGET`                                                                                    | The value of `--target`, when given.                                                                                                      | Next release |
 
+A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and `UPWIND_BUILD_TARGET` from this table: no storage, no split routing and no cache host.
+
 If the adapter's version is not the CLI's, the cache host is left out and the CLI warns: `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both`.
 
 ### On Vercel
 
-When `VERCEL` is set and not empty and `NEXT_ADAPTER_PATH` is not set, `upwind build` names no adapter and publishes no storage. It runs `next build` with `NEXT_ADAPTER_PATH=''` and prints:
+When `VERCEL` is set and not empty and `NEXT_ADAPTER_PATH` is not set (and the target is not `node`), `upwind build` names no adapter and publishes no storage. It runs `next build` with `NEXT_ADAPTER_PATH=''` and prints:
 
 ```console nocopy
 upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.
@@ -271,6 +273,9 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check | --crons
 
 **Warnings.** It warns when:
 
+- files of the project are newer than the build (`the build is older than N files of the project (…)`);
+- a Function was built without the runtime cache's host, so every cache read is a miss;
+- `deploy.storage` names storage: the preview binds stores of its own, empty as it starts and gone when it stops;
 - the build declares cron jobs and `--crons` was not given;
 - `--crons` was given and there are no jobs;
 - the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` has a value;
@@ -294,15 +299,15 @@ Builds the project and deploys it to a Cloudflare account of your own. It deploy
 upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key]
 ```
 
-| Option              | Type                       | Default                 | Description                                                                                             |
-| ------------------- | -------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------- |
-| `--dry-run`         | boolean                    | off                     | Print the plan and change nothing. Works without `CLOUDFLARE_API_TOKEN`; the account is then not read.  |
-| `--build-only`      | boolean                    | off                     | Build for a deploy and stop. Prints ``upwind: built <id>; deploy it with `upwind deploy --prebuilt` ``. |
-| `--prebuilt`        | boolean                    | off                     | Deploy what `--build-only` built, without building again.                                               |
-| `--env-file <file>` | path, repeatable           | none                    | Every variable in the file becomes a secret of every Function. A later file wins.                       |
-| `--keep <n>`        | integer `0`–`50`           | `deploy.keep`, else `5` | How many earlier deployments stay ready to roll back to.                                                |
-| `--message <text>`  | string, ≤ 200 UTF-16 units | none                    | A note recorded with the deployment and shown by `upwind deployments`.                                  |
-| `--reset-cache-key` | boolean                    | off                     | Give the runtime cache a new key.                                                                       |
+| Option              | Type                       | Default                 | Description                                                                                                                                        |
+| ------------------- | -------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`         | boolean                    | off                     | Build (unless `--prebuilt`), print the plan and change nothing on the account. Works without `CLOUDFLARE_API_TOKEN`; the account is then not read. |
+| `--build-only`      | boolean                    | off                     | Build for a deploy and stop. Prints ``upwind: built <id>; deploy it with `upwind deploy --prebuilt` ``.                                            |
+| `--prebuilt`        | boolean                    | off                     | Deploy what `--build-only` built, without building again.                                                                                          |
+| `--env-file <file>` | path, repeatable           | none                    | Every variable in the file becomes a secret of every Function. A later file wins.                                                                  |
+| `--keep <n>`        | integer `0`–`50`           | `deploy.keep`, else `5` | How many earlier deployments stay ready to roll back to.                                                                                           |
+| `--message <text>`  | string, ≤ 200 UTF-16 units | none                    | A note recorded with the deployment and shown by `upwind deployments`.                                                                             |
+| `--reset-cache-key` | boolean                    | off                     | Give the runtime cache a new key.                                                                                                                  |
 
 Argument errors:
 
@@ -347,16 +352,16 @@ upwind: 2 things stop this deployment:
 
 **What a deploy creates**, for a project named `shop`:
 
-| Resource                          | Names                                                                                                                                     |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Workers                           | `shop-edge`, `shop-cache`, `shop-cache-read`, `shop-prefetch`, `shop-agent`, and per deployment `shop-<deployment>-app`, `-app-2`…, `-mw` |
-| KV namespaces                     | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                       |
-| R2 buckets                        | `shop-artifacts`, and the lock bucket `upwind--shop--deploy-lock`                                                                         |
-| Storage named in `deploy.storage` | The D1 databases, KV namespaces and R2 buckets you declared                                                                               |
+| Resource                          | Names                                                                                                                                                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers                           | `shop-edge`, `shop-cache`, `shop-cache-read`, `shop-prefetch`, `shop-agent`, and per deployment `shop-<label>-app`, `-app-2`…, `-mw`, `-go-proxy`, where `<label>` is the deployment ID written as a 25-character lowercase DNS label |
+| KV namespaces                     | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                                   |
+| R2 buckets                        | `shop-artifacts`, and the lock bucket `upwind--shop--deploy-lock`                                                                                                                                                                     |
+| Storage named in `deploy.storage` | The D1 databases, KV namespaces and R2 buckets you declared                                                                                                                                                                           |
 
 The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. See [Configuration reference](/docs/reference/configuration#deploy).
 
-**Account limits to know.** Workers Paid allows 500 Workers per account and 128 variables per Worker. Cron Triggers are limited to 5 per account on Workers Free and 250 on Workers Paid, and a new trigger can take up to 15 minutes to fire.
+**Account limits to know.** The deploy checks its plan against Workers Paid's limits as Cloudflare documents them, which Upwind holds as 500 Workers per account and 128 variables per Worker. Cloudflare documents Cron Triggers as limited to 5 per account on Workers Free and 250 on Workers Paid, and says a new trigger can take up to 15 minutes to fire.
 
 ```sh
 upwind deploy --dry-run

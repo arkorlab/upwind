@@ -24,7 +24,7 @@ sidebar: SDK
 | `@stayingupwind/sdk/errors`         | `captureException`                                                 | Next release |
 | `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                      | Next release |
 
-Every subpath ships compiled JavaScript with type declarations. The package depends on `@cloudflare/workers-types` for the binding types, so no `tsconfig` change is needed. On `main` it also depends on `@types/node`, and it has an optional peer dependency on `ws >=8.22.0 <9`, which only `/websocket` uses.
+Every subpath ships compiled JavaScript with type declarations. The package depends on `@cloudflare/workers-types` for the binding types and imports them rather than assuming them as globals, so no `tsconfig` change is needed. They are Cloudflare's types, not the DOM's: a `Response`, `Headers` or `ReadableStream` a binding returns needs a cast (`as unknown as Response`, for example) before a Route Handler returns it or a DOM `Response` takes it, or `next build` fails its type check; at run time they are the same objects. To name the types in your own code, see [Types](/docs/storage/overview#types). On `main` it also depends on `@types/node`, and it has an optional peer dependency on `ws >=8.22.0 <9`, which only `/websocket` uses.
 
 ## Where bindings come from
 

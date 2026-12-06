@@ -137,7 +137,7 @@ The contracts the other packages share. Published as TypeScript source, with `si
 
 ## Private packages
 
-These are in the repository and not on npm. They reach you only inside `upwind` (next release): its build bundles `@stayingupwind/local` into `dist/`, for `upwind preview`, and writes the Workers `upwind deploy` and `upwind preview` run, from `@stayingupwind/cache` and `@stayingupwind/local`, into `dist/shipped/`. The published 0.4.0 `upwind` has no `dist/shipped/`.
+These are in the repository and not on npm. They reach you only inside `upwind` (next release): its build bundles `@stayingupwind/local` (for `upwind preview`) and `@stayingupwind/deploy` and `@stayingupwind/host` (for `upwind deploy`) into `dist/`, and writes the Workers `upwind deploy` and `upwind preview` run, made from `@stayingupwind/cache`, `@stayingupwind/edge` and `@stayingupwind/local`, into `dist/shipped/`. The published 0.4.0 `upwind` has no `dist/shipped/`.
 
 | Package                 | What it is                                                                                                                                                        | Depends on                                                                                                |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |

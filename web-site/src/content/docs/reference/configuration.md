@@ -71,7 +71,7 @@ For example:
 ```console nocopy
 @stayingupwind/adapter: upwind.json: crons.0.path: expected a path beginning with "/"
 @stayingupwind/adapter: upwind.config.ts: crons.1.schedule: invalid cron expression "0 3 * * MON": day of week: "MON" is not a number
-@stayingupwind/adapter: upwind.json: crons: /api/nightly is scheduled twice on "0 3 * * *"
+@stayingupwind/adapter: upwind.json: crons.1: /api/nightly is scheduled twice on "0 3 * * *"
 ```
 
 **Keys that are not listed below are ignored**, so a `vercel.json` full of Vercel settings is not read twice in two different ways.
@@ -97,12 +97,12 @@ The cron jobs of the deployment. Each job is an HTTP `GET` of a path of your app
 | `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. |
 | `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                             |
 
-| Rule                                     | Error message                                              |
-| ---------------------------------------- | ---------------------------------------------------------- |
-| Path does not start with `/`             | `expected a path beginning with "/"`                       |
-| Path starts with `//`                    | `expected a path, not a protocol-relative URL`             |
-| The same path twice on the same schedule | `<path> is scheduled twice on "<schedule>"`                |
-| More than 100 jobs                       | `Too big: expected array to have <=100 items` (at `crons`) |
+| Rule                                     | Error message                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------ |
+| Path does not start with `/`             | `expected a path beginning with "/"`                                           |
+| Path starts with `//`                    | `expected a path, not a protocol-relative URL`                                 |
+| The same path twice on the same schedule | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
+| More than 100 jobs                       | `Too big: expected array to have <=100 items` (at `crons`)                     |
 
 ### Schedule syntax
 

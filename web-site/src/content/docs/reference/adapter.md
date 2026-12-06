@@ -192,7 +192,7 @@ Every Function is uploaded with compatibility date `2026-09-15` and flags `nodej
 
 ## What the adapter reads from Next.js
 
-The adapter uses the stable Adapter API (`modifyConfig`, `onBuildComplete`). From the build context it reads:
+The adapter uses the stable Adapter API (`modifyConfig`, `onBuildComplete`). On `main` it also answers `getCapabilities`, which Next.js 16.5 asks once before it writes the outputs (an earlier Next.js never asks), with `{ supportsPrerenderMethodBypass: true }`: Next.js then bypasses an App Router page's prerender on `{ type: 'method', value: 'POST' }` instead of on the Server Action header and multipart body. The adapter leaves that method condition out of the bundle, because a prerender is only ever served to `GET` and `HEAD`, and refuses a build whose `bypassFor` names `GET` or `HEAD`. From the build context it reads:
 
 | Context field                                                                                                                                                         | Where it goes                                                   | Used by                                                                                                                                   |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -207,13 +207,14 @@ The adapter uses the stable Adapter API (`modifyConfig`, `onBuildComplete`). Fro
 | `outputs.*[].edgeRuntime`, `wasmAssets`                                                                                                                               | —                                                               | the edge bundle `edge.cjs` and WebAssembly modules                                                                                        |
 | `outputs.middleware` (`filePath`, `assets`, `runtime`, `config.matchers`)                                                                                             | `middleware.matchers[]`; the module into both Functions         | when the edge runs the middleware                                                                                                         |
 | `outputs.prerenders[]`: `id`, `pathname`, `route`, `routeType`, `response`, `compute`, `fallback.*`, `parentFallbackMode`, `config.allowHeader`, `config.bypassToken` | the same names; bodies and postponed state as blobs             | which shell answers a route; resume; draft mode; the lifetime a host seeds                                                                |
-| `outputs.prerenders[]`: `parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `bypassFor`, `partialFallback`                     | the same names                                                  | recorded                                                                                                                                  |
+| `outputs.prerenders[]`: `config.bypassFor`                                                                                                                            | `bypassFor` (on `main`, without a condition on the method)      | edge and runtime: a request any condition holds for is rendered rather than answered from the prerender                                   |
+| `outputs.prerenders[]`: `parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `partialFallback`                                  | the same names                                                  | recorded                                                                                                                                  |
 | `config.cacheComponents`, `partialPrefetching`, `expireTime`, `cacheLife`                                                                                             | `config.*`                                                      | recorded                                                                                                                                  |
 | `config.cacheHandler`, `cacheHandlers`                                                                                                                                | —                                                               | bundled into the Function and loaded by a patch                                                                                           |
 | `outputs.staticFiles[]`, and `public/`                                                                                                                                | `staticFiles[]`                                                 | served from storage by the edge                                                                                                           |
 | `UPWIND_ROUTE_GATES` (environment)                                                                                                                                    | `gates`                                                         | the host; see [Route gates](#route-gates)                                                                                                 |
 
-Fields neither read nor recorded are not in the bundle. Next.js 16.4 collapses the route table by default (`experimental.collapseAdapterRoutes`); the bundle carries it as written, and `@stayingupwind/core` expands it where a page has to be named (`pageRoutes`). Bundles declare `staticPagesPrivacy: 3` and, where the runtime supports inference-only AI bindings, `aiInference: 1`.
+Fields neither read nor recorded are not in the bundle. Next.js 16.4 collapses the route table by default (`experimental.collapseAdapterRoutes`); the bundle carries it as written, and `@stayingupwind/core` expands it where a page has to be named (`pageRoutes`). Bundles declare `aiInference: 1`; on `main` they also declare `routeBodyPrivacy: 2` and `staticPagesPrivacy: 3`.
 
 ## What the adapter reaches into
 
@@ -283,7 +284,7 @@ With `target: 'node'` (or `upwind build --target=node`), the build writes `.arko
 
 ## Splitting across Functions
 
-Only for a host that asks (`functions.split`) and can route between Functions. The app is built as one Function first and weighed. Within `maxMiB` and `maxCodeMiB` it stays one, as a version 1 bundle. Past either, routes are planned into as few Functions as fit, grouping routes that share code; the Pages Router stays whole. The first Function, with the most documents, is `app`; the others are `app-2`, `app-3`, … (at most 32), and the bundle is version 2.
+Only for a host that asks (`functions.split`) and can route between Functions. The app is built as one Function first and weighed. Within `maxMiB` and `maxCodeMiB` it stays one, as a version 3 bundle. Past either, routes are planned into as few Functions as fit, grouping routes that share code; the Pages Router stays whole. The first Function, with the most documents, is `app`; the others are `app-2`, `app-3`, … (at most 32), and the bundle is version 4. (Versions 1 and 2 are the same two shapes from before one-pass header references; the adapter writes 3 and 4 in 0.4.0 and on `main`. Durable Objects raise it to 5 and 6. On `main`, Containers take 7 and 8, Cloudflare Workflows 9 and 10, app Functions that need a native Node.js runtime 11 and 12, and a Go route proxy 13 and 14.)
 
 | Rule                   | Detail                                                                                                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -320,11 +321,11 @@ The build fails for a route it does not have, a route shipped as a file, any rou
 
 ## Next.js versions
 
-| Item                                | 0.4.0          | Next release                               |
-| ----------------------------------- | -------------- | ------------------------------------------ |
-| Peer range (`SUPPORTED_NEXT_RANGE`) | `>=16.2.0 <17` | `>=16.2.0 <17`                             |
-| Builds                              | 16.2 to 16.4   | 16.2 to 16.5                               |
-| Security floor (warning only)       | `16.4.1`       | `16.4.5` (`16.5.0-canary.39` for canaries) |
+| Item                                | 0.4.0                                      | Next release                               |
+| ----------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| Peer range (`SUPPORTED_NEXT_RANGE`) | `>=16.2.0 <17`                             | `>=16.2.0 <17`                             |
+| Builds                              | 16.2 to 16.4                               | 16.2 to 16.5                               |
+| Security floor (warning only)       | `16.4.1` (`16.5.0-canary.14` for canaries) | `16.4.5` (`16.5.0-canary.39` for canaries) |
 
 :::caution[0.4.0 does not build Next.js 16.5]
 The 0.4.0 adapter's peer range admits 16.5, but its patches do not match it, and the build fails:

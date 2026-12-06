@@ -101,7 +101,7 @@ npm and Bun run scripts with `run` (`npm run dev`); pnpm and Yarn use the bare n
 | `next.config.ts`     | Sets `adapterPath` to `@stayingupwind/adapter`, resolved from the project, so a plain `next build` builds the same bundle. |
 | `postcss.config.mjs` | The `@tailwindcss/postcss` plugin.                                                                                         |
 | `tsconfig.json`      | Next.js's TypeScript settings with the `@/*` path alias.                                                                   |
-| `README.md`          | How to run, build and preview the app, with its commands rewritten for your package manager.                               |
+| `README.md`          | How to run and build the app (and, on `main`, preview it), with its commands rewritten for your package manager.           |
 | `.gitignore`         | Shipped as `gitignore` and renamed when it is written.                                                                     |
 
 The `next.config.ts` it writes:
@@ -118,7 +118,7 @@ const config: NextConfig = {
 export default config;
 ```
 
-The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`, `/.arkor/` (the deployment bundle), `/.upwind/` (local storage and the development auth key), `.env*`, `*.pem`, debug logs, `*.tsbuildinfo` and `next-env.d.ts`. On `main` it also ignores `route.upwind-rust.js`, the entries Next.js generates from Rust routes.
+The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`, `/.arkor/` (the deployment bundle), `/.upwind/` (local storage and the development auth key), `.env*`, `*.pem`, debug logs, `*.tsbuildinfo` and `next-env.d.ts`. On `main` it also ignores `route.upwind-rust.js`, the Next.js route entries Upwind's adapter generates from `route.rs` files.
 
 ### `package.json`
 
@@ -164,7 +164,7 @@ There is no `start` script. See [the FAQ](/docs/resources/faq#why-is-there-no-st
 
 ### `AGENTS.md`
 
-Unless you pass `--no-agents-md`, it writes `AGENTS.md` with Next.js's own agent-rules block, the same text `create-next-app` writes. After installing, it asks the Next.js that was installed to write its own version, through `next/dist/server/lib/generate-agent-files.js`. On `main`, that also writes the upgrade-reminder block that Next.js 16.5 adds. If the installed Next.js cannot be reached, as with Yarn Plug'n'Play, it keeps its own copy and says so:
+Unless you pass `--no-agents-md`, it writes `AGENTS.md` with Next.js's own agent-rules block, the same text `create-next-app` writes. After installing, it asks the Next.js that was installed to write its own version, through `next/dist/server/lib/generate-agent-files.js`. On `main`, that also writes the upgrade-reminder block that Next.js 16.5 adds. If the installed Next.js cannot be reached, as with Yarn Plug'n'Play, it keeps its own copy and says so (on `main`; 0.4.0 ends the second line with "The first `upwind dev` a coding agent runs" and prints "brings it up to date." on a third):
 
 ```console nocopy
 AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's
@@ -190,7 +190,7 @@ See [Use with coding agents](/docs/get-started/agents).
 
 4. Make the first commit
 
-   With `--git` (the default) it runs `git init -b main`, `git add -A` and `git commit -m "Initial commit from create-upwind"`. It skips this when the target already has a `.git` or is inside a git work tree. A failure is never fatal: the half-made `.git` is removed, and the next steps say no commit was made.
+   With `--git` (the default) it runs `git init -b main`, `git add -A` and `git commit -m "Initial commit from create-upwind"`. It skips this when the target already has a `.git` or is inside a git work tree. A failure is never fatal: the half-made `.git` is removed, and the closing `Created …` line leaves out `with a first commit`.
 
 5. Print the next steps
 
