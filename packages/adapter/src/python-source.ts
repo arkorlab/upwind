@@ -155,8 +155,12 @@ function readLineEnd(scan: Scan, character: string): boolean {
   return true;
 }
 
-/** A compound statement's header: what follows its `:` on the same line is its suite. */
-const COMPOUND = /^(?:async\s+)?(?:class|def|elif|else|except|finally|for|if|try|while|with)\b/u;
+/**
+ * A compound statement's header: what follows its `:` on the same line is its suite. A keyword
+ * ends where a Python identifier would (`força` is a name, not `for`), not at an ASCII boundary.
+ */
+const COMPOUND =
+  /^(?:async\s+)?(?:class|def|elif|else|except|finally|for|if|try|while|with)(?!\p{XID_Continue})/u;
 
 /**
  * A semicolon outside brackets: the end of a statement, and another on the same line, in the
@@ -211,7 +215,7 @@ function topLevelStatements(source: string): readonly Statement[] {
   return scan.statements;
 }
 
-const DEFINITION = /^(?:async\s+)?(?:def|class)\s+(app|application|handler)\b/u;
+const DEFINITION = /^(?:async\s+)?(?:def|class)\s+(app|application|handler)(?!\p{XID_Continue})/u;
 const IMPORTED_AS = /\bas\s+(app|application|handler)\s*(?:,|\)|$)/u;
 const FROM_IMPORT = /^from\s+\S+\s+import\s+/u;
 const IMPORT = /^(?:from|import)\s/u;
