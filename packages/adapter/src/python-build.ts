@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { Entrypoint, PythonFunctionsSpec } from '@stayingupwind/core/bundle';
@@ -59,6 +59,8 @@ const LEFT_OUT_FILES: ReadonlySet<string> = new Set([
   'yarn.lock',
 ]);
 const LOCAL_ENV = /^\.env\..+\.local$/u;
+/** Any of a file's execute permissions: the artifact keeps the file executable. */
+const EXECUTABLE_BITS = 0o111;
 
 /** A build's Python Functions: the routes they add, and what answers them. */
 export interface PythonBuild {
@@ -114,7 +116,11 @@ async function projectFiles(
         !LOCAL_ENV.test(entry.name) &&
         !entry.name.endsWith('.pyc')
       ) {
-        files.push({ name, bytes: await readFile(absolute) });
+        const { mode } = await stat(absolute);
+        // A script or a binary a function runs (`subprocess`) stays executable, as in the project.
+        // eslint-disable-next-line no-bitwise -- POSIX execute permission bits are the file's mode.
+        const executable = (mode & EXECUTABLE_BITS) !== 0;
+        files.push({ name, bytes: await readFile(absolute), ...(executable && { executable }) });
       }
     }
   }

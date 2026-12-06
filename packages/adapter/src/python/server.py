@@ -9,6 +9,9 @@ listed by the build in `entries.json` beside this file: the pathname it answers,
 A request names its function in a reserved header, and its public URL in another, so that the
 function sees the URL the client asked for, whatever rewrite led to it. The function's module
 is imported on its first request and kept, so a cold start imports what it serves and no more.
+It is imported as any module is, under the name Vercel gives it (`api/x.py` is `api.x`), so a
+function that imports another's module shares it with that function; where its directory's name
+is not a module's (`api/v1.0/`), it is loaded from its file alone.
 
 What the module defines is served as Vercel's Python runtime serves it:
 
@@ -16,7 +19,8 @@ What the module defines is served as Vercel's Python runtime serves it:
   request, on the connection itself, and a method it lacks is answered 501;
 - `app` or `application`, a WSGI application (`app(environ, start_response)`), or an ASGI one
   (`async app(scope, receive, send)`, or an object whose `asgi` attribute is one), whose
-  lifespan starts before its first request and ends when the server drains.
+  lifespan starts before its first request, holding up no other function's, and ends when the
+  server drains.
 
 `app` is taken before `application`, and either before `handler`. A module that fails to import,
 or defines none of them, answers 500 and writes why to standard error.
@@ -53,9 +57,12 @@ instead of being written.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import hmac
 import http.client
 import http.server
+import importlib.abc
+import importlib.machinery
 import importlib.util
 import inspect
 import io
@@ -69,7 +76,8 @@ import sys
 import threading
 import traceback
 import urllib.parse
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
+from types import ModuleType
 from typing import Any
 
 CONTROL_TOKEN_HEADER = "x-upwind-control-token"
@@ -174,6 +182,56 @@ def module_name(file: str) -> str:
     return name.replace("/", ".")
 
 
+class EntryFinder(importlib.abc.MetaPathFinder):
+    """Finds each function's module, by the name it is imported as, at its file: one module for a
+    file, whichever function or import loads it first, under the import system's locks."""
+
+    def __init__(self, files: dict[str, str]) -> None:
+        self.files = files
+
+    def find_spec(
+        self, fullname: str, path: Sequence[str] | None = None, target: ModuleType | None = None
+    ) -> importlib.machinery.ModuleSpec | None:
+        file = self.files.get(fullname)
+        return None if file is None else importlib.util.spec_from_file_location(fullname, file)
+
+
+def same_file(module: ModuleType, path: str) -> bool:
+    file = getattr(module, "__file__", None)
+    return isinstance(file, str) and os.path.realpath(file) == os.path.realpath(path)
+
+
+def package_importable(name: str) -> bool:
+    """Whether the package a function's module is in can be imported by its name: not when a
+    directory's name is not a module's (`api/v1.0/`), nor when an installed package takes it."""
+    parent = name.rpartition(".")[0]
+    try:
+        return not parent or importlib.util.find_spec(parent) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def import_entry(name: str, path: str) -> ModuleType:
+    """A function's module: imported as any module is (`EntryFinder`), so that a function that
+    imports another's module first shares it, or else from its file alone, as Vercel loads it."""
+    if package_importable(name):
+        return importlib.import_module(name)
+    existing = sys.modules.get(name)
+    if existing is not None and same_file(existing, path):
+        return existing
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"no loader for {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
 class EntryError(Exception):
     """A function that cannot answer: its module failed to import, or defines no entry."""
 
@@ -205,14 +263,7 @@ class Entry:
             return self.loaded
 
     def _import(self) -> tuple[str, Any]:
-        name = module_name(self.file)
-        path = os.path.join(self.root, self.file)
-        spec = importlib.util.spec_from_file_location(name, path)
-        if spec is None or spec.loader is None:
-            raise EntryError(f'could not load "{self.file}"')
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
+        module = import_entry(module_name(self.file), os.path.join(self.root, self.file))
         for variable in ENTRY_NAMES:
             if hasattr(module, variable):
                 value = getattr(module, variable)
@@ -326,15 +377,33 @@ class Lifespans:
         self.thread.start()
         self.lock = threading.Lock()
         self.started: dict[int, Any] = {}
+        self.starting: dict[int, concurrent.futures.Future[Any]] = {}
 
     def run(self, coroutine: Any) -> Any:
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result()
 
     def start(self, app: Any) -> None:
+        """Starts an application's lifespan once, however many of its requests wait for it."""
+        key = id(app)
         with self.lock:
-            if id(app) in self.started:
+            if key in self.started:
                 return
-            self.started[id(app)] = self.run(self._startup(app))
+            future = self.starting.get(key)
+            if future is None:
+                future = asyncio.run_coroutine_threadsafe(self._startup(app), self.loop)
+                self.starting[key] = future
+        # Waited for outside the lock: one application's startup holds up no other's requests.
+        try:
+            started = future.result()
+        except BaseException:
+            with self.lock:
+                if self.starting.get(key) is future:
+                    del self.starting[key]
+            raise
+        with self.lock:
+            if self.starting.get(key) is future:
+                del self.starting[key]
+                self.started[key] = started
 
     async def _startup(self, app: Any) -> Any:
         received: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -761,10 +830,17 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
             if file not in by_file:
                 by_file[file] = Entry(root, file)
             self.entries[name] = by_file[file]
+        self.finder = EntryFinder({module_name(file): os.path.join(root, file) for file in by_file})
+        sys.meta_path.insert(0, self.finder)
         self.lifespans = Lifespans()
         self.condition = threading.Condition()
         self.active = 0
         self.draining = False
+
+    def server_close(self) -> None:
+        super().server_close()
+        if self.finder in sys.meta_path:
+            sys.meta_path.remove(self.finder)
 
     def begin(self) -> bool:
         with self.condition:

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -17,16 +17,18 @@ const HANDLER =
   'from http.server import BaseHTTPRequestHandler\n\nclass handler(BaseHTTPRequestHandler):\n    pass\n';
 const BLOCK = 512;
 const NAME_LENGTH = 100;
+const MODE_OFFSET = 100;
+const MODE_LENGTH = 8;
 const SIZE_OFFSET = 124;
 const SIZE_LENGTH = 12;
 const PREFIX_OFFSET = 345;
 const PREFIX_LENGTH = 155;
 const OCTAL = 8;
 
-/** The files of a tar.gz, by name. */
-function untarred(archive: Uint8Array): Map<string, string> {
+/** The files of a tar.gz, by name: what each holds, and its mode. */
+function untarredWithModes(archive: Uint8Array): Map<string, { content: string; mode: number }> {
   const tar = gunzipSync(archive);
-  const files = new Map<string, string>();
+  const files = new Map<string, { content: string; mode: number }>();
   const text = (start: number, length: number): string =>
     new TextDecoder().decode(tar.subarray(start, start + length)).split('\0', 1)[0] ?? '';
   let offset = 0;
@@ -34,11 +36,19 @@ function untarred(archive: Uint8Array): Map<string, string> {
     const prefix = text(offset + PREFIX_OFFSET, PREFIX_LENGTH);
     const name = text(offset, NAME_LENGTH);
     const size = Number.parseInt(text(offset + SIZE_OFFSET, SIZE_LENGTH).trim(), OCTAL);
+    const mode = Number.parseInt(text(offset + MODE_OFFSET, MODE_LENGTH).trim(), OCTAL);
     const start = offset + BLOCK;
-    files.set(prefix === '' ? name : `${prefix}/${name}`, text(start, size));
+    files.set(prefix === '' ? name : `${prefix}/${name}`, { content: text(start, size), mode });
     offset = start + Math.ceil(size / BLOCK) * BLOCK;
   }
   return files;
+}
+
+/** The files of a tar.gz, by name. */
+function untarred(archive: Uint8Array): Map<string, string> {
+  return new Map(
+    [...untarredWithModes(archive)].map(([name, { content }]) => [name, content] as const),
+  );
 }
 
 describe('a build with Python Functions', () => {
@@ -165,6 +175,18 @@ describe('a build with Python Functions', () => {
     expect([...files.keys()].filter((name) => !name.startsWith('.upwind-python/'))).toStrictEqual([
       'api/public/status.py',
     ]);
+  });
+
+  it('keeps a file executable that is executable in the project, and no other', async () => {
+    await write({ 'api/run.py': HANDLER, 'bin/tool.sh': '#!/bin/sh\necho ok\n' });
+    await chmod(path.join(project, 'bin/tool.sh'), 0o755);
+    const python = await build();
+    const files = untarredWithModes(
+      await readFile(path.join(outDir, 'blobs', python?.spec.artifact.sha256 ?? '')),
+    );
+
+    expect(files.get('bin/tool.sh')?.mode).toBe(0o755);
+    expect(files.get('api/run.py')?.mode).toBe(0o644);
   });
 
   it('refuses two functions that answer one path, and one its artifact would leave out', async () => {

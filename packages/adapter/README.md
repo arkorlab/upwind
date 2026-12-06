@@ -798,8 +798,9 @@ before. With one, the build (`python-build.ts`) adds:
     `node_modules`, `.next`, the root `public`, `.upwind`, virtual environments, caches, Node.js
     lockfiles, the local `.env.*.local` files, `distDir` and the adapter's output), with the
     adapter's server at `server` (`.upwind-python/server.py`) and its table of functions at
-    `.upwind-python/entries.json`. A link in the project is left out, and a function in a directory
-    left out is a build error.
+    `.upwind-python/entries.json`. A file that is executable in the project is executable (`0755`)
+    in the artifact, and every other is `0644`. A link in the project is left out, and a function in
+    a directory left out is a build error.
   - `version`: `3.12`, `3.13` or `3.14`, from the nearest `.python-version`, else the nearest
     `requires-python`, else the nearest `Pipfile.lock`'s locked version (raised to 3.12 if older),
     each looked for from the function's directory up on its own, as Vercel's Python builder chooses
@@ -833,7 +834,7 @@ hands over any request it does not own.
 **What the host provides:**
 
 - **An image** for the artifact: CPython of `version` (the slim `python` images are enough, since
-  the server uses the standard library alone), the artifact's files unpacked, and the dependencies
+  the server uses the standard library alone), the artifact's files unpacked with their modes, and the dependencies
   installed from `dependencies`, where there is one, into the interpreter's environment. The build
   imports nothing of the project's, and neither need the host.
 - **A container** that runs `python .upwind-python/server.py` from the artifact's root with
@@ -862,7 +863,9 @@ lifespan, and stop it. Each connection carries one request, the response ending 
 requests are served concurrently, each on a thread of its own.
 
 A function's module is imported on its first request and kept, once for every pathname of its
-file. `handler` is served on the connection itself, a WSGI application through `environ` and
+file, as any module is: under the name Vercel gives it (`api/x.py` is `api.x`), so a function that
+imports another's module shares it, and from its file alone where a directory's name is not a
+module's (`api/v1.0/`). An ASGI application's lifespan startup holds up no other function. `handler` is served on the connection itself, a WSGI application through `environ` and
 `start_response` (`wsgi.input` ends with the body, and `wsgi.input_terminated` says so: a chunked
 body has no `CONTENT_LENGTH`, so an application that reads only up to it reads nothing), and an ASGI
 one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, which receives
