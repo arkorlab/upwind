@@ -200,6 +200,50 @@ FILES = {
                 self.end_headers()
                 self.wfile.write(b"status")
     """,
+    "api/shared_state.py": """
+        served = []
+
+        def app(environ, start_response):
+            served.append("shared_state")
+            start_response("200 OK", [])
+            return [",".join(served).encode()]
+    """,
+    "api/imports_state.py": """
+        from api.shared_state import served
+
+        def app(environ, start_response):
+            served.append("imports_state")
+            start_response("200 OK", [])
+            return [",".join(served).encode()]
+    """,
+    "api/slow_start.py": """
+        import asyncio
+        import os
+
+        def marked(name):
+            return os.path.join(os.environ["LAZY_MARKER_DIR"], name)
+
+        async def app(scope, receive, send):
+            if scope["type"] == "lifespan":
+                await receive()
+                open(marked("slow-starting"), "w").close()
+                for _ in range(500):
+                    if os.path.exists(marked("slow-release")):
+                        break
+                    await asyncio.sleep(0.01)
+                await send({"type": "lifespan.startup.complete"})
+                await receive()
+                await send({"type": "lifespan.shutdown.complete"})
+                return
+            await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"started"})
+    """,
+    "api/v1.0/dotted.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [__name__.encode()]
+    """,
     "api/挨拶.py": """
         def app(environ, start_response):
             start_response("200 OK", [])
@@ -232,6 +276,10 @@ ENTRIES = {
     "/api/injected_wsgi": "api/injected_wsgi.py",
     "/api/injected_asgi": "api/injected_asgi.py",
     "/api/status_wsgi": "api/status_wsgi.py",
+    "/api/shared_state": "api/shared_state.py",
+    "/api/imports_state": "api/imports_state.py",
+    "/api/slow_start": "api/slow_start.py",
+    "/api/v1.0/dotted": "api/v1.0/dotted.py",
     "/api/status_handler": "api/status_handler.py",
     "/api/挨拶": "api/挨拶.py",
     "/api/waits": "api/waits.py",
@@ -386,6 +434,38 @@ class ServerTest(unittest.TestCase):
         # One module: the same state, and each request counted by it.
         self.assertEqual((first[0], second[0]), (first[0], first[0]))
         self.assertEqual(int(second[1]), int(first[1]) + 1)
+
+    def test_shares_a_module_another_function_imported_first(self) -> None:
+        self.assertEqual(self.request("GET", "/x", entry="/api/imports_state")[2], b"imports_state")
+        # The module the first function imported, not a second copy that starts over.
+        self.assertEqual(
+            self.request("GET", "/x", entry="/api/shared_state")[2], b"imports_state,shared_state"
+        )
+
+    def test_loads_a_module_whose_directory_is_no_module_name_from_its_file(self) -> None:
+        for _ in range(2):
+            status, _, body = self.request("GET", "/x", entry="/api/v1.0/dotted")
+            self.assertEqual((status, body), (200, b"api.v1.0.dotted"))
+
+    def test_starts_one_application_without_holding_up_another(self) -> None:
+        self.assertEqual(self.request("GET", "/x", entry="/api/asgi")[0], 200)
+        results: list[tuple[int, bytes]] = []
+
+        def slow() -> None:
+            status, _, body = self.request("GET", "/x", entry="/api/slow_start")
+            results.append((status, body))
+
+        thread = threading.Thread(target=slow)
+        thread.start()
+        try:
+            self.wait_for("slow-starting")
+            started = time.monotonic()
+            self.assertEqual(self.request("GET", "/x", entry="/api/asgi")[0], 200)
+            self.assertLess(time.monotonic() - started, 1.0)
+        finally:
+            open(os.path.join(self.marker, "slow-release"), "w").close()
+            thread.join()
+        self.assertEqual(results, [(200, b"started")])
 
     def test_marks_the_wsgi_input_as_ending_with_the_body(self) -> None:
         status, _, body = self.request("POST", "/x", entry="/api/terminated", body=iter([b"ab", b"cd"]))
