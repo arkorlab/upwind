@@ -471,6 +471,52 @@ FILES = {
                 await asyncio.sleep(0.01)
             open(marked("background-done"), "w").close()
     """,
+    "api/large_handler.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                # In one write, sent as the client makes room for it.
+                self.wfile.write(b"x" * (16 << 20))
+    """,
+    "api/large_wsgi.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [b"x" * (16 << 20)]
+    """,
+    "api/large_asgi.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"x" * (16 << 20)})
+    """,
+    "api/cut_short_handler.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"part")
+                raise RuntimeError("failed after a part")
+    """,
+    "api/cut_short_wsgi.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            yield b"part"
+            raise RuntimeError("failed after a part")
+    """,
+    "api/cut_short_asgi.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"part", "more_body": True})
+            raise RuntimeError("failed after a part")
+    """,
     "api/挨拶.py": """
         def app(environ, start_response):
             start_response("200 OK", [])
@@ -525,6 +571,12 @@ ENTRIES = {
     "/api/background": "api/background.py",
     "/api/status_handler": "api/status_handler.py",
     "/api/挨拶": "api/挨拶.py",
+    "/api/large_handler": "api/large_handler.py",
+    "/api/large_wsgi": "api/large_wsgi.py",
+    "/api/large_asgi": "api/large_asgi.py",
+    "/api/cut_short_handler": "api/cut_short_handler.py",
+    "/api/cut_short_wsgi": "api/cut_short_wsgi.py",
+    "/api/cut_short_asgi": "api/cut_short_asgi.py",
     "/api/waits": "api/waits.py",
     "/api/handler": "api/handler.py",
     "/api/wsgi": "api/wsgi.py",
@@ -535,6 +587,10 @@ ENTRIES = {
     "/api/none": "api/none.py",
     "/api/methodless": "api/methodless.py",
 }
+
+
+# Functions that answer 16 MiB in one write.
+LARGE = ("/api/large_handler", "/api/large_wsgi", "/api/large_asgi")
 
 
 def reading_threads() -> list[threading.Thread]:
@@ -800,6 +856,74 @@ class ServerTest(unittest.TestCase):
                     self.wait_until_active(0)
         finally:
             server.Request.timeout = idle
+
+    def test_sends_one_large_write_to_a_client_that_reads_it_slowly(self) -> None:
+        # The timeout bounds each wait for room to write, not the whole of one write.
+        idle = server.Request.timeout
+        server.Request.timeout = 0.25
+        try:
+            for entry in LARGE:
+                with self.subTest(entry=entry):
+                    connection = self.narrow_request(entry)
+                    try:
+                        started = time.monotonic()
+                        received = bytearray()
+                        unpaused = 0
+                        while chunk := connection.recv(65536):
+                            received += chunk
+                            unpaused += len(chunk)
+                            if unpaused >= 65536:
+                                # Slowly, but never so long that a send waits out the timeout.
+                                time.sleep(0.005)
+                                unpaused = 0
+                        head, _, body = bytes(received).partition(b"\r\n\r\n")
+                        self.assertEqual(head.split(b" ", 2)[1], b"200")
+                        self.assertEqual(len(body), 16 << 20)
+                        # All of it, in longer than the timeout.
+                        self.assertGreater(time.monotonic() - started, 2 * server.Request.timeout)
+                    finally:
+                        connection.close()
+                    self.wait_until_active(0)
+        finally:
+            server.Request.timeout = idle
+
+    def test_resets_a_connection_whose_response_is_cut_short(self) -> None:
+        # A response that ends with the connection is not taken for all of it when it was not.
+        idle = server.Request.timeout
+        server.Request.timeout = 0.25
+        try:
+            for entry in (*LARGE, "/api/cut_short_handler", "/api/cut_short_wsgi", "/api/cut_short_asgi"):
+                with self.subTest(entry=entry):
+                    connection = self.narrow_request(entry)
+                    try:
+                        if entry in LARGE:
+                            # A client that stops reading: the write waits past the timeout.
+                            connection.recv(1)
+                            time.sleep(4 * server.Request.timeout)
+                        with self.assertRaises(ConnectionResetError):
+                            while connection.recv(65536):
+                                pass
+                    finally:
+                        connection.close()
+                    self.wait_until_active(0)
+        finally:
+            server.Request.timeout = idle
+
+    def narrow_request(self, entry: str) -> socket.socket:
+        """A GET whose client makes little room for the response, so that the server waits on it."""
+        connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)
+        connection.settimeout(10)
+        connection.connect(("127.0.0.1", self.instance.server_address[1]))
+        connection.sendall(
+            (
+                "GET /x HTTP/1.1\r\nhost: example.com\r\n"
+                f"{server.CONTROL_TOKEN_HEADER}: {TOKEN}\r\n"
+                f"{server.ENTRY_HEADER}: {entry}\r\n"
+                f"{server.REQUEST_URL_HEADER}: http://example.com{entry}\r\n\r\n"
+            ).encode()
+        )
+        return connection
 
     def test_cancels_an_asgi_lifespan_that_failed_to_start(self) -> None:
         self.assertEqual(self.request("GET", "/x", entry="/api/lifespan_fails")[0], 500)

@@ -49,7 +49,9 @@ SIGTERM and SIGINT drain the server: it stops taking requests (503), waits up to
 those in flight, and stops. Once none is left, it first ends every ASGI lifespan, giving them 10
 seconds together; with requests still in flight after 30 seconds, it ends none.
 
-One request per connection: the response ends when the connection closes. The host keeps its
+One request per connection: the response ends when the connection closes, and one cut short (the
+function failed, or a write timed out) ends with the connection reset, so that the host does not
+take what came for all of it. The host keeps its
 side of the connection open until it has read the response: once the request's body is read, an
 end of what the host sends is taken for the client gone, and an ASGI application hears
 `http.disconnect`, as it does once its response has ended. An application's own blocking reads
@@ -79,6 +81,7 @@ import re
 import signal
 import socket
 import socketserver
+import struct
 import sys
 import threading
 import traceback
@@ -98,9 +101,10 @@ ENTRY_NAMES = ("app", "application", "handler")
 DEFAULT_PORT = 8080
 DRAIN_SECONDS = 30.0
 LIFESPAN_SHUTDOWN_SECONDS = 10.0
-# How long a connection waits on its client before it is closed: for the request, for more of
-# its body, or for room to write the response. A client that declares a body and withholds it
-# holds its threads no longer than this, as Node.js's own server ends such a request.
+# How long a connection waits on its client before it is closed, each wait on its own: for the
+# request, for more of its body, or for room to write more of the response. A client that
+# declares a body and withholds it, or stops reading the response, holds its threads no longer
+# than this: the time Node.js's own server gives a request to arrive.
 IDLE_SECONDS = 300.0
 CHUNK = 65536
 # A request target's characters (RFC 9112): visible ASCII; anything else is percent-encoded.
@@ -454,6 +458,34 @@ class Sent(io.RawIOBase):
             return view.nbytes
 
 
+class Writer(io.BufferedIOBase):
+    """A connection's file for writes, unbuffered (`wbufsize`): `write` returns once all of it is
+    sent, a `send` at a time, so that the socket's timeout bounds each wait for room to write, as it
+    bounds each read, and not the whole write (`sendall` counts it so). A write that failed is
+    kept, as the end of the connection depends on it (`Request.finish`)."""
+
+    def __init__(self, connection: socket.socket) -> None:
+        self.connection = connection
+        self.failed = False
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        view = memoryview(data).cast("B")
+        length = view.nbytes
+        try:
+            while view:
+                view = view[self.connection.send(view) :]
+        except BaseException:
+            self.failed = True
+            raise
+        return length
+
+    def fileno(self) -> int:
+        return self.connection.fileno()
+
+
 class HandlerConnection:
     """The connection as a request handler class sees it: the request, for its `setup` and `handle`
     to read again, and what it writes, sent on the connection. Anything else is the socket's."""
@@ -659,11 +691,27 @@ class Request(http.server.BaseHTTPRequestHandler):
     """One connection: the host's control requests, or a request for a function."""
 
     protocol_version = "HTTP/1.1"
-    # The socket's timeout (`StreamRequestHandler.setup`): a read or write that waits longer fails,
-    # and a function waiting on it sees the error. Only waiting on the client counts, not the time
-    # a function takes.
+    # The socket's timeout (`StreamRequestHandler.setup`): a read, or a send (`Writer`), that waits
+    # longer fails, and a function waiting on it sees the error. Only waiting on the client counts,
+    # not the time a function takes.
     timeout = IDLE_SECONDS
     server: Server
+    wfile: Writer
+    # Whether the function's response has been written to its end (`finish`).
+    ended = False
+
+    def setup(self) -> None:
+        super().setup()
+        self.wfile = Writer(self.connection)
+
+    def finish(self) -> None:
+        super().finish()
+        if getattr(self, "_headers_sent", False) and (not self.ended or self.wfile.failed):
+            # A response cut short ends with the connection reset, not closed: a close ends a
+            # response without a length, and the client would take what came for all of it.
+            with contextlib.suppress(OSError):
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                self.connection.close()
 
     def handle(self) -> None:
         # One request per connection, whatever the request asks.
@@ -803,6 +851,9 @@ class Request(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
 
         cls(HandlerConnection(self.connection, head, self.body(), send), self.client_address, self.server)  # type: ignore[arg-type]
+        # What the class wrote is its response; a write that failed is cut short (`finish`), though
+        # the standard library's server takes a timeout without raising it.
+        self.ended = True
 
     def environ(self, url: Any) -> dict[str, Any]:
         path = urllib.parse.unquote(url.path or "/", encoding="latin-1")
@@ -880,6 +931,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                 if data:
                     write(data)
             begin()
+            self.ended = True
         finally:
             close = getattr(result, "close", None)
             if close is not None:
@@ -1033,7 +1085,11 @@ class Request(http.server.BaseHTTPRequestHandler):
     def end_response(self) -> None:
         """Ends the response once the application has sent all of it, as the connection's end is
         the response's: the client does not wait for what the application does after (a background
-        task), which still holds the request until it returns."""
+        task), which still holds the request until it returns. One whose write failed, which the
+        application let pass, is cut short (`finish`)."""
+        if self.wfile.failed:
+            return
+        self.ended = True
         try:
             self.connection.shutdown(socket.SHUT_WR)
         except OSError:
