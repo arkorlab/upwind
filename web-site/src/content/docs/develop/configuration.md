@@ -14,8 +14,8 @@ The exhaustive field-by-field table, with every type and limit, is in the [confi
 - **`@stayingupwind/adapter` reads the file**, at the end of `next build`. `upwind dev` does not read it, and does not restart when it changes.
 - **Know which release you have.** `crons` and `functions` are read by 0.4.0, the release on npm. `rootRewriteHint`, `documentRewriteHint` and `deploy` are read only by the next release; 0.4.0 ignores them without a word.
 
-:::prompt{title="Add an Upwind config file with a cron job" description="Paste into a coding agent in your Next.js project. It adds upwind.jsonc with one cron job and checks that the build accepts it."}
-Add an Upwind project configuration file to this Next.js project and check that the build accepts it.
+:::prompt{title="Add an Upwind config file with a cron job" description="Paste into a coding agent in your Next.js project. It adds upwind.jsonc with one cron job and a route only a request carrying CRON_SECRET may run, and checks the build and the route."}
+Add an Upwind project configuration file to this Next.js project with one cron job, and check that the build accepts it and that only the job may run the route.
 
 1. Look for an existing `upwind.config.ts`, `upwind.jsonc`, `upwind.json` or `vercel.json` directly in the project directory (beside `next.config.*`). Upwind reads only the first of these it finds, in that order, and never merges them. If one exists, edit that file instead of creating a new one, and tell me which file it was.
 2. If none exists, create `upwind.jsonc` beside `next.config.*` with:
@@ -25,10 +25,12 @@ Add an Upwind project configuration file to this Next.js project and check that 
      "crons": [{ "path": "/api/nightly", "schedule": "0 3 * * *" }],
    }
    ```
-3. If `app/api/nightly/route.ts` does not exist, create a minimal Route Handler there that exports `GET` and returns `Response.json({ ok: true })`.
-4. Run the project's `build` script with the package manager this project already uses. Confirm that it succeeds, and that `.arkor/bundle.json` contains a `crons` entry for `/api/nightly`.
+3. If `app/api/nightly/route.ts` does not exist, create a Route Handler there that exports `GET`. The path is public, so it answers 401 unless `process.env.CRON_SECRET` is a non-empty string and `request.headers.get('authorization')` equals `` `Bearer ${process.env.CRON_SECRET}` ``. Otherwise it returns `Response.json({ ok: true })`. If the route already exists and does not check `CRON_SECRET` this way, tell me instead of changing it.
+4. Add `CRON_SECRET` with a random value of at least 32 characters to `.env.local` (create it if missing, and make sure `.env*.local` is in `.gitignore`).
+5. Run the project's `build` script with the package manager this project already uses. Confirm that it succeeds, and that `.arkor/bundle.json` contains a `crons` entry for `/api/nightly`.
+6. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, then fetch `/api/nightly` with no header and confirm 401, and with `Authorization: Bearer <the value>` and confirm 200. Stop the server.
 
-Do not add `deploy`, `rootRewriteHint` or `documentRewriteHint` unless the installed `upwind` is newer than 0.4.0. Do not import types from `@stayingupwind/adapter`. Do not change `next.config.*` or any other route. Report the file you created or edited and the build's last lines.
+Do not add `deploy`, `rootRewriteHint` or `documentRewriteHint` unless the installed `upwind` is newer than 0.4.0. Do not import types from `@stayingupwind/adapter`. Do not change `next.config.*` or any other route, and do not print the secret's value. Report the files you created or edited, the build's last lines and the two answers, and remind me that the deployment needs its own `CRON_SECRET` (see Scheduled work in the Upwind docs).
 :::
 
 ## Where the file goes
