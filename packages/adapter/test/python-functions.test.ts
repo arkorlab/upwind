@@ -76,6 +76,17 @@ describe('definesPythonEntry', () => {
       "a statement after a format specification's field that starts with a set, without a backslash",
       'label = f"{7:{{">4"}.pop()}}"; app = make()\n',
     ],
+    ['a statement after a string right after a keyword', "label = color or'#000'; app = make()\n"],
+    [
+      "a definition after a field's string right after a keyword",
+      'label = f"{color or\'#000\'}"\napp = make()\n',
+    ],
+    [
+      'a statement after a plain string right after a keyword that ends in a prefix letter',
+      'x = 1 if"{"else 2; app = make()\n',
+    ],
+    ['an annotation that is a lambda', 'app: lambda: int = make()\n'],
+    ['an annotation that is a lambda with a default', 'app: lambda x=0: int = make()\n'],
   ])('finds %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(true);
   });
@@ -107,6 +118,7 @@ describe('definesPythonEntry', () => {
     ],
     ["a lambda's defaults", 'callback = lambda x=0, app=1: None\n'],
     ["a lambda's parameter", 'handler_of = lambda request, app=None: app\n'],
+    ['an annotation that is a lambda with a default, without a value', 'app: lambda x=0: int\n'],
     [
       'a comment after an f-string that reuses its quotes',
       'label = f"{data["#"]}"  # app = make()\n',

@@ -137,11 +137,17 @@ function literalEnd(
   return source.length;
 }
 
-/** Where a string that starts at `index`, at its prefix, ends; -1 if none starts there. */
+/**
+ * Where a string that starts at `index`, at its prefix, ends; -1 if none starts there. A prefix
+ * does not start one after a name's character (the `f` of `if"…"`), but a quote always does, even
+ * right after a keyword (`color or'#000'`).
+ */
 function stringAt(source: string, index: number): number {
   const opening = STRING_START.exec(source.slice(index, index + LONGEST_STRING_START));
-  if (opening === null || (index > 0 && WORD.test(source.charAt(index - 1)))) return -1;
+  if (opening === null) return -1;
   const [prefix, delimiter = '"'] = opening;
+  if (prefix.length > delimiter.length && index > 0 && WORD.test(source.charAt(index - 1)))
+    return -1;
   const formatted = FORMATTED.test(prefix.slice(0, prefix.length - delimiter.length));
   return stringEnd(source, index + prefix.length, delimiter, formatted);
 }
@@ -377,33 +383,32 @@ function targetEntry(targets: string): string | undefined {
   return undefined;
 }
 
-/** A `lambda`, whose parameters' defaults (`lambda x=0, app=1: x`) are no assignment's. */
-const LAMBDA = /(?<!\p{XID_Continue})lambda(?!\p{XID_Continue})/u;
+/** A `lambda` keyword, at the index it is tested at. */
+const LAMBDA = /(?<!\p{XID_Continue})lambda(?!\p{XID_Continue})/uy;
 
-/** What of `text` is outside brackets. */
-function outsideBrackets(text: string): string {
-  let depth = 0;
-  let outside = '';
-  for (const character of text) {
-    if (OPENING.has(character)) {
-      if (depth === 0) outside += ' ';
-      depth += 1;
-    } else if (CLOSING.has(character)) depth = Math.max(0, depth - 1);
-    else if (depth === 0) outside += character;
-  }
-  return outside;
+/**
+ * Whether `=` assigns at each index, given in order, of a statement outside brackets: not in a
+ * lambda's parameters, between `lambda` and its `:`, where it gives a default (`lambda x=0: x`),
+ * whether the lambda is in the value or in an annotation (`app: lambda x=0: int = make()`).
+ */
+function assignments(flat: string): (index: number) => boolean {
+  let parameters = 0;
+  return (index) => {
+    LAMBDA.lastIndex = index;
+    if (LAMBDA.test(flat)) parameters += 1;
+    else if (flat[index] === ':' && parameters > 0) parameters -= 1;
+    return parameters === 0 && assignsAt(flat, index);
+  };
 }
 
 /**
  * The entry an assignment binds, plain, annotated or unpacked (`(app, settings) = make()`): a name
- * of a target before the last `=` outside brackets, and before the value starts. A name in a
- * call's arguments (`run(app=make())`), a lambda's default (`callback = lambda app=1: 0`) or an
- * annotation without a value binds nothing.
+ * of a target before the last `=` that assigns outside brackets. A name in a call's arguments
+ * (`run(app=make())`), a lambda's default (`callback = lambda app=1: 0`) or an annotation without
+ * a value binds nothing.
  */
 function assignedEntry(flat: string): string | undefined {
-  const parts = splitOutsideBrackets(flat, (index) => assignsAt(flat, index));
-  const value = parts.findIndex((part) => LAMBDA.test(outsideBrackets(part)));
-  const targets = parts.slice(0, value === -1 ? -1 : Math.min(value, parts.length - 1));
+  const targets = splitOutsideBrackets(flat, assignments(flat)).slice(0, -1);
   for (const target of targets) {
     const [unannotated = ''] = splitOutsideBrackets(target, (index) => target[index] === ':');
     const found = targetEntry(unannotated);
