@@ -13,7 +13,9 @@ import { service } from '@stayingupwind/sdk/service';
 export async function GET(request: Request) {
   const orders = service('ORDERS');
   if (orders === undefined) return new Response('Service unavailable', { status: 503 });
-  return orders.fetch(new URL('/orders', request.url).href);
+  const response = await orders.fetch(new URL('/orders', request.url).href);
+  // Cloudflare's Response type is not the DOM's that `next build` checks a Route Handler against.
+  return response as unknown as Response;
 }
 ```
 
@@ -32,7 +34,7 @@ This is in the next release: the published `@stayingupwind/sdk` 0.4.0 has neithe
 Add a Route Handler to this Upwind app that calls a private service the host publishes as `ORDERS` (replace with the binding name I give you if different).
 
 1. Confirm `@stayingupwind/sdk` is installed and that `@stayingupwind/sdk/service` resolves; stop and tell me if it does not (it is not in the 0.4.0 release).
-2. Create `app/api/orders/route.ts` with a `GET` that calls `service('ORDERS')` from `@stayingupwind/sdk/service`. When it is `undefined`, answer 503 with a JSON body `{ "error": "orders service unavailable" }`. Otherwise call `orders.fetch(new URL('/orders' + new URL(request.url).search, request.url).href)` and return its response as it is.
+2. Create `app/api/orders/route.ts` with a `GET` that calls `service('ORDERS')` from `@stayingupwind/sdk/service`. When it is `undefined`, answer 503 with a JSON body `{ "error": "orders service unavailable" }`. Otherwise call `orders.fetch(new URL('/orders' + new URL(request.url).search, request.url).href)` and return its response as it is, cast `as unknown as Response` (Cloudflare's `Response` type is not the DOM's that `next build` checks a Route Handler against).
 3. Keep the URL passed to `fetch` fully qualified, and send no credentials of your own to the service.
 4. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/api/orders`, and confirm it answers 503 (no service is published locally). Stop the server.
 
@@ -48,6 +50,7 @@ Do not change any other route, page or configuration. Report the file you create
 - **There is no default export.** A service is always chosen by name: an app that happens to have one service has not said which it means.
 - **Lookup makes no request.** `service('ORDERS')` returns the binding or `undefined`; only `fetch` reaches the service.
 - **It is Cloudflare's own `Fetcher`**, not wrapped: requests, responses and their streams pass through unchanged. See Cloudflare's [service binding HTTP API](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/http/).
+- **Its types are Cloudflare's.** `fetch` takes and returns `@cloudflare/workers-types`' `Request` and `Response`, which TypeScript does not accept as the DOM's: pass a URL string rather than your Route Handler's `request`, and cast what you return (`as unknown as Response`), or `next build` fails its type check. At run time they are the same objects.
 
 ### The URL
 
@@ -80,9 +83,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const reports = service('REPORTS');
   if (reports === undefined) return new Response('Reports unavailable', { status: 503 });
   const { id } = await params;
-  return reports.fetch(new URL(`/reports/${encodeURIComponent(id)}`, request.url).href, {
-    headers: { accept: request.headers.get('accept') ?? '*/*' },
-  });
+  const response = await reports.fetch(
+    new URL(`/reports/${encodeURIComponent(id)}`, request.url).href,
+    { headers: { accept: request.headers.get('accept') ?? '*/*' } },
+  );
+  return response as unknown as Response;
 }
 ```
 

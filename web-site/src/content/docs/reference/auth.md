@@ -24,7 +24,7 @@ sidebar: Auth
 | Node.js                       | `>=24`                                                             |
 | Dependency                    | `@stayingupwind/sdk`, for the default database                     |
 
-Better Auth and its dependencies add about 1.7 MB to the app Function in a minimal project. The route is an ordinary Route Handler, so Better Auth is evaluated only by the first request that reaches it.
+Better Auth and its dependencies add about 1.1 MB to the app Function in a minimal 0.4.0 project with `better-auth` 1.7.29, and nearly as much again when a page imports the auth config too. The route is an ordinary Route Handler, so Better Auth is evaluated only by the first request that reaches it.
 
 ## defineAuth(options)
 
@@ -56,7 +56,7 @@ export const auth = defineAuth({
 
 ### What counts as a configured signing key
 
-A signing key is configured when any of these is set. An empty string counts as unset.
+A signing key is configured when any of these is set. An empty environment variable counts as unset; in the options, any value but `undefined` counts, `''` included.
 
 | Where       | Name                                                         |
 | ----------- | ------------------------------------------------------------ |
@@ -90,16 +90,16 @@ With no OAuth credentials and no signing key, `defineAuth` adds a plugin, `upwin
 
 ### What the stand-in does
 
-| Behaviour         | Detail                                                                                                                                                                                                               |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Provider ids      | Each declared provider keeps its id and name. With none declared, there is one provider, id `upwind` (`DEV_PROVIDER_ID`), named "a provider you have not chosen yet".                                                |
-| Authorization URL | `<basePath>/fake/authorize?provider=<id>&state=<state>`, by default `/__upwind/auth/fake/authorize`                                                                                                                  |
-| The page          | `GET` without `email` answers an HTML form, "upwind is standing in for &lt;id&gt;", suggesting `dev@localhost`; `cache-control: no-store`                                                                            |
-| Signing in        | `GET` with `email` answers `302` to `<basePath>/callback/<id>?code=…&state=…`. The code is the identity, signed with HMAC-SHA-256 under the auth secret, and valid for 5 minutes.                                    |
-| The user          | `email` as typed, `emailVerified: true`, `name` from the address's local part (`jane.doe@x` → `jane doe`). Account id `<provider>:<email>`.                                                                          |
-| Refusals          | `404` with `cache-control: no-store` outside local development, when called through `auth.api` without a request, for an unknown `provider`, or with an empty `state`                                                |
-| Network           | None. The token exchange and the user-info call are function calls.                                                                                                                                                  |
-| Log line          | Once, through Better Auth's logger: `upwind is standing in for github: this project has no OAuth credentials and no AUTH_SECRET, so no request leaves this machine. Set them and the real provider answers instead.` |
+| Behaviour         | Detail                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider ids      | Each declared provider keeps its id and name. With none declared, there is one provider, id `upwind` (`DEV_PROVIDER_ID`), named "a provider you have not chosen yet".                                                                                                                                                                                                                 |
+| Authorization URL | `<basePath>/fake/authorize?provider=<id>&state=<state>`, by default `/__upwind/auth/fake/authorize`                                                                                                                                                                                                                                                                                   |
+| The page          | `GET` without `email` answers an HTML form, "upwind is standing in for &lt;name&gt;" (the provider's display name, such as `GitHub`), suggesting `dev@localhost`; `cache-control: no-store`                                                                                                                                                                                           |
+| Signing in        | `GET` with `email` answers `302` to `<basePath>/callback/<id>?code=…&state=…`. The code is the identity, signed with HMAC-SHA-256 under the auth secret, and valid for 5 minutes.                                                                                                                                                                                                     |
+| The user          | `email` as typed, `emailVerified: true`, `name` from the address's local part (`jane.doe@x` → `jane doe`). Account id `<provider>:<email>`.                                                                                                                                                                                                                                           |
+| Refusals          | `404` with `cache-control: no-store` outside local development, when called through `auth.api` without a request, for an unknown `provider`, or with an empty `state`                                                                                                                                                                                                                 |
+| Network           | None. The token exchange and the user-info call are function calls.                                                                                                                                                                                                                                                                                                                   |
+| Log line          | When the auth instance starts, through Better Auth's logger at `info` level, which Better Auth's default `warn` level does not print (set `logger: { level: 'info' }` to see it): `upwind is standing in for github: this project has no OAuth credentials and no AUTH_SECRET, so no request leaves this machine. Set them and the real provider answers instead.` (the provider ids) |
 
 The stand-in goes away as soon as any condition above stops holding, for example when you set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Your sign-in code does not change.
 
@@ -145,13 +145,14 @@ export const { GET, POST } = toNextHandler(config);
 
 Warnings the CLI prints, and keeps going:
 
-| Message                                                                                                                                                                                         | When                                                                  |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| ``upwind: <file> is not where Next.js looks for a root file — it reads them from <rootDir>, which is where `app` or `pages` is. Nothing reads it where it is, upwind included.``                | The auth config is in the root and `app` is in `src`, or the reverse. |
-| ``upwind: <config> is an auth config, but this project has no `app` directory — mount it yourself, or give the config a base path of its own and /__upwind/auth stops being upwind's to serve`` | Pages Router only.                                                    |
-| `upwind: could not write <file>, so /__upwind/auth is served by whatever is there now (<reason>)`                                                                                               | The route could not be written.                                       |
-| `upwind: could not keep a development auth secret in <file>, so sessions will not survive a restart (<reason>)`                                                                                 | `.upwind/auth/secret` could not be written.                           |
-| `upwind: could not set this project's authentication up (<reason>)`                                                                                                                             | Anything else failed.                                                 |
+| Message                                                                                                                                                                                         | When                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| ``upwind: <file> is not where Next.js looks for a root file — it reads them from <rootDir>, which is where `app` or `pages` is. Nothing reads it where it is, upwind included.``                | The auth config is in the root and `app` is in `src`, or the reverse.                                                         |
+| ``upwind: <config> is an auth config, but this project has no `app` directory — mount it yourself, or give the config a base path of its own and /__upwind/auth stops being upwind's to serve`` | Pages Router only.                                                                                                            |
+| `upwind: could not write <file>, so /__upwind/auth is served by whatever is there now (<reason>)`                                                                                               | The route could not be written.                                                                                               |
+| `upwind: could not remove <file>, and <why>`                                                                                                                                                    | A generated route had to go (its auth config is gone, or a route in the other language replaces it) and could not be removed. |
+| `upwind: could not keep a development auth secret in <file>, so sessions will not survive a restart (<reason>)`                                                                                 | `.upwind/auth/secret` could not be written.                                                                                   |
+| `upwind: could not set this project's authentication up (<reason>)`                                                                                                                             | Anything else failed.                                                                                                         |
 
 ### The development secret
 
@@ -251,7 +252,11 @@ The provider id of the stand-in when you declared no providers. Exported from bo
 ```ts
 import { createAuthClient } from '@stayingupwind/auth/client';
 
-function createAuthClient<O extends ClientOptions>(options?: O): ReturnType<typeof createAuthClient<O>>;
+// createBetterAuthClient is `createAuthClient` from 'better-auth/react'
+type ClientOptions = NonNullable<Parameters<typeof createBetterAuthClient>[0]>;
+function createAuthClient<O extends ClientOptions>(
+  options?: O,
+): ReturnType<typeof createBetterAuthClient<O>>;
 const UPWIND_AUTH_BASE_PATH: '/__upwind/auth';
 ```
 
@@ -271,7 +276,9 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 - the run is not production, and
 - `database` is the default project database (not one you configured).
 
-It runs once per database per process. If it fails, the error reaches the request, and the next request tries again. A database you configured, and every deployed database, is yours to migrate with Better Auth's CLI. The default database is the run's only D1 database, so the [SDK's rule](/docs/reference/sdk#errors) applies: with none or more than one, the first query throws.
+It runs once per database per process. If it fails, the error reaches the request, and the next request tries again. With the default options the tables are `user`, `session`, `account` and `verification`, with indexes on `session.userId`, `account.userId` and `verification.identifier`.
+
+Only `toNextHandler` migrates: `auth.api` called from a page or an action does not. Better Auth checks the schema on an instance's first query and keeps a mismatch until a migration on that instance, so in a new project a page that reads the session before any request has reached `/__upwind/auth` answers `Database schema mismatch` (`Missing tables user, session, account, verification`) until the dev server restarts. A database you configured, and every deployed database, is yours to migrate with Better Auth's CLI. The default database is the run's only D1 database, so the [SDK's rule](/docs/reference/sdk#errors) applies: with none or more than one, the first query throws.
 
 ## Environment variables
 

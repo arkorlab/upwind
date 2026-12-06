@@ -110,10 +110,10 @@ export default createAdapter({ workflowWorldModule: '/absolute/path/to/world.mjs
 The adapter registers that World from the instrumentation hook, before any route runs, where the SDK looks for it. A build with none warns:
 
 ```text nocopy
-@stayingupwind/adapter: this build uses the Workflow SDK (workflow), and the host named no World for it (`workflowWorldModule`). Unless the project's own instrumentation hook calls `setWorld()`, every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.
+@stayingupwind/adapter: this build uses the Workflow SDK (5.9.0), and the host named no World for it (`workflowWorldModule`). Unless the project's own instrumentation hook calls `setWorld()`, every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.
 ```
 
-The bundle is built all the same. If you deploy to a host with a World, the warning in your local build is expected. Otherwise, call `setWorld()` from your own `instrumentation.ts`.
+The version in parentheses is the `workflow` package's. The bundle is built all the same. If you deploy to a host with a World, the warning in your local build is expected. Otherwise, call `setWorld()` from your own `instrumentation.ts`.
 
 The SDK builds a webhook's URL from `VERCEL_URL` on this engine, and from `localhost` without it, so a host gives the workflow Function the deployment's hostname under that name.
 
@@ -175,7 +175,7 @@ A registration has the shape of a [Durable Object's](/docs/storage/durable-objec
 
 - **For a host**, pass it to `createAdapter({ cloudflareWorkflows: [...] })`. The default adapter reads `UPWIND_CLOUDFLARE_WORKFLOWS` only when no registrations are passed explicitly.
 
-Each registration becomes `functions.cloudflareWorkflows[name]`, whose main module `cloudflare-workflow.mjs` exports the class as `UpwindCloudflareWorkflow`. A bundle with Cloudflare Workflows is version 9, or 10 when the app's Functions are split; Durable Objects, Containers and the Workflow SDK can be in the same bundle.
+Each registration becomes `functions.cloudflareWorkflows[name]`, whose main module `cloudflare-workflow.mjs` exports the class as `UpwindCloudflareWorkflow`. A bundle with Cloudflare Workflows is version 9, or 10 when the app's Functions are split (or a Go Proxy's version, which carries them too); Durable Objects, Containers and the Workflow SDK can be in the same bundle.
 
 ### Start and control runs
 
@@ -261,17 +261,18 @@ Execution, the private Workflow bindings scoped to the project, adapters for the
 
 ## Troubleshooting
 
-| You see                                                                                                                     | Why                                                            | Fix                                                                                                   |
-| --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm`, …``                                                     | `workflow` is older than 5.                                    | Upgrade `workflow` to 5 or later.                                                                     |
-| `@stayingupwind/adapter: this build uses the Workflow SDK …, and the host named no World for it`                            | No `workflowWorldModule`.                                      | Expected unless you deploy to a host with a World; or call `setWorld()` in your instrumentation hook. |
-| `node:vm.… cannot run on workerd, …` at run time                                                                            | Something called `node:vm` in the workflow Function.           | Let the runtime keep `WORKFLOW_VM=quickjs`; do not set it to another engine.                          |
-| `` `workflow` found no storage published in this run, … ``                                                                  | A plain `next dev` or `next build`, or no Workflow registered. | Run `upwind dev` with `UPWIND_CLOUDFLARE_WORKFLOWS`.                                                  |
-| `` `workflow` found 2 Cloudflare Workflows published — … ``                                                                 | Two Workflows are registered.                                  | Use `workflow('NAME')`.                                                                               |
-| `upwind: could not prepare a local Cloudflare Workflow: … install @stayingupwind/adapter to run local Cloudflare Workflows` | The adapter is not installed in the project.                   | Install `@stayingupwind/adapter`.                                                                     |
-| `… install matching upwind packages with Cloudflare Workflow support`                                                       | The adapter is from an older release.                          | Install `upwind` and the adapter from the same build.                                                 |
-| `Cloudflare Workflow binding <NAME> conflicts with another local resource`                                                  | The name is also an AI binding's.                              | Rename one.                                                                                           |
-| `the Workflow bridge returned an invalid instance handle`                                                                   | The binding answered an operation without an instance id.      | Report it to whoever runs the Workflow binding, with the operation that failed.                       |
+| You see                                                                                                                     | Why                                                       | Fix                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm`, …``                                                     | `workflow` is older than 5.                               | Upgrade `workflow` to 5 or later.                                                                     |
+| `@stayingupwind/adapter: this build uses the Workflow SDK …, and the host named no World for it`                            | No `workflowWorldModule`.                                 | Expected unless you deploy to a host with a World; or call `setWorld()` in your instrumentation hook. |
+| `node:vm.… cannot run on workerd, …` at run time                                                                            | Something called `node:vm` in the workflow Function.      | Let the runtime keep `WORKFLOW_VM=quickjs`; do not set it to another engine.                          |
+| `` `workflow` found no storage published in this run, … ``                                                                  | A plain `next dev` or `next build`.                       | Run `upwind dev` with `UPWIND_CLOUDFLARE_WORKFLOWS`.                                                  |
+| `` `workflow` found no Cloudflare Workflow among the storage published in this run, … ``                                    | No Workflow is registered, or it failed to prepare.       | Set `UPWIND_CLOUDFLARE_WORKFLOWS`, and read the `upwind:` lines the dev server printed.               |
+| `` `workflow` found 2 Cloudflare Workflows published — … ``                                                                 | Two Workflows are registered.                             | Use `workflow('NAME')`.                                                                               |
+| `upwind: could not prepare a local Cloudflare Workflow: … install @stayingupwind/adapter to run local Cloudflare Workflows` | The adapter is not installed in the project.              | Install `@stayingupwind/adapter`.                                                                     |
+| `… install matching upwind packages with Cloudflare Workflow support`                                                       | The adapter is from an older release.                     | Install `upwind` and the adapter from the same build.                                                 |
+| `Cloudflare Workflow binding <NAME> conflicts with another local resource`                                                  | The name is also an AI binding's.                         | Rename one.                                                                                           |
+| `the Workflow bridge returned an invalid instance handle`                                                                   | The binding answered an operation without an instance id. | Report it to whoever runs the Workflow binding, with the operation that failed.                       |
 
 ## Related
 

@@ -185,7 +185,7 @@ upwind: firing 4 cron jobs on their schedules, in UTC — the first on "*/15 * *
 - **Written as the trigger that fires when the schedule does.** Cloudflare counts the days of the week from 1, so `0 9 * * 1` (Monday) becomes the trigger `0 9 * * 2`. Schedules that select the same minutes share one trigger.
 - **Checked before anything is deployed.** A job whose trigger Cloudflare would refuse, or would fire at other times than the schedule, fails the deploy: `the cron job of <path> on "<schedule>" would be the Cron Trigger "<trigger>", which Cloudflare fires at other times`. So does one too long for the edge to hold: `… is over the 5000 bytes the edge holds of one job; shorten its path or its schedule`.
 - **Set when the deployment gets the traffic.** The edge's version for a deployment holds its jobs; the triggers are set once that version is live. A rollback sets them back to the deployment it returns to.
-- **Cloudflare's timing.** A trigger that was just set may take up to 15 minutes to fire. An account holds 5 Cron Triggers on Workers Free and 250 on Workers Paid, across all its Workers.
+- **Cloudflare's timing.** Cloudflare documents that a trigger that was just set may take up to 15 minutes to fire, and that an account holds 5 Cron Triggers on Workers Free and 250 on Workers Paid, across all its Workers; `upwind deploy` repeats both in its output.
 - **If the triggers cannot be set**, the deployment is still live, and the run says so and fails. Deploying the live deployment again sets them.
 
 ### `CRON_SECRET`
@@ -222,26 +222,27 @@ A rollback reads `CRON_SECRET` the same way. Where neither the environment nor a
 
 ## Limits
 
-| Limit                                           | Value                                                      |
-| ----------------------------------------------- | ---------------------------------------------------------- |
-| Jobs per project                                | 100                                                        |
-| Path                                            | 512 characters, printable ASCII without spaces             |
-| One job, as the edge holds it (`upwind deploy`) | 5000 bytes                                                 |
-| Cron Triggers per Cloudflare account            | 5 on Workers Free, 250 on Workers Paid, across its Workers |
-| Delay before a new trigger fires                | Up to 15 minutes                                           |
-| Retries                                         | None                                                       |
-| Time zone                                       | UTC only                                                   |
+| Limit                                           | Value                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Jobs per project                                | 100                                                                                  |
+| Path                                            | 512 characters, printable ASCII without spaces                                       |
+| One job, as the edge holds it (`upwind deploy`) | 5000 bytes                                                                           |
+| Cron Triggers per Cloudflare account            | 5 on Workers Free, 250 on Workers Paid, across its Workers (as Cloudflare documents) |
+| Delay before a new trigger fires                | Up to 15 minutes (as Cloudflare documents)                                           |
+| Retries                                         | None                                                                                 |
+| Time zone                                       | UTC only                                                                             |
 
 ## Troubleshooting
 
-| You see                                                                              | Why                                                                                                   | Fix                                                                               |
-| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `@stayingupwind/adapter: <file>: crons.<n>.schedule: invalid cron expression …`      | The schedule is outside the dialect.                                                                  | Rewrite it as above; for both a day of the month and a weekday, declare two jobs. |
-| `@stayingupwind/adapter: <file>: crons.<n>.path: expected a path beginning with "/"` | The path is a URL, is relative, or has a space or non-ASCII character.                                | Write the path alone, percent-encoded.                                            |
-| Jobs in `vercel.json` are ignored                                                    | An `upwind.config.ts`, `upwind.jsonc` or `upwind.json` exists, and only the first file found is read. | Move the jobs into that file.                                                     |
-| The route answers 401 to every firing                                                | `CRON_SECRET` is not in `deploy.secrets`, or has no value when deploying.                             | Name it in `deploy.secrets` and set it.                                           |
-| A job did not run right after deploying                                              | Cloudflare may take up to 15 minutes to start a new trigger.                                          | Wait; check the edge's logs for `upwind cron:` lines.                             |
-| `upwind deploy` fails on the account's Cron Triggers                                 | The account is at its limit.                                                                          | Remove triggers from other Workers, merge schedules, or move to Workers Paid.     |
+| You see                                                                                                                 | Why                                                                                                                          | Fix                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `@stayingupwind/adapter: <file>: crons.<n>.schedule: invalid cron expression …`                                         | The schedule is outside the dialect.                                                                                         | Rewrite it as above; for both a day of the month and a weekday, declare two jobs. |
+| `@stayingupwind/adapter: <file>: crons.<n>.path: expected a path beginning with "/"`                                    | The path is a URL, is relative, or has a space or non-ASCII character.                                                       | Write the path alone, percent-encoded.                                            |
+| `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified …` during the build | The project's `package.json` has no `"type"`, so Node.js reparses `upwind.config.ts` as an ES module once it finds `export`. | Nothing: the jobs are read all the same.                                          |
+| Jobs in `vercel.json` are ignored                                                                                       | An `upwind.config.ts`, `upwind.jsonc` or `upwind.json` exists, and only the first file found is read.                        | Move the jobs into that file.                                                     |
+| The route answers 401 to every firing                                                                                   | `CRON_SECRET` is not in `deploy.secrets`, or has no value when deploying.                                                    | Name it in `deploy.secrets` and set it.                                           |
+| A job did not run right after deploying                                                                                 | Cloudflare may take up to 15 minutes to start a new trigger.                                                                 | Wait; check the edge's logs for `upwind cron:` lines.                             |
+| `upwind deploy` fails on the account's Cron Triggers                                                                    | The account is at its limit.                                                                                                 | Remove triggers from other Workers, merge schedules, or move to Workers Paid.     |
 
 ## Related
 

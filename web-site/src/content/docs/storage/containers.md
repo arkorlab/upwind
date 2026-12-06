@@ -21,7 +21,7 @@ Add a Container to this Next.js app, behind a Durable Object run locally by Upwi
 
 1. Create `container/Dockerfile` for a minimal HTTP server listening on port 8080 that answers `GET /` with a short text (any small base image is fine; build it for `linux/amd64`).
 2. Create `src/objects/jobs.ts` exporting `class Jobs extends DurableObject` (from `cloudflare:workers`) with a `fetch(request)` that: answers 500 if `this.ctx.container` is undefined; calls `this.ctx.container.start()` with no options when `running` is false; then forwards the request with `this.ctx.container.getTcpPort(8080).fetch(request)`, retrying every 250 ms for up to 10 seconds while the port is not answering yet.
-3. Create `app/api/jobs/route.ts` with a `GET` that gets `durableObject<Jobs>('JOBS')` from `@stayingupwind/sdk` (type-only import of `Jobs`), answers 503 when it is `undefined`, and otherwise returns `jobs.getByName('default').fetch(request)`.
+3. Create `app/api/jobs/route.ts` with a `GET` that gets `durableObject<Jobs>('JOBS')` from `@stayingupwind/sdk` (type-only import of `Jobs`), answers 503 when it is `undefined`, and otherwise returns `await jobs.getByName('default').fetch(request.url, { headers: request.headers })` cast `as unknown as Response` (Cloudflare's `Request` and `Response` types are not the DOM's that `next build` checks a Route Handler against).
 4. Start the dev server with this registration in its environment (not in `.env`): `UPWIND_DURABLE_OBJECTS='[{"name":"JOBS","module":"src/objects/jobs.ts","className":"Jobs","container":{"image":{"dockerfile":"container/Dockerfile"},"instanceType":"lite","maxInstances":1}}]'`. Keep any registrations the project already uses in the same array. Wait for `http://localhost:3000/__upwind/health` to answer 200 — the first start builds the image and can take minutes — then fetch `http://localhost:3000/api/jobs` and confirm it returns the container's text. Stop the server.
 
 Do not change other routes or configuration. Report the files you created, how long the first start took, and every line the dev server printed starting with `upwind:`.
@@ -58,7 +58,7 @@ Add `container` to a Durable Object registration:
 - **An image reference** is at most 2048 characters, starts with a letter or digit, and holds only letters, digits, `_`, `.`, `:`, `/`, `@` and `-`. It is a reference, not a URL: `://` is refused.
 - **`image` is one or the other**: `{ dockerfile, buildContext? }` or `{ reference }`.
 
-Pass the registration as you pass any: in `UPWIND_DURABLE_OBJECTS` for `upwind dev` and `upwind build`, or in `createAdapter({ durableObjects })` for a host. A bundle with a Container registration is version 7, or 8 when the app's Functions are split, so a host that does not support Containers refuses it rather than publishing the object without its container.
+Pass the registration as you pass any: in `UPWIND_DURABLE_OBJECTS` for `upwind dev` and `upwind build`, or in `createAdapter({ durableObjects })` for a host. A bundle with a Container registration is version 7, or 8 when the app's Functions are split (one that also has Cloudflare Workflows or a Go Proxy takes their later version, which carries Containers too), so a host that does not support Containers refuses it rather than publishing the object without its container.
 
 ## Write the class
 
@@ -98,7 +98,9 @@ import type { Jobs } from '@/src/objects/jobs';
 export async function GET(request: Request) {
   const jobs = durableObject<Jobs>('JOBS');
   if (jobs === undefined) return new Response('Jobs unavailable', { status: 503 });
-  return jobs.getByName('default').fetch(request);
+  const response = await jobs.getByName('default').fetch(request.url, { headers: request.headers });
+  // Cloudflare's Response type is not the DOM's that `next build` checks a Route Handler against.
+  return response as unknown as Response;
 }
 ```
 
@@ -165,14 +167,14 @@ What is recognised as a native load, how the artifact is packaged, and what a No
 
 ## Troubleshooting
 
-| You see                                                                                          | Why                                                                     | Fix                                                                     |
-| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `upwind: could not prepare Container JOBS; … Ensure Docker is running.` then `Docker failed (…)` | Docker is not running, the build failed, or the pull was refused.       | Start Docker; run the printed build yourself to see the whole log.      |
-| `… Container Dockerfile and build context must be inside the project`                            | A path resolves outside the project, through a link for example.        | Keep the Dockerfile and context in the project.                         |
-| `durableObject('JOBS')` is `undefined` while other objects work                                  | That Container failed to prepare.                                       | Read the `upwind:` line above; fix and save the Dockerfile, or restart. |
-| The first request to the object fails, later ones work                                           | The port was not listening yet.                                         | Retry until it answers, as in the class above.                          |
-| Slow first start                                                                                 | The image is being built, for amd64, under emulation on an Arm machine. | Wait; Docker's build cache makes the next start faster.                 |
-| An invalid registration error naming `container`                                                 | A field breaks the rules above.                                         | Fix the JSON.                                                           |
+| You see                                                                                          | Why                                                                                                                              | Fix                                                                     |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `upwind: could not prepare Container JOBS; … Ensure Docker is running.` then `Docker failed (…)` | Docker is not running, the build failed, or the pull was refused.                                                                | Start Docker; run the printed build yourself to see the whole log.      |
+| `… Container Dockerfile and build context must be inside the project`                            | A path resolves outside the project, through a link for example, or the Dockerfile is not a file or the context not a directory. | Keep the Dockerfile and context in the project.                         |
+| `durableObject('JOBS')` is `undefined` while other objects work                                  | That Container failed to prepare.                                                                                                | Read the `upwind:` line above; fix and save the Dockerfile, or restart. |
+| The first request to the object fails, later ones work                                           | The port was not listening yet.                                                                                                  | Retry until it answers, as in the class above.                          |
+| Slow first start                                                                                 | The image is being built, for amd64, under emulation on an Arm machine.                                                          | Wait; Docker's build cache makes the next start faster.                 |
+| An invalid registration error naming `container`                                                 | A field breaks the rules above.                                                                                                  | Fix the JSON.                                                           |
 
 ## Related
 
