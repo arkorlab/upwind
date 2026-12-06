@@ -9,9 +9,20 @@ description: Run Cloudflare Workers AI models from routes and Durable Objects wi
 ```ts title="app/api/summarise/route.ts"
 import ai from '@stayingupwind/sdk/ai';
 
+import { auth } from '@/auth';
+import { takeModelCall } from '@/lib/model-calls';
+
 export async function POST(request: Request) {
+  // Every call is billed: signed-in users only, and so many a day (see Limit who can run a model).
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
   const { text } = (await request.json()) as { text?: unknown };
-  if (typeof text !== 'string') return new Response('text is required', { status: 400 });
+  if (typeof text !== 'string' || text.length === 0 || text.length > 20_000) {
+    return new Response('text must be 1 to 20000 characters', { status: 400 });
+  }
+  if (!(await takeModelCall(session.user.id))) {
+    return new Response('Daily limit reached', { status: 429 });
+  }
   const result = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
     prompt: `Summarise in one sentence:\n\n${text}`,
   });
@@ -27,16 +38,17 @@ export async function POST(request: Request) {
 
 - **For real inference in development:** a Cloudflare account, its account ID, and an API token with Workers AI access and the Worker preview permissions Wrangler's remote-binding session needs. Inference runs on your account and is billed to it.
 - **Without an account** you can still declare a binding, write and run the code; every call answers with a clear error saying how to opt in.
+- **Sign-in, for any route other people can reach.** A model call is billed to whoever's account runs it, so a route that calls one answers only signed-in users, up to a limit each: see [Limit who can run a model](#limit-who-can-run-a-model). The examples here use [Authentication](/docs/storage/auth) for the session.
 
-:::prompt{title="Add a Workers AI route" description="Paste into a coding agent in an app that runs `upwind dev`. It adds a POST route that runs a model, checks the opt-in error locally, and, if credentials are present, a real call."}
-Add a Workers AI route to this Next.js app using Upwind's AI capability.
+:::prompt{title="Add a Workers AI route" description="Paste into a coding agent in an app that runs `upwind dev` and has sign-in. It adds a POST route that runs a model for signed-in users only, up to a daily limit each, and checks that it refuses everyone else."}
+Add a Workers AI route to this Next.js app using Upwind's AI capability. Every model call is billed, so the route must answer only signed-in users, up to a limit each.
 
-1. Confirm `package.json` runs `upwind dev` and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing.
-2. Create `app/api/generate/route.ts` with only a `POST` handler. It reads `{ prompt }` from the JSON body, answers 400 unless `prompt` is a non-empty string of at most 4000 characters, then calls `ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt })` with the default export of `@stayingupwind/sdk/ai` and returns `Response.json(result)`. Catch errors and answer 503 with the error's message.
-3. Start the dev server with `UPWIND_AI_BINDINGS='["INFERENCE"]'` in its environment (not in `.env`). Wait for `http://localhost:3000/__upwind/health` to answer 200, `POST` `{"prompt":"Say hello"}` to `/api/generate`, and confirm the answer is 503 with a message starting `Workers AI is disabled locally`. Stop the server.
-4. Only if `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are already set in this shell: start the dev server again with the same variable and `--remote-ai` after the dev command (for example `pnpm dev --remote-ai`), repeat the request once, and confirm a 200 with a `response`. This makes one billed call on that account; skip it otherwise.
+1. Confirm `package.json` runs `upwind dev` and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing. Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first.
+2. Create `lib/model-calls.ts` exporting `takeModelCall(userId: string): Promise<boolean>`, using the default export of `@stayingupwind/sdk/db`. Once per process (a memoised promise, forgotten if it fails) it runs `create table if not exists model_calls (user_id text not null, day text not null, calls integer not null, primary key (user_id, day))`. Then it runs `insert into model_calls (user_id, day, calls) values (?, date('now'), 1) on conflict (user_id, day) do update set calls = calls + 1 returning calls` with `.bind(userId).first<number>('calls')`, and returns whether the result is not null and at most 50.
+3. Create `app/api/generate/route.ts` with only a `POST` handler that, in this order: answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; reads `{ prompt }` from the JSON body and answers 400 unless it is a non-empty string of at most 4000 characters; answers 429 unless `await takeModelCall(session.user.id)` is true; then calls `ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt })` with the default export of `@stayingupwind/sdk/ai` and returns `Response.json(result)`, answering 503 with the error's message if the call throws.
+4. Start the dev server with `UPWIND_AI_BINDINGS='["INFERENCE"]'` in its environment (not in `.env`). Wait for `http://localhost:3000/__upwind/health` to answer 200, and fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables). Then `POST` `{"prompt":"Say hello"}` to `/api/generate` without signing in, and confirm the answer is 401. Stop the server.
 
-Do not call the route in a loop, do not call it during the build, and do not write credentials to any file. Report the files you created and the answers you got.
+Do not call the route in a loop, do not call it during the build, do not make it answer without a session, and do not write credentials to any file. Report the files you created and the answers you got, and tell me how to try a real call: sign in, then run the dev script with `--remote-ai` and `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set; each call is billed to that account.
 :::
 
 ## Declare a binding
@@ -113,8 +125,19 @@ With `stream: true`, the result is a stream of server-sent events, which a Route
 ```ts title="app/api/chat/route.ts"
 import ai from '@stayingupwind/sdk/ai';
 
+import { auth } from '@/auth';
+import { takeModelCall } from '@/lib/model-calls';
+
 export async function POST(request: Request) {
-  const { prompt } = (await request.json()) as { prompt: string };
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
+  const { prompt } = (await request.json()) as { prompt?: unknown };
+  if (typeof prompt !== 'string' || prompt.length === 0 || prompt.length > 4000) {
+    return new Response('prompt must be 1 to 4000 characters', { status: 400 });
+  }
+  if (!(await takeModelCall(session.user.id))) {
+    return new Response('Daily limit reached', { status: 429 });
+  }
   const stream = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt, stream: true });
   // The cast is for TypeScript: the SDK's `ReadableStream` type is Cloudflare's, not the DOM's.
   return new Response(stream as unknown as ReadableStream, {
@@ -126,6 +149,59 @@ export async function POST(request: Request) {
 ### Call it at request time
 
 A model call costs money and takes seconds, so make it only where a visitor asked for it: a `POST` Route Handler or a Server Action. Never during prerendering — a build always has AI disabled, so a page that calls a model while it prerenders fails the build. In a Server Component, `await connection()` from `next/server` first, under `<Suspense>`.
+
+## Limit who can run a model
+
+Every call is billed to the account that runs it, and a Route Handler or a Server Action is public: anyone who can reach the app can send it requests, as many as they like. A route that runs a model for anyone runs it at your expense for anyone. Before a route that calls a model can be reached by other people — deployed, or a development server others can reach — put two checks in front of the call:
+
+- **Sign-in.** Answer 401 unless the request has a session. With [Authentication](/docs/storage/auth), that is `auth.api.getSession({ headers: request.headers })` in a Route Handler, or `{ headers: await headers() }` in a Server Action.
+- **A limit for each user.** Sign-in alone caps nothing when anyone can sign up. Count each user's calls and answer 429 past a limit.
+
+The count can live in the project's [database](/docs/storage/database). One statement adds the call and returns the day's total, so two requests at once cannot both slip under the limit:
+
+```ts title="lib/model-calls.ts"
+import db from '@stayingupwind/sdk/db';
+
+const DAILY_LIMIT = 50;
+
+let ready: Promise<unknown> | undefined;
+
+function ensureTable() {
+  ready ??= db
+    .prepare(
+      `create table if not exists model_calls (
+        user_id text not null,
+        day text not null,
+        calls integer not null,
+        primary key (user_id, day)
+      )`,
+    )
+    .run()
+    .catch((error: unknown) => {
+      ready = undefined; // the next call tries again
+      throw error;
+    });
+  return ready;
+}
+
+/** Counts one model call for this user today, and says whether it is within the limit. */
+export async function takeModelCall(userId: string): Promise<boolean> {
+  await ensureTable();
+  const calls = await db
+    .prepare(
+      `insert into model_calls (user_id, day, calls) values (?, date('now'), 1)
+       on conflict (user_id, day) do update set calls = calls + 1
+       returning calls`,
+    )
+    .bind(userId)
+    .first<number>('calls');
+  return calls !== null && calls <= DAILY_LIMIT;
+}
+```
+
+- **Count after checking the request, before calling the model.** A request refused as malformed uses none of the allowance; a model call that fails part way has cost all the same, so it counts.
+- **A refused request counts too**, so someone who keeps trying past the limit stays past it. The count starts again at midnight UTC: `date('now')` is a UTC date.
+- **One limit per user caps one account, not many.** Where anyone can sign up, count a second row for the whole app (a fixed `user_id` such as `'*'`) the same way, with its own limit.
 
 ## What the capability refuses
 
@@ -192,7 +268,7 @@ Importing the SDK in a test is safe: the default export resolves nothing until `
 
 ## Deploy
 
-A host that offers Workers AI publishes the binding under a name in each Function, and the SDK reads it as it reads local storage. `upwind deploy`, which is in the next release, binds no AI binding, so the default export throws in a deployment it made: AI on your own Cloudflare account through `upwind deploy` is not available yet. The native Node.js target has no AI binding.
+A host that offers Workers AI publishes the binding under a name in each Function, and the SDK reads it as it reads local storage. Calls are then billed to the host's account, so a deployed route needs the sign-in and the limit in [Limit who can run a model](#limit-who-can-run-a-model). `upwind deploy`, which is in the next release, binds no AI binding, so the default export throws in a deployment it made: AI on your own Cloudflare account through `upwind deploy` is not available yet. The native Node.js target has no AI binding.
 
 ## Troubleshooting
 

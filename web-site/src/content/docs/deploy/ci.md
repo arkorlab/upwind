@@ -37,17 +37,17 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12 # your pnpm major; leave out if package.json has "packageManager"
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arkor
           path: .arkor
@@ -56,11 +56,12 @@ jobs:
           retention-days: 7
 ```
 
+- **Every action is pinned to a full commit SHA**, with its release in a trailing comment. A tag such as `v7` can be moved to other code by the action's publisher, or by anyone who compromises the publisher; a commit cannot. These are the commits Upwind's own workflows use. Let Dependabot (`package-ecosystem: github-actions`) or Renovate propose newer ones, and read what changed before you take one.
 - **`cache: pnpm`** caches pnpm's store between runs. `pnpm/action-setup` must come before `actions/setup-node` for it to find pnpm.
 - **`include-hidden-files: true`** is needed because `.arkor` starts with a dot, and `actions/upload-artifact` leaves hidden files out by default. A bundle with missing blobs cannot be served.
 - **`.next/` and `node_modules/` are not needed** by a host: `.arkor/` holds the bundled Functions and every file they serve.
 
-With npm, Yarn or Bun, drop `pnpm/action-setup`, set `cache` to `npm` or `yarn` (or use `oven-sh/setup-bun` for Bun), and replace the install and build commands with `npm ci && npm run build`, `yarn install --immutable && yarn build`, or `bun install --frozen-lockfile && bun run build`.
+With npm, Yarn or Bun, drop `pnpm/action-setup`, set `cache` to `npm` or `yarn` (or use `oven-sh/setup-bun`, pinned to a commit in the same way, for Bun), and replace the install and build commands with `npm ci && npm run build`, `yarn install --immutable && yarn build`, or `bun install --frozen-lockfile && bun run build`.
 
 ## Test the build with `upwind preview --check` :badge[Next release]{tone="next"}
 
@@ -118,11 +119,11 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
@@ -131,7 +132,7 @@ jobs:
       - run: pnpm exec upwind preview --check
         env:
           AUTH_SECRET: ci-preview-only
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arkor
           path: .arkor
@@ -147,17 +148,17 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
       # No install scripts: no dependency's code runs where the token is.
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arkor
           path: .arkor
@@ -174,6 +175,7 @@ Why each piece is there:
 - **The deploy job still installs.** `--prebuilt` reads your `upwind.config.ts` through the project's own `@stayingupwind/adapter`, so it needs the checkout and `node_modules`; it does not build. `--ignore-scripts` stops install scripts, not the config: that runs in this job, as above.
 - **Secrets go to the deploy step only.** `deploy.secrets` names are read from the environment of the deploy, and uploaded with the deployment's Functions. Set each one in that step's `env`. The plan prints their names, never their values.
 - **`--message`** labels the deployment; `upwind deployments` shows it. It is at most 200 characters. Passing the commit through `GITHUB_SHA` rather than interpolating a commit message into the script keeps untrusted text out of the shell.
+- **Pinned actions matter most in the deploy job.** An action runs on the same runner as the steps after it, and can leave code behind for them through `$GITHUB_ENV` or `$GITHUB_PATH`. A step-scoped `env`, `contents: read` and `--ignore-scripts` do not undo that, so an action whose tag was moved to hostile code could reach the token in the deploy step. A commit SHA is what keeps the code those actions run the code you reviewed.
 - **`concurrency` with `cancel-in-progress: false`.** Only one deploy, rollback or destroy of a project runs at a time; a second is refused while the project lock exists. A run cancelled or killed part way can leave the lock, which you then remove by hand — see [Deployments and rollback](/docs/deploy/deployments#one-command-at-a-time).
 
 ### A single job
@@ -219,9 +221,10 @@ Add a GitHub Actions workflow that deploys this Upwind app to Cloudflare on ever
 1. Run `upwind --help` with this project's package manager. If the usage does not list `upwind deploy`, stop and tell me: the installed `upwind` is 0.4.0, which has no deploy command.
 2. Find the project's package manager from its lockfile, its pnpm major version (if pnpm) and whether package.json has a `packageManager` field. Find the default branch name. Read the Upwind config (`upwind.config.ts`, `upwind.jsonc` or `upwind.json`) for `deploy.secrets`.
 3. Create `.github/workflows/deploy.yaml` with two jobs, as on this page:
-   - `build` (permissions `contents: read`, no secrets): actions/checkout@v7, pnpm/action-setup@v6 (with `version` unless `packageManager` is set; skip for other package managers), actions/setup-node@v7 with `node-version: 24` and the package manager's `cache`, a frozen-lockfile install, `upwind deploy --build-only`, `upwind preview --check` with a stand-in value in `env` for each `deploy.secrets` name, and actions/upload-artifact@v7 of `.arkor` with `include-hidden-files: true`, `if-no-files-found: error`, `retention-days: 1`.
-   - `deploy` (`needs: build`, `environment: production`, permissions `contents: read`): the same setup, an install with install scripts disabled (`--ignore-scripts`), actions/download-artifact@v8 into `.arkor`, then `upwind deploy --prebuilt --message "<branch> ${GITHUB_SHA::12}"` with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and each `deploy.secrets` name from `${{ secrets.NAME }}` in that step's `env` only.
+   - `build` (permissions `contents: read`, no secrets): actions/checkout, pnpm/action-setup (with `version` unless `packageManager` is set; skip for other package managers), actions/setup-node with `node-version: 24` and the package manager's `cache`, a frozen-lockfile install, `upwind deploy --build-only`, `upwind preview --check` with a stand-in value in `env` for each `deploy.secrets` name, and actions/upload-artifact of `.arkor` with `include-hidden-files: true`, `if-no-files-found: error`, `retention-days: 1`.
+   - `deploy` (`needs: build`, `environment: production`, permissions `contents: read`): the same setup, an install with install scripts disabled (`--ignore-scripts`), actions/download-artifact into `.arkor`, then `upwind deploy --prebuilt --message "<branch> ${GITHUB_SHA::12}"` with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and each `deploy.secrets` name from `${{ secrets.NAME }}` in that step's `env` only.
    - Top level: `on: push` to the default branch, `permissions: {}`, and `concurrency: { group: deploy-cloudflare, cancel-in-progress: false }`.
+   - Pin every action to a full 40-character commit SHA with its release in a trailing comment, never a tag such as `@v7`. Use these commits: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`, `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1`, `actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0`, `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2`, `actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2`. For any other action, look up the commit its release tag points to and pin that.
 4. Do not commit any secret value. List for me every secret I must add in the repository's or the `production` environment's settings.
 5. Check that the YAML is valid, and that the build job's commands succeed locally: `upwind deploy --build-only`, then `upwind preview --check` with the same stand-in values.
 
@@ -256,11 +259,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
