@@ -887,7 +887,8 @@ one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, w
 writes are done on its request's own thread, and reads of the body on another of the request's,
 so that a client that sends or reads slowly holds up no other request, and a read that waits for
 the body holds up no write of the response; which receives `http.disconnect` once the client has closed the
-connection or its response has ended (whatever of the body it left unread), and not before while
+connection or its response has ended (whatever of the body it left unread, even in a receive
+that was already waiting for it), and not before while
 the connection is open; and whose response ends with its last body message: what it does after (a background task) holds up no
 client, though its request is in flight until it returns. A module that fails to import, or defines none of the three, answers 500 and writes why to standard
 error, as does a function that fails before it writes anything or sets a header whose name or value

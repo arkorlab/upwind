@@ -588,21 +588,27 @@ class RequestIO:
         self.writes: queue.SimpleQueue[Job | None] = queue.SimpleQueue()
         self.reads: queue.SimpleQueue[Job | None] | None = None
 
-    async def read(self, size: int) -> bytes:
+    def read(self, size: int) -> asyncio.Future[bytes]:
+        """A read of the body, done on the request's reading thread, which the first read of a body
+        not yet done starts. A read the application no longer waits for may be cancelled."""
         if self.reads is None:
             if self.body.done:
-                return b""
+                future: asyncio.Future[bytes] = self.loop.create_future()
+                future.set_result(b"")
+                return future
             self.reads = queue.SimpleQueue()
             threading.Thread(target=self.run, args=(self.reads,), name=BODY_THREAD, daemon=True).start()
-        return await self.submit(self.reads, self.body.read, size)
+        return self.submit(self.reads, self.body.read, size)
 
-    async def write(self, function: Callable[..., Any], *args: Any) -> Any:
-        return await self.submit(self.writes, function, *args)
+    def write(self, function: Callable[..., Any], *args: Any) -> asyncio.Future[Any]:
+        return self.submit(self.writes, function, *args)
 
-    async def submit(self, jobs: queue.SimpleQueue[Job | None], function: Callable[..., Any], *args: Any) -> Any:
+    def submit(
+        self, jobs: queue.SimpleQueue[Job | None], function: Callable[..., Any], *args: Any
+    ) -> asyncio.Future[Any]:
         future = self.loop.create_future()
         jobs.put((future, function, args))
-        return await future
+        return future
 
     def serve(self, done: concurrent.futures.Future[Any], connection: socket.socket) -> None:
         """Writes the response until the application has returned, then ends the reads: one the
@@ -936,7 +942,21 @@ class Request(http.server.BaseHTTPRequestHandler):
                     unwatch = self.watch_close(loop, closed)
                 await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
                 return {"type": "http.disconnect"}
-            data = await worker.read(CHUNK)
+            reading = worker.read(CHUNK)
+            if not reading.done():
+                try:
+                    await asyncio.wait({reading, answered}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    # A read the response's end overtook, or that the application stopped waiting
+                    # for, is given up; it ends once the application returns (`RequestIO.serve`).
+                    reading.cancel()
+            if answered.done():
+                # The response ended while the read waited: as after the response, the client is
+                # gone, and what the read got is not delivered.
+                if not reading.cancelled():
+                    reading.exception()
+                return {"type": "http.disconnect"}
+            data = reading.result()
             if not data:
                 read = True
                 return {"type": "http.request", "body": b"", "more_body": False}

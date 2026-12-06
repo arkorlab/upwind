@@ -336,6 +336,21 @@ FILES = {
             await send({"type": "http.response.body", "body": b"too slow"})
             reading.cancel()
     """,
+    "api/answers_then_waits.py": """
+        import asyncio
+        import os
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            # As one that answers before the body has come, and then waits for its pending read.
+            pending = asyncio.ensure_future(receive())
+            await asyncio.sleep(0.1)
+            await send({"type": "http.response.start", "status": 408, "headers": []})
+            await send({"type": "http.response.body", "body": b"too slow"})
+            message = await pending
+            open(os.path.join(os.environ["LAZY_MARKER_DIR"], "pending-" + message["type"]), "w").close()
+    """,
     "api/lifespan_fails.py": """
         import asyncio
         import os
@@ -427,6 +442,7 @@ ENTRIES = {
     "/api/reads": "api/reads.py",
     "/api/answers_first": "api/answers_first.py",
     "/api/answers_early": "api/answers_early.py",
+    "/api/answers_then_waits": "api/answers_then_waits.py",
     "/api/lifespan_fails": "api/lifespan_fails.py",
     "/api/flaky": "api/flaky.py",
     "/api/background": "api/background.py",
@@ -594,6 +610,21 @@ class ServerTest(unittest.TestCase):
                 if time.monotonic() > deadline:
                     self.fail("a read of the request's body outlived it")
                 time.sleep(0.02)
+        finally:
+            connection.close()
+
+    def test_ends_a_pending_asgi_read_with_a_disconnect_once_the_response_ends(self) -> None:
+        connection = self.held_request("/api/answers_then_waits", b"content-length: 100\r\n\r\nx")
+        try:
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            self.assertTrue(received.endswith(b"too slow"))
+            # The application hears that the client is gone, as after the response, and returns while
+            # the client still withholds the rest of the body.
+            self.wait_for("pending-http.disconnect")
+            self.wait_until_active(0)
         finally:
             connection.close()
 
