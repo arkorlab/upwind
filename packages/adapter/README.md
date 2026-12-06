@@ -753,8 +753,9 @@ and collected with it. Outside a request, and in the request that made it, the t
 request's client is never ended: work `after()` runs may still be using it, and workerd closes what
 the request opened. postgres.js shares the template's parsed options, so what an ORM changed on it
 holds, and the array types its first connection fetched are not fetched again — but by a connection
-a reservation opens while it is being made, which postgres.js hands over only once it has fetched
-them. A method read off the client is a function that asks for the request's client when it is
+a request that reserves one opens from then on: postgres.js hands a reservation a connection it
+opens only once that connection has fetched them, and the connection opened for one can still be
+starting when another frees up and takes the reservation. A method read off the client is a function that asks for the request's client when it is
 called, since postgres.js makes its methods as closures over the client they belong to, and
 constructs what that client's is, so a class hung on it (`sql.PostgresError`) is still one to `new`
 and to extend.

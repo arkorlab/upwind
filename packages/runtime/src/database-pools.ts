@@ -153,28 +153,23 @@ function forwarding<T extends Callable>(current: () => T): T {
 /**
  * A request's own client, made from the template's options (`requestOptions`).
  *
- * Its `reserve` puts the array types back on what the template has while a reservation is being
- * made: postgres.js hands a reservation a connection it opens only once that connection has asked
- * for the types, and leaves the reservation waiting for good on one that does not. A connection
- * opened while a reservation is pending pays that round trip; one opened before or after, never.
+ * Its `reserve` puts the array types back on what the template has, for the rest of the request:
+ * postgres.js hands a reservation a connection it opens only once that connection has asked for the
+ * types, and leaves that connection waiting for good, out of the pool, on one that does not. The
+ * connection opened for a reservation reads the setting when it starts, which can be after another
+ * connection has freed up and taken the reservation, so the setting stays on rather than going back
+ * when the reservation is made. A request that reserves a connection pays that round trip on each
+ * connection it opens from then on; one that does not, never.
  */
 function requestClient(factory: PostgresFactory, template: PostgresClient): PostgresClient {
   const options = requestOptions(template.options);
   const client = factory(options);
-  const own = options.fetch_types === true;
-  if (own === template.options.fetch_types) return client;
+  if (options.fetch_types === template.options.fetch_types) return client;
   const { reserve } = client;
-  let pending = 0;
-  client.reserve = async (...args: unknown[]): Promise<unknown> => {
+  client.reserve = (...args: unknown[]): unknown => {
     // The template's, which fetches them: a request's client is made not to only where it does.
-    pending += 1;
     options.fetch_types = true;
-    try {
-      return await Reflect.apply(reserve, client, args);
-    } finally {
-      pending -= 1;
-      if (pending === 0) options.fetch_types = own;
-    }
+    return Reflect.apply(reserve, client, args);
   };
   return client;
 }

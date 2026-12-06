@@ -559,8 +559,8 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       expect(new Set(kept.map(({ connection }) => connection)).size).toBe(3);
 
       // The array types are known by now, and a reservation still gets a connection of its own:
-      // postgres.js hands it over once it has fetched them, so it does, and a connection opened
-      // after it does not.
+      // postgres.js hands it over once it has fetched them. So does each connection the request
+      // opens after it, since the one opened for a reservation may start once another has taken it.
       const catalog = (): number =>
         server().queries.filter(({ text }) => text.includes('pg_catalog.pg_type')).length;
       const fetched = catalog();
@@ -571,7 +571,7 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         });
       }
 
-      expect(catalog()).toBe(fetched + 2);
+      expect(catalog()).toBe(fetched + 4);
 
       await expect(get('/postgres-environment')).resolves.toStrictEqual({
         status: 200,
