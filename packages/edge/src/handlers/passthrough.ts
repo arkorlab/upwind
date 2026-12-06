@@ -158,6 +158,12 @@ export interface PassthroughWait {
    * on (`triggerDetached`), whose dispatches the point counts: it is written once they are made.
    */
   readonly regeneration?: DetachedRegeneration | undefined;
+  /**
+   * What the document the edge then would not serve tells the Function of the request
+   * (`METADATA_WITHHELD_HEADER`): set on it after the forwarding headers, which drop whatever a
+   * client sent under the prefix the edge keeps for its own (`PLATFORM_HEADER_PREFIX`).
+   */
+  readonly told?: Readonly<Record<string, string>> | undefined;
 }
 
 /** What the upstream could not be reached at all is reported as, with the reason kept. */

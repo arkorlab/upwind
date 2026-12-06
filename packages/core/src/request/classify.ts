@@ -497,7 +497,9 @@ export function classifyRequest(input: ClassifyInput): RequestClass {
   // a prerendered page's metadata at build time, so the finished document is what such a visitor
   // is sent either way. Of a pathname that names no proved route, though: the middleware may
   // rewrite it onto one. Under a list the edge will not run, every visitor that names an agent is
-  // passed on, and says so: for the list, not for being a crawler (`blockingMetadataReason`).
+  // passed on, and says so: for the list, not for being a crawler (`blockingMetadataReason`). Where
+  // the build leaves such visitors to the stored document (`htmlLimitedBotPrerenders`), none is
+  // passed on here, and the list is asked only of a document that went out without its metadata.
   const userAgent = headers.get('user-agent');
   if (renderedWholeForCrawlers(input.manifest, entry, userAgent)) {
     return passthrough('bot');

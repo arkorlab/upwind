@@ -152,7 +152,7 @@ export async function answerPartialMiss(
   };
   const entry = { kind: 'node' as const, handler: target.handler };
   const response = await (source.representation === 'html'
-    ? documentFromBuild(input, store, resolved, { entry, status: 200 })
+    ? documentFromBuild(input, store, resolved, { entry, status: 200, withheld: source.withheld })
     : rscFromBuild(input, store, { entry, resolved }));
   return input.request.method === 'HEAD'
     ? response

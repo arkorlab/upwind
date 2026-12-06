@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { NextAdapter } from 'next';
+import { HTML_LIMITED_BOT_UA_RE_STRING } from 'next/dist/shared/lib/router/utils/is-bot.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import adapter, { createAdapter } from '../src/index.ts';
@@ -141,10 +142,18 @@ describe('modifyConfig', () => {
 describe('getCapabilities', () => {
   type GetCapabilities = NonNullable<NextAdapter['getCapabilities']>;
   const ctx = { config: {} } as Parameters<GetCapabilities>[0];
+  /** About 4.2 KB of names, as Next.js's own test of a list too long to declare under writes it. */
+  const CUSTOM_BOTS_LIST = Array.from({ length: 400 }, (_, index) => `CustomBot${String(index)}`)
+    .join('|')
+    .slice(0, 4200);
+
+  function capabilitiesFor(config: Record<string, unknown>): Parameters<GetCapabilities>[0] {
+    return { config } as unknown as Parameters<GetCapabilities>[0];
+  }
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it('declares a bypass on the method and nothing else, on either target, as it returns', () => {
+  it('declares a bypass on the method, on either target, as it returns', () => {
     vi.stubEnv('UPWIND_BUILD_TARGET', '');
     const adapters = [
       adapter,
@@ -156,7 +165,82 @@ describe('getCapabilities', () => {
       const capabilities = each.getCapabilities?.(ctx);
 
       expect(capabilities).not.toBeInstanceOf(Promise);
-      expect(capabilities).toStrictEqual({ supportsPrerenderMethodBypass: true });
+      expect(capabilities).toStrictEqual({
+        supportsPrerenderMethodBypass: true,
+        supportsHtmlLimitedBotPrerenders: false,
+      });
+    }
+  });
+
+  /**
+   * `supportsHtmlLimitedBotPrerenders` is declared under Cache Components alone, and only under a
+   * list the edge judges itself of at most 4096 UTF-8 bytes — the bound Next.js holds a deployment
+   * to (`test/e2e/app-dir/metadata-streaming-cache-components/custom-bots`, a list of about 4.2 KB).
+   */
+  it.each([
+    ['Next.js’s own list, which loading the config fills in', HTML_LIMITED_BOT_UA_RE_STRING, true],
+    ['no list at all', undefined, true],
+    ['an application’s own list', 'MyBot|OtherBot', true],
+    ['an application’s own list, as the RegExp it wrote', /MyBot|OtherBot/iu, true],
+    ['a list of 4.2 KB', CUSTOM_BOTS_LIST, false],
+    ['a list of 4096 characters past 4096 bytes', `MyBot|${'é'.repeat(4090)}`, false],
+    ['a list the edge will not run', '(a+)+', false],
+    ['a list that does not compile', '(', false],
+  ])('declares a bot prerender, or not, under %s', (_name, htmlLimitedBots, declared) => {
+    const capabilities = createAdapter({ target: 'cloudflare' }).getCapabilities?.(
+      capabilitiesFor({ cacheComponents: true, htmlLimitedBots }),
+    );
+
+    expect(capabilities?.supportsHtmlLimitedBotPrerenders).toBe(declared);
+  });
+
+  it('measures the list too long to declare under at 4.2 KB', () => {
+    expect(new TextEncoder().encode(CUSTOM_BOTS_LIST).byteLength).toBe(4200);
+  });
+
+  /**
+   * What the hook answered is held to the outputs once, by the build it was asked for: one that
+   * still bypasses a prerender for the list says so, and the answer is not kept for a build after
+   * it that was never asked (a release before 16.5).
+   */
+  it('holds its answer to the build it was asked for, and to that build alone', async () => {
+    vi.stubEnv('UPWIND_BUILD_TARGET', '');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    const each = createAdapter({ target: 'node' });
+    const config = { cacheComponents: true, htmlLimitedBots: 'MyBot' };
+    const kept = {
+      id: '/ppr',
+      pathname: '/ppr',
+      config: { bypassFor: [{ type: 'header', key: 'user-agent', value: '.*(?:MyBot).*' }] },
+    };
+    // Stopped before anything is written: a Go Proxy is refused on this target.
+    const build = {
+      config,
+      nextVersion: '16.5.0',
+      outputs: { middleware: { runtime: 'go' }, appRoutes: [], prerenders: [kept] },
+    } as unknown as Parameters<NonNullable<NextAdapter['onBuildComplete']>>[0];
+
+    const declared = each.getCapabilities?.(capabilitiesFor(config));
+
+    expect(declared?.supportsHtmlLimitedBotPrerenders).toBe(true);
+    await expect(each.onBuildComplete?.(build)).rejects.toThrow('Go Proxy');
+    await expect(each.onBuildComplete?.(build)).rejects.toThrow('Go Proxy');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('supportsHtmlLimitedBotPrerenders');
+
+    warn.mockRestore();
+  });
+
+  it('declares no bot prerender without Cache Components', () => {
+    const each = createAdapter({ target: 'cloudflare' });
+
+    for (const cacheComponents of [false, undefined]) {
+      const config = { cacheComponents, htmlLimitedBots: HTML_LIMITED_BOT_UA_RE_STRING };
+
+      expect(each.getCapabilities?.(capabilitiesFor(config))).toStrictEqual({
+        supportsPrerenderMethodBypass: true,
+        supportsHtmlLimitedBotPrerenders: false,
+      });
     }
   });
 });
