@@ -134,6 +134,15 @@ export async function GET() {
 }
 ```
 
+TypeScript does not know what a `.wasm` import is, and Next.js declares none, so `next build`'s type check refuses the import until the project declares it, once:
+
+```ts title="wasm.d.ts"
+declare module '*.wasm?module' {
+  const module: WebAssembly.Module;
+  export default module;
+}
+```
+
 - **Compiled once, at upload.** A route awaits a `WebAssembly.Module` that already exists. Nothing is read or compiled at request time, and no request pays for WebAssembly it does not use.
 - **Both forms Turbopack compiles work**: `?module`, which gives a `WebAssembly.Module`, and the plain import, which instantiates. They work on the Node.js runtime and the edge runtime alike.
 - **Each module is named by its hash** (`wasm/<sha256>.wasm`), so the same file is one module however many routes import it.

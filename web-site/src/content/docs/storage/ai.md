@@ -117,7 +117,7 @@ export async function POST(request: Request) {
   const { prompt } = (await request.json()) as { prompt: string };
   const stream = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt, stream: true });
   // The cast is for TypeScript: the SDK's `ReadableStream` type is Cloudflare's, not the DOM's.
-  return new Response(stream as ReadableStream, {
+  return new Response(stream as unknown as ReadableStream, {
     headers: { 'content-type': 'text/event-stream' },
   });
 }
