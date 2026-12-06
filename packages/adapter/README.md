@@ -196,6 +196,32 @@ adapter answers the same on both targets:
   before it refuses. A `GET` that carries either header is served the prerender, as Next.js serves
   it once it writes the method. A condition on `GET` or `HEAD` would bypass the prerender for every
   request it is served to, and a build that writes one is refused.
+- `supportsHtmlLimitedBotPrerenders`, under three conditions: Cache Components is on
+  (`cacheComponents`), the list Next.js writes the user-agent condition from — the application's
+  `htmlLimitedBots`, or Next.js's own where it names none — is at most 4096 bytes in UTF-8, and the
+  edge runs that list itself (`judgesHtmlLimitedBotsPattern`, of `@stayingupwind/core/request`): a
+  pattern the bundle accepts whose simplified form is of a shape bounded by the agent's length.
+  Otherwise it answers `false`, and the build keeps the condition. With it, `next build` leaves
+  that condition out of every App Router page's prerender, and a visitor the list names is served
+  the stored document like anyone else — unless the document went out without its metadata
+  (`x-next-prelude-metadata: 0`, on a shell rendered while the metadata was dynamic and on the
+  shell Cache Components recovers an error with), and then the page is rendered whole for it and
+  nothing of that render is kept. A payload or a segment is never withheld. The edge judges the
+  record it would serve — a member's own beside its class's shell, say — and tells the Function when
+  it withheld one (`x-arkor-metadata-withheld`, which no client can send), so that the Function
+  renders the page whole for that visitor whichever record it would itself have answered from, after
+  judging the agent as Next.js does. `onBuildComplete` holds the answer to the outputs: the bundle
+  says `config.htmlLimitedBotPrerenders: true` only where the capability was declared for the build
+  and no prerender still carries the condition, and warns where Next.js kept one all the same. The
+  host carries the field to the manifest, where the edge reads it; the runtime reads it off its own
+  bundle.
+
+  Each part decides on what it knows, so any order of deploying them holds. A build before 16.5,
+  or one under a list the edge does not run, keeps the condition and says nothing: the edge passes
+  every such visitor on, and the Function renders the page whole for it, as before. A host from
+  before the field drops it from the manifest, and an edge from before it never reads it: such a visitor is passed on then too, and the Function, which reads its own bundle, serves it
+  the stored document where nothing withholds it — the condition its routes no longer carry asks
+  nothing of it either.
 
 ## The development server
 
@@ -976,6 +1002,16 @@ matches, and the fix Next.js released holds only for the requests its own server
 takes every such key a client sends out of the query before it runs the middleware or routes the
 request (`dropRouteParameterKeys`, in `packages/runtime/src/incoming.ts`), so a page of either router
 is handed only the parameters routing matched from its path.
+
+From 16.5 a `"use cache"` entry is keyed by the function's code hash, the Next.js version and a hash
+of the environment variables it reads, where the build wrote that metadata — Turbopack does, with
+`experimental.durableUseCacheEntries`, on by default — rather than by the build. Such an entry could
+outlive a deploy whose code did not change. The cache this adapter gives Next.js is the deployment's
+own (its scope is the deployment id), so nothing is reused across deployments, as before 16.5, and
+the keys are held as they come: nothing here reads their shape. A project that brings its own
+`cacheHandlers` store and shares it across deployments or environments will reuse entries across
+them, and only what the key holds tells them apart: statically named `process.env` reads, not
+bindings or other data the function reads, nor the rewrites this adapter makes to Next.js's code.
 
 ### What a build before 16.3 does not carry
 

@@ -390,10 +390,13 @@ function assertNativeOptions(options: AdapterOptions): void {
   }
 }
 
-/** Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics. */
+/**
+ * Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics.
+ * `botPrerenders` is what the adapter held the build to of what it declared (`declaredCapabilities`).
+ */
 export async function emitNativeDeployment(
   ctx: BuildContext,
-  options: AdapterOptions,
+  options: AdapterOptions & { readonly botPrerenders?: boolean },
 ): Promise<void> {
   assertNativeOptions(options);
   const exported = isStaticExport(ctx.config);
@@ -463,7 +466,7 @@ export async function emitNativeDeployment(
     buildId: ctx.buildId,
     nextVersion: ctx.nextVersion,
     generatedAt,
-    config: bundleConfig(ctx.config, images),
+    config: bundleConfig(ctx.config, images, options.botPrerenders),
     routing: bundleRouting(ctx.routing, middleware),
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints,

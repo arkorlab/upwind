@@ -1,14 +1,8 @@
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '../cache/static-page-version.ts';
 import { cronsSchema } from '../cron/schema.ts';
 import { checkedImagesConfigSchema } from '../images/build.ts';
-import { runsBoundedHtmlLimitedBots } from '../request/blocking-metadata.ts';
-import {
-  runnableSourceRegexSchema,
-  unsafeRoutePatternReason,
-  unsafeSourcePatternReason,
-} from '../request/pattern-safety.ts';
+import { runnableSourceRegexSchema, unsafeRoutePatternReason } from '../request/pattern-safety.ts';
 import * as z from '../schema/index.ts';
-import { sourceRegexSchema } from '../util/regex-source.ts';
 import { forEachBlob } from './blob-references.ts';
 import { blobRefSchema } from './blob.ts';
 import {
@@ -44,6 +38,7 @@ import {
   GO_PROXY_SPLIT_BUNDLE_VERSION,
   isGoProxyBundleVersion,
 } from './go-proxy-version.ts';
+import { htmlLimitedBotsSchema } from './html-limited-bots.ts';
 import { pythonIssues } from './python-issues.ts';
 import { workerClassIssues } from './worker-classes.ts';
 
@@ -382,23 +377,6 @@ export const cacheLifeProfileSchema = z.object({
 });
 export type CacheLifeProfile = z.infer<typeof cacheLifeProfileSchema>;
 
-const htmlLimitedBotsSchema = z.union([
-  z.literal(''),
-  sourceRegexSchema.superRefine((pattern, ctx) => {
-    const reason = unsafeSourcePatternReason(pattern, ['i']);
-    if (reason !== undefined) {
-      ctx.addIssue({ code: 'custom', message: `unusable pattern: ${reason}` });
-      return;
-    }
-    if (!runsBoundedHtmlLimitedBots(pattern)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'htmlLimitedBots pattern exceeds bounded User-Agent evaluation cost',
-      });
-    }
-  }),
-]);
-
 /** The subset of `next.config` the runtime and the edge need at request time. */
 export const bundleConfigSchema = z.looseObject({
   basePath: z.string(),
@@ -419,6 +397,15 @@ export const bundleConfigSchema = z.looseObject({
    * judge them by (`ProjectManifest.htmlLimitedBots`).
    */
   htmlLimitedBots: htmlLimitedBotsSchema.optional(),
+  /**
+   * Whether Next.js left the user-agent condition out of its App Router pages' prerenders
+   * (`supportsHtmlLimitedBotPrerenders`, 16.5): a visitor `htmlLimitedBots` names is then served
+   * the stored document like anyone else, unless that document went out without its metadata
+   * (`x-next-prelude-metadata: 0`), and only then is the page rendered whole for it. Absent from a
+   * build that kept the condition, whose Function renders a partially prerendered page whole for
+   * every such visitor, as it always has.
+   */
+  htmlLimitedBotPrerenders: z.literal(true).optional(),
   poweredByHeader: z.boolean(),
   i18n: i18nSchema.nullable().optional(),
   /** What `/_next/image` enforces; absent when the build left `next/image` unoptimized. */

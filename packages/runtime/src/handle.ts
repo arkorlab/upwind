@@ -12,15 +12,18 @@ import {
 import { isWebSocketUpgrade } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
+import { withheldOf } from './answers.ts';
 import { nowMs } from './cache/clock.ts';
 import { type RequestContext, requestContextFor } from './cache/context.ts';
 import { catchUpWithScope } from './cache/pulls.ts';
 import { asksForCapture, handleCapture, keptByNobody } from './capture-invoke.ts';
 import { decidedApart, delivered, handedOn } from './delivery.ts';
 import {
+  blockingMetadataFirst,
   crawlerWantsWholePage,
   documentFromBuild,
   notFound,
+  noteWithheld,
   postponedOf,
   afterRouting,
   staticFileResponse,
@@ -56,7 +59,6 @@ import {
   edgeRewriteStatusOf,
   hasBody,
   isRscRequest,
-  wantsBlockingMetadata,
   withoutRouteParameterKeys,
 } from './incoming.ts';
 import { isRead, methodNotAllowed, readsOnly } from './methods.ts';
@@ -181,23 +183,29 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   const shell = findShell(store, resolved.route, resolved.pathname);
   // A partially prerendered page streams its metadata after the shell. Next.js bypasses the shell
   // for a visitor it sends blocking metadata to and renders the page whole
-  // (`shouldForceDynamicPPRRender`, in the page's handler), so the handler is asked for it.
-  if (
-    shell?.postponed !== undefined &&
-    wantsBlockingMetadata(input.request, store.manifest.config.htmlLimitedBots)
-  ) {
+  // (`shouldForceDynamicPPRRender`, in the page's handler), so the handler is asked for it
+  // (`blockingMetadataFirst`). Not where the build left that bypass out of its routes
+  // (`htmlLimitedBotPrerenders`, Next.js 16.5): such a visitor is served the stored document like
+  // anyone else, and the page is rendered whole for it only where the document went out without its
+  // metadata (`withheldOf`), or where the edge says it withheld one (`noteWithheld`) — the list
+  // run only then, and as Next.js runs it. The bundle decides, whatever the edge in front
+  // of it knows: an edge, or a host, from before the field passes every such visitor on, and it is
+  // answered here.
+  if (blockingMetadataFirst(input, store, shell)) {
     return invokeEntry(input, entry, resolved.url, {
       onFailure: failureAnswer(store, entry, resolved.route),
     });
   }
+  const withheld = withheldOf(input, store);
   // Nothing kept the render; `documentFromBuild` answers a crawler with one all the same.
   const fromBuild = (): Promise<Response> =>
-    documentFromBuild(input, store, resolved, { entry, status: HTTP_OK });
+    documentFromBuild(input, store, resolved, { entry, status: HTTP_OK, withheld });
   if (shell === undefined || entry.kind !== 'node') {
     return fromBuild();
   }
   const crawled = crawlerWantsWholePage(store, shell, resolved, input.request);
-  const source = documentGenerationSource(store, shell, resolved, crawled);
+  const generated = documentGenerationSource(store, shell, resolved, crawled);
+  const source = withheld === undefined ? generated : { ...generated, withheld };
   return servedOrOtherwise(input, store, { source, handler: entry.handler }, async (renderLeft) => {
     const built = await fromBuild();
     return renderLeft ? answeredAtMiss(built) : built;
@@ -598,7 +606,7 @@ async function routeRequest(input: RoutedInput): Promise<Response> {
   if (prerenderId !== null || carriesResumeState(request)) {
     return handleAnyResume(input, store, prerenderId);
   }
-  return handleFull(input, store);
+  return handleFull(noteWithheld(input, store), store);
 }
 
 /**

@@ -691,6 +691,74 @@ function plainNames(length: number): string {
   return `MyBot|${'Crawler'.padEnd(length - 'MyBot|'.length, 'x')}`;
 }
 
+/**
+ * What a navigation by `userAgent` to `/about` is classified as, under a manifest of `routes` with
+ * `list` as its `htmlLimitedBots`, whose routes leave the list's agents to the stored document
+ * where `flagged`: the class, or why it is passed on.
+ */
+function classifiedUnder(
+  flagged: boolean,
+  userAgent: string,
+  list?: string,
+  routes: readonly RouteEntry[] = [entry],
+): string {
+  const built = buildProjectManifest({
+    crawlersStreamed: true,
+    projectId: 's',
+    runId: 'r',
+    generatedAt: OBSERVED_AT,
+    originHost: 'example.com',
+    deployment,
+    routes,
+    app: { deploymentId: 'dpl_active', scriptName: 'app-1' },
+    ...(list !== undefined && { htmlLimitedBots: list }),
+    ...(flagged && { htmlLimitedBotPrerenders: true }),
+  });
+  const classified = classifyRequest({
+    method: 'GET',
+    url: new URL('https://site.example.app/about'),
+    headers: new Headers({ ...NAVIGATION, 'user-agent': userAgent }),
+    manifest: built,
+    deployment,
+  });
+  return reasonOf(classified) ?? classified.kind;
+}
+
+/**
+ * Next.js 16.5 leaves the list's user-agent condition out of an App Router page's prerender for a
+ * deployment that serves the agents it names the stored document (`supportsHtmlLimitedBotPrerenders`),
+ * and the manifest says so (`htmlLimitedBotPrerenders`). Such a visitor is then classified as anyone
+ * is, its document asked of where it is in hand; a manifest without the field passes it on as
+ * before, whichever list it records and whether or not the edge runs it.
+ */
+describe('a build that leaves the list’s agents to the stored document', () => {
+  it('classifies a visitor its list names as a document', () => {
+    expect(classifiedUnder(true, 'Twitterbot/1.0')).toBe('document');
+    expect(classifiedUnder(true, 'Mozilla/5.0 (compatible; mybot/2.1)', 'MyBot|OtherBot')).toBe(
+      'document',
+    );
+    expect(classifiedUnder(true, 'Mozilla/5.0 Chrome/140')).toBe('document');
+  });
+
+  it('passes the same visitor on where the manifest does not say so', () => {
+    expect(classifiedUnder(false, 'Twitterbot/1.0')).toBe('bot');
+    expect(classifiedUnder(false, 'Mozilla/5.0 (compatible; mybot/2.1)', 'MyBot|OtherBot')).toBe(
+      'bot',
+    );
+    expect(classifiedUnder(false, 'Mozilla/5.0 Chrome/140')).toBe('document');
+  });
+
+  /** A pathname no route proves is still the middleware's to rewrite, for a bot as for anyone. */
+  it('leaves a pathname no route proves to the middleware, for a bot as for anyone', () => {
+    const elsewhere = { ...entry, pathname: '/elsewhere' };
+
+    expect(classifiedUnder(true, 'Twitterbot/1.0', undefined, [elsewhere])).toBe(
+      'route-not-proved',
+    );
+    expect(classifiedUnder(false, 'Twitterbot/1.0', undefined, [elsewhere])).toBe('bot');
+  });
+});
+
 describe('an application’s own htmlLimitedBots', () => {
   /** Tested as Next.js tests it — case-insensitively, anywhere in the value — in place of its list. */
   it('replaces Next.js’s own list, as it does in Next.js', () => {
