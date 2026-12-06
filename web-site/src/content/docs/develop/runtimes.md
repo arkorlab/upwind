@@ -1,0 +1,271 @@
+---
+title: Runtimes and compatibility
+sidebar: Runtimes
+description: What your server code runs on once built — Cloudflare Workers with `nodejs_compat` — what it can import, how the edge runtime and WebAssembly are handled, and the audits that fail a build before a deploy would.
+---
+
+Your app's server code does not run on Node.js once it is deployed to Cloudflare. It runs in a **Function**: a Cloudflare Worker built by the adapter from your `next build` output, on Cloudflare's `workerd` runtime with Node.js compatibility turned on. Most Next.js apps never notice. This page says what the Function provides, what it does not, and how the build catches code that would fail there, so you find out at build time rather than from a 500.
+
+## Before you begin
+
+- Read [How it works](/docs/concepts/how-it-works) if you have not: it explains the `app` and `middleware` Functions this page talks about.
+- Have a project that builds with `upwind build`. Every check on this page runs at the end of that build.
+
+:::prompt{title="Check this app for runtime compatibility" description="Paste into a coding agent in your Upwind project. It builds the app, reads the adapter's audit, and reports what would not run on Cloudflare Workers."}
+Check whether this Next.js app's server code can run in Upwind's Cloudflare Functions, and report what cannot.
+
+1. Run the project's `build` script with the package manager this project already uses. If it fails with a message starting `@stayingupwind/adapter: the app Function would not run:` or `@stayingupwind/adapter: the middleware Function would not run:`, copy every listed problem into your report.
+2. If the build succeeds, open `.arkor/dependencies.json` and list: each Function's uncompressed size in MiB (the limit is 64 MiB), its five largest packages, every entry in `externals`, and every entry in `dynamicRequires`.
+3. Search server code (`app/`, `pages/api/`, `proxy.ts`/`middleware.ts`, `instrumentation.ts`, and what they import) for `require('vm')`, `node:vm`, `eval(`, `new Function(`, `process.dlopen`, `.node` imports and `export const runtime = 'edge'`.
+4. For each problem, name the file and package responsible and suggest a fix from this page (a WebAssembly or pure-JavaScript build of the library, a guarded `try`/`catch` around an optional load, moving work out of the request path, or the Node.js target).
+
+Do not change code, dependencies or configuration: this is a report only.
+:::
+
+## The Workers runtime
+
+Every Function the adapter builds — `app`, `middleware`, and in a split build `app-2` and on — is uploaded with the same settings, in both 0.4.0 and the next release:
+
+| Setting                        | Value        | Why                                                                                                                                                                                                                                                                                    |
+| ------------------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compatibility date             | `2026-09-15` | Pinned, so a deployment's behaviour does not shift when Cloudflare moves its defaults.                                                                                                                                                                                                 |
+| `nodejs_compat`                | on           | Node.js built-ins (`node:buffer`, `node:crypto`, `node:stream`, `node:async_hooks`…) and `process`.                                                                                                                                                                                    |
+| `global_fetch_strictly_public` | on           | A `fetch()` to your own hostname goes out the front door and reaches your app, as it does from `next start`. Without it, Next.js's own requests to itself (a Server Action forwarded to its page, the RSC payload after a redirect) would go to the zone's origin and fail with `522`. |
+
+The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. A Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
+
+### What the runtime provides
+
+- **Web APIs**: `fetch`, `Request`, `Response`, `Headers`, `URL`, streams, `crypto.subtle`, `TextEncoder`, `structuredClone`, `WebSocketPair`.
+- **Node.js built-ins**, under `nodejs_compat`. Under that flag every built-in import resolves, but the ones `workerd` does not implement are stubs that throw when used. So the build holds imports to a list known to work (see [Unknown imports](#unknown-imports)).
+- **`process.env`**, filled from the Function's text and secret bindings. See [Environment variables](/docs/develop/environment-variables#at-request-time-on-cloudflare).
+- **`globalThis.AsyncLocalStorage`**, set from `node:async_hooks` before any Next.js module runs, because Next.js reads it from the global and `workerd` keeps it only in the module.
+- **A file system at `/bundle`**, which is also `process.cwd()`. It holds the files your server code reads through `node:fs`, as `next build` traced them (below), and nothing else. It is read-only data, not a disk.
+
+### What it does not provide
+
+- **No native addons.** A Worker cannot load a `.node` file through `process.dlopen`. See [Native Node.js addons](#native-nodejs-addons).
+- **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits).
+- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly).
+- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared.
+- **No listening sockets.** Nothing in a Function can `listen()`.
+
+### What libraries find on the global
+
+Two things libraries look for on the global are answered for the request being served, since one isolate serves many requests at once:
+
+| Global                                            | Read by                                   | Holds                                                                                                                                                            |
+| ------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Symbol.for('@vercel/request-context')`           | `track()` from `@vercel/analytics/server` | The request's headers, its URL and `waitUntil`.                                                                                                                  |
+| `Symbol.for('__SENTRY_SAFE_RANDOM_ID_WRAPPER__')` | Sentry's Next.js SDK                      | A runner for its reads of random values and the clock, so a read made while Next.js prerenders runs outside the prerender (which Next.js would otherwise abort). |
+
+## Files your server code reads
+
+A Function's code is bundled, so `require` and `import` never touch a file system. Files your code reads as **data**, through `node:fs`, do:
+
+```ts title="app/terms/page.tsx"
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+export default function Terms() {
+  const text = readFileSync(path.join(process.cwd(), 'content/terms.md'), 'utf8');
+  return <article>{text}</article>;
+}
+```
+
+`next build` traces that read and lists `content/terms.md` among the page's files. The adapter uploads it with the Function, at `/bundle/content/terms.md`, where `process.cwd()` points. A file `new URL('./data.json', import.meta.url)` refers to travels the same way.
+
+- **Only traced files travel.** A path Next.js cannot see statically is not traced. Add it with `outputFileTracingIncludes` in `next.config`.
+- **Code files never travel as data** (`.js`, `.ts`, `.mjs`, `.wasm`, `.node`, `.map` and the like). Neither do files inside packages, nor files `next build` wrote.
+- **A file that clashes with a module name** fails the build: `@stayingupwind/adapter: the application reads X, which the app Function carries a module of its own under; rename the file`.
+
+### Type declarations a Function carries :badge[Next release]{tone="next"}
+
+Some server code runs TypeScript while it answers: Twoslash, a documentation renderer, a playground. It needs `.d.ts` files at request time. In the next release, declarations you trace with `outputFileTracingIncludes` travel too, with the traced `package.json` of each package, under the name TypeScript looks for them by from `/bundle`:
+
+```ts title="next.config.ts"
+const config: NextConfig = {
+  outputFileTracingIncludes: {
+    '/playground': [
+      './node_modules/@types/react/**/*.d.ts',
+      './node_modules/@types/react/package.json',
+    ],
+  },
+};
+```
+
+- **pnpm's links are followed.** A package pnpm keeps in its store and links into `node_modules` is held at `node_modules/<name>`, and its dependencies where TypeScript's upward walk finds them.
+- **Only what the trace lists is held.** Nothing is added that the trace did not name.
+- **Not handled, by decision:** npm installs keep packages under their own path (so a nested app's own `node_modules` is not reached from `/bundle`); npm aliases and links out of the repository; a held package that imports `typescript` itself; `/// <reference types>`, which resolves from the project's type roots; relative references out of a relocated package (`../shared/types.d.ts`). The [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) lists all fifteen cases.
+
+In 0.4.0, a file inside a package does not travel, declarations included.
+
+## The edge runtime
+
+A route with `export const runtime = 'edge'`, and the deprecated `middleware.ts`, are built by Next.js differently from Node.js-runtime routes. The adapter puts them in a second bundle of the same Function, `edge.cjs`, with `process.env.NEXT_RUNTIME` set to `"edge"`. An entry's code is evaluated on the first request that needs it. A deployment without such routes has no `edge.cjs`.
+
+The build names every such route:
+
+```text nocopy
+@stayingupwind/adapter: on the deprecated edge runtime: /api/og, /legacy. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.
+```
+
+What follows from Next.js's own edge templates:
+
+- **No Partial Prerendering shell.** An edge page renders in full on every request. A prerender that is complete at build time is still served from the build.
+- **No ISR.** No response cache runs, so a `revalidate` of the route segment is read by nobody, as Next.js documents for the edge runtime. A cached `fetch` in an edge route still uses the data cache.
+- **Not with `cacheComponents`.** Next.js refuses the `runtime` segment config when `cacheComponents` is on.
+- **`proxy.ts` and `middleware.ts` are the same handler.** Only where the code lives differs.
+
+In the next release, a read of a Node.js value off `process` in edge code (`process.version`, `process.platform`) returns `undefined`, as under Next.js's own edge sandbox, so code that branches on `process.version` takes its edge path. A computed read (`process['version']`) still sees the Function's values.
+
+Prefer the default Node.js runtime for new routes. It runs on the same Worker, and gets shells, ISR and caching.
+
+## WebAssembly
+
+Import a `.wasm` file and it ships as a module of its own, compiled by Cloudflare when the Function is uploaded:
+
+```ts title="app/api/add/route.ts"
+import wasm from './add.wasm?module';
+
+export async function GET() {
+  const { exports } = await WebAssembly.instantiate(wasm);
+  return Response.json({ sum: (exports.add as (a: number, b: number) => number)(2, 3) });
+}
+```
+
+- **Compiled once, at upload.** A route awaits a `WebAssembly.Module` that already exists. Nothing is read or compiled at request time, and no request pays for WebAssembly it does not use.
+- **Both forms Turbopack compiles work**: `?module`, which gives a `WebAssembly.Module`, and the plain import, which instantiates. They work on the Node.js runtime and the edge runtime alike.
+- **Each module is named by its hash** (`wasm/<sha256>.wasm`), so the same file is one module however many routes import it.
+- **A `.wasm` that is only traced, never read, does not travel.** `@vercel/og` puts 1.4 MiB of WebAssembly in the trace of every page that imports Next.js's metadata; it ships only where an image is drawn.
+
+Do not ship `.wasm` bytes as data and call `WebAssembly.compile()` on them: Workers refuse to compile WebAssembly that was not uploaded as a module.
+
+## Native Node.js addons
+
+A native package that only build tooling uses (a CSS compiler, an image optimizer at build time) runs in the Node.js build process and needs nothing from Workers. A native package **retained in server code** is different: Workers cannot load a `.node` addon.
+
+| Release      | What happens                                                                                                                                                                                                                      |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.4.0        | No fallback. Keep native addons out of code that runs at request time, or use the package's WebAssembly or pure-JavaScript build.                                                                                                 |
+| Next release | The adapter recognizes a retained native load and builds the app Function as a **Node Container** artifact instead of a Worker. Independent routes stay on Workers, and static files and prerenders are still served by the edge. |
+
+In the next release, a Node Container artifact needs a host that runs Containers, and the `upwind` CLI cannot deploy one yet:
+
+- `upwind deploy` refuses it: `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
+- `upwind preview` refuses it: `app requires a native Node Container, which this local stack does not run`.
+- A native addon in `proxy.ts` or `middleware.ts` fails the build: `Native Node.js addons are unsupported in the middleware Function; automatic Container placement is limited to app Functions`.
+
+The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.5 and to the exact Node.js versions 24.22.1, 24.22.3, 26.13.0 and 26.13.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
+
+**For an app that depends on native addons today, use the Node.js target** (next release): `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
+
+## Which route needs what
+
+| Your route uses                              | Runs on                                                                                        |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Ordinary Node.js-runtime server code         | Workers.                                                                                       |
+| `export const runtime = 'edge'`              | Workers, in `edge.cjs`, rendered in full.                                                      |
+| WebAssembly                                  | Workers.                                                                                       |
+| A WebSocket upgrade                          | Workers. Next release; see [WebSockets](/docs/develop/websockets).                             |
+| Rust or Go Route Handlers                    | Workers, in Functions of their own. See [Rust](/docs/develop/rust) and [Go](/docs/develop/go). |
+| A Cloudflare Container from a Durable Object | Workers, reaching the container through the SDK. See [Containers](/docs/storage/containers).   |
+| A native `.node` addon at request time       | The Node.js target, or a Container-capable host (next release).                                |
+| `node:vm`, `eval`, `new Function`            | Nowhere on Workers. Rewrite, or use the Node.js target.                                        |
+
+## The build-time audits
+
+After `next build`, the adapter bundles each Function and audits it. Anything that would fail the Function at startup or on a request **fails the build**, with the reason, before any upload. Every bundle of a Function (`app.cjs`, `edge.cjs`) is held to the same rules.
+
+```text nocopy
+@stayingupwind/adapter: the app Function would not run:
+  - a use of node:vm survived bundling (/require\(["'`](?:node:)?vm["'`]\)/u)
+  - pg-native is imported but not known to be provided by the deployment runtime
+  - a load the bundler could not follow: node_modules/foo/index.js:12: require(name)
+```
+
+### Size limit
+
+| Limit                    | Value                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- |
+| A Function, uncompressed | **64 MiB** — Cloudflare's limit on every plan.                                                           |
+| Compressed size          | Informational only. Cloudflare removed its 3 MB (Free) and 10 MB (Paid) compressed limits on 2026-09-04. |
+
+Over the limit, the build fails and names the five largest modules:
+
+```text nocopy
+@stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app.cjs (52.0 MiB), …
+```
+
+A bundle well under the limit can still be worth shrinking: every byte of code is compiled when an isolate starts, and the first request pays for it. [Large applications](/docs/develop/large-apps) covers what to do about size.
+
+### Unknown imports
+
+A module left external — imported at run time rather than bundled — must be one the runtime is known to provide:
+
+- **Node.js built-ins**, with or without `node:`: `assert`, `assert/strict`, `async_hooks`, `buffer`, `child_process`, `console`, `constants`, `crypto`, `dgram`, `diagnostics_channel`, `dns`, `events`, `fs`, `fs/promises`, `http`, `http2`, `https`, `inspector`, `module`, `net`, `os`, `path`, `path/posix`, `perf_hooks`, `punycode`, `querystring`, `readline`, `sqlite`, `stream`, `stream/promises`, `stream/web`, `string_decoder`, `timers`, `timers/promises`, `tls`, `tty`, `url`, `util`, `util/types`, `worker_threads`, `zlib`.
+- **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`.
+
+Anything else fails with `X is imported but not known to be provided by the deployment runtime`. The list is what is known to work where it is reached; a new entry is a question asked at build time rather than by a failing request.
+
+### `vm` and loader hooks
+
+These must not survive bundling, because each one is a Function that fails to start or to serve:
+
+| Found                                                    | Reported as                              |
+| -------------------------------------------------------- | ---------------------------------------- |
+| `require("vm")`, `require("node:vm")`, `runInNewContext` | `a use of node:vm survived bundling`     |
+| `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
+
+Loader hooks usually come from an APM or tracing SDK's Node.js auto-instrumentation. Use its manual or edge-compatible setup in `instrumentation.ts` instead; see [Logs and errors](/docs/develop/observability).
+
+### Loads the bundler could not follow
+
+A `require()` or `import()` of a name computed at run time cannot be bundled, so the Function would not have the module. It fails as `a load the bundler could not follow: <file>:<line>: <code>` — unless it sits inside a `try`/`catch`, the way optional dependencies are loaded, in which case the build records it and lets it through: the code already handles the module being absent.
+
+```ts
+let speedup: typeof import('fast-path') | undefined;
+try {
+  speedup = require('fast-path'); // optional: absent in the Function, and that is handled
+} catch {}
+```
+
+### Where to look
+
+`.arkor/dependencies.json` records, for each Function: its size uncompressed and gzipped, the packages and files that went into it with their bytes, its `externals`, and its `dynamicRequires` and `guardedRequires`. It is written for review and diffs well, so a dependency that grows a Function shows up in a pull request.
+
+## Bundlers
+
+|                        | 0.4.0              | Next release                                               |
+| ---------------------- | ------------------ | ---------------------------------------------------------- |
+| `upwind dev`           | Turbopack          | Turbopack                                                  |
+| `upwind build`         | Turbopack          | Turbopack                                                  |
+| `next build --webpack` | Static export only | Also Node.js-runtime SSR and PPR on Workers (experimental) |
+
+`upwind build` refuses `--webpack`. To build with webpack in the next release, keep `adapterPath` in `next.config` and run `next build --webpack` directly.
+
+## Next.js and Node.js versions
+
+- **Next.js 16.2 or later 16.x** (`>=16.2.0 <17`). 16.2 is where the Adapter API became stable. [Next.js support](/docs/concepts/nextjs-support) lists what is served.
+- **With 0.4.0, Next.js 16.2 to 16.4.** The 0.4.0 adapter's peer range admits 16.5, but it cannot build it: `next build` stops with `@stayingupwind/adapter: load-manifest could not patch …/next/dist/server/load-manifest.external.js: expected the manifest evaluation 1 time(s), found 0; this Next.js version is not supported`. `create-upwind` 0.4.0 writes `"next": "^16.4.2"`, which now installs 16.5, so pin `next` to `16.4.5` ([how](/docs/resources/release-status#nextjs-165-and-the-040-adapter)). The next release builds 16.5.
+- **Node.js 24 or later for the build** (0.4.0 declares `>=24`; the next release's CLI declares `>=24.10`). Node.js 26 works. The Function does not run your machine's Node.js: it runs `workerd`.
+
+## Related
+
+::::cards
+:::card{title="Large applications" href="/docs/develop/large-apps"}
+What to do when a Function grows past the limit.
+:::
+
+:::card{title="Build output" href="/docs/concepts/build-output"}
+The Functions, `bundle.json` and `dependencies.json`.
+:::
+
+:::card{title="Deploy on Node.js" href="/docs/deploy/node" badge="Next release"}
+A plain Node.js server, for native addons and `vm`.
+:::
+
+:::card{title="Logs and errors" href="/docs/develop/observability"}
+Instrumentation, source maps and what a Function logs.
+:::
+::::

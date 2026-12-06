@@ -1,0 +1,196 @@
+---
+title: Other hosts
+description: Take the `.arkor/` bundle to a host that serves it — how to produce and hand it over, what a host has to implement, the build options and packages meant for hosts, and Arkor as an example.
+sidebar: Other hosts
+---
+
+A build is one directory, `.arkor/`: the bundle's manifest, its files and its Functions. Upwind can deploy it to Cloudflare itself, but nothing about the bundle is tied to that: any host that implements the contract in `@stayingupwind/core` can serve it, and provide what Upwind's own deploy provides — an edge in front, a runtime cache behind it, and cron scheduling. This page is for two readers: app developers taking their build to such a host, and platform builders writing one.
+
+:::note[What works on 0.4.0]
+Everything on this page about producing and handing over a bundle works with the npm release (0.4.0): `upwind build` and the adapter are released, and so are `@stayingupwind/core` and `@stayingupwind/runtime`. The host-side packages (`@stayingupwind/host`, `edge`, `cache`, `deploy`, `local`) are private packages in the repository, not on npm. Options and settings that are newer than 0.4.0 are marked in place.
+:::
+
+## Before you begin
+
+- **A host that serves Upwind bundles**, such as [Arkor](https://www.arkor.dev/), or your own.
+- **An app wired to Upwind**: `@stayingupwind/adapter` installed, and named in `next.config` (every app made with `create-upwind` is). See [Add Upwind to an existing app](/docs/get-started/existing-app).
+- **Node.js 24 or later** where you build (24.10 or later from the next release).
+
+## Produce the bundle
+
+Each of these writes a bundle, because what writes it is the adapter running inside your own `next build`. `upwind build` adds a little around it: it publishes your project's local storage while pages prerender, and, from the next release, bundles the runtime cache's host into every Function (see [Give it a runtime cache](#give-it-a-runtime-cache)).
+
+::::tabs
+:::tab[upwind build]
+::pm{type="run" script="build"}
+
+The `build` script that `create-upwind` writes runs `upwind build`. It names the adapter to Next.js through the environment, so it needs nothing from `next.config`, and publishes your project's local storage while pages prerender.
+:::
+
+:::tab[next build]
+```sh
+pnpm exec next build
+```
+
+A plain `next build` writes the bundle too, as long as `next.config` names the adapter:
+
+```ts title="next.config.ts"
+import { createRequire } from 'node:module';
+
+import type { NextConfig } from 'next';
+
+const config: NextConfig = {
+  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),
+};
+
+export default config;
+```
+
+This is what lets a host build your app with its own build step, knowing nothing about the `upwind` CLI.
+:::
+
+:::tab[NEXT_ADAPTER_PATH]
+```sh
+NEXT_ADAPTER_PATH="$(node -p "require.resolve('@stayingupwind/adapter')")" pnpm exec next build
+```
+
+Naming the adapter in the environment builds a bundle from a project whose `next.config` names none — the way a host builds a project it was handed. A `next.config` that names an adapter outranks the environment.
+:::
+::::
+
+The result:
+
+```text title=".arkor/"
+.arkor/
+├── bundle.json        # the manifest: routing, prerenders, static files, cron jobs, Functions
+├── dependencies.json  # what each Function bundles and imports, for review
+└── blobs/             # every file bundle.json names, by its sha256: static files, prerenders, Function code
+```
+
+See [Build output](/docs/concepts/build-output) for every field. `.arkor/` is self-contained: the Functions are already bundled, so a host needs neither your sources nor your `node_modules` to serve it.
+
+:::prompt{title="Build this app's bundle for a host" description="Paste into a coding agent in your project."}
+Build this Upwind app's deployment bundle and check it is ready to hand to a host.
+
+1. Confirm `@stayingupwind/adapter` and `upwind` are in package.json at the same version, and that `next.config` sets `adapterPath` to `createRequire(import.meta.url).resolve('@stayingupwind/adapter')` (or that the build script is `upwind build`). If neither, stop and tell me.
+2. Run the project's `build` script with its package manager.
+3. Confirm `.arkor/bundle.json`, `.arkor/dependencies.json` and `.arkor/blobs/` exist. Read `bundle.json` and report: its `deploymentId`, how many entries `staticFiles` and `prerenders` have, which Functions it lists under `functions`, and its `crons` if any.
+4. Make sure `.arkor/` is in .gitignore; the bundle is a build output, not source.
+
+Do not change application code or next.config. Report the facts from step 3 and anything the build warned about.
+:::
+
+## Hand it to a host
+
+How the bundle reaches the host is the host's to decide. Common shapes:
+
+- **The host builds it.** It clones your repository, installs, and runs `next build` with the adapter named (or your `build` script). [Arkor](#arkor-a-host-that-builds-with-upwind) works this way.
+- **You build, it uploads.** A CI job builds and uploads `.arkor/` as an artifact; the host takes the directory as it is. Upload the whole directory: `bundle.json` names every blob by its digest, and a blob that is missing is a file or a Function that cannot be served. `.arkor` starts with a dot, so some artifact tools skip it unless told otherwise (GitHub's `actions/upload-artifact` needs `include-hidden-files: true`). See [Deploy from CI](/docs/deploy/ci).
+
+Either way, build with the same release of `upwind` and `@stayingupwind/adapter` that the host supports: a bundle carries a schema version, and a reader refuses a bundle shaped for a version it does not know rather than serve it wrong.
+
+### Cron jobs
+
+The cron jobs your project declares (`crons` in `upwind.config.ts`, `upwind.jsonc`, `upwind.json`, or `vercel.json`) are checked at build time and carried in `bundle.json`'s `crons`, each a path and a five-field schedule in UTC, in Vercel's dialect. **Scheduling them is the host's job**: the bundle runs nothing on its own. A host following Upwind's convention sends each job as a `GET` of its path on the site, with `user-agent: upwind-cron/1.0`, the schedule in `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when the project has a `CRON_SECRET`. Ask your host how it does it. See [Scheduled work](/docs/storage/scheduled-work).
+
+### Storage
+
+Upwind's storage SDK reaches whatever storage the host binds and lists for the deployment's Functions. Whether a host provides D1, KV and R2 — and under which names — is the host's to say. See [Storage](/docs/storage/overview).
+
+## What a host implements
+
+This section is for platform builders. The contract is specified in [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core); the bundle fields, the manifest and the `x-arkor-*` protocol are contracts, and changes to them are discussed in an issue first (see [Contributing](/docs/resources/contributing)). The [protocol reference](/docs/reference/protocol) lists the headers.
+
+### Read the bundle
+
+`deploymentBundleSchema` (from `@stayingupwind/core/bundle`) is what a bundle is: a bundle that does not parse is not one. Each bundle carries the version of its shape, and a reader refuses a version it does not know. From the bundle, a host takes:
+
+- the **Functions** — the app (possibly split across several), the middleware or proxy, and any Go handlers — as modules in `blobs/`;
+- the **files** and **prerenders** the edge serves from storage;
+- the **routing tables**, header rules and image configuration Next.js wrote;
+- the **cron jobs** to schedule, and any **route gates**, **Durable Objects** or **Workflows** the build declares.
+
+### Serve it
+
+- **An edge in front.** The host turns the bundle into the manifest an edge serves by (`@stayingupwind/core/manifest`, with its own schema version: a reader that does not know the version refuses the manifest). The edge serves files, prerendered shells, optimized images and prefetch segments from storage, runs middleware where Next.js runs it, and hands the rest to the Functions.
+- **Functions behind it.** On Workers, the runtime requires the `nodejs_compat` compatibility flag, and the adapter builds every Function to run with `global_fetch_strictly_public` too.
+- **The protocol between them.** The edge and a Function talk in headers prefixed `x-arkor-`: what the edge asks of a Function (run only the middleware, resume this shell, regenerate this entry, capture this page) and what the Function answers (which generation answered, what the cache did, which tags were invalidated, at which revision of the scope). Both sides import the names from `@stayingupwind/core/paas`. `PLATFORM_REQUEST_HEADERS` lists those that instruct the runtime; a host must never let a visitor's request carry them.
+- **Split Functions.** In a bundle whose routes are split across app Functions, a Function handed a request for a route it does not hold answers `421` with `x-arkor-function` naming the Function that does, and leaves the body unread; the host sends the request, with that body, on to that Function — with `x-arkor-routed` too, when the answer carried it. The manifest says which Function a request should go to in the first place.
+- **The Function's environment.** A Function is handed its own `env`, which the runtime publishes where application code can reach it without `process.env`. A project's storage is bound under the names its owner gave it, and listed in one text binding, `ARKOR_RESOURCES`, that the runtime reads back. Text variables, such as secrets, reach the application through `process.env`.
+
+### Give it a runtime cache
+
+Without a cache, a Function answers every cache read as a miss: the bundle is still correct and serves what the build produced, but nothing is revalidated. A host that stores generations names its own **cache host module** at build time, and the adapter bundles it into every Function.
+
+On `main`, `upwind build` names Upwind's own cache host by default; where no cache is bound it does nothing, so the bundle is what it was. :badge[Next release]{tone="next"} A host names its own instead with the adapter's `cacheHostModule` option, or — from the next release — the `UPWIND_CACHE_HOST_MODULE` environment variable, which `upwind build` then leaves alone.
+
+## Build options for hosts
+
+A host that builds with its own adapter module calls `createAdapter(options)` from `@stayingupwind/adapter` and points `adapterPath` (or `NEXT_ADAPTER_PATH`) at that module. The default export, which apps use, takes no options in code, but reads some from the build's environment (below).
+
+| Option                        | Since        | What it does                                                                                                                                                                                                               |
+| ----------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cacheHostModule`             | 0.4.0        | The module the runtime cache reads and writes through, bundled into every Function.                                                                                                                                        |
+| `unshippedOutputs`            | 0.4.0        | `'prefetch-segments'` leaves prefetch segments out of the Functions, for a host whose cache host module reads them from storage. Without such a reader, those prefetches answer 404 and the client navigates without them. |
+| `hostConfigFiles`             | 0.4.0        | Other names the host's projects once wrote their Upwind config under, looked for after `upwind.*` and before `vercel.json`.                                                                                                |
+| `durableObjects`              | 0.4.0        | Durable Object classes the host registers, built separately from the Next.js Functions.                                                                                                                                    |
+| `instrumentationModules`      | 0.4.0        | The host's own instrumentation, run beside the project's `instrumentation.ts`, which stays the project's.                                                                                                                  |
+| `clientInstrumentationSource` | 0.4.0        | Client instrumentation the host adds to production builds.                                                                                                                                                                 |
+| `workflowWorldModule`         | 0.4.0        | The module that stores Workflow SDK runs and delivers their messages: the host's.                                                                                                                                          |
+| `sourceMaps`                  | 0.4.0        | Whether the Functions carry source maps, and whether a map keeps only the project's own files (`'project'`).                                                                                                               |
+| `target`                      | Next release | `'cloudflare'` (default) or `'node'`. See [Deploy on Node.js](/docs/deploy/node).                                                                                                                                          |
+| `cloudflareWorkflows`         | Next release | Cloudflare Workflow classes the host registers.                                                                                                                                                                            |
+| `unshippedPrerenderBodies`    | Next release | Leave prerendered bodies out of a Function that would exceed its size limit, for a cache host that reads them from bundle storage.                                                                                         |
+| `edgeInstrumentationModules`  | Next release | Host instrumentation for the edge runtime.                                                                                                                                                                                 |
+| `functions`                   | Next release | How routes are split across Functions.                                                                                                                                                                                     |
+
+Some are also read from the build's environment by the default export, so a host can set them without an adapter module of its own: `UPWIND_DURABLE_OBJECTS` (0.4.0); `UPWIND_CACHE_HOST_MODULE`, `UPWIND_UNSHIPPED_OUTPUTS`, `UPWIND_UNSHIPPED_PRERENDER_BODIES`, `UPWIND_CLOUDFLARE_WORKFLOWS`, `UPWIND_ROUTE_GATES` and `UPWIND_BUILD_TARGET` (next release). Every option is in the [adapter reference](/docs/reference/adapter).
+
+## Host-facing packages
+
+| Package                                                                                   | On npm               | What it holds                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core)       | Yes (0.4.0)          | The contract: the bundle's schema (`./bundle`), the manifest an edge reads (`./manifest`), the cache's terms (`./cache`), request classification (`./request`), images (`./images`), cron expressions (`./cron`), deployment fingerprints (`./deployment`), the host–Function seam (`./paas`), and the validator they are written with (`./schema`). On `main` it also has `./paas/go-proxy` and `./source-archive`. |
+| [`@stayingupwind/runtime`](https://github.com/arkorlab/upwind/tree/main/packages/runtime) | Yes (0.4.0)          | The code a Function runs. Never installed by hand: the adapter bundles it into each Function.                                                                                                                                                                                                                                                                                                                        |
+| [`@stayingupwind/adapter`](https://github.com/arkorlab/upwind/tree/main/packages/adapter) | Yes (0.4.0)          | Writes the bundle inside `next build`, and builds the Functions.                                                                                                                                                                                                                                                                                                                                                     |
+| [`@stayingupwind/host`](https://github.com/arkorlab/upwind/tree/main/packages/host)       | No — repository only | What the parts of a host share: the delivery policy the edge serves under, the pointer that names what a site serves, the runtime cache's contracts, the names a deployment's objects are stored under.                                                                                                                                                                                                              |
+| [`@stayingupwind/edge`](https://github.com/arkorlab/upwind/tree/main/packages/edge)       | No — repository only | The edge in front of a deployment, as a host runs it: shells, files, images, prefetch segments, middleware, cache reads. Its `./standalone` entry is the edge `upwind deploy` uses.                                                                                                                                                                                                                                  |
+| [`@stayingupwind/cache`](https://github.com/arkorlab/upwind/tree/main/packages/cache)     | No — repository only | The runtime cache: the authority that keeps each deployment's scope (one Durable Object with SQLite per scope), the gateways Functions reach it through, and the client a Function is built with.                                                                                                                                                                                                                    |
+| [`@stayingupwind/deploy`](https://github.com/arkorlab/upwind/tree/main/packages/deploy)   | No — repository only | What deploying a build assembles from it, for any host: the manifest, the stored shells, the seeded runtime cache, each Function's bindings, the pointer. `stageDeployment`, `publishDeployment`, `deployBundle`.                                                                                                                                                                                                    |
+| [`@stayingupwind/local`](https://github.com/arkorlab/upwind/tree/main/packages/local)     | No — repository only | A build served on one machine as it is deployed, under Miniflare: `startStack`, `checkStack`. What `upwind preview` runs.                                                                                                                                                                                                                                                                                            |
+
+The private packages are TypeScript sources with no build step, and their APIs are the host's side of the contract as Upwind's own deploy uses it. Use them from a checkout of the repository; they are not versioned for outside use.
+
+## Arkor: a host that builds with Upwind
+
+[Arkor](https://www.arkor.dev/) is one host of this kind. It builds your app with Upwind, with no Arkor package in your project and no config file of its own: the adapter, your `next.config` and your Upwind config are all it reads.
+
+## Troubleshooting
+
+| Problem                                                                                                   | What to do                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| No `.arkor/` after a build                                                                                | `next.config` names no adapter and nothing named one in the environment. Use `upwind build`, set `adapterPath`, or set `NEXT_ADAPTER_PATH`. |
+| `@stayingupwind/adapter is not installed in <dir>, and without it a build produces no deployment bundle…` | `upwind build` found no adapter. Install it as a dev dependency.                                                                            |
+| The host refuses the bundle's version                                                                     | The host supports another release of Upwind. Build with the release it supports.                                                            |
+| A blob is missing on the host                                                                             | The upload skipped files. Upload the whole `.arkor/` directory, including hidden files.                                                     |
+| Cron jobs never run                                                                                       | The host does not schedule them, or reads them from somewhere else. Check its documentation.                                                |
+
+## Related
+
+::::cards
+:::card{title="Build output" href="/docs/concepts/build-output"}
+What is in `.arkor/`, field by field.
+:::
+
+:::card{title="Protocol reference" href="/docs/reference/protocol"}
+The `x-arkor-*` headers between an edge and a Function.
+:::
+
+:::card{title="How it works" href="/docs/concepts/how-it-works"}
+The adapter, the edge, the Functions and the runtime cache, and how they fit.
+:::
+
+:::card{title="Packages" href="/docs/reference/packages"}
+Every package in the repository, and what each is for.
+:::
+::::

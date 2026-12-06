@@ -1,0 +1,378 @@
+---
+title: Project configuration
+sidebar: Configuration
+description: What a project declares to Upwind beside `next.config` — cron jobs, how routes split across Functions, rewrite hints and deploy settings — in `upwind.jsonc` or `upwind.config.ts`.
+---
+
+Most of what Upwind does is decided by your `next.config` and your code. A few things are not things Next.js knows about: a cron schedule, how large one Function may grow, how `upwind deploy` names and binds your project. Those go in one file of your own, beside `next.config`. This page shows where that file goes, which formats are read, and every key it can hold, with an example of each in both formats.
+
+The exhaustive field-by-field table, with every type and limit, is in the [configuration reference](/docs/reference/configuration).
+
+## Before you begin
+
+- **Nothing is required.** A project with no configuration file builds and runs. Add one only when you need one of the keys below.
+- **`@stayingupwind/adapter` reads the file**, at the end of `next build`. `upwind dev` does not read it, and does not restart when it changes.
+- **Know which release you have.** `crons` and `functions` are read by 0.4.0, the release on npm. `rootRewriteHint`, `documentRewriteHint` and `deploy` are read only by the next release; 0.4.0 ignores them without a word.
+
+:::prompt{title="Add an Upwind config file with a cron job" description="Paste into a coding agent in your Next.js project. It adds upwind.jsonc with one cron job and checks that the build accepts it."}
+Add an Upwind project configuration file to this Next.js project and check that the build accepts it.
+
+1. Look for an existing `upwind.config.ts`, `upwind.jsonc`, `upwind.json` or `vercel.json` directly in the project directory (beside `next.config.*`). Upwind reads only the first of these it finds, in that order, and never merges them. If one exists, edit that file instead of creating a new one, and tell me which file it was.
+2. If none exists, create `upwind.jsonc` beside `next.config.*` with:
+   ```jsonc
+   {
+     // Cron jobs: a GET to `path` on a five-field UTC schedule
+     "crons": [{ "path": "/api/nightly", "schedule": "0 3 * * *" }],
+   }
+   ```
+3. If `app/api/nightly/route.ts` does not exist, create a minimal Route Handler there that exports `GET` and returns `Response.json({ ok: true })`.
+4. Run the project's `build` script with the package manager this project already uses. Confirm that it succeeds, and that `.arkor/bundle.json` contains a `crons` entry for `/api/nightly`.
+
+Do not add `deploy`, `rootRewriteHint` or `documentRewriteHint` unless the installed `upwind` is newer than 0.4.0. Do not import types from `@stayingupwind/adapter`. Do not change `next.config.*` or any other route. Report the file you created or edited and the build's last lines.
+:::
+
+## Where the file goes
+
+Upwind looks for four names, **directly in the project directory** (the one with `next.config`), in this order:
+
+| Order | File               | Format                                                          |
+| ----- | ------------------ | --------------------------------------------------------------- |
+| 1     | `upwind.config.ts` | TypeScript, evaluated by Node.js. Can compute what it declares. |
+| 2     | `upwind.jsonc`     | JSON with comments and trailing commas.                         |
+| 3     | `upwind.json`      | Plain JSON.                                                     |
+| 4     | `vercel.json`      | Vercel's file. Only its `crons` is read.                        |
+
+**The first file that exists is the only one read.** The files are not merged. A project with both an `upwind.jsonc` and a `vercel.json` gets its configuration from `upwind.jsonc` alone, and the `crons` in `vercel.json` are ignored. Merging would mean deciding which file wins a key that neither file meant to share, so Upwind does not guess.
+
+A project that moves from Vercel can keep its `vercel.json`: its `crons` are read as they are. Everything else in it — rewrites, headers, redirects, regions, `functions` — is Vercel's and is not read. Upwind takes routing from `next.config`, where Next.js resolves it.
+
+## Choose a format
+
+**Use `upwind.jsonc`** unless you need to compute a value. It has comments, needs nothing installed, and cannot run code.
+
+**Use `upwind.config.ts`** when a value depends on something, such as an environment variable. Export a plain object, without a type annotation from Upwind.
+
+:::caution[0.4.0 has no type for the config]
+The adapter's source exports a type, `UpwindConfig`, and some examples write `import type { UpwindConfig } from '@stayingupwind/adapter'` with `satisfies UpwindConfig`. The published package ships JavaScript only, with no type declarations, so in a project installed from npm that import fails type-checking:
+
+```text nocopy
+error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
+```
+
+`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. The next release still ships no declaration for `UpwindConfig`; it declares only the `@stayingupwind/adapter/project-config` reader (below). The type resolves only where the adapter resolves to its TypeScript sources, as in a workspace that builds Upwind from source.
+:::
+
+### `upwind.config.ts`
+
+Node.js evaluates the file itself, with its built-in type stripping. There is no build step, and the file may import anything the project can.
+
+- **Erasable syntax only.** Types, interfaces and `satisfies` are stripped. `enum`, namespaces and constructor parameter properties are refused by Node.js, and the build stops with Node.js's own message.
+- **A default export is required.** Without one the build fails with `expected a default export`.
+- **The default export may be a function** of no arguments, synchronous or `async`. Its return value is the configuration. Whatever it throws fails the build, named as this file's failure.
+- **It runs project code at build time**, and again when `upwind deploy` reads its settings. The deploy reads it after taking the Cloudflare credentials out of the environment, so the file never sees them.
+
+```ts title="upwind.config.ts"
+// A plain object: no import from Upwind is needed.
+export default {
+  crons: [{ path: '/api/nightly', schedule: '0 3 * * *' }],
+};
+```
+
+```ts title="upwind.config.ts"
+// A function, so a value can be computed when the build reads the file.
+export default async function config() {
+  const staging = process.env.STAGE === 'staging';
+  return {
+    crons: staging ? [] : [{ path: '/api/nightly', schedule: '0 3 * * *' }],
+  };
+}
+```
+
+### `upwind.jsonc` and `upwind.json`
+
+`upwind.jsonc` allows `//` and `/* */` comments and trailing commas. `upwind.json` is strict JSON. A parse error fails the build with the position: `@stayingupwind/adapter: upwind.jsonc: CommaExpected at offset 57`.
+
+```jsonc title="upwind.jsonc"
+{
+  // Nightly clean-up, 03:00 UTC
+  "crons": [{ "path": "/api/nightly", "schedule": "0 3 * * *" }],
+}
+```
+
+## How errors are reported
+
+The adapter reads the file when `next build` finishes compiling, before it writes `.arkor/`. Anything it cannot read or cannot honour **fails the build**, with the file named. A schedule that cannot run fails here, rather than in a deployment where the job would quietly never fire.
+
+```text nocopy
+@stayingupwind/adapter: upwind.jsonc: crons.0.schedule: invalid cron expression "0 3 * *": expected 5 fields, found 4
+```
+
+- The prefix is always `@stayingupwind/adapter: <file>: `.
+- Each problem names where in the file it is, as a dotted path (`crons.0.schedule`, `deploy.name`). Several problems are joined with `; `.
+- **Unknown top-level keys are ignored**, so a `vercel.json` full of Vercel's own settings, or a file written for a later version, does not fail the build. A misspelled top-level key is therefore silently unused.
+- **Inside `functions.split`, `deploy` and `deploy.cspNonce`, unknown keys fail the build**, because a misspelled one there would be a setting quietly not applied.
+
+## Keys
+
+| Key                                           | Read by                           | Released     | Read from `vercel.json` |
+| --------------------------------------------- | --------------------------------- | ------------ | ----------------------- |
+| [`crons`](#crons)                             | the build                         | 0.4.0        | yes                     |
+| [`functions.split`](#functionssplit)          | the build                         | 0.4.0        | no                      |
+| [`rootRewriteHint`](#rootrewritehint)         | the build                         | Next release | no                      |
+| [`documentRewriteHint`](#documentrewritehint) | the build                         | Next release | no                      |
+| [`deploy`](#deploy)                           | `upwind deploy`, `upwind preview` | Next release | no                      |
+
+### `crons`
+
+Cron jobs: on each firing, a `GET` request to `path`. An array of up to 100 jobs.
+
+| Field      | Type   | Rules                                                                                        |
+| ---------- | ------ | -------------------------------------------------------------------------------------------- |
+| `path`     | string | 1–512 characters, starting with `/`, printable ASCII with no spaces, not starting with `//`. |
+| `schedule` | string | Five fields (minute, hour, day of month, month, day of week), in UTC.                        |
+
+::::tabs{sync="config-format"}
+:::tab[upwind.jsonc]
+```jsonc title="upwind.jsonc"
+{
+  "crons": [
+    { "path": "/api/nightly", "schedule": "0 3 * * *" },
+    { "path": "/api/reports?kind=weekly", "schedule": "30 6 * * 1" },
+  ],
+}
+```
+:::
+
+:::tab[upwind.config.ts]
+```ts title="upwind.config.ts"
+export default {
+  crons: [
+    { path: '/api/nightly', schedule: '0 3 * * *' },
+    { path: '/api/reports?kind=weekly', schedule: '30 6 * * 1' },
+  ],
+};
+```
+:::
+::::
+
+Schedules follow [Vercel's cron dialect](https://vercel.com/docs/cron-jobs), checked at build time:
+
+- **Numbers, `*`, ranges (`1-5`), steps (`*/15`, `0-30/10`) and lists (`1,15`).** Day of week is `0`–`6`, Sunday first.
+- **No names and no shortcuts.** `MON`, `JAN` and `@daily` are refused.
+- **Day of month and day of week cannot both name days.** One of them must be `*`.
+- **The same path on the same schedule twice** fails: `/api/nightly is scheduled twice on "0 3 * * *"`. The same path on two different schedules is fine; the request's `x-vercel-cron-schedule` header says which one fired.
+
+Who fires them depends on where the app runs: `upwind deploy` sets them as Cloudflare Cron Triggers, `upwind preview --crons` fires them locally, the native Node.js target refuses them, and `upwind dev` never fires them. [Scheduled work](/docs/storage/scheduled-work) covers securing the route with `CRON_SECRET`.
+
+### `functions.split`
+
+Whether the app's routes may be split across several Functions when the app is too large for one. Only meaningful where the host offers size budgets; Upwind's own build does not, so for most projects this key changes nothing. [Large applications](/docs/develop/large-apps) explains the split.
+
+| Value                              | Effect                                                                                                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| absent                             | The host decides.                                                                                                                                                            |
+| `false`                            | Never split: every route stays in one Function, whatever it weighs.                                                                                                          |
+| `true`                             | Split on the host's own budgets.                                                                                                                                             |
+| `{ "maxMiB": n, "maxCodeMiB": n }` | Split on budgets of your own, each a positive number of MiB. They can only tighten the host's, never loosen them. Both fields are optional; any other field fails the build. |
+
+::::tabs{sync="config-format"}
+:::tab[upwind.jsonc]
+```jsonc title="upwind.jsonc"
+{
+  "functions": {
+    "split": { "maxMiB": 24, "maxCodeMiB": 16 },
+  },
+}
+```
+:::
+
+:::tab[upwind.config.ts]
+```ts title="upwind.config.ts"
+export default {
+  functions: {
+    split: { maxMiB: 24, maxCodeMiB: 16 },
+  },
+};
+```
+:::
+::::
+
+`functions` is never read from `vercel.json`: there it holds Vercel's per-file settings (memory, duration, regions), which mean something else.
+
+### `rootRewriteHint` :badge[Next release]{tone="next"}
+
+When your middleware or `proxy.ts` commonly rewrites `/` to one partially prerendered page, name that page here. The edge then starts reading the page's prerendered document while the middleware runs, instead of after. The middleware still decides every response, including redirects and rewrites to other pages.
+
+- **A single concrete, non-root pathname**, such as `/welcome`, up to 1,024 characters. Not `/`, no `//`, no `?`, `#`, `[`, `]`, `*` or `:`.
+- **It must match the published page exactly**, including any `basePath` and trailing slash. A concrete page generated from a dynamic route qualifies.
+- **The build drops the hint** if it has no resumable page at that pathname.
+
+::::tabs{sync="config-format"}
+:::tab[upwind.jsonc]
+```jsonc title="upwind.jsonc"
+{
+  "rootRewriteHint": "/welcome",
+}
+```
+:::
+
+:::tab[upwind.config.ts]
+```ts title="upwind.config.ts"
+export default {
+  rootRewriteHint: '/welcome',
+};
+```
+:::
+::::
+
+A value it refuses fails with `expected a concrete non-root pathname such as /welcome`.
+
+### `documentRewriteHint` :badge[Next release]{tone="next"}
+
+When middleware commonly rewrites a whole group of pages, such as `/guides/*` to `/en/guides/*`, name the two prefixes. A browser opening `/guides/setup` can then start reading the generated document for `/en/guides/setup` while the middleware runs.
+
+- **Two distinct, concrete, non-root path prefixes**, `fromPrefix` and `toPrefix`, each without a trailing slash and in the spelling of a request URL.
+- **They match whole segments** and keep the rest of the path.
+- **Only anonymous HTML `GET` navigations qualify.** The edge skips prefetches and requests that carry cookies, an `authorization` header or a host-defined credential header.
+- **The destination must be a concrete, resumable page in the build.**
+
+::::tabs{sync="config-format"}
+:::tab[upwind.jsonc]
+```jsonc title="upwind.jsonc"
+{
+  "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+}
+```
+:::
+
+:::tab[upwind.config.ts]
+```ts title="upwind.config.ts"
+export default {
+  documentRewriteHint: { fromPrefix: '/guides', toPrefix: '/en/guides' },
+};
+```
+:::
+::::
+
+Refusals: `expected a concrete non-root path prefix without a trailing slash`, and `expected distinct path prefixes`.
+
+### `deploy` :badge[Next release]{tone="next"}
+
+How `upwind deploy` puts the project on your own Cloudflare account, and what `upwind preview` binds. The build itself reads none of it. Every field is optional, and an unknown field fails.
+
+| Field        | Type             | Default                              | What it does                                                                                                                                                                                      |
+| ------------ | ---------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string           | the `package.json` name, made to fit | The project's name on the account: the prefix of every Worker, namespace and bucket. 2–24 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit. |
+| `workersDev` | boolean          | `true`                               | Whether the edge answers on its `workers.dev` hostname.                                                                                                                                           |
+| `hostnames`  | string[]         | `[]`                                 | Other hostnames that reach the edge through routes or custom domains you attach. Lowercase, at least two labels. Up to 100.                                                                       |
+| `keep`       | integer `0`–`50` | `5`                                  | Deployments kept ready to roll back to. `--keep` overrides it.                                                                                                                                    |
+| `storage`    | object           | `{}`                                 | Storage bound to every Function, by binding name: `"d1"`, `"kv"` or `"r2"`. Names match `[A-Za-z_$][A-Za-z0-9_$]*`, up to 64 characters.                                                          |
+| `secrets`    | string[]         | `[]`                                 | Variable names read from the environment (or `--env-file`) on each deploy and given to every Function as secrets. Up to 100.                                                                      |
+| `images`     | boolean          | `false`                              | Give `next/image` Cloudflare Images.                                                                                                                                                              |
+| `checks`     | string[]         | `["/"]`                              | Paths a new deployment must answer before it goes live. 1–20 paths, each like a cron path.                                                                                                        |
+| `cspNonce`   | object           | none                                 | A nonce the edge mints for each HTML document. `mode`: `"enforce"` (default) or `"report-only"`. `strictDynamic`: boolean, default `false`.                                                       |
+| `logs`       | boolean          | `false`                              | Turn on Cloudflare Workers Logs for the Functions.                                                                                                                                                |
+
+::::tabs{sync="config-format"}
+:::tab[upwind.jsonc]
+```jsonc title="upwind.jsonc"
+{
+  "deploy": {
+    "name": "shop",
+    "hostnames": ["shop.example.com"],
+    "storage": { "UPWIND_D1": "d1", "UPWIND_KV": "kv", "UPWIND_R2": "r2" },
+    "secrets": ["AUTH_SECRET", "CRON_SECRET"],
+    "checks": ["/", "/api/health"],
+    "keep": 5,
+    "logs": true,
+    "cspNonce": { "mode": "report-only" },
+  },
+}
+```
+:::
+
+:::tab[upwind.config.ts]
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    hostnames: ['shop.example.com'],
+    storage: { UPWIND_D1: 'd1', UPWIND_KV: 'kv', UPWIND_R2: 'r2' },
+    secrets: ['AUTH_SECRET', 'CRON_SECRET'],
+    checks: ['/', '/api/health'],
+    keep: 5,
+    logs: true,
+    cspNonce: { mode: 'report-only' },
+  },
+};
+```
+:::
+::::
+
+- **The default `name`** is the package name with its scope dropped, lowercased, every run of other characters made one hyphen, started at its first letter, cut to 24 characters, and stripped of trailing hyphens: `@acme/Shop_Web` becomes `shop-web`. When that cannot be a name, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter``.
+- **Storage is named, never guessed.** A binding listed under `storage` is created on the account and bound to every Function. One that is not listed is not there, whatever the code reads.
+- **`upwind deploy` reads the file through the project's own adapter,** which must be the same version as `upwind`: `@stayingupwind/adapter 0.4.0 is installed in <dir>, and this is upwind <version> — install the same version of both`.
+
+[Deploy to Cloudflare](/docs/deploy/cloudflare) walks through each setting, and [Environment variables](/docs/develop/environment-variables#secrets-on-cloudflare) covers `secrets`.
+
+## Keys the native Node.js target refuses :badge[Next release]{tone="next"}
+
+`upwind build --target=node` builds a Node.js server, which has no host scheduler, route gates, Cloudflare storage bindings or edge. A configuration that declares `crons`, route gates, `deploy.storage` or `deploy.cspNonce` fails that build with `@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`. See [Deploy on Node.js](/docs/deploy/node).
+
+## Read the file from your own tools :badge[Next release]{tone="next"}
+
+`@stayingupwind/adapter/project-config` exports the adapter's own reader, with type declarations:
+
+```ts title="scripts/show-config.ts"
+import {
+  findProjectConfigFile,
+  readProjectConfigFile,
+} from '@stayingupwind/adapter/project-config';
+
+const name = await findProjectConfigFile(process.cwd()); // 'upwind.jsonc', or undefined
+const { file, value } = await readProjectConfigFile(process.cwd());
+console.log(file, value); // value is unknown: validate it yourself
+```
+
+- Both use the same file order, and accept extra host file names to look for before `vercel.json`.
+- `findProjectConfigFile` returns the file name without running it.
+- `readProjectConfigFile` returns `{ file, value }`, with `value` unvalidated. With no file it returns `{ file: undefined, value: {} }`.
+- Reading `upwind.config.ts` runs project code. Give it the same isolation and time limits you give a build.
+
+## Troubleshooting
+
+:::details[A key has no effect]
+Check which file is read: the first of `upwind.config.ts`, `upwind.jsonc`, `upwind.json`, `vercel.json` that exists wins, and the others are ignored. Check the spelling: unknown top-level keys are ignored. Check the release: 0.4.0 reads only `crons` and `functions`.
+:::
+
+:::details[`expected a default export`]
+`upwind.config.ts` must `export default` an object or a function. A named export alone is not read.
+:::
+
+:::details[`TS7016: Could not find a declaration file for module '@stayingupwind/adapter'`]
+Remove the `import type { UpwindConfig }` line and the `satisfies UpwindConfig`, and export a plain object, or move to `upwind.jsonc`. The published package has no declarations for that type.
+:::
+
+:::details[Node.js refuses the syntax of `upwind.config.ts`]
+The file is run with Node.js's type stripping, which takes erasable TypeScript only. Replace an `enum` with an object and a union type, and constructor parameter properties with plain fields.
+:::
+
+## Related
+
+::::cards
+:::card{title="Configuration reference" href="/docs/reference/configuration"}
+Every field, type, default and limit in one table.
+:::
+
+:::card{title="Scheduled work" href="/docs/storage/scheduled-work"}
+Write a cron route and secure it with `CRON_SECRET`.
+:::
+
+:::card{title="Large applications" href="/docs/develop/large-apps"}
+When and how routes are split across several Functions.
+:::
+
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+What `deploy` settings do on your account.
+:::
+::::

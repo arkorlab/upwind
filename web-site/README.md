@@ -83,6 +83,6 @@ the file traces Vercel's own build does (`next-server.js.nft.json`). `next.confi
 because a config that names an adapter outranks anything the environment says.
 
 **Set Vercel's build command to `next build`.** This project's `pnpm build` is `upwind build`, which
-names the adapter in the environment; the copy of `upwind` this project installs is the published one,
-and the release that stops it doing so on Vercel is not out yet (the guard itself is in
-`packages/upwind` here). `next build` is the command that means what it says on Vercel either way.
+names the adapter in the environment unless `VERCEL` is set — the published 0.4.0 already has that
+guard, so `pnpm build` writes no bundle there either. `next build` is the command that means what it
+says on Vercel either way.

@@ -1,0 +1,326 @@
+---
+title: Object storage (R2)
+sidebar: Blob storage
+description: Store and serve files with `@stayingupwind/sdk/blob` — uploads from Server Actions and Route Handlers, streaming downloads with ranges and ETags, listing, multipart uploads, limits and deploy.
+---
+
+`@stayingupwind/sdk/blob` is the project's object storage: a Cloudflare R2 bucket. It keeps files and other large values — uploads, images, exports, backups — under a key, with HTTP metadata of their own, and streams them back. Locally, `upwind dev` and `upwind build` give every project one, kept in `.upwind/`. Deployed, it is the bucket your host attached. This page covers uploading from forms and Route Handlers, serving files with the right headers, the whole API, and what to know before you deploy.
+
+```ts title="app/files/[...key]/route.ts"
+import bucket from '@stayingupwind/sdk/blob';
+
+export async function GET(_request: Request, { params }: { params: Promise<{ key: string[] }> }) {
+  const object = await bucket.get((await params).key.join('/'));
+  if (object === null) return new Response('Not found', { status: 404 });
+  return new Response(object.body, {
+    headers: { 'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream' },
+  });
+}
+```
+
+The SDK calls it `blob`, not `r2`, because what your app does is keep blobs; which product holds them is the deployment's business.
+
+## Before you begin
+
+- **An app that runs `upwind dev` and `upwind build`.** A plain `next dev` or `next build` publishes no bucket. See [Storage and services](/docs/storage/overview).
+- **`@stayingupwind/sdk` installed**, at the same version as `upwind`:
+
+  ::pm{type="install" pkg="@stayingupwind/sdk"}
+
+- **No account, no setup.** The local bucket exists as soon as `upwind dev` starts, empty.
+
+:::prompt{title="Add file uploads backed by R2" description="Paste into a coding agent in an app that runs `upwind dev`. It adds an upload form, a route that serves the files with ETags and ranges, and checks both."}
+Add file uploads to this Next.js app, stored in Upwind's built-in object storage.
+
+1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing.
+2. Create `app/uploads/page.tsx`: a Server Component that awaits `connection()` from `next/server`, lists `bucket.list({ prefix: 'uploads/' })` (default export of `@stayingupwind/sdk/blob`, imported as `bucket`) and links each object to `/files/<key>`. Add a form with `<input type="file" name="file">` whose Server Action (`'use server'`) takes `formData.get('file')`, rejects anything that is not a non-empty `File`, stores it with `bucket.put('uploads/' + crypto.randomUUID() + '-' + safeName, file, { httpMetadata: { contentType: file.type || 'application/octet-stream' } })` where `safeName` keeps only `[A-Za-z0-9._-]` of `file.name`, and calls `revalidatePath('/uploads')`.
+3. Create `app/files/[...key]/route.ts` with a `GET` that joins the awaited `params.key` with `/`, calls `bucket.get(key, { onlyIf: request.headers, range: request.headers })`, answers 404 for `null`, 304 when the result has no `body`, and otherwise a `Response` of `object.body` with headers from `object.writeHttpMetadata(headers)`, `etag: object.httpEtag`, and, when the request has a `Range` header and `object.range` is set, status 206 with a `content-range` header (handle both `{ offset, length }` and `{ suffix }` ranges).
+4. Leave Next.js's Server Action body limit at its default (1 MB) unless I say otherwise, and say so in your report.
+5. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/uploads` and confirm 200, then fetch `http://localhost:3000/files/does-not-exist` and confirm 404. Stop the server.
+
+Do not change any other page, layout or configuration file. Report the files you created and anything the dev server printed starting with `upwind:`.
+:::
+
+## Get the bucket
+
+| Import                                                                          | What you get                                                                                                                                                  |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `import bucket from '@stayingupwind/sdk/blob'`                                  | The one R2 bucket published in this run, whatever it is called. Throws at first use when there is none or more than one.                                      |
+| `import { blob } from '@stayingupwind/sdk/blob'` or `from '@stayingupwind/sdk'` | `blob(name: string): R2Bucket \| undefined` — the bucket bound under that name, or `undefined` when nothing is, or when that name is another kind of storage. |
+
+The default export resolves on first use, following [the same rule as `db`](/docs/storage/overview#the-rule-for-a-bare-db). Locally the bucket is bound as `UPWIND_R2`. Both give you Cloudflare's own `R2Bucket`, unwrapped; its reference is [Cloudflare's R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/).
+
+## Upload from a form
+
+A Server Action receives the file as a `File`, which `put` accepts as it is:
+
+```tsx title="app/avatar/page.tsx"
+import bucket from '@stayingupwind/sdk/blob';
+import { revalidatePath } from 'next/cache';
+
+async function upload(formData: FormData) {
+  'use server';
+  const file = formData.get('avatar');
+  if (!(file instanceof File) || file.size === 0) return;
+  if (!file.type.startsWith('image/')) throw new Error('Choose an image');
+
+  await bucket.put(`avatars/${crypto.randomUUID()}`, file, {
+    httpMetadata: { contentType: file.type, cacheControl: 'public, max-age=31536000, immutable' },
+    customMetadata: { originalName: file.name },
+  });
+  revalidatePath('/avatar');
+}
+
+export default function Avatar() {
+  return (
+    <form action={upload}>
+      <input type="file" name="avatar" accept="image/*" />
+      <button type="submit">Upload</button>
+    </form>
+  );
+}
+```
+
+- **Store the content type yourself**, in `httpMetadata.contentType`. That is what `writeHttpMetadata` serves it from; an object stored without one is served without one.
+- **Never use the file's name as the key by itself.** It is whatever the browser sent. Make your own key and keep the name in `customMetadata` if you want it.
+- **Next.js limits a Server Action's body to 1 MB** by default, form encoding included. Raise it with `experimental.serverActions.bodySizeLimit` in `next.config` (for example `'10mb'`), or upload large files through a Route Handler.
+
+```ts title="next.config.ts"
+import type { NextConfig } from 'next';
+
+const config: NextConfig = {
+  // keep the adapterPath your project already has
+  experimental: { serverActions: { bodySizeLimit: '10mb' } },
+};
+
+export default config;
+```
+
+## Upload from a Route Handler
+
+A Route Handler has no body limit of Next.js's own. Read the body and store it:
+
+```ts title="app/api/uploads/[name]/route.ts"
+import bucket from '@stayingupwind/sdk/blob';
+
+export async function PUT(request: Request, { params }: { params: Promise<{ name: string }> }) {
+  const { name } = await params;
+  if (!/^[\w.-]{1,200}$/.test(name)) return new Response('Bad name', { status: 400 });
+
+  const object = await bucket.put(`uploads/${name}`, await request.arrayBuffer(), {
+    httpMetadata: {
+      contentType: request.headers.get('content-type') ?? 'application/octet-stream',
+    },
+  });
+  return Response.json({ key: object.key, size: object.size, etag: object.etag }, { status: 201 });
+}
+```
+
+```console
+$ curl -X PUT --data-binary @report.pdf -H 'content-type: application/pdf' http://localhost:3000/api/uploads/report.pdf
+{"key":"uploads/report.pdf","size":48213,"etag":"…"}
+```
+
+`await request.arrayBuffer()` holds the whole body in memory, which a Function has a limited amount of. For files larger than you want to hold at once, use a [multipart upload](#upload-in-parts).
+
+:::note[Why not pass `request.body` straight to `put`?]
+R2 accepts a `ReadableStream` only when its length is known in advance. Under `upwind dev`, a request's body reaches the local bucket as a stream of unknown length, so `put` refuses it. A `string`, an `ArrayBuffer`, a typed array or a `Blob` (a `File` is one) always works.
+:::
+
+Who may upload is yours to decide: check the session, the size (`Content-Length` or the bytes you read) and the type before you `put`.
+
+## Serve a file
+
+`get` returns the object with its `body`, a stream you hand to a `Response` as it is: the file is never held in memory. Pass the request's headers as `onlyIf` and `range` and R2 answers conditional and partial requests for you:
+
+```ts title="app/files/[...key]/route.ts"
+import bucket from '@stayingupwind/sdk/blob';
+
+export async function GET(request: Request, { params }: { params: Promise<{ key: string[] }> }) {
+  const key = (await params).key.join('/');
+  const object = await bucket.get(key, { onlyIf: request.headers, range: request.headers });
+  if (object === null) return new Response('Not found', { status: 404 });
+
+  const headers = new Headers();
+  object.writeHttpMetadata(headers); // content-type, cache-control, … as stored
+  headers.set('etag', object.httpEtag);
+
+  // A precondition failed (If-None-Match matched, for example): there is no body.
+  if (!('body' in object)) return new Response(null, { status: 304, headers });
+
+  // A Range header was sent and R2 answered part of the object.
+  if (request.headers.has('range') && object.range) {
+    const { range } = object;
+    const start = 'suffix' in range ? object.size - range.suffix : (range.offset ?? 0);
+    const length = 'suffix' in range ? range.suffix : (range.length ?? object.size - start);
+    headers.set('content-range', `bytes ${start}-${start + length - 1}/${object.size}`);
+    return new Response(object.body, { status: 206, headers });
+  }
+  return new Response(object.body, { headers });
+}
+```
+
+- **`writeHttpMetadata(headers)`** writes the stored `contentType`, `contentLanguage`, `contentDisposition`, `contentEncoding`, `cacheControl` and `cacheExpiry` as their HTTP headers.
+- **`httpEtag`** is the ETag quoted for HTTP; `etag` is the same value unquoted.
+- **The bucket is private.** Nothing in it is reachable except through a route of your app, so the route decides who may read what.
+- **Read the body once.** `object.body` is a stream; read it as `await object.text()`, `.json()`, `.arrayBuffer()`, `.bytes()` or `.blob()` instead when you need the content in your code. `bodyUsed` says whether it has been read.
+
+`head(key)` returns the same object without a body, or `null`: the cheap way to check that a key exists, or read its size and metadata.
+
+## The API
+
+| Method                                 | Returns                                                                   | What it does                                                       |
+| -------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `head(key)`                            | `Promise<R2Object \| null>`                                               | Metadata only.                                                     |
+| `get(key, options?)`                   | `Promise<R2ObjectBody \| null>`; `R2Object` (no body) when `onlyIf` fails | The object and its body.                                           |
+| `put(key, value, options?)`            | `Promise<R2Object>`; `null` when `onlyIf` fails                           | Store, replacing what the key held.                                |
+| `delete(keys)`                         | `Promise<void>`                                                           | Delete one key or an array of keys. A missing key is not an error. |
+| `list(options?)`                       | `Promise<R2Objects>`                                                      | Keys in order, a page at a time.                                   |
+| `createMultipartUpload(key, options?)` | `Promise<R2MultipartUpload>`                                              | Start an upload in parts.                                          |
+| `resumeMultipartUpload(key, uploadId)` | `R2MultipartUpload`                                                       | Continue one, in another request.                                  |
+
+`put` takes a `string`, `ArrayBuffer`, `ArrayBufferView`, `Blob`, `ReadableStream` of known length, or `null`, and these options:
+
+| `put` option                                | Type                                                                                                                  | What it does                                                              |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `httpMetadata`                              | `{ contentType?, contentLanguage?, contentDisposition?, contentEncoding?, cacheControl?, cacheExpiry? }` or `Headers` | Stored and given back by `writeHttpMetadata`.                             |
+| `customMetadata`                            | `Record<string, string>`                                                                                              | Your own key-value pairs, returned with the object.                       |
+| `onlyIf`                                    | `{ etagMatches?, etagDoesNotMatch?, uploadedBefore?, uploadedAfter? }` or `Headers`                                   | Store only if the current object matches; otherwise `put` returns `null`. |
+| `md5`, `sha1`, `sha256`, `sha384`, `sha512` | `ArrayBuffer` or hex `string`                                                                                         | R2 checks the content against it and refuses a mismatch. Only one.        |
+| `storageClass`                              | `string`                                                                                                              | Cloudflare's storage class for the object.                                |
+| `ssecKey`                                   | `ArrayBuffer` or `string`                                                                                             | Encrypt with your own key; the same key is then needed to read it.        |
+
+`get` takes `onlyIf` (as above), `range` (`{ offset, length? }`, `{ offset?, length }`, `{ suffix }` or `Headers` with a `Range` header) and `ssecKey`.
+
+An `R2Object` has `key`, `version`, `size`, `etag`, `httpEtag`, `checksums`, `uploaded` (a `Date`), `httpMetadata`, `customMetadata`, `range` (on a ranged `get`), `storageClass`, and `writeHttpMetadata(headers)`.
+
+## List objects
+
+| `list` option | Type                                     | What it does                                                                              |
+| ------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `prefix`      | `string`                                 | Only keys starting with this.                                                             |
+| `delimiter`   | `string`                                 | Group keys at this character, as folders: keys below it come back in `delimitedPrefixes`. |
+| `limit`       | `number`                                 | Objects per page, at most 1000 (the default).                                             |
+| `cursor`      | `string`                                 | The `cursor` of the previous page.                                                        |
+| `startAfter`  | `string`                                 | Only keys after this one.                                                                 |
+| `include`     | `('httpMetadata' \| 'customMetadata')[]` | Return these with each object; they are left out otherwise.                               |
+
+It returns `{ objects, delimitedPrefixes, truncated, cursor }`; `cursor` is there while `truncated` is `true`.
+
+```ts title="lib/folders.ts"
+import bucket from '@stayingupwind/sdk/blob';
+
+/** The files and sub-folders directly under `folder/`. */
+export async function browse(folder: string) {
+  const files: { key: string; size: number }[] = [];
+  const folders: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix: `${folder}/`, delimiter: '/', cursor });
+    files.push(...page.objects.map(({ key, size }) => ({ key, size })));
+    folders.push(...page.delimitedPrefixes);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor !== undefined);
+  return { files, folders };
+}
+```
+
+## Upload in parts
+
+A multipart upload sends a large object in parts, each its own request if you like, and joins them at the end. Every part but the last must be at least 5 MiB, all but the last must be the same size, and the last no larger than them.
+
+```ts title="lib/multipart.ts"
+import bucket from '@stayingupwind/sdk/blob';
+
+const PART = 10 * 1024 * 1024;
+
+export async function putLarge(key: string, data: Uint8Array, contentType: string) {
+  const upload = await bucket.createMultipartUpload(key, { httpMetadata: { contentType } });
+  try {
+    const parts = [];
+    for (let offset = 0, number = 1; offset < data.byteLength; offset += PART, number += 1) {
+      parts.push(await upload.uploadPart(number, data.subarray(offset, offset + PART)));
+    }
+    return await upload.complete(parts);
+  } catch (error) {
+    await upload.abort();
+    throw error;
+  }
+}
+```
+
+To spread the parts over several requests — a browser sending one part per request — create the upload in the first, return its `uploadId`, call `bucket.resumeMultipartUpload(key, uploadId).uploadPart(n, body)` in each part's request and return the `{ partNumber, etag }` it gives, then `complete(parts)` with all of them in the last. Part numbers start at 1.
+
+## Locally
+
+- **One bucket, `UPWIND_R2`**, kept in `.upwind/` and shared by `upwind dev` and `upwind build`. Objects survive restarts. Delete `.upwind/` to start from empty.
+- **The same API.** Conditional and ranged reads, metadata, `list` with delimiters, and multipart uploads all work as they do deployed, and the local runtime refuses what R2 refuses (see [Limits](#limits)).
+- **One process at a time.** While `upwind dev` runs, an `upwind build` of the same project gets no storage. Stop the dev server before building.
+- **A plain `next dev`, `next build` or test runner has no bucket.** The default export throws there: `` `blob` found no storage published in this run, so there is no R2 bucket to reach: … ``.
+- **No S3 API, no signed URLs.** The binding cannot presign a URL. Upload and download through your own routes.
+
+## Deploy :badge[Next release]{tone="next"}
+
+`upwind deploy` binds a bucket only when your configuration names one:
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    storage: { UPWIND_R2: 'r2' },
+  },
+};
+```
+
+- **It is made empty**, once, as a private R2 bucket on your account: for the project `shop`, `UPWIND_R2` is the bucket `shop-r2-upwind-r2`. Every later deploy finds it again and binds it to every Function of the new deployment. Nothing of `.upwind/` is uploaded.
+- **The token needs Workers R2 Storage: Edit**, which every deploy needs anyway. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
+- **It is not the deployment's own bucket.** `upwind deploy` keeps each deployment's files in a bucket of its own (`shop-artifacts`); yours holds only what your code puts in it.
+- **It outlives the project's deployments.** `upwind destroy --yes` leaves it, and deletes it and every object in it only with `--include-storage`.
+- **`upwind preview` binds a fresh, empty bucket** under the same name, gone when the preview stops.
+
+A host other than `upwind deploy` attaches its own bucket; the SDK reads it the same way. The native Node.js target has no R2 bucket, and a build for it refuses `deploy.storage`.
+
+## Limits
+
+These are R2's limits; the local bucket enforces the same. [Cloudflare's R2 limits](https://developers.cloudflare.com/r2/platform/limits/) are the authority.
+
+| Limit                                      | Value                                                                     |
+| ------------------------------------------ | ------------------------------------------------------------------------- |
+| Key size                                   | 1024 bytes                                                                |
+| One `put`                                  | 5 GiB less 5 MiB; larger objects need a multipart upload                  |
+| Multipart part                             | At least 5 MiB and all the same size, except the last, which is no larger |
+| `customMetadata`, keys and values together | 8 KiB                                                                     |
+| Objects per `list` page                    | 1000                                                                      |
+
+Two more limits apply before R2's: Next.js's Server Action body limit (1 MB by default) and Cloudflare's request body limit for a Function, which depends on your plan ([Workers limits](https://developers.cloudflare.com/workers/platform/limits/)). And a body you read with `arrayBuffer()` counts against the Function's memory.
+
+## Troubleshooting
+
+| You see                                                                          | Why                                                                                                          | Fix                                                                                  |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `` `blob` found no storage published in this run, … ``                           | The code runs under a plain `next dev`, `next build`, a test runner, or a deploy's build while prerendering. | Use `upwind dev` and `upwind build`; read at request time in a deployment.           |
+| `` `blob` found 2 R2 buckets published — … — and will not choose between them `` | Two buckets are published.                                                                                   | Use `blob('NAME')`.                                                                  |
+| `put` refuses a stream                                                           | Its length is not known.                                                                                     | Pass `await request.arrayBuffer()`, the `File`, or use a multipart upload.           |
+| A Server Action upload fails for larger files                                    | Next.js's 1 MB Server Action body limit.                                                                     | Raise `experimental.serverActions.bodySizeLimit`, or upload through a Route Handler. |
+| Files download instead of displaying, or display as text                         | No `contentType` was stored.                                                                                 | Pass `httpMetadata.contentType` to `put`, and serve with `writeHttpMetadata`.        |
+| `list` objects have no `httpMetadata`                                            | It is left out unless asked for.                                                                             | Pass `include: ['httpMetadata', 'customMetadata']`.                                  |
+
+## Related
+
+::::cards
+:::card{title="Storage and services" href="/docs/storage/overview"}
+How the SDK finds storage, `.upwind/`, storage during a build, and `deploy.storage`.
+:::
+
+:::card{title="Key-value (KV)" href="/docs/storage/kv"}
+Small values read everywhere, cached close to visitors.
+:::
+
+:::card{title="Database (D1)" href="/docs/storage/database"}
+Keep what you know about each file — owner, name, size — in SQL.
+:::
+
+:::card{title="SDK reference" href="/docs/reference/sdk"}
+`blob`, `published` and every other export, with signatures.
+:::
+::::

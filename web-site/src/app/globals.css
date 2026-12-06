@@ -1,6 +1,24 @@
 @import 'tailwindcss';
 
 /*
+ * Dark mode: the system's scheme, unless the reader chose the other one with the documentation's
+ * switch, which puts `dark` or `light` on `<html>` (`components/docs/theme.ts`; an inline script in
+ * the root layout restores the choice before the first paint). Every `dark:` utility and the dark
+ * palette below go by this one variant, so the two cannot disagree. Without a choice the media query
+ * alone decides — which is all the landing page, with no switch of its own, ever asks of it.
+ */
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not(.light, .light *)) {
+      @slot;
+    }
+  }
+}
+
+/*
  * A monochrome design system.
  *
  * `--color-*: initial` removes Tailwind's chromatic palette, so `text-red-500` produces no CSS at
@@ -32,6 +50,80 @@
   --color-inverse-fg: var(--color-white);
 
   /*
+   * Arkor's surfaces (arkorlab/ppr-cdn, `apps/web/src/app/globals.css`), which the documentation is
+   * drawn in: the boundary an empty field needs to be seen (WCAG 1.4.11), the hairline between rows
+   * and cards, the faint fill of a code block's bar and a table's head, and the fill of the item you
+   * are on.
+   */
+  --color-control-border: var(--color-gray-500);
+  --color-line: oklch(91% 0 0);
+  --color-surface: oklch(97.5% 0 0);
+  --color-accent: oklch(92.5% 0 0);
+
+  /*
+   * The one exception to zero chroma, and Arkor's: green, amber and red say what a state means —
+   * a callout that warns, a step that fails — always beside a word and an icon that say it too.
+   * They live between these markers and nowhere else.
+   */
+  /* status-colours:start */
+  --color-success: oklch(48% 0.13 150);
+  --color-success-subtle: oklch(96.5% 0.03 150);
+  --color-warning: oklch(50% 0.12 65);
+  --color-warning-subtle: oklch(96.5% 0.04 85);
+  --color-danger: oklch(52% 0.19 27);
+  --color-danger-subtle: oklch(96.5% 0.02 20);
+  /* status-colours:end */
+
+  /*
+   * Arkor's design tokens (`apps/web/src/design-system/tokens.json`): two radii, the reading and
+   * interface type scales, and the spacing roles. Only the documentation uses them; the landing page
+   * keeps its own numeric classes.
+   */
+  --radius-ui: 0.5rem;
+  --radius-inset: 0.25rem;
+
+  --text-ui-caption: 0.75rem;
+  --text-ui-caption--line-height: 1rem;
+  --text-ui-body: 0.875rem;
+  --text-ui-body--line-height: 1.25rem;
+  --text-ui-label: 0.875rem;
+  --text-ui-label--line-height: 1.25rem;
+  --text-ui-title: 1rem;
+  --text-ui-title--line-height: 1.5rem;
+  --text-ui-section: 1.125rem;
+  --text-ui-section--line-height: 1.75rem;
+  --text-ui-page: 1.5rem;
+  --text-ui-page--line-height: 2rem;
+  --text-headline: 2rem;
+  --text-headline--line-height: 2.5rem;
+  --text-subheading: 1.25rem;
+  --text-subheading--line-height: 1.75rem;
+  --text-reading: 1rem;
+  --text-reading--line-height: 1.75rem;
+  --text-reading-small: 0.875rem;
+  --text-reading-small--line-height: 1.5rem;
+  --text-reading-caption: 0.75rem;
+  --text-reading-caption--line-height: 1.25rem;
+  --text-lead: 1.125rem;
+  --text-lead--line-height: 1.875rem;
+  --text-code-inline: 0.9em;
+  --text-code-inline--line-height: inherit;
+
+  --spacing-ui-inline: 0.5rem;
+  --spacing-ui-related: 0.75rem;
+  --spacing-ui-stack: 1rem;
+  --spacing-ui-group: 1.5rem;
+  --spacing-ui-section: 2rem;
+  --spacing-ui-card: 1.5rem;
+  --spacing-ui-gutter: 1rem;
+  --spacing-ui-gutter-wide: 1.5rem;
+  --spacing-ui-gutter-desktop: 2.5rem;
+  --spacing-ui-reading: 2.5rem;
+
+  --tracking-headline: -0.055em;
+  --tracking-copy: -0.011em;
+
+  /*
    * No font is loaded. A web font would be a request on the critical path and a file in the bundle,
    * and the Japanese side of this site would need a second one an order of magnitude larger — so the
    * stack is the platform's own, with the Japanese faces named after the Latin ones.
@@ -43,13 +135,9 @@
     monospace;
 }
 
-/*
- * Dark is the system's decision. There is no switch on this page, so there is nothing to restore
- * before the first paint and no script to do the restoring — the media query is the whole of it, and
- * every `dark:` utility goes by the same query.
- */
-@media (prefers-color-scheme: dark) {
-  :root {
+/* The dark palette, by the variant above: the system's scheme, or the reader's choice. */
+:root {
+  @variant dark {
     color-scheme: dark;
 
     --color-bg: var(--color-gray-950);
@@ -59,6 +147,55 @@
     --color-border: var(--color-gray-700);
     --color-inverse-bg: var(--color-gray-50);
     --color-inverse-fg: var(--color-gray-950);
+
+    --color-line: oklch(24% 0 0);
+    --color-surface: oklch(14% 0 0);
+    --color-accent: oklch(21% 0 0);
+
+    /* status-colours:start */
+    --color-success: oklch(78% 0.14 150);
+    --color-success-subtle: oklch(24% 0.04 150);
+    --color-warning: oklch(82% 0.12 80);
+    --color-warning-subtle: oklch(25% 0.04 75);
+    --color-danger: oklch(74% 0.14 25);
+    --color-danger-subtle: oklch(24% 0.05 25);
+    /* status-colours:end */
+  }
+}
+
+/* A reader who chose light keeps it on a dark system: the controls and scrollbars too. */
+:root.light {
+  color-scheme: light;
+}
+
+:root {
+  --stroke-boundary: 1px;
+  --stroke-focus: 2px;
+  --stroke-icon: 2px;
+}
+
+@utility border-ui {
+  border-width: var(--stroke-boundary);
+}
+@utility border-t-ui {
+  border-top-width: var(--stroke-boundary);
+}
+@utility border-b-ui {
+  border-bottom-width: var(--stroke-boundary);
+}
+@utility border-l-ui {
+  border-left-width: var(--stroke-boundary);
+}
+@utility border-r-ui {
+  border-right-width: var(--stroke-boundary);
+}
+@utility divide-y-ui {
+  :where(& > :not(:last-child)) {
+    --tw-divide-y-reverse: 0;
+    border-top-style: var(--tw-border-style);
+    border-bottom-style: var(--tw-border-style);
+    border-top-width: calc(var(--stroke-boundary) * var(--tw-divide-y-reverse));
+    border-bottom-width: calc(var(--stroke-boundary) * calc(1 - var(--tw-divide-y-reverse)));
   }
 }
 
@@ -76,7 +213,7 @@
 
   /* The focus ring is the text colour, so it is visible in both schemes without a second decision. */
   :focus-visible {
-    outline: 2px solid var(--color-fg);
+    outline: var(--stroke-focus) solid var(--color-fg);
     outline-offset: 2px;
   }
 
@@ -89,4 +226,103 @@
   :lang(ja) :is(h1, h2) {
     word-break: auto-phrase;
   }
+}
+
+/*
+ * The documentation's faces: Geist and Geist Mono (`app/[locale]/docs/layout.tsx` sets the two
+ * variables on the frame), then the platform's stack for the Japanese glyphs Geist does not have.
+ * Redeclared on the frame rather than in `@theme`, where `var()` would be resolved once, on `:root`,
+ * before the frame has set anything.
+ */
+[data-docs] {
+  --font-sans:
+    var(--font-geist-sans, ui-sans-serif), ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    Roboto, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  --font-mono:
+    var(--font-geist-mono, ui-monospace), ui-monospace, SFMono-Regular, Menlo, Consolas,
+    'Liberation Mono', 'Noto Sans Mono CJK JP', monospace;
+  font-family: var(--font-sans);
+  letter-spacing: -0.011em;
+}
+
+/*
+ * Highlighted code. Each token carries `color: light-dark(<github-light>, <github-dark>)` from the
+ * build (`scripts/docs/compile.mjs`), which follows `color-scheme` — so a reader's choice of scheme,
+ * which sets `color-scheme` on `<html>`, recolours the code with no second stylesheet.
+ */
+.docs-code .line {
+  display: inline-block;
+  min-width: 100%;
+  padding-inline: 1rem;
+}
+.docs-code .line.highlighted {
+  background-color: var(--color-accent);
+}
+
+/* The search dialog has its own way out (Escape, the Esc button); the browser's clear button would be a second one. */
+[data-docs] input[type='search']::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+/* Japanese is set at its own spacing: the tightening is drawn for Latin letters. */
+[data-docs]:lang(ja),
+[data-docs] :lang(ja) {
+  letter-spacing: 0;
+}
+[data-docs] [lang|='en'] {
+  letter-spacing: -0.011em;
+}
+
+/*
+ * `:::steps` (`components/docs/blocks.tsx`): the ordered list inside, drawn as numbered steps. The
+ * circle is a shape that means something here — a step's place — which is what Arkor keeps
+ * `rounded-full` for, and the line between two circles is a connector, not a border.
+ */
+[data-docs-steps] > ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: docs-step;
+}
+[data-docs-steps] > ol > li {
+  position: relative;
+  counter-increment: docs-step;
+  padding-left: 2.75rem;
+  padding-bottom: 2rem;
+}
+[data-docs-steps] > ol > li:last-child {
+  padding-bottom: 0;
+}
+[data-docs-steps] > ol > li::before {
+  content: counter(docs-step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: var(--stroke-boundary) solid var(--color-border);
+  border-radius: 9999px;
+  background-color: var(--color-bg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+[data-docs-steps] > ol > li::after {
+  content: '';
+  position: absolute;
+  top: 2.25rem;
+  bottom: 0.5rem;
+  left: calc(0.875rem - 0.5px);
+  width: 1px;
+  background-color: var(--color-line);
+}
+[data-docs-steps] > ol > li:last-child::after {
+  display: none;
+}
+[data-docs-steps] > ol > li > :first-child {
+  margin-top: 0;
+  padding-top: 0.125rem;
+  font-weight: 600;
 }

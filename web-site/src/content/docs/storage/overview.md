@@ -1,0 +1,362 @@
+---
+title: Storage and services
+sidebar: Overview
+description: What `@stayingupwind/sdk` gives an app — a D1 database, a KV namespace and an R2 bucket with nothing to configure — how it finds them locally and when deployed, and every subpath it exports.
+---
+
+Upwind gives a Next.js app its own storage without a line of configuration: a D1 database, a KV namespace and an R2 bucket. `upwind dev` and `upwind build` run them on your machine, on the same runtime a deployment uses, and keep their data in `.upwind/`. A deployed Function publishes the storage its host attached. Your code reads both the same way, through `@stayingupwind/sdk`. This page explains how that works, what the SDK reads, and which part of it is in the release you can install today. Each kind of storage and each service has a page of its own.
+
+```tsx title="app/page.tsx"
+import db from '@stayingupwind/sdk/db';
+
+export default async function Page() {
+  const { results } = await db
+    .prepare('select id, title from posts order by id desc')
+    .all<{ id: number; title: string }>();
+
+  return (
+    <ul>
+      {results.map((post) => (
+        <li key={post.id}>{post.title}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+There is no configuration file, no client to construct and no credentials anywhere in that code. `db` is Cloudflare's own `D1Database`, so everything Cloudflare documents for D1 works on it.
+
+## Before you begin
+
+- **An app wired to Upwind.** Its `dev` script runs `upwind dev` and its `build` script runs `upwind build`. A plain `next dev` or `next build` publishes no storage. See [Quick start](/docs/get-started/quick-start) or [Add Upwind to an existing app](/docs/get-started/existing-app).
+- **Node.js 24 or later**, as for the rest of Upwind (24.10 or later from the next release).
+- **No account.** Local storage needs no Cloudflare account, no token and no network.
+
+Install the SDK in the app:
+
+::pm{type="install" pkg="@stayingupwind/sdk"}
+
+Install it at the same version as `upwind`. The SDK refuses to read storage published by a different release (see [Troubleshooting](#troubleshooting)).
+
+:::prompt{title="Add Upwind storage to this app" description="Paste into a coding agent in an app that already runs `upwind dev`. It installs the SDK, adds one page that reads and writes all three stores, and checks it."}
+Add Upwind's built-in storage to this Next.js app and prove it works.
+
+1. Check that `package.json` has `"dev": "upwind dev"` and `"build": "upwind build"`, and note the installed version of `upwind`. If the scripts are different, stop and tell me.
+2. Install `@stayingupwind/sdk` as a dependency, at the same version as `upwind`, with the package manager this project already uses.
+3. Create `app/storage-check/route.ts` with a `GET` handler that:
+   - calls `await connection()` from `next/server` first, so it runs at request time;
+   - imports `db` from `@stayingupwind/sdk/db`, `kv` from `@stayingupwind/sdk/kv` and `blob` from `@stayingupwind/sdk/blob` (default imports);
+   - runs `create table if not exists visits (id integer primary key, at text not null)`, inserts one row with the current ISO time using a prepared statement with `.bind()`, and reads `select count(*) as n from visits` with `.first<{ n: number }>()`;
+   - writes the key `last-check` to KV and reads it back;
+   - writes `storage-check.txt` to the bucket and reads it back with `.text()`;
+   - returns all three results with `Response.json`.
+4. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, then fetch `http://localhost:3000/storage-check` twice. The visit count must go up between the two answers. Stop the dev server.
+5. Confirm `.upwind/` exists and is listed in `.gitignore`; add it if it is not.
+
+Do not change any existing page, layout or configuration file. Report the files you created or changed, the two JSON answers, and any line the dev server printed that starts with `upwind:`.
+:::
+
+## What an app gets with no configuration
+
+Locally, `upwind dev` and `upwind build` bind three stores to every project, under fixed names:
+
+| Binding name | Kind         | Read it with                                                         |
+| ------------ | ------------ | -------------------------------------------------------------------- |
+| `UPWIND_D1`  | D1 database  | `import db from '@stayingupwind/sdk/db'`, or `d1('UPWIND_D1')`       |
+| `UPWIND_KV`  | KV namespace | `import kv from '@stayingupwind/sdk/kv'`, or `kv('UPWIND_KV')`       |
+| `UPWIND_R2`  | R2 bucket    | `import blob from '@stayingupwind/sdk/blob'`, or `blob('UPWIND_R2')` |
+
+You rarely need the names. Each default export resolves to _the one of its kind_, whatever it is called (the next section). That is what lets the same code read the local stores in development and the stores a host attached in a deployment, whose names can be different.
+
+A deployment has the storage its host attached, and nothing else:
+
+- **`upwind deploy`** binds exactly the stores `deploy.storage` names in your configuration file, and none it does not. A project with no `deploy.storage` is deployed with **no storage at all**. See [Storage on deploy](#storage-on-deploy).
+- **Another host** that runs Upwind's bundle publishes whatever it attaches, under the names it chooses. Read its documentation for what it gives you.
+
+Beyond the three stores, the same SDK reads storage and services a host registers: [Durable Objects](/docs/storage/durable-objects), [Workers AI](/docs/storage/ai), [Cloudflare Workflows](/docs/storage/workflows) and [private services](/docs/storage/services).
+
+## The rule for a bare `db`
+
+**Exactly one of a kind, whatever it is called.** With one D1 database published, `db` is that database. With none, or with more than one, `db` throws and says which of the two happened. With more than one, the error lists them, and the fix is to name the one you mean:
+
+```ts title="lib/orders.ts"
+import { d1 } from '@stayingupwind/sdk/db';
+
+const orders = d1('ORDERS');
+if (orders === undefined) {
+  throw new Error('ORDERS is not published in this run');
+}
+```
+
+- **No name is matched and no name is special.** The count is the whole rule. That is what lets one rule serve a project that was handed a database without asking and a project that declared a single database of its own, under a name of its choosing.
+- **A named lookup never falls back.** `d1('ORDERS')` answers `undefined` when nothing is published under `ORDERS`, or when `ORDERS` is published as another kind of storage. It never quietly answers with some other database.
+- **The same rule applies to every default export**: `kv`, `blob`, `durableObject`, `ai` and `workflow`.
+
+| You have published                                      | `import db from '@stayingupwind/sdk/db'`         | `d1('NAME')`                           |
+| ------------------------------------------------------- | ------------------------------------------------ | -------------------------------------- |
+| One D1 database, under any name                         | That database                                    | That database, under its own name only |
+| Two or more D1 databases                                | Throws, listing their names                      | The database of that name              |
+| No D1 database, other storage                           | Throws, listing what is published                | `undefined`                            |
+| Nothing at all (a plain `next dev`, a test runner)      | Throws, saying nothing was published in this run | `undefined`                            |
+| A version of the published shape this SDK does not read | Throws, naming the version                       | Throws, naming the version             |
+
+### Lazy default exports
+
+The default exports are stand-ins that resolve the first time you use them. A module is evaluated before there is any storage to be, so `import db from '@stayingupwind/sdk/db'` never fails at import time. The failure, if there is one, happens at the line that wanted a database, where it can be read.
+
+Two consequences:
+
+- **Only property access resolves it.** `db.prepare(…)`, `'prepare' in db` and passing `db` to a library that reads its methods all resolve it. Nothing else does.
+- **`console.log(db)` prints `{}`.** Inspecting an object asks for its property names, not its properties, so looking at a stand-in never starts any storage. To see what is published and under which names, call [`published()`](#see-what-is-published).
+
+### Two databases in one project
+
+To read several stores of a kind, look each one up by name. Locally, `upwind dev` and `upwind build` bind only the three default stores, so a name you chose for a deployment (`ORDERS`) is not published on your machine. Two patterns work everywhere:
+
+- **Keep one of each kind** and use the default exports. Name the deployed store anything you like.
+- **Name your deployed stores after the local ones** (`UPWIND_D1`, `UPWIND_KV`, `UPWIND_R2`) when you want to look them up by name in both places.
+
+## What it reads
+
+The SDK reads one thing: `globalThis[Symbol.for('upwind.resources')]`. It holds a version number and the published bindings by name. It never reads an environment variable, and it never reads a binding of the platform's that the publisher did not list, whatever your app names.
+
+The SDK writes nothing there. Two publishers write it, by the same function and to the same rules:
+
+- **`upwind dev` and `upwind build`** start a local runtime, bind the project's local storage to it, and publish those bindings in the process your code runs in, before any of your code is evaluated.
+- **A deployment's Function** publishes the bindings its host listed, as the runtime is evaluated. A module that reads storage at its top level, such as `drizzle(db)`, finds it there too. Queries still run only inside a request, as for any Cloudflare binding.
+
+Reading the symbol has three answers, and the SDK keeps them apart:
+
+| What is there                        | What the SDK does                                                                                                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Published storage**                | Answers with Cloudflare's own object, or `undefined` from a named lookup for a name that is not there.                                                                                  |
+| **Nothing published**                | No storage in this run at all. A plain `next dev`, a plain `next build` or a test runner is the usual reason. The default exports throw and say so; named lookups answer `undefined`.   |
+| **A version this SDK does not read** | `upwind` and `@stayingupwind/sdk` come from different releases. Every accessor throws, naming the version. This is never reported as "nothing published", because the fix is different. |
+
+### See what is published
+
+```ts title="app/debug/storage/route.ts"
+import { published } from '@stayingupwind/sdk';
+import { connection } from 'next/server';
+
+export async function GET() {
+  await connection();
+  const found = published();
+  if (found === undefined) {
+    return Response.json({ published: false });
+  }
+  return Response.json({
+    version: found.version,
+    resources: Object.entries(found.resources).map(([name, entry]) => [name, entry.type]),
+  });
+}
+```
+
+`published()` returns `undefined` when nothing is published, and throws for a version it cannot read. Otherwise it returns a frozen object:
+
+| Field       | Type                                                 | What it is                                                               |
+| ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------ |
+| `version`   | `number`                                             | The shape of what is published. This SDK reads version `1`.              |
+| `resources` | `Record<string, { type: string; binding: unknown }>` | Every binding by the name it was bound under. Frozen, every level of it. |
+
+`type` is a plain string, because a newer publisher may publish a kind this SDK has never heard of. The kinds there are today:
+
+| `type`                     | What it is                        | Read it with                                                                      |
+| -------------------------- | --------------------------------- | --------------------------------------------------------------------------------- |
+| `d1`                       | A D1 database                     | `d1(name)`, `@stayingupwind/sdk/db`                                               |
+| `kv_namespace`             | A KV namespace                    | `kv(name)`, `@stayingupwind/sdk/kv`                                               |
+| `r2_bucket`                | An R2 bucket                      | `blob(name)`, `@stayingupwind/sdk/blob`                                           |
+| `durable_object_namespace` | A Durable Object namespace        | `durableObject(name)`, `@stayingupwind/sdk/durable-object`                        |
+| `ai`                       | A Workers AI inference capability | `ai(name)`, `@stayingupwind/sdk/ai`                                               |
+| `workflow`                 | A Cloudflare Workflow             | `workflow(name)`, `@stayingupwind/sdk/workflow` :badge[Next release]{tone="next"} |
+| `service`                  | A private service                 | `service(name)`, `@stayingupwind/sdk/service` :badge[Next release]{tone="next"}   |
+
+## Types
+
+The SDK ships the storage types it hands out — `D1Database`, `KVNamespace`, `R2Bucket`, `DurableObjectNamespace` and the rest — imported from [`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudflare/workers-types), which it depends on. They are imported rather than assumed as globals, so your `tsconfig.json` needs no `types` entry and no reference to Cloudflare for any of it.
+
+Use the types for your own declarations by importing them from the same package:
+
+```ts title="lib/posts.ts"
+import type { D1Database } from '@cloudflare/workers-types';
+import db from '@stayingupwind/sdk/db';
+
+export async function latestPosts(database: D1Database = db) {
+  const { results } = await database
+    .prepare('select id, title from posts order by id desc limit 10')
+    .all<{ id: number; title: string }>();
+  return results;
+}
+```
+
+## Local data in `.upwind/`
+
+`upwind dev` and `upwind build` keep the project's local storage in `.upwind/`, a directory beside `.next/` and `.arkor/`. It is this machine's copy of this project and nothing else: no deployment ever reads it.
+
+| Path                                        | What it holds                                                                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.upwind/d1/`, `.upwind/kv/`, `.upwind/r2/` | The data of the local D1 database, KV namespace and R2 bucket, kept by the local runtime.                                                         |
+| Other subdirectories                        | The data of [local Durable Objects](/docs/storage/durable-objects) and [local Cloudflare Workflows](/docs/storage/workflows), when you have them. |
+| `.upwind/owners/`                           | One empty file per process that is using the storage, named by its process id.                                                                    |
+| `.upwind/auth/secret`                       | The development signing key of [`@stayingupwind/auth`](/docs/storage/auth), when the project has an auth config.                                  |
+
+- **Data survives restarts.** Stop and start `upwind dev`, and your rows, keys and objects are still there.
+- **Delete `.upwind/` to start from empty.** It is local data, and nothing else depends on it. Deleting it also deletes local Durable Object data and the development auth key, which signs everybody out.
+- **Keep it out of git.** `create-upwind` writes `.upwind/` into `.gitignore`. Add it to an existing app's `.gitignore` yourself.
+- **One process at a time.** A directory of storage belongs to one runtime. Several can read it, but a write from a second one fails inside the runtime and leaves that query unanswered. So each run writes its process id into `.upwind/owners/`, and a run that finds another live process there publishes **no storage** and says so. In practice: do not run `upwind build` while `upwind dev` is running on the same project, and do not run two `upwind dev` servers on one project.
+
+:::caution[A build next to a running dev server has no storage]
+`upwind build` started while `upwind dev` runs on the same project publishes no storage for its prerendering. A page that reads storage while it prerenders then fails the build. Stop the dev server first.
+:::
+
+The local runtime runs at the compatibility date the adapter builds Functions against, so local storage behaves as a deployment's does rather than as whatever the installed runtime defaults to.
+
+## Storage during a build
+
+A page can read the project's storage while it prerenders. `generateStaticParams` reading its slugs out of D1 is the case this is for:
+
+```tsx title="app/posts/[slug]/page.tsx"
+import db from '@stayingupwind/sdk/db';
+
+export async function generateStaticParams() {
+  const { results } = await db.prepare('select slug from posts').all<{ slug: string }>();
+  return results.map(({ slug }) => ({ slug }));
+}
+
+export default async function Post({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const post = await db
+    .prepare('select title, body from posts where slug = ?')
+    .bind(slug)
+    .first<{ title: string; body: string }>();
+  return post === null ? (
+    <p>Not found</p>
+  ) : (
+    <article>
+      <h1>{post.title}</h1>
+      {post.body}
+    </article>
+  );
+}
+```
+
+`upwind build` makes that possible: it hands the process that prerenders pages a runtime bound to `.upwind/`, the same storage `upwind dev` uses. What it costs, and when it does not happen:
+
+- **Only with the SDK installed.** `upwind build` publishes storage only when `@stayingupwind/sdk` can be resolved from the project (directly, hoisted, or in a pnpm store above it). A project without it builds exactly as before.
+- **Pages are prerendered in one process.** A directory of storage belongs to one runtime at a time, so `upwind build` asks the adapter to render in one process (`experimental.cpus = 1`), and the build says so: `this build has the project's local storage in it, so its pages are rendered in one process`. A large app notices. If you set `experimental.cpus` yourself, your value stands, and a page that reads storage while it prerenders then fails in every process but one.
+- **A plain `next build` publishes nothing.** It still writes the same `.arkor/` bundle when `next.config` names the adapter. What it cannot do is prerender a page that reads storage, and the SDK says exactly that when it happens.
+- **On Vercel** (`VERCEL` is set), `upwind build` names no adapter and publishes no storage.
+- **The native Node.js target** (`upwind build --target=node`) :badge[Next release]{tone="next"} starts no local Cloudflare storage.
+- **`upwind deploy`'s own build** :badge[Next release]{tone="next"} publishes no storage while pages prerender, on purpose: a deployment's pages are never rendered from a development database.
+
+:::caution[Prerendered pages are built from your local data]
+What `upwind build` prerenders is read from `.upwind/` on the machine that builds. If you deploy that bundle with a host that does not rebuild, its static pages show your development rows. When pages must show the deployed database's data, read it at request time: call `await connection()` from `next/server` before the first query, and put the component under `<Suspense>` so the rest of the page can still be prerendered.
+:::
+
+```tsx title="app/dashboard/orders.tsx"
+import db from '@stayingupwind/sdk/db';
+import { connection } from 'next/server';
+
+export async function Orders() {
+  // Request time only: the surrounding shell can still be prerendered.
+  await connection();
+  const { results } = await db
+    .prepare('select id, total from orders')
+    .all<{ id: number; total: number }>();
+  return (
+    <ul>
+      {results.map((order) => (
+        <li key={order.id}>{order.total}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+Route Handlers that serve `POST`, and Server Actions, already run at request time.
+
+## Storage on deploy :badge[Next release]{tone="next"}
+
+`upwind deploy` gives an app only the storage its configuration names. Name each store in `deploy.storage`, in `upwind.config.ts` (or `upwind.jsonc`, `upwind.json`) beside `next.config`:
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    storage: {
+      UPWIND_D1: 'd1',
+      UPWIND_KV: 'kv',
+      UPWIND_R2: 'r2',
+    },
+  },
+};
+```
+
+| Field            | Type                                   | What it does                                                                                                                                                                                                                                               |
+| ---------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.storage` | `Record<string, 'd1' \| 'kv' \| 'r2'>` | Each key is a binding name, as your code reads it; each value is its kind. Every store listed is made on the account under the project's name, and bound to every Function of every deployment. A store not listed is not there, whatever your code reads. |
+
+- **Binding names** match `^[A-Za-z_$][\w$]{0,63}$`: up to 64 letters, digits, `_` and `$`, not starting with a digit. A name the host binds in every Function itself, such as `ARKOR_RESOURCES`, is refused.
+- **Use the local names** (`UPWIND_D1`, `UPWIND_KV`, `UPWIND_R2`) unless you have a reason not to. The default exports work with any name, but a named lookup only finds the same name locally and deployed.
+- **What the account holds.** For a project named `shop`, `UPWIND_D1` becomes a D1 database `shop-d1-upwind-d1`, `UPWIND_R2` an R2 bucket `shop-r2-upwind-r2`, and `UPWIND_KV` a KV namespace titled `upwind:shop:kv:UPWIND_KV`. A database or bucket name longer than 63 characters is shortened and given a hash of the binding name. Two bindings that would get the same account name are refused: rename one.
+- **The stores start empty.** Nothing of `.upwind/` is uploaded. Create your tables against the deployed database yourself; see [Database (D1)](/docs/storage/database).
+- **The token needs** **D1: Edit** where `deploy.storage` names a database, besides the permissions every deploy needs. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
+- **Storage outlives deployments.** `upwind destroy --yes` deletes everything a deploy made but the stores `deploy.storage` names; it deletes those, with their data, only with `--include-storage`.
+- **`upwind preview`** binds a fresh, empty store of each kind `deploy.storage` names, under the same names, and discards them when it stops. It reads nothing of `.upwind/`. See [Preview the build](/docs/deploy/preview).
+- **The native Node.js target** refuses a project whose configuration names `deploy.storage`: `native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`.
+
+## Every subpath
+
+`@stayingupwind/sdk` is published on npm at **0.4.0**. Five of its subpaths are only on `main` and arrive with the next release; until then, importing them from the installed package fails to resolve.
+
+| Import                              | What it is                                                                                                        | Release                           | Page                                                                             |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- |
+| `@stayingupwind/sdk`                | Every lookup by name — `d1`, `kv`, `blob`, `durableObject`, `ai` — and `published()`, plus the `AiInference` type | 0.4.0                             | [Reference](/docs/reference/sdk)                                                 |
+| `@stayingupwind/sdk`                | `service`, `workflow`, and the `CloudflareWorkflow…` types                                                        | :badge[Next release]{tone="next"} | [Private services](/docs/storage/services), [Workflows](/docs/storage/workflows) |
+| `@stayingupwind/sdk/db`             | The one D1 database (default), and `d1(name)`                                                                     | 0.4.0                             | [Database (D1)](/docs/storage/database)                                          |
+| `@stayingupwind/sdk/kv`             | The one KV namespace (default), and `kv(name)`                                                                    | 0.4.0                             | [Key-value (KV)](/docs/storage/kv)                                               |
+| `@stayingupwind/sdk/blob`           | The one R2 bucket (default), and `blob(name)`                                                                     | 0.4.0                             | [Object storage (R2)](/docs/storage/blob)                                        |
+| `@stayingupwind/sdk/ai`             | The one Workers AI binding (default), `ai(name)`, and the `AiInference` type                                      | 0.4.0                             | [Workers AI](/docs/storage/ai)                                                   |
+| `@stayingupwind/sdk/durable-object` | The one Durable Object namespace (default), and `durableObject(name)`                                             | 0.4.0                             | [Durable Objects](/docs/storage/durable-objects)                                 |
+| `@stayingupwind/sdk/workflow`       | The one Cloudflare Workflow (default), `workflow(name)`, and its types                                            | :badge[Next release]{tone="next"} | [Workflows](/docs/storage/workflows)                                             |
+| `@stayingupwind/sdk/service`        | `service(name)`: a private service binding                                                                        | :badge[Next release]{tone="next"} | [Private services](/docs/storage/services)                                       |
+| `@stayingupwind/sdk/logs`           | `setLogContext()`: your own identifiers on an invocation's runtime logs                                           | :badge[Next release]{tone="next"} | [Observability](/docs/develop/observability)                                     |
+| `@stayingupwind/sdk/errors`         | `captureException()`: a caught browser exception sent to the host's reporter                                      | :badge[Next release]{tone="next"} | [Observability](/docs/develop/observability)                                     |
+| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket()`: an existing Node.js WebSocket server in a Route Handler                                  | :badge[Next release]{tone="next"} | [WebSockets](/docs/develop/websockets)                                           |
+
+Every entry point is side-effect free: importing one makes no request, starts no storage and adds no request-time lookup to a host. [Release status](/docs/resources/release-status) says how to try what is on `main` before it is released.
+
+## Troubleshooting
+
+Every message below is printed as written; the parts in angle brackets are filled in.
+
+| You see                                                                                                                                                | Why                                                                                                                                             | Fix                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `` `db` found no storage published in this run, so there is no D1 database to reach: … ``                                                              | Nothing published storage in this process: a plain `next dev`, a plain `next build`, a test runner, or a deploy's own build while prerendering. | Run the app with `upwind dev` and build with `upwind build`. In tests, give the code a database yourself. For a deploy, read storage at request time (`await connection()`). |
+| `` `db` found no D1 database among the storage published in this run, which is <names> ``                                                              | Storage is published, but none of it is a D1 database. Deployed with `upwind deploy`, `deploy.storage` names no `d1`.                           | Add a `d1` entry to `deploy.storage`, or ask your host for a database.                                                                                                       |
+| `` `db` found 2 D1 databases published — A, B — and will not choose between them: name the one you mean, `d1('A')` from '@stayingupwind/sdk/db' ``     | More than one of the kind is published.                                                                                                         | Use `d1(name)` for each.                                                                                                                                                     |
+| `@stayingupwind/sdk reads version 1 of a project's published storage, and this run published <what> — …`                                               | `upwind` and `@stayingupwind/sdk` come from different releases.                                                                                 | Install both at the same version.                                                                                                                                            |
+| `upwind: another process (<pid>) is already using this project's local storage (.upwind/), so nothing is published in this run — …`                    | A dev server, or a build, already holds the storage.                                                                                            | Stop the other process. If nothing is using it, delete `.upwind/owners/`.                                                                                                    |
+| `upwind: this project's local storage did not come up within 20s, so nothing is published in this run`                                                 | The local runtime did not start, or a probe read never answered.                                                                                | Restart. If it persists, move `.upwind/` aside and start again.                                                                                                              |
+| ``upwind: could not start this project's local storage (<reason>) — nothing is published, so `db`, `kv()` and `blob()` will find nothing in this run`` | The local runtime failed to start, for the reason given.                                                                                        | Fix the reason; the dev server keeps serving the app without storage meanwhile.                                                                                              |
+| `d1('ORDERS')` is `undefined` in development                                                                                                           | Locally only `UPWIND_D1`, `UPWIND_KV` and `UPWIND_R2` exist.                                                                                    | Use the default exports, or name your deployed stores after the local ones.                                                                                                  |
+
+## Related
+
+::::cards
+:::card{title="Database (D1)" href="/docs/storage/database"}
+Queries, prepared statements, batches, schema setup, Drizzle, and how cached pages follow writes.
+:::
+
+:::card{title="Key-value (KV)" href="/docs/storage/kv"}
+`get`, `put`, `list`, expiration and metadata on the project's namespace.
+:::
+
+:::card{title="Object storage (R2)" href="/docs/storage/blob"}
+Uploads from Server Actions and Route Handlers, and streaming objects back.
+:::
+
+:::card{title="SDK reference" href="/docs/reference/sdk"}
+Every export of `@stayingupwind/sdk`, with its signature.
+:::
+::::

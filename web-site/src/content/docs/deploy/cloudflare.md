@@ -1,0 +1,500 @@
+---
+title: Deploy to Cloudflare
+description: Put your app on a Cloudflare account of your own with `upwind deploy` — the token it needs, the `deploy` settings, what it makes on the account, how a new deployment goes live, secrets, custom domains and every error.
+sidebar: Cloudflare
+status: next-release
+---
+
+`upwind deploy` builds your project and deploys it to a Cloudflare account you own: an edge Worker in front, the runtime cache behind it, and each deployment's Functions as Workers of their own. The edge is switched to a new deployment only after that deployment answers as itself and passes your checks, so a broken build never takes the traffic. This page is for anyone shipping an Upwind app to their own Cloudflare account, from a laptop or from CI.
+
+:::note[Not in 0.4.0]
+`upwind deploy`, `deployments`, `rollback` and `destroy` are on `main` and not in the npm release (0.4.0). On 0.4.0, `upwind deploy` answers ``unknown command `deploy`; the commands are `dev` and `build` ``. What you can do today:
+
+- Build with `upwind build` and take `.arkor/` to a host that serves it. See [Other hosts](/docs/deploy/other-hosts).
+- Try `upwind deploy` before the release by building Upwind from source (see [Contributing](/docs/resources/contributing)) and using the `upwind` CLI and `@stayingupwind/adapter` **from the same checkout**: a deploy reads your `deploy` settings through your project's adapter, and refuses an adapter of another version or one that predates the `deploy` section.
+:::
+
+## Before you begin
+
+- **A Cloudflare account on Workers Paid.** A deploy holds itself to Workers Paid's limits — 500 Workers per account and 128 variables per Worker — and a Next.js app needs them. On Workers Free, Cloudflare refuses at upload what goes past its lower limits.
+- **A `workers.dev` subdomain chosen on the account.** A deploy reaches the Worker it stages a build through on `workers.dev`, so an account without one is refused before anything is changed. Choose one in the Workers settings of the Cloudflare dashboard.
+- **An API token** with the permissions in [Create an API token](#create-an-api-token).
+- **Node.js 24.10 or later**, and a project whose `next.config` names `@stayingupwind/adapter` (every app made with `create-upwind` does). `upwind` and `@stayingupwind/adapter` must be the same version.
+- **A project that builds.** Run `upwind build` once first; a deploy runs the same build with a few things added.
+
+### Create an API token
+
+Create a custom token in the Cloudflare dashboard under **My Profile → API Tokens → Create Token** ([Cloudflare's guide](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)). Give it these **Account** permissions, on the account you deploy to:
+
+| Permission                   | Needed for                                                                                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Workers Scripts: Edit**    | Uploading the edge, the cache Workers, the deploy agent and each deployment's Functions; versions and deployments of the edge; its Cron Triggers and `workers.dev` reach. |
+| **Workers KV Storage: Edit** | The edge's and the runtime cache's KV namespaces, and any `kv` store in `deploy.storage`.                                                                                 |
+| **Workers R2 Storage: Edit** | The bucket of every deployment's files, the project lock (an empty R2 bucket), and any `r2` store in `deploy.storage`.                                                    |
+| **D1: Edit**                 | Only when `deploy.storage` names a `d1` database.                                                                                                                         |
+
+The token is read from `CLOUDFLARE_API_TOKEN`. Set `CLOUDFLARE_ACCOUNT_ID` too when the token reaches more than one account; with one account, the deploy finds it. Your account ID is shown in the Cloudflare dashboard, on the account's pages.
+
+:::caution
+Never put the token in a file the project commits, and never pass it as a flag — `upwind deploy` has no flag for it. Read it from your shell, a secret manager or your CI's secrets.
+:::
+
+## What happens to your credentials
+
+`upwind deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and then **removes them from its own environment before your `upwind.config.ts` or your build runs**. `upwind preview`, `deployments`, `rollback` and `destroy` do the same. They remove these names as well, so a stray credential does not reach your code either: `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY` and `CLOUDFLARE_EMAIL`.
+
+This is a reduction, not a boundary: code running as the same user can still read a process's original environment from the operating system. When the build must never run next to the token, split the run: build with `upwind deploy --build-only` where no token is set, and deploy with `upwind deploy --prebuilt` where it is. [Deploy from CI](/docs/deploy/ci) shows the split.
+
+:::prompt{title="Deploy this app to Cloudflare for the first time" description="Paste into a coding agent in your project, with CLOUDFLARE_API_TOKEN already set in its environment."}
+Deploy this Upwind app to my Cloudflare account with `upwind deploy`.
+
+1. Check the tools. Run `upwind --help` with this project's package manager (`pnpm exec upwind --help`, `npx upwind --help`, `yarn upwind --help` or `bunx upwind --help`). If the usage does not list `upwind deploy`, stop and tell me: the installed `upwind` is 0.4.0, which has no deploy command. Check that `upwind` and `@stayingupwind/adapter` in package.json are the same version.
+2. Check the credentials without printing them: confirm `CLOUDFLARE_API_TOKEN` is set (for example `test -n "$CLOUDFLARE_API_TOKEN" && echo set`). If it is not, stop and ask me to set it. Never write the token, or any secret value, into a file.
+3. Open `upwind.config.ts` (create it at the project root if it does not exist, as `export default { … };`) and add a `deploy` section with `name` set to a name for the project on the account: 2 to 24 lowercase letters, digits and single hyphens, starting with a letter. If the project already has `upwind.jsonc` or `upwind.json`, edit that file instead — only the first of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` is read. Keep any `crons` or other keys that are already there.
+4. If the app signs users in, or declares cron jobs, ask me which secrets it needs (for example `AUTH_SECRET`, `CRON_SECRET`), add their names to `deploy.secrets`, and ask me to set their values in the environment.
+5. Run `upwind deploy --dry-run`. It builds the project and prints the plan. If it lists problems, fix what is in the project and run it again; if a problem is about the account (no workers.dev subdomain, too many Workers, a name taken), stop and tell me.
+6. Run `upwind deploy`. It exits 0 and prints `<deployment> is live at <url>` on success, and 3 if the edge took the traffic but did not answer in time.
+7. Verify: fetch `<url>` and `<url>__upwind/deployment`; the second answers JSON whose `deploymentId` is the deployment the run printed.
+
+Do not change application code, `next.config`, or any other file than the Upwind config. Report the project name you chose, the URL, the deployment id, and every warning the deploy printed.
+:::
+
+## Deploy for the first time
+
+:::steps
+1. Name the project
+
+   Every Worker, namespace and bucket a deploy makes is named after the project. Without `deploy.name`, the name comes from `package.json`'s `name`: the scope dropped, lowercased, each run of other characters turned into one hyphen, cut to 24 characters. Set it yourself so it never changes under you:
+
+   ```ts title="upwind.config.ts"
+   export default {
+     deploy: {
+       name: 'shop',
+     },
+   };
+   ```
+
+   A name is 2 to 24 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit. Changing it later deploys a **new** project next to the old one; it does not rename anything.
+
+2. Set the credentials
+
+   ```sh
+   export CLOUDFLARE_API_TOKEN=…   # the token from "Create an API token"
+   export CLOUDFLARE_ACCOUNT_ID=…  # only if the token reaches more than one account
+   ```
+
+3. See the plan
+
+   ::pm{type="exec" cmd="upwind deploy --dry-run"}
+
+   A dry run **builds the project**, checks the build and reads the account, and prints what a deploy would make — changing nothing and taking no lock. Without a token it still builds and checks, and says the account was not read:
+
+   ```console nocopy
+   upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
+     Functions: app as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app
+     Workers: up to 12 for this project, keeping 5 deployments to roll back to
+     reached at: https://shop-edge.example.workers.dev
+     account 0123456789abcdef0123456789abcdef: 3 Workers, 0 of them this project's; with this project's at most, 15 of 500
+     live: nothing yet; this would be the first deployment
+   ```
+
+   The plan also lists `storage:` and `secrets:` (names only, never values) and `cron jobs:` when the project has them. It exits 0 when nothing stops the deployment, and 1 with the list of problems when something does.
+
+4. Deploy
+
+   ::pm{type="exec" cmd="upwind deploy"}
+
+   ```console nocopy
+   upwind: finding or making the stores
+   upwind: uploaded shop-cache
+   upwind: uploaded shop-cache-read
+   upwind: uploaded shop-prefetch
+   upwind: staging dpl_4fJq8ZrT2mKx9WbN3cYhV
+   upwind: uploaded shop-b7kq2mx4ntz6vr3wy5pd2jhce-app
+   upwind: checking shop-edge version 6f1c…
+   upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.dev/
+   upwind: kept dpl_4fJq8ZrT2mKx9WbN3cYhV
+   ```
+
+   The plan is printed first, as in a dry run. Then the deploy makes what the account does not have yet, uploads the Functions, and checks the new deployment before it gives it the traffic.
+
+5. Open the site
+
+   Open the URL the run printed. `https://shop-edge.<your-subdomain>.workers.dev/__upwind/deployment` answers JSON naming the deployment the edge serves — the same check the deploy made.
+:::
+
+:::tip
+If you add a `package.json` script for it, avoid the name `deploy`: `pnpm deploy` is a command of pnpm's own and does not run your script.
+:::
+
+## The `deploy` settings
+
+`upwind deploy`, `upwind preview` and `upwind rollback` read the `deploy` section of your project's Upwind config. The first of these files that exists is read, whole; the files are never merged:
+
+1. `upwind.config.ts` — typed, and may compute what it declares or export a function that returns the config (or a promise of it). Node runs it with type stripping, so use only erasable TypeScript syntax.
+2. `upwind.jsonc` — the same, with comments.
+3. `upwind.json` — the same, plain.
+4. `vercel.json` — only its `crons` are read; it has no `deploy` section.
+
+```ts title="upwind.config.ts"
+export default {
+  crons: [{ path: '/api/cron/digest', schedule: '0 9 * * 1' }],
+  deploy: {
+    name: 'shop',
+    hostnames: ['shop.example.com'],
+    keep: 5,
+    storage: { DB: 'd1', CACHE: 'kv', UPLOADS: 'r2' },
+    secrets: ['AUTH_SECRET', 'CRON_SECRET'],
+    checks: ['/', '/products'],
+    images: true,
+    logs: true,
+  },
+};
+```
+
+The `deploy` object is strict: a key it does not know is an error, so a typo fails the run instead of being ignored.
+
+| Field        | Type                                                                                        | Default                      | What it does                                                                                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string, 2–24 of `a-z`, `0-9`, single `-`; starts with a letter, ends with a letter or digit | From `package.json`'s `name` | The project's name on the account. Every Worker, namespace and bucket is named after it.                                                                      |
+| `workersDev` | boolean                                                                                     | `true`                       | Whether the edge answers on `<name>-edge.<subdomain>.workers.dev`. Turning it off needs at least one entry in `hostnames`.                                    |
+| `hostnames`  | array of hostnames, at most 100                                                             | `[]`                         | Every other hostname a custom domain or route sends to the edge. You attach them in Cloudflare yourself; listing them tells the edge they are the site's own. |
+| `keep`       | integer 0–50                                                                                | `5`                          | How many deployments before the live one stay ready to roll back to. `--keep` overrides it for one run.                                                       |
+| `storage`    | object: binding name → `'d1'`, `'kv'` or `'r2'`                                             | `{}`                         | The stores every Function is bound to. A deploy makes each one the first time and finds it again afterwards.                                                  |
+| `secrets`    | array of variable names, at most 100                                                        | `[]`                         | Variables read from the environment on every deploy and given to every Function as secrets.                                                                   |
+| `images`     | boolean                                                                                     | `false`                      | Binds Cloudflare Images to the edge, so `next/image` transforms images. Without it, each image is served as it is.                                            |
+| `checks`     | array of paths, 1–20                                                                        | `['/']`                      | What a new deployment is asked for before it takes the traffic.                                                                                               |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`                            | off                          | Has the edge mint a nonce for each document. See [Content Security Policy nonces](#content-security-policy-nonces).                                           |
+| `logs`       | boolean                                                                                     | `false`                      | Turns on Workers Logs for each Function, so Cloudflare keeps their logs.                                                                                      |
+
+Rules for the values:
+
+- **Hostnames** are lowercase, at least two labels (`shop.example.com`, not `localhost`), at most 253 characters.
+- **Binding names** in `storage` start with a letter, `_` or `$`, followed by up to 63 letters, digits, `_` or `$`. They must not be a name the deployment binds for itself (see [Secrets](#secrets) for the list).
+- **Secret names** start with a letter or `_`, followed by up to 127 letters, digits or `_`.
+- **Check paths** start with `/` but not `//`, are printable ASCII without spaces, and are at most 512 characters. A query string is allowed.
+
+A config file that does not match prints `@stayingupwind/adapter: <file>: <where>: <what>` and stops the run.
+
+:::note[About the `UpwindConfig` type]
+The adapter declares an `UpwindConfig` type for this file, but it resolves only where the adapter resolves to its TypeScript sources, as in the Upwind workspace. The published adapter has no declarations for it, so the examples here export a plain object.
+:::
+
+## What a deploy makes
+
+For a project named `shop`, a deploy makes and keeps these on the account. It uses nothing of these names that it did not make itself: the artifacts bucket holds a mark (`upwind/owner.json`) saying whose it is, and every store it made is recorded there.
+
+| Name                                                | Kind                   | What it is                                                                                                                                                                                                                |
+| --------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shop-edge`                                         | Worker                 | The edge. Every deployment is a **version** of it, with that deployment's pointer fixed in it. On `workers.dev` unless `workersDev` is `false`.                                                                           |
+| `shop-<label>-app`, `-app-2`…, `-mw`, `-go-proxy`   | Workers                | Each deployment's Functions: the app (split into several when it is large), the middleware or proxy, and the Go Proxy where the project has one. On neither `workers.dev` nor a preview URL — only the edge reaches them. |
+| `shop-cache`, `shop-cache-read`                     | Workers                | The runtime cache's authority and read gateway, reached by service bindings alone.                                                                                                                                        |
+| `shop-prefetch`                                     | Worker                 | What a Function reads the files its build left out of it from.                                                                                                                                                            |
+| `shop-agent`                                        | Worker                 | What a deploy writes the stores through. On `workers.dev`, answering only a key the running deploy set.                                                                                                                   |
+| `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces          | What the edge serves by, and the runtime cache's state.                                                                                                                                                                   |
+| `shop-artifacts`                                    | R2 bucket              | Every deployment's files. They stay here after a deployment is cleaned up.                                                                                                                                                |
+| `upwind:shop:kv:<BINDING>`                          | KV namespace           | A `kv` store from `deploy.storage`.                                                                                                                                                                                       |
+| `shop-d1-<binding>`, `shop-r2-<binding>`            | D1 database, R2 bucket | A `d1` or `r2` store from `deploy.storage`, the binding name lowercased with other characters turned into hyphens.                                                                                                        |
+| `upwind--shop--deploy-lock`                         | R2 bucket              | The project lock, only while a deploy, rollback or destroy runs.                                                                                                                                                          |
+
+A deploy runs no database migrations: a `d1` store starts empty, and the next deploy finds the same database with its data.
+
+The edge also gets **Cron Triggers** for the project's cron jobs. See [Cron jobs](#cron-jobs).
+
+### How many Workers a project holds
+
+At most `functions × (keep + 2) + 5` Workers: each kept deployment's Functions, the live one's, the new one's while it is checked, and the five above. An app with one Function and the default `keep` of 5 holds up to 12. The plan prints this number, and a deploy is refused before anything changes when it would take the account past 500:
+
+- at its peak, before older deployments are cleaned up — delete Workers the account no longer needs;
+- or once cleaned up — lower `deploy.keep` (or `--keep`), or delete Workers the account no longer needs.
+
+## How a deployment goes live
+
+A deploy is built for safety: nothing is routed to a deployment until it has answered. In order, a run:
+
+1. **Builds** the project: `upwind build` with the deployment's id (`dpl_` and 21 more characters) chosen first, so every asset carries it; the runtime cache's host in every Function; and **no storage published while pages prerender**, so a deployment's pages are never rendered from your development database. It writes `.arkor/upwind-deploy.json`, a note naming the build.
+2. **Checks the build and your settings** before touching the account (see [Troubleshooting](#troubleshooting) for what it refuses).
+3. **Takes the project lock** and reads the account. Only one deploy, rollback or destroy of a project runs at a time.
+4. **Finds or makes the stores** and uploads the cache Workers where they changed.
+5. **Stages the deployment**: uploads its files to the bucket and its Functions to Workers, four at a time.
+6. **Uploads a version of the edge** that takes none of the traffic, noted with `--message` (by default `upwind deploy <deployment>`).
+7. **Checks it.** The deploy asks that version, by name, at `/__upwind/deployment` until it answers as the new deployment (up to 90 seconds), then asks it for each of `deploy.checks`. A check fails on a 5xx status, on an answer that says the edge has no deployment, or on no answer; redirects are not followed, and a 3xx or 4xx passes.
+8. **Switches.** Only when everything passed does the new version get 100% of the traffic. If anything failed, the version that was live stays live, and the run says what failed.
+9. **Confirms** that the site, unnamed, now answers as the new deployment (up to 60 seconds), narrows the edge's `workers.dev` reach to what `workersDev` says, and sets the Cron Triggers.
+10. **Cleans up** older deployments beyond `keep`, once the new one is confirmed live, and prints what it kept and deleted (see [Deployments and rollback](/docs/deploy/deployments)).
+
+The **first** deployment of a project has nothing to protect, so it is live as it is uploaded, and only confirmed afterwards. If it fails its checks, it stays live and the run fails.
+
+A deploy stopped part way can be run again: what it already wrote is found again, under its digest or the deployment's id.
+
+### Exit codes
+
+| Code | Meaning                                                                                                                                                                                                                                                  |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The deployment is live and answers as itself. Also: a dry run with nothing in the way, and a `--build-only` build.                                                                                                                                       |
+| `1`  | Anything else: a refusal before the account changed, a failed check (`failed its checks, and nothing was switched`), a first deployment that is live but failing, a run overtaken by another change of the edge, or Cron Triggers that could not be set. |
+| `3`  | The new deployment was given the traffic, and the site did not answer as it in time. It may still be on its way: open `/__upwind/deployment` to see.                                                                                                     |
+
+## Flags
+
+`upwind deploy [directory]` takes the project directory (default: the current one) and these flags. Unknown flags are errors.
+
+| Flag                | Default                      | What it does                                                                                                                                                          |
+| ------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`         | off                          | Build, check the build and read the account; print the plan; change nothing. Takes no lock. Without a token, the account is not read.                                 |
+| `--build-only`      | off                          | Build for a deploy and stop. Prints `` built <deployment>; deploy it with `upwind deploy --prebuilt` ``. Needs no credentials.                                        |
+| `--prebuilt`        | off                          | Deploy what `--build-only` built, without building. Refused unless `.arkor/upwind-deploy.json` names the bundle in `.arkor/`. Cannot be combined with `--build-only`. |
+| `--env-file <file>` | none                         | Give every variable in the file to every Function as a secret. May repeat; a later file wins. See [Secrets](#secrets).                                                |
+| `--keep <n>`        | `deploy.keep`, else `5`      | How many deployments before the live one to keep for this run. A whole number from 0 to 50.                                                                           |
+| `--message <text>`  | `upwind deploy <deployment>` | What the edge's new version is noted as, and what `upwind deployments` shows. At most 200 characters.                                                                 |
+| `--reset-cache-key` | off                          | Give the runtime cache a new key. See [Resetting the cache key](#resetting-the-cache-key).                                                                            |
+| `-h`, `--help`      |                              | Print the usage.                                                                                                                                                      |
+| `-v`, `--version`   |                              | Print Upwind's version.                                                                                                                                               |
+
+`--dry-run` combines with `--prebuilt` to check a build without building it again. Everything after `--` is the directory.
+
+## Secrets
+
+Your Functions get the values you name, as Cloudflare secrets, and nothing else of your machine's environment. There are two sources:
+
+- **`deploy.secrets`** names variables read from the environment of the deploy. A name the environment does not set (and no `--env-file` sets) stops the run, since a Function deployed without it would fail on the first request that read it.
+- **`--env-file <file>`** gives every variable in the file. Files are read in order, a later one winning; then a name in `deploy.secrets` that the environment sets wins over the files.
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    secrets: ['AUTH_SECRET', 'STRIPE_SECRET_KEY'],
+  },
+};
+```
+
+```sh
+AUTH_SECRET=… STRIPE_SECRET_KEY=… pnpm exec upwind deploy
+# or
+pnpm exec upwind deploy --env-file .env.production
+```
+
+Your code reads them from `process.env`, as in development. The plan prints their names, never their values.
+
+| Rule                                                                                                                                | Message when broken                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| A valid variable name                                                                                                               | `X is not a name a Worker's variable can have`                                                                     |
+| At most 5,120 bytes                                                                                                                 | `X is over the 5120 bytes a Worker's variable may hold`                                                            |
+| Not a Cloudflare credential (`CLOUDFLARE_*` and the names in [What happens to your credentials](#what-happens-to-your-credentials)) | `X is a Cloudflare credential, and a deploy never hands one to a Function — rename it if the application needs it` |
+| Not a name the deployment binds itself                                                                                              | `X is a name the deployment binds for itself, so a secret cannot be called that`                                   |
+| No `__proto__` line in an env file                                                                                                  | ``<file> declares `__proto__`, which no Worker binding can be called``                                             |
+| At most 128 variables per Function, counting 4 the deployment binds, your secrets, and 1 more when `deploy.storage` names anything  | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                      |
+
+The names a deployment binds for itself are `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, `NEXT_DEPLOYMENT_ID`, and the binding names in `deploy.storage`.
+
+**A new secret value reaches your Functions only with a new deployment.** Secrets are uploaded with each deployment's Functions. Run `upwind deploy` again — it builds a new deployment. Deploying the live build again with `--prebuilt` changes nothing; a rolled-back deployment keeps the values it was deployed with.
+
+Two warnings point at likely-missing secrets. They do not stop the deploy:
+
+- A project that signs users in, with none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` among the secrets: unless its auth configuration names its secret itself, sign-in refuses to answer. See [Auth](/docs/storage/auth).
+- A project with cron jobs and no `CRON_SECRET`: the jobs are sent without an `Authorization` header, and a route that checks it answers them 401.
+
+:::prompt{title="Add a secret to the deployed app" description="Paste into a coding agent in your project. Replace the name and say where the value comes from."}
+Give the deployed app a new secret named `STRIPE_SECRET_KEY` (replace with the real name).
+
+1. In the project's Upwind config (`upwind.config.ts`, or `upwind.jsonc`/`upwind.json` if that is the one the project has), add `'STRIPE_SECRET_KEY'` to `deploy.secrets`, creating the array if it is missing. Keep every other entry.
+2. Do not write the value anywhere in the repository. Ask me to set it in the environment of the deploy (my shell, or the CI's secrets), or to point you at an env file outside version control that holds it and pass it with `--env-file`.
+3. Make sure the application reads it as `process.env.STRIPE_SECRET_KEY` on the server only; never in client components or `NEXT_PUBLIC_` variables.
+4. Run `upwind deploy --dry-run` with this project's package manager and confirm the plan's `secrets:` line lists the name and that no problem is printed.
+5. Run `upwind deploy`, and confirm it ends with `is live at`.
+
+Do not change any other setting. Report the files you changed and the deployment id.
+:::
+
+## Custom domains
+
+The edge answers on `workers.dev` by default. To serve the site on your own domain, attach the domain to the edge Worker in Cloudflare, then tell the deploy about it.
+
+:::steps
+1. Deploy once with `workersDev` on
+
+   Keep the default for the first deploy, so the deploy's checks reach the edge on `workers.dev` while your domain is not attached yet.
+
+2. Attach the domain to `<name>-edge`
+
+   In the Cloudflare dashboard, open **Workers & Pages**, choose `shop-edge`, then **Settings → Domains & Routes → Add → Custom domain**, and enter the hostname. The domain's zone must be on Cloudflare. A route on a zone works too. See Cloudflare's [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+
+3. Name it in `deploy.hostnames`
+
+   ```ts title="upwind.config.ts" {4}
+   export default {
+     deploy: {
+       name: 'shop',
+       hostnames: ['shop.example.com'],
+     },
+   };
+   ```
+
+   The edge treats these hostnames as the site's own — for image sources and rewrites that point at them, among others — and cron jobs are sent to the first hostname the site is reached on.
+
+4. Deploy again
+
+   ::pm{type="exec" cmd="upwind deploy"}
+
+   The plan's `reached at:` line lists both addresses. Check `https://shop.example.com/__upwind/deployment`.
+
+5. Optionally, turn off `workers.dev`
+
+   Set `workersDev: false` once the domain answers. The deploy then checks new deployments on the first entry of `hostnames`, and narrows the edge's `workers.dev` reach after the switch. With `workersDev: false` and no hostnames, the deploy is refused: nothing would reach the edge.
+:::
+
+:::caution
+With `workersDev: false`, a hostname that is not attached yet means the checks cannot reach the new deployment: an established project keeps its live deployment (exit 1), and a first deployment ends unconfirmed (exit 3). Attach the domain before you turn `workers.dev` off.
+:::
+
+:::prompt{title="Serve the deployed app on a custom domain" description="Paste into a coding agent in your project after attaching the domain to the edge Worker in the Cloudflare dashboard."}
+I have attached `shop.example.com` (replace with my hostname) as a custom domain of this project's edge Worker, `<deploy.name>-edge`, in the Cloudflare dashboard.
+
+1. In the project's Upwind config, add the hostname to `deploy.hostnames` (create the array if needed; lowercase; keep existing entries). Do not change `deploy.workersDev`.
+2. Run `upwind deploy --dry-run` with this project's package manager and confirm the `reached at:` line lists `https://shop.example.com`.
+3. Run `upwind deploy` and confirm it ends with `is live at`.
+4. Fetch `https://shop.example.com/__upwind/deployment` and confirm its `deploymentId` is the one the deploy printed. If the hostname does not answer, tell me — the domain may not be attached yet, or its DNS may still be changing.
+
+Change nothing else. Report the config change and the result of step 4.
+:::
+
+## Storage
+
+`deploy.storage` names the stores every Function is bound to, each a D1 database, a KV namespace or an R2 bucket:
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    storage: { DB: 'd1', SESSIONS: 'kv', UPLOADS: 'r2' },
+  },
+};
+```
+
+- **Nothing is guessed from your code.** Storage your project does not name is not made. A storage SDK accessor that finds no store of its kind fails at the line that wanted one.
+- **Where there is one store of a kind, the SDK's accessors reach it whatever its binding name.** Name more than one of a kind and you choose between them in code. See [Storage](/docs/storage/overview).
+- **The data stays across deployments.** A rollback does not roll data back, and `upwind destroy` deletes the stores only with `--include-storage`.
+- **Pages are not prerendered from storage.** A deploy's build publishes no storage, so a page that reads storage while it prerenders fails the build with the SDK's `found no storage published in this run` error. Read storage at request time in those pages.
+
+## Cron jobs
+
+The cron jobs your project declares (`crons` in the Upwind config, or in `vercel.json` when there is no Upwind config) run on the edge's Cloudflare Cron Triggers, as Vercel runs them: each one a `GET` of its path on the site, on its schedule, in UTC. See [Scheduled work](/docs/storage/scheduled-work) for declaring them.
+
+- **Each schedule becomes the Cron Trigger that fires when it does.** Cloudflare counts days of the week from 1, so `0 9 * * 1` (Monday) is `0 9 * * 2` there. Schedules that select the same minutes share a trigger. A schedule Cloudflare would fire at other times, or refuses, stops the deploy before the account changes.
+- **A job goes through the edge like a visitor's request**, to the first hostname the site is reached on, with `user-agent: upwind-cron/1.0`, the schedule in `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is among the secrets.
+- **It is tried once**, and its answer is read to the end. Nothing is retried, and a run can be missed, so write a job that does not mind running twice or not at all. The edge's logs show what each job was answered.
+- **Triggers are set once the new deployment has the traffic**, and a rollback sets them back to its deployment's jobs. Where they cannot be set, the deployment is still live, the run fails, and deploying the live deployment again sets them.
+- **Limits:** Cloudflare may take up to 15 minutes to fire a trigger it was just given, and an account holds 5 Cron Triggers on Workers Free and 250 on Workers Paid, across all its Workers. See Cloudflare's [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+
+## Content Security Policy nonces
+
+`deploy.cspNonce` has the edge mint a fresh 128-bit nonce for each document whose response carries a Content Security Policy (or a report-only one) that accepts a nonce. The edge stamps it on every `<script>` and script preload, and hands it to Next.js's render.
+
+| Field           | Values                       | Default     | What it does                                                                                                                     |
+| --------------- | ---------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`          | `'enforce'`, `'report-only'` | `'enforce'` | `'report-only'` trials the enforcing policy with the nonce in a report-only header, so you can watch reports before you enforce. |
+| `strictDynamic` | boolean                      | `false`     | Adds `'strict-dynamic'` beside the nonce in the script directives.                                                               |
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    cspNonce: { mode: 'report-only' },
+  },
+};
+```
+
+## Resetting the cache key
+
+`shop-cache` and `shop-cache-read` share a key that every deployment's Functions hold a token of. If the two ever hold different keys while a deployment is live, a deploy stops with:
+
+```text nocopy
+upwind: shop-cache and shop-cache-read do not hold the same key, and a deployment is live; deploy with --reset-cache-key to give both a new one, which closes the runtime cache to every deployment but the one being made
+```
+
+`--reset-cache-key` always makes a new key. Every earlier deployment is then shown as `key reset` by `upwind deployments`, and **cannot be rolled back to**: its Functions hold a token of the old key. Use it only when you have to.
+
+## Limits
+
+| Limit                                | Value                     | Source                                                                              |
+| ------------------------------------ | ------------------------- | ----------------------------------------------------------------------------------- |
+| Workers per account                  | 500                       | Workers Paid; a deploy refuses to go past it.                                       |
+| Variables and secrets per Function   | 128                       | Workers Paid.                                                                       |
+| Size of one variable or secret       | 5,120 bytes               | Cloudflare.                                                                         |
+| Size of one Function                 | 64 MiB (67,108,864 bytes) | Cloudflare; the adapter splits a large app into several Functions to stay under it. |
+| Edge versions Cloudflare keeps       | the newest 100            | Older deployments cannot be rolled back to, whatever `keep` says.                   |
+| Cron Triggers per account            | 5 (Free), 250 (Paid)      | Cloudflare.                                                                         |
+| `deploy.keep` / `--keep`             | 0–50                      | Upwind.                                                                             |
+| `deploy.hostnames`, `deploy.secrets` | 100 each                  | Upwind.                                                                             |
+| `deploy.checks`                      | 1–20                      | Upwind.                                                                             |
+| `--message`                          | 200 characters            | Upwind.                                                                             |
+| Cron jobs per project                | 100                       | Upwind.                                                                             |
+
+The project lock uses one R2 bucket while a command holds it, and two more management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Cloudflare bills Workers, KV, R2, D1 and Images usage on your account as it bills any other.
+
+## What a deploy does not do yet
+
+These stop a deploy before the account is changed, each with its own message:
+
+- **Durable Objects of your own:** `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`.
+- **Workflows** with the Workflow SDK: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`.
+- **Cloudflare Workflows:** `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`.
+- **Route gates:** ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``.
+- **Functions that need a Container** (native dependencies): `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
+- **A native Node.js build** (`upwind build --target=node`): ``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``. See [Deploy on Node.js](/docs/deploy/node).
+
+## Troubleshooting
+
+Every message starts with `upwind:`. Problems found before the account is read are listed together under `one thing stops this deployment:` or `N things stop this deployment:`.
+
+| Message                                                                                                                              | What to do                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``unknown command `deploy`; the commands are `dev` and `build` ``                                                                    | You have Upwind 0.4.0. See the note at the top of this page.                                                                                                                                                                                                     |
+| `a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`                                                           | Set `CLOUDFLARE_API_TOKEN` in the environment of the run.                                                                                                                                                                                                        |
+| `the API token reaches no account; give it access to the one to deploy to`                                                           | Edit the token's account resources in Cloudflare.                                                                                                                                                                                                                |
+| `the API token reaches N accounts; name one in CLOUDFLARE_ACCOUNT_ID`                                                                | Set `CLOUDFLARE_ACCOUNT_ID`.                                                                                                                                                                                                                                     |
+| ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in …``                                      | Set `deploy.name`.                                                                                                                                                                                                                                               |
+| `@stayingupwind/adapter is not installed in <dir>, and a deployment is built with it — install it`                                   | Add `@stayingupwind/adapter` as a dev dependency.                                                                                                                                                                                                                |
+| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages`                 | Your adapter is older than your CLI (for example 0.4.0 from npm beside a CLI built from source). Use both from the same release or checkout.                                                                                                                     |
+| `@stayingupwind/adapter <v> is installed in <dir>, and this is upwind <v> — install the same version of both`                        | Install the same version of `upwind` and `@stayingupwind/adapter`.                                                                                                                                                                                               |
+| `the build finished, and .arkor/bundle.json is …, not <deployment>'s: the project's next.config has to name @stayingupwind/adapter…` | Set `adapterPath` in `next.config` (see [Configuration](/docs/develop/configuration)).                                                                                                                                                                           |
+| ``--prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first``                    | Run `upwind deploy --build-only` first, or deploy without `--prebuilt`. A plain `upwind build` is not a deploy's build.                                                                                                                                          |
+| `` the bundle in <dir> is <deployment>, and the deploy build note names …; build it again with `upwind deploy --build-only` ``       | `.arkor/` was rebuilt by something else after `--build-only`. Build it again.                                                                                                                                                                                    |
+| `the <name> Function was built without the runtime cache's host, so it would answer every cache read a miss…`                        | Deploy a build made by `upwind deploy` or `upwind deploy --build-only`, not `upwind build` or `next build`.                                                                                                                                                      |
+| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                                      | Set `X` in the environment or an env file, or remove it from `deploy.secrets`.                                                                                                                                                                                   |
+| `deploy.workersDev is false and deploy.hostnames names nothing, so nothing would reach the edge`                                     | Add a hostname, or turn `workersDev` back on.                                                                                                                                                                                                                    |
+| `deploy.storage names X, which the host binds in every Function itself; give the storage another name`                               | Rename the binding.                                                                                                                                                                                                                                              |
+| `deploy.storage's A and B would both be <name>; rename one`                                                                          | Two binding names turn into the same store name. Rename one.                                                                                                                                                                                                     |
+| `the <name> Function is N bytes, over the 67108864 a Worker may be`                                                                  | The Function is too large for a Worker. See [Large apps](/docs/develop/large-apps).                                                                                                                                                                              |
+| `keeping K deployments of F Functions each would take W Workers, over the 500…; lower deploy.keep`                                   | Lower `deploy.keep`.                                                                                                                                                                                                                                             |
+| `the account has no workers.dev subdomain…`                                                                                          | Choose a `workers.dev` subdomain in the Workers settings of the dashboard.                                                                                                                                                                                       |
+| `the bucket <name>-artifacts is already on the account, and was not made by upwind deploy for <name>…`                               | A bucket of that name exists and a deploy of this project did not mark it as its own. If a first deploy stopped while making it (the message says it holds no owner mark), the bucket is empty: delete it and run again. Otherwise choose another `deploy.name`. |
+| `… was made by another run as this one went to make it…`                                                                             | Another deploy of the project is running. Let it finish, then run again.                                                                                                                                                                                         |
+| `could not acquire the project lock upwind--<name>--deploy-lock…`                                                                    | See [Deployments and rollback](/docs/deploy/deployments).                                                                                                                                                                                                        |
+| `<deployment> failed its checks, and nothing was switched: the edge serves version <id> as before`                                   | The new deployment answered a check with a 5xx, or not at all. The reasons are listed below the line. Fix the app, and deploy again.                                                                                                                             |
+| `<deployment> was given the edge's traffic, and <host> did not answer as it in time; it may still be on its way`                     | Exit 3. Open `/__upwind/deployment` on the site in a minute. On a first deployment, a new `workers.dev` name can take a while to resolve.                                                                                                                        |
+| `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                           | Someone split the edge's traffic in the dashboard. Give one version 100% and run again.                                                                                                                                                                          |
+| `the edge's deployment changed while this run checked …; this run switched nothing and put nothing back — run it again`              | Someone else changed the edge during the run. Run again.                                                                                                                                                                                                         |
+| `Cloudflare answered <METHOD> <path> with <status>: …`                                                                               | Cloudflare refused a request. A 403 usually means a permission is missing from the token. A request answered 429 or 5xx was already tried up to 5 times.                                                                                                         |
+| `warning: the deployment is live, and older ones were not cleaned up: …; the next deploy tries again`                                | Nothing to do; the next deploy cleans up.                                                                                                                                                                                                                        |
+
+## Related
+
+::::cards
+:::card{title="Preview a build" href="/docs/deploy/preview" badge="Next release"}
+Serve `.arkor/` locally the way a deployment serves it, and run the deploy's checks in CI.
+:::
+
+:::card{title="Deployments and rollback" href="/docs/deploy/deployments" badge="Next release"}
+List deployments, roll back, and delete everything a deploy made.
+:::
+
+:::card{title="Deploy from CI" href="/docs/deploy/ci"}
+Build without credentials, deploy with them, from GitHub Actions.
+:::
+
+:::card{title="CLI reference" href="/docs/reference/cli"}
+Every command and flag of `upwind`.
+:::
+::::

@@ -1,0 +1,126 @@
+import type { Locale } from '@/i18n/locales.ts';
+
+/**
+ * The documentation's table of contents: which pages there are, in which group, in which order.
+ *
+ * A page is named by its slug — its path under `src/content/docs/`, without `.md` — and its sidebar
+ * label comes from the page itself (`sidebar`, else `title`), so a page is renamed in one place.
+ * The order here is also the order of "Previous" and "Next" at the foot of every page, which is why
+ * a group reads as a course: the page a reader needs first comes first.
+ *
+ * `registry.ts` has to know every slug named here, and `scripts/docs/check.mjs` holds the two lists
+ * — and every link between pages — to each other.
+ */
+
+export interface DocsNavGroup {
+  readonly id: string;
+  readonly title: Record<Locale, string>;
+  readonly pages: readonly string[];
+}
+
+export const DOCS_NAV: readonly DocsNavGroup[] = [
+  {
+    id: 'get-started',
+    title: { en: 'Get started', ja: 'はじめに' },
+    pages: [
+      '',
+      'get-started/what-is-upwind',
+      'get-started/quick-start',
+      'get-started/existing-app',
+      'get-started/agents',
+    ],
+  },
+  {
+    id: 'concepts',
+    title: { en: 'Concepts', ja: 'コンセプト' },
+    pages: [
+      'concepts/how-it-works',
+      'concepts/build-output',
+      'concepts/requests',
+      'concepts/caching',
+      'concepts/front-door',
+      'concepts/nextjs-support',
+    ],
+  },
+  {
+    id: 'develop',
+    title: { en: 'Develop', ja: '開発' },
+    pages: [
+      'develop/dev-server',
+      'develop/configuration',
+      'develop/environment-variables',
+      'develop/runtimes',
+      'develop/websockets',
+      'develop/rust',
+      'develop/go',
+      'develop/go-proxy',
+      'develop/route-gates',
+      'develop/large-apps',
+      'develop/static-export',
+      'develop/observability',
+    ],
+  },
+  {
+    id: 'storage',
+    title: { en: 'Storage and services', ja: 'ストレージとサービス' },
+    pages: [
+      'storage/overview',
+      'storage/database',
+      'storage/kv',
+      'storage/blob',
+      'storage/durable-objects',
+      'storage/containers',
+      'storage/ai',
+      'storage/workflows',
+      'storage/services',
+      'storage/scheduled-work',
+      'storage/auth',
+    ],
+  },
+  {
+    id: 'deploy',
+    title: { en: 'Deploy', ja: 'デプロイ' },
+    pages: [
+      'deploy/cloudflare',
+      'deploy/preview',
+      'deploy/deployments',
+      'deploy/node',
+      'deploy/vercel',
+      'deploy/other-hosts',
+      'deploy/ci',
+    ],
+  },
+  {
+    id: 'reference',
+    title: { en: 'Reference', ja: 'リファレンス' },
+    pages: [
+      'reference/cli',
+      'reference/create-upwind',
+      'reference/configuration',
+      'reference/sdk',
+      'reference/auth',
+      'reference/adapter',
+      'reference/environment-variables',
+      'reference/protocol',
+      'reference/packages',
+    ],
+  },
+  {
+    id: 'resources',
+    title: { en: 'Resources', ja: 'リソース' },
+    pages: [
+      'resources/release-status',
+      'resources/examples',
+      'resources/troubleshooting',
+      'resources/faq',
+      'resources/contributing',
+    ],
+  },
+];
+
+/** Every slug, in reading order: the order of the sidebar, and of "Previous" and "Next". */
+export const DOCS_ORDER: readonly string[] = DOCS_NAV.flatMap((group) => group.pages);
+
+export function docsGroupOf(slug: string): DocsNavGroup | undefined {
+  return DOCS_NAV.find((group) => group.pages.includes(slug));
+}

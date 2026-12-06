@@ -28,6 +28,7 @@ export interface Copy {
   };
   readonly nav: {
     readonly skipToContent: string;
+    readonly docs: string;
     readonly repository: string;
     readonly npm: string;
   };
@@ -80,6 +81,7 @@ export interface Copy {
   };
   readonly footer: {
     readonly builtWith: string;
+    readonly docs: string;
     readonly repository: string;
     readonly npm: string;
     readonly licence: string;
