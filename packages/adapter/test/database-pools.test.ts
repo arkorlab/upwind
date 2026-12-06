@@ -40,8 +40,14 @@ import { afterResponse, installRequestContext, withRequestContext } from ${JSON.
 
 installRequestContext();
 const sql = postgres(__DATABASE_URL__, { max: 2 });
+// A method kept apart from the client it was read from.
+const { unsafe } = sql;
 const postgresDb = drizzlePostgres(sql);
+// Where the server is, from libpq's variables alone; and TLS preferred, which the server declines.
+const fromEnvironment = postgres({ max: 1 });
+const preferred = postgres(__DATABASE_URL__ + '?sslmode=prefer', { max: 1 });
 const pool = new pg.Pool({ connectionString: __DATABASE_URL__ });
+const ended = new pg.Pool({ connectionString: __DATABASE_URL__ });
 const poolErrors = [];
 pool.on('error', (error) => poolErrors.push(String(error)));
 const pgDb = drizzlePg(pool);
@@ -57,6 +63,20 @@ async function route(pathname) {
     }
     case '/postgres-transaction':
       return [...(await postgresDb.transaction((tx) => tx.execute(query\`select 4 as four\`)))];
+    case '/postgres-unsafe':
+      return [...(await unsafe('select 7 as seven'))];
+    case '/postgres-reserve': {
+      const reserved = await sql.reserve();
+      try {
+        return [...(await reserved\`select 8 as eight\`)];
+      } finally {
+        reserved.release();
+      }
+    }
+    case '/postgres-environment':
+      return [...(await fromEnvironment\`select 9 as nine\`)];
+    case '/postgres-prefer':
+      return [...(await preferred\`select 10 as ten\`)];
     case '/pg': {
       const { rows } = await pgDb.execute(query\`select 3 as three\`);
       const direct = await pool.query('select 5 as five');
@@ -64,6 +84,12 @@ async function route(pathname) {
     }
     case '/pg-transaction':
       return (await pgDb.transaction((tx) => tx.execute(query\`select 6 as six\`))).rows;
+    case '/pg-end': {
+      const before = { ending: ended.ending, ended: ended.ended };
+      await ended.query('select 11 as eleven');
+      await ended.end();
+      return { before, after: { ending: ended.ending, ended: ended.ended } };
+    }
     case '/statics':
       return {
         postgresError: typeof postgres.PostgresError,
@@ -110,7 +136,13 @@ interface WorkerModule {
 }
 
 function emptySinks(): AppBundleSinks {
-  return { patches: [], stubs: [], externals: new Set(), wasm: [], linked: new Set() };
+  return {
+    patches: [],
+    stubs: [],
+    externals: new Set(),
+    wasm: [],
+    linked: new Set(),
+  };
 }
 
 /**
@@ -145,7 +177,13 @@ async function viaAppBundle(root: string, entry: string, define: string): Promis
     codeSplitting: false,
     banner: FUNCTION_BANNER,
   });
-  return [{ type: 'CommonJS', path: '/bundle/application.cjs', contents: output[0].code }];
+  return [
+    {
+      type: 'CommonJS',
+      path: '/bundle/application.cjs',
+      contents: output[0].code,
+    },
+  ];
 }
 
 /**
@@ -202,7 +240,14 @@ async function viaLinkedModules(
     }),
   );
   const application = `${linkedModuleBanner('application.mjs')}\n${output[0].code}`;
-  return [{ type: 'ESModule', path: '/bundle/application.mjs', contents: application }, ...modules];
+  return [
+    {
+      type: 'ESModule',
+      path: '/bundle/application.mjs',
+      contents: application,
+    },
+    ...modules,
+  ];
 }
 
 async function bundled(
@@ -274,12 +319,17 @@ describe('externalizeDatabaseDrivers', () => {
   });
 
   it('leaves postgres.js out of the server chunks only where the project installs it', async () => {
-    const config: { serverExternalPackages?: string[]; transpilePackages?: string[] } = {};
+    const config: {
+      serverExternalPackages?: string[];
+      transpilePackages?: string[];
+    } = {};
     await externalizeDatabaseDrivers(config, project);
 
     expect(config.serverExternalPackages).toBeUndefined();
 
-    await mkdir(path.join(project, 'node_modules', 'postgres'), { recursive: true });
+    await mkdir(path.join(project, 'node_modules', 'postgres'), {
+      recursive: true,
+    });
     await writeFile(path.join(project, 'node_modules', 'postgres', 'package.json'), '{}');
     const own = { serverExternalPackages: ['sharp'] };
     await externalizeDatabaseDrivers(own, project);
@@ -302,18 +352,20 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
   'module-scope PostgreSQL clients in workerd, through the %s',
   { timeout: 60_000 },
   (pipeline) => {
-    let root: string;
-    let wire: PostgresWire;
-    let runtime: Miniflare;
+    let root: string | undefined;
+    let wire: PostgresWire | undefined;
+    let runtime: Miniflare | undefined;
 
     beforeAll(async () => {
-      root = await mkdtemp(path.join(tmpdir(), 'upwind-database-pools-'));
-      await symlink(ADAPTER_MODULES, path.join(root, 'node_modules'), 'dir');
-      wire = await startPostgresWire();
+      const directory = await mkdtemp(path.join(tmpdir(), 'upwind-database-pools-'));
+      root = directory;
+      await symlink(ADAPTER_MODULES, path.join(directory, 'node_modules'), 'dir');
+      const started = await startPostgresWire();
+      wire = started;
       const modules = await bundled(
-        root,
+        directory,
         pipeline,
-        `postgres://app@127.0.0.1:${String(wire.port)}/app`,
+        `postgres://app@127.0.0.1:${String(started.port)}/app`,
       );
       const [application] = modules;
       if (application === undefined) throw new Error('no application');
@@ -332,6 +384,12 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
             },
             ...modules,
           ],
+          bindings: {
+            PGHOST: '127.0.0.1',
+            PGPORT: String(started.port),
+            PGUSER: 'app',
+            PGDATABASE: 'app',
+          },
           cf: false,
           telemetry: { enabled: false },
           log: new Log(LogLevel.NONE),
@@ -339,13 +397,27 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       );
     });
 
+    // Whatever of the setup was made, even where a step of it failed, and each whatever the
+    // others did.
     afterAll(async () => {
-      await runtime.dispose();
-      await wire.close();
-      await rm(root, { recursive: true, force: true });
+      try {
+        await runtime?.dispose();
+      } finally {
+        try {
+          await wire?.close();
+        } finally {
+          if (root !== undefined) await rm(root, { recursive: true, force: true });
+        }
+      }
     });
 
+    function server(): PostgresWire {
+      if (wire === undefined) throw new Error('no server');
+      return wire;
+    }
+
     async function get(pathname: string): Promise<{ status: number; body: unknown }> {
+      if (runtime === undefined) throw new Error('no runtime');
       const response = await runtime.dispatchFetch(`https://app.test${pathname}`, {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
@@ -362,9 +434,9 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       }
 
       // The array types are fetched by the first request's connection, and by no later one.
-      expect(wire.queries.filter(({ text }) => text.includes('pg_catalog.pg_type'))).toHaveLength(
-        1,
-      );
+      expect(
+        server().queries.filter(({ text }) => text.includes('pg_catalog.pg_type')),
+      ).toHaveLength(1);
 
       const concurrent = await Promise.all(Array.from({ length: 4 }, () => get('/postgres')));
 
@@ -378,11 +450,11 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
 
       // What each request ran after its response, on that request's connection.
       await wait(
-        () => wire.queries.filter(({ text }) => text === 'select 2 as two').length === 7,
+        () => server().queries.filter(({ text }) => text === 'select 2 as two').length === 7,
         'the after() queries',
       );
-      const answered = wire.queries.filter(({ text }) => text === 'select 1 as one');
-      const after = wire.queries.filter(({ text }) => text === 'select 2 as two');
+      const answered = server().queries.filter(({ text }) => text === 'select 1 as one');
+      const after = server().queries.filter(({ text }) => text === 'select 2 as two');
 
       expect(new Set(answered.map(({ connection }) => connection)).size).toBe(7);
       expect(new Set(after.map(({ connection }) => connection))).toStrictEqual(
@@ -390,10 +462,46 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       );
     });
 
+    it('serves a kept method, a reservation, libpq variables and preferred TLS', async () => {
+      // Kept at module scope, the method still opens each request's own connection.
+      for (let index = 0; index < 3; index += 1) {
+        await expect(get('/postgres-unsafe')).resolves.toStrictEqual({
+          status: 200,
+          body: [{ seven: 7 }],
+        });
+      }
+      const kept = server().queries.filter(({ text }) => text === 'select 7 as seven');
+
+      expect(new Set(kept.map(({ connection }) => connection)).size).toBe(3);
+
+      // The array types are known by now, and a reservation still gets a connection of its own.
+      for (let index = 0; index < 2; index += 1) {
+        await expect(get('/postgres-reserve')).resolves.toStrictEqual({
+          status: 200,
+          body: [{ eight: 8 }],
+        });
+      }
+
+      await expect(get('/postgres-environment')).resolves.toStrictEqual({
+        status: 200,
+        body: [{ nine: 9 }],
+      });
+      // The test server declines TLS (it answers `N`), so the session goes on without it.
+      await expect(get('/postgres-prefer')).resolves.toStrictEqual({
+        status: 200,
+        body: [{ ten: 10 }],
+      });
+    });
+
     it("serves pg's Pool per request, for the pool and for Drizzle's transactions", async () => {
       const expected = {
         status: 200,
-        body: { rows: [{ three: 3 }], direct: [{ five: 5 }], isPool: true, poolErrors: [] },
+        body: {
+          rows: [{ three: 3 }],
+          direct: [{ five: 5 }],
+          isPool: true,
+          poolErrors: [],
+        },
       };
       for (let index = 0; index < 3; index += 1) {
         await expect(get('/pg')).resolves.toStrictEqual(expected);
@@ -407,16 +515,30 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       });
 
       // Each request's pool connected for that request, and its second query reused the client.
-      const drizzle = wire.queries.filter(({ text }) => text === 'select 3 as three');
-      const direct = wire.queries.filter(({ text }) => text === 'select 5 as five');
+      const drizzle = server().queries.filter(({ text }) => text === 'select 3 as three');
+      const direct = server().queries.filter(({ text }) => text === 'select 5 as five');
 
       expect(new Set(drizzle.map(({ connection }) => connection)).size).toBe(7);
       expect(new Set(direct.map(({ connection }) => connection))).toStrictEqual(
         new Set(drizzle.map(({ connection }) => connection)),
       );
-      expect(wire.connections()).toBe(
-        new Set(wire.queries.map(({ connection }) => connection)).size,
+      expect(server().connections()).toBe(
+        new Set(server().queries.map(({ connection }) => connection)).size,
       );
+    });
+
+    it("reads whether a pool ended from the pool its request's end() ended", async () => {
+      const expected = {
+        status: 200,
+        body: {
+          before: { ending: false, ended: false },
+          after: { ending: true, ended: true },
+        },
+      };
+
+      // Each request's pool, ended by that request; the next one gets a pool of its own.
+      await expect(get('/pg-end')).resolves.toStrictEqual(expected);
+      await expect(get('/pg-end')).resolves.toStrictEqual(expected);
     });
 
     it("keeps the driver's helpers and the client's own fields", async () => {

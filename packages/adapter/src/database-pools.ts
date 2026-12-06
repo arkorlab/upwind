@@ -20,22 +20,32 @@ import { jsLiteral } from './codegen.ts';
  *   `pg-cloudflare` that `pg` loads on Workers is its `workerd` export too, where the default one
  *   is an empty module and `pg` would fail to make a socket. Only these: the `workerd` condition
  *   for every package would change what everything else resolves to.
+ * - That build's polyfills are its own but for `process`, `net` and `tls`, which the runtime gives
+ *   it (`postgresPolyfills`): the environment it reads libpq's variables from, and a socket that
+ *   goes on without TLS where the server declines it and the client prefers it.
  *
  * Only for the Cloudflare target, and only in the Function's bundle: `next build` prerenders on
  * Node.js with the drivers as they are, and a Node.js server keeps its connections across requests.
  */
 
-/** What the drivers are named by; Turbopack links an external as `name-<16 hex digits>`. */
+/**
+ * What the drivers are named by — Turbopack links an external as `name-<16 hex digits>` — and how
+ * `pg`'s ES module entry and postgres.js's Workers build import their own files this module
+ * resolves.
+ */
 const DRIVER_SPECIFIER =
-  /^(?:pg|postgres|pg-cloudflare)(?:-[0-9a-f]{16})?$|^\.\.\/lib\/index\.js$/u;
+  /^(?:pg|postgres|pg-cloudflare)(?:-[0-9a-f]{16})?$|^\.\.\/(?:lib\/index|polyfills)\.js$/u;
 
 /** The id of a module this plugin writes: the driver, its entry file and how it was asked for. */
 const SCOPED_PREFIX = '\0upwind-database-pool:';
 
 type ImportKind = 'import' | 'require';
 
+/** postgres.js's Workers polyfills, as the runtime amends them (`postgresPolyfills`). */
+const POSTGRES_POLYFILLS = 'postgres-polyfills';
+
 interface ScopedModule {
-  readonly driver: 'pg' | 'postgres';
+  readonly driver: 'pg' | 'postgres' | typeof POSTGRES_POLYFILLS;
   readonly kind: ImportKind;
   readonly file: string;
 }
@@ -85,7 +95,11 @@ async function owningPackage(
         await readFile(path.join(directory, 'package.json'), 'utf8'),
       );
       if (isRecord(manifest) && typeof manifest['name'] === 'string') {
-        found = { name: manifest['name'], directory, exports: manifest['exports'] };
+        found = {
+          name: manifest['name'],
+          directory,
+          exports: manifest['exports'],
+        };
         break;
       }
     } catch {
@@ -106,7 +120,10 @@ function scopedId(module: ScopedModule): string {
 function scopedOf(id: string): ScopedModule | undefined {
   if (!id.startsWith(SCOPED_PREFIX)) return undefined;
   const [driver, kind, ...file] = id.slice(SCOPED_PREFIX.length).split(':');
-  if ((driver !== 'pg' && driver !== 'postgres') || (kind !== 'import' && kind !== 'require'))
+  if (
+    (driver !== 'pg' && driver !== 'postgres' && driver !== POSTGRES_POLYFILLS) ||
+    (kind !== 'import' && kind !== 'require')
+  )
     return undefined;
   return { driver, kind, file: file.join(':') };
 }
@@ -115,6 +132,10 @@ function scopedOf(id: string): ScopedModule | undefined {
 function scopedSource(module: ScopedModule, scope: string): string {
   const driver = jsLiteral(module.file);
   const runtime = jsLiteral(scope);
+  if (module.driver === POSTGRES_POLYFILLS) {
+    // Named exports of its own take the place of the same names `export *` brings.
+    return `import*as original from ${driver};import*as scope from ${runtime};export*from ${driver};const polyfills=scope.postgresPolyfills(original);export const process=polyfills.process;export const net=polyfills.net;export const tls=polyfills.tls;`;
+  }
   if (module.driver === 'pg') {
     // In place of `pg/lib/index.js`, which is CommonJS: its ES module entry imports it too.
     return `"use strict";const scope=require(${runtime});module.exports=scope.scopedPg(require(${driver}));`;
@@ -139,12 +160,22 @@ export function databasePoolsPlugin(): Plugin {
       async handler(source, importer, options) {
         if (importer?.startsWith(SCOPED_PREFIX) === true) return null;
         // eslint-disable-next-line unicorn/no-this-outside-of-class -- Rolldown supplies its plugin context as `this`.
-        const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+        const resolved = await this.resolve(source, importer, {
+          ...options,
+          skipSelf: true,
+        });
         if (resolved?.external !== false) return null;
         const owner = await owningPackage(resolved.id, packages);
         if (owner === undefined) return null;
         const kind: ImportKind = options.kind === 'require-call' ? 'require' : 'import';
         const relative = path.relative(owner.directory, resolved.id).split(path.sep).join('/');
+        if (relative === 'cf/polyfills.js' && owner.name === 'postgres') {
+          return scopedId({
+            driver: POSTGRES_POLYFILLS,
+            kind: 'import',
+            file: resolved.id,
+          });
+        }
         if (owner.name === 'pg-cloudflare') {
           const target = workerdTarget(owner.exports, kind);
           return target === undefined ? null : path.join(owner.directory, target);

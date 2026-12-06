@@ -721,6 +721,11 @@ from a client of its own instead:
   publishes for Workers, on `cloudflare:sockets`; and `pg-cloudflare`, which `pg` loads on Workers
   and whose default export is an empty module. Adding the condition for every package would change
   what everything else resolves to.
+- **postgres.js's Workers polyfills are its own but three** (`postgresPolyfills`): `process`, whose
+  `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`, …)
+  are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on, which
+  postgres.js then uses without it under `sslmode=prefer`, and which the build's own socket would
+  leave unread until the connection timed out.
 
 What the runtime does with them is in `packages/runtime/src/database-pools.ts`: a client keeps the
 one the application made as a template, and a request is served by a client made from its options
@@ -728,7 +733,10 @@ the first time the request uses one, kept by the request's context (`Symbol.for(
 and collected with it. Outside a request, and in the request that made it, the template is used. A
 request's client is never ended: work `after()` runs may still be using it, and workerd closes what
 the request opened. postgres.js shares the template's parsed options, so what an ORM changed on it
-holds, and the array types its first connection fetched are not fetched again.
+holds, and the array types its first connection fetched are not fetched again — but by a connection
+a reservation opens, which postgres.js hands over only once it has fetched them. A method read off
+the client is a function that asks for the request's client when it is called, since postgres.js
+makes its methods as closures over the client they belong to.
 
 `next dev`, the prerendering in `next build`, the `node` target and native Node Functions run the
 drivers as they are. A project that uses neither driver gets the same bundle as before.

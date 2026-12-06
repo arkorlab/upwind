@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+
 /**
  * The PostgreSQL clients an application creates once, at module scope, served one per request.
  *
@@ -62,15 +64,21 @@ function perRequest<T>(template: T, create: () => T): () => T {
   };
 }
 
+/** A function, as far as a Proxy over one forwards it. */
+type Callable = (...args: unknown[]) => unknown;
+
 /** What this module reads of a `postgres` client's parsed options. */
 interface PostgresOptions {
-  readonly fetch_types?: boolean;
-  readonly shared?: { readonly typeArrayMap?: Readonly<Record<string, unknown>> };
+  fetch_types?: boolean;
+  readonly shared?: {
+    readonly typeArrayMap?: Readonly<Record<string, unknown>>;
+  };
 }
 
 /** A `postgres` client: a tagged template, with the methods and fields hung on it. */
-type PostgresClient = ((...args: unknown[]) => unknown) & {
+type PostgresClient = Callable & {
   readonly options: PostgresOptions;
+  reserve: Callable;
 };
 
 /** The `postgres` default export: the factory, with the helpers hung on it. */
@@ -89,16 +97,33 @@ function requestOptions(options: PostgresOptions): PostgresOptions {
 }
 
 /**
- * A client that answers each call with the client of the request making it. A Proxy, so what the
- * client is called as — a tag, `sql(...)` for a helper, `sql.begin`, `sql.unsafe`, `sql.options`,
- * whatever postgres.js hangs on it — comes from the request's client, and so does a property set.
+ * A function that answers each call with what `current` is when it is called, and each property
+ * with that function's own. A Proxy, so what it is called as — a tag, `sql(...)` for a helper,
+ * `sql.begin`, `sql.unsafe`, `sql.options`, whatever postgres.js hangs on the client — comes from
+ * the request's client, and so does a property set.
+ *
+ * A property that is a function is answered by a function of the same kind, made once for its
+ * name and kept: postgres.js makes the client's methods as closures over that client, so the method
+ * itself would stay the client it was read from, and a module that keeps one (`const { unsafe } =
+ * sql`) would go on using the connections of the request it was read in. What is kept instead asks
+ * for the request's client each time it is called. Anything else is read as it is.
  */
-function scopedClient(current: () => PostgresClient): PostgresClient {
+function forwarding<T extends Callable>(current: () => T): T {
+  const members = new Map<PropertyKey, Callable>();
   // An arrow function has no own property a Proxy must keep reporting as it is.
-  const target = (() => null) as unknown as PostgresClient;
+  const target = (() => null) as unknown as T;
   return new Proxy(target, {
     apply: (_target, self, args): unknown => Reflect.apply(current(), self, args),
-    get: (_target, key): unknown => Reflect.get(current(), key),
+    get: (_target, key): unknown => {
+      const value: unknown = Reflect.get(current(), key);
+      if (typeof value !== 'function') return value;
+      let member = members.get(key);
+      if (member === undefined) {
+        member = forwarding(() => Reflect.get(current(), key) as Callable);
+        members.set(key, member);
+      }
+      return member;
+    },
     set: (_target, key, value) => Reflect.set(current(), key, value),
     has: (_target, key) => Reflect.has(current(), key),
     deleteProperty: (_target, key) => Reflect.deleteProperty(current(), key),
@@ -112,6 +137,27 @@ function scopedClient(current: () => PostgresClient): PostgresClient {
 }
 
 /**
+ * A request's own client, made from the template's options (`requestOptions`).
+ *
+ * Its `reserve` puts the array types back on what the template has before it reserves: postgres.js
+ * hands a reservation a connection it opens only once that connection has asked for the types, and
+ * leaves the reservation waiting for good on one that does not. A request that reserves a
+ * connection pays that round trip on the connections opened from then on; one that does not, never.
+ */
+function requestClient(factory: PostgresFactory, template: PostgresClient): PostgresClient {
+  const options = requestOptions(template.options);
+  const client = factory(options);
+  if (options.fetch_types === template.options.fetch_types) return client;
+  const { reserve } = client;
+  client.reserve = (...args: unknown[]): unknown => {
+    // The template's, which fetches them: a request's client is made not to only where it does.
+    options.fetch_types = true;
+    return Reflect.apply(reserve, client, args);
+  };
+  return client;
+}
+
+/**
  * The `postgres` default export, as the application imports it: the factory makes the client the
  * application asked for, as the template of a client served per request, and keeps every helper
  * of the factory (`postgres.PostgresError`, `postgres.toCamel`, `postgres.BigInt`, …).
@@ -119,7 +165,7 @@ function scopedClient(current: () => PostgresClient): PostgresClient {
 export function scopedPostgres<T extends PostgresFactory>(factory: T): T {
   function postgres(...args: unknown[]): PostgresClient {
     const template = factory(...args);
-    return scopedClient(perRequest(template, () => factory(requestOptions(template.options))));
+    return forwarding(perRequest(template, () => requestClient(factory, template)));
   }
   return Object.assign(postgres, factory);
 }
@@ -134,6 +180,10 @@ interface PgPool {
   get idleCount(): number;
   get waitingCount(): number;
   get expiredCount(): number;
+  get ending(): boolean;
+  set ending(value: boolean);
+  get ended(): boolean;
+  set ended(value: boolean);
 }
 
 type PgPoolClass = new (...args: unknown[]) => PgPool;
@@ -143,12 +193,34 @@ interface PgModule {
   Pool: PgPoolClass;
 }
 
+/** What `pg` writes on a pool as it constructs and ends it, and reads back. */
+interface PoolLifecycle {
+  ending: boolean;
+  ended: boolean;
+}
+
+const LIFECYCLES = new WeakMap<PgPool, PoolLifecycle>();
+
+/**
+ * A pool's own lifecycle. Kept apart from the pool, by it: `pg` writes it while its constructor
+ * runs, before a subclass's private fields exist.
+ */
+function lifecycleOf(pool: PgPool): PoolLifecycle {
+  let lifecycle = LIFECYCLES.get(pool);
+  if (lifecycle === undefined) {
+    lifecycle = { ending: false, ended: false };
+    LIFECYCLES.set(pool, lifecycle);
+  }
+  return lifecycle;
+}
+
 /**
  * `pg.Pool`, served per request. A subclass, so that `instanceof Pool` holds for a pool the
  * application made (Drizzle's transactions ask), and so that a pool used outside a request is
  * the pool it always was. A request's pool is a `pg` Pool of its own, made with the arguments the
  * application gave; what it emits — `error`, `connect`, `acquire`, `release`, `remove` — is
- * emitted by the application's pool, where its listeners are.
+ * emitted by the application's pool, where its listeners are; whether it is
+ * `ending` or `ended` is read from the pool `end()` ended.
  */
 function scopedPool(RealPool: PgPoolClass): PgPoolClass {
   return class Pool extends RealPool {
@@ -161,6 +233,11 @@ function scopedPool(RealPool: PgPoolClass): PgPoolClass {
         pool.emit = (event, ...values) => this.emit(event, ...values);
         return pool;
       });
+    }
+
+    /** The pool a call is served by; this one while `pg`'s constructor is still running. */
+    #served(): PgPool {
+      return #current in this ? this.#current() : this;
     }
 
     override query(...args: unknown[]): unknown {
@@ -197,6 +274,24 @@ function scopedPool(RealPool: PgPoolClass): PgPoolClass {
       const pool = this.#current();
       return pool === this ? super.expiredCount : pool.expiredCount;
     }
+
+    override get ending(): boolean {
+      const pool = this.#served();
+      return pool === this ? lifecycleOf(this).ending : pool.ending;
+    }
+
+    override set ending(value: boolean) {
+      lifecycleOf(this).ending = value;
+    }
+
+    override get ended(): boolean {
+      const pool = this.#served();
+      return pool === this ? lifecycleOf(this).ended : pool.ended;
+    }
+
+    override set ended(value: boolean) {
+      lifecycleOf(this).ended = value;
+    }
   };
 }
 
@@ -212,4 +307,121 @@ export function scopedPg<T extends PgModule>(pg: T): T {
   ) as T;
   scoped.Pool = scopedPool(pg.Pool);
   return scoped;
+}
+
+/**
+ * A socket of postgres.js's Workers polyfills (`cf/polyfills.js`): an event emitter over a Workers
+ * TCP socket, as far as this module touches one.
+ */
+interface WorkersSocket {
+  ssl?: unknown;
+  reader: ReadableStreamDefaultReader<Uint8Array> | null;
+  write(data: Uint8Array, callback?: () => void): boolean;
+  once(event: 'data', listener: () => void): unknown;
+  emit(event: string, ...args: unknown[]): boolean;
+}
+
+type WorkersSocketClass = new () => WorkersSocket;
+
+/** What this module replaces of postgres.js's Workers polyfills. */
+interface PostgresWorkersPolyfills {
+  readonly net: { readonly Socket: WorkersSocketClass };
+  readonly tls: {
+    readonly connect: (options: { readonly socket: WorkersSocket }) => WorkersSocket;
+  };
+}
+
+/** The sockets postgres.js has upgraded to TLS. */
+const UPGRADED = new WeakSet<WorkersSocket>();
+
+/** Read a socket's stream on from where its first read left it, as its own reads would. */
+async function readOn(socket: WorkersSocket): Promise<void> {
+  const { reader } = socket;
+  if (reader === null) return;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    socket.emit('data', Buffer.from(value));
+  }
+}
+
+/**
+ * A socket that goes on reading when PostgreSQL declines TLS and the client goes on without it.
+ *
+ * Where TLS is asked for, the polyfill reads only the server's one-byte answer to the request for
+ * it, and leaves the rest to the TLS socket postgres.js upgrades to. When the server declines and
+ * the client prefers TLS rather than requiring it (`sslmode=prefer`), postgres.js starts the
+ * session on the plain socket instead, and nothing reads the server's answer: the connection waits
+ * until it times out. This socket starts reading at the first thing written after that answer, on
+ * a socket that was not upgraded. On the paths that upgrade, every write comes before the answer
+ * or after the upgrade, and nothing changes.
+ */
+function resuming(socket: WorkersSocket): WorkersSocket {
+  let answered = false;
+  let resumed = false;
+  socket.once('data', () => {
+    answered = true;
+  });
+  const write = socket.write.bind(socket);
+  socket.write = (data, callback) => {
+    if (!resumed && answered && Boolean(socket.ssl) && !UPGRADED.has(socket)) {
+      resumed = true;
+      // As the polyfill's own reads end: an error, then the socket closed.
+      // eslint-disable-next-line unicorn/prefer-await -- the socket reads on while the write goes out.
+      readOn(socket).catch((error: unknown) => {
+        socket.emit('error', error);
+        socket.emit('close');
+      });
+    }
+    return write(data, callback);
+  };
+  return socket;
+}
+
+/** The environment as a Function has it: its text and secret bindings, under `nodejs_compat`. */
+const environment = {
+  get env(): Readonly<Record<string, string | undefined>> {
+    const host: unknown = Reflect.get(globalThis, 'process');
+    const env: unknown =
+      typeof host === 'object' && host !== null ? Reflect.get(host, 'env') : undefined;
+    return typeof env === 'object' && env !== null
+      ? (env as Readonly<Record<string, string | undefined>>)
+      : {};
+  },
+};
+
+/**
+ * What the build gives postgres.js's Workers build in place of three of its polyfills
+ * (`databasePoolsPlugin` in the adapter), the rest kept as they are:
+ *
+ * - `process`, whose `env` there is empty: postgres.js reads `PGHOST`, `PGUSER`, `PGPASSWORD`
+ *   and the rest of libpq's variables from it, as it does on Node.js, and a Function has them in
+ *   the environment Workers gives it.
+ * - `net.Socket` and `tls.connect`, so that a connection that prefers TLS goes on without it when
+ *   the server declines, as it does on Node.js (`resuming`).
+ */
+export function postgresPolyfills<T extends PostgresWorkersPolyfills>(
+  original: T,
+): {
+  readonly process: typeof environment;
+  readonly net: T['net'];
+  readonly tls: T['tls'];
+} {
+  const Original = original.net.Socket;
+  // A plain function, as the polyfill's own is: postgres.js constructs it with `new`, and the
+  // object it returns is the socket.
+  const Socket = function ResumingSocket(): WorkersSocket {
+    return resuming(new Original());
+  } as unknown as WorkersSocketClass;
+  return {
+    process: environment,
+    net: { ...original.net, Socket },
+    tls: {
+      ...original.tls,
+      connect: (options: { readonly socket: WorkersSocket }) => {
+        UPGRADED.add(options.socket);
+        return original.tls.connect(options);
+      },
+    },
+  };
 }
