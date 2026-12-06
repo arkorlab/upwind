@@ -12,6 +12,7 @@ import { descriptorFor } from './generations.ts';
 import { possibleServerAction } from './methods.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
 import type { Resolved } from './outputs.ts';
+import { pythonAnswer } from './python-route.ts';
 import { baseRequestMeta, invokeEntry, notFoundResponse, type RoutedInput } from './serve.ts';
 import {
   hasGoRuntime,
@@ -162,6 +163,8 @@ export async function serveWithBody(
   if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
     return serveGoRoute(input, resolved);
   }
+  const python = pythonAnswer(input, store, resolved);
+  if (python !== undefined) return python;
   const rendered = await renderedBy(input, store, resolved);
   if (rendered === undefined) {
     return undefined;

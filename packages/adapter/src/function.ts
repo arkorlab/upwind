@@ -100,6 +100,7 @@ export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
 export interface BuildFunctionInput {
   readonly goRoutes?: boolean | undefined;
+  readonly pythonRoutes?: boolean | undefined;
   readonly rustStatusFiles?: RustStatusFiles | undefined;
   readonly goProxy?: boolean | undefined;
   readonly kind: FunctionKind;
@@ -315,6 +316,7 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     name: nameOf(input),
     workflowSdk: input.workflowSdk === true,
     goRoutes: input.goRoutes === true,
+    pythonRoutes: input.pythonRoutes === true,
     rustStatusFiles: input.rustStatusFiles,
     goProxy: input.goProxy === true,
     modules: codeModules(nameOf(input)),

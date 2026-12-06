@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -69,6 +69,12 @@ import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
+import {
+  type PythonBuild,
+  pythonBuildOf,
+  refusePythonOnNode,
+  withPythonRoutes,
+} from './python-build.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { serverBundler } from './server-bundler.ts';
@@ -79,6 +85,7 @@ import {
   type FunctionRoutingOptions,
   isolateWasmRoutes,
 } from './split.ts';
+import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type TracedFile, tracedFiles } from './traced-files.ts';
@@ -204,6 +211,9 @@ async function onBuildComplete(
   const manifests = exported ? [] : await collectManifests(ctx.projectDir, ctx.distDir, id);
   const collected = await collectWorkerEntrypoints(ctx, workflow.outputs, outDir, bundler);
   const { entrypoints, sourcePages, edgeEntries } = collected;
+  // The project's Python Functions, which a host runs beside the app Functions: their routes are
+  // no module of an app Function's, so they join the manifest's and nothing the Functions build.
+  const python = await pythonBuildOf(ctx, { outDir, exported, blobs });
   const { prerenders, ...pageBodies } = await collectPageBodies({
     outputs: ctx.outputs,
     blobs,
@@ -272,7 +282,7 @@ async function onBuildComplete(
     config: bundleConfig(ctx.config, await imagesConfig(ctx)),
     routing,
     ...(bypassToken !== undefined && { bypassToken }),
-    entrypoints,
+    entrypoints: withPythonRoutes(entrypoints, python, { prerenders, files: allFiles }),
     ...middlewareFields(middleware, matchers, placement),
     prerenders,
     // What it carries, and what a rewrite may land on that it reads from the host instead.
@@ -309,6 +319,7 @@ async function onBuildComplete(
     cacheHandlers,
     middleware: placement.app,
     hasGoProxy,
+    pythonRoutes: python !== undefined,
     ...collected,
     isolateWasmRoutes: isolateWasmRoutes(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
@@ -391,7 +402,7 @@ async function onBuildComplete(
     // a bundle without them is a bundle without the field rather than one with an empty list.
     ...(sourceMaps.length > 0 && { sourceMaps }),
     functions: {
-      ...bundleFunctions(functions.built, placedMiddleware.middleware),
+      ...bundleFunctions(functions.built, placedMiddleware.middleware, python),
       ...placedMiddleware.guestFunction,
       ...workflowParts.functions,
       ...objects.functions,
@@ -424,30 +435,13 @@ async function onBuildComplete(
 }
 
 /**
- * The blobs of the files a Function answers itself (`travelsWithFunction`), once each, in the order
- * the files come in. Every app Function carries all of them — including one that is a prerendered
- * body byte for byte, which a Function holding none of that body's routes would otherwise lack; each
- * Function carries a digest once (`distinct`).
+ * The bundle's Functions: the first app Function, the middleware's, the rest of a split, and what
+ * answers the Python Functions' routes.
  */
-async function staticBlobsOf(
-  files: readonly { readonly blob: { readonly sha256: string } }[],
-  outDir: string,
-): Promise<{ sha256: string; bytes: Uint8Array }[]> {
-  const blobs = new Map<string, { sha256: string; bytes: Uint8Array }>();
-  for (const { blob } of files) {
-    if (blobs.has(blob.sha256)) {
-      continue;
-    }
-    const bytes = await readFile(path.join(outDir, 'blobs', blob.sha256));
-    blobs.set(blob.sha256, { sha256: blob.sha256, bytes: new Uint8Array(bytes) });
-  }
-  return [...blobs.values()];
-}
-
-/** The bundle's Functions: the first app Function, the middleware's, and the rest of a split. */
 function bundleFunctions(
   built: AppFunctions<unknown>['built'],
   middleware: BuiltFunction | undefined,
+  python: PythonBuild | undefined,
 ): DeploymentBundle['functions'] {
   const [first, ...rest] = built;
   if (first === undefined) {
@@ -459,6 +453,7 @@ function bundleFunctions(
     ...(rest.length > 0 && {
       split: Object.fromEntries(rest.map((each) => [each.name, each.built.spec])),
     }),
+    ...(python !== undefined && { python: python.spec }),
   };
 }
 
@@ -796,6 +791,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     },
     async onBuildComplete(ctx) {
       if (target === 'node') {
+        await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');
         await emitNativeDeployment(ctx, options);
         return;

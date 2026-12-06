@@ -770,6 +770,89 @@ drivers as they are. A project that uses neither driver gets the same bundle as 
 PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
 app bundle, and as the linked ES modules a Turbopack chunk imports.
 
+## Python Functions
+
+A build finds the project's Python Functions as Vercel finds them in a Next.js project
+(`python-functions.ts`): each `.py` file under `api/` that defines a top-level `app`, `application`
+or `handler` (`python-source.ts` reads the module without running it), outside a file or directory
+whose name starts with `_` or `.` and outside `node_modules`. `api/x.py` answers `/api/x`, and
+`api/x/index.py` answers `/api/x` and `/api/x/index`. A project without one gets the same bundle as
+before. With one, the build (`python-build.ts`) adds:
+
+- **A route for each pathname a function answers:** an `app-route` entrypoint with
+  `runtime: 'python'`, the id `python:<pathname>` and no `function`. The router matches it as it
+  matches any route, so `next.config`'s rules and the middleware apply to it, and it is always an
+  app route of the first app Function. A route of the application's, a page of its build or a file
+  it ships at the same path is a build error.
+- **`functions.python`:**
+  - `artifact`: a gzip tar blob, 256 MiB at most, of the project's files (without version control,
+    `node_modules`, `.next`, `public`, virtual environments, caches, Node.js lockfiles, the local
+    `.env.*.local` files, `distDir` and the adapter's output), with the adapter's server at
+    `server` (`.upwind-python/server.py`) and its table of functions at
+    `.upwind-python/entries.json`. A link in the project is left out.
+  - `version`: `3.12`, `3.13` or `3.14`, from the nearest `.python-version`, else
+    `requires-python`, else a `Pipfile.lock`'s locked version (raised to 3.12 if older), as Vercel's
+    Python builder chooses it. A version none of the three satisfies warns and takes 3.12.
+  - `dependencies`: the nearest dependency manifest, relative to the artifact's root
+    (`pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.frozen.txt`,
+    `requirements-frozen.txt`, `requirements.txt`, `requirements.in` or `requirements/prod.txt`, in
+    that order); none without one.
+  - `entries`: each pathname, to the file that answers it.
+
+Every function shares one container, so a build whose functions ask for different versions or
+manifests fails, naming two of them. A dynamic segment, `basePath` and a static export fail too, as
+does the `node` target. The bundle version is unchanged: a reader that predates Python Functions
+refuses `runtime: 'python'` rather than drop the routes. The schema holds each Python route to an
+entry of `functions.python.entries` and back, and refuses Python Functions beside native Node
+Functions.
+
+**The Functions.** `__UPWIND_PYTHON_ROUTES__` is true in each app Function of a build with Python
+Functions and false elsewhere, where the forwarding code is left out of the bundle. The first app
+Function hands a request a Python route matched to the `UPWIND_PYTHON` binding
+(`packages/runtime/src/python-route.ts`): at the URL the client asked for, whatever rewrite led to
+the route, with the method, the body and the headers after the middleware, but without the
+runtime's own; with the route's pathname in `x-upwind-python-entry`, over any the client sent; and
+with `redirect: 'manual'`, so the function's redirect reaches the client as it answered it. Without
+the binding, the request answers 500 and the Function logs why.
+
+**What the host provides:**
+
+- **An image** for the artifact: CPython of `version` (the slim `python` images are enough, since
+  the server uses the standard library alone), the artifact's files unpacked, and the dependencies
+  installed from `dependencies`, where there is one, into the interpreter's environment. The build
+  imports nothing of the project's, and neither need the host.
+- **A container** that runs `python .upwind-python/server.py` from the artifact's root with
+  `UPWIND_CONTROL_TOKEN` set to a secret of at least 32 characters, which the server takes out of
+  its environment before it imports anything, and with the project's environment variables. The
+  project's root is the working directory and the first entry of `sys.path`. The server listens on
+  port 8080, or on `PORT`.
+- **`UPWIND_PYTHON`**, a fetcher on the first app Function that reaches the container, and nothing a
+  visitor can reach otherwise. It sends each request to the container with the control token in
+  `x-upwind-control-token` and the URL the Function gave it in `x-upwind-request-url`, as for a
+  native Node Function.
+
+**The server's protocol** is a native Node Function's. Every request carries the token (403
+without it). A request without `x-upwind-request-url` is the host's own: `GET /__upwind/ready`
+answers `{"v": 1, "ready": true}`; `GET /__upwind/tasks` answers
+`{"v": 1, "activeRequests": n, "backgroundTasks": 0, "draining": false}`; and `POST /__upwind/drain`
+waits up to 30 seconds for the requests in flight, still taking new ones, and answers 200 when
+none is left and 503 when some are, with the tasks: a host asks it after each request to learn when
+the container is idle. A request with it is a function's: the URL must be http or https, without credentials or a fragment (400 otherwise), and
+`x-upwind-python-entry` must name an entry of the table (404 otherwise). Every `x-upwind-*` header
+is taken off before the function sees the request, and `host` is the URL's. SIGTERM and SIGINT
+stop the server taking requests (503), wait up to 30 seconds for those in flight, end every ASGI
+lifespan, and stop it. Each connection carries one request, the response ending when it closes, and
+requests are served concurrently, each on a thread of its own.
+
+A function's module is imported on its first request and kept. `handler` is served on the
+connection itself, a WSGI application through `environ` and `start_response`, and an ASGI one
+(HTTP, and its lifespan; not WebSocket) on an event loop the server keeps. A module that fails to
+import, or defines none of the three, answers 500 and writes why to standard error.
+`src/python/test_server.py` runs the server with the standard library's `unittest`.
+
+`next dev`, the local stack and the standalone CLI do not run Python Functions; the local stack
+and the CLI refuse a bundle that has them.
+
 ## The Workflow SDK
 
 A build that uses Vercel's Workflow SDK (`workflow`, its `"use workflow"` and `"use step"`

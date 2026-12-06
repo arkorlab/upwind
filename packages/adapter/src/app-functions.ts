@@ -93,6 +93,8 @@ export interface FunctionsContext {
   readonly hasGoProxy?: boolean | undefined;
   /** All app Functions route by the deployment's manifest, including handoffs to Go owners. */
   readonly goRoutes?: boolean | undefined;
+  /** The deployment has Python Functions, which the first app Function forwards to. */
+  readonly pythonRoutes?: boolean | undefined;
   /** The host can route this deployment between separate JavaScript, Go and Rust Workers. */
   readonly isolateWasmRoutes?: boolean | undefined;
   readonly rustStatusFiles?: RustStatusFiles | undefined;
@@ -302,6 +304,7 @@ export async function appFunctionInput(
   return {
     kind: 'app',
     goRoutes: context.goRoutes,
+    pythonRoutes: context.pythonRoutes,
     rustStatusFiles: context.rustStatusFiles,
     goProxy: context.hasGoProxy,
     ...(held !== undefined && held.name !== PRIMARY_FUNCTION && { name: held.name }),

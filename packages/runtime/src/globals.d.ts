@@ -20,6 +20,9 @@ declare const __ARKOR_BUNDLE_ROOT__: string;
 /** Whether any app route in this deployment uses Go, including routes owned by a sibling Function. */
 // eslint-disable-next-line @typescript-eslint/naming-convention -- a bundler define
 declare const __UPWIND_GO_ROUTES__: boolean;
+/** Whether the deployment has Python Functions, which the first app Function forwards to. */
+// eslint-disable-next-line @typescript-eslint/naming-convention -- a bundler define
+declare const __UPWIND_PYTHON_ROUTES__: boolean;
 /** Only Go Proxy deployments propagate the direct app request's abort to the middleware guest. */
 // eslint-disable-next-line @typescript-eslint/naming-convention -- a bundler define
 declare const __UPWIND_GO_PROXY__: boolean;

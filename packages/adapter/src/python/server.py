@@ -1,0 +1,713 @@
+"""The server a host runs in its container for a deployment's Python Functions.
+
+It serves every Python Function of the deployment from one process, with the Python standard
+library alone: the project's own dependencies are installed next to it, and none of them is
+needed to answer a request.
+
+Each file in `api/` that defines a top-level `app`, `application` or `handler` is a function,
+listed by the build in `entries.json` beside this file: the pathname it answers, and the file.
+A request names its function in a reserved header, and its public URL in another, so that the
+function sees the URL the client asked for, whatever rewrite led to it. The function's module
+is imported on its first request and kept, so a cold start imports what it serves and no more.
+
+What the module defines is served as Vercel's Python runtime serves it:
+
+- `handler`, a subclass of `http.server.BaseHTTPRequestHandler`: its `do_<METHOD>` answers the
+  request, on the connection itself, and a method it lacks is answered 501;
+- `app` or `application`, a WSGI application (`app(environ, start_response)`), or an ASGI one
+  (`async app(scope, receive, send)`, or an object whose `asgi` attribute is one), whose
+  lifespan starts before its first request and ends when the server drains.
+
+`app` is taken before `application`, and either before `handler`. A module that fails to import,
+or defines none of them, answers 500 and writes why to standard error.
+
+The host speaks to it over HTTP on port 8080, as it speaks to a native Node.js Function. It
+starts the server with a control token of at least 32 characters in `UPWIND_CONTROL_TOKEN`,
+which the server takes out of its environment before it imports anything, and every request
+carries the token in `x-upwind-control-token` (403 without it). A request without
+`x-upwind-request-url` is the host's own:
+
+- `GET /__upwind/ready` answers `{"v": 1, "ready": true}` once the server listens;
+- `GET /__upwind/tasks` answers `{"v": 1, "activeRequests": n, "backgroundTasks": 0,
+  "draining": false}`;
+- `POST /__upwind/drain` waits up to 30 seconds for the requests in flight to end, and goes on
+  taking new ones: 200 once none is left, 503 if some are, with the tasks. The host asks it after
+  each request, to learn when the container has nothing left to do.
+
+A request with it is a function's: the URL is the public one (http or https, no credentials,
+no fragment; 400 otherwise), and `x-upwind-python-entry` names the function by its pathname
+(404 for one the build did not list). Every `x-upwind-*` header is taken off before the
+function sees the request, and `host` is the public URL's.
+
+SIGTERM and SIGINT drain the server: it stops taking requests (503), waits up to 30 seconds for
+those in flight, ends every ASGI lifespan, and stops.
+
+One request per connection: the response ends when the connection closes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import http.client
+import http.server
+import importlib.util
+import inspect
+import io
+import json
+import os
+import signal
+import socketserver
+import sys
+import threading
+import traceback
+import urllib.parse
+from collections.abc import Callable, Iterable
+from typing import Any
+
+CONTROL_TOKEN_HEADER = "x-upwind-control-token"
+REQUEST_URL_HEADER = "x-upwind-request-url"
+ENTRY_HEADER = "x-upwind-python-entry"
+RESERVED_HEADER_PREFIX = "x-upwind-"
+CONTROL_TOKEN_ENV = "UPWIND_CONTROL_TOKEN"
+MIN_CONTROL_TOKEN_LENGTH = 32
+
+ENTRY_NAMES = ("app", "application", "handler")
+DEFAULT_PORT = 8080
+DRAIN_SECONDS = 30.0
+CHUNK = 65536
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def address(url: urllib.parse.SplitResult) -> tuple[str, int]:
+    """The host and port a public URL names, its scheme's port where it names none."""
+    scheme = url.scheme or "http"
+    try:
+        port = url.port
+    except ValueError:
+        port = None
+    return url.hostname or "localhost", port or (443 if scheme == "https" else 80)
+
+
+def public_url(raw: str) -> urllib.parse.SplitResult | None:
+    """A function's public URL, as the host sends it: http or https, without credentials or a fragment."""
+    try:
+        url = urllib.parse.urlsplit(raw)
+        url.port  # noqa: B018 - raises for a port that is no number
+    except ValueError:
+        return None
+    if url.scheme not in ("http", "https") or not url.hostname:
+        return None
+    if url.username is not None or url.password is not None or "#" in raw:
+        return None
+    return url
+
+
+def log(message: str) -> None:
+    sys.stderr.write(f"upwind python: {message}\n")
+    sys.stderr.flush()
+
+
+def module_name(file: str) -> str:
+    """The module a function's file is imported as, as Vercel names it: `api/x.py` is `api.x`."""
+    name = file.replace("\\", "/")
+    if name.endswith(".py"):
+        name = name[: -len(".py")]
+    if name.endswith("/__init__"):
+        name = name[: -len("/__init__")]
+    return name.replace("/", ".")
+
+
+class EntryError(Exception):
+    """A function that cannot answer: its module failed to import, or defines no entry."""
+
+
+class Entry:
+    """A function: its file, and what its module defines, imported on its first request."""
+
+    def __init__(self, root: str, file: str) -> None:
+        self.root = root
+        self.file = file
+        self.lock = threading.Lock()
+        self.loaded: tuple[str, Any] | None = None
+        self.failed: str | None = None
+
+    def load(self) -> tuple[str, Any]:
+        with self.lock:
+            if self.loaded is not None:
+                return self.loaded
+            if self.failed is not None:
+                raise EntryError(self.failed)
+            try:
+                self.loaded = self._import()
+            except EntryError as error:
+                self.failed = str(error)
+                raise
+            except BaseException:
+                self.failed = f'could not import "{self.file}":\n{traceback.format_exc()}'
+                raise EntryError(self.failed) from None
+            return self.loaded
+
+    def _import(self) -> tuple[str, Any]:
+        name = module_name(self.file)
+        path = os.path.join(self.root, self.file)
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            raise EntryError(f'could not load "{self.file}"')
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        for variable in ENTRY_NAMES:
+            if hasattr(module, variable):
+                value = getattr(module, variable)
+                return interface(self.file, variable, value)
+        raise EntryError(
+            f'"{self.file}" defines no top-level "app", "application" or "handler"'
+        )
+
+
+def positional_parameters(value: Any) -> int | None:
+    try:
+        signature = inspect.signature(value)
+    except (TypeError, ValueError):
+        return None
+    return sum(
+        1
+        for parameter in signature.parameters.values()
+        if parameter.default is inspect.Parameter.empty
+        and parameter.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    )
+
+
+def interface(file: str, variable: str, value: Any) -> tuple[str, Any]:
+    """What a module's entry is served as: `handler` (a request handler class), WSGI or ASGI."""
+    if (
+        variable == "handler"
+        and isinstance(value, type)
+        and issubclass(value, http.server.BaseHTTPRequestHandler)
+    ):
+        return "handler", value
+    asgi = getattr(value, "asgi", None)
+    if asgi is not None and callable(asgi):
+        return "asgi", asgi
+    coroutine = inspect.iscoroutinefunction(value) or (
+        callable(value) and inspect.iscoroutinefunction(getattr(value, "__call__", None))
+    )
+    count = positional_parameters(value)
+    if coroutine and count == 3:
+        return "asgi", value
+    if count == 2:
+        return "wsgi", value
+    raise EntryError(
+        f'"{file}" defines "{variable}", which is neither a request handler class, '
+        "a WSGI application (environ, start_response) nor an ASGI one (scope, receive, send)"
+    )
+
+
+class Body(io.RawIOBase):
+    """A request's body, read off the connection as its framing says: a length, or chunks."""
+
+    def __init__(self, stream: Any, length: int | None, chunked: bool) -> None:
+        super().__init__()
+        self.stream = stream
+        self.remaining = length
+        self.chunked = chunked
+        self.chunk_left = 0
+        self.done = not chunked and (length is None or length == 0)
+
+    def readable(self) -> bool:
+        return True
+
+    def _next_chunk(self) -> None:
+        line = self.stream.readline(CHUNK)
+        size = line.split(b";", 1)[0].strip()
+        self.chunk_left = int(size, 16) if size else 0
+        if self.chunk_left == 0:
+            # The trailer, if any, up to the blank line that ends it.
+            while True:
+                trailer = self.stream.readline(CHUNK)
+                if trailer in (b"\r\n", b"\n", b""):
+                    break
+            self.done = True
+
+    def readinto(self, buffer: Any) -> int:
+        if self.done or len(buffer) == 0:
+            return 0
+        if self.chunked:
+            if self.chunk_left == 0:
+                self._next_chunk()
+                if self.done:
+                    return 0
+            want = min(len(buffer), self.chunk_left)
+        else:
+            assert self.remaining is not None
+            want = min(len(buffer), self.remaining)
+        data = self.stream.read(want)
+        if not data:
+            self.done = True
+            return 0
+        size = len(data)
+        buffer[:size] = data
+        if self.chunked:
+            self.chunk_left -= size
+            if self.chunk_left == 0:
+                self.stream.readline(CHUNK)
+        else:
+            assert self.remaining is not None
+            self.remaining -= size
+            if self.remaining == 0:
+                self.done = True
+        return size
+
+
+class Lifespans:
+    """The event loop ASGI applications run on, and the lifespan each has been started with."""
+
+    def __init__(self) -> None:
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.loop.run_forever, name="asgi", daemon=True)
+        self.thread.start()
+        self.lock = threading.Lock()
+        self.started: dict[int, Any] = {}
+
+    def run(self, coroutine: Any) -> Any:
+        return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result()
+
+    def start(self, app: Any) -> None:
+        with self.lock:
+            if id(app) in self.started:
+                return
+            self.started[id(app)] = self.run(self._startup(app))
+
+    async def _startup(self, app: Any) -> Any:
+        received: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        sent: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        await received.put({"type": "lifespan.startup"})
+
+        async def receive() -> dict[str, Any]:
+            return await received.get()
+
+        async def send(message: dict[str, Any]) -> None:
+            await sent.put(message)
+
+        scope = {"type": "lifespan", "asgi": {"version": "3.0", "spec_version": "2.0"}, "state": {}}
+        task = self.loop.create_task(app(scope, receive, send))
+        waiting = self.loop.create_task(sent.get())
+        done, _ = await asyncio.wait({task, waiting}, return_when=asyncio.FIRST_COMPLETED)
+        if waiting not in done:
+            # The application returned or raised without answering: it has no lifespan.
+            waiting.cancel()
+            if not task.cancelled() and task.exception() is not None:
+                log(f"an ASGI application does not support the lifespan: {task.exception()!r}")
+            return None
+        message = waiting.result()
+        if message["type"] == "lifespan.startup.failed":
+            raise EntryError(f"the ASGI lifespan failed to start: {message.get('message', '')}")
+        return (task, received, sent, scope["state"])
+
+    def shutdown(self) -> None:
+        with self.lock:
+            started = [value for value in self.started.values() if value is not None]
+            self.started.clear()
+        for task, received, sent, _ in started:
+            try:
+                self.run(self._shutdown(task, received, sent))
+            except Exception:  # noqa: BLE001 - one application's failure does not stop the rest
+                log(f"an ASGI lifespan failed to end:\n{traceback.format_exc()}")
+
+    async def _shutdown(self, task: Any, received: Any, sent: Any) -> None:
+        await received.put({"type": "lifespan.shutdown"})
+        waiting = self.loop.create_task(sent.get())
+        await asyncio.wait({task, waiting}, return_when=asyncio.FIRST_COMPLETED)
+        waiting.cancel()
+
+    def state(self, app: Any) -> dict[str, Any]:
+        started = self.started.get(id(app))
+        return dict(started[3]) if started else {}
+
+
+class Request(http.server.BaseHTTPRequestHandler):
+    """One connection: the host's control requests, or a request for a function."""
+
+    protocol_version = "HTTP/1.1"
+    server: Server
+
+    def handle(self) -> None:
+        # One request per connection, whatever the request asks.
+        self.close_connection = True
+        self.handle_one_request()
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the base's name
+        pass
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("do_"):
+            return self.dispatch
+        raise AttributeError(name)
+
+    def dispatch(self) -> None:
+        token = self.headers.get(CONTROL_TOKEN_HEADER, "").encode()
+        if not hmac.compare_digest(token, self.server.token.encode()):
+            self.answer(403, b"Forbidden\n")
+            return
+        raw = self.headers.get(REQUEST_URL_HEADER)
+        if raw is None:
+            self.control()
+            return
+        url = public_url(raw)
+        if url is None:
+            self.answer(400, b"Bad Request\n")
+            return
+        if not self.server.begin():
+            self.answer(503, b"Service Unavailable\n")
+            return
+        try:
+            self.serve(url)
+        finally:
+            self.server.end()
+
+    def answer(self, status: int, body: bytes, kind: str = "text/plain; charset=utf-8") -> None:
+        self.send_response(status)
+        self.send_header("content-type", kind)
+        self.send_header("content-length", str(len(body)))
+        self.send_header("connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def json(self, status: int, value: dict[str, Any]) -> None:
+        body = json.dumps(value).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("cache-control", "no-store")
+        self.send_header("content-length", str(len(body)))
+        self.send_header("connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def control(self) -> None:
+        if self.command == "GET" and self.path == "/__upwind/ready":
+            self.json(200, {"v": 1, "ready": True})
+        elif self.command == "GET" and self.path == "/__upwind/tasks":
+            self.json(200, {"v": 1, **self.server.snapshot()})
+        elif self.command == "POST" and self.path == "/__upwind/drain":
+            idle = self.server.idle(DRAIN_SECONDS)
+            self.json(200 if idle else 503, {"v": 1, "drained": idle, **self.server.snapshot()})
+        else:
+            self.answer(404, b"Not Found\n")
+
+    def public_headers(self, url: urllib.parse.SplitResult) -> list[tuple[str, str]]:
+        headers = []
+        for name, value in self.headers.items():
+            lower = name.lower()
+            if lower.startswith(RESERVED_HEADER_PREFIX) or lower == "host":
+                continue
+            headers.append((name, value))
+        headers.insert(0, ("host", url.netloc))
+        return headers
+
+    def body(self) -> Body:
+        encoding = self.headers.get("transfer-encoding", "").lower()
+        chunked = "chunked" in encoding
+        length = self.headers.get("content-length")
+        return Body(self.rfile, None if chunked or length is None else int(length), chunked)
+
+    def serve(self, url: urllib.parse.SplitResult) -> None:
+        name = self.headers.get(ENTRY_HEADER, "")
+        entry = self.server.entries.get(name)
+        if entry is None:
+            self.answer(404, b"Not Found\n")
+            return
+        try:
+            kind, value = entry.load()
+            if kind == "asgi":
+                self.server.lifespans.start(value)
+        except EntryError as error:
+            log(str(error))
+            self.answer(500, b"Internal Server Error\n")
+            return
+        try:
+            if kind == "handler":
+                self.serve_handler(value, url)
+            elif kind == "wsgi":
+                self.serve_wsgi(value, url)
+            else:
+                self.serve_asgi(value, url)
+        except Exception:  # noqa: BLE001 - an application's failure is the response's
+            log(f'"{entry.file}" failed:\n{traceback.format_exc()}')
+            if not getattr(self, "_headers_sent", False):
+                try:
+                    self.answer(500, b"Internal Server Error\n")
+                except OSError:
+                    pass
+        finally:
+            try:
+                self.wfile.flush()
+            except OSError:
+                pass
+
+    def serve_handler(self, cls: type[http.server.BaseHTTPRequestHandler], url: Any) -> None:
+        # The application's own class answers on this connection, as if it had read the request.
+        handler = cls.__new__(cls)
+        handler.__dict__.update(self.__dict__)
+        handler.path = urllib.parse.urlunsplit(("", "", url.path or "/", url.query, ""))
+        message = http.client.HTTPMessage()
+        for name, value in self.public_headers(url):
+            message[name] = value
+        handler.headers = message
+        handler.rfile = io.BufferedReader(self.body())
+        handler.close_connection = True
+        method = getattr(handler, f"do_{self.command}", None)
+        if method is None:
+            handler.send_error(501, f"Unsupported method ({self.command!r})")
+            return
+        self._headers_sent = True
+        method()
+        handler.wfile.flush()
+
+    def environ(self, url: Any) -> dict[str, Any]:
+        path = urllib.parse.unquote(url.path or "/", encoding="latin-1")
+        host, port = address(url)
+        scheme = url.scheme or "http"
+        environ: dict[str, Any] = {
+            "REQUEST_METHOD": self.command,
+            "SCRIPT_NAME": "",
+            "PATH_INFO": path,
+            "QUERY_STRING": url.query,
+            "SERVER_NAME": host,
+            "SERVER_PORT": str(port),
+            "SERVER_PROTOCOL": self.request_version,
+            "REMOTE_ADDR": self.client_address[0] if self.client_address else "",
+            "wsgi.version": (1, 0),
+            "wsgi.url_scheme": scheme,
+            "wsgi.input": io.BufferedReader(self.body()),
+            "wsgi.errors": sys.stderr,
+            "wsgi.multithread": True,
+            "wsgi.multiprocess": False,
+            "wsgi.run_once": False,
+        }
+        for name, value in self.public_headers(url):
+            key = name.upper().replace("-", "_")
+            if key == "CONTENT_TYPE":
+                environ["CONTENT_TYPE"] = value
+            elif key == "CONTENT_LENGTH":
+                environ["CONTENT_LENGTH"] = value
+            elif key == "TRANSFER_ENCODING":
+                continue
+            else:
+                key = f"HTTP_{key}"
+                environ[key] = f"{environ[key]},{value}" if key in environ else value
+        return environ
+
+    def start(self, status: int, reason: str, headers: Iterable[tuple[str, str]]) -> None:
+        self.send_response(status, reason or None)
+        for name, value in headers:
+            if name.lower() in ("connection", "transfer-encoding"):
+                continue
+            self.send_header(name, value)
+        self.send_header("connection", "close")
+        self.end_headers()
+        self._headers_sent = True
+
+    def serve_wsgi(self, app: Callable[..., Any], url: Any) -> None:
+        state: dict[str, Any] = {}
+
+        def start_response(status: str, headers: list[tuple[str, str]], exc_info: Any = None) -> Callable[[bytes], None]:
+            if exc_info is not None and state.get("started"):
+                raise exc_info[1].with_traceback(exc_info[2])
+            state["status"] = status
+            state["headers"] = headers
+            return write
+
+        def begin() -> None:
+            if not state.get("started"):
+                code, _, reason = state["status"].partition(" ")
+                self.start(int(code), reason, state["headers"])
+                state["started"] = True
+
+        def write(data: bytes) -> None:
+            begin()
+            if data and self.command != "HEAD":
+                self.wfile.write(data)
+
+        result = app(self.environ(url), start_response)
+        try:
+            for data in result:
+                if data:
+                    write(data)
+            begin()
+        finally:
+            close = getattr(result, "close", None)
+            if close is not None:
+                close()
+
+    def serve_asgi(self, app: Callable[..., Any], url: Any) -> None:
+        body = self.body()
+        host, port = address(url)
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": self.request_version.partition("/")[2] or "1.1",
+            "method": self.command,
+            "scheme": url.scheme or "http",
+            "path": urllib.parse.unquote(url.path or "/"),
+            "raw_path": (url.path or "/").encode("latin-1"),
+            "query_string": url.query.encode("latin-1"),
+            "root_path": "",
+            "headers": [
+                (name.lower().encode("latin-1"), value.encode("latin-1"))
+                for name, value in self.public_headers(url)
+            ],
+            "client": (self.client_address[0], self.client_address[1])
+            if self.client_address
+            else None,
+            "server": (host, port),
+            "state": self.server.lifespans.state(app),
+        }
+        self.server.lifespans.run(self.exchange(app, scope, body))
+
+    async def exchange(self, app: Callable[..., Any], scope: dict[str, Any], body: Body) -> None:
+        loop = asyncio.get_running_loop()
+        # Once the body is read, `receive` waits for the response to end before it says the
+        # client is gone: an application listening for a disconnect while it streams must not
+        # hear one early.
+        answered = asyncio.Event()
+        read = False
+        response: dict[str, Any] = {}
+
+        async def receive() -> dict[str, Any]:
+            nonlocal read
+            if read:
+                await answered.wait()
+                return {"type": "http.disconnect"}
+            data = await loop.run_in_executor(None, body.read, CHUNK)
+            if not data:
+                read = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            return {"type": "http.request", "body": data, "more_body": True}
+
+        async def send(message: dict[str, Any]) -> None:
+            kind = message["type"]
+            if kind == "http.response.start":
+                response["status"] = message["status"]
+                response["headers"] = [
+                    (bytes(name).decode("latin-1"), bytes(value).decode("latin-1"))
+                    for name, value in message.get("headers", [])
+                ]
+            elif kind == "http.response.body":
+                data = message.get("body", b"")
+                more = message.get("more_body", False)
+                await loop.run_in_executor(None, self.write_asgi, response, data, more)
+                if not more:
+                    answered.set()
+
+        try:
+            await app(scope, receive, send)
+        finally:
+            answered.set()
+        if not getattr(self, "_headers_sent", False):
+            if "status" not in response:
+                raise RuntimeError("the ASGI application returned without a response")
+            self.write_asgi(response, b"", False)
+
+    def write_asgi(self, response: dict[str, Any], data: bytes, more: bool) -> None:
+        if not getattr(self, "_headers_sent", False):
+            self.start(response["status"], "", response["headers"])
+        if data and self.command != "HEAD":
+            self.wfile.write(data)
+        if more:
+            self.wfile.flush()
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    """The functions' server: a thread per connection, counted so that a drain can wait."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address: tuple[str, int], root: str, entries: dict[str, str], token: str) -> None:
+        super().__init__(address, Request)
+        self.root = root
+        self.token = token
+        self.entries = {name: Entry(root, file) for name, file in entries.items()}
+        self.lifespans = Lifespans()
+        self.condition = threading.Condition()
+        self.active = 0
+        self.draining = False
+
+    def begin(self) -> bool:
+        with self.condition:
+            if self.draining:
+                return False
+            self.active += 1
+            return True
+
+    def end(self) -> None:
+        with self.condition:
+            self.active -= 1
+            self.condition.notify_all()
+
+    def snapshot(self) -> dict[str, Any]:
+        with self.condition:
+            return {"activeRequests": self.active, "backgroundTasks": 0, "draining": self.draining}
+
+    def idle(self, timeout: float | None = None) -> bool:
+        """Waits for the requests in flight, still taking new ones: whether none was left in time."""
+        with self.condition:
+            return self.condition.wait_for(lambda: self.active == 0, timeout)
+
+    def drain(self, timeout: float | None = None) -> bool:
+        """Stops taking requests, waits for those in flight, then ends the lifespans: whether they ended in time."""
+        with self.condition:
+            self.draining = True
+        drained = self.idle(timeout)
+        if drained:
+            self.lifespans.shutdown()
+        return drained
+
+
+def read_entries(path: str) -> dict[str, str]:
+    with open(path, encoding="utf-8") as file:
+        data = json.load(file)
+    return {str(name): str(entry["file"]) for name, entry in data["entries"].items()}
+
+
+def stop_on_signals(server: Server) -> None:
+    """SIGTERM and SIGINT drain the server, then stop it: from a thread, as serving holds this one."""
+
+    def stop() -> None:
+        server.drain(DRAIN_SECONDS)
+        server.shutdown()
+
+    def received(_signal: int, _frame: Any) -> None:
+        threading.Thread(target=stop, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, received)
+    signal.signal(signal.SIGINT, received)
+
+
+def main() -> None:
+    # Taken out of the environment before any module of the project's can read it.
+    token = os.environ.pop(CONTROL_TOKEN_ENV, "")
+    if len(token) < MIN_CONTROL_TOKEN_LENGTH:
+        log(f"{CONTROL_TOKEN_ENV} must hold a control token of at least {MIN_CONTROL_TOKEN_LENGTH} characters")
+        sys.exit(1)
+    root = os.environ.get("UPWIND_PYTHON_ROOT") or os.getcwd()
+    entries = read_entries(os.environ.get("UPWIND_PYTHON_ENTRIES") or os.path.join(HERE, "entries.json"))
+    port = int(os.environ.get("PORT") or DEFAULT_PORT)
+    # As on Vercel: the project's root is the working directory and first on the module path.
+    os.chdir(root)
+    if root in sys.path:
+        sys.path.remove(root)
+    sys.path.insert(0, root)
+    server = Server(("0.0.0.0", port), root, entries, token)
+    stop_on_signals(server)
+    log(f"listening on {port} for {len(entries)} function(s)")
+    server.serve_forever()
+    server.server_close()
+
+
+if __name__ == "__main__":
+    main()

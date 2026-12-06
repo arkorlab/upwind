@@ -292,6 +292,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 | Rust Route Handler                                                                      | Workers で `app/**/route.rs` を実行（[下記](#rust-route-handler)を参照）                       |
 | Go Route Handler（実験的）                                                              | WebAssembly にコンパイル（[下記](#go-route-handler)を参照）                                    |
 | Go Proxy（実験的）                                                                      | 専用 Worker で実行。条件付き [matcher](#workers-で-go-proxy-を実行する) に対応                 |
+| Python Functions、`api/**/*.py`（実験的）                                               | ホストが動かすコンテナーで実行（[下記](#python-functions)を参照）                              |
 | モジュールスコープで 1 度だけ作る PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに分けて使う（[PostgreSQL](#postgresql)を参照）                                  |
 | `instrumentation.ts`、Draft Mode                                                        |                                                                                                |
 | `basePath`、`trailingSlash`、`i18n`                                                     |                                                                                                |
@@ -438,6 +439,35 @@ Proxy がスキップされたときも Go Route Handler でこの検査を行�
 実行できるアプリです。ネイティブ Node.js コンテナを必要とするルートとの併用はサポートしていません。
 [Next.js の Go Proxy 仕様](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
 ・[Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
+
+### Python Functions
+
+Next.js のプロジェクトに、Vercel 形式の Python Functions を置けます（実験的）。`api/` の下にある `.py` ファイルのうち、トップレベルで `handler`・`app`・`application` のいずれかを定義するものが、それぞれのパスに応答します。`api/compute.py` は `/api/compute` に、`api/v1/index.py` は `/api/v1` と `/api/v1/index` に応答します。名前が `_` か `.` で始まるファイルとディレクトリーは Vercel と同じく対象外で、3 つのいずれも定義しないファイルは、関数がインポートするモジュールとして扱います。
+
+```python
+from http.server import BaseHTTPRequestHandler
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(b'Hello from Python')
+```
+
+- **モジュールが定義するものは、Vercel と同じように実行します。** `handler` は `BaseHTTPRequestHandler` のサブクラスで、対応する `do_<METHOD>` が無いメソッドのリクエストには 501 を返します。`app` と `application` は WSGI か ASGI のアプリケーションで、ASGI の lifespan は最初のリクエストの前に始まります。インポートに失敗したモジュールは 500 を返し、理由をログに書きます。
+- **すべての関数が 1 つの環境を共有します。** Python のバージョンは、最も近い `.python-version`、次に `requires-python`、次に `Pipfile.lock` が固定したバージョンから決まります。既定は 3.12 で、3.13 と 3.14 も使えます。依存は、最も近い `pyproject.toml`・`Pipfile.lock`・`Pipfile`・`requirements.txt` から入れます。どちらもすべての関数で一致している必要があり、異なる場合はビルドがどの 2 つが異なるかを示します。
+- **プロジェクトのルートが作業ディレクトリーで、モジュールの検索パスの先頭です。** そのため `from api._http import respond` が動きます。関数にはプロジェクトのファイルが同梱されます。`node_modules`、`.next`、`public`、バージョン管理、仮想環境、キャッシュ、Node.js のロックファイル、ローカルの `.env.*.local` は除きます。
+- **関数には、クライアントが要求した URL が届きます。** `next.config` の headers・redirects・rewrites と middleware は、ほかのルートと同じように適用されます。rewrite の先が関数の場合も、Vercel と同じく元の URL を渡します。
+- **モジュールは、その関数の最初のリクエストでインポートします。** コールドスタートでは、要求された関数だけをインポートします。
+- **Python Functions が無いアプリ**は、これまでどおりにビルドされ、Function にもこの仕組みは含まれません。
+
+関数はコンテナーで動くので、Container に対応したホストが必要です。ビルドはプロジェクトのアーティファクトと、標準ライブラリーだけで書いた小さなサーバーをホストに渡します。ホストはコンテナーを作って依存を入れ、アプリへのリクエストをそこへ送ります。ホストが用意するものは[アダプターの README](packages/adapter/README.md#python-functions)（英語）にあります。`next dev`、`upwind dev`、`upwind preview` では関数を実行しません。`upwind deploy` と `node` ターゲットは、該当パスを応答しないままにせず、関数を含むビルドを拒否します。
+
+まだ対応していないものは、ビルドが拒否します。動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、Next.js のアプリも応答するパスです。ASGI アプリケーションへの WebSocket のリクエストには応答しません。
+
+**このようなプロジェクトのビルド結果が変わります。** これまでのビルドは `api/*.py` を無視し、該当パスは 404 を返していました。今後は関数を含めてビルドするか、関数を実行できない場合はプロジェクトを拒否します。
 
 ## ストレージ
 

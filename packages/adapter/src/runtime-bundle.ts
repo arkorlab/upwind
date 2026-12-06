@@ -18,6 +18,7 @@ export interface RuntimeBundleInput {
   readonly name: string;
   readonly workflowSdk: boolean;
   readonly goRoutes?: boolean | undefined;
+  readonly pythonRoutes?: boolean | undefined;
   readonly rustStatusFiles?: RustStatusFiles | undefined;
   readonly goProxy?: boolean | undefined;
   /** The names this Function's code is uploaded under (`codeModules`). */

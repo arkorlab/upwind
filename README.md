@@ -292,6 +292,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 | Rust Route Handlers                                                       | `app/**/route.rs` on Workers ([below](#rust-route-handlers))                       |
 | Go Route Handlers (experimental)                                          | Compiled to WebAssembly ([below](#go-route-handlers))                              |
 | Go Proxy (experimental)                                                   | Dedicated Worker, with support for conditional [matchers](#go-proxy-on-workers)    |
+| Python Functions, `api/**/*.py` (experimental)                            | In a container a host runs ([below](#python-functions))                            |
 | PostgreSQL clients made once, at module scope (`postgres`, `pg`'s `Pool`) | Served one per request ([PostgreSQL](#postgresql))                                 |
 | `instrumentation.ts`, Draft Mode                                          |                                                                                    |
 | `basePath`, `trailingSlash`, `i18n`                                       |                                                                                    |
@@ -441,6 +442,35 @@ even when the Proxy is skipped. The Workers target supports all-Worker apps; a G
 be used with app functions that require a native Node.js container.
 [Next.js Go Proxy reference](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
 · [Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
+
+### Python Functions
+
+A Next.js project can keep Vercel-style Python Functions beside the app (experimental). Each `.py` file under `api/` that defines a top-level `handler`, `app` or `application` answers its own path: `api/compute.py` answers `/api/compute`, and `api/v1/index.py` answers `/api/v1` and `/api/v1/index`. A file or directory whose name starts with `_` or `.` is left out, as on Vercel, and a file that defines none of the three is a module the functions import.
+
+```python
+from http.server import BaseHTTPRequestHandler
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(b'Hello from Python')
+```
+
+- **What a module defines is served as Vercel serves it.** `handler` is a `BaseHTTPRequestHandler` subclass, and a request whose method it has no `do_<METHOD>` for answers 501. `app` or `application` is a WSGI or an ASGI application; an ASGI application's lifespan starts before its first request. A module that fails to import answers 500 and writes why to its log.
+- **The functions share one environment.** The Python version is the nearest `.python-version`, else `requires-python`, else the version a `Pipfile.lock` locked: 3.12 by default, or 3.13 or 3.14. The dependencies are those of the nearest `pyproject.toml`, `Pipfile.lock`, `Pipfile` or `requirements.txt`. Every function must agree on both; a build where two differ says which.
+- **The project's root is the working directory, and first on the module path,** so `from api._http import respond` works. The project's files go with the functions, without `node_modules`, `.next`, `public`, version control, virtual environments, caches, Node.js lockfiles and local `.env.*.local` files.
+- **A function sees the URL the client asked for.** `next.config`'s headers, redirects and rewrites, and the middleware, apply to it as to any route, and a rewrite that leads to a function hands it the original URL, as on Vercel.
+- **A module is imported on its function's first request,** so a cold start imports what it serves and no more.
+- **An app without a Python Function** is built as before; its Functions carry none of this.
+
+They run in a container, so they need a host that runs Containers: the build hands it an artifact of the project with a small server written with the standard library alone, and the host builds the container, installs the dependencies and sends the app's requests to it. The adapter's README says [what the host provides](packages/adapter/README.md#python-functions). `next dev`, `upwind dev` and `upwind preview` do not run them, and `upwind deploy` and the `node` target refuse a build that has one rather than leave its routes unanswered.
+
+A build refuses what is not supported yet: a dynamic segment (`api/users/[id].py`), `basePath`, a static export, and a path the Next.js app answers too. WebSocket requests to an ASGI application are not served.
+
+**This changes what a build of such a project does:** a build that ignored `api/*.py`, leaving its paths to answer 404, now carries the functions, or refuses the project where they cannot run.
 
 ## Storage
 
