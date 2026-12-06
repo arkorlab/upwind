@@ -610,9 +610,9 @@ upwind destroy [directory] --yes
 Under `upwind dev`, a port already in use moves up, up to ten times, as `next dev` does; `upwind
 preview` refuses one, as `next start` does. `next dev`'s other flags —
 `--experimental-https`, `--inspect`, `--turbopack`, `--webpack` — are refused rather than quietly
-ignored; the bundler is Next.js's own default, which is Turbopack, and which is the only one
-`@stayingupwind/adapter` can build. `next build`'s own flags are not forwarded either: a project that
-needs one runs `next build` itself, with the `next.config` above.
+ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag to a production
+build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
+SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
 
 ## Licence
 

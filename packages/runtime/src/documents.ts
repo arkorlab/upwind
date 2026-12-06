@@ -38,6 +38,7 @@ import {
 import { staticFileResponse } from './static-file.ts';
 import {
   hasGoRuntime,
+  rustStatusFiles,
   getStore,
   entrypointKindOf,
   findShell,
@@ -400,7 +401,11 @@ async function notFoundEntry(
 ): Promise<{ readonly entry: Entry; readonly route: string } | undefined> {
   for (const name of [NOT_FOUND_ENTRY_ID, NOT_FOUND_PAGE]) {
     const route = `${basePath}${name}`;
-    if (hasGoRuntime && getStore().goRoutes?.has(route) === true) continue;
+    if (
+      (hasGoRuntime && getStore().goRoutes?.has(route) === true) ||
+      rustStatusFiles?.[route] !== undefined
+    )
+      continue;
     const entry = await entryFor(input, route);
     if (entry !== undefined) {
       return { entry, route };
@@ -478,7 +483,7 @@ export async function notFound(input: RoutedInput, store: Store, at: URL): Promi
     // The file for a not-found page that needs nothing of the request, and the prerender for one
     // the Pages Router built with `getStaticProps`: both are the document this build wrote.
     const pathname = `${basePath}${NOT_FOUND_PAGE}`;
-    const file = store.staticFiles.get(pathname);
+    const file = rustStatusFiles?.[pathname] ?? store.staticFiles.get(pathname);
     const stored = store.prerendersByPathname.get(pathname);
     const page =
       (file === undefined

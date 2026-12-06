@@ -67,6 +67,13 @@ interface RouteShells {
 /** Bundled as a constant so ordinary builds omit the Go dispatch path entirely. */
 export const hasGoRuntime = typeof __UPWIND_GO_ROUTES__ === 'undefined' || __UPWIND_GO_ROUTES__;
 
+// eslint-disable-next-line @typescript-eslint/naming-convention -- a bundler define
+declare const __UPWIND_RUST_STATUS_FILES__: Readonly<Record<string, StaticFile | null>> | undefined;
+
+/** Absent from built code unless a Rust handler owns a built-in status URL. */
+export const rustStatusFiles =
+  typeof __UPWIND_RUST_STATUS_FILES__ === 'undefined' ? undefined : __UPWIND_RUST_STATUS_FILES__;
+
 export interface Store {
   readonly goRoutes?: ReadonlySet<string>;
   readonly manifest: RuntimeManifest;

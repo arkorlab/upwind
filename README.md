@@ -43,7 +43,7 @@ In development, Upwind puts a front door in front of the dev server: a thin laye
 flowchart TB
   subgraph build ["upwind build · local or CI"]
     direction LR
-    app["Your Next.js app"] --> nb["next build · Turbopack"]
+    app["Your Next.js app"] --> nb["next build"]
     nb -- "Adapter API" --> ad["@stayingupwind/adapter"]
   end
 
@@ -72,7 +72,6 @@ flowchart TB
 <details>
 <summary><b>Not a fit yet if…</b></summary>
 
-- **You build with webpack.** It is not supported; see [Not supported](#not-supported).
 - **You deploy somewhere `upwind deploy` does not go.** It targets a Cloudflare account of your own, schedules the declared cron jobs, and leaves attaching a custom domain to you. Elsewhere you need a host that takes the bundle and provides scheduling, or the [Node.js target](#on-nodejs), which runs no cron jobs.
 - **You need 1.0 guarantees.** See [the status note](#status).
 
@@ -147,7 +146,7 @@ my-app
 
 ### Add Upwind to an existing app
 
-Your app needs Next.js in [the supported range](#which-nextjs), built with Turbopack.
+Your app needs Next.js in [the supported range](#which-nextjs).
 
 1. Install the CLI and the adapter:
 
@@ -183,6 +182,8 @@ Your app needs Next.js in [the supported range](#which-nextjs), built with Turbo
    In a CommonJS `next.config.js`, `require.resolve('@stayingupwind/adapter')` does the same. If the same app also deploys to Vercel, set `adapterPath` only when the `VERCEL` environment variable is unset: an adapter named in `next.config` takes over the build on Vercel too. [The CLI's README](packages/upwind/README.md#on-vercel) shows the conditional form.
 
 4. Add `.arkor/`, which a build writes, and `.upwind/`, where local storage is kept, to `.gitignore`.
+
+To use Webpack, configure `adapterPath` as shown above and run `pnpm exec next build --webpack`. Upwind supports static exports and offers experimental support for SSR and PPR pages on Cloudflare Workers using Next.js's default Node.js route runtime.
 
 ## Deploy
 
@@ -250,7 +251,7 @@ A host of another kind can take `.arkor/` instead, and provide the scheduling. W
 | **Cache** (ISR, `"use cache"`, `fetch`) | In memory and on disk, or a `cacheHandler` you write | Kept by the host, through a cache module named when the bundle is built ([Caching](#caching))                                                                                                                                                                             |
 | **Cron jobs**                           | —                                                    | `crons` in `upwind.config.ts` or `vercel.json`, checked at build time                                                                                                                                                                                                     |
 | **Local storage**                       | —                                                    | D1, KV and R2 under `.upwind/`, read through `@stayingupwind/sdk`                                                                                                                                                                                                         |
-| **Bundler**                             | Turbopack or webpack                                 | Turbopack                                                                                                                                                                                                                                                                 |
+| **Bundler**                             | Turbopack or webpack                                 | Turbopack by default. Webpack supports static exports and experimental Node.js-runtime SSR and PPR on Workers.                                                                                                                                                            |
 
 **Leaving takes one diff.** Put `next dev` and `next build` back in `package.json`, and remove the two devDependencies and the `adapterPath` line. What you would have to replace is code that reads storage through `@stayingupwind/sdk`, and any crons in `upwind.config.*`.
 
@@ -288,6 +289,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 | `next/image`                                                      | Optimized at the edge                                                              |
 | `next/og`                                                         | Drawn by the build, or by the Function where the route is dynamic                  |
 | WebAssembly                                                       | Compiled once, at upload                                                           |
+| Rust Route Handlers                                               | `app/**/route.rs` on Workers ([below](#rust-route-handlers))                       |
 | Go Route Handlers (experimental)                                  | Compiled to WebAssembly ([below](#go-route-handlers))                              |
 | Go Proxy (experimental)                                           | Dedicated Worker, with support for conditional [matchers](#go-proxy-on-workers)    |
 | `instrumentation.ts`, Draft Mode                                  |                                                                                    |
@@ -298,7 +300,6 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 
 ### Not supported
 
-- **webpack builds.** Turbopack only; a static export is taken from any bundler, since it carries no built code.
 - **Revalidating a route on the edge runtime.** Its outputs are served as built, or rendered in full on each request.
 - **`experimental.optimizeCss`.** It reads built stylesheets off a disk a Function does not have; the first render that needs it fails, and says why.
 - **`partialFallback`.** Recorded in the bundle, not acted on.
@@ -346,6 +347,54 @@ The limits:
 **The Workflow SDK.** A build that uses it runs its workflows and steps in a Function of their own, on the SDK's QuickJS engine, and keeps its runs in a World the host names, `createAdapter({ workflowWorldModule })`. The host delivers the SDK's queue to that Function, and nothing a visitor sends reaches it. The adapter's README says [what the host provides](packages/adapter/README.md#the-workflow-sdk).
 
 **Cloudflare Workflows** are supported separately. The adapter produces isolated native class artifacts, the SDK exposes scoped instance controls, and `upwind dev` and `upwind preview` run the classes in Miniflare. Hosted execution and resource isolation are supplied by a supporting host; see [the adapter contract](packages/adapter/README.md#cloudflare-workflows).
+
+### Rust Route Handlers
+
+The [palette example](examples/next-rust) parses a hex color in Rust and returns five swatches as a downloadable SVG.
+
+Upwind recognizes `route.rs` in the App Router. Turbopack is the default. For the experimental Webpack build on Workers, run `next build --webpack` with the default Node.js route runtime. To add a handler, create `app/api/hello/[name]/route.rs` or the same path under `src/app`.
+
+```rust
+use wasm_bindgen::prelude::*;
+use web_sys::{Request, Response};
+
+#[wasm_bindgen]
+pub fn get(_request: Request, params: js_sys::Object) -> Result<Response, JsValue> {
+    let name = js_sys::Reflect::get(&params, &"name".into())?
+        .as_string()
+        .unwrap_or_default();
+    Response::new_with_opt_str(Some(&format!("Hello, {name}!")))
+}
+```
+
+The single-file handler uses Rust 2024 and requires Rust 1.85 or later. The `cargo install --locked` command below needs Rust 1.88 or later to build the pinned wasm-bindgen CLI and its dependencies. Successive builds of the same route reuse compiled dependencies. Cargo 1.91 or later can also share those dependencies across routes. [Rust 2024](https://blog.rust-lang.org/releases/1.85.0/) · [Cargo build directory](https://doc.rust-lang.org/cargo/reference/config.html#buildbuild-dir)
+
+After installing the tools, run `upwind dev` and request `/api/hello/Ada`. The same handler ships with `upwind build`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked --version 0.2.130 wasm-bindgen-cli
+```
+
+Export the methods you implement (`get`, `head`, `options`, `post`, `put`, `patch`, `delete`). A handler can be async and receives the Fetch request and the App Router parameters. Next.js supplies the default HEAD and OPTIONS responses. To stream an upload or response, pass the body's `ReadableStream` through. For additional dependencies, place a `Cargo.toml` beside the route with `[lib]` pointing to `route.rs`, `crate-type = ["cdylib"]`, and commit the package or workspace lockfile. The single-file example uses Upwind's locked dependencies.
+
+If you introduce the first `app/` or `src/app/` directory after starting a Pages Router project, restart `next dev` so Next.js serves the new App Router routes. Adding a Rust route to an existing App Router directory works while the server is running. [Next.js development router](https://github.com/vercel/next.js/blob/v16.5.0/packages/next/src/server/lib/router-utils/setup-dev-bundler.ts#L428-L430)
+
+During `next dev`, saves to `route.rs`, local Cargo manifests and Cargo target sources (including build scripts) trigger a rebuild even while another route is compiling. Automatic retries are bounded when a failed build writes into the source tree. After 16 consecutive retries triggered by changes to Cargo sources during failed builds, the watcher logs a warning and pauses. Save an input once the builds stop to retry. Write build artifacts to `OUT_DIR` and declare external inputs with `cargo::rerun-if-changed`. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#outputs-of-the-build-script)
+
+Changing the destination of a tracked symlink creates a fresh Cargo cache under `.upwind/rust-routes/<route>/linked-cargo/`, alongside caches from earlier builds.
+
+When Upwind replaces or removes a generated route entry, it keeps the previous file under `.upwind/rust-routes/retired/<route-directory>/`. For example, entries for `app/api/hello` appear under `retired/app/api/hello/`. Sort by modification time to recover the latest editor save. If the filesystem cannot link the file into the cache, it stays beside the route as `_upwind-recovery-<uuid>`. Close editors with old entries open and recover any edits you need before deleting these files or clearing `.upwind/`.
+
+In an existing project, add these lines to `.gitignore` to exclude compiled modules and generated entries. The last line keeps an App Router directory named `route.upwind-rust.js` under version control.
+
+```gitignore
+.upwind/
+route.upwind-rust.js
+!route.upwind-rust.js/
+```
+
+Each Rust handler runs at request time. The Worker receives its precompiled Wasm with the deployment and initializes it on first use. When the host and project enable route splitting, a mixed app puts its Rust routes in a separate Worker so JavaScript routes can start independently. With `functions.split: false`, both run in the same Worker. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) · [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 
 ### Go Route Handlers
 

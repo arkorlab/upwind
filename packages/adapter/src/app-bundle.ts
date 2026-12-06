@@ -131,6 +131,8 @@ export function appBundleOptions(
       inject: GLOBAL_OBJECT,
       define: {
         ...THROWING_GLOBALS,
+        ...(context.patch.bundler === 'webpack' &&
+          context.wasm.hasCandidates && { __UPWIND_PRECOMPILED_RUST_WASM__: 'true' }),
         'process.env.NEXT_RUNTIME': '"nodejs"',
         'process.env.NODE_ENV': '"production"',
       },
