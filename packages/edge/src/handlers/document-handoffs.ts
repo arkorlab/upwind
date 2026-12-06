@@ -33,10 +33,17 @@ const HEAD_RESUMED = 'head-resumed';
  * (`withheldHint`): that `GET` goes to the Function whole (`delegateDeferredMetadata`), and a `HEAD`
  * the Function answered from the record it selects itself — the class's shell, where the edge had a
  * member's own — would say other than the `GET` does. Nothing of the shell is read for it.
+ *
+ * Told nothing of a partial fallback, whose record in hand is not the one its `GET` is judged by:
+ * the `GET` is answered from the member's completed shell where this isolate holds one
+ * (`composePartialFallback`), which a `HEAD` does not look for, and from the fallback only where it
+ * holds none. The Function selects the completion, or the fallback, as that `GET` does, and judges
+ * the one it selects itself (`withheldOf`).
  */
 export function headToApplication(input: DocumentInput): Promise<Response> {
   const { middleware, entry } = input;
-  const told = withheldHint(input, input.generation);
+  const told =
+    entry.partialFallback === undefined ? withheldHint(input, input.generation) : undefined;
   return told === undefined
     ? input.passthrough(HEAD_RESUMED, middleware, entry.pathname)
     : input.passthrough(HEAD_RESUMED, middleware, entry.pathname, { told });
@@ -95,7 +102,7 @@ type Judged = Pick<DocumentInput, 'entry' | 'manifest' | 'middleware' | 'request
 
 /**
  * The record a document's withholding is judged by: the generation served — a record, a gate's
- * shell — or one the edge has in hand and will not serve (`head-expired`); none for the build's.
+ * shell — or none for the build's shell.
  */
 type JudgedRecord = Pick<ServedGeneration, 'gate' | 'pack'> | undefined;
 
@@ -122,8 +129,8 @@ function storedHeadersOf(
  * (`x-next-prelude-metadata: 0`), on a deployment whose routes leave the list's agents to the stored
  * document (`htmlLimitedBotPrerenders`, Next.js 16.5). The one judgement every handoff of such a
  * document makes — of a `GET` (`delegateDeferredMetadata`), and of a `HEAD` the Function answers
- * (`headToApplication`, `head-expired`) — so that what the Function is told of a `HEAD` is what it is
- * told of the `GET`.
+ * (`headToApplication`) — so that what the Function is told of a `HEAD` is what it is told of the
+ * `GET`.
  *
  * Asked in that order, so that an ordinary visitor costs a look at the manifest and one at headers
  * already in hand, and the list is run only of a document that went out without its metadata: on a
@@ -153,7 +160,7 @@ function withholdsMetadata(input: Judged, record: JudgedRecord): boolean {
  * What the Function is told beside a request whose document the edge withholds from the visitor
  * (`withholdsMetadata`), or `undefined` where it withholds nothing.
  */
-export function withheldHint(
+function withheldHint(
   input: Judged,
   record: JudgedRecord,
 ): Readonly<Record<string, string>> | undefined {

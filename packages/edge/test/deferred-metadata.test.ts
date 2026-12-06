@@ -485,12 +485,13 @@ describe('the Function told the edge withheld a document', () => {
 });
 
 /**
- * A `HEAD` of a document a resume completes, or of a record past its expiry, is the Function's
- * (`head-resumed`, `head-expired`): it is told what the `GET` would tell it, so that it answers the
- * `HEAD` with the render it gives the `GET` — the page whole, where the edge withholds the record it
- * selected — rather than from the record it would select itself. The list is run of a `HEAD` only
- * where it is of a `GET`: of a record that went out without its metadata, on a manifest with the
- * field.
+ * A `HEAD` of a document a resume completes is the Function's (`head-resumed`): it is told what the
+ * `GET` would tell it, so that it answers the `HEAD` with the render it gives the `GET` — the page
+ * whole, where the edge withholds the record it selected — rather than from the record it would
+ * select itself. The list is run of a `HEAD` only where it is of a `GET`: of a record that went out
+ * without its metadata, on a manifest with the field. Nothing is told of a record the `GET` is not
+ * judged by: a partial fallback's, whose `GET` may be answered from the member's completion, nor
+ * one past its expiry (`head-expired`), whose `GET` is the render that replaces it.
  */
 describe('a HEAD the Function answers, of a document withheld from the visitors the list names', () => {
   const HEAD = { method: 'HEAD' } as const;
@@ -566,28 +567,63 @@ describe('a HEAD the Function answers, of a document withheld from the visitors 
     });
   });
 
-  it('tells it so of a record past its expiry, and nothing of one with its metadata', async () => {
-    const withheld = await upgradedMember({ expired: true });
-    const head = { ...UPGRADED, ...HEAD };
+  /**
+   * A partial fallback's `GET` is answered from the member's completed shell where the isolate
+   * holds one (`composePartialFallback`), which a `HEAD` does not look for: the Function selects the
+   * completion or the fallback as that `GET` does, and judges the one it selects. Here none is held,
+   * and the `GET` is judged by the fallback.
+   */
+  it('tells it nothing of a partial fallback, whose GET may be answered from its completion', async () => {
+    const site = await seedSite({
+      document: pprDocument(),
+      pathname: MEMBER_CLASS,
+      dynamicRoutes: [{ sourceRegex: '^/(?<nxtPslug>[^/]+?)(?:/)?$', route: MEMBER_CLASS }],
+    });
+    const fallback = site.manifest.routes[MEMBER_CLASS]!;
+    const manifest: ProjectManifest = {
+      ...site.manifest,
+      htmlLimitedBotPrerenders: true,
+      routes: {
+        [MEMBER_CLASS]: {
+          ...fallback,
+          headers: { ...fallback.headers, ...MARK },
+          partialFallback: { route: MEMBER_CLASS },
+        },
+      },
+    };
 
-    const bot = await serve(withheld.site, withheld.manifest, BOT, head);
-    const browser = await serve(withheld.site, withheld.manifest, BROWSER, head);
+    const head = await serve(site, manifest, BOT, { path: MEMBER, ...HEAD });
+    const get = await serve(site, manifest, BOT, { path: MEMBER });
 
-    expect(bot).toMatchObject({
+    expect(head).toMatchObject({
+      debug: 'passthrough;reason=head-resumed',
+      dispatched: [false],
+      told: [false],
+    });
+    expect(get).toMatchObject({ debug: 'passthrough;reason=bot', told: [true] });
+    // The `GET`'s alone: the `HEAD` runs no list.
+    expect(judged).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * A record past its expiry is served no one: its `GET` is the render that replaces it, told
+   * nothing, which the Function judges itself (`answerFromRender`) — and so is its `HEAD`, a
+   * member's own beside its class's shell or the route's.
+   */
+  it('tells it nothing of a record past its expiry, the list never run', async () => {
+    const member = await upgradedMember({ expired: true });
+    const route = await cachedSiteWith(MARK);
+    await keep(route.scopeId, ENTRY_ID, { source: 'runtime', headers: MARK, expired: true });
+
+    const ofMember = await serve(member.site, member.manifest, BOT, { ...UPGRADED, ...HEAD });
+    const ofRoute = await serve(route.site, route.manifest, BOT, HEAD);
+
+    expect(ofMember).toMatchObject({
       debug: 'passthrough;reason=head-expired',
       dispatched: [false],
-      told: [true],
+      told: [false],
     });
-    expect(browser).toMatchObject({ debug: 'passthrough;reason=head-expired', told: [false] });
-    expect(judged).toHaveBeenCalledTimes(2);
-
-    judged.mockClear();
-    const served = await cachedSiteWith(MARK);
-    await keep(served.scopeId, ENTRY_ID, { source: 'runtime', headers: {}, expired: true });
-
-    const unmarked = await serve(served.site, served.manifest, BOT, HEAD);
-
-    expect(unmarked).toMatchObject({ debug: 'passthrough;reason=head-expired', told: [false] });
+    expect(ofRoute).toMatchObject({ debug: 'passthrough;reason=head-expired', told: [false] });
     expect(judged).not.toHaveBeenCalled();
   });
 });
