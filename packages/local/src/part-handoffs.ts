@@ -33,6 +33,7 @@ import {
   unrunFailure,
   type Verdict,
   edgeReads,
+  failureStatus,
 } from './answers.ts';
 import {
   bypassedVerdict,
@@ -506,7 +507,7 @@ export function documentHandedOnVerdict(
       return flightAskedVerdict(sent, decided);
     }
     case BOT: {
-      return botHandedOnVerdict(stack, sent, decided);
+      return botHandedOnVerdict(stack, sent, { answer, decided });
     }
     default: {
       return undefined;
@@ -521,15 +522,21 @@ export function documentHandedOnVerdict(
  * agent it reached that route with: the middleware's where it ran, which may have rewritten a
  * request for a route whose shell holds its metadata onto one whose shell does not
  * (`sentBlockingMetadata`, which reads the route asked for, then took it for an ordinary visitor's).
+ * A server error is a failure whatever the reason (`failureStatus`), as a Pages handoff's is (Devin).
  */
 function botHandedOnVerdict(
   stack: CheckedStack,
   sent: SentRequest,
-  decided: KeptMiddlewareResult | undefined,
+  read: { readonly answer: Reading; readonly decided: KeptMiddlewareResult | undefined },
 ): Verdict | undefined {
   const { manifest } = stack;
+  const { answer, decided } = read;
   if (manifest.htmlLimitedBotPrerenders !== true) {
     return undefined;
+  }
+  const unhealthy = failureStatus(answer);
+  if (unhealthy !== undefined) {
+    return failed(unhealthy);
   }
   if (decided?.kind !== 'continue') {
     const covered = middlewareCovers(stack, sent.url, sent.headers);

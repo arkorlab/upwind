@@ -8542,6 +8542,9 @@ describe('what the check makes of the middleware', () => {
       // The front page's shell has its metadata: a bot's handoff is no landing the list explains.
       const unmarked = [await routeOf('/', FRONT), await routeOf('/about', ABOUT)];
       const failing = await checkStack(stackOf(unmarked, {}, options));
+      // A render the Function failed is a failure, whatever the edge handed it on for (Devin).
+      answers.set('/about', { ...handedOn, status: 500 });
+      const broken = await checkStack(stackOf(routes, {}, options));
 
       expect(result.failures).toStrictEqual([]);
       expect(result.skipped).toContainEqual({
@@ -8552,6 +8555,10 @@ describe('what the check makes of the middleware', () => {
       expect(failing.failures).toContainEqual({
         path: '/about',
         reason: expect.stringMatching(/not answered by the edge from its shell/u) as string,
+      });
+      expect(broken.failures).toContainEqual({
+        path: '/about',
+        reason: expect.stringMatching(/answered 500/u) as string,
       });
     });
 
