@@ -72,10 +72,15 @@ Forward the upgrade to a Durable Object and return what its `fetch()` answers. T
 ```ts title="app/api/room/route.ts"
 import { durableObject } from '@stayingupwind/sdk/durable-object';
 
+import { auth } from '@/auth';
+
 export async function GET(request: Request) {
   if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
     return new Response('Upgrade required', { status: 426 });
   }
+  // The handshake carries the browser's cookies: only signed-in users join the room.
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
   const rooms = durableObject('CHAT');
   if (!rooms) throw new Error('CHAT namespace not published');
   const response = await rooms

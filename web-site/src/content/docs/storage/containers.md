@@ -21,8 +21,8 @@ Add a Container to this Next.js app, behind a Durable Object run locally by Upwi
 
 1. Create `container/Dockerfile` for a minimal HTTP server listening on port 8080 that answers `GET /` with a short text (any small base image is fine; build it for `linux/amd64`).
 2. Create `src/objects/jobs.ts` exporting `class Jobs extends DurableObject` (from `cloudflare:workers`) with a `fetch(request)` that: answers 500 if `this.ctx.container` is undefined; calls `this.ctx.container.start()` with no options when `running` is false; then forwards the request with `this.ctx.container.getTcpPort(8080).fetch(request)`, retrying every 250 ms for up to 10 seconds while the port is not answering yet.
-3. Create `app/api/jobs/route.ts` with a `GET` that gets `durableObject<Jobs>('JOBS')` from `@stayingupwind/sdk` (type-only import of `Jobs`), answers 503 when it is `undefined`, and otherwise returns `await jobs.getByName('default').fetch(request.url, { headers: request.headers })` cast `as unknown as Response` (Cloudflare's `Request` and `Response` types are not the DOM's that `next build` checks a Route Handler against).
-4. Start the dev server with this registration in its environment (not in `.env`): `UPWIND_DURABLE_OBJECTS='[{"name":"JOBS","module":"src/objects/jobs.ts","className":"Jobs","container":{"image":{"dockerfile":"container/Dockerfile"},"instanceType":"lite","maxInstances":1}}]'`. Keep any registrations the project already uses in the same array. Wait for `http://localhost:3000/__upwind/health` to answer 200 — the first start builds the image and can take minutes — then fetch `http://localhost:3000/api/jobs` and confirm it returns the container's text. Stop the server.
+3. Create `app/api/jobs/route.ts` with a `GET` that gets `durableObject<Jobs>('JOBS')` from `@stayingupwind/sdk` (type-only import of `Jobs`), answers 503 when it is `undefined`, and otherwise returns `await jobs.getByName('default').fetch(request.url, { headers: request.headers })` cast `as unknown as Response` (Cloudflare's `Request` and `Response` types are not the DOM's that `next build` checks a Route Handler against). Anyone who can reach the route starts the container, so if the app has sign-in (`auth.ts` beside `app`, exporting `auth`), the `GET` first answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; if it has none, write the route without the check and tell me it needs one before it is deployed.
+4. Start the dev server with this registration in its environment (not in `.env`): `UPWIND_DURABLE_OBJECTS='[{"name":"JOBS","module":"src/objects/jobs.ts","className":"Jobs","container":{"image":{"dockerfile":"container/Dockerfile"},"instanceType":"lite","maxInstances":1}}]'`. Keep any registrations the project already uses in the same array. Wait for `http://localhost:3000/__upwind/health` to answer 200 — the first start builds the image and can take minutes — then fetch `http://localhost:3000/api/jobs`. Confirm it returns the container's text, or, when the route checks the session, that it answers 401 without one; then tell me to sign in and open `/api/jobs` to see the container answer. Stop the server.
 
 Do not change other routes or configuration. Report the files you created, how long the first start took, and every line the dev server printed starting with `upwind:`.
 :::
@@ -94,9 +94,13 @@ export class Jobs extends DurableObject {
 ```ts title="app/api/jobs/route.ts"
 import { durableObject } from '@stayingupwind/sdk';
 
+import { auth } from '@/auth';
 import type { Jobs } from '@/src/objects/jobs';
 
 export async function GET(request: Request) {
+  // Each request can start the container: signed-in users only.
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
   const jobs = durableObject<Jobs>('JOBS');
   if (jobs === undefined) return new Response('Jobs unavailable', { status: 503 });
   const response = await jobs.getByName('default').fetch(request.url, { headers: request.headers });

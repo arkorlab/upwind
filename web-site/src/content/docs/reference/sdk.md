@@ -245,14 +245,24 @@ Returns Cloudflare's native `Fetcher` for a service binding the host published, 
 ```ts title="app/api/orders/route.ts"
 import { service } from '@stayingupwind/sdk/service';
 
+import { auth } from '@/auth';
+
 export async function GET(request: Request) {
+  // The binding lets this app call the service. It says nothing about who is asking.
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
   const orders = service('ORDERS');
   if (orders === undefined) return new Response('Service unavailable', { status: 503 });
-  const response = await orders.fetch(new URL('/orders', request.url).href);
+  // This user's orders only: the query is built here, not passed through from the visitor.
+  const url = new URL('/orders', request.url);
+  url.searchParams.set('customer', session.user.id);
+  const response = await orders.fetch(url.href);
   // Cloudflare's Response type is not the DOM's that `next build` checks a Route Handler against.
   return response as unknown as Response;
 }
 ```
+
+A binding authorizes your app, not the visitor: check who is asking before you call the service. See [Check who is asking](/docs/storage/services#check-who-is-asking).
 
 ## Log context :badge[Next release]{tone="next"}
 
