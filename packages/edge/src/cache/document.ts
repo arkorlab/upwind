@@ -2,6 +2,7 @@ import type { DecodedGenerationPack } from '@stayingupwind/core/cache';
 import type { RouteEntry } from '@stayingupwind/core/manifest';
 import type { ResolvedPolicy, RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
+import { withheldHint } from '../handlers/document-handoffs.ts';
 import { type DocumentInput, handleDocument } from '../handlers/document.ts';
 import type { MiddlewareOutcome } from '../handlers/middleware.ts';
 import { abandonShellRead, withShellAccounting } from '../handlers/observer.ts';
@@ -444,7 +445,9 @@ function followInFront(
  * A record past its expiry, regenerated in the foreground for a `GET`: the response is the render
  * the regeneration writes. A `HEAD` is the application's instead, as a `HEAD` of a document a
  * resume completes is (`head-expired`): the whole page rendered and published for its headers
- * alone, by every `HEAD` of the route until a `GET` had it regenerated.
+ * alone, by every `HEAD` of the route until a `GET` had it regenerated. Told, as that one is, where
+ * the record in hand is withheld from the visitor (`withheldHint`): the Function would otherwise
+ * answer it from the record it selects itself — the class's shell, where this is a member's own.
  */
 function regenerateInFront(
   input: CachedDocumentInput,
@@ -453,7 +456,9 @@ function regenerateInFront(
 ): Promise<Response> {
   const waited = { recordLookupMs };
   if (input.request.method === 'HEAD') {
-    return input.passthrough('head-expired', input.middleware, input.entry.pathname, waited);
+    const told = withheldHint(input, target);
+    const handed = told === undefined ? waited : { ...waited, told };
+    return input.passthrough('head-expired', input.middleware, input.entry.pathname, handed);
   }
   // The render the response is publishes the record that replaces this one, which every request
   // regenerates in the foreground until the isolate holds that one: KV is read again a second on,

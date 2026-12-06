@@ -63,11 +63,15 @@ interface Served {
   readonly told: readonly boolean[];
 }
 
-/** How a navigation is made: to `path`, with `headers` beside its agent, under `concreteUpgrade`. */
+/**
+ * How a navigation is made: to `path`, with `headers` beside its agent, under `concreteUpgrade`, as a
+ * `GET` or for its headers alone (`HEAD`).
+ */
 interface Asked {
   readonly path?: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly concreteUpgrade?: boolean;
+  readonly method?: 'HEAD' | undefined;
 }
 
 /** What a navigation by `userAgent` is answered with, under `manifest`. */
@@ -82,6 +86,7 @@ async function serve(
   const told: boolean[] = [];
   const ctx = createExecutionContext();
   const request = navigation(asked.path ?? '/', {
+    method: asked.method ?? 'GET',
     headers: { ...asked.headers, 'user-agent': userAgent },
   });
   const runtime = standaloneRuntime(env, {
@@ -195,6 +200,8 @@ describe("the build's shell, to the visitors the list names", () => {
 
 const SCOPE = 'scope-deferred-metadata';
 const ENTRY_ID = 'entry-deferred-metadata';
+/** Longer ago than the records' expiry (`initialExpiration`, an hour). */
+const EXPIRED_MS = 2 * 60 * 60 * 1000;
 
 /** A record of `/`: the Function's own or the build's, with `headers`, resumed or complete. */
 async function keep(
@@ -206,10 +213,13 @@ async function keep(
     readonly complete?: boolean;
     readonly route?: string;
     readonly pathname?: string;
+    /** Rendered past its expiry, which the edge regenerates in the foreground. */
+    readonly expired?: boolean;
   },
 ): Promise<void> {
   const document = pprDocument();
   const complete = fields.complete === true;
+  const renderedAt = fields.expired === true ? NOW - EXPIRED_MS : NOW;
   const html = complete ? encodeUtf8(document.shellText + document.suffixText) : document.shell;
   const postponed = complete ? undefined : encodeUtf8('the resume state');
   const header: GenerationPackHeader = {
@@ -223,8 +233,8 @@ async function keep(
     kind: 'app-page',
     route: fields.route ?? '/',
     pathname: fields.pathname ?? '/',
-    cacheTimestamp: NOW,
-    producedAt: NOW,
+    cacheTimestamp: renderedAt,
+    producedAt: renderedAt,
     policy: policyFromBuild({ initialRevalidate: 600, initialExpiration: 3600 }),
     status: 200,
     headers: { 'content-type': 'text/html; charset=utf-8', ...fields.headers },
@@ -315,7 +325,12 @@ describe("a member's own record, to the visitors the list names", () => {
     judged.mockClear();
   });
 
-  async function member(flagged: boolean, headers: Record<string, string>) {
+  /** A member's own record kept with `headers`, complete unless `resumed`, asked for as `asked`. */
+  async function member(
+    flagged: boolean,
+    headers: Record<string, string>,
+    how: { readonly resumed?: boolean; readonly agent?: string; readonly method?: 'HEAD' } = {},
+  ) {
     const site = await seedSite({
       document: pprDocument(),
       pathname: '/unrelated',
@@ -330,7 +345,7 @@ describe("a member's own record, to the visitors the list names", () => {
     await keep(scopeId, entryId, {
       source: 'runtime',
       headers,
-      complete: true,
+      complete: how.resumed !== true,
       route: ROUTE,
       pathname: PATHNAME,
     });
@@ -339,7 +354,7 @@ describe("a member's own record, to the visitors the list names", () => {
       ...(flagged && { htmlLimitedBotPrerenders: true as const }),
       cache: { keySchemaVersion: 1, scopeId },
     };
-    return serve(site, manifest, BOT, { path: PATHNAME });
+    return serve(site, manifest, how.agent ?? BOT, { path: PATHNAME, method: how.method });
   }
 
   it('is served to them where it went out with its metadata', async () => {
@@ -372,7 +387,61 @@ describe("a member's own record, to the visitors the list names", () => {
       told: [false],
     });
   });
+
+  /** Asked for its headers alone, resumed: the Function answers, told as the `GET`'s would be. */
+  it('is withheld from them asked for with HEAD, and from no one else', async () => {
+    const resumed = { resumed: true, method: 'HEAD' } as const;
+
+    const bot = await member(true, MARK, resumed);
+    const browser = await member(true, MARK, { ...resumed, agent: BROWSER });
+
+    expect(bot).toMatchObject({
+      debug: 'passthrough;reason=head-resumed',
+      dispatched: [false],
+      told: [true],
+    });
+    expect(browser).toMatchObject({ debug: 'passthrough;reason=head-resumed', told: [false] });
+  });
 });
+
+const MEMBER_CLASS = '/[slug]';
+const MEMBER = '/post';
+const UPGRADED = { path: MEMBER, concreteUpgrade: true };
+
+/**
+ * A class the build made a shell of, which went out with its metadata, and its member `/post`'s own
+ * record beside it, which went out without (`runtimeCache.concreteUpgrade`): resumed, or `expired`.
+ */
+async function upgradedMember(fields: { readonly expired?: boolean }) {
+  const site = await seedSite({
+    document: pprDocument(),
+    pathname: MEMBER_CLASS,
+    dynamicRoutes: [{ sourceRegex: '^/(?<nxtPslug>[^/]+?)(?:/)?$', route: MEMBER_CLASS }],
+  });
+  const scopeId = `${SCOPE}-upgrade-${crypto.randomUUID()}`;
+  const member = { kind: 'app-page' as const, route: MEMBER_CLASS, pathname: MEMBER };
+  const { entryId } = await deriveEntry(scopeId, member);
+  await keep(scopeId, entryId, {
+    source: 'runtime',
+    headers: MARK,
+    route: MEMBER_CLASS,
+    pathname: MEMBER,
+    expired: fields.expired === true,
+  });
+  const shell = site.manifest.routes[MEMBER_CLASS]!;
+  const manifest: ProjectManifest = {
+    ...site.manifest,
+    htmlLimitedBotPrerenders: true,
+    cache: { keySchemaVersion: 1, scopeId },
+    routes: {
+      [MEMBER_CLASS]: {
+        ...shell,
+        cache: { entryId: ENTRY_ID, kind: 'app-page', delivery: 'resume' },
+      },
+    },
+  };
+  return { site, manifest };
+}
 
 /**
  * What the Function is told is the edge's alone to say: a client's own claim that the edge withheld
@@ -399,34 +468,10 @@ describe('the Function told the edge withheld a document', () => {
    * to withhold the document, and it says so.
    */
   it('is told so of a member’s own record the Function would not select', async () => {
-    const ROUTE = '/[slug]';
-    const site = await seedSite({
-      document: pprDocument(),
-      pathname: ROUTE,
-      dynamicRoutes: [{ sourceRegex: '^/(?<nxtPslug>[^/]+?)(?:/)?$', route: ROUTE }],
-    });
-    const scopeId = `${SCOPE}-upgrade-${crypto.randomUUID()}`;
-    const member = { kind: 'app-page' as const, route: ROUTE, pathname: '/post' };
-    const { entryId } = await deriveEntry(scopeId, member);
-    await keep(scopeId, entryId, {
-      source: 'runtime',
-      headers: MARK,
-      route: ROUTE,
-      pathname: '/post',
-    });
-    const shell = site.manifest.routes[ROUTE]!;
-    const manifest: ProjectManifest = {
-      ...site.manifest,
-      htmlLimitedBotPrerenders: true,
-      cache: { keySchemaVersion: 1, scopeId },
-      routes: {
-        [ROUTE]: { ...shell, cache: { entryId: ENTRY_ID, kind: 'app-page', delivery: 'resume' } },
-      },
-    };
-    const upgraded = { path: '/post', concreteUpgrade: true };
+    const { site, manifest } = await upgradedMember({});
 
-    const bot = await serve(site, manifest, BOT, upgraded);
-    const browser = await serve(site, manifest, BROWSER, upgraded);
+    const bot = await serve(site, manifest, BOT, UPGRADED);
+    const browser = await serve(site, manifest, BROWSER, UPGRADED);
 
     expect(bot).toStrictEqual({
       body: WHOLE,
@@ -436,5 +481,113 @@ describe('the Function told the edge withheld a document', () => {
     });
     expect(browser.debug).toMatch(/;member=1/u);
     expect(browser.told).toStrictEqual([false]);
+  });
+});
+
+/**
+ * A `HEAD` of a document a resume completes, or of a record past its expiry, is the Function's
+ * (`head-resumed`, `head-expired`): it is told what the `GET` would tell it, so that it answers the
+ * `HEAD` with the render it gives the `GET` — the page whole, where the edge withholds the record it
+ * selected — rather than from the record it would select itself. The list is run of a `HEAD` only
+ * where it is of a `GET`: of a record that went out without its metadata, on a manifest with the
+ * field.
+ */
+describe('a HEAD the Function answers, of a document withheld from the visitors the list names', () => {
+  const HEAD = { method: 'HEAD' } as const;
+
+  beforeEach(() => {
+    judged.mockClear();
+  });
+
+  it('tells it so of the build’s shell, as their GET does', async () => {
+    const { site, manifest } = await siteWith(MARK, true);
+
+    const bot = await serve(site, manifest, BOT, HEAD);
+    const browser = await serve(site, manifest, BROWSER, HEAD);
+
+    expect(bot).toMatchObject({
+      debug: 'passthrough;reason=head-resumed',
+      dispatched: [false],
+      told: [true],
+    });
+    expect(browser).toMatchObject({
+      debug: 'passthrough;reason=head-resumed',
+      dispatched: [false],
+      told: [false],
+    });
+    // Once each, as of a `GET`: the mark is read before the list is run.
+    expect(judged).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells it nothing of one that went out with its metadata, the list never run', async () => {
+    const { site, manifest } = await siteWith({}, true);
+
+    const bot = await serve(site, manifest, BOT, HEAD);
+
+    expect(bot).toMatchObject({ debug: 'passthrough;reason=head-resumed', told: [false] });
+    expect(judged).not.toHaveBeenCalled();
+  });
+
+  /** A manifest without the field: a bot is passed on on its way in, anyone else as before. */
+  it('tells it nothing where the manifest does not say otherwise, the list never run', async () => {
+    const { site, manifest } = await siteWith(MARK, false);
+
+    const bot = await serve(site, manifest, BOT, HEAD);
+    const browser = await serve(site, manifest, BROWSER, HEAD);
+
+    expect(bot).toMatchObject({ debug: 'passthrough;reason=bot', told: [false] });
+    expect(browser).toMatchObject({ debug: 'passthrough;reason=head-resumed', told: [false] });
+    expect(judged).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The finding's case: the member's own record went out without its metadata and the class's
+   * shell with it. Answered from the class's shell, the `HEAD` said other than the `GET`, which the
+   * Function renders whole.
+   */
+  it('tells it so of a member’s own record the Function would not select', async () => {
+    const { site, manifest } = await upgradedMember({});
+    const head = { ...UPGRADED, ...HEAD };
+
+    const bot = await serve(site, manifest, BOT, head);
+    const get = await serve(site, manifest, BOT, UPGRADED);
+    const browser = await serve(site, manifest, BROWSER, head);
+
+    expect(bot).toMatchObject({
+      debug: 'passthrough;reason=head-resumed',
+      dispatched: [false],
+      told: [true],
+    });
+    expect(get).toMatchObject({ debug: 'passthrough;reason=bot', told: [true] });
+    expect(browser).toMatchObject({
+      debug: 'passthrough;reason=head-resumed',
+      dispatched: [false],
+      told: [false],
+    });
+  });
+
+  it('tells it so of a record past its expiry, and nothing of one with its metadata', async () => {
+    const withheld = await upgradedMember({ expired: true });
+    const head = { ...UPGRADED, ...HEAD };
+
+    const bot = await serve(withheld.site, withheld.manifest, BOT, head);
+    const browser = await serve(withheld.site, withheld.manifest, BROWSER, head);
+
+    expect(bot).toMatchObject({
+      debug: 'passthrough;reason=head-expired',
+      dispatched: [false],
+      told: [true],
+    });
+    expect(browser).toMatchObject({ debug: 'passthrough;reason=head-expired', told: [false] });
+    expect(judged).toHaveBeenCalledTimes(2);
+
+    judged.mockClear();
+    const served = await cachedSiteWith(MARK);
+    await keep(served.scopeId, ENTRY_ID, { source: 'runtime', headers: {}, expired: true });
+
+    const unmarked = await serve(served.site, served.manifest, BOT, HEAD);
+
+    expect(unmarked).toMatchObject({ debug: 'passthrough;reason=head-expired', told: [false] });
+    expect(judged).not.toHaveBeenCalled();
   });
 });

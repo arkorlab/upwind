@@ -111,16 +111,21 @@ function rendering(call: InvokeInput): Promise<Response> {
   );
 }
 
+/** The answer to a request for the member `/post` with `headers`, on a flagged deployment. */
+function answered(headers: Record<string, string>, method = 'GET'): Promise<Response> {
+  return handleRequest({
+    app,
+    edge: { entries: {} },
+    request: new Request(`${HOST}/post`, { method, headers }),
+    waitUntil: vi.fn(),
+  });
+}
+
 /** What a request for the member `/post` with `headers` is answered with, on a deployment. */
 async function asked(flagged: boolean, headers: Record<string, string>): Promise<string> {
   vi.mocked(getStore).mockReturnValue(deployment(flagged));
   vi.mocked(invokeNodeHandler).mockImplementation(rendering);
-  const response = await handleRequest({
-    app,
-    edge: { entries: {} },
-    request: new Request(`${HOST}/post`, { headers }),
-    waitUntil: vi.fn(),
-  });
+  const response = await answered(headers);
   return response.text();
 }
 
@@ -156,6 +161,33 @@ describe('a member the edge withheld its own record from', () => {
 
   it('is answered from the class’s shell for a bot the edge said nothing of', async () => {
     await expect(asked(true, { 'user-agent': BOT })).resolves.toBe(`${SHELL}</body></html>`);
+  });
+
+  /**
+   * Asked for its headers alone, as the edge hands on a `HEAD` of a document a resume completes
+   * (`head-resumed`): told, it is answered with what the `GET` is — the page whole, here a page the
+   * render found gone — and no body; untold, from the class's shell, as before.
+   */
+  it('is answered for a HEAD as for the GET, with no body', async () => {
+    vi.mocked(getStore).mockReturnValue(deployment(true));
+    // The rest of the class's shell where it is handed its state; the page whole, found gone.
+    vi.mocked(invokeNodeHandler).mockImplementation((call) => {
+      return Promise.resolve(
+        call.requestMeta['postponed'] === STATE
+          ? new Response('</body></html>')
+          : new Response('gone', { status: 404, headers: { 'x-rendered': 'whole' } }),
+      );
+    });
+    const bot = { ...WITHHELD, 'user-agent': BOT };
+
+    const get = await answered(bot);
+    const head = await answered(bot, 'HEAD');
+    const untold = await answered({ 'user-agent': BOT }, 'HEAD');
+
+    expect([get.status, get.headers.get('x-rendered')]).toStrictEqual([404, 'whole']);
+    expect([head.status, head.headers.get('x-rendered')]).toStrictEqual([404, 'whole']);
+    expect(head.body).toBeNull();
+    expect([untold.status, untold.headers.get('x-rendered')]).toStrictEqual([200, null]);
   });
 
   /** A build that kept the list's condition renders the page whole for a bot, told or not. */
