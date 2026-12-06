@@ -96,6 +96,11 @@ function requestOptions(options: PostgresOptions): PostgresOptions {
   return { ...options, fetch_types: options.fetch_types === true && !fetched };
 }
 
+/** What a forwarding Proxy is made over, bound afresh for each: it is never called itself. */
+function forwarded(): null {
+  return null;
+}
+
 /**
  * A function that answers each call with what `current` is when it is called, and each property
  * with that function's own. A Proxy, so what it is called as — a tag, `sql(...)` for a helper,
@@ -106,14 +111,23 @@ function requestOptions(options: PostgresOptions): PostgresOptions {
  * name and kept: postgres.js makes the client's methods as closures over that client, so the method
  * itself would stay the client it was read from, and a module that keeps one (`const { unsafe } =
  * sql`) would go on using the connections of the request it was read in. What is kept instead asks
- * for the request's client each time it is called. Anything else is read as it is.
+ * for the request's client each time it is called, and constructs what that client's is: a class
+ * hung on the client (`sql.PostgresError`) is still one to `new` and to extend. Anything else is
+ * read as it is.
  */
 function forwarding<T extends Callable>(current: () => T): T {
   const members = new Map<PropertyKey, Callable>();
-  // An arrow function has no own property a Proxy must keep reporting as it is.
-  const target = (() => null) as unknown as T;
+  // A bound function has no own property a Proxy must keep reporting as it is (an ordinary
+  // function's `prototype` is one), and is constructible, which an arrow function is not.
+  const target = forwarded.bind(undefined) as unknown as T;
   return new Proxy(target, {
     apply: (_target, self, args): unknown => Reflect.apply(current(), self, args),
+    construct: (_target, args, derived): Record<PropertyKey, unknown> => {
+      /** A class, as far as a Proxy over one constructs it. */
+      type Constructible = new (...args: unknown[]) => Record<PropertyKey, unknown>;
+      const made = current() as unknown as Constructible;
+      return Reflect.construct(made, args, derived as Constructible);
+    },
     get: (_target, key): unknown => {
       const value: unknown = Reflect.get(current(), key);
       if (typeof value !== 'function') return value;
@@ -139,20 +153,28 @@ function forwarding<T extends Callable>(current: () => T): T {
 /**
  * A request's own client, made from the template's options (`requestOptions`).
  *
- * Its `reserve` puts the array types back on what the template has before it reserves: postgres.js
- * hands a reservation a connection it opens only once that connection has asked for the types, and
- * leaves the reservation waiting for good on one that does not. A request that reserves a
- * connection pays that round trip on the connections opened from then on; one that does not, never.
+ * Its `reserve` puts the array types back on what the template has while a reservation is being
+ * made: postgres.js hands a reservation a connection it opens only once that connection has asked
+ * for the types, and leaves the reservation waiting for good on one that does not. A connection
+ * opened while a reservation is pending pays that round trip; one opened before or after, never.
  */
 function requestClient(factory: PostgresFactory, template: PostgresClient): PostgresClient {
   const options = requestOptions(template.options);
   const client = factory(options);
-  if (options.fetch_types === template.options.fetch_types) return client;
+  const own = options.fetch_types === true;
+  if (own === template.options.fetch_types) return client;
   const { reserve } = client;
-  client.reserve = (...args: unknown[]): unknown => {
+  let pending = 0;
+  client.reserve = async (...args: unknown[]): Promise<unknown> => {
     // The template's, which fetches them: a request's client is made not to only where it does.
+    pending += 1;
     options.fetch_types = true;
-    return Reflect.apply(reserve, client, args);
+    try {
+      return await Reflect.apply(reserve, client, args);
+    } finally {
+      pending -= 1;
+      if (pending === 0) options.fetch_types = own;
+    }
   };
   return client;
 }

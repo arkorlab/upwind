@@ -727,8 +727,8 @@ at module scope, as both drivers document, and one isolate serves many requests,
 application would fail on its second request. A Function built for Cloudflare serves each request
 from a client of its own instead:
 
-- **`modifyConfig`** adds `postgres` to `serverExternalPackages` where the project installs it and
-  neither lists it already nor transpiles it (Next.js refuses a package listed both ways). `pg` is
+- **`modifyConfig`** adds `postgres` to `serverExternalPackages` where the project installs 3.x
+  and neither lists it already nor transpiles it (Next.js refuses a package listed both ways). `pg` is
   on Next.js's own list. Each chunk then names the package to the runtime, as `pg` already is, and
   the Function bundles what it names (`linked-externals.ts`).
 - **The Function's bundler** — the app bundle's and the linked modules' — resolves each driver's
@@ -753,9 +753,15 @@ and collected with it. Outside a request, and in the request that made it, the t
 request's client is never ended: work `after()` runs may still be using it, and workerd closes what
 the request opened. postgres.js shares the template's parsed options, so what an ORM changed on it
 holds, and the array types its first connection fetched are not fetched again — but by a connection
-a reservation opens, which postgres.js hands over only once it has fetched them. A method read off
-the client is a function that asks for the request's client when it is called, since postgres.js
-makes its methods as closures over the client they belong to.
+a reservation opens while it is being made, which postgres.js hands over only once it has fetched
+them. A method read off the client is a function that asks for the request's client when it is
+called, since postgres.js makes its methods as closures over the client they belong to, and
+constructs what that client's is, so a class hung on it (`sql.PostgresError`) is still one to `new`
+and to extend.
+
+Only postgres.js 3.x is served so. 4.x keeps what it learns of the database's types in each client,
+so a client made per request would not see the parsers an ORM set on the application's; it
+resolves, and stays in the server chunks, as it would without the adapter.
 
 `next dev`, the prerendering in `next build`, the `node` target and native Node Functions run the
 drivers as they are. A project that uses neither driver gets the same bundle as before.

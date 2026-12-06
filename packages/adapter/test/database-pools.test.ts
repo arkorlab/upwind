@@ -10,7 +10,11 @@ import { rolldown } from 'rolldown';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { appBundleOptions, type AppBundleSinks } from '../src/app-bundle.ts';
-import { externalizeDatabaseDrivers, workerdTarget } from '../src/database-pools.ts';
+import {
+  databasePoolsPlugin,
+  externalizeDatabaseDrivers,
+  workerdTarget,
+} from '../src/database-pools.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import { bundleLinkedExternals, linkedModuleBanner } from '../src/linked-externals.ts';
 import { FUNCTION_BANNER } from '../src/patches/banner.ts';
@@ -68,7 +72,9 @@ async function route(pathname) {
     case '/postgres-reserve': {
       const reserved = await sql.reserve();
       try {
-        return [...(await reserved\`select 8 as eight\`)];
+        // Another connection, opened once the reservation has one of its own.
+        const [other] = await sql\`select 12 as twelve\`;
+        return [...(await reserved\`select 8 as eight\`), other];
       } finally {
         reserved.release();
       }
@@ -93,6 +99,9 @@ async function route(pathname) {
     case '/statics':
       return {
         postgresError: typeof postgres.PostgresError,
+        constructed: new sql.PostgresError({ message: 'made' }) instanceof postgres.PostgresError,
+        extended:
+          new (class extends sql.PostgresError {})({ message: 'made' }) instanceof sql.PostgresError,
         camel: postgres.toCamel('a_b'),
         begin: typeof sql.begin,
         max: sql.options.max,
@@ -330,7 +339,10 @@ describe('externalizeDatabaseDrivers', () => {
     await mkdir(path.join(project, 'node_modules', 'postgres'), {
       recursive: true,
     });
-    await writeFile(path.join(project, 'node_modules', 'postgres', 'package.json'), '{}');
+    await writeFile(
+      path.join(project, 'node_modules', 'postgres', 'package.json'),
+      JSON.stringify({ name: 'postgres', version: '3.4.9' }),
+    );
     const own = { serverExternalPackages: ['sharp'] };
     await externalizeDatabaseDrivers(own, project);
 
@@ -345,6 +357,78 @@ describe('externalizeDatabaseDrivers', () => {
     await externalizeDatabaseDrivers(transpiled, project);
 
     expect(transpiled).toStrictEqual({ transpilePackages: ['postgres'] });
+  });
+
+  it('leaves postgres.js 4.x where it was, a release not served per request', async () => {
+    const other = await mkdtemp(path.join(tmpdir(), 'upwind-database-drivers-'));
+    try {
+      await mkdir(path.join(other, 'node_modules', 'postgres'), { recursive: true });
+      await writeFile(
+        path.join(other, 'node_modules', 'postgres', 'package.json'),
+        JSON.stringify({ name: 'postgres', version: '4.2.0' }),
+      );
+      const config: { serverExternalPackages?: string[] } = {};
+      await externalizeDatabaseDrivers(config, other);
+
+      expect(config.serverExternalPackages).toBeUndefined();
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+});
+
+/** What `import postgres from 'postgres'` bundles to, with the release given installed. */
+async function bundledRelease(version: string): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'upwind-database-release-'));
+  try {
+    const owner = path.join(directory, 'node_modules', 'postgres');
+    for (const [file, marker] of [
+      ['src/index.js', 'the Node.js build'],
+      ['cf/src/index.js', 'the Workers build'],
+    ] as const) {
+      await mkdir(path.dirname(path.join(owner, file)), { recursive: true });
+      await writeFile(
+        path.join(owner, file),
+        `export default function postgres() { return ${JSON.stringify(marker)}; }\n`,
+      );
+    }
+    await writeFile(
+      path.join(owner, 'package.json'),
+      JSON.stringify({
+        name: 'postgres',
+        version,
+        type: 'module',
+        exports: { '.': { workerd: './cf/src/index.js', default: './src/index.js' } },
+      }),
+    );
+    const entry = path.join(directory, 'entry.js');
+    await writeFile(entry, "import postgres from 'postgres';\nexport default postgres;\n");
+    await using bundle = await rolldown({
+      input: entry,
+      cwd: directory,
+      plugins: [databasePoolsPlugin()],
+      external: (id) => id.includes('database-pools'),
+    });
+    const { output } = await bundle.generate({ format: 'esm' });
+    return output.map((chunk) => ('code' in chunk ? chunk.code : '')).join('\n');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+describe('databasePoolsPlugin', () => {
+  it('serves postgres.js 3.x per request, through its Workers build', async () => {
+    const code = await bundledRelease('3.4.9');
+
+    expect(code).toContain('scopedPostgres');
+    expect(code).toContain('the Workers build');
+  });
+
+  it('resolves postgres.js 4.x as it would without the plugin', async () => {
+    const code = await bundledRelease('4.2.0');
+
+    expect(code).not.toContain('scopedPostgres');
+    expect(code).toContain('the Node.js build');
   });
 });
 
@@ -474,13 +558,20 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
 
       expect(new Set(kept.map(({ connection }) => connection)).size).toBe(3);
 
-      // The array types are known by now, and a reservation still gets a connection of its own.
+      // The array types are known by now, and a reservation still gets a connection of its own:
+      // postgres.js hands it over once it has fetched them, so it does, and a connection opened
+      // after it does not.
+      const catalog = (): number =>
+        server().queries.filter(({ text }) => text.includes('pg_catalog.pg_type')).length;
+      const fetched = catalog();
       for (let index = 0; index < 2; index += 1) {
         await expect(get('/postgres-reserve')).resolves.toStrictEqual({
           status: 200,
-          body: [{ eight: 8 }],
+          body: [{ eight: 8 }, { twelve: 12 }],
         });
       }
+
+      expect(catalog()).toBe(fetched + 2);
 
       await expect(get('/postgres-environment')).resolves.toStrictEqual({
         status: 200,
@@ -546,6 +637,8 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
         status: 200,
         body: {
           postgresError: 'function',
+          constructed: true,
+          extended: true,
           camel: 'aB',
           begin: 'function',
           max: 2,

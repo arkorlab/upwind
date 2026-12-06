@@ -494,7 +494,7 @@ A Container-capable host can also isolate Next.js Functions that require runtime
 
 ### PostgreSQL
 
-**A client made once, at module scope, works as it does on Node.js.** On Workers, a connection belongs to the request that opened it, and a pooled connection fails the next request that reaches it with "Cannot perform I/O on behalf of a different request". For `postgres` (postgres.js) and `pg`'s `Pool`, a Function serves each request from a client of its own, made from the options your code gave, so the module-scope client those drivers document needs no change:
+**A client made once, at module scope, works as it does on Node.js.** On Workers, a connection belongs to the request that opened it, and a pooled connection fails the next request that reaches it with "Cannot perform I/O on behalf of a different request". For `postgres` (postgres.js 3.x) and `pg`'s `Pool`, a Function serves each request from a client of its own, made from the options your code gave, so the module-scope client those drivers document needs no change:
 
 ```ts
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -506,9 +506,10 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **A request's connections are its own.** Its queries, its transactions and the work `after()` runs once it has answered use them, and they close when the request is done. What postgres.js learns of the database's types on its first connection, later requests reuse rather than ask again.
 - **Outside a request** — while the module is evaluated, or in a Durable Object — and in the request that made it, the client is the one your code made.
 - **The drivers are their Workers builds.** postgres.js is the build it publishes for Workers, on `cloudflare:sockets`, and `pg` gets the socket module it loads there. Drizzle, and anything else over either driver, works unchanged.
-- **postgres.js behaves there as on Node.js:** it reads `PGHOST`, `PGUSER`, `PGPASSWORD` and the rest of libpq's variables from the Function's environment, a connection with `sslmode=prefer` goes on without TLS where the server declines it, `sql.reserve()` gets a connection of its own, and a method kept apart from the client (`const { unsafe } = sql`) still uses the request's connections.
-- **`postgres` is left out of the server chunks** (`serverExternalPackages`) where the project installs it, as Next.js already does for `pg`, so that the Function bundles it — but not where the project lists it in `transpilePackages`.
+- **postgres.js behaves there as on Node.js:** it reads `PGHOST`, `PGUSER`, `PGPASSWORD` and the rest of libpq's variables from the Function's environment, a connection with `sslmode=prefer` goes on without TLS where the server declines it, `sql.reserve()` gets a connection of its own, a method kept apart from the client (`const { unsafe } = sql`) still uses the request's connections, and a class hung on it (`sql.PostgresError`) can still be constructed and extended.
+- **`postgres` is left out of the server chunks** (`serverExternalPackages`) where the project installs 3.x, as Next.js already does for `pg`, so that the Function bundles it — but not where the project lists it in `transpilePackages`.
 - **A `pg` `Client` you connect yourself** is left as it is.
+- **postgres.js 4.x is left as it is.** It keeps what it learns of the database's types in each client, so a client made per request would not see the parsers an ORM such as Drizzle sets on yours. It is bundled as before, and a client it makes at module scope still meets the error above: make the client inside the request instead.
 - **Connections are opened per request,** so a database that limits connections is best reached through a connection pooler when many requests run at once.
 
 Only in a Function built for Cloudflare: `next dev`, the prerendering in `next build`, and a Function on Node.js use the drivers as they are.

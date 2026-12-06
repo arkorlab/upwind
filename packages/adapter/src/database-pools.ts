@@ -26,6 +26,7 @@ import { jsLiteral } from './codegen.ts';
  *
  * Only for the Cloudflare target, and only in the Function's bundle: `next build` prerenders on
  * Node.js with the drivers as they are, and a Node.js server keeps its connections across requests.
+ * Only postgres.js 3.x (`servedPostgres`).
  */
 
 /**
@@ -41,6 +42,17 @@ const SCOPED_PREFIX = '\0upwind-database-pool:';
 
 type ImportKind = 'import' | 'require';
 
+/**
+ * The postgres.js releases served per request: 3.x, whose Workers build is `cf/src` and whose
+ * client takes the options another client parsed as they are, sharing its parsers. 4.x is a client
+ * of another make — its own Workers entry, and types that each client keeps to itself, so a client
+ * made per request would not see the parsers an ORM set on the application's — and is left as it
+ * is, as is its place in the server chunks.
+ */
+function servedPostgres(version: string | undefined): boolean {
+  return version?.startsWith('3.') === true;
+}
+
 /** postgres.js's Workers polyfills, as the runtime amends them (`postgresPolyfills`). */
 const POSTGRES_POLYFILLS = 'postgres-polyfills';
 
@@ -52,6 +64,7 @@ interface ScopedModule {
 
 interface OwningPackage {
   readonly name: string;
+  readonly version: string | undefined;
   readonly directory: string;
   readonly exports: unknown;
 }
@@ -95,8 +108,10 @@ async function owningPackage(
         await readFile(path.join(directory, 'package.json'), 'utf8'),
       );
       if (isRecord(manifest) && typeof manifest['name'] === 'string') {
+        const { version } = manifest;
         found = {
           name: manifest['name'],
+          version: typeof version === 'string' ? version : undefined,
           directory,
           exports: manifest['exports'],
         };
@@ -145,6 +160,14 @@ function scopedSource(module: ScopedModule, scope: string): string {
     : `"use strict";const scope=require(${runtime});const Postgres=require(${driver});module.exports=scope.scopedPostgres(Postgres.default??Postgres);`;
 }
 
+/** postgres.js's entry, as the Function resolves it: its Workers build, served per request. */
+function postgresEntry(owner: OwningPackage, resolved: string, kind: ImportKind): string | null {
+  if (!servedPostgres(owner.version)) return null;
+  const target = workerdTarget(owner.exports, kind);
+  const file = target === undefined ? resolved : path.join(owner.directory, target);
+  return scopedId({ driver: 'postgres', kind, file });
+}
+
 /**
  * Resolve the drivers as this module describes, in an app Function's bundle and in the bundle of
  * the ES modules its chunks link (`linked-externals.ts`), so that either way a chunk asks for one —
@@ -183,12 +206,7 @@ export function databasePoolsPlugin(): Plugin {
         if (relative === 'lib/index.js' && owner.name === 'pg') {
           return scopedId({ driver: 'pg', kind: 'require', file: resolved.id });
         }
-        if (owner.name === 'postgres') {
-          const target = workerdTarget(owner.exports, kind);
-          const file = target === undefined ? resolved.id : path.join(owner.directory, target);
-          return scopedId({ driver: 'postgres', kind, file });
-        }
-        return null;
+        return owner.name === 'postgres' ? postgresEntry(owner, resolved.id, kind) : null;
       },
     },
     load: {
@@ -210,13 +228,18 @@ async function exists(file: string): Promise<boolean> {
   }
 }
 
-/** Whether `name` is installed where the project resolves packages from. */
-async function installs(projectDir: string, name: string): Promise<boolean> {
+/** The version of `name` installed where the project resolves packages from, if one is. */
+async function installedVersion(projectDir: string, name: string): Promise<string | undefined> {
   let directory = path.resolve(projectDir);
   for (;;) {
-    if (await exists(path.join(directory, 'node_modules', name, 'package.json'))) return true;
+    const manifest = path.join(directory, 'node_modules', name, 'package.json');
+    if (await exists(manifest)) {
+      const parsed: unknown = JSON.parse(await readFile(manifest, 'utf8'));
+      const version = isRecord(parsed) ? parsed['version'] : undefined;
+      return typeof version === 'string' ? version : undefined;
+    }
     const parent = path.dirname(directory);
-    if (parent === directory) return false;
+    if (parent === directory) return undefined;
     directory = parent;
   }
 }
@@ -229,7 +252,7 @@ interface ExternalPackagesConfig {
 
 /**
  * Leave postgres.js out of the server chunks, for the Function's bundler to resolve as above, when
- * the project installs it. Not where the project transpiles it: Next.js refuses a package listed
+ * the project installs a release served per request (`servedPostgres`). Not where the project transpiles it: Next.js refuses a package listed
  * both ways, and a transpiled package is bundled into the chunks whatever is said here.
  */
 export async function externalizeDatabaseDrivers(
@@ -238,6 +261,6 @@ export async function externalizeDatabaseDrivers(
 ): Promise<void> {
   const own = config.serverExternalPackages ?? [];
   if (own.includes('postgres') || config.transpilePackages?.includes('postgres') === true) return;
-  if (!(await installs(projectDir, 'postgres'))) return;
+  if (!servedPostgres(await installedVersion(projectDir, 'postgres'))) return;
   config.serverExternalPackages = [...own, 'postgres'];
 }

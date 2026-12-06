@@ -491,7 +491,7 @@ Container に対応したホストでは、実行時にネイティブアドオ�
 
 ### PostgreSQL
 
-**モジュールスコープで 1 度だけ作るクライアントが、Node.js と同じように動きます。** Workers では、接続はそれを開いたリクエストに属します。プールした接続に次のリクエストが届くと、"Cannot perform I/O on behalf of a different request" で失敗します。`postgres`（postgres.js）と `pg` の `Pool` については、Function がリクエストごとに専用のクライアントを、コードが渡したオプションから作って使います。そのため、これらのドライバーが文書化しているモジュールスコープのクライアントは、そのままで動きます。
+**モジュールスコープで 1 度だけ作るクライアントが、Node.js と同じように動きます。** Workers では、接続はそれを開いたリクエストに属します。プールした接続に次のリクエストが届くと、"Cannot perform I/O on behalf of a different request" で失敗します。`postgres`（postgres.js 3.x）と `pg` の `Pool` については、Function がリクエストごとに専用のクライアントを、コードが渡したオプションから作って使います。そのため、これらのドライバーが文書化しているモジュールスコープのクライアントは、そのままで動きます。
 
 ```ts
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -503,9 +503,10 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **接続はリクエストごとに専用です。** クエリ、トランザクション、応答後に `after()` が実行する処理は、そのリクエストの接続を使います。接続はリクエストの終了とともに閉じます。postgres.js が最初の接続でデータベースから取得した型の情報は、後のリクエストでも再利用し、取得し直しません。
 - **リクエストの外**（モジュールの評価中や Durable Object の中）と、クライアントを作ったリクエストの中では、コードが作ったクライアントをそのまま使います。
 - **ドライバーは Workers 向けのビルドを使います。** postgres.js は Workers 向けに公開されているビルド（`cloudflare:sockets` を使うもの）を使い、`pg` には Workers で読み込むソケットのモジュールを渡します。Drizzle など、どちらかのドライバーの上に作られたライブラリーは変更なしで動きます。
-- **postgres.js は Node.js と同じように動きます。** `PGHOST`・`PGUSER`・`PGPASSWORD` など libpq の環境変数を Function の環境から読みます。`sslmode=prefer` の接続は、サーバーが TLS を断れば TLS なしで続けます。`sql.reserve()` は専用の接続を得ます。クライアントから取り出したメソッド（`const { unsafe } = sql`）も、リクエストの接続を使います。
-- **`postgres` をサーバーのチャンクから外します**（`serverExternalPackages`）。プロジェクトがインストールしている場合だけで、Next.js が `pg` に対して既にしているのと同じです。こうすると Function が `postgres` を同梱します。ただし、プロジェクトが `transpilePackages` に挙げている場合は外しません。
+- **postgres.js は Node.js と同じように動きます。** `PGHOST`・`PGUSER`・`PGPASSWORD` など libpq の環境変数を Function の環境から読みます。`sslmode=prefer` の接続は、サーバーが TLS を断れば TLS なしで続けます。`sql.reserve()` は専用の接続を得ます。クライアントから取り出したメソッド（`const { unsafe } = sql`）も、リクエストの接続を使います。クライアントにあるクラス（`sql.PostgresError`）は、そのまま `new` や継承に使えます。
+- **`postgres` をサーバーのチャンクから外します**（`serverExternalPackages`）。プロジェクトが 3.x をインストールしている場合だけで、Next.js が `pg` に対して既にしているのと同じです。こうすると Function が `postgres` を同梱します。ただし、プロジェクトが `transpilePackages` に挙げている場合は外しません。
 - **自分で接続する `pg` の `Client`** は、そのままです。
+- **postgres.js 4.x は、そのままです。** 4.x はデータベースの型の情報をクライアントごとに持つため、リクエストごとに作るクライアントには、Drizzle などの ORM がコードのクライアントに設定したパーサーが届きません。これまでどおりにバンドルするので、モジュールスコープで作ったクライアントでは上のエラーが起きます。クライアントはリクエストの中で作ってください。
 - **接続はリクエストごとに開きます。** 接続数に上限があるデータベースに多くのリクエストが同時に届く場合は、コネクションプーラーを経由させてください。
 
 これは Cloudflare 向けにビルドした Function だけで行います。`next dev`、`next build` のプリレンダー、Node.js の Function では、ドライバーをそのまま使います。
