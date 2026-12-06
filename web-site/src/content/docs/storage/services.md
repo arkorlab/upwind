@@ -10,10 +10,18 @@ A private service is another application — an internal API, a backend in anoth
 ```ts title="app/api/orders/route.ts"
 import { service } from '@stayingupwind/sdk/service';
 
+import { auth } from '@/auth';
+
 export async function GET(request: Request) {
+  // The binding lets this app call the service. It says nothing about who is asking.
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
   const orders = service('ORDERS');
   if (orders === undefined) return new Response('Service unavailable', { status: 503 });
-  const response = await orders.fetch(new URL('/orders', request.url).href);
+  // This user's orders only: the query is built here, not passed through from the visitor.
+  const url = new URL('/orders', request.url);
+  url.searchParams.set('customer', session.user.id);
+  const response = await orders.fetch(url.href);
   // Cloudflare's Response type is not the DOM's that `next build` checks a Route Handler against.
   return response as unknown as Response;
 }
@@ -29,17 +37,26 @@ This is in the next release: the published `@stayingupwind/sdk` 0.4.0 has neithe
   ::pm{type="install" pkg="@stayingupwind/sdk"}
 
 - **Nothing is published locally.** `upwind dev` and `upwind build` publish no services, so your code must work when `service()` answers `undefined`.
+- **Sign-in, when the service holds anything not meant for everyone.** A route that forwards to a service is as public as any other route: see [Check who is asking](#check-who-is-asking). The examples here use [Authentication](/docs/storage/auth) for the session.
 
-:::prompt{title="Call a private service" description="Paste into a coding agent in an Upwind app whose host publishes a service. It adds a Route Handler that calls the service by its binding name and degrades cleanly where the service is not published."}
-Add a Route Handler to this Upwind app that calls a private service the host publishes as `ORDERS` (replace with the binding name I give you if different).
+:::prompt{title="Call a private service" description="Paste into a coding agent in an Upwind app that has sign-in and whose host publishes a service. It adds a Route Handler that answers only signed-in users, asks the service for that user's data only, and degrades cleanly where the service is not published."}
+Add a Route Handler to this Upwind app that calls a private service the host publishes as `ORDERS` (replace with the binding name I give you if different). The binding lets the app call the service; it does not say who is asking, so the route must.
 
-1. Confirm `@stayingupwind/sdk` is installed and that `@stayingupwind/sdk/service` resolves; stop and tell me if it does not (it is not in the 0.4.0 release).
-2. Create `app/api/orders/route.ts` with a `GET` that calls `service('ORDERS')` from `@stayingupwind/sdk/service`. When it is `undefined`, answer 503 with a JSON body `{ "error": "orders service unavailable" }`. Otherwise call `orders.fetch(new URL('/orders' + new URL(request.url).search, request.url).href)` and return its response as it is, cast `as unknown as Response` (Cloudflare's `Response` type is not the DOM's that `next build` checks a Route Handler against).
-3. Keep the URL passed to `fetch` fully qualified, and send no credentials of your own to the service.
-4. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/api/orders`, and confirm it answers 503 (no service is published locally). Stop the server.
+1. Confirm `@stayingupwind/sdk` is installed and that `@stayingupwind/sdk/service` resolves; stop and tell me if it does not (it is not in the 0.4.0 release). Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first.
+2. Create `app/api/orders/route.ts` with a `GET` that, in this order: answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; calls `service('ORDERS')` from `@stayingupwind/sdk/service` and, when it is `undefined`, answers 503 with a JSON body `{ "error": "orders service unavailable" }`; then builds `new URL('/orders', request.url)`, sets its `customer` search parameter to `session.user.id` (change the name to the one the service expects, and ask me if you cannot tell), calls `orders.fetch(url.href)`, and returns its response as it is, cast `as unknown as Response` (Cloudflare's `Response` type is not the DOM's that `next build` checks a Route Handler against).
+3. Pass none of the visitor's query string or headers through to the service. Keep the URL passed to `fetch` fully qualified, and send no credentials of your own to the service.
+4. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, and fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables). Then fetch `http://localhost:3000/api/orders` without signing in and confirm it answers 401. Stop the server.
 
-Do not change any other route, page or configuration. Report the file you created and the answer you got.
+Do not change any other route, page or configuration, and do not make the route answer without a session. Report the file you created and the answer you got, and tell me that the service must still return only what the given customer may see.
 :::
+
+## Check who is asking
+
+A service binding authorizes your app, not the person using it. The service has no public hostname and asks for no token, because only apps the host bound to it can reach it — so it answers your app whatever your app asks. A Route Handler that forwards to it is a public route like any other: anyone who can reach your app can send it requests. Before a route forwards anything that is not meant for everyone:
+
+- **Sign the visitor in.** Answer 401 without a session; with [Authentication](/docs/storage/auth), that is `auth.api.getSession({ headers: request.headers })`.
+- **Decide what they may see.** Either the app checks it before the call — the order or report belongs to this user, or to their team — or the app tells the service who is asking and the service checks it. Build the request from what the app knows (the user's id, the resource's id), not from the visitor's query string or headers passed through.
+- **Treat a header that names the user as the app's word.** The service can trust it only because nothing but bound apps can reach the service; if it is also reachable another way, it must authenticate those callers itself.
 
 ## Call a service
 
@@ -59,13 +76,14 @@ The URL you pass to `fetch` must be fully qualified, but its hostname is not loo
 ```ts title="lib/orders.ts"
 import { service } from '@stayingupwind/sdk/service';
 
-export async function createOrder(order: { sku: string; quantity: number }) {
+/** Call this only from code that has already signed the user in. */
+export async function createOrder(customer: string, order: { sku: string; quantity: number }) {
   const orders = service('ORDERS');
   if (orders === undefined) throw new Error('The orders service is not published here');
   const response = await orders.fetch('https://orders.internal/orders', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(order),
+    body: JSON.stringify({ ...order, customer }),
   });
   if (!response.ok) throw new Error(`orders answered ${response.status}`);
   return (await response.json()) as { id: string };
@@ -79,13 +97,23 @@ A response's body is a stream, so a Route Handler can hand it on without reading
 ```ts title="app/api/reports/[id]/route.ts"
 import { service } from '@stayingupwind/sdk/service';
 
+import { auth } from '@/auth';
+
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
   const reports = service('REPORTS');
   if (reports === undefined) return new Response('Reports unavailable', { status: 503 });
   const { id } = await params;
   const response = await reports.fetch(
     new URL(`/reports/${encodeURIComponent(id)}`, request.url).href,
-    { headers: { accept: request.headers.get('accept') ?? '*/*' } },
+    {
+      headers: {
+        accept: request.headers.get('accept') ?? '*/*',
+        // Who is asking: the service answers 403 for a report this user may not read.
+        'x-user-id': session.user.id,
+      },
+    },
   );
   return response as unknown as Response;
 }
