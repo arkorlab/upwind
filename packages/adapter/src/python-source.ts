@@ -6,9 +6,13 @@
 /** The names a module defines its function under, in the order they are taken. */
 export const PYTHON_ENTRY_NAMES = ['app', 'application', 'handler'] as const;
 
-/** A top-level statement: as written, and with strings blanked and what brackets hold left out. */
+/**
+ * A top-level statement: as written; with strings blanked (`flat`); and with what brackets hold
+ * left out too (`bare`).
+ */
 interface Statement {
   readonly raw: string;
+  readonly flat: string;
   readonly bare: string;
 }
 
@@ -17,6 +21,7 @@ interface Scan {
   readonly source: string;
   readonly statements: Statement[];
   raw: string;
+  flat: string;
   bare: string;
   depth: number;
   lineStart: boolean;
@@ -38,14 +43,16 @@ const WORD = /\w/u;
 
 function append(scan: Scan, text: string): void {
   scan.raw += text;
+  scan.flat += text;
   if (scan.depth === 0) scan.bare += text;
 }
 
 function endStatement(scan: Scan): void {
   if (!scan.indented && scan.bare.trim() !== '') {
-    scan.statements.push({ raw: scan.raw, bare: scan.bare });
+    scan.statements.push({ raw: scan.raw, flat: scan.flat, bare: scan.bare });
   }
   scan.raw = '';
+  scan.flat = '';
   scan.bare = '';
   scan.lineStart = true;
   scan.indented = false;
@@ -84,6 +91,7 @@ function readContinuation(scan: Scan): boolean {
   if (continued === null) return false;
   scan.index += continued[0].length;
   scan.raw += ' ';
+  scan.flat += ' ';
   scan.bare += ' ';
   return true;
 }
@@ -114,6 +122,7 @@ function readString(scan: Scan): boolean {
   const [prefix, delimiter = '"'] = opening;
   const end = stringEnd(source, index + prefix.length, delimiter);
   scan.raw += source.slice(index, end);
+  scan.flat += '""';
   if (scan.depth === 0) scan.bare += '""';
   scan.index = end;
   return true;
@@ -138,18 +147,29 @@ function readBracket(scan: Scan, character: string): boolean {
 function readLineEnd(scan: Scan, character: string): boolean {
   if (!LINE_END.has(character)) return false;
   if (scan.depth === 0) endStatement(scan);
-  else scan.raw += ' ';
+  else {
+    scan.raw += ' ';
+    scan.flat += ' ';
+  }
   scan.index += 1;
   return true;
 }
 
-/** A semicolon outside brackets: the end of a statement, and another on the same line. */
+/** A compound statement's header: what follows its `:` on the same line is its suite. */
+const COMPOUND = /^(?:async\s+)?(?:class|def|elif|else|except|finally|for|if|try|while|with)\b/u;
+
+/**
+ * A semicolon outside brackets: the end of a statement, and another on the same line, in the
+ * block the first is in. After a compound statement's header (`def helper(): pass; app = 1`),
+ * the rest of the line is its suite, not the module's.
+ */
 function readSemicolon(scan: Scan, character: string): boolean {
   if (character !== ';' || scan.depth !== 0) return false;
-  const { indented } = scan;
+  const bare = scan.bare.trim();
+  const suite = scan.indented || (COMPOUND.test(bare) && bare.includes(':'));
   endStatement(scan);
   scan.lineStart = false;
-  scan.indented = indented;
+  scan.indented = suite;
   scan.index += 1;
   return true;
 }
@@ -173,6 +193,7 @@ function topLevelStatements(source: string): readonly Statement[] {
     source,
     statements: [],
     raw: '',
+    flat: '',
     bare: '',
     depth: 0,
     lineStart: true,
@@ -194,8 +215,8 @@ const DEFINITION = /^(?:async\s+)?(?:def|class)\s+(app|application|handler)\b/u;
 const IMPORTED_AS = /\bas\s+(app|application|handler)\s*(?:,|\)|$)/u;
 const FROM_IMPORT = /^from\s+\S+\s+import\s+/u;
 const IMPORT = /^(?:from|import)\s/u;
-/** An `=` that assigns: not part of `==`, `!=`, `<=`, `>=` or `:=`. */
-const ASSIGNMENT = /(?<![!:<=>])=(?!=)/u;
+/** What may stand in a target list around its names: brackets and a starred name's `*`. */
+const TARGET_PUNCTUATION = /[()*[\]]/gu;
 
 function entryName(name: string): string | undefined {
   const trimmed = name.trim();
@@ -211,16 +232,40 @@ function importedEntry(raw: string): string | undefined {
   return names.map((name) => entryName(name)).find((name) => name !== undefined);
 }
 
+/** Whether `=` at `index` assigns: not part of `==`, `!=`, `<=`, `>=` or `:=`. */
+function assignsAt(text: string, index: number): boolean {
+  return text[index] === '=' && !'!:<=>'.includes(text[index - 1] ?? '') && text[index + 1] !== '=';
+}
+
+/** A statement's parts between the characters `at` finds outside brackets. */
+function splitOutsideBrackets(text: string, at: (index: number) => boolean): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (OPENING.has(character)) depth += 1;
+    else if (CLOSING.has(character)) depth = Math.max(0, depth - 1);
+    else if (depth === 0 && at(index)) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
 /**
- * The entry an assignment binds, plain or annotated: a target before the last `=`. An annotation
- * without a value binds nothing.
+ * The entry an assignment binds, plain, annotated or unpacked (`(app, settings) = make()`): a name
+ * of a target before the last `=` outside brackets. A name in a call's arguments
+ * (`run(app=make())`) or an annotation without a value binds nothing.
  */
-function assignedEntry(bare: string): string | undefined {
-  const parts = bare.split(ASSIGNMENT);
-  const targets = parts.slice(0, -1);
+function assignedEntry(flat: string): string | undefined {
+  const targets = splitOutsideBrackets(flat, (index) => assignsAt(flat, index)).slice(0, -1);
   for (const target of targets) {
-    const [unannotated = ''] = target.split(':', 1);
+    const [unannotated = ''] = splitOutsideBrackets(target, (index) => target[index] === ':');
     const found = unannotated
+      .replaceAll(TARGET_PUNCTUATION, ' ')
       .split(',')
       .map((name) => entryName(name))
       .find((name) => name !== undefined);
@@ -235,7 +280,7 @@ function boundEntry(statement: Statement): string | undefined {
   const definition = DEFINITION.exec(bare);
   if (definition !== null) return definition[1];
   if (IMPORT.test(bare)) return importedEntry(statement.raw.trim());
-  return assignedEntry(bare);
+  return assignedEntry(statement.flat.trim());
 }
 
 /**

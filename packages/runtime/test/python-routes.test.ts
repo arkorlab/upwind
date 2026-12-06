@@ -1,4 +1,4 @@
-import { publishFunctionEnv } from '@stayingupwind/core/paas';
+import { FUNCTION_HEADER, MISDIRECTED_STATUS, publishFunctionEnv } from '@stayingupwind/core/paas';
 import { PYTHON_BINDING, PYTHON_ENTRY_HEADER } from '@stayingupwind/core/paas/python';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,8 +19,18 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
 
 const COMPUTE = '/api/compute';
+/** A route whose name a header value cannot carry as it is. */
+const GREETING = '/api/挨拶';
 
-function deployment(): Store {
+/** A route of the application's that a split placed in the second app Function. */
+const PLACED = {
+  id: 'app/run/route',
+  kind: 'app-route' as const,
+  pathname: '/run',
+  function: 'app-2',
+};
+
+function deployment(placed = false): Store {
   const manifest = {
     buildId: 'build',
     config: {
@@ -43,19 +53,22 @@ function deployment(): Store {
       shouldNormalizeNextData: false,
     },
     entrypoints: [
-      {
-        id: `python:${COMPUTE}`,
-        kind: 'app-route' as const,
-        pathname: COMPUTE,
-        runtime: 'python' as const,
-      },
+      ...[COMPUTE, GREETING].map((pathname) => {
+        return {
+          id: `python:${pathname}`,
+          kind: 'app-route' as const,
+          pathname,
+          runtime: 'python' as const,
+        };
+      }),
+      ...(placed ? [PLACED] : []),
     ],
     prerenders: [],
     staticFiles: [],
   };
   return {
     manifest,
-    pythonRoutes: new Set([COMPUTE]),
+    pythonRoutes: new Set([COMPUTE, GREETING]),
     ...routerPathnames(manifest),
     dynamicRoutes: routerDynamicRoutes(manifest),
     renderedPages: new Set(),
@@ -187,6 +200,37 @@ describe('a route a Python Function answers', () => {
       'https://app.test/legacy/compute?q=1',
     ]);
     expect(forwarded[0]?.headers.get(PYTHON_ENTRY_HEADER)).toBe(COMPUTE);
+  });
+
+  it('names a route a header cannot carry as it is, percent-encoded', async () => {
+    const response = await handle(encodeURI(GREETING));
+
+    expect(response.status).toBe(202);
+    expect(forwarded[0]?.headers.get(PYTHON_ENTRY_HEADER)).toBe(encodeURI(GREETING));
+  });
+
+  it('is forwarded by the first app Function of a split deployment', async () => {
+    vi.mocked(getStore).mockReturnValue(deployment(true));
+    const response = await handle(COMPUTE);
+
+    expect(response.status).toBe(202);
+    expect(forwarded).toHaveLength(1);
+  });
+
+  it('is handed to the first app Function by another, a rewrite to it included', async () => {
+    vi.stubGlobal('__ARKOR_FUNCTION_NAME__', 'app-2');
+    vi.mocked(getStore).mockReturnValue(deployment(true));
+
+    for (const path of [COMPUTE, '/legacy/compute']) {
+      const response = await handle(path, { method: 'POST', body: 'payload' });
+
+      expect({
+        status: response.status,
+        owner: response.headers.get(FUNCTION_HEADER),
+      }).toStrictEqual({ status: MISDIRECTED_STATUS, owner: 'app' });
+    }
+
+    expect(forwarded).toStrictEqual([]);
   });
 
   it('answers a redirect of `next.config` before the function hears of the request', async () => {

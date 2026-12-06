@@ -41,6 +41,10 @@ describe('definesPythonEntry', () => {
       '"""A function.\n\napp = no\n"""\n# app = no\nx = 1; app = make()\n',
     ],
     ['one after a line continuation', 'app = \\\n    make()\n'],
+    ['a parenthesized target', '(app, settings) = create_app()\n'],
+    ['a nested target', '[(config, app), rest] = make()\n'],
+    ['an unpacked target', 'settings, *app = make()\n'],
+    ['one after an inline suite on its own line', 'def helper(): pass\napp = make()\n'],
   ])('finds %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(true);
   });
@@ -56,6 +60,10 @@ describe('definesPythonEntry', () => {
     ['a longer name', 'my_app = make()\napplication_name = "x"\nclass Handler:\n    pass\n'],
     ['an annotation without a value', 'app: object\n'],
     ['one inside a function', 'def make():\n    app = 1\n    return app\n'],
+    ['one in an inline suite, after a semicolon', 'def helper(): pass; app = object()\n'],
+    ['one in an inline if, after a semicolon', 'if ready: x = 1; app = make()\n'],
+    ['a keyword argument in a subscript', 'routes[run(app=make())] = 1\n'],
+    ['a default value', 'def make(app=None): pass\n'],
   ])('finds no entry in %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(false);
   });
@@ -86,6 +94,12 @@ describe('satisfies', () => {
     ['3.12', '>3.12.1', false],
     ['3.13', '!=3.12', true],
     ['3.12', '<=3.12', true],
+    // A major version alone: `<4` is `<4.0`, and `==3.*` any 3.x, as PEP 440 reads them.
+    ['3.13', '>=3.13,<4', true],
+    ['3.14', '<4', true],
+    ['3.12', '==3.*', true],
+    ['3.12', '!=3.*', false],
+    ['3.12', '>=4', false],
   ] as const)('reads %s against %s as Vercel does', (version, specifiers, expected) => {
     expect(satisfies(version, specifiers)).toBe(expected);
   });
@@ -175,6 +189,47 @@ describe('a project', () => {
     await write({ 'pyproject.toml': '[project]\nname = "x"\nrequires-python = ">=3.13"\n' });
 
     await expect(pythonVersionFor(project, 'api/x.py')).resolves.toMatchObject({ version: '3.14' });
+  });
+
+  it('reads a major version alone as any of its minor versions', async () => {
+    await write({ '.python-version': '3\n', 'api/x.py': 'app = 1\n' });
+
+    await expect(pythonVersionFor(project, 'api/x.py')).resolves.toStrictEqual({
+      version: '3.12',
+      source: '.python-version',
+    });
+
+    await rm(path.join(project, '.python-version'));
+    await write({
+      'pyproject.toml': '[project]\nname = "x"\nrequires-python = ">=3.13,<4"\n',
+    });
+
+    // As for `>=3.13`: the first available version it allows, the default first.
+    await expect(pythonVersionFor(project, 'api/x.py')).resolves.toStrictEqual({
+      version: '3.14',
+      source: '"requires-python" in pyproject.toml',
+    });
+  });
+
+  it('looks for requires-python apart from the manifest the dependencies come from', async () => {
+    await write({
+      'pyproject.toml': '[project]\nname = "x"\nrequires-python = ">=3.13"\n',
+      'api/requirements.txt': 'numpy\n',
+      'api/x.py': 'app = 1\n',
+    });
+
+    await expect(dependencyManifestFor(project, 'api/x.py')).resolves.toBe('api/requirements.txt');
+    await expect(pythonVersionFor(project, 'api/x.py')).resolves.toStrictEqual({
+      version: '3.14',
+      source: '"requires-python" in pyproject.toml',
+    });
+
+    // A pyproject.toml without one is passed over for the next one up.
+    await write({ 'api/pyproject.toml': '[project]\nname = "api"\n' });
+
+    await expect(pythonVersionFor(project, 'api/x.py')).resolves.toMatchObject({
+      version: '3.14',
+    });
   });
 
   it('warns, and takes the default, for a version not available', async () => {

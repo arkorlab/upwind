@@ -15,6 +15,7 @@ import textwrap
 import threading
 import time
 import unittest
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -123,9 +124,98 @@ FILES = {
                 self.send_response(204)
                 self.end_headers()
     """,
+    "api/alias/index.py": """
+        served = []
+
+        def app(environ, start_response):
+            served.append(environ["PATH_INFO"])
+            start_response("200 OK", [])
+            return [f"{id(served)} {len(served)}".encode()]
+    """,
+    "api/terminated.py": """
+        def app(environ, start_response):
+            # Werkzeug's stream: a body without a length is read only where the server ended it.
+            if environ.get("wsgi.input_terminated"):
+                body = environ["wsgi.input"].read()
+            elif "CONTENT_LENGTH" in environ:
+                body = environ["wsgi.input"].read(int(environ["CONTENT_LENGTH"]))
+            else:
+                body = b""
+            start_response("200 OK", [])
+            return [body]
+    """,
+    "api/raises.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                raise RuntimeError("failed before writing")
+
+            def do_POST(self):
+                # Buffered until the headers end: nothing has reached the client yet.
+                self.send_response(200)
+                self.send_header("x-started", "yes")
+                raise RuntimeError("failed before the headers ended")
+    """,
+    "api/injected.py": """
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("x-value", "a\\r\\nset-cookie: session=attacker")
+                self.end_headers()
+                self.wfile.write(b"injected")
+    """,
+    "api/injected_wsgi.py": """
+        import urllib.parse
+
+        def app(environ, start_response):
+            value = urllib.parse.unquote(environ.get("HTTP_X_VALUE", ""))
+            start_response("200 OK", [("x-value", value)])
+            return [b"injected"]
+    """,
+    "api/injected_asgi.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": [(b"bad name", b"x")]})
+            await send({"type": "http.response.body", "body": b"injected"})
+    """,
+    "api/挨拶.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return ["こんにちは".encode()]
+    """,
+    "api/waits.py": """
+        import os
+
+        def mark(name):
+            open(os.path.join(os.environ["LAZY_MARKER_DIR"], name), "w").close()
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            while (await receive()).get("more_body"):
+                pass
+            mark("waiting")
+            # Long work that stops when the client is gone, answering nothing.
+            message = await receive()
+            mark(message["type"])
+    """,
 }
 
 ENTRIES = {
+    "/api/alias": "api/alias/index.py",
+    "/api/alias/index": "api/alias/index.py",
+    "/api/terminated": "api/terminated.py",
+    "/api/raises": "api/raises.py",
+    "/api/injected": "api/injected.py",
+    "/api/injected_wsgi": "api/injected_wsgi.py",
+    "/api/injected_asgi": "api/injected_asgi.py",
+    "/api/挨拶": "api/挨拶.py",
+    "/api/waits": "api/waits.py",
     "/api/handler": "api/handler.py",
     "/api/wsgi": "api/wsgi.py",
     "/api/asgi": "api/asgi.py",
@@ -271,6 +361,71 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/x", entry="/api/none")[0], 500)
         self.assertEqual(self.request("GET", "/x", entry="/api/missing")[0], 404)
 
+    def test_imports_a_file_once_for_every_pathname_it_answers(self) -> None:
+        first = self.request("GET", "/x", entry="/api/alias")[2].split()
+        second = self.request("GET", "/x", entry="/api/alias/index")[2].split()
+        # One module: the same state, and each request counted by it.
+        self.assertEqual((first[0], second[0]), (first[0], first[0]))
+        self.assertEqual(int(second[1]), int(first[1]) + 1)
+
+    def test_marks_the_wsgi_input_as_ending_with_the_body(self) -> None:
+        status, _, body = self.request("POST", "/x", entry="/api/terminated", body=iter([b"ab", b"cd"]))
+        self.assertEqual((status, body), (200, b"abcd"))
+        status, _, body = self.request("POST", "/x", entry="/api/terminated", body=b"fixed")
+        self.assertEqual((status, body), (200, b"fixed"))
+
+    def test_answers_500_for_a_handler_that_fails_before_it_writes(self) -> None:
+        self.assertEqual(self.request("GET", "/x", entry="/api/raises")[0], 500)
+        status, headers, _ = self.request("POST", "/x", entry="/api/raises", body=b"")
+        self.assertEqual((status, "x-started" in headers), (500, False))
+
+    def test_answers_500_for_a_header_that_would_end_the_header(self) -> None:
+        for entry, headers in (
+            ("/api/injected", {}),
+            ("/api/injected_wsgi", {"x-value": "a%0D%0Aset-cookie: session=attacker"}),
+            ("/api/injected_asgi", {}),
+        ):
+            with self.subTest(entry=entry):
+                status, sent, _ = self.request("GET", "/x", entry=entry, headers=headers)
+                self.assertEqual((status, "set-cookie" in sent), (500, False))
+        # Decoded from the request, as an application may decode it.
+        status, sent, _ = self.request(
+            "GET",
+            "/x",
+            entry="/api/injected_wsgi",
+            headers={"x-value": "plain"},
+        )
+        self.assertEqual((status, sent["x-value"]), (200, "plain"))
+
+    def test_finds_an_entry_by_its_percent_encoded_pathname(self) -> None:
+        status, _, body = self.request("GET", "/x", entry=urllib.parse.quote("/api/挨拶"))
+        self.assertEqual((status, body.decode()), (200, "こんにちは"))
+        self.assertEqual(self.request("GET", "/x", entry="/api/%FF")[0], 404)
+
+    def test_tells_an_asgi_application_when_its_client_has_gone(self) -> None:
+        connection = socket.create_connection(("127.0.0.1", self.instance.server_address[1]), timeout=10)
+        connection.sendall(
+            (
+                "GET /x HTTP/1.1\r\nhost: example.com\r\ncontent-length: 0\r\n"
+                f"{server.CONTROL_TOKEN_HEADER}: {TOKEN}\r\n"
+                f"{server.ENTRY_HEADER}: /api/waits\r\n"
+                f"{server.REQUEST_URL_HEADER}: http://example.com/api/waits\r\n\r\n"
+            ).encode()
+        )
+        self.wait_for("waiting")
+        # Still connected: no disconnect yet.
+        time.sleep(0.2)
+        self.assertFalse(os.path.exists(os.path.join(self.marker, "http.disconnect")))
+        connection.close()
+        self.wait_for("http.disconnect")
+
+    def wait_for(self, name: str) -> None:
+        deadline = time.monotonic() + 5
+        while not os.path.exists(os.path.join(self.marker, name)):
+            if time.monotonic() > deadline:
+                self.fail(f"no {name}")
+            time.sleep(0.02)
+
     def test_serves_requests_in_parallel(self) -> None:
         results: list[int] = []
         started = time.monotonic()
@@ -325,15 +480,19 @@ class DrainTest(unittest.TestCase):
             slow: list[tuple[int, bytes]] = []
             worker = threading.Thread(target=lambda: slow.append(get("GET", "/x", "/slow")))
             worker.start()
-            time.sleep(0.1)
+            # In flight once the server counts it, however long the thread took to start.
+            deadline = time.monotonic() + 5
+            while json.loads(get("GET", "/__upwind/tasks")[1])["activeRequests"] != 1:
+                self.assertLess(time.monotonic(), deadline, "the request never started")
+                time.sleep(0.01)
             status, body = get("POST", "/__upwind/drain")
             self.assertEqual(
                 (status, json.loads(body)),
                 (200, {"v": 1, "drained": True, "activeRequests": 0, "backgroundTasks": 0, "draining": False}),
             )
             # The host's drain answered once the request in flight had, and asks nothing to stop.
-            self.assertEqual(slow, [(200, b"done")])
             worker.join()
+            self.assertEqual(slow, [(200, b"done")])
             self.assertEqual(get("GET", "/x", "/slow"), (200, b"done"))
             # A signal's drain stops taking requests.
             self.assertTrue(instance.drain(1.0))

@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { Entrypoint, PythonFunctionsSpec } from '@stayingupwind/core/bundle';
+import { pythonEntryId } from '@stayingupwind/core/paas/python';
 
 import type { BlobStore } from './blobs.ts';
 import type { BuildContext } from './collect.ts';
@@ -29,8 +30,9 @@ interface Pathnamed {
 /**
  * What the artifact leaves out of the project, as Vercel's Python builder leaves it out of a
  * function: version control, what a build or a package manager made, virtual environments and
- * caches, `public/` (which the edge serves) and Node.js lockfiles; and the local `.env` files the
- * Vercel CLI never uploads, with the adapter's own output.
+ * caches, and Node.js lockfiles; the local `.env` files the Vercel CLI never uploads; the local
+ * storage and secrets `upwind dev` and `upwind build` keep in `.upwind/`; and the adapter's own
+ * output.
  */
 const LEFT_OUT_DIRECTORIES: ReadonlySet<string> = new Set([
   '.git',
@@ -39,14 +41,16 @@ const LEFT_OUT_DIRECTORIES: ReadonlySet<string> = new Set([
   '.nuxt',
   '.pnpm-store',
   '.ruff_cache',
+  '.upwind',
   '.venv',
   '.vercel',
   '__pycache__',
   'node_modules',
-  'public',
   SERVER_DIRECTORY,
   'venv',
 ]);
+/** The project's own `public/`, which the edge serves; a `public/` deeper down is the project's. */
+const LEFT_OUT_AT_ROOT: ReadonlySet<string> = new Set(['public']);
 const LEFT_OUT_FILES: ReadonlySet<string> = new Set([
   '.env.local',
   '.gitignore',
@@ -98,9 +102,11 @@ async function projectFiles(
       const name = relative === '' ? entry.name : `${relative}/${entry.name}`;
       const absolute = path.join(directory, entry.name);
       if (entry.isDirectory()) {
-        if (!LEFT_OUT_DIRECTORIES.has(entry.name) && !skippedDirectories.has(absolute)) {
-          await visit(name);
-        }
+        const leftOut =
+          LEFT_OUT_DIRECTORIES.has(entry.name) ||
+          (relative === '' && LEFT_OUT_AT_ROOT.has(entry.name)) ||
+          skippedDirectories.has(absolute);
+        if (!leftOut) await visit(name);
       } else if (
         // A link may lead out of the project; only the project's own files travel.
         entry.isFile() &&
@@ -167,9 +173,13 @@ function routesOf(functions: readonly PythonFunctionFile[]): {
   const entrypoints: Entrypoint[] = [];
   for (const { file, pathnames } of functions) {
     for (const pathname of pathnames) {
+      // `api/x.py` and `api/x/index.py` both answer `/api/x`.
+      const other = entries[pathname];
+      if (other !== undefined)
+        fail(`${other} and ${file} both answer ${pathname}. Keep one of them.`);
       entries[pathname] = file;
       entrypoints.push({
-        id: `python:${pathname}`,
+        id: pythonEntryId(pathname),
         kind: 'app-route',
         pathname,
         runtime: 'python',
@@ -189,8 +199,16 @@ async function artifactFiles(
   const table = Object.fromEntries(
     Object.entries(entries).map(([pathname, file]) => [pathname, { file }]),
   );
+  const files = await projectFiles(ctx.projectDir, ctx.distDir, outDir);
+  const carried = new Set(files.map((file) => file.name));
+  const missing = Object.values(entries).find((file) => !carried.has(file));
+  if (missing !== undefined) {
+    fail(
+      `${missing} is in a directory the Python Functions' artifact leaves out (${[...LEFT_OUT_DIRECTORIES].join(', ')}). Move it.`,
+    );
+  }
   return [
-    ...(await projectFiles(ctx.projectDir, ctx.distDir, outDir)),
+    ...files,
     { name: SERVER, bytes: server },
     {
       name: `${SERVER_DIRECTORY}/entries.json`,

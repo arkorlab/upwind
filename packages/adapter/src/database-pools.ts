@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,8 +46,8 @@ type ImportKind = 'import' | 'require';
  * The postgres.js releases served per request: 3.x, whose Workers build is `cf/src` and whose
  * client takes the options another client parsed as they are, sharing its parsers. 4.x is a client
  * of another make — its own Workers entry, and types that each client keeps to itself, so a client
- * made per request would not see the parsers an ORM set on the application's — and is left as it
- * is, as is its place in the server chunks.
+ * made per request would not see the parsers an ORM set on the application's — and is bundled as
+ * it resolves.
  */
 function servedPostgres(version: string | undefined): boolean {
   return version?.startsWith('3.') === true;
@@ -219,31 +219,6 @@ export function databasePoolsPlugin(): Plugin {
   };
 }
 
-async function exists(file: string): Promise<boolean> {
-  try {
-    await stat(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The version of `name` installed where the project resolves packages from, if one is. */
-async function installedVersion(projectDir: string, name: string): Promise<string | undefined> {
-  let directory = path.resolve(projectDir);
-  for (;;) {
-    const manifest = path.join(directory, 'node_modules', name, 'package.json');
-    if (await exists(manifest)) {
-      const parsed: unknown = JSON.parse(await readFile(manifest, 'utf8'));
-      const version = isRecord(parsed) ? parsed['version'] : undefined;
-      return typeof version === 'string' ? version : undefined;
-    }
-    const parent = path.dirname(directory);
-    if (parent === directory) return undefined;
-    directory = parent;
-  }
-}
-
 /** The part of the config this module touches, as Next.js declares it. */
 interface ExternalPackagesConfig {
   serverExternalPackages?: string[] | undefined;
@@ -251,16 +226,15 @@ interface ExternalPackagesConfig {
 }
 
 /**
- * Leave postgres.js out of the server chunks, for the Function's bundler to resolve as above, when
- * the project installs a release served per request (`servedPostgres`). Not where the project transpiles it: Next.js refuses a package listed
- * both ways, and a transpiled package is bundled into the chunks whatever is said here.
+ * Leave postgres.js out of the server chunks, for the Function's bundler to resolve as above:
+ * whatever release the project directory resolves, if any, since a workspace package's own copy
+ * is linked under a name of its own (`postgres-<hash>`) and resolved as each copy it is
+ * (`servedPostgres`), and a project that imports none links none. Not where the project transpiles
+ * it: Next.js refuses a package listed both ways, and a transpiled package is bundled into the
+ * chunks whatever is said here.
  */
-export async function externalizeDatabaseDrivers(
-  config: ExternalPackagesConfig,
-  projectDir: string,
-): Promise<void> {
+export function externalizeDatabaseDrivers(config: ExternalPackagesConfig): void {
   const own = config.serverExternalPackages ?? [];
   if (own.includes('postgres') || config.transpilePackages?.includes('postgres') === true) return;
-  if (!servedPostgres(await installedVersion(projectDir, 'postgres'))) return;
   config.serverExternalPackages = [...own, 'postgres'];
 }

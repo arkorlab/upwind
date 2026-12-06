@@ -232,12 +232,26 @@ function lifecycleOf(pool: PgPool): PoolLifecycle {
 }
 
 /**
+ * The arguments a request's pools are made with: the application's, its options copied as `pg`
+ * copies them when the application's pool is constructed (`password` included, which it may define
+ * as a non-enumerable or inherited property), so that a later change to the object the
+ * application passed reaches neither its pool nor the pools made for it.
+ */
+function capturedArgs(args: readonly unknown[]): unknown[] {
+  const [options, ...rest] = args;
+  if (options === null || typeof options !== 'object') return [...args];
+  const copy: Record<string, unknown> = { ...options };
+  if ('password' in options) copy['password'] = options.password;
+  return [copy, ...rest];
+}
+
+/**
  * `pg.Pool`, served per request. A subclass, so that `instanceof Pool` holds for a pool the
  * application made (Drizzle's transactions ask), and so that a pool used outside a request is
  * the pool it always was. A request's pool is a `pg` Pool of its own, made with the arguments the
- * application gave; what it emits — `error`, `connect`, `acquire`, `release`, `remove` — is
- * emitted by the application's pool, where its listeners are; whether it is
- * `ending` or `ended` is read from the pool `end()` ended.
+ * application gave, as they were when it constructed its pool; what it emits — `error`,
+ * `connect`, `acquire`, `release`, `remove` — is emitted by the application's pool, where its
+ * listeners are; whether it is `ending` or `ended` is read from the pool `end()` ended.
  */
 function scopedPool(RealPool: PgPoolClass): PgPoolClass {
   return class Pool extends RealPool {
@@ -245,8 +259,9 @@ function scopedPool(RealPool: PgPoolClass): PgPoolClass {
 
     constructor(...args: unknown[]) {
       super(...args);
+      const captured = capturedArgs(args);
       this.#current = perRequest<PgPool>(this, () => {
-        const pool = new RealPool(...args);
+        const pool = new RealPool(...captured);
         pool.emit = (event, ...values) => this.emit(event, ...values);
         return pool;
       });

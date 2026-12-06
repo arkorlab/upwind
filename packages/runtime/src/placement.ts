@@ -9,6 +9,7 @@ import {
   RESUME_PRERENDER_HEADER,
   ROUTED_HEADER,
 } from '@stayingupwind/core/paas';
+import { pythonEntryId } from '@stayingupwind/core/paas/python';
 
 import { asksForCapture } from './capture-invoke.ts';
 import type { Resolved } from './outputs.ts';
@@ -80,13 +81,27 @@ export function ownerOfResolved(store: Store, resolved: Resolved): string | unde
   if (placed.size === 0 || store.staticFiles.has(resolved.route)) {
     return undefined;
   }
-  const route = entryIds.has(resolved.route)
-    ? resolved.route
-    : (
-        store.prerendersByPathname.get(resolved.pathname) ??
-        store.prerendersByPathname.get(resolved.route)
-      )?.route;
+  const route = entryOfResolved(store, entryIds, resolved);
   return route === undefined ? undefined : elsewhere(store, route);
+}
+
+/**
+ * The entrypoint a routed request lands on: its route's own, a Python Function's for the route's
+ * pathname (whose id is not the pathname, and which only the first app Function forwards — a
+ * rewrite in another leads there too), or the prerender the pathname names.
+ */
+function entryOfResolved(
+  store: Store,
+  entryIds: ReadonlySet<string>,
+  resolved: Resolved,
+): string | undefined {
+  if (entryIds.has(resolved.route)) return resolved.route;
+  const python = pythonEntryId(resolved.route);
+  if (entryIds.has(python)) return python;
+  return (
+    store.prerendersByPathname.get(resolved.pathname) ??
+    store.prerendersByPathname.get(resolved.route)
+  )?.route;
 }
 
 /** The responses this runtime made to say a request is another Function's. */

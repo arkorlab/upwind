@@ -147,6 +147,41 @@ describe('a build with Python Functions', () => {
     });
   });
 
+  it("leaves out the project's own public directory, not one deeper down, and .upwind", async () => {
+    await write({
+      'api/public/status.py': HANDLER,
+      'public/logo.svg': '<svg/>',
+      '.upwind/auth-secret': 'secret',
+      '.upwind/storage/d1.sqlite': '',
+    });
+    const python = await build();
+
+    expect(python?.spec.entries).toStrictEqual({ '/api/public/status': 'api/public/status.py' });
+
+    const files = untarred(
+      await readFile(path.join(outDir, 'blobs', python?.spec.artifact.sha256 ?? '')),
+    );
+
+    expect([...files.keys()].filter((name) => !name.startsWith('.upwind-python/'))).toStrictEqual([
+      'api/public/status.py',
+    ]);
+  });
+
+  it('refuses two functions that answer one path, and one its artifact would leave out', async () => {
+    await write({ 'api/x.py': HANDLER, 'api/x/index.py': HANDLER });
+
+    await expect(build()).rejects.toThrow(
+      'api/x/index.py and api/x.py both answer /api/x. Keep one of them.',
+    );
+
+    await rm(path.join(project, 'api'), { recursive: true });
+    await write({ 'api/venv/x.py': HANDLER });
+
+    await expect(build()).rejects.toThrow(
+      "api/venv/x.py is in a directory the Python Functions' artifact leaves out",
+    );
+  });
+
   it('takes the version and the manifest every function agrees on', async () => {
     await write({
       'api/a.py': HANDLER,

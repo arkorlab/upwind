@@ -52,6 +52,10 @@ const fromEnvironment = postgres({ max: 1 });
 const preferred = postgres(__DATABASE_URL__ + '?sslmode=prefer', { max: 1 });
 const pool = new pg.Pool({ connectionString: __DATABASE_URL__ });
 const ended = new pg.Pool({ connectionString: __DATABASE_URL__ });
+// Options the application changes once its pool has them, to make another pool: pg copied them.
+const options = { connectionString: __DATABASE_URL__ };
+const captured = new pg.Pool(options);
+options.connectionString = 'postgres://app@127.0.0.1:1/elsewhere';
 const poolErrors = [];
 pool.on('error', (error) => poolErrors.push(String(error)));
 const pgDb = drizzlePg(pool);
@@ -88,6 +92,8 @@ async function route(pathname) {
       const direct = await pool.query('select 5 as five');
       return { rows, direct: direct.rows, isPool: pool instanceof pg.Pool, poolErrors };
     }
+    case '/pg-captured':
+      return (await captured.query('select 13 as thirteen')).rows;
     case '/pg-transaction':
       return (await pgDb.transaction((tx) => tx.execute(query\`select 6 as six\`))).rows;
     case '/pg-end': {
@@ -317,94 +323,75 @@ describe('workerdTarget', () => {
 });
 
 describe('externalizeDatabaseDrivers', () => {
-  let project: string;
-
-  beforeAll(async () => {
-    project = await mkdtemp(path.join(tmpdir(), 'upwind-database-drivers-'));
-  });
-
-  afterAll(async () => {
-    await rm(project, { recursive: true, force: true });
-  });
-
-  it('leaves postgres.js out of the server chunks only where the project installs it', async () => {
+  it('leaves postgres.js out of the server chunks, whichever copy the project resolves', () => {
+    // Nothing installed where the project is: a workspace package's copy is still linked.
     const config: {
       serverExternalPackages?: string[];
       transpilePackages?: string[];
     } = {};
-    await externalizeDatabaseDrivers(config, project);
+    externalizeDatabaseDrivers(config);
 
-    expect(config.serverExternalPackages).toBeUndefined();
+    expect(config.serverExternalPackages).toStrictEqual(['postgres']);
 
-    await mkdir(path.join(project, 'node_modules', 'postgres'), {
-      recursive: true,
-    });
-    await writeFile(
-      path.join(project, 'node_modules', 'postgres', 'package.json'),
-      JSON.stringify({ name: 'postgres', version: '3.4.9' }),
-    );
     const own = { serverExternalPackages: ['sharp'] };
-    await externalizeDatabaseDrivers(own, project);
+    externalizeDatabaseDrivers(own);
 
     expect(own.serverExternalPackages).toStrictEqual(['sharp', 'postgres']);
 
     // Said once, whoever said it first; never against the project's own transpiling of it.
-    await externalizeDatabaseDrivers(own, project);
+    externalizeDatabaseDrivers(own);
 
     expect(own.serverExternalPackages).toStrictEqual(['sharp', 'postgres']);
 
     const transpiled = { transpilePackages: ['postgres'] };
-    await externalizeDatabaseDrivers(transpiled, project);
+    externalizeDatabaseDrivers(transpiled);
 
     expect(transpiled).toStrictEqual({ transpilePackages: ['postgres'] });
   });
-
-  it('leaves postgres.js 4.x where it was, a release not served per request', async () => {
-    const other = await mkdtemp(path.join(tmpdir(), 'upwind-database-drivers-'));
-    try {
-      await mkdir(path.join(other, 'node_modules', 'postgres'), { recursive: true });
-      await writeFile(
-        path.join(other, 'node_modules', 'postgres', 'package.json'),
-        JSON.stringify({ name: 'postgres', version: '4.2.0' }),
-      );
-      const config: { serverExternalPackages?: string[] } = {};
-      await externalizeDatabaseDrivers(config, other);
-
-      expect(config.serverExternalPackages).toBeUndefined();
-    } finally {
-      await rm(other, { recursive: true, force: true });
-    }
-  });
 });
 
-/** What `import postgres from 'postgres'` bundles to, with the release given installed. */
-async function bundledRelease(version: string): Promise<string> {
+/** postgres.js of the release given, installed at `owner`: each build says which it is. */
+async function installRelease(owner: string, version: string): Promise<void> {
+  for (const [file, marker] of [
+    ['src/index.js', `the Node.js build of ${version}`],
+    ['cf/src/index.js', `the Workers build of ${version}`],
+  ] as const) {
+    await mkdir(path.dirname(path.join(owner, file)), { recursive: true });
+    await writeFile(
+      path.join(owner, file),
+      `export default function postgres() { return ${JSON.stringify(marker)}; }\n`,
+    );
+  }
+  await writeFile(
+    path.join(owner, 'package.json'),
+    JSON.stringify({
+      name: 'postgres',
+      version,
+      type: 'module',
+      exports: { '.': { workerd: './cf/src/index.js', default: './src/index.js' } },
+    }),
+  );
+}
+
+/**
+ * What `entry.js` bundles to, with postgres.js installed at each directory given (relative to the
+ * project) in the release given there, and the files given written.
+ */
+async function bundledReleases(
+  releases: Readonly<Record<string, string>>,
+  files: Readonly<Record<string, string>>,
+): Promise<string> {
   const directory = await mkdtemp(path.join(tmpdir(), 'upwind-database-release-'));
   try {
-    const owner = path.join(directory, 'node_modules', 'postgres');
-    for (const [file, marker] of [
-      ['src/index.js', 'the Node.js build'],
-      ['cf/src/index.js', 'the Workers build'],
-    ] as const) {
-      await mkdir(path.dirname(path.join(owner, file)), { recursive: true });
-      await writeFile(
-        path.join(owner, file),
-        `export default function postgres() { return ${JSON.stringify(marker)}; }\n`,
-      );
+    for (const [at, version] of Object.entries(releases)) {
+      await installRelease(path.join(directory, at, 'node_modules', 'postgres'), version);
     }
-    await writeFile(
-      path.join(owner, 'package.json'),
-      JSON.stringify({
-        name: 'postgres',
-        version,
-        type: 'module',
-        exports: { '.': { workerd: './cf/src/index.js', default: './src/index.js' } },
-      }),
-    );
-    const entry = path.join(directory, 'entry.js');
-    await writeFile(entry, "import postgres from 'postgres';\nexport default postgres;\n");
+    for (const [file, contents] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
+      await writeFile(path.join(directory, file), contents);
+    }
     await using bundle = await rolldown({
-      input: entry,
+      input: path.join(directory, 'entry.js'),
       cwd: directory,
       plugins: [databasePoolsPlugin()],
       external: (id) => id.includes('database-pools'),
@@ -416,19 +403,41 @@ async function bundledRelease(version: string): Promise<string> {
   }
 }
 
+const IMPORT_POSTGRES = "import postgres from 'postgres';\nexport default postgres;\n";
+
 describe('databasePoolsPlugin', () => {
   it('serves postgres.js 3.x per request, through its Workers build', async () => {
-    const code = await bundledRelease('3.4.9');
+    const code = await bundledReleases({ '.': '3.4.9' }, { 'entry.js': IMPORT_POSTGRES });
 
     expect(code).toContain('scopedPostgres');
-    expect(code).toContain('the Workers build');
+    expect(code).toContain('the Workers build of 3.4.9');
   });
 
   it('resolves postgres.js 4.x as it would without the plugin', async () => {
-    const code = await bundledRelease('4.2.0');
+    const code = await bundledReleases({ '.': '4.2.0' }, { 'entry.js': IMPORT_POSTGRES });
 
     expect(code).not.toContain('scopedPostgres');
-    expect(code).toContain('the Node.js build');
+    expect(code).toContain('the Node.js build of 4.2.0');
+  });
+
+  it("serves a workspace package's own 3.x per request, beside the project's 4.x", async () => {
+    const code = await bundledReleases(
+      { '.': '4.2.0', 'packages/db': '3.4.9' },
+      {
+        'packages/db/index.js': IMPORT_POSTGRES,
+        'entry.js': [
+          "import postgres from 'postgres';",
+          "import workspace from './packages/db/index.js';",
+          'export default [postgres, workspace];',
+          '',
+        ].join('\n'),
+      },
+    );
+
+    expect(code).toContain('scopedPostgres');
+    expect(code).toContain('the Workers build of 3.4.9');
+    expect(code).toContain('the Node.js build of 4.2.0');
+    expect(code).not.toContain('the Workers build of 4.2.0');
   });
 });
 
@@ -603,6 +612,11 @@ describe.each<Pipeline>(['app bundle', 'linked modules'])(
       await expect(get('/pg-transaction')).resolves.toStrictEqual({
         status: 200,
         body: [{ six: 6 }],
+      });
+      // A request's pool is made with the options as they were when the application's pool was.
+      await expect(get('/pg-captured')).resolves.toStrictEqual({
+        status: 200,
+        body: [{ thirteen: 13 }],
       });
 
       // Each request's pool connected for that request, and its second query reused the client.

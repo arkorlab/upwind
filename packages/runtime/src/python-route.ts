@@ -1,5 +1,9 @@
 import { bindingFetch } from '@stayingupwind/core/paas';
-import { PYTHON_BINDING, PYTHON_ENTRY_HEADER } from '@stayingupwind/core/paas/python';
+import {
+  PYTHON_BINDING,
+  PYTHON_ENTRY_HEADER,
+  pythonEntryHeaderValue,
+} from '@stayingupwind/core/paas/python';
 
 import { stripPlatformHeaders } from './incoming.ts';
 import type { Resolved } from './outputs.ts';
@@ -26,7 +30,7 @@ async function servePythonRoute(input: RoutedInput, resolved: Resolved): Promise
     return new Response('Internal Server Error', { status: HTTP_INTERNAL_ERROR });
   }
   const headers = stripPlatformHeaders(input.request.headers);
-  headers.set(PYTHON_ENTRY_HEADER, resolved.route);
+  headers.set(PYTHON_ENTRY_HEADER, pythonEntryHeaderValue(resolved.route));
   const request = new Request(input.initURL, input.request);
   return dispatch(new Request(request, { headers, redirect: 'manual' }));
 }

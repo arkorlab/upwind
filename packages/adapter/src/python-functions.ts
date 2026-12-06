@@ -118,12 +118,17 @@ function directoriesOf(file: string): string[] {
 /** A version as major and minor, the only parts a constraint is read to. */
 type MajorMinor = readonly [number, number];
 
-const VERSION = /^v?(\d+)\.(\d+)/u;
+const VERSION = /^v?(\d+)(?:\.(\d+))?/u;
 const CLAUSE = /^(===|==|!=|<=|>=|~=|<|>)?\s*(v?[\d.*]+)$/u;
+/** A bound of the major version alone, `3` or `3.*`. */
+const MAJOR_ONLY = /^v?\d+(?:\.\*)?$/u;
+/** A prefix match of the major version alone, `3.*`. */
+const MAJOR_PREFIX = /^v?\d+\.\*$/u;
 
+/** A version to its minor, a missing minor read as 0, as PEP 440 pads a release with zeros. */
 function parseVersion(text: string): MajorMinor | undefined {
   const match = VERSION.exec(text.trim());
-  return match === null ? undefined : [Number(match[1]), Number(match[2])];
+  return match === null ? undefined : [Number(match[1]), Number(match[2] ?? 0)];
 }
 
 function compare(left: MajorMinor, right: MajorMinor): number {
@@ -146,9 +151,13 @@ const HOLDS: ReadonlyMap<string, (order: number) => boolean> = new Map([
 /** Whether a version satisfies one clause of a specifier set; nothing for one that does not read. */
 function satisfiesClause(candidate: MajorMinor, clause: string): boolean | undefined {
   const match = CLAUSE.exec(clause);
-  const bound = parseVersion(match?.[2] ?? '');
+  const text = match?.[2] ?? '';
+  const bound = parseVersion(text);
   if (match === null || bound === undefined) return undefined;
-  return HOLDS.get(match[1] ?? '==')?.(compare(candidate, bound));
+  const operator = match[1] ?? '==';
+  // `==3.*` and `!=3.*` match the major version alone; `<4` and `>=3` compare against `4.0`, `3.0`.
+  const prefix = MAJOR_PREFIX.test(text) && (operator === '==' || operator === '!=');
+  return HOLDS.get(operator)?.(prefix ? candidate[0] - bound[0] : compare(candidate, bound));
 }
 
 /**
@@ -251,45 +260,69 @@ async function pinnedVersion(
         warning: `Python version "${line ?? ''}" in ${source} is invalid and is ignored; using ${DEFAULT_PYTHON_VERSION}`,
       };
     }
-    return chosen(`==${requested[0]}.${requested[1]}`, source);
+    return chosen(pinned(line ?? '', requested), source);
   }
   return undefined;
 }
 
-/** The version a manifest asks for: `requires-python`, or the Python a `Pipfile.lock` locked. */
-function manifestVersion(manifest: string, text: string): PythonVersionChoice | undefined {
-  if (manifest.endsWith('pyproject.toml')) {
-    const specifiers = requiresPython(text);
-    return specifiers === undefined
-      ? undefined
-      : chosen(specifiers, `"requires-python" in ${manifest}`);
-  }
-  if (!manifest.endsWith('Pipfile.lock')) return undefined;
-  const requested = parseVersion(lockedPython(text) ?? '');
-  if (requested === undefined) return undefined;
-  // A lockfile that pins a version below the default moves up to it, as on Vercel.
-  const floor = parseVersion(DEFAULT_PYTHON_VERSION);
-  if (floor !== undefined && compare(requested, floor) < 0) {
-    return { version: DEFAULT_PYTHON_VERSION, source: manifest };
-  }
-  return chosen(`==${requested[0]}.${requested[1]}`, manifest);
+/** The specifier a pinned version asks for: its minor version, or any of a major version alone. */
+function pinned(text: string, requested: MajorMinor): string {
+  return MAJOR_ONLY.test(text.trim()) ? `==${requested[0]}.*` : `==${requested[0]}.${requested[1]}`;
 }
 
-/** The Python version a function's file runs on, as Vercel's builder chooses it. */
+/**
+ * The version the nearest `requires-python` asks for, from the function's directory up: a
+ * `pyproject.toml` without one is passed over, whatever the dependencies are installed from.
+ */
+async function requiredVersion(
+  projectDir: string,
+  directories: readonly string[],
+): Promise<PythonVersionChoice | undefined> {
+  for (const directory of directories) {
+    const manifest = path.posix.join(directory, 'pyproject.toml');
+    const text = await readText(path.join(projectDir, manifest));
+    const specifiers = text === undefined ? undefined : requiresPython(text);
+    if (specifiers !== undefined) return chosen(specifiers, `"requires-python" in ${manifest}`);
+  }
+  return undefined;
+}
+
+/** The version the nearest `Pipfile.lock` locked, from the function's directory up. */
+async function lockedVersion(
+  projectDir: string,
+  directories: readonly string[],
+): Promise<PythonVersionChoice | undefined> {
+  for (const directory of directories) {
+    const manifest = path.posix.join(directory, 'Pipfile.lock');
+    const text = await readText(path.join(projectDir, manifest));
+    const locked = text === undefined ? undefined : lockedPython(text);
+    const requested = parseVersion(locked ?? '');
+    if (locked === undefined || requested === undefined) continue;
+    // A lockfile that pins a version below the default moves up to it, as on Vercel.
+    const floor = parseVersion(DEFAULT_PYTHON_VERSION);
+    if (floor !== undefined && compare(requested, floor) < 0) {
+      return { version: DEFAULT_PYTHON_VERSION, source: manifest };
+    }
+    return chosen(pinned(locked, requested), manifest);
+  }
+  return undefined;
+}
+
+/**
+ * The Python version a function's file runs on, as Vercel's builder chooses it: the nearest
+ * `.python-version`, else the nearest `requires-python`, else the nearest `Pipfile.lock`'s, each
+ * looked for on its own, apart from the manifest the dependencies come from.
+ */
 export async function pythonVersionFor(
   projectDir: string,
   file: string,
 ): Promise<PythonVersionChoice> {
   const directories = directoriesOf(file);
-  const pinned = await pinnedVersion(projectDir, directories);
-  if (pinned !== undefined) return pinned;
-  const manifest = await dependencyManifestFor(projectDir, file);
-  if (manifest !== undefined) {
-    const text = (await readText(path.join(projectDir, manifest))) ?? '';
-    const asked = manifestVersion(manifest, text);
-    if (asked !== undefined) return asked;
-  }
-  return { version: DEFAULT_PYTHON_VERSION };
+  return (
+    (await pinnedVersion(projectDir, directories)) ??
+    (await requiredVersion(projectDir, directories)) ??
+    (await lockedVersion(projectDir, directories)) ?? { version: DEFAULT_PYTHON_VERSION }
+  );
 }
 
 /** The dependency manifest in one directory, by the order one is taken over another. */

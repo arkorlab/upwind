@@ -35,14 +35,15 @@ carries the token in `x-upwind-control-token` (403 without it). A request withou
   each request, to learn when the container has nothing left to do.
 
 A request with it is a function's: the URL is the public one (http or https, no credentials,
-no fragment; 400 otherwise), and `x-upwind-python-entry` names the function by its pathname
-(404 for one the build did not list). Every `x-upwind-*` header is taken off before the
+no fragment; 400 otherwise), and `x-upwind-python-entry` names the function by its pathname,
+percent-encoded as JavaScript's `encodeURI` encodes it (404 for one the build did not list). Every `x-upwind-*` header is taken off before the
 function sees the request, and `host` is the public URL's.
 
 SIGTERM and SIGINT drain the server: it stops taking requests (503), waits up to 30 seconds for
 those in flight, ends every ASGI lifespan, and stops.
 
-One request per connection: the response ends when the connection closes.
+One request per connection: the response ends when the connection closes. A response header
+with a line break, from a WSGI or an ASGI application, answers 500 instead of being written.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ import io
 import json
 import os
 import signal
+import socket
 import socketserver
 import sys
 import threading
@@ -102,6 +104,33 @@ def public_url(raw: str) -> urllib.parse.SplitResult | None:
     if url.username is not None or url.password is not None or "#" in raw:
         return None
     return url
+
+
+def checked_headers(headers: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """An application's response headers, refused whole if one would break the response's framing."""
+    checked = list(headers)
+    for name, value in checked:
+        if not name or any(character in name for character in "\r\n\0: \t") or any(
+            character in value for character in "\r\n\0"
+        ):
+            raise ValueError(f"a response header has a line break or an invalid name: {name!r}")
+    return checked
+
+
+class Written:
+    """A connection's writer that notes its first write: until then, a failure can still answer 500."""
+
+    def __init__(self, stream: Any, written: Callable[[], None]) -> None:
+        self.stream = stream
+        self.written = written
+
+    def write(self, data: Any) -> Any:
+        if data:
+            self.written()
+        return self.stream.write(data)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stream, name)
 
 
 def log(message: str) -> None:
@@ -415,7 +444,10 @@ class Request(http.server.BaseHTTPRequestHandler):
         return Body(self.rfile, None if chunked or length is None else int(length), chunked)
 
     def serve(self, url: urllib.parse.SplitResult) -> None:
-        name = self.headers.get(ENTRY_HEADER, "")
+        try:
+            name = urllib.parse.unquote(self.headers.get(ENTRY_HEADER, ""), errors="strict")
+        except UnicodeDecodeError:
+            name = ""
         entry = self.server.entries.get(name)
         if entry is None:
             self.answer(404, b"Not Found\n")
@@ -459,13 +491,25 @@ class Request(http.server.BaseHTTPRequestHandler):
         handler.headers = message
         handler.rfile = io.BufferedReader(self.body())
         handler.close_connection = True
+        # Only what the class writes starts the response: a failure before that still answers 500.
+        handler.wfile = Written(self.wfile, self.wrote)
+        send_header = handler.send_header
+
+        def checked_send_header(keyword: str, value: str) -> None:
+            # Refused as an application's WSGI or ASGI header is, before it reaches the buffer.
+            checked_headers([(str(keyword), str(value))])
+            send_header(keyword, value)
+
+        handler.send_header = checked_send_header  # type: ignore[method-assign]
         method = getattr(handler, f"do_{self.command}", None)
         if method is None:
             handler.send_error(501, f"Unsupported method ({self.command!r})")
             return
-        self._headers_sent = True
         method()
         handler.wfile.flush()
+
+    def wrote(self) -> None:
+        self._headers_sent = True
 
     def environ(self, url: Any) -> dict[str, Any]:
         path = urllib.parse.unquote(url.path or "/", encoding="latin-1")
@@ -483,6 +527,9 @@ class Request(http.server.BaseHTTPRequestHandler):
             "wsgi.version": (1, 0),
             "wsgi.url_scheme": scheme,
             "wsgi.input": io.BufferedReader(self.body()),
+            # The input ends where the request's framing does, a length or the last chunk, so a
+            # framework may read a chunked body to its end without a `CONTENT_LENGTH`.
+            "wsgi.input_terminated": True,
             "wsgi.errors": sys.stderr,
             "wsgi.multithread": True,
             "wsgi.multiprocess": False,
@@ -502,8 +549,10 @@ class Request(http.server.BaseHTTPRequestHandler):
         return environ
 
     def start(self, status: int, reason: str, headers: Iterable[tuple[str, str]]) -> None:
+        # Checked before anything is buffered, so that a refusal can still answer 500.
+        checked = checked_headers(headers)
         self.send_response(status, reason or None)
-        for name, value in headers:
+        for name, value in checked:
             if name.lower() in ("connection", "transfer-encoding"):
                 continue
             self.send_header(name, value)
@@ -568,19 +617,47 @@ class Request(http.server.BaseHTTPRequestHandler):
         }
         self.server.lifespans.run(self.exchange(app, scope, body))
 
+    def watch_close(self, loop: asyncio.AbstractEventLoop, closed: asyncio.Future[None]) -> Callable[[], None]:
+        """Resolves `closed` when the client closes the connection, read once the body is: an end of
+        the stream there is the client gone. Answers how to stop watching."""
+        descriptor = self.connection.fileno()
+
+        def readable() -> None:
+            try:
+                data = self.connection.recv(1, socket.MSG_PEEK | getattr(socket, "MSG_DONTWAIT", 0))
+            except BlockingIOError:
+                return
+            except OSError:
+                data = b""
+            # Either way there is nothing more to watch for: bytes past the body are not a close.
+            loop.remove_reader(descriptor)
+            if not data and not closed.done():
+                closed.set_result(None)
+
+        loop.add_reader(descriptor, readable)
+        return lambda: loop.remove_reader(descriptor)
+
     async def exchange(self, app: Callable[..., Any], scope: dict[str, Any], body: Body) -> None:
         loop = asyncio.get_running_loop()
-        # Once the body is read, `receive` waits for the response to end before it says the
-        # client is gone: an application listening for a disconnect while it streams must not
-        # hear one early.
-        answered = asyncio.Event()
+        # Once the body is read, `receive` says the client is gone when the response has ended or
+        # the client has closed the connection, and not before: an application listening for a
+        # disconnect while it streams must not hear one early, nor wait for one forever.
+        answered = loop.create_future()
+        closed = loop.create_future()
+        unwatch: Callable[[], None] | None = None
         read = False
         response: dict[str, Any] = {}
 
+        def finish() -> None:
+            if not answered.done():
+                answered.set_result(None)
+
         async def receive() -> dict[str, Any]:
-            nonlocal read
+            nonlocal read, unwatch
             if read:
-                await answered.wait()
+                if unwatch is None:
+                    unwatch = self.watch_close(loop, closed)
+                await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
                 return {"type": "http.disconnect"}
             data = await loop.run_in_executor(None, body.read, CHUNK)
             if not data:
@@ -601,13 +678,18 @@ class Request(http.server.BaseHTTPRequestHandler):
                 more = message.get("more_body", False)
                 await loop.run_in_executor(None, self.write_asgi, response, data, more)
                 if not more:
-                    answered.set()
+                    finish()
 
         try:
             await app(scope, receive, send)
         finally:
-            answered.set()
+            finish()
+            if unwatch is not None:
+                unwatch()
         if not getattr(self, "_headers_sent", False):
+            # A client that has gone gets nothing, and an application that stopped for it did not fail.
+            if closed.done():
+                return
             if "status" not in response:
                 raise RuntimeError("the ASGI application returned without a response")
             self.write_asgi(response, b"", False)
@@ -631,7 +713,13 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         super().__init__(address, Request)
         self.root = root
         self.token = token
-        self.entries = {name: Entry(root, file) for name, file in entries.items()}
+        # A file is one function, under each pathname it answers (`/api/x`, `/api/x/index`).
+        by_file: dict[str, Entry] = {}
+        self.entries: dict[str, Entry] = {}
+        for name, file in entries.items():
+            if file not in by_file:
+                by_file[file] = Entry(root, file)
+            self.entries[name] = by_file[file]
         self.lifespans = Lifespans()
         self.condition = threading.Condition()
         self.active = 0

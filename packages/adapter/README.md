@@ -727,10 +727,14 @@ at module scope, as both drivers document, and one isolate serves many requests,
 application would fail on its second request. A Function built for Cloudflare serves each request
 from a client of its own instead:
 
-- **`modifyConfig`** adds `postgres` to `serverExternalPackages` where the project installs 3.x
-  and neither lists it already nor transpiles it (Next.js refuses a package listed both ways). `pg` is
-  on Next.js's own list. Each chunk then names the package to the runtime, as `pg` already is, and
-  the Function bundles what it names (`linked-externals.ts`).
+- **`modifyConfig`** adds `postgres` to `serverExternalPackages` where the project neither lists
+  it already nor transpiles it (Next.js refuses a package listed both ways). `pg` is on Next.js's
+  own list. Each chunk then names the package to the runtime, as `pg` already is, and the Function
+  bundles what it names (`linked-externals.ts`). Turbopack links each copy it resolves under a name
+  of its own, a workspace package's copy included, so the bundler decides per copy, whatever the
+  project directory installs. webpack leaves a package out only where the project directory
+  resolves the same copy, and bundles any other copy into the chunks, where it is served as it
+  is.
 - **The Function's bundler** — the app bundle's and the linked modules' — resolves each driver's
   entry to a module of its own (`database-pools.ts`), whatever names it: `require`, `import()`, or
   Turbopack's `<name>-<hash>` link. It hands the application the driver from
@@ -748,21 +752,25 @@ from a client of its own instead:
 
 What the runtime does with them is in `packages/runtime/src/database-pools.ts`: a client keeps the
 one the application made as a template, and a request is served by a client made from its options
-the first time the request uses one, kept by the request's context (`Symbol.for('@vercel/request-context')`)
-and collected with it. Outside a request, and in the request that made it, the template is used. A
-request's client is never ended: work `after()` runs may still be using it, and workerd closes what
-the request opened. postgres.js shares the template's parsed options, so what an ORM changed on it
-holds, and the array types its first connection fetched are not fetched again — but by a connection
-a request that reserves one opens from then on: postgres.js hands a reservation a connection it
-opens only once that connection has fetched them, and the connection opened for one can still be
-starting when another frees up and takes the reservation. A method read off the client is a function that asks for the request's client when it is
-called, since postgres.js makes its methods as closures over the client they belong to, and
-constructs what that client's is, so a class hung on it (`sql.PostgresError`) is still one to `new`
-and to extend.
+the first time the request uses one, kept by the request's context
+(`Symbol.for('@vercel/request-context')`) and collected with it. Outside a request, and in the
+request that made it, the template is used. A request's client is never ended: work `after()` runs
+may still be using it, and workerd closes what the request opened. A `pg` pool's options are copied
+when the application constructs it, as `pg` copies them, so a request's pool connects where the
+application's would even if the object it passed changes later. postgres.js shares the template's
+parsed options, so what an ORM changed on it holds, and the array types its first connection
+fetched are not fetched again, except in a request that calls `reserve()`: from then on, each
+connection that request opens, the reservation's and any ordinary one after it, fetches them
+again, one more round trip each. postgres.js hands a reservation a connection only once that
+connection has fetched them, and the connection opened for one can still be starting when another
+frees up and takes the reservation. A method read off the client is a function that asks for the
+request's client when it is called, since postgres.js makes its methods as closures over the client
+they belong to, and constructs what that client's is, so a class hung on it (`sql.PostgresError`)
+is still one to `new` and to extend.
 
 Only postgres.js 3.x is served so. 4.x keeps what it learns of the database's types in each client,
 so a client made per request would not see the parsers an ORM set on the application's; it
-resolves, and stays in the server chunks, as it would without the adapter.
+resolves as it would without the adapter.
 
 `next dev`, the prerendering in `next build`, the `node` target and native Node Functions run the
 drivers as they are. A project that uses neither driver gets the same bundle as before.
@@ -783,16 +791,20 @@ before. With one, the build (`python-build.ts`) adds:
   `runtime: 'python'`, the id `python:<pathname>` and no `function`. The router matches it as it
   matches any route, so `next.config`'s rules and the middleware apply to it, and it is always an
   app route of the first app Function. A route of the application's, a page of its build or a file
-  it ships at the same path is a build error.
+  it ships at the same path is a build error, as are two functions that answer one pathname
+  (`api/x.py` and `api/x/index.py`).
 - **`functions.python`:**
   - `artifact`: a gzip tar blob, 256 MiB at most, of the project's files (without version control,
-    `node_modules`, `.next`, `public`, virtual environments, caches, Node.js lockfiles, the local
-    `.env.*.local` files, `distDir` and the adapter's output), with the adapter's server at
-    `server` (`.upwind-python/server.py`) and its table of functions at
-    `.upwind-python/entries.json`. A link in the project is left out.
-  - `version`: `3.12`, `3.13` or `3.14`, from the nearest `.python-version`, else
-    `requires-python`, else a `Pipfile.lock`'s locked version (raised to 3.12 if older), as Vercel's
-    Python builder chooses it. A version none of the three satisfies warns and takes 3.12.
+    `node_modules`, `.next`, the root `public`, `.upwind`, virtual environments, caches, Node.js
+    lockfiles, the local `.env.*.local` files, `distDir` and the adapter's output), with the
+    adapter's server at `server` (`.upwind-python/server.py`) and its table of functions at
+    `.upwind-python/entries.json`. A link in the project is left out, and a function in a directory
+    left out is a build error.
+  - `version`: `3.12`, `3.13` or `3.14`, from the nearest `.python-version`, else the nearest
+    `requires-python`, else the nearest `Pipfile.lock`'s locked version (raised to 3.12 if older),
+    each looked for from the function's directory up on its own, as Vercel's Python builder chooses
+    it. A major version alone (`3`, `<4`, `==3.*`) is read as PEP 440 reads it. A version none of
+    the three satisfies warns and takes 3.12.
   - `dependencies`: the nearest dependency manifest, relative to the artifact's root
     (`pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.frozen.txt`,
     `requirements-frozen.txt`, `requirements.txt`, `requirements.in` or `requirements/prod.txt`, in
@@ -811,9 +823,12 @@ Functions and false elsewhere, where the forwarding code is left out of the bund
 Function hands a request a Python route matched to the `UPWIND_PYTHON` binding
 (`packages/runtime/src/python-route.ts`): at the URL the client asked for, whatever rewrite led to
 the route, with the method, the body and the headers after the middleware, but without the
-runtime's own; with the route's pathname in `x-upwind-python-entry`, over any the client sent; and
-with `redirect: 'manual'`, so the function's redirect reaches the client as it answered it. Without
-the binding, the request answers 500 and the Function logs why.
+runtime's own; with the route's pathname in `x-upwind-python-entry`, percent-encoded as
+`encodeURI` encodes it (a header value carries ASCII alone), over any the client sent; and with
+`redirect: 'manual'`, so the function's redirect reaches the client as it answered it. Without the
+binding, the request answers 500 and the Function logs why. In a split deployment, another app
+Function hands the first one a request whose middleware or rewrites led to a Python route, as it
+hands over any request it does not own.
 
 **What the host provides:**
 
@@ -837,17 +852,22 @@ answers `{"v": 1, "ready": true}`; `GET /__upwind/tasks` answers
 `{"v": 1, "activeRequests": n, "backgroundTasks": 0, "draining": false}`; and `POST /__upwind/drain`
 waits up to 30 seconds for the requests in flight, still taking new ones, and answers 200 when
 none is left and 503 when some are, with the tasks: a host asks it after each request to learn when
-the container is idle. A request with it is a function's: the URL must be http or https, without credentials or a fragment (400 otherwise), and
-`x-upwind-python-entry` must name an entry of the table (404 otherwise). Every `x-upwind-*` header
+the container is idle. A request with it is a function's: the URL must be http or https, without
+credentials or a fragment (400 otherwise), and `x-upwind-python-entry`, percent-decoded, must name
+an entry of the table (404 otherwise). Every `x-upwind-*` header
 is taken off before the function sees the request, and `host` is the URL's. SIGTERM and SIGINT
 stop the server taking requests (503), wait up to 30 seconds for those in flight, end every ASGI
 lifespan, and stop it. Each connection carries one request, the response ending when it closes, and
 requests are served concurrently, each on a thread of its own.
 
-A function's module is imported on its first request and kept. `handler` is served on the
-connection itself, a WSGI application through `environ` and `start_response`, and an ASGI one
-(HTTP, and its lifespan; not WebSocket) on an event loop the server keeps. A module that fails to
-import, or defines none of the three, answers 500 and writes why to standard error.
+A function's module is imported on its first request and kept, once for every pathname of its
+file. `handler` is served on the connection itself, a WSGI application through `environ` and
+`start_response` (`wsgi.input` ends with the body, and `wsgi.input_terminated` says so), and an ASGI
+one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, which receives
+`http.disconnect` once the client has closed the connection, and not before while it is open. A
+module that fails to import, or defines none of the three, answers 500 and writes why to standard
+error, as does a function that fails before it writes anything or sets a header whose name or value
+could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all).
 `src/python/test_server.py` runs the server with the standard library's `unittest`.
 
 `next dev`, the local stack and the standalone CLI do not run Python Functions; the local stack

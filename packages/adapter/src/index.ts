@@ -777,7 +777,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
         // postgres.js reaches the Function's bundler, which serves its clients per request.
-        if (target === 'cloudflare') await externalizeDatabaseDrivers(config, projectDir);
+        if (target === 'cloudflare') externalizeDatabaseDrivers(config);
         configureBuildSourceMaps(config, options.sourceMaps);
         if (options.clientInstrumentationSource !== undefined) {
           await injectClientInstrumentation(
