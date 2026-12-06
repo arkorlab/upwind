@@ -192,7 +192,7 @@ Locally, `upwind dev` and `upwind build` refuse non-public models (`Only public 
 ```ts
 import ai from '@stayingupwind/sdk/ai';
 
-const answer = await ai.run('@cf/meta/llama-3.1-8b-instruct', { prompt: 'Say hello' });
+const answer = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt: 'Say hello' });
 ```
 
 ## Cloudflare Workflows :badge[Next release]{tone="next"}
