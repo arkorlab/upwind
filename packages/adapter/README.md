@@ -862,7 +862,8 @@ requests are served concurrently, each on a thread of its own.
 
 A function's module is imported on its first request and kept, once for every pathname of its
 file. `handler` is served on the connection itself, a WSGI application through `environ` and
-`start_response` (`wsgi.input` ends with the body, and `wsgi.input_terminated` says so), and an ASGI
+`start_response` (`wsgi.input` ends with the body, and `wsgi.input_terminated` says so: a chunked
+body has no `CONTENT_LENGTH`, so an application that reads only up to it reads nothing), and an ASGI
 one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, which receives
 `http.disconnect` once the client has closed the connection, and not before while it is open. A
 module that fails to import, or defines none of the three, answers 500 and writes why to standard
