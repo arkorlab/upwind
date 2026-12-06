@@ -43,10 +43,12 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
+  Applying modifyConfig from upwind
+✓ Running next.config.ts took 84ms
   ✓ Next.js 16.4.5 ready in 1127ms
 ```
 
-The first three lines are printed as soon as the port is bound, before Next.js has compiled anything. The `✓` line follows once Next.js has prepared. Between the two, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
+The first three lines are printed as soon as the port is bound, before Next.js has compiled anything. The two lines after them are Next.js's own, printed as it loads `next.config`. The `✓ Next.js … ready` line follows once Next.js has prepared. Until then, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
 
 Stop the server with Ctrl-C. It exits with code `0`.
 
@@ -80,16 +82,16 @@ When you run it through a package manager script, pass the options after the scr
 
 The port is decided in this order: `--port`, then the `PORT` environment variable, then `3000`. An empty `PORT` counts as unset.
 
-- **Digits only.** `1e3`, `0x10` or `3000` are refused with `upwind: a port has to be a whole number from 0 to 65535, and \`1e3\` is not`. The same check applies to a `PORT` from the environment.
+- **Digits only.** `1e3`, `0x10`, or `3000` with a space before it, are refused with `upwind: a port has to be a whole number from 0 to 65535, and \`1e3\` is not`. The same check applies to a `PORT` from the environment.
 - **A port in use moves up**, as `next dev` does. The server warns `upwind: port 3000 is in use, trying 3001 instead` and tries the next one, up to ten times. The banner shows the port it ended up on.
 - **The port survives restarts.** When the server restarts (below), it takes the same port again, including one the operating system picked for `--port 0`, so a browser tab or script keeps working.
 
 ### Hostname
 
-| Release           | Without `--hostname`                                                               |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| 0.4.0 (published) | Binds every interface, as Node.js does when no host is given.                      |
-| Next release      | Binds `127.0.0.1` only. Pass `-H 0.0.0.0` to reach the server from another device. |
+| Release           | Without `--hostname`                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 0.4.0 (published) | Binds every interface, as Node.js does when no host is given.                                                                    |
+| Next release      | Binds `127.0.0.1` only, and the banner shows `http://127.0.0.1:3000`. Pass `-H 0.0.0.0` to reach the server from another device. |
 
 With 0.4.0, the dev server on a shared network is reachable from other machines unless you pass `-H 127.0.0.1`. The banner shows `localhost` for a wildcard address (`0.0.0.0`, `::`) and for no address.
 
@@ -115,7 +117,7 @@ What Next.js's own parent process does, `upwind dev` does too:
 
 - **It prints the banner.**
 - **It restarts the server when asked.** A restart has to be a new process, because what it throws away is everything the old one loaded. So `upwind dev` is two processes: a supervisor that you started, and a child that serves. When the child leaves with exit code `77` (Next.js's own `RESTART_EXIT_CODE`), the supervisor starts a new child on the same port and prints `upwind: <reason>; restarting...`.
-- **It keeps `AGENTS.md`** the way `next dev` keeps it (and, before Next.js 16.4, a `CLAUDE.md` beside it). The project's own Next.js writes its blocks there, at the moments that release decides. `agentRules: false` and `experimental.agentUpgrade: false` in `next.config` take them out, as they do under `next dev`.
+- **It keeps `AGENTS.md`** the way `next dev` keeps it (and, before Next.js 16.4, a `CLAUDE.md` beside it), with the project's own Next.js writing the agent-rules block. In 0.4.0 it writes the block only when it finds an AI coding agent running the server and the block is missing or stale, and `agentRules: false` in `next.config` stops it writing; it does not take a block out. In the next release it calls the same agent-rules and (from Next.js 16.5) upgrade-instructions functions `next dev` calls, so the blocks are written at the moments that release decides, and `agentRules: false` and `experimental.agentUpgrade: false` take them out, as they do under `next dev`. Neither release writes the agent-feedback block `next dev` 16.4 and later also keeps (`experimental.agentFeedback`).
 
 ### What restarts the server
 
@@ -128,7 +130,7 @@ What Next.js's own parent process does, `upwind dev` does too:
 
 The watch follows symbolic links and waits 150 ms for a burst of saves to settle. `upwind.config.ts`, `upwind.jsonc`, `upwind.json` and `vercel.json` are **not** watched: `upwind dev` does not read them; they matter to `upwind build`. Next.js reloads `.env` files itself when they change, as it does under `next dev`.
 
-When a stop or restart is asked for, the child has 2 seconds to close before it is killed. Local storage is given 1.5 seconds to shut down; past that the server warns `upwind: could not finish resource cleanup before exiting` and leaves anyway.
+When you stop the server, the supervisor gives the child 2 seconds to close before it kills it. Before a restart, or when you stop it while it is still starting, the child gives its cleanup 1.5 seconds; past that it warns `upwind: could not finish resource cleanup before exiting` and leaves anyway.
 
 ### Exit codes
 
@@ -146,15 +148,18 @@ When a stop or restart is asked for, the child has 2 seconds to close before it 
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
+  Applying modifyConfig from upwind
+✓ Running next.config.ts took 84ms
   ✓ Next.js 16.4.5 ready in 1127ms
 ```
 
 - **The version line** is Upwind's own version.
 - **Local** is the address to open. A wildcard bind is shown as `localhost`.
 - **Internal** is the `/__upwind` endpoint on the same address.
+- **The lines between** are Next.js's own, as it loads `next.config` (the first is the adapter's `modifyConfig`).
 - **Ready** is the project's Next.js version and the time from start to ready.
 
-When the project's Next.js is older than the newest release carrying security fixes that Upwind knows of, a warning appears right under the version line: `upwind: Next.js 16.2.0 is older than <version>, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — <link>`. Nothing is refused; upgrade `next` when you can.
+When the project's Next.js is older than the newest release carrying security fixes that Upwind knows of, a warning appears right under the ready line: `upwind: Next.js 16.2.0 is older than <version>, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — <link>`. Nothing is refused; upgrade `next` when you can.
 
 ## `/__upwind` and `/__upwind/health`
 
@@ -177,11 +182,14 @@ $ curl -s localhost:3000/__upwind
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
   "startedAt": "2026-09-26T08:22:21.884Z",
   "readyInMs": 1127,
-  "endpoints": ["/__upwind", "/__upwind/health"]
+  "endpoints": [
+    "/__upwind",
+    "/__upwind/health"
+  ]
 }
 ```
 
-`adapter` and `readyInMs` are `null` when there is no adapter, or Next.js is not ready yet. Every answer here follows the same rules:
+`adapter` is `null` when there is no adapter; `next` and `readyInMs` are `null` until Next.js is ready. Every answer here follows the same rules:
 
 - **`GET` and `HEAD` only.** Any other method gets `405` with `allow: GET, HEAD`.
 - **JSON, never cached.** `content-type: application/json; charset=utf-8`, `cache-control: no-store`, and an `x-upwind-run` header naming this run.
@@ -214,7 +222,7 @@ So `upwind dev` points Next.js at `@stayingupwind/adapter` while it loads `next.
 The server warns when it cannot reserve the prefix, and still answers `/__upwind` first:
 
 - `upwind: @stayingupwind/adapter is not installed in this project, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first`
-- `upwind: no address of this socket can be named in a Next.js rewrite, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first` — printed when the server is bound to an IPv6 address.
+- `upwind: no address of this socket can be named in a Next.js rewrite, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first` — printed when `--hostname` is an IPv6 address, or when the server cannot reach itself at the address it would name.
 
 Under a plain `next dev`, nothing is reserved.
 
@@ -254,13 +262,15 @@ Only one process can hold a project's storage at a time. A dev server and `upwin
 `upwind: another process (12345) is already using this project's local storage (.upwind/), so nothing is published in this run — a dev server and a build cannot use it at the same time, and neither can two dev servers on the same project. If nothing is using it, delete .upwind/owners/`
 
 Entries for processes that no longer exist are cleared automatically. Delete `.upwind/owners/` by hand only when you are sure nothing is running.
+
+With Next.js 16.4, a second dev server in the same directory then goes no further: Next.js itself refuses it (`Another next dev server is already running.`), and it exits with code `1`.
 :::
 
 When storage cannot start, the dev server keeps running without it, and `db`, `kv` and `blob` find nothing:
 
 | Message                                                                                                                                                    | Cause                                                                 |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `this project's local storage did not come up within 20s, so nothing is published in this run`                                                             | Miniflare took longer than 20 seconds to start.                       |
+| `upwind: this project's local storage did not come up within 20s, so nothing is published in this run`                                                     | Miniflare took longer than 20 seconds to start.                       |
 | `upwind: could not start this project's local storage (<reason>) — nothing is published, so \`db\`, \`kv()\` and \`blob()\` will find nothing in this run` | Any other startup failure. The reason is the first line of the error. |
 
 ## Local Durable Objects
@@ -301,7 +311,7 @@ A call then fails with `Workers AI is disabled locally; declare UPWIND_AI_BINDIN
 CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm dev --remote-ai
 ```
 
-The credentials are taken out of the environment your app sees. Without them, the server warns `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available`. If the connection fails within 15 seconds, it warns `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`. [Workers AI](/docs/storage/ai) has the details.
+The credentials are taken out of the environment your app sees. Without them, the server warns `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available`. If the connection fails, or does not start within 15 seconds, it warns `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`. [Workers AI](/docs/storage/ai) has the details.
 
 ## WebSockets :badge[Next release]{tone="next"}
 

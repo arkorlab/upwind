@@ -32,7 +32,7 @@ Every Function the adapter builds — `app`, `middleware`, and in a split build 
 | `nodejs_compat`                | on           | Node.js built-ins (`node:buffer`, `node:crypto`, `node:stream`, `node:async_hooks`…) and `process`.                                                                                                                                                                                    |
 | `global_fetch_strictly_public` | on           | A `fetch()` to your own hostname goes out the front door and reaches your app, as it does from `next start`. Without it, Next.js's own requests to itself (a Server Action forwarded to its page, the RSC payload after a redirect) would go to the zone's origin and fail with `522`. |
 
-The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. A Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
+The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. In the next release, a Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
 
 ### What the runtime provides
 
@@ -162,16 +162,16 @@ The classification is strict. It recognizes direct `.node` loads, `process.dlope
 
 ## Which route needs what
 
-| Your route uses                              | Runs on                                                                                        |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Ordinary Node.js-runtime server code         | Workers.                                                                                       |
-| `export const runtime = 'edge'`              | Workers, in `edge.cjs`, rendered in full.                                                      |
-| WebAssembly                                  | Workers.                                                                                       |
-| A WebSocket upgrade                          | Workers. Next release; see [WebSockets](/docs/develop/websockets).                             |
-| Rust or Go Route Handlers                    | Workers, in Functions of their own. See [Rust](/docs/develop/rust) and [Go](/docs/develop/go). |
-| A Cloudflare Container from a Durable Object | Workers, reaching the container through the SDK. See [Containers](/docs/storage/containers).   |
-| A native `.node` addon at request time       | The Node.js target, or a Container-capable host (next release).                                |
-| `node:vm`, `eval`, `new Function`            | Nowhere on Workers. Rewrite, or use the Node.js target.                                        |
+| Your route uses                              | Runs on                                                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Ordinary Node.js-runtime server code         | Workers.                                                                                                     |
+| `export const runtime = 'edge'`              | Workers, in `edge.cjs`, rendered in full.                                                                    |
+| WebAssembly                                  | Workers.                                                                                                     |
+| A WebSocket upgrade                          | Workers. Next release; see [WebSockets](/docs/develop/websockets).                                           |
+| Rust or Go Route Handlers                    | Workers, in Functions of their own. Next release; see [Rust](/docs/develop/rust) and [Go](/docs/develop/go). |
+| A Cloudflare Container from a Durable Object | Workers, reaching the container through the SDK. Next release; see [Containers](/docs/storage/containers).   |
+| A native `.node` addon at request time       | The Node.js target, or a Container-capable host (next release).                                              |
+| `node:vm`, `eval`, `new Function`            | Nowhere on Workers. Rewrite, or use the Node.js target.                                                      |
 
 ## The build-time audits
 

@@ -74,7 +74,7 @@ Next.js names an exported file by its path in `out/` without `.html`. What a vis
 
 ### Which files are cached forever
 
-A static export carries no content hash for its build, so the adapter reads the `cache-control` rule Next.js emits for its own `_next/static` (the directories whose file names carry a content hash or the build id). The edge marks a file `immutable` only where that rule makes it long-lived, public and unconditional for every request. Everything else is served `must-revalidate`, so a new deploy is seen at once.
+From Next.js 16.4, an export's content-addressed files (under `_next/static/immutable/`) carry their content hash, as any build's do, and are marked `immutable`. Before 16.4, a static export carries no content hash, so the adapter reads the `cache-control` rule Next.js emits for its own `_next/static` (the directories whose file names carry a content hash or the build id) instead, and marks a file `immutable` only where that rule makes it long-lived, public and unconditional for every request. Either way, `_next/static/<buildId>/` is not marked, since two builds can share a build id. Everything else is served `must-revalidate`, so a new deploy is seen at once.
 
 ### What the Function does
 
@@ -89,12 +89,19 @@ The Function is still built and deployed, and runs **none of your application's 
 Each entry of `staticFiles` in `.arkor/bundle.json` is one served file: the `pathname` a visitor asks for, the `blob` that holds its bytes, and whether it is `immutable`. List them with `jq`:
 
 ```console
-$ jq -r '.staticFiles[] | "\(.pathname)\t\(.immutable)"' .arkor/bundle.json | head -5
-/	false
+$ jq -r '.staticFiles[] | "\(.pathname)\t\(.immutable)"' .arkor/bundle.json
+/404	false
+…
+/_next/static/immutable/chunks/0cz1d0mv5g_q7.js	true
+…
+/_next/static/v7mTtoYUs8L92TYRBXc4D/_buildManifest.js	false
+…
 /about	false
-/_next/static/chunks/0f1e2d3c4b5a6978.js	true
-/_next/static/media/4cf2300e9c8272f7-s.p.woff2	true
-/favicon.ico	false
+/about.txt	false
+…
+/	false
+/index.txt	false
+/robots.txt	false
 ```
 
 `.arkor/bundle.json` has no prerenders and no entrypoints for an export. Every file's bytes are under `.arkor/blobs/`, named by their SHA-256. [Build output](/docs/concepts/build-output) describes the rest of the manifest.

@@ -161,12 +161,13 @@ With no OAuth credentials configured, `@stayingupwind/auth` signs you in against
 
 ### Configuration files
 
-| Feature                                                                       | 0.4.0 | Next release                                         |
-| ----------------------------------------------------------------------------- | ----- | ---------------------------------------------------- |
-| `upwind.config.ts`, `upwind.jsonc`, `upwind.json`, `crons` from `vercel.json` | Yes   | Yes                                                  |
-| `crons` and `functions.split`                                                 | Yes   | Yes                                                  |
-| A `deploy` section (`upwind deploy`'s settings)                               | No    | Yes — [Configuration](/docs/reference/configuration) |
-| `@stayingupwind/adapter/project-config` (the `UpwindConfig` type)             | No    | Yes, with type declarations                          |
+| Feature                                                                       | 0.4.0 | Next release                                                                                                                 |
+| ----------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `upwind.config.ts`, `upwind.jsonc`, `upwind.json`, `crons` from `vercel.json` | Yes   | Yes                                                                                                                          |
+| `crons` and `functions.split`                                                 | Yes   | Yes                                                                                                                          |
+| A `deploy` section (`upwind deploy`'s settings)                               | No    | Yes — [Configuration](/docs/reference/configuration)                                                                         |
+| `rootRewriteHint` and `documentRewriteHint`                                   | No    | Yes — [Configuration](/docs/reference/configuration#rootrewritehint)                                                         |
+| `@stayingupwind/adapter/project-config` (a reader for these files)            | No    | `findProjectConfigFile` and `readProjectConfigFile`, with type declarations. Neither release declares an `UpwindConfig` type |
 
 ### Coding agents
 
@@ -179,13 +180,13 @@ See [Coding agents](/docs/get-started/agents#agentsmd-in-your-project) for what 
 
 ### Requirements and limits
 
-| Requirement                                   | 0.4.0                                                                                   | Next release                                                                  |
-| --------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Next.js (peer range)                          | `>=16.2.0 <17`                                                                          | `>=16.2.0 <17`                                                                |
-| Next.js that builds                           | **16.2 to 16.4.** 16.5 fails with a patch error                                         | 16.2 to 16.5; the repository builds against 16.5.0                            |
-| Node.js (`engines`)                           | `>=24` for every package: Node.js 24 or later. Nothing refuses an older one at run time | `>=24.10` for `upwind`; `>=24` for the others                                 |
-| Oldest Next.js without known security issues  | `16.4.1` ([advisory](https://nextjs.org/blog/nextjs-security-update-october-14-2026))   | `16.4.5` ([advisory](https://nextjs.org/blog/november-2026-security-release)) |
-| `better-auth` (peer of `@stayingupwind/auth`) | `>=1.7.0 <2`                                                                            | `>=1.7.0 <2`                                                                  |
+| Requirement                                   | 0.4.0                                                                                                                                              | Next release                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Next.js (peer range)                          | `>=16.2.0 <17`                                                                                                                                     | `>=16.2.0 <17`                                                                |
+| Next.js that builds                           | **16.2 to 16.4.** 16.5 fails with a patch error                                                                                                    | 16.2 to 16.5; the repository builds against 16.5.0                            |
+| Node.js (`engines`)                           | `>=24` for every package that declares one (`@stayingupwind/sdk` and `@stayingupwind/core` declare none). Nothing refuses an older one at run time | `>=24.10` for `upwind`; `>=24` for the others that declare one                |
+| Oldest Next.js without known security issues  | `16.4.1` ([advisory](https://nextjs.org/blog/nextjs-security-update-october-14-2026))                                                              | `16.4.5` ([advisory](https://nextjs.org/blog/november-2026-security-release)) |
+| `better-auth` (peer of `@stayingupwind/auth`) | `>=1.7.0 <2`                                                                                                                                       | `>=1.7.0 <2`                                                                  |
 
 The security floor is not a requirement. A build or dev run on an older Next.js still works, and warns, naming the release with the fixes and the advisory. The newer floor in the next release means an app on 16.4.1 to 16.4.4 starts seeing that warning once it upgrades Upwind.
 
@@ -243,11 +244,12 @@ Put the script back to `upwind dev` when you upgrade to the next release.
 
 A host that builds bundles with its own adapter, or serves them, also sees these differences:
 
-| Feature                               | 0.4.0                                                                                                                                                                                       | Next release                                                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bundle versions                       | `1` to `6`                                                                                                                                                                                  | Also `7`/`8` (containers), `9`/`10` (Cloudflare Workflows), `11`/`12` (native Functions), `13`/`14` (Go Proxy)                                    |
-| `createAdapter` options               | `durableObjects`, `cacheHostModule`, `unshippedOutputs`, `hostConfigFiles`, `instrumentationModules`, `clientInstrumentationSource`, `workflowWorldModule`, `sourceMaps`, `functions.split` | Also `target`, `cloudflareWorkflows`, `edgeInstrumentationModules`, `unshippedPrerenderBodies` and `functions.splitRouting`                       |
-| `@stayingupwind/runtime` entry points | `./bundle-blobs`, `./cache-host`, `./function`                                                                                                                                              | Also `./native`, `./node-bindings`, `./node-container`, `./node-environment`, `./node-rewrite-fetch`, `./node-http-bridge` and `./node-resources` |
+| Feature                                   | 0.4.0                                                                                                                                                                                       | Next release                                                                                                                                                                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bundle versions                           | `1` to `6`                                                                                                                                                                                  | Also `7`/`8` (containers), `9`/`10` (Cloudflare Workflows), `11`/`12` (native Functions), `13`/`14` (Go Proxy)                                                                                                                                      |
+| `createAdapter` options                   | `durableObjects`, `cacheHostModule`, `unshippedOutputs`, `hostConfigFiles`, `instrumentationModules`, `clientInstrumentationSource`, `workflowWorldModule`, `sourceMaps`, `functions.split` | Also `target`, `cloudflareWorkflows`, `edgeInstrumentationModules`, `unshippedPrerenderBodies` and `functions.splitRouting`                                                                                                                         |
+| `@stayingupwind/runtime` entry points     | `./bundle-blobs`, `./cache-host`, `./function`                                                                                                                                              | Also `./native`, `./node-bindings`, `./node-container`, `./node-environment`, `./node-rewrite-fetch`, `./node-http-bridge` and `./node-resources`                                                                                                   |
+| A prerender's `bypassFor` on Next.js 16.5 | Not built: 0.4.0 cannot build 16.5                                                                                                                                                          | The adapter declares `supportsPrerenderMethodBypass`, and leaves out the `POST` condition Next.js then writes on an App Router page's prerender in place of the `next-action` header and multipart conditions. No new condition type reaches a host |
 
 The bundle's own version is what a host reads to know the shape it is serving; see [Build output](/docs/concepts/build-output) and [Protocol](/docs/reference/protocol).
 

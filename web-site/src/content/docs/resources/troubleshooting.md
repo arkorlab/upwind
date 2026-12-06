@@ -30,7 +30,7 @@ These come from `create-upwind`. Everything it can refuse is refused **before** 
 
 | Message                                                                                                                  | Cause                                                                                 | Fix                                                           |
 | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `create-upwind: <directory> already has something in it (<a>, <b>, … and <n> more)`                                      | The target directory exists and is not empty. `.DS_Store` and `.git` do not count     | Choose a new directory name, or empty the directory first     |
+| `create-upwind: <directory> already has something in it (<a>, <b>, …, and <n> more)`                                     | The target directory exists and is not empty. `.DS_Store` and `.git` do not count     | Choose a new directory name, or empty the directory first     |
 | ``create-upwind: `<name>` is empty``                                                                                     | The directory's name, which becomes the package name, is empty                        | Pass a directory name                                         |
 | ``create-upwind: `<name>` is a name npm will not take, whatever is in the directory``                                    | npm refuses a few names outright, such as `node_modules` and `favicon.ico`            | Choose another name                                           |
 | ``create-upwind: `<name>` is longer than npm's 214 characters``                                                          | npm's limit on a package name                                                         | Choose a shorter name                                         |
@@ -55,7 +55,7 @@ create-upwind: `bun` could not be run; it may not be installed. The application 
 
 ### No first commit
 
-**Symptom.** The summary says `Created my-app.` rather than `Created my-app with a first commit.`, and there is no `.git` directory.
+**Symptom.** The summary says `Created my-app.` rather than `Created my-app with a first commit.`, and `create-upwind` made no repository.
 
 **Cause.** `create-upwind` makes a repository only when it can do all of it — `git init`, `git add`, and the first commit. It skips that silently when the target is already inside a Git repository, or already has a `.git`; when `git` is not installed; or when the commit fails — most often because Git has no `user.name` and `user.email`. A repository whose commit failed is removed, so you are not left with an empty one. `--no-git` skips it on purpose.
 
@@ -93,7 +93,7 @@ upwind: no `next` is installed in /home/you/app — `upwind dev` runs the projec
 
 **Fix.** Install dependencies in the project, or pass the project's directory: `upwind dev apps/web`. If `next` is installed somewhere the project cannot resolve it from, see [Monorepos](/docs/get-started/existing-app#monorepos-and-pnpm).
 
-A related message, ``upwind: the `next` installed in <directory> declares no `next` command``, means the package found under the name `next` is not Next.js, or is damaged. Reinstall it.
+A related message from `upwind build`, ``upwind: the `next` installed in <directory> declares no `next` command``, means the package found under the name `next` is not Next.js, or is damaged. Reinstall it.
 
 ### An option is refused
 
@@ -149,10 +149,10 @@ upwind: cannot watch <path>, so changes to the watched config or class sources w
 ### A Next.js contract is unsupported
 
 ```text nocopy
-upwind: this Next.js devtools restart module has an unsupported exit contract
+upwind: upwind: this Next.js devtools restart module has an unsupported exit contract
 ```
 
-**Cause.** `upwind dev` hooks a few internal modules of Next.js — here, how the dev overlay's "restart server" button ends the process — and this Next.js version changed one. The next release adds two more checks of the same kind: `upwind: this Next.js router has an unsupported middleware rewrite contract` and `upwind: this Next.js <module> has an unsupported WebSocket contract`.
+**Cause.** `upwind dev` hooks a few internal modules of Next.js — here, how the dev overlay's "restart server" button ends the process — and this Next.js version changed one. The dev server stops as Next.js starts, and the exit code is `1`. The next release adds two more checks of the same kind, whose messages read `this Next.js router has an unsupported middleware rewrite contract` and `this Next.js <module> has an unsupported WebSocket contract`.
 
 **Fix.** The Next.js version is newer or older than what this Upwind release knows. Use a Next.js the release supports (`>=16.2.0 <17`), and upgrade Upwind when a new Next.js minor version comes out. [Report it](https://github.com/arkorlab/upwind/issues/new) if it happens on a supported version.
 
@@ -198,7 +198,7 @@ These come from `upwind dev` when the project uses [`@stayingupwind/auth`](/docs
 upwind: another process (48213) is already using this project's local storage (.upwind/), so nothing is published in this run — a dev server and a build cannot use it at the same time, and neither can two dev servers on the same project. If nothing is using it, delete .upwind/owners/
 ```
 
-**Cause.** The local D1, KV and R2 data in `.upwind/` belongs to one process at a time. A second `upwind dev` of the same project, or an `upwind build` while a dev server runs, still runs — but without storage, so `db`, `kv()` and `blob()` throw in that run. The number is the process that holds it.
+**Cause.** The local D1, KV and R2 data in `.upwind/` belongs to one process at a time. An `upwind build` while a dev server runs still runs — but without storage, so `db`, `kv()` and `blob()` throw in that run. A second `upwind dev` of the same project gets no storage either, and Next.js 16.4 and 16.5 then stop it themselves, with `Another next dev server is already running.` and the address of the first. The number is the process that holds it.
 
 **Fix.** Stop the other dev server, or wait for the build, and start again. If no such process exists — a crash left its entry behind — delete `.upwind/owners/` as the message says. Delete only that directory: the rest of `.upwind/` is your data.
 
@@ -270,7 +270,7 @@ The binding names above are examples; the message lists yours, each with its kin
 | `AI inference accepts only run(model, inputs)`                                                                                                  | Call `run` with exactly two arguments                                                                                                                                                                |
 | `Only public Workers AI models are supported`, `Unknown public Workers AI model`                                                                | Locally, the model name must start with `@cf/` or `@hf/` and be a public Workers AI model                                                                                                            |
 | `AI inputs must be a string, object, binary or stream`                                                                                          | Pass one of those as the inputs                                                                                                                                                                      |
-| `AI inputs cannot include private LoRA adapters`, `AI inference cannot access batch requests`                                                   | `lora`, `request_id` and `requests` are not available through the SDK                                                                                                                                |
+| `AI inference cannot include private LoRA adapters`, `AI inference cannot access batch requests`                                                | `lora`, `request_id` and `requests` are not available through the SDK                                                                                                                                |
 | `upwind: could not prepare a local Durable Object; other local resources remain available:` followed by the reason                              | One Durable Object class failed to build or start locally; D1, KV and R2 still work. Two common reasons follow                                                                                       |
 | `install @stayingupwind/adapter to run local Durable Objects`                                                                                   | Local Durable Objects are bundled by the adapter. Install it                                                                                                                                         |
 | `the installed adapter does not support Durable Objects; install matching upwind packages`                                                      | The adapter is from an older release than `upwind`. Install both from the same release                                                                                                               |
@@ -345,7 +345,7 @@ The general forms are:
 @stayingupwind/adapter: the app server bundle is 70.1 MiB, over the 64.0 MiB limit; its largest modules are <module> (<size>), …
 ```
 
-**Cause.** A Function's bundle must fit Cloudflare's limit of 64 MiB, uncompressed. The message names the five largest modules. The sizes above are an example.
+**Cause.** The adapter holds each Function's bundle to 64 MiB, uncompressed — the Worker size limit Cloudflare documents. The message names the five largest modules. The sizes above are an example.
 
 **Fix.** Look at the named modules: a large dependency imported on the server by mistake, data files bundled in, or a library that has a lighter entry point. If the app is simply large, [split it into several Functions](/docs/develop/large-apps) with `functions.split`, on a host that offers it.
 
@@ -385,7 +385,7 @@ A project may declare at most 100 cron jobs. See [Scheduled work](/docs/storage/
 | ``@stayingupwind/adapter: the build's output (`distDir`, <dir>) is outside the project (<project>); …``                                                                                                                  | A `distDir` outside the project directory. Keep it inside                                         |
 | `@stayingupwind/adapter: the application reads <file>, which the app Function carries a module of its own under; rename the file`                                                                                        | A file your app reads has the same path as a module the Function itself carries. Rename your file |
 | `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`                                                                                                                                | `NEXT_DEPLOYMENT_ID` is set to something else. Unset it, and the adapter makes one                |
-| ``@stayingupwind/adapter: `<option>` names <file>, which is not there to bundle into the Function``                                                                                                                      | `cacheHandler` or a `cacheHandlers` entry names a file that does not exist. Fix the path          |
+| `@stayingupwind/adapter: <option> names <file>, which is not there to bundle into the Function`                                                                                                                          | `cacheHandler` or a `cacheHandlers` entry names a file that does not exist. Fix the path          |
 | A cache handler written as an ES module that uses top-level `await` is refused by the bundler                                                                                                                            | The Function's bundle is CommonJS. Move the `await` into a function                               |
 | ``@stayingupwind/adapter: `workflow` <version> runs workflows on `node:vm`, which workerd does not implement; 5.0.0 is the first release with an engine that runs there (QuickJS). Upgrade `workflow` and build again.`` | Upgrade the Workflow SDK to 5.x or later                                                          |
 | ``@stayingupwind/adapter: this build carries the Workflow SDK's routes, but `workflow` cannot be resolved from <project>``                                                                                               | Install `workflow` in the project                                                                 |
@@ -439,18 +439,19 @@ upwind: unknown command `deploy`; the commands are `dev` and `build`
 
 Messages these commands print on `main`:
 
-| Message                                                                                                                | Cause and fix                                                                           |
-| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| ``upwind: .arkor/bundle.json is not in <directory>; build the project first, with `upwind build` ``                    | `upwind preview` serves a build and makes none. Build first                             |
-| `upwind: something answers on port <port> already; serve on another with --port`                                       | `upwind preview` does not move to another port. Pass `--port`                           |
-| `upwind: a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`                                     | Set `CLOUDFLARE_API_TOKEN`. `rollback` and `destroy` say the same in their own words    |
-| ``.arkor/bundle.json is not in <directory>; build first (`upwind deploy --build-only`), or deploy without --prebuilt`` | `--prebuilt` deploys an earlier `--build-only`. Build first, or drop `--prebuilt`       |
-| `--prebuilt deploys a build and --build-only stops before deploying; give one`                                         | Pass one of the two                                                                     |
-| `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`              | Pass one of the two                                                                     |
-| `--keep takes a whole number from 0 to <max>, and was given <value>`                                                   | Fix the value                                                                           |
-| `--to takes a deployment's id, dpl_ and 21 more, and was given <value>`                                                | Pass a deployment id from `upwind deployments`                                          |
-| ``no native artifact was found; run `upwind build --target=node` first``                                               | `upwind start` serves a Node.js build. Build one                                        |
-| ``a native Node artifact is started with `upwind start`, not uploaded as Workers``                                     | `upwind deploy` deploys Workers builds. Run a `--target=node` build with `upwind start` |
+| Message                                                                                                                   | Cause and fix                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``upwind: .arkor/bundle.json is not in <directory>; build the project first, with `upwind build` ``                       | `upwind preview` serves a build and makes none. Build first                                                                                                                 |
+| `upwind: something answers on port <port> already; serve on another with --port`                                          | `upwind preview` does not move to another port. Pass `--port`                                                                                                               |
+| `upwind: a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`                                        | Set `CLOUDFLARE_API_TOKEN`. `rollback` and `destroy` say the same in their own words                                                                                        |
+| ``upwind: --prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first`` | `--prebuilt` deploys an earlier `--build-only`, and there is none. Build first, or drop `--prebuilt`                                                                        |
+| ``.arkor/bundle.json is not in <directory>; build first (`upwind deploy --build-only`), or deploy without --prebuilt``    | `--prebuilt` deploys an earlier `--build-only`. Build first, or drop `--prebuilt`                                                                                           |
+| `--prebuilt deploys a build and --build-only stops before deploying; give one`                                            | Pass one of the two                                                                                                                                                         |
+| `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`                 | Pass one of the two                                                                                                                                                         |
+| `--keep takes a whole number from 0 to <max>, and was given <value>`                                                      | Fix the value                                                                                                                                                               |
+| `--to takes a deployment's id, dpl_ and 21 more, and was given <value>`                                                   | Pass a deployment id from `upwind deployments`                                                                                                                              |
+| ``no native artifact was found; run `upwind build --target=node` first``                                                  | `upwind start` serves a Node.js build. Build one                                                                                                                            |
+| ``a native Node artifact is started with `upwind start`, not uploaded as Workers``                                        | `upwind deploy` deploys Workers builds, and `UPWIND_BUILD_TARGET=node` in its environment asked for a native one. Unset it; run a `--target=node` build with `upwind start` |
 
 See [Preview](/docs/deploy/preview), [Deploy to Cloudflare](/docs/deploy/cloudflare) and [Node.js](/docs/deploy/node).
 

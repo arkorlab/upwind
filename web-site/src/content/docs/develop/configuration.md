@@ -69,6 +69,7 @@ Node.js evaluates the file itself, with its built-in type stripping. There is no
 - **Erasable syntax only.** Types, interfaces and `satisfies` are stripped. `enum`, namespaces and constructor parameter properties are refused by Node.js, and the build stops with Node.js's own message.
 - **A default export is required.** Without one the build fails with `expected a default export`.
 - **The default export may be a function** of no arguments, synchronous or `async`. Its return value is the configuration. Whatever it throws fails the build, named as this file's failure.
+- **In a project whose `package.json` has no `"type": "module"`** (a `create-upwind` app has none), Node.js prints `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified and it doesn't parse as CommonJS.` when it reads the file, then reads it as an ES module. The warning is harmless.
 - **It runs project code at build time**, and again when `upwind deploy` reads its settings. The deploy reads it after taking the Cloudflare credentials out of the environment, so the file never sees them.
 
 ```ts title="upwind.config.ts"
@@ -205,7 +206,7 @@ When your middleware or `proxy.ts` commonly rewrites `/` to one partially preren
 
 - **A single concrete, non-root pathname**, such as `/welcome`, up to 1,024 characters. Not `/`, no `//`, no `?`, `#`, `[`, `]`, `*` or `:`.
 - **It must match the published page exactly**, including any `basePath` and trailing slash. A concrete page generated from a dynamic route qualifies.
-- **The build drops the hint** if it has no resumable page at that pathname.
+- **The deployment drops the hint** if the build has no resumable page at that pathname: the bundle still records it, and publication leaves it out.
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

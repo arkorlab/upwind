@@ -54,18 +54,18 @@ Go Route Handlers and the Go Proxy are experimental features of **Next.js 16.5**
 
 ### What is in it
 
-| File                              | What it does                                                                                                                                   |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/api/identicon/route.go`      | `GET` handler. Reads `seed`, trims it, and draws a 5×5 symmetric identicon as a PNG. Sets `X-Go-Version` and `X-Go-Target` from the Go runtime |
-| `app/api/identicon/route_test.go` | Go tests for the handler                                                                                                                       |
-| `proxy.go`                        | The Go Proxy. On `/` and `/en`, reads the `locale` cookie or `Accept-Language`, and redirects to `/ja` with `307`, keeping the query string    |
-| `proxy_test.go`                   | Go tests for the Proxy                                                                                                                         |
-| `app/(english)/`, `app/ja/`       | The two prerendered pages                                                                                                                      |
-| `app/language/[locale]/route.ts`  | Saves the language you switch to                                                                                                               |
-| `tests/locale-routing.test.mjs`   | Node.js tests for the language routing                                                                                                         |
-| `next.config.mjs`                 | `experimental: { goRoutes: true }` and `turbopack: { root: import.meta.dirname }`. Names no adapter                                            |
-| `go.mod`                          | `replace next/go => ./node_modules/next/go`: the Go package Next.js ships, read from the install                                               |
-| `pnpm-workspace.yaml`             | `nodeLinker: hoisted`, so `node_modules/next/go` is at the path `go.mod` names on every platform                                               |
+| File                              | What it does                                                                                                                                                                                                      |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/api/identicon/route.go`      | `GET` handler. Reads `seed`, trims it, and draws a 5×5 symmetric identicon as a PNG. Sets `X-Go-Version` and `X-Go-Target` from the Go runtime                                                                    |
+| `app/api/identicon/route_test.go` | Go tests for the handler                                                                                                                                                                                          |
+| `proxy.go`                        | The Go Proxy. On `/`, reads the `locale` cookie or `Accept-Language`, and for Japanese redirects to `/ja` with `307`, keeping the query string. `/en` saves English in the cookie and redirects to `/` with `308` |
+| `proxy_test.go`                   | Go tests for the Proxy                                                                                                                                                                                            |
+| `app/(english)/`, `app/ja/`       | The two prerendered pages                                                                                                                                                                                         |
+| `app/language/[locale]/route.ts`  | Saves the language you switch to                                                                                                                                                                                  |
+| `tests/locale-routing.test.mjs`   | Node.js tests for the language routing                                                                                                                                                                            |
+| `next.config.mjs`                 | `experimental: { goRoutes: true }` and `turbopack: { root: import.meta.dirname }`. Names no adapter                                                                                                               |
+| `go.mod`                          | `replace next/go => ./node_modules/next/go`: the Go package Next.js ships, read from the install                                                                                                                  |
+| `pnpm-workspace.yaml`             | `nodeLinker: hoisted`, so `node_modules/next/go` is at the path `go.mod` names on every platform                                                                                                                  |
 
 The handler's rules: the seed is trimmed and must be 1 to 64 Unicode code points. An empty or longer seed answers `400` with `{"error":"invalid_seed"}`. Every answer carries `Cache-Control: no-store`.
 
@@ -160,7 +160,7 @@ The README deploys it on Arkor: import `arkorlab/upwind`, choose the Next.js pre
 
 ## This website
 
-[www.stayingupwind.com](https://www.stayingupwind.com) — the home page and every page of these docs — is an Upwind app in [`web-site/`](https://github.com/arkorlab/upwind/tree/main/web-site). It was written by `create-upwind`, and it is built by `upwind build` and served from the bundle that build writes: the adapter these pages describe is the adapter that ships them.
+[www.stayingupwind.com](https://www.stayingupwind.com) — the home page and every page of these docs — is an Upwind app in [`web-site/`](https://github.com/arkorlab/upwind/tree/main/web-site). It was written by `create-upwind`, and it is built by `upwind build` and served from the bundle that build writes.
 
 It is the example to read for an app on the **npm release**. Unlike the rest of the repository, it depends on the published packages, not the code beside it:
 
@@ -198,7 +198,7 @@ pnpm exec next dev
 
 The site asks for `next` `^16.5.0` and installs Upwind 0.4.0 from npm, so until the next release both of its scripts meet a 0.4.0 problem: `pnpm dev` [stops at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040), and a local `pnpm build` stops with the [Next.js 16.5 patch error](/docs/resources/release-status#nextjs-165-and-the-040-adapter). The site reads no storage, so `pnpm exec next dev` serves it as it is; a production build of it runs on Vercel, which leaves the adapter out.
 
-It deploys in two places from the same commit. Arkor builds `main` with root directory `web-site`, `pnpm install --frozen-lockfile` and `pnpm build`, and serves `.arkor/`. Vercel builds it too, with its own `next build`; [Deploy on Vercel](/docs/deploy/vercel) explains how one config serves both.
+It deploys in two places from the same commit. Arkor builds `main` with root directory `web-site`, `pnpm install --frozen-lockfile` and `pnpm build`, and serves `.arkor/` — settings on Arkor's side, which the site's README records; nothing in the repository deploys it. Vercel builds it too, with its own `next build`; [Deploy on Vercel](/docs/deploy/vercel) explains how one config serves both.
 
 [Contributing](/docs/resources/contributing#write-documentation) covers changing these docs.
 
@@ -208,28 +208,28 @@ It deploys in two places from the same commit. Arkor builds `main` with root dir
 
 They are still the most direct place to see the smallest app that uses a feature:
 
-| Fixture                              | What it covers                                                                                               |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `next-minimal`                       | An app on the Node.js runtime, reaching every patch to Next.js's output                                      |
-| `next-edge`                          | A route with `runtime = 'edge'` and the deprecated `middleware.js`, each importing the same `.wasm`          |
-| `next-edge-instrumentation`          | Host instrumentation composed with the project's own `instrumentation.js`, across Edge and Node.js Functions |
-| `next-edge-instrumentation-baseline` | The same app with Edge host instrumentation left off, as a baseline                                          |
-| `next-edge-instrumentation-no-own`   | The same app with no project hook                                                                            |
-| `next-external-output`               | A `distDir` outside the project, in an npm workspace                                                         |
-| `next-large-prerender-bodies`        | 60 pages of 1 MiB each, kept out of the Function so it stays under the size limit                            |
-| `next-use-cache-concurrency`         | Two requests reading one `"use cache"` entry at once, in one isolate                                         |
-| `next-local`                         | An app served on a local stack as it is deployed, and probed                                                 |
-| `next-workflow`                      | The Workflow SDK: a workflow with steps and a sleep, started from a Route Handler                            |
-| `durable-objects`                    | A Durable Object class with SQLite storage and RPC                                                           |
-| `next-websocket`                     | WebSocket Route Handlers                                                                                     |
-| `next-rust-routes`                   | Rust Route Handlers                                                                                          |
-| `next-go-routes`                     | Go Route Handlers                                                                                            |
-| `next-go-proxy`                      | A Go Proxy                                                                                                   |
-| `next-webpack`                       | A `next build --webpack`                                                                                     |
-| `next-native`                        | `upwind build --target=node`, started with plain Node.js and with `upwind start`                             |
-| `next-twoslash`                      | Twoslash, which runs TypeScript inside a Function, against Next.js's own expectations                        |
+| Fixture                              | What it covers                                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `next-minimal`                       | An app on the Node.js runtime, reaching every patch to Next.js's output                                             |
+| `next-edge`                          | A route with `runtime = 'edge'` and the deprecated `middleware.js`, each importing the same `.wasm`                 |
+| `next-edge-instrumentation`          | Host instrumentation composed with the project's own `instrumentation.js`, across Edge and Node.js Functions        |
+| `next-edge-instrumentation-baseline` | The same app with Edge host instrumentation left off, as a baseline                                                 |
+| `next-edge-instrumentation-no-own`   | The same app with no project hook                                                                                   |
+| `next-external-output`               | A `distDir` outside the project, in an npm workspace                                                                |
+| `next-large-prerender-bodies`        | 60 pages of 1 MiB each, kept out of the Function so it stays under the size limit                                   |
+| `next-use-cache-concurrency`         | Two requests reading one `"use cache"` entry at once, in one isolate                                                |
+| `next-local`                         | An app served on a local stack as it is deployed, and probed                                                        |
+| `next-workflow`                      | The Workflow SDK: a workflow with steps and a sleep, started from a Route Handler                                   |
+| `durable-objects`                    | A Durable Object class with SQLite storage and RPC, which `pnpm check:durable-objects` runs without a Next.js build |
+| `next-websocket`                     | WebSocket Route Handlers                                                                                            |
+| `next-rust-routes`                   | Rust Route Handlers                                                                                                 |
+| `next-go-routes`                     | Go Route Handlers                                                                                                   |
+| `next-go-proxy`                      | A Go Proxy                                                                                                          |
+| `next-webpack`                       | A `next build --webpack`                                                                                            |
+| `next-native`                        | `upwind build --target=node`, started with plain Node.js and with `upwind start`                                    |
+| `next-twoslash`                      | Twoslash, which runs TypeScript inside a Function, against Next.js's own expectations                               |
 
-Like the examples, the fixtures sit outside the pnpm workspace: a workspace package would be pinned to the one Next.js the workspace uses, and the matrix exists to build each fixture with every Next.js in the supported range. `pnpm check:matrix`, from the repository root, runs it. Most fixtures name a Next.js the matrix replaces, and many have no `dev` script at all; they are run by `tools/next-matrix`, not by hand. Several cover next-release features: WebSockets, Rust, Go, webpack, the Node.js target, large prerendered bodies and Edge host instrumentation.
+Like the examples, the fixtures sit outside the pnpm workspace: a workspace package would be pinned to the one Next.js the workspace uses, and the matrix exists to build each fixture with every Next.js in the supported range. `pnpm check:matrix`, from the repository root, runs it. Most fixtures name a Next.js the matrix replaces, and none has a `dev` script; they are run by `tools/next-matrix` and CI's own checks, not by hand. Several cover next-release features: WebSockets, Rust, Go, webpack, the Node.js target, large prerendered bodies and Edge host instrumentation.
 
 ## Related
 
