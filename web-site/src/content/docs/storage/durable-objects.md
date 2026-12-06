@@ -33,7 +33,7 @@ Add a Durable Object to this Next.js app, run locally by Upwind.
 1. Confirm `package.json` has `upwind` and `@stayingupwind/adapter` (dev dependencies) and `@stayingupwind/sdk`, all at the same version; install what is missing with this project's package manager.
 2. Create `src/objects/counter.ts` exporting `class Counter extends DurableObject` (import `DurableObject` from `cloudflare:workers`). In the constructor, call `super(ctx, env)` and create a table with `ctx.storage.sql.exec('create table if not exists counter (value integer not null)')`, inserting a `0` row when it is empty. Add a method `increment(): number` that adds one and returns the new value with `this.ctx.storage.sql.exec<{ value: number }>('select value from counter').one().value`.
 3. Create `app/api/visits/route.ts` with a `POST` that gets `durableObject<Counter>('COUNTERS')` from `@stayingupwind/sdk` (with `import type { Counter }` — a type-only import), answers 503 when it is `undefined`, and otherwise returns `Response.json({ visits: await counters.getByName('home').increment() })`.
-4. If `next build` type-checks the project, keep it passing: exclude `src/objects` from the app's `tsconfig.json` and give that directory its own `tsconfig.json` with Cloudflare's types, or tell me what you chose.
+4. Keep `next build`'s type check passing: install `@cloudflare/workers-types` as a dev dependency and start `src/objects/counter.ts` with `/// <reference types="@cloudflare/workers-types" />`, keeping `skipLibCheck: true` in `tsconfig.json`, or tell me what you chose instead.
 5. Start the dev server with the registration in its environment: `UPWIND_DURABLE_OBJECTS='[{"name":"COUNTERS","module":"src/objects/counter.ts","className":"Counter"}]'` before the dev script (on Windows, set the variable in the shell first). Wait for `http://localhost:3000/__upwind/health` to answer 200, send `POST http://localhost:3000/api/visits` twice and confirm the count goes up by one. Stop the server.
 
 Do not put the registration in a `.env` file, and do not change other routes or configuration. Report the files you created, the counts you saw, and any line the dev server printed starting with `upwind:`.
@@ -44,6 +44,7 @@ Do not put the registration in a `.env` file, and do not change other routes or 
 A class is a module of your project that exports it by name and extends `DurableObject` from `cloudflare:workers`:
 
 ```ts title="src/objects/counter.ts"
+/// <reference types="@cloudflare/workers-types" />
 import { DurableObject } from 'cloudflare:workers';
 
 type Env = Record<string, unknown>; // the bindings the host gives the class
@@ -77,7 +78,7 @@ export class Counter extends DurableObject<Env> {
 - **Never import it as a value from Next.js code.** Use `import type`, as above. A value import would pull a module that imports `cloudflare:workers` into your app's bundle.
 
 :::note[Type-checking the class]
-`next build` type-checks the files your `tsconfig.json` includes, and `cloudflare:workers`, `DurableObjectState` and `SqlStorage` are not types a Next.js project knows. Cloudflare's [`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudflare/workers-types) declares them. Because its globals differ from the DOM's, the usual arrangement is a `tsconfig.json` of the class directory's own that uses it, and an `exclude` of that directory in the app's.
+`next build` type-checks your app, and the class is part of that check as soon as a route imports its type: an `exclude` in `tsconfig.json` does not keep out a file that an included one imports. `cloudflare:workers`, `DurableObjectState` and `SqlStorage` are not types a Next.js project knows; Cloudflare's [`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudflare/workers-types) declares them. Install it as a dev dependency, and start each class file with `/// <reference types="@cloudflare/workers-types" />`, as above. That adds Cloudflare's globals to the app's check beside the DOM's; where the two conflict is inside declaration files, which `skipLibCheck: true` (in a Next.js project's `tsconfig.json`) leaves unchecked.
 :::
 
 ## Register it
@@ -109,6 +110,10 @@ UPWIND_DURABLE_OBJECTS='[{"name":"COUNTERS","module":"src/objects/counter.ts","c
 - **Both commands read it.** `upwind dev` and `upwind build` run each class locally; `upwind build` (and any `next build` with the adapter) also builds each class into the deployment bundle.
 - **Put it in the command's environment, not in `.env`.** Local storage starts before Next.js loads `.env` files.
 - **Changing it needs a restart** of `upwind dev`. Editing a class, or anything it imports, restarts the dev server by itself.
+
+:::caution[`upwind build` 0.4.0 does not run local Durable Objects]
+In 0.4.0, `upwind build` builds each class into the bundle but cannot run them while pages prerender: it prints `upwind: could not prepare a local Durable Object; other local resources remain available:` and `upwind: failed to bridge Next cache module …: resource-cache-bridge: Next revalidateTag provider was not found`, and `durableObject()` answers `undefined` there. It is the bug behind [`upwind dev` stopping at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040), fixed on `main`, and the same preload works around it: put `NODE_OPTIONS='--import @stayingupwind/adapter'` in the build's environment beside `UPWIND_DURABLE_OBJECTS`.
+:::
 
 ### For a host
 
@@ -147,12 +152,12 @@ export async function post(room: string, text: string) {
 }
 ```
 
-| Namespace method                                                | What it does                                                                 |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `getByName(name, options?)`                                     | The stub of the object with this name, created on first use.                 |
-| `idFromName(name)`, `newUniqueId(options?)`, `idFromString(id)` | Make or parse an object id.                                                  |
-| `get(id, options?)`                                             | The stub of the object with this id.                                         |
-| `jurisdiction(jurisdiction)`                                    | The namespace restricted to `'eu'`, `'fedramp'`, `'fedramp-high'` or `'us'`. |
+| Namespace method                                                | What it does                                                                                                                                               |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getByName(name, options?)`                                     | The stub of the object with this name, created on first use.                                                                                               |
+| `idFromName(name)`, `newUniqueId(options?)`, `idFromString(id)` | Make or parse an object id.                                                                                                                                |
+| `get(id, options?)`                                             | The stub of the object with this id.                                                                                                                       |
+| `jurisdiction(jurisdiction)`                                    | The namespace restricted to `'eu'`, `'fedramp'`, `'fedramp-high'` or `'us'`. Locally it throws `Jurisdiction restrictions are not implemented in workerd.` |
 
 A stub has your class's public methods, called over RPC, and `fetch(request)`. `options.locationHint` places a new object near a region (`'wnam'`, `'enam'`, `'sam'`, `'weur'`, `'eeur'`, `'apac'`, `'apac-ne'`, `'apac-se'`, `'oc'`, `'afr'`, `'me'`); pass one only when you need it, since by default an object is placed near whoever first reaches it. See Cloudflare's [namespace API](https://developers.cloudflare.com/durable-objects/api/namespace/) and [data location](https://developers.cloudflare.com/durable-objects/reference/data-location/).
 
@@ -189,6 +194,7 @@ Route Handlers answering `POST` and Server Actions already run at request time.
 - **Each class runs in its own local Worker**, `upwind-object-<NAME>`, with a SQLite namespace kept in `.upwind/`. Objects keep their storage across restarts; deleting `.upwind/` deletes it.
 - **Starting does not construct an object.** The namespace is published; your first call runs the constructor.
 - **Edits restart the dev server.** A change to the class or to anything it imports — including TypeScript path aliases and package `imports`/`exports`, even ones not generated yet — restarts `upwind dev` and keeps the stored data.
+- **An error a method throws does not reach your route as itself.** Under 0.4.0's `upwind dev`, a method called from your app that throws or rejects fails the call with `The expression evaluated to a falsy value: (typeHeader === "Promise")`, the local runtime's, instead of the class's own error. Catch inside the class, and return what the caller needs to know.
 - **A broken class does not take the rest down.** If a class fails to bundle or start, `upwind dev` prints `upwind: could not prepare a local Durable Object; other local resources remain available:` with the reason, keeps the database, KV and bucket, keeps the other healthy namespaces, and keeps watching the broken source so a fix restarts it.
 - **A registration named like a default store** (say `UPWIND_KV`) keeps its name. The default store moves to an alias of its own, with its data and with the SDK's default export still finding it.
 - **A plain `next dev` publishes nothing**, so `durableObject()` answers `undefined` and the default export throws.

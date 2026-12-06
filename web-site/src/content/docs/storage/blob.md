@@ -12,7 +12,7 @@ import bucket from '@stayingupwind/sdk/blob';
 export async function GET(_request: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const object = await bucket.get((await params).key.join('/'));
   if (object === null) return new Response('Not found', { status: 404 });
-  return new Response(object.body, {
+  return new Response(object.body as ReadableStream, {
     headers: { 'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream' },
   });
 }
@@ -33,8 +33,8 @@ The SDK calls it `blob`, not `r2`, because what your app does is keep blobs; whi
 Add file uploads to this Next.js app, stored in Upwind's built-in object storage.
 
 1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing.
-2. Create `app/uploads/page.tsx`: a Server Component that awaits `connection()` from `next/server`, lists `bucket.list({ prefix: 'uploads/' })` (default export of `@stayingupwind/sdk/blob`, imported as `bucket`) and links each object to `/files/<key>`. Add a form with `<input type="file" name="file">` whose Server Action (`'use server'`) takes `formData.get('file')`, rejects anything that is not a non-empty `File`, stores it with `bucket.put('uploads/' + crypto.randomUUID() + '-' + safeName, file, { httpMetadata: { contentType: file.type || 'application/octet-stream' } })` where `safeName` keeps only `[A-Za-z0-9._-]` of `file.name`, and calls `revalidatePath('/uploads')`.
-3. Create `app/files/[...key]/route.ts` with a `GET` that joins the awaited `params.key` with `/`, calls `bucket.get(key, { onlyIf: request.headers, range: request.headers })`, answers 404 for `null`; when the result has no `body`, 412 if the request sent `If-Match` or `If-Unmodified-Since` and 304 otherwise; and otherwise a `Response` of `object.body` with headers from `object.writeHttpMetadata(headers)`, `etag: object.httpEtag`, and, when the request has a `Range` header and `object.range` is set, status 206 with a `content-range` header (handle both `{ offset, length }` and `{ suffix }` ranges).
+2. Create `app/uploads/page.tsx`: a Server Component that awaits `connection()` from `next/server`, lists `bucket.list({ prefix: 'uploads/' })` (default export of `@stayingupwind/sdk/blob`, imported as `bucket`) and links each object to `/files/<key>`. Add a form with `<input type="file" name="file">` whose Server Action (`'use server'`) takes `formData.get('file')`, rejects anything that is not a non-empty `File`, stores it with `bucket.put('uploads/' + crypto.randomUUID() + '-' + safeName, await file.arrayBuffer(), { httpMetadata: { contentType: file.type || 'application/octet-stream' } })` where `safeName` keeps only `[A-Za-z0-9._-]` of `file.name`, and calls `revalidatePath('/uploads')`.
+3. Create `app/files/[...key]/route.ts` with a `GET` that joins the awaited `params.key` with `/`, calls `bucket.get(key, { onlyIf: request.headers as never, range: request.headers as never })`, answers 404 for `null`; when the result has no `body`, 412 if the request sent `If-Match` or `If-Unmodified-Since` and 304 otherwise; and otherwise a `Response` of `object.body as ReadableStream` with headers from `object.writeHttpMetadata(headers as never)`, `etag: object.httpEtag`, and, when the request has a `Range` header and `object.range` is set, status 206 with a `content-range` header (handle both `{ offset, length }` and `{ suffix }` ranges). Keep the casts: the bucket's types are Cloudflare's, not the DOM's, and the build's type check refuses the code without them.
 4. Leave Next.js's Server Action body limit at its default (1 MB) unless I say otherwise, and say so in your report.
 5. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/uploads` and confirm 200, then fetch `http://localhost:3000/files/does-not-exist` and confirm 404. Stop the server.
 
@@ -52,7 +52,7 @@ The default export resolves on first use, following [the same rule as `db`](/doc
 
 ## Upload from a form
 
-A Server Action receives the file as a `File`, which `put` accepts as it is:
+A Server Action receives the file as a `File`. Hand `put` its bytes, which the form has already brought into memory (a `File` itself works at run time, but the bucket's types are Cloudflare's, whose `Blob` is not the DOM's, so the type check refuses it):
 
 ```tsx title="app/avatar/page.tsx"
 import bucket from '@stayingupwind/sdk/blob';
@@ -64,7 +64,7 @@ async function upload(formData: FormData) {
   if (!(file instanceof File) || file.size === 0) return;
   if (!file.type.startsWith('image/')) throw new Error('Choose an image');
 
-  await bucket.put(`avatars/${crypto.randomUUID()}`, file, {
+  await bucket.put(`avatars/${crypto.randomUUID()}`, await file.arrayBuffer(), {
     httpMetadata: { contentType: file.type, cacheControl: 'public, max-age=31536000, immutable' },
     customMetadata: { originalName: file.name },
   });
@@ -138,11 +138,13 @@ import bucket from '@stayingupwind/sdk/blob';
 
 export async function GET(request: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const key = (await params).key.join('/');
-  const object = await bucket.get(key, { onlyIf: request.headers, range: request.headers });
+  // `as never`: the bucket's types are Cloudflare's, and its `Headers` is not the DOM's.
+  const conditions = request.headers as never;
+  const object = await bucket.get(key, { onlyIf: conditions, range: conditions });
   if (object === null) return new Response('Not found', { status: 404 });
 
   const headers = new Headers();
-  object.writeHttpMetadata(headers); // content-type, cache-control, … as stored
+  object.writeHttpMetadata(headers as never); // content-type, cache-control, … as stored
   headers.set('etag', object.httpEtag);
 
   // A condition kept the body back. If-Match or If-Unmodified-Since failed: 412.
@@ -159,11 +161,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
     const start = 'suffix' in range ? object.size - range.suffix : (range.offset ?? 0);
     const length = 'suffix' in range ? range.suffix : (range.length ?? object.size - start);
     headers.set('content-range', `bytes ${start}-${start + length - 1}/${object.size}`);
-    return new Response(object.body, { status: 206, headers });
+    return new Response(object.body as ReadableStream, { status: 206, headers });
   }
-  return new Response(object.body, { headers });
+  return new Response(object.body as ReadableStream, { headers });
 }
 ```
+
+- **The casts are for TypeScript only.** The SDK hands out Cloudflare's own types (`@cloudflare/workers-types`), whose `Headers` and `ReadableStream` are not the DOM's that `Request` and `Response` use in a Next.js app, so `next build` refuses the code without them. At run time they are the same objects.
 
 - **`writeHttpMetadata(headers)`** writes the stored `contentType`, `contentLanguage`, `contentDisposition`, `contentEncoding`, `cacheControl` and `cacheExpiry` as their HTTP headers.
 - **`httpEtag`** is the ETag quoted for HTTP; `etag` is the same value unquoted.
@@ -301,14 +305,15 @@ Two more limits apply before R2's: Next.js's Server Action body limit (1 MB by d
 
 ## Troubleshooting
 
-| You see                                                                          | Why                                                                                                          | Fix                                                                                  |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `` `blob` found no storage published in this run, … ``                           | The code runs under a plain `next dev`, `next build`, a test runner, or a deploy's build while prerendering. | Use `upwind dev` and `upwind build`; read at request time in a deployment.           |
-| `` `blob` found 2 R2 buckets published — … — and will not choose between them `` | Two buckets are published.                                                                                   | Use `blob('NAME')`.                                                                  |
-| `put` refuses a stream                                                           | Its length is not known.                                                                                     | Pass `await request.arrayBuffer()`, the `File`, or use a multipart upload.           |
-| A Server Action upload fails for larger files                                    | Next.js's 1 MB Server Action body limit.                                                                     | Raise `experimental.serverActions.bodySizeLimit`, or upload through a Route Handler. |
-| Files download instead of displaying, or display as text                         | No `contentType` was stored.                                                                                 | Pass `httpMetadata.contentType` to `put`, and serve with `writeHttpMetadata`.        |
-| `list` objects have no `httpMetadata`                                            | It is left out unless asked for.                                                                             | Pass `include: ['httpMetadata', 'customMetadata']`.                                  |
+| You see                                                                                                                                                              | Why                                                                                                          | Fix                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `` `blob` found no storage published in this run, … ``                                                                                                               | The code runs under a plain `next dev`, `next build`, a test runner, or a deploy's build while prerendering. | Use `upwind dev` and `upwind build`; read at request time in a deployment.                   |
+| `` `blob` found 2 R2 buckets published — … — and will not choose between them ``                                                                                     | Two buckets are published.                                                                                   | Use `blob('NAME')`.                                                                          |
+| `TypeError: Provided readable stream must have a known length (request/response body or readable half of FixedLengthStream)` from `put`                              | The stream's length is not known.                                                                            | Pass `await request.arrayBuffer()` or `await file.arrayBuffer()`, or use a multipart upload. |
+| A Server Action upload fails for larger files                                                                                                                        | Next.js's 1 MB Server Action body limit.                                                                     | Raise `experimental.serverActions.bodySizeLimit`, or upload through a Route Handler.         |
+| Files download instead of displaying, or display as text                                                                                                             | No `contentType` was stored.                                                                                 | Pass `httpMetadata.contentType` to `put`, and serve with `writeHttpMetadata`.                |
+| `list` objects have empty `httpMetadata` and `customMetadata`                                                                                                        | They are left out unless asked for.                                                                          | Pass `include: ['httpMetadata', 'customMetadata']`.                                          |
+| `Argument of type 'Headers' is not assignable …` or `Argument of type 'ReadableStream<any>' is not assignable to parameter of type 'BodyInit …'` from the type check | The bucket's types are Cloudflare's, not the DOM's.                                                          | Cast where they meet, as in [Serve a file](#serve-a-file).                                   |
 
 ## Related
 

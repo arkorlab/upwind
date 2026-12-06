@@ -48,21 +48,21 @@ export UPWIND_AI_BINDINGS='["INFERENCE"]'
 pnpm dev
 ```
 
-- **Names** match `^[A-Za-z_$][\w$]{0,63}$`, do not start with `arkor_` in any case, are unique, and are not the name of a registered Durable Object or Cloudflare Workflow. A bad declaration publishes no AI and keeps everything else: `upwind: could not declare local AI bindings (TypeError: UPWIND_AI_BINDINGS contains an invalid or duplicate name: <name>)`, or `… must be a JSON array of binding names` when it is not an array of strings.
+- **Names** match `^[A-Za-z_$][\w$]{0,63}$`, do not start with `arkor_` in any case, are unique, and are not the name of a registered Durable Object (or, from the next release, Cloudflare Workflow). A bad declaration publishes no AI and keeps everything else: `upwind: could not declare local AI bindings (TypeError: UPWIND_AI_BINDINGS contains an invalid or duplicate name: <name>)`, or `… must be a JSON array of binding names` when it is not an array of strings.
 - **Put it in the environment of the command**, not in `.env`: `upwind dev` reads it when it starts, before Next.js loads `.env` files.
 - **`upwind dev` and `upwind build` both read it**, so code that imports the default export finds exactly one AI binding in both.
 - **Declaring connects nothing.** No login, no model call and no catalogue lookup happens at startup.
 
 ## What a call does
 
-| How you run                                 | What `ai.run(…)` does                                                                                                                                                            |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No `UPWIND_AI_BINDINGS`                     | Nothing is published: `ai('INFERENCE')` is `undefined`, and the default export throws `` `ai` found no AI binding among the storage published in this run, … ``.                 |
-| `upwind dev` with `UPWIND_AI_BINDINGS`      | Throws `Workers AI is disabled locally; declare UPWIND_AI_BINDINGS and use upwind dev --remote-ai with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN`. There is no local model. |
-| `upwind dev --remote-ai` with credentials   | Runs the model on your Cloudflare account.                                                                                                                                       |
-| `upwind dev --remote-ai`, connection failed | Throws `Workers AI could not connect locally; check CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and permissions, then restart upwind dev --remote-ai`.                           |
-| `upwind build` with `UPWIND_AI_BINDINGS`    | Throws the "disabled locally" error. A build never runs a model, even with `--remote-ai` in another process.                                                                     |
-| A deployment whose host publishes AI        | Runs the model on the host's account.                                                                                                                                            |
+| How you run                                                        | What `ai.run(…)` does                                                                                                                                                            |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No `UPWIND_AI_BINDINGS`                                            | Nothing is published: `ai('INFERENCE')` is `undefined`, and the default export throws `` `ai` found no AI binding among the storage published in this run, … ``.                 |
+| `upwind dev` with `UPWIND_AI_BINDINGS`                             | Throws `Workers AI is disabled locally; declare UPWIND_AI_BINDINGS and use upwind dev --remote-ai with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN`. There is no local model. |
+| `upwind dev --remote-ai` with credentials                          | Runs the model on your Cloudflare account.                                                                                                                                       |
+| `upwind dev --remote-ai`, credentials missing or connection failed | Throws `Workers AI could not connect locally; check CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and permissions, then restart upwind dev --remote-ai`.                           |
+| `upwind build` with `UPWIND_AI_BINDINGS`                           | Throws the "disabled locally" error. A build never runs a model, even with `--remote-ai` in another process.                                                                     |
+| A deployment whose host publishes AI                               | Runs the model on the host's account.                                                                                                                                            |
 
 Database, KV, bucket and Durable Objects stay available in every case.
 
@@ -77,7 +77,7 @@ pnpm dev --remote-ai
 
 - **The session** is Wrangler's remote-binding session to Workers AI on your account. It has 15 seconds to connect. It is closed when `upwind dev` stops or restarts.
 - **The credentials** are read from `upwind dev`'s environment when it starts, and removed from it before your app is loaded, so your code does not find them in `process.env` (unless a `.env` file sets them again). They reach only the session.
-- **Both must be set**, or `upwind dev` prints `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available` and AI calls answer with the "disabled" error.
+- **Both must be set**, or `upwind dev` prints `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available` and AI calls answer with the "could not connect" error.
 - **If the session cannot start** — a wrong token, a missing permission, no network — `upwind dev` prints `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`. The provider's own error is not printed, because it can contain the token.
 - **`--remote-ai` without `UPWIND_AI_BINDINGS`** connects nothing.
 - **Every call is billed** to the account. Keep `--remote-ai` for when you need real output; use a double in tests and CI (see [Test without Workers AI](#test-without-workers-ai)).
@@ -116,7 +116,10 @@ import ai from '@stayingupwind/sdk/ai';
 export async function POST(request: Request) {
   const { prompt } = (await request.json()) as { prompt: string };
   const stream = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt, stream: true });
-  return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+  // The cast is for TypeScript: the SDK's `ReadableStream` type is Cloudflare's, not the DOM's.
+  return new Response(stream as ReadableStream, {
+    headers: { 'content-type': 'text/event-stream' },
+  });
 }
 ```
 
@@ -137,7 +140,7 @@ The binding is an inference capability, not Cloudflare's whole `Ai` object. It h
 | `inputs` not a string, an object, binary data or a stream                                      | `AI inputs must be a string, object, binary or stream`                                                    |
 | A model Cloudflare's public catalogue does not list                                            | `Unknown public Workers AI model`                                                                         |
 
-These are the local checks; a host makes its own, and decides which models it supports. Locally, `@cf/moonshotai/kimi-k2.5` is accepted as `@cf/moonshotai/kimi-k2.6`, the name Cloudflare keeps it under.
+These are the local checks. The first three are the SDK's, made before anything else. The others are made by the local inference worker once a `--remote-ai` session is connected; until then a call answers the "disabled" or "could not connect" error instead. A Durable Object's binding reaches that worker without the SDK, so in an object only the argument count is checked before that error. A host makes its own checks, and decides which models it supports. Locally, `@cf/moonshotai/kimi-k2.5` is accepted as `@cf/moonshotai/kimi-k2.6`, the name Cloudflare keeps it under.
 
 ## In a Durable Object
 
@@ -155,7 +158,7 @@ export class Assistant extends DurableObject<Env> {
 }
 ```
 
-The same rules and errors apply there.
+The local inference worker's rules and errors apply there; the SDK's own checks do not (see [What the capability refuses](#what-the-capability-refuses)).
 
 ## Test without Workers AI
 
@@ -192,15 +195,15 @@ A host that offers Workers AI publishes the binding under a name in each Functio
 
 ## Troubleshooting
 
-| You see                                                                   | Why                                                                   | Fix                                                                                                     |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `Workers AI is disabled locally; …`                                       | The binding is declared and `--remote-ai` is off, or this is a build. | Run `upwind dev --remote-ai` with credentials; call models at request time only.                        |
-| `Workers AI could not connect locally; …`                                 | `--remote-ai` was asked for and the session did not start.            | Check the account ID, the token and its permissions; restart `upwind dev --remote-ai`.                  |
-| `` `ai` found no storage published in this run, … ``                      | A plain `next dev`, `next build` or test runner.                      | Use `upwind dev`; in tests, pass a double.                                                              |
-| `` `ai` found no AI binding among the storage published in this run, … `` | `UPWIND_AI_BINDINGS` is not set in the command's environment.         | Set it there, not in `.env`.                                                                            |
-| `` `ai` found 2 AI bindings published — … ``                              | Two names were declared.                                              | Use `ai('NAME')`.                                                                                       |
-| `upwind: could not declare local AI bindings (…)`                         | The declaration is not an array of valid, unused names.               | Fix the JSON.                                                                                           |
-| `Unknown public Workers AI model`                                         | A typo, a retired model, or a private one.                            | Check the name in [Cloudflare's model catalogue](https://developers.cloudflare.com/workers-ai/models/). |
+| You see                                                                   | Why                                                                                         | Fix                                                                                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `Workers AI is disabled locally; …`                                       | The binding is declared and `--remote-ai` is off, or this is a build.                       | Run `upwind dev --remote-ai` with credentials; call models at request time only.                        |
+| `Workers AI could not connect locally; …`                                 | `--remote-ai` was asked for and the session did not start, or the credentials were not set. | Check the account ID, the token and its permissions; restart `upwind dev --remote-ai`.                  |
+| `` `ai` found no storage published in this run, … ``                      | A plain `next dev`, `next build` or test runner.                                            | Use `upwind dev`; in tests, pass a double.                                                              |
+| `` `ai` found no AI binding among the storage published in this run, … `` | `UPWIND_AI_BINDINGS` is not set in the command's environment.                               | Set it there, not in `.env`.                                                                            |
+| `` `ai` found 2 AI bindings published — … ``                              | Two names were declared.                                                                    | Use `ai('NAME')`.                                                                                       |
+| `upwind: could not declare local AI bindings (…)`                         | The declaration is not an array of valid, unused names.                                     | Fix the JSON.                                                                                           |
+| `Unknown public Workers AI model`                                         | A typo, a retired model, or a private one.                                                  | Check the name in [Cloudflare's model catalogue](https://developers.cloudflare.com/workers-ai/models/). |
 
 ## Related
 

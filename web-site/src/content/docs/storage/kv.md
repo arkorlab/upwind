@@ -108,7 +108,7 @@ export async function forget(key: string) {
 }
 ```
 
-`put(key, value, options?)` stores a `string`, an `ArrayBuffer`, an `ArrayBufferView` (such as a `Uint8Array`) or a `ReadableStream`. JSON is yours to serialise: `put` does not stringify an object. It replaces whatever the key held, metadata and expiry included.
+`put(key, value, options?)` stores a `string`, an `ArrayBuffer`, an `ArrayBufferView` (such as a `Uint8Array`) or a `ReadableStream`. JSON is yours to serialise: `put` does not stringify an object, and throws a `TypeError` for one. It replaces whatever the key held, metadata and expiry included.
 
 | `put` option    | Type                        | What it does                                                                                                   |
 | --------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -151,15 +151,15 @@ Design keys for the prefixes you will list by: `session:<user>:<id>` lists one u
 
 KV and [the database](/docs/storage/database) are both always there. They are good at different things:
 
-|                                      | KV                                                   | Database (D1)                   |
-| ------------------------------------ | ---------------------------------------------------- | ------------------------------- |
-| Shape                                | A value per key                                      | Tables, queried with SQL        |
-| Reads                                | Fast and cached close to visitors                    | Every read reaches the database |
-| Writes                               | Seen everywhere within about a minute when deployed  | Seen by the next read           |
-| The same key written often           | Cloudflare allows about one write per second per key | Fine                            |
-| Several changes at once              | No transactions                                      | `batch` is one transaction      |
-| Find by something other than the key | Only by prefix                                       | Any `where` clause              |
-| Cached pages follow writes           | No: revalidate yourself                              | Yes, in a Server Action         |
+|                                      | KV                                                   | Database (D1)                            |
+| ------------------------------------ | ---------------------------------------------------- | ---------------------------------------- |
+| Shape                                | A value per key                                      | Tables, queried with SQL                 |
+| Reads                                | Fast and cached close to visitors                    | Every read reaches the database          |
+| Writes                               | Seen everywhere within about a minute when deployed  | Seen by the next read                    |
+| The same key written often           | Cloudflare allows about one write per second per key | Fine                                     |
+| Several changes at once              | No transactions                                      | `batch` is one transaction               |
+| Find by something other than the key | Only by prefix                                       | Any `where` clause                       |
+| Cached pages follow writes           | No: revalidate yourself                              | Yes, in a Server Action or Route Handler |
 
 Use KV for what is read everywhere and changed rarely: configuration, flags, rendered fragments, lookups, sessions. Use the database for counters, anything you query by more than its key, and anything that must be consistent the moment it is written.
 
@@ -256,14 +256,14 @@ Upwind adds: one local namespace (`UPWIND_KV`), and binding names in `deploy.sto
 
 ## Troubleshooting
 
-| You see                                                                              | Why                                                                                                          | Fix                                                                        |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `` `kv` found no storage published in this run, … ``                                 | The code runs under a plain `next dev`, `next build`, a test runner, or a deploy's build while prerendering. | Use `upwind dev` and `upwind build`; read at request time in a deployment. |
-| `` `kv` found no KV namespace among the storage published in this run, which is … `` | Storage is published, but no KV namespace.                                                                   | Add `{ <NAME>: 'kv' }` to `deploy.storage`, or ask your host for one.      |
-| `` `kv` found 2 KV namespaces published — … — and will not choose between them ``    | Two namespaces are published.                                                                                | Use `kv('NAME')`.                                                          |
-| `get` returns `null` right after a `put`, only when deployed                         | KV is eventually consistent.                                                                                 | Read back from the request that wrote, or keep the value in the database.  |
-| `get` returns an object as `"[object Object]"`                                       | It was `put` without `JSON.stringify`.                                                                       | Stringify on `put`, read with `'json'`.                                    |
-| A cached page still shows the old value                                              | KV writes revalidate nothing.                                                                                | `cacheTag` the reading scope and `revalidateTag` after the write.          |
+| You see                                                                                                    | Why                                                                                                          | Fix                                                                        |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `` `kv` found no storage published in this run, … ``                                                       | The code runs under a plain `next dev`, `next build`, a test runner, or a deploy's build while prerendering. | Use `upwind dev` and `upwind build`; read at request time in a deployment. |
+| `` `kv` found no KV namespace among the storage published in this run, which is … ``                       | Storage is published, but no KV namespace.                                                                   | Add `{ <NAME>: 'kv' }` to `deploy.storage`, or ask your host for one.      |
+| `` `kv` found 2 KV namespaces published — … — and will not choose between them ``                          | Two namespaces are published.                                                                                | Use `kv('NAME')`.                                                          |
+| `get` returns `null` right after a `put`, only when deployed                                               | KV is eventually consistent.                                                                                 | Read back from the request that wrote, or keep the value in the database.  |
+| `TypeError: KV put() accepts only strings, ArrayBuffers, ArrayBufferViews, and ReadableStreams as values.` | An object was passed to `put` without `JSON.stringify`.                                                      | Stringify on `put`, read with `'json'`.                                    |
+| A cached page still shows the old value                                                                    | KV writes revalidate nothing.                                                                                | `cacheTag` the reading scope and `revalidateTag` after the write.          |
 
 ## Related
 
