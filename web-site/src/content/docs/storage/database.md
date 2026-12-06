@@ -26,16 +26,16 @@ export async function postBySlug(slug: string) {
 
 - **No account, no setup.** The local database exists as soon as `upwind dev` starts. It is empty: you create your tables (see [Create your tables](#create-your-tables)).
 
-:::prompt{title="Add a database-backed list to this app" description="Paste into a coding agent in an app that runs `upwind dev`. It creates a table, a page that lists rows and a Server Action that adds one, and checks both."}
-Add a small database-backed feature to this Next.js app using Upwind's built-in D1 database.
+:::prompt{title="Add a database-backed list to this app" description="Paste into a coding agent in an app that runs `upwind dev` and has sign-in. It creates a table, a page that lists the signed-in user's notes and a Server Action that adds one, and checks both."}
+Add a small database-backed feature to this Next.js app using Upwind's built-in D1 database: notes that each signed-in user keeps for themselves.
 
-1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing.
-2. Create `lib/schema.ts` exporting `ensureSchema()`: a memoised promise that runs `db.batch([...])` with `create table if not exists notes (id integer primary key autoincrement, body text not null, created_at text not null default (datetime('now')))`. Import `db` as the default export of `@stayingupwind/sdk/db`. If the batch fails, forget the promise so the next call tries again.
-3. Create `app/notes/page.tsx`: a Server Component that awaits `connection()` from `next/server`, awaits `ensureSchema()`, reads `select id, body, created_at from notes order by id desc` with `.all<…>()`, and lists the rows. Add a form whose action is a Server Action (`'use server'`) that trims `formData.get('body')`, ignores an empty value, awaits `ensureSchema()`, inserts it with `db.prepare('insert into notes (body) values (?)').bind(body).run()`, and calls `revalidatePath('/notes')`.
-4. Always bind values with `.bind()`; never build SQL from user input.
-5. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/notes` and confirm it answers 200. Stop the server.
+1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing. Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first.
+2. Create `lib/schema.ts` exporting `ensureSchema()`: a memoised promise that runs `db.batch([...])` with `create table if not exists notes (id integer primary key autoincrement, user_id text not null, body text not null, created_at text not null default (datetime('now')))` and `create index if not exists notes_user on notes (user_id, id)`. Import `db` as the default export of `@stayingupwind/sdk/db`. If the batch fails, forget the promise so the next call tries again.
+3. Create `app/notes/page.tsx`: a Server Component that awaits `connection()` from `next/server` and reads the session with `await auth.api.getSession({ headers: await headers() })` (`headers` from `next/headers`). Without a session it shows only a line asking the visitor to sign in. With one, it awaits `ensureSchema()`, reads `select id, body, created_at from notes where user_id = ? order by id desc` bound to `session.user.id` with `.all<…>()`, lists the rows, and shows a form whose action is a Server Action (`'use server'`). A Server Action is a public endpoint, so the action reads the session again itself and returns without writing when it is `null`; then it trims `formData.get('body')`, ignores an empty value, keeps at most 2,000 characters, awaits `ensureSchema()`, inserts it with `db.prepare('insert into notes (user_id, body) values (?, ?)').bind(session.user.id, body).run()`, and calls `revalidatePath('/notes')`.
+4. Always bind values with `.bind()`; never build SQL from user input. Take the user id from the session, never from the form.
+5. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables), then fetch `http://localhost:3000/notes` and confirm it answers 200 with no `<form` in the page. Stop the server.
 
-Do not change any other page, layout or configuration file, and do not add an ORM. Report the files you created and anything the dev server printed starting with `upwind:`.
+Do not change any other page, layout or configuration file, and do not add an ORM. Report the files you created and anything the dev server printed starting with `upwind:`, and tell me to sign in and open `/notes` to try it.
 :::
 
 ## Get the database
@@ -66,12 +66,21 @@ Every query starts with `db.prepare(sql)`, which returns a prepared statement. B
 'use server';
 
 import db from '@stayingupwind/sdk/db';
+import { headers } from 'next/headers';
+
+import { adminSession } from '@/lib/admin';
+
+// Each export is a public endpoint that anyone can call, so the ones that write check who is asking.
+async function requireAdmin() {
+  if ((await adminSession(await headers())) === null) throw new Error('Not allowed');
+}
 
 export async function countPosts() {
   return db.prepare('select count(*) as n from posts').first<number>('n');
 }
 
 export async function createPost(title: string, slug: string) {
+  await requireAdmin();
   const { meta } = await db
     .prepare('insert into posts (title, slug) values (?, ?)')
     .bind(title, slug)
@@ -80,6 +89,7 @@ export async function createPost(title: string, slug: string) {
 }
 
 export async function renamePost(id: number, title: string) {
+  await requireAdmin();
   const { meta } = await db
     .prepare('update posts set title = ? where id = ?')
     .bind(title, id)
@@ -89,6 +99,7 @@ export async function renamePost(id: number, title: string) {
 ```
 
 - **Always bind values.** `.bind(a, b)` fills the `?` placeholders in order; the values are never spliced into the SQL, so user input cannot change the statement. `.bind()` returns a new statement each time, so one prepared statement can be bound to different values.
+- **Check who is asking before a write.** The database answers your app, not the visitor, and a Server Action can be called by anyone who can reach the site. `adminSession()` comes from [Authentication](/docs/storage/auth#only-some-users); rows that belong to a user take that user's id from the session, as in [Check who is asking, where you write](/docs/storage/auth#check-who-is-asking-where-you-write).
 - **`T` is a type you assert**, not one D1 checks. Columns come back as JavaScript values: `integer` and `real` as `number`, `text` as `string`, `null` as `null`, a `blob` as an array of bytes.
 - **`.first(column)` on a missing column throws** `D1_COLUMN_NOTFOUND: Column not found (<column>)`.
 
@@ -261,7 +272,10 @@ When exactly one D1 database is published, Upwind ties `"use cache"` to it with 
 
 ```tsx title="app/posts/page.tsx"
 import db from '@stayingupwind/sdk/db';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+
+import { adminSession } from '@/lib/admin';
 
 async function postTitles() {
   'use cache';
@@ -273,6 +287,7 @@ async function postTitles() {
 
 async function addPost(formData: FormData) {
   'use server';
+  if ((await adminSession(await headers())) === null) throw new Error('Not allowed');
   const title = String(formData.get('title') ?? '').trim();
   if (title === '') return;
   // A write in a Server Action: postTitles() is refreshed behind the next request.

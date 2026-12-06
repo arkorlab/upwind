@@ -63,17 +63,20 @@ A Server Action receives the file as a `File`. Hand `put` its bytes, which the f
 import bucket from '@stayingupwind/sdk/blob';
 import { revalidatePath } from 'next/cache';
 
+import { currentUser } from '@/lib/session';
+
 // Not `image/*`: an SVG is an image that can carry script.
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
 
 async function upload(formData: FormData) {
   'use server';
+  const user = await currentUser(); // a Server Action is a public endpoint: sign-in first
   const file = formData.get('avatar');
   if (!(file instanceof File) || file.size === 0) return;
   if (!IMAGE_TYPES.includes(file.type))
     throw new Error('Choose a PNG, JPEG, GIF, WebP or AVIF image');
 
-  await bucket.put(`avatars/${crypto.randomUUID()}`, await file.arrayBuffer(), {
+  await bucket.put(`avatars/${user.id}/${crypto.randomUUID()}`, await file.arrayBuffer(), {
     httpMetadata: { contentType: file.type, cacheControl: 'public, max-age=31536000, immutable' },
     customMetadata: { originalName: file.name },
   });
@@ -92,6 +95,7 @@ export default function Avatar() {
 
 - **Store the content type yourself**, in `httpMetadata.contentType`. That is what `writeHttpMetadata` serves it from; an object stored without one is served without one. `file.type` is whatever the browser sent, so keep it only when it is a type you allow; see [Files people upload](#files-people-upload).
 - **Never use the file's name as the key by itself.** It is whatever the browser sent. Make your own key and keep the name in `customMetadata` if you want it.
+- **Check who is uploading.** The bucket takes whatever your app hands it, and a Server Action can be called by anyone who can reach the site. `currentUser()` is the helper in [Authentication](/docs/storage/auth#check-who-is-asking-where-you-write); putting the user's id in the key keeps each user's files apart.
 - **Next.js limits a Server Action's body to 1 MB** by default, form encoding included. Raise it with `experimental.serverActions.bodySizeLimit` in `next.config` (for example `'10mb'`), or upload large files through a Route Handler.
 
 ```ts title="next.config.ts"
@@ -112,6 +116,8 @@ A Route Handler has no body limit of Next.js's own. Read the body and store it:
 ```ts title="app/api/uploads/[name]/route.ts"
 import bucket from '@stayingupwind/sdk/blob';
 
+import { auth } from '@/auth';
+
 // Types a browser shows without running anything. Not HTML, and not SVG.
 const INLINE_TYPES = new Set([
   'image/png',
@@ -124,24 +130,34 @@ const INLINE_TYPES = new Set([
 ]);
 
 export async function PUT(request: Request, { params }: { params: Promise<{ name: string }> }) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session === null) return new Response('Sign in first', { status: 401 });
   const { name } = await params;
   if (!/^[\w.-]{1,200}$/.test(name)) return new Response('Bad name', { status: 400 });
 
   // The client chose the type: keep it only when it is one of those, and make anything else a download.
   const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
-  const object = await bucket.put(`uploads/${name}`, await request.arrayBuffer(), {
-    httpMetadata: INLINE_TYPES.has(type)
-      ? { contentType: type }
-      : { contentType: 'application/octet-stream', contentDisposition: 'attachment' },
-  });
+  // Under the user's own prefix: one user cannot overwrite another's file.
+  const object = await bucket.put(
+    `uploads/${session.user.id}/${name}`,
+    await request.arrayBuffer(),
+    {
+      httpMetadata: INLINE_TYPES.has(type)
+        ? { contentType: type }
+        : { contentType: 'application/octet-stream', contentDisposition: 'attachment' },
+    },
+  );
   return Response.json({ key: object.key, size: object.size, etag: object.etag }, { status: 201 });
 }
 ```
 
 ```console
-$ curl -X PUT --data-binary @report.pdf -H 'content-type: application/pdf' http://localhost:3000/api/uploads/report.pdf
-{"key":"uploads/report.pdf","size":48213,"etag":"…"}
+$ curl -X PUT --data-binary @report.pdf -H 'content-type: application/pdf' \
+    -H "cookie: $SESSION_COOKIE" http://localhost:3000/api/uploads/report.pdf
+{"key":"uploads/<user id>/report.pdf","size":48213,"etag":"…"}
 ```
+
+`$SESSION_COOKIE` is the `cookie` header of a browser signed in to the app, copied from its developer tools; without it the route answers 401.
 
 `await request.arrayBuffer()` holds the whole body in memory, which a Function has a limited amount of. For files larger than you want to hold at once, use a [multipart upload](#upload-in-parts).
 
@@ -149,7 +165,7 @@ $ curl -X PUT --data-binary @report.pdf -H 'content-type: application/pdf' http:
 R2 accepts a `ReadableStream` only when its length is known in advance. Under `upwind dev`, a request's body reaches the local bucket as a stream of unknown length, so `put` refuses it. A `string`, an `ArrayBuffer`, a typed array or a `Blob` (a `File` is one) always works.
 :::
 
-Who may upload is yours to decide: check the session, the size (`Content-Length` or the bytes you read) and the type before you `put`.
+Who may upload is yours to decide. Check the session, as the route above does, and the size (`Content-Length` or the bytes you read) and the type before you `put`.
 
 ## Serve a file
 

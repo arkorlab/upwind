@@ -38,12 +38,12 @@ Install the SDK in the app:
 
 Install it at the same version as `upwind`. The SDK refuses to read storage published by a different release (see [Troubleshooting](#troubleshooting)).
 
-:::prompt{title="Add Upwind storage to this app" description="Paste into a coding agent in an app that already runs `upwind dev`. It installs the SDK, adds one page that reads and writes all three stores, and checks it."}
+:::prompt{title="Add Upwind storage to this app" description="Paste into a coding agent in an app that already runs `upwind dev`. It installs the SDK, adds a temporary route that reads and writes all three stores, checks it, and removes it."}
 Add Upwind's built-in storage to this Next.js app and prove it works.
 
 1. Check that `package.json` has `"dev": "upwind dev"` (or the 0.4.0 workaround, `"dev": "node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev"`) and `"build": "upwind build"`, and note the installed version of `upwind`. If the scripts are different, stop and tell me.
 2. Install `@stayingupwind/sdk` as a dependency, at the same version as `upwind`, with the package manager this project already uses.
-3. Create `app/storage-check/route.ts` with a `GET` handler that:
+3. Create a temporary `app/storage-check/route.ts` with a `GET` handler that:
    - calls `await connection()` from `next/server` first, so it runs at request time;
    - imports `db` from `@stayingupwind/sdk/db`, `kv` from `@stayingupwind/sdk/kv` and `blob` from `@stayingupwind/sdk/blob` (default imports);
    - runs `create table if not exists visits (id integer primary key, at text not null)`, inserts one row with the current ISO time using a prepared statement with `.bind()`, and reads `select count(*) as n from visits` with `.first<{ n: number }>()`;
@@ -52,8 +52,9 @@ Add Upwind's built-in storage to this Next.js app and prove it works.
    - returns all three results with `Response.json`.
 4. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, then fetch `http://localhost:3000/storage-check` twice. The visit count must go up between the two answers. Stop the dev server.
 5. Confirm `.upwind/` exists and is listed in `.gitignore`; add it if it is not.
+6. Delete `app/storage-check/` again. Anyone who can reach it writes to all three stores on every request, so it must not reach a deployment.
 
-Do not change any existing page, layout or configuration file. Report the files you created or changed, the two JSON answers, and any line the dev server printed that starts with `upwind:`.
+Do not change any existing page, layout or configuration file. Report the files you created, changed or deleted, the two JSON answers, and any line the dev server printed that starts with `upwind:`.
 :::
 
 ## What an app gets with no configuration

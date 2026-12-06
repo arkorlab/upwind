@@ -143,14 +143,18 @@ Both give you Cloudflare's own `DurableObjectNamespace`; the SDK adds no network
 
 import { durableObject } from '@stayingupwind/sdk';
 
+import { currentUser } from '@/lib/session';
 import type { ChatRoom } from '@/src/objects/chat-room';
 
 export async function post(room: string, text: string) {
+  const user = await currentUser(); // throws without a session
   const rooms = durableObject<ChatRoom>('ROOMS');
   if (rooms === undefined) throw new Error('ROOMS is not bound');
-  return rooms.getByName(room).post(text); // RPC: a method of ChatRoom
+  return rooms.getByName(room).post(user.name, text.slice(0, 2000)); // RPC: a method of ChatRoom
 }
 ```
+
+A Server Action is a public endpoint, and the object answers whoever your app lets through, so the author comes from the session, not from an argument. `currentUser()` is the helper in [Authentication](/docs/storage/auth#check-who-is-asking-where-you-write).
 
 | Namespace method                                                | What it does                                                                                                                                               |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
