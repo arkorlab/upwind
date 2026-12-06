@@ -39,7 +39,7 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 :::prompt{title="Add a Rust Route Handler" description="Paste into a coding agent at the root of a Next.js app that uses Upwind."}
 Add a Rust Route Handler to this Next.js app, served by Upwind.
 
-1. Check that the installed adapter supports Rust routes: the file `node_modules/@stayingupwind/adapter/src/rust-routes/compiler.ts` must exist. If it does not, stop and tell me: Rust Route Handlers are not in the 0.4.0 release, and the adapter has to come from a build of Upwind's `main` branch.
+1. Check that the adapter this app builds with supports Rust routes: the file `src/rust-routes/compiler.ts` must exist in it — in `node_modules/@stayingupwind/adapter/`, or in the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into. If it does not, stop and tell me: Rust Route Handlers are not in the 0.4.0 release, and the adapter has to come from a build of Upwind's `main` branch.
 2. Check the toolchain and stop with what is missing if any check fails: `rustc --version` prints 1.85 or later; `rustup target list --installed` lists `wasm32-unknown-unknown` (add it with `rustup target add wasm32-unknown-unknown`); `wasm-bindgen --version` prints 0.2.130 (install it with `cargo install --locked --version 0.2.130 wasm-bindgen-cli`, which needs Rust 1.88 or later).
 3. Create `app/api/hello/[name]/route.rs` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly this content, and no `Cargo.toml` beside it:
 
@@ -471,7 +471,7 @@ pnpm install --frozen-lockfile
 pnpm --filter @stayingupwind/adapter build
 ```
 
-Then point your app's `next.config` at the built adapter — `adapterPath: '/path/to/upwind/packages/adapter/dist/index.js'` — or set `NEXT_ADAPTER_PATH` to that file for one command, and run `next dev` and `next build`. The quickest way to see a Rust route work end to end is the example itself: `cd examples/next-rust && pnpm install --frozen-lockfile && pnpm dev`. [Contributing](/docs/resources/contributing) has the rest of the development setup.
+Then point your app's `next.config` at the built adapter — `adapterPath: '/path/to/upwind/packages/adapter/dist/index.js'` — or set `NEXT_ADAPTER_PATH` to that file for one command, and run `next dev` and `next build`. The variable counts only where `next.config` sets no `adapterPath` of its own or lets the variable win (`adapterPath: process.env.NEXT_ADAPTER_PATH || …`); a project made by `create-upwind` names its installed adapter there, which outranks the variable. The quickest way to see a Rust route work end to end is the example itself: `cd examples/next-rust && pnpm install --frozen-lockfile && pnpm dev`. [Contributing](/docs/resources/contributing) has the rest of the development setup.
 
 ## Related
 

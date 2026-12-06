@@ -35,7 +35,7 @@ Under `upwind dev` and `next dev`, Next.js runs `proxy.go` natively. In a build,
 :::prompt{title="Add a Go Proxy" description="Paste into a coding agent at the root of a Next.js 16.5 App Router app that uses Upwind."}
 Add a Go Proxy (`proxy.go`) to this Next.js app, served by Upwind on Workers. It adds the response header `x-account-page: 1` to every page under `/account`.
 
-1. Check the prerequisites and stop with what is missing if any fails: the file `node_modules/@stayingupwind/adapter/src/go-proxy/entry.mjs` exists (otherwise the adapter is 0.4.0 or older and has no Go support); `node -p "require('next/package.json').version"` prints exactly `16.5.0`, `16.5.0-rc.6` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; there is no `proxy.ts`, `proxy.js`, `middleware.ts` or `middleware.js`, no `pages` directory, and no `i18n` in `next.config`; the build does not use `--webpack`.
+1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-proxy/entry.mjs` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is 0.4.0 or older and has no Go support); `node -p "require('next/package.json').version"` prints exactly `16.5.0`, `16.5.0-rc.6` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; there is no `proxy.ts`, `proxy.js`, `middleware.ts` or `middleware.js`, no `pages` directory, and no `i18n` in `next.config`; the build does not use `--webpack`.
 2. In `next.config`, add `goRoutes: true` inside `experimental`, keeping every other setting.
 3. If the project has no `go.mod`, run `go mod init` with a module path made from the package name in `package.json` (for example `example.com/my-app`), and make sure the `go` line says 1.21 or later.
 4. Create `proxy.go` next to the app directory — at the project root when it is `app/`, in `src/` when it is `src/app/` — with exactly:
@@ -215,9 +215,9 @@ Every candidate matcher is checked before any decides, so the order of matchers 
 
 In an app with [Go Route Handlers](/docs/develop/go) as well, the routes apply the same checks to the same headers and cookies, even to a request the Proxy's conditions skipped. Their answer is `400` with `Bad Request` or `Go proxy conditions require unambiguous request headers`.
 
-## Before Go runs
+## Before `Proxy` runs
 
-These answers come before the Proxy is started, so the Proxy never sees the request:
+These answers come before your `Proxy` function is called, so it never sees the request. All but the last are made in JavaScript, before Go starts; the last by Next.js's Go wrapper around `Proxy`, inside the WebAssembly:
 
 | Request                                                                                                                                                                    | Answer                     |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
@@ -348,7 +348,7 @@ func redirect(w http.ResponseWriter, r *http.Request, path string, status int) {
 }
 ```
 
-The helpers it calls — `isDocumentNavigation`, `preferredLocale` and `quality` — are [in the same file](https://github.com/arkorlab/upwind/blob/main/examples/next-go/proxy.go). A fresh request for `/` that prefers Japanese is answered `307`, to `/ja` with the same query string:
+The helpers it uses — `isDocumentNavigation`, `headerContains`, `preferredLocale` and `quality` — are [in the same file](https://github.com/arkorlab/upwind/blob/main/examples/next-go/proxy.go). A fresh request for `/` that prefers Japanese is answered `307`, to `/ja` with the same query string:
 
 ```sh
 curl -I -H 'Accept-Language: ja-JP, en;q=0.5' 'http://localhost:3000/?seed=go'
@@ -374,7 +374,9 @@ pnpm install --frozen-lockfile
 pnpm --filter @stayingupwind/adapter build
 ```
 
-Then name the built adapter for your build — `adapterPath` in `next.config`, or `NEXT_ADAPTER_PATH=/path/to/upwind/packages/adapter/dist/index.js` in the build's environment. [Contributing](/docs/resources/contributing) has the rest of the development setup.
+Then name the built adapter for your build — `adapterPath` in `next.config`, or `NEXT_ADAPTER_PATH=/path/to/upwind/packages/adapter/dist/index.js` in the build's environment. The variable counts only where `next.config` sets no `adapterPath` of its own or lets the variable win (`adapterPath: process.env.NEXT_ADAPTER_PATH || …`); a project made by `create-upwind` names its installed adapter there, which outranks the variable.
+
+`upwind preview` is not in 0.4.0 either. To preview, build every package in the checkout (`pnpm build`) and run its CLI from your app's directory: `node /path/to/upwind/packages/upwind/dist/cli.js preview`. [Release status](/docs/resources/release-status#try-main-before-the-release) describes running a checkout against an app, and [Contributing](/docs/resources/contributing) has the rest of the development setup.
 
 ## Related
 

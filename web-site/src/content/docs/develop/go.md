@@ -33,7 +33,7 @@ After `proxy.ts` and rewrites, the selected handler receives the destination URL
 :::prompt{title="Add a Go Route Handler" description="Paste into a coding agent at the root of a Next.js 16.5 app that uses Upwind."}
 Add a Go Route Handler to this Next.js app, served by Upwind on Workers.
 
-1. Check the prerequisites and stop with what is missing if any fails: the file `node_modules/@stayingupwind/adapter/src/go-route-modules.ts` exists (otherwise the adapter is 0.4.0 or older, which has no Go support, and has to come from a build of Upwind's `main` branch); `node -p "require('next/package.json').version"` prints `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
+1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-route-modules.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is 0.4.0 or older, which has no Go support, and has to come from a build of Upwind's `main` branch); `node -p "require('next/package.json').version"` prints `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
 2. In `next.config`, add `goRoutes: true` inside `experimental`, keeping every other setting (an existing `adapterPath` especially).
 3. Create `app/api/hello/[name]/route.go` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly:
 
@@ -122,17 +122,17 @@ Do not change any other route or page, and do not add a `go.mod` unless the buil
 
 ## File conventions
 
-| Rule                                                                                                                                                 | What happens otherwise                                                                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| The handler file is `route.go` in a route segment under `app/`, or under `src/app/` when there is no `app/`. Route groups and dynamic segments work. | —                                                                                                          |
-| The directory is an ordinary Go package, not `package main`, and every Go file Go selects in it uses the same package name.                          | `expected route.go in a non-main package buildable for js/wasm`                                            |
-| Method functions are declared in `route.go` itself. Siblings can hold helpers; a method declared only in a sibling is not a handler.                 | The method answers `405`.                                                                                  |
-| No assembly (`.s`) files beside `route.go`. Keep assembly and its headers in an imported package.                                                    | `assembly beside route.go is unsupported (…); move the assembly and its headers to an imported Go package` |
-| No file named `zz_next_route_*.go`: the name is reserved for generated code.                                                                         | `reserved Go route filename "…"`                                                                           |
-| Every source file is a regular file, not a symlink.                                                                                                  | `Go route source must be a regular file: …`                                                                |
-| Every Go route belongs to the same Go module, or none has a `go.mod`.                                                                                | `all Go routes must share a Go module, or all omit go.mod`                                                 |
-| Every route directory is inside the Turbopack root: `turbopack.root`, or else `outputFileTracingRoot`.                                               | `Go route directory … is outside Turbopack root …`                                                         |
-| A Go route does not share its URL with another Route Handler or page, and a `route.go` does not sit beside a `route.rs`.                             | Next.js, or the adapter, refuses the build.                                                                |
+| Rule                                                                                                                                                 | What happens otherwise                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| The handler file is `route.go` in a route segment under `app/`, or under `src/app/` when there is no `app/`. Route groups and dynamic segments work. | —                                                                                                                |
+| The directory is an ordinary Go package, not `package main`, and every Go file Go selects in it uses the same package name.                          | `expected route.go in a non-main package buildable for js/wasm`; two package names: Go's `found packages … in …` |
+| Method functions are declared in `route.go` itself. Siblings can hold helpers; a method declared only in a sibling is not a handler.                 | The method answers `405`.                                                                                        |
+| No assembly (`.s`) files beside `route.go`. Keep assembly and its headers in an imported package.                                                    | `assembly beside route.go is unsupported (…); move the assembly and its headers to an imported Go package`       |
+| No file named `zz_next_route_*.go`: the name is reserved for generated code.                                                                         | `reserved Go route filename "…"`                                                                                 |
+| Every source file is a regular file, not a symlink.                                                                                                  | `Go route source must be a regular file: …`                                                                      |
+| Every Go route belongs to the same Go module, or none has a `go.mod`.                                                                                | `all Go routes must share a Go module, or all omit go.mod`                                                       |
+| Every route directory is inside the Turbopack root: `turbopack.root`, or else `outputFileTracingRoot`.                                               | `Go route directory … is outside Turbopack root …`                                                               |
+| A Go route does not share its URL with another Route Handler or page, and a `route.go` does not sit beside a `route.rs`.                             | Next.js, or the adapter, refuses the build.                                                                      |
 
 Go's own file selection applies: build constraints and `_test.go` files are honoured, and a file Go excludes may use any package name. Files read at run time are not carried — use `//go:embed` for anything the handler ships with. Embedded patterns follow Go's rules: `all:` includes files starting with `.` or `_`, and VCS directories and nested modules are skipped.
 
@@ -236,7 +236,7 @@ The compile runs with a fixed environment, so that a build machine's Go settings
 | `GO111MODULE`            | `on`    |                                                                                       |
 | `CGO_ENABLED`            | `0`     | Every dependency has to build without cgo.                                            |
 
-`TURBOPACK_GO` chooses the `go` executable, as it does for Next.js; a relative path is resolved against the project directory.
+`TURBOPACK_GO` chooses the `go` executable, as it does for Next.js; a relative path (one with a `/`) is resolved against the project directory, and a bare command name is looked up on `PATH`.
 
 As in Next.js, Go workspaces, vendoring, versioned module replacements, directory replacements outside the Turbopack root and symlinked sources are not supported. A directory replacement inside the root, such as the `next/go` one, is.
 
@@ -249,7 +249,7 @@ As in Next.js, Go workspaces, vendoring, versioned module replacements, director
 
 ## With a Go Proxy
 
-An app with both Go features compiles them into two modules: `routes.wasm` for the routes and `proxy.wasm` for the [Go Proxy](/docs/develop/go-proxy). The Proxy's header and cookie conditions then guard the routes too, so that skipping the Proxy cannot expose a different reading of the request to Go's `Header.Get` or `Cookie`. A Go route answers `400` — `Bad Request` from its JavaScript entry, or `Go proxy conditions require unambiguous request headers` from Go — when a header the Proxy's matchers test has a comma in its value, is a hop-by-hop header or one the `Connection` header names, or starts with `x-next-internal-`, or when a cookie the matchers test appears twice. That holds even for a request the Proxy itself was skipped for. [Go Proxy on Workers](/docs/develop/go-proxy#conditions-on-a-worker) has the details.
+An app with both Go features compiles them into two modules: `routes.wasm` for the routes and `proxy.wasm` for the [Go Proxy](/docs/develop/go-proxy). The Proxy's header and cookie conditions then guard the routes too, so that skipping the Proxy cannot expose a different reading of the request to Go's `Header.Get` or `Cookie`. A Go route answers `400` — `Bad Request` from its JavaScript entry, or `Go proxy conditions require unambiguous request headers` from Go — when a header the Proxy's matchers test has a comma in its value, is a hop-by-hop header or one the `Connection` header names, or starts with `x-next-internal-`, or when the matchers test a cookie and the `Cookie` header has a comma or that cookie appears twice. That holds even for a request the Proxy itself was skipped for. [Go Proxy on Workers](/docs/develop/go-proxy#conditions-on-a-worker) has the details.
 
 ## Troubleshooting
 
@@ -366,7 +366,7 @@ func render(seed string) *image.Paletted {
 }
 ```
 
-Build it and serve the build with `upwind preview`, then save an icon and look at its headers. Among them, `content-type` is `image/png` and `x-go-target` is `js/wasm`; under `upwind dev` the same request names your machine's target, such as `darwin/arm64`. A seed that is empty, or longer than 64 code points, is answered `400` with `{"error":"invalid_seed"}`.
+Build it — the example's `next.config` names no adapter, so set `NEXT_ADAPTER_PATH` to the built one ([below](#try-it-before-the-release)) — and serve the build with `upwind preview`, then save an icon and look at its headers. Among them, `content-type` is `image/png` and `x-go-target` is `js/wasm`; under `upwind dev` the same request names your machine's target, such as `darwin/arm64`. A seed that is empty, or longer than 64 code points, is answered `400` with `{"error":"invalid_seed"}`.
 
 ```sh
 curl --get --data-urlencode 'seed=東京' --dump-header - --output icon.png http://localhost:3000/api/identicon
@@ -385,7 +385,9 @@ pnpm install --frozen-lockfile
 pnpm --filter @stayingupwind/adapter build
 ```
 
-Then name the built adapter for your build — `adapterPath` in `next.config`, or `NEXT_ADAPTER_PATH=/path/to/upwind/packages/adapter/dist/index.js` in the build's environment. [Contributing](/docs/resources/contributing) has the rest of the development setup.
+Then name the built adapter for your build — `adapterPath` in `next.config`, or `NEXT_ADAPTER_PATH=/path/to/upwind/packages/adapter/dist/index.js` in the build's environment. The variable counts only where `next.config` sets no `adapterPath` of its own or lets the variable win (`adapterPath: process.env.NEXT_ADAPTER_PATH || …`); a project made by `create-upwind` names its installed adapter there, which outranks the variable.
+
+`upwind preview` is not in 0.4.0 either. To preview, build every package in the checkout (`pnpm build`) and run its CLI from your app's directory: `node /path/to/upwind/packages/upwind/dist/cli.js preview`. [Release status](/docs/resources/release-status#try-main-before-the-release) describes running a checkout against an app, and [Contributing](/docs/resources/contributing) has the rest of the development setup.
 
 ## Related
 

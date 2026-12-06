@@ -24,7 +24,7 @@ A gate is not a substitute for checks inside the route's own code. What the Func
 
 ## Before you begin
 
-- **Upwind from `main`.** The adapter must read `UPWIND_ROUTE_GATES`; check that `node_modules/@stayingupwind/adapter/src/gates.ts` exists.
+- **Upwind from `main`.** The adapter must read `UPWIND_ROUTE_GATES`; check that `src/gates.ts` exists in the adapter the build uses — `node_modules/@stayingupwind/adapter/`, or the checkout `adapterPath` or `NEXT_ADAPTER_PATH` names ([Release status](/docs/resources/release-status#try-main-before-the-release) shows how to build with one).
 - **The Workers target.** The `node` target refuses a build that declares gates: `native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`.
 - **No Proxy (middleware) and no `i18n`.** A build with `proxy.ts`, `middleware.ts`, a [Go Proxy](/docs/develop/go-proxy) or `i18n` cannot declare a gate ([below](#what-the-build-refuses)).
 - **A gate service** for each gate name — usually a Worker, bound to the edge by the host.
@@ -33,7 +33,7 @@ A gate is not a substitute for checks inside the route's own code. What the Func
 :::prompt{title="Declare route gates" description="Paste into a coding agent at the root of a Next.js app that uses Upwind from main."}
 Declare a route gate for this Next.js app, which is built with Upwind.
 
-1. Check the prerequisites and stop with what is missing: `node_modules/@stayingupwind/adapter/src/gates.ts` exists (otherwise the adapter has no route gates); there is no `proxy.ts`, `proxy.js`, `middleware.ts`, `middleware.js` or `proxy.go` at the project root or in `src/`; `next.config` sets no `i18n`.
+1. Check the prerequisites and stop with what is missing: `src/gates.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter has no route gates); there is no `proxy.ts`, `proxy.js`, `middleware.ts`, `middleware.js` or `proxy.go` at the project root or in `src/`; `next.config` sets no `i18n`.
 2. Build once with the project's build script, and list the `pathname` of every entry in `.arkor/bundle.json`'s `entrypoints` array. These are the only names a gate can be declared for.
 3. Ask me which of those routes to gate and under which gate names, unless I already said. A gate name is a lowercase letter followed by lowercase letters, digits or hyphens.
 4. Build again with the environment variable `UPWIND_ROUTE_GATES` set to a JSON object of each route to its gate's name, for example `UPWIND_ROUTE_GATES='{"/dashboard/[team]":"members"}'`. If the build fails, report each line of the error that mentions `gates` and stop.
