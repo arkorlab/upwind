@@ -35,7 +35,7 @@ The edge classifies each request before it does anything else, with `classifyReq
 
 2. The method
 
-   A `POST` with a `Next-Action` header is a **Server Action**, always the Function's. Any other method besides `GET` and `HEAD` goes to the Function (`method`). `HEAD` is treated as `GET`, and answered without a body.
+   A `POST` with a `Next-Action` header is a **Server Action**, always the Function's. Any other method besides `GET` and `HEAD` goes to the Function (`method`). `HEAD` is treated as `GET`, and answered without a body. A request with a `Service-Worker` or `Range` header goes to the Function as well (`service-worker`, `range`).
 
 3. The path
 
@@ -51,7 +51,7 @@ The edge classifies each request before it does anything else, with `classifyReq
 
 6. Is it a navigation?
 
-   The edge serves a document only to a top-level browser navigation: `Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, and an `Accept` that takes HTML. A crawler's fetch with no Fetch Metadata counts, and so does a prefetch that Firefox sends with a resource's metadata. Everything else — an iframe, a `fetch()`, a client that sends no metadata — goes to the Function, which costs it the shell but never breaks it.
+   The edge serves a document only to a top-level browser navigation: `Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, and an `Accept` that takes HTML. A crawler's fetch with no Fetch Metadata counts, and so does a prefetch that Firefox sends with a resource's metadata. Everything else — an iframe, a `fetch()`, a client that sends no metadata — goes to the Function (`sec-fetch-dest`, `sec-fetch-mode`, `accept`), which costs it the shell but never breaks it.
 
 7. The route
 

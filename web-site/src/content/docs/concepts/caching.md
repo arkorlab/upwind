@@ -149,7 +149,7 @@ Tag ids are derived per scope too (`tag_…`), so invalidating a tag in one depl
 You can still set `cacheHandler` or `cacheHandlers` in `next.config`. The adapter bundles each module into the app Function and warns:
 
 ```console nocopy
-@stayingupwind/adapter: this build configures its own cache handler: cacheHandler (../cache-handler.mjs). It is bundled into the Function and takes what Next.js hands it from the platform's cache …
+@stayingupwind/adapter: this build configures its own cache handler: cacheHandler (../cache-handler.mjs). It is bundled into the Function and takes what Next.js hands it from the platform’s cache …
 ```
 
 What changes:

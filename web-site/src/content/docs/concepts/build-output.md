@@ -18,9 +18,10 @@ The schema behind everything here is [`packages/core/src/bundle/schema.ts`](http
     └── …
 ```
 
-- **`.arkor/` belongs to the adapter.** It is emptied at the start of every build. Do not keep anything of your own in it.
-- **It is always at the project root**, beside `next.config`, whatever `distDir` is set to.
-- **A failed build can leave a partial directory**, with `blobs/` and a `work/` directory but no `bundle.json`. The adapter removes `work/` only when it finishes. Treat a directory without `bundle.json` as no build at all.
+- **`.arkor/` belongs to the adapter.** It is emptied when the adapter starts writing, at the end of `next build`. Do not keep anything of your own in it.
+- **A build that fails before the adapter runs leaves the previous `.arkor/` as it was**, `bundle.json` included: a type error or a failed prerender stops `next build` before it calls the adapter. Judge a build by its exit status, not by whether `bundle.json` exists.
+- **It is always at the project root**, beside `next.config`, whatever `distDir` is set to. A `distDir` outside the project fails the build, except in a static export.
+- **A build that fails in the adapter can leave a partial directory**, with `blobs/` and a `work/` directory but no `bundle.json`. The adapter removes `work/` only when it finishes. Treat a directory without `bundle.json` as no build at all.
 - **Add it to `.gitignore`.** `create-upwind` already does, along with `.upwind/`. A build is reproducible from source; the directory is an artefact to upload or keep in CI, not to commit.
 
 ## Versioning: `v`
@@ -46,32 +47,32 @@ Even versions are split bundles, and only split bundles use them. Versions `3` t
 
 `bundle.json` is pretty-printed JSON. Its top-level fields:
 
-| Field                | Type            | What it is                                                                                                                                                                |
-| -------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `v`                  | number          | The bundle version (above)                                                                                                                                                |
-| `deploymentId`       | string          | `dpl_` followed by 21 Base58 characters. Taken from `NEXT_DEPLOYMENT_ID` when set; generated otherwise                                                                    |
-| `nextVersion`        | string          | The Next.js version that built the app                                                                                                                                    |
-| `resourceChanges`    | `1`             | The Functions support observed D1 changes and trusted background regeneration                                                                                             |
-| `aiInference`        | `1`             | The runtime can publish inference-only Workers AI bindings. A host must require it before publishing an AI-enabled deployment                                             |
-| `routerReferences`   | `"one-pass"`    | How the Functions fill a header's `$` references (with `@next/routing` 16.4 or later), so the edge fills them the same way                                                |
-| `routeBodyPrivacy`   | `1` or `2`      | Next release. `1`: the runtime records privacy vetoes on route bodies; `2`: also targeted no-transform prohibitions                                                       |
-| `staticPagesPrivacy` | `1`, `2` or `3` | Next release. Which proofs of static Pages Router output the runtime supports                                                                                             |
-| `buildId`            | string          | Next.js's build id                                                                                                                                                        |
-| `projectDir`         | string          | The project directory relative to the repository root (`apps/site`), or `""` at the root                                                                                  |
-| `generatedAt`        | string          | ISO 8601 time the bundle was written                                                                                                                                      |
-| `config`             | object          | The parts of `next.config` the runtime and edge need (below)                                                                                                              |
-| `routing`            | object          | Next.js's route table, verbatim (below)                                                                                                                                   |
-| `bypassToken`        | string          | The value a `__prerender_bypass` cookie carries in Draft Mode; such a request is rendered, never answered from the build or the cache                                     |
-| `entrypoints`        | array           | Every route that runs code (below)                                                                                                                                        |
-| `sourcePages`        | array           | `{ id, sourcePage }` for each entrypoint: the file in your source tree it came from, route groups and parallel slots included. For tools; left out of the Function's copy |
-| `crons`              | array           | `{ path, schedule }` for each cron job declared in `upwind.config.ts` or `vercel.json`. At most 100; the same path on the same schedule twice fails the build             |
-| `durableObjects`     | array           | The Durable Object classes the host registered: `{ name, module, className, definitionRevision?, container? }`                                                            |
-| `middleware`         | object          | `{ matchers }` when the app has a `proxy.ts` or `middleware.ts`: the rules the edge runs the middleware for                                                               |
-| `workflow`           | object          | `{ route, sdk }` when the app uses the Workflow SDK: the flow route the host delivers the queue to, and the SDK version                                                   |
-| `prerenders`         | array           | Every prerendered output (below)                                                                                                                                          |
-| `staticFiles`        | array           | Every file the edge serves as it is (below)                                                                                                                               |
-| `sourceMaps`         | array           | `{ kind, name, blob }` for each source map, when the host asked for them. Nothing serves these                                                                            |
-| `functions`          | object          | The Functions to upload (below)                                                                                                                                           |
+| Field                | Type            | What it is                                                                                                                                                                                   |
+| -------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `v`                  | number          | The bundle version (above)                                                                                                                                                                   |
+| `deploymentId`       | string          | `dpl_` followed by 21 Base58 characters. Taken from `NEXT_DEPLOYMENT_ID` when set; generated otherwise                                                                                       |
+| `nextVersion`        | string          | The Next.js version that built the app                                                                                                                                                       |
+| `resourceChanges`    | `1`             | The Functions support observed D1 changes and trusted background regeneration                                                                                                                |
+| `aiInference`        | `1`             | The runtime can publish inference-only Workers AI bindings. A host must require it before publishing an AI-enabled deployment                                                                |
+| `routerReferences`   | `"one-pass"`    | How the Functions fill a header's `$` references (with `@next/routing` 16.4 or later), so the edge fills them the same way                                                                   |
+| `routeBodyPrivacy`   | `1` or `2`      | Next release. `1`: the runtime records privacy vetoes on route bodies; `2`: also targeted no-transform prohibitions                                                                          |
+| `staticPagesPrivacy` | `1`, `2` or `3` | Next release. Which proofs of static Pages Router output the runtime supports                                                                                                                |
+| `buildId`            | string          | Next.js's build id                                                                                                                                                                           |
+| `projectDir`         | string          | The project directory relative to the repository root (`apps/site`), or `""` at the root                                                                                                     |
+| `generatedAt`        | string          | ISO 8601 time the bundle was written                                                                                                                                                         |
+| `config`             | object          | The parts of `next.config` the runtime and edge need (below)                                                                                                                                 |
+| `routing`            | object          | Next.js's route table, verbatim (below)                                                                                                                                                      |
+| `bypassToken`        | string          | The value a `__prerender_bypass` cookie carries in Draft Mode; such a request is rendered, never answered from the build or the cache                                                        |
+| `entrypoints`        | array           | Every route that runs code (below)                                                                                                                                                           |
+| `sourcePages`        | array           | `{ id, sourcePage }` for each entrypoint: the file in your source tree it came from, route groups and parallel slots included. For tools; left out of the Function's copy                    |
+| `crons`              | array           | `{ path, schedule }` for each cron job declared in `upwind.config.ts`, `upwind.jsonc`, `upwind.json` or `vercel.json`. At most 100; the same path on the same schedule twice fails the build |
+| `durableObjects`     | array           | The Durable Object classes the host registered: `{ name, module, className, definitionRevision? }`. The next release adds `container?`                                                       |
+| `middleware`         | object          | `{ matchers }` when the app has a `proxy.ts` or `middleware.ts`: the rules the edge runs the middleware for                                                                                  |
+| `workflow`           | object          | `{ route, sdk }` when the app uses the Workflow SDK: the flow route the host delivers the queue to, and the SDK version                                                                      |
+| `prerenders`         | array           | Every prerendered output (below)                                                                                                                                                             |
+| `staticFiles`        | array           | Every file the edge serves as it is (below)                                                                                                                                                  |
+| `sourceMaps`         | array           | `{ kind, name, blob }` for each source map, when the host asked for them. Nothing serves these. The next release adds `sources?`, the original source text, as a blob                        |
+| `functions`          | object          | The Functions to upload (below)                                                                                                                                                              |
 
 Next release adds `rootRewriteHint`, `documentRewriteHint` (rewrite hints a project declares), `gates` (route gates), `cloudflareWorkflows`, and `middleware.runtime: "go"`. See [Route gates](/docs/develop/route-gates) and [Go Proxy](/docs/develop/go-proxy).
 
@@ -83,14 +84,14 @@ Next release adds `rootRewriteHint`, `documentRewriteHint` (rewrite hints a proj
 
 The resolved values of `next.config` that something at request time reads. Fields not listed are not carried, so nothing can come to depend on them by accident.
 
-| Field                                                                                                        | What reads it                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `basePath`, `trailingSlash`, `skipTrailingSlashRedirect`, `skipProxyUrlNormalize`, `poweredByHeader`, `i18n` | The runtime routes with them; the edge uses `basePath` and `i18n` to decide whether it can serve a dynamic shell                                                                                                                                          |
-| `assetPrefix`                                                                                                | The edge, to find files under the prefix                                                                                                                                                                                                                  |
-| `htmlLimitedBots`                                                                                            | The edge and runtime, to send crawlers a fully rendered page instead of a streamed one                                                                                                                                                                    |
-| `images`                                                                                                     | The edge: what `/_next/image` enforces — `sizes`, `formats`, `qualities`, `minimumCacheTTL`, `remotePatterns`, `localPatterns`, `domains`, `dangerouslyAllowSVG`, `contentSecurityPolicy` and so on. Present only when the default image loader is in use |
-| `cacheComponents`, `partialPrefetching`, `expireTime`, `cacheLife`                                           | Recorded, as resolved; what a named cache lifetime means                                                                                                                                                                                                  |
-| `proxyClientMaxBodySize`                                                                                     | The largest request body the middleware buffers                                                                                                                                                                                                           |
+| Field                                                                                                        | What reads it                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `basePath`, `trailingSlash`, `skipTrailingSlashRedirect`, `skipProxyUrlNormalize`, `poweredByHeader`, `i18n` | The runtime routes with them; the edge uses `basePath` and `i18n` to decide whether it can serve a dynamic shell                                                                                                                                                                              |
+| `assetPrefix`                                                                                                | The edge, to find files under the prefix                                                                                                                                                                                                                                                      |
+| `htmlLimitedBots`                                                                                            | The edge and runtime, to send crawlers a fully rendered page instead of a streamed one                                                                                                                                                                                                        |
+| `images`                                                                                                     | The edge: what `/_next/image` enforces — `sizes`, `formats`, `qualities`, `minimumCacheTTL`, `remotePatterns`, `localPatterns`, `domains`, `dangerouslyAllowSVG`, `contentSecurityPolicy` and so on. Present only when the default image loader is in use and `images.unoptimized` is not set |
+| `cacheComponents`, `partialPrefetching`, `expireTime`, `cacheLife`                                           | Recorded, as resolved; what a named cache lifetime means                                                                                                                                                                                                                                      |
+| `proxyClientMaxBodySize`                                                                                     | The largest request body the middleware buffers                                                                                                                                                                                                                                               |
 
 ### `routing`
 
@@ -131,34 +132,34 @@ Every route that runs code — a page, a route handler, a Pages Router page or A
 
 Every output `next build` prerendered: a whole page, a Partial Prerendering shell, an RSC payload, a prefetch segment, a Pages Router `_next/data` file.
 
-| Field                             | What it is                                                                                            |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `id`, `pathname`                  | The output's id, and the URL it answers                                                               |
-| `route`                           | The source route it belongs to (`/[locale]` for `/en`), under the `basePath`                          |
-| `parentOutputId`, `groupId`       | The output it is a form of, and the group of outputs rendered together                                |
-| `routeType`                       | `route`, `fallback`, `shell` or `page`                                                                |
-| `response`                        | `empty`, `initial` or `complete`: how much of the response the body is                                |
-| `compute`                         | `blocking`, `resuming` or `static` (next release adds `dynamic`): what a request still has to compute |
-| `renderingMode`                   | `STATIC` or `PARTIALLY_STATIC`                                                                        |
-| `htmlSize`                        | Bytes of HTML                                                                                         |
-| `segmentPath`                     | For a prefetch segment, the `next-router-segment-prefetch` value it answers                           |
-| `body`                            | The bytes, as a blob reference                                                                        |
-| `postponed`                       | The state a resume needs to finish a Partial Prerendering shell, as a blob reference                  |
-| `initialStatus`, `initialHeaders` | The status and headers the build gave the response                                                    |
-| `initialRevalidate`               | Seconds until stale, or `false` for no time-based revalidation (on-demand invalidation still applies) |
-| `initialExpiration`               | Seconds after which it may no longer be served stale                                                  |
-| `allowQuery`                      | The query names Next.js lets an ISR render see. Recorded; not part of a cache key                     |
-| `allowHeader`                     | The request headers a regeneration may see. Never part of a cache key                                 |
-| `bypassFor`                       | Conditions the edge checks against the visitor's headers on every request for the page                |
-| `parentFallbackMode`              | The route's `fallback` mode; `false` admits no parameters beyond the prerendered ones                 |
-| `partialFallback`, `pprChain`     | Recorded; not acted on                                                                                |
-| `ensureStatic`                    | `navigation` for a route whose every navigation is static (Next.js 16.4)                              |
+| Field                             | What it is                                                                                                                                                                                                                                                                                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`, `pathname`                  | The output's id, and the URL it answers                                                                                                                                                                                                                                                        |
+| `route`                           | The source route it belongs to (`/[locale]` for `/en`), under the `basePath`                                                                                                                                                                                                                   |
+| `parentOutputId`, `groupId`       | The output it is a form of, and the group of outputs rendered together                                                                                                                                                                                                                         |
+| `routeType`                       | `route`, `fallback`, `shell` or `page`                                                                                                                                                                                                                                                         |
+| `response`                        | `empty`, `initial` or `complete`: how much of the response the body is                                                                                                                                                                                                                         |
+| `compute`                         | `blocking`, `resuming` or `static` (next release adds `dynamic`): what a request still has to compute                                                                                                                                                                                          |
+| `renderingMode`                   | `STATIC` or `PARTIALLY_STATIC`                                                                                                                                                                                                                                                                 |
+| `htmlSize`                        | Bytes of HTML                                                                                                                                                                                                                                                                                  |
+| `segmentPath`                     | For a prefetch segment, the `next-router-segment-prefetch` value it answers                                                                                                                                                                                                                    |
+| `body`                            | The bytes, as a blob reference                                                                                                                                                                                                                                                                 |
+| `postponed`                       | The state a resume needs to finish a Partial Prerendering shell, as a blob reference                                                                                                                                                                                                           |
+| `initialStatus`, `initialHeaders` | The status and headers the build gave the response                                                                                                                                                                                                                                             |
+| `initialRevalidate`               | Seconds until stale, or `false` for no time-based revalidation (on-demand invalidation still applies)                                                                                                                                                                                          |
+| `initialExpiration`               | Seconds after which it may no longer be served stale                                                                                                                                                                                                                                           |
+| `allowQuery`                      | The query names Next.js lets an ISR render see. Recorded; not part of a cache key                                                                                                                                                                                                              |
+| `allowHeader`                     | The request headers a regeneration may see. Never part of a cache key                                                                                                                                                                                                                          |
+| `bypassFor`                       | Conditions on the request's headers, checked by the edge and the runtime on every request for the page; any one holding, the page is rendered instead. In the next release, the `POST` method condition Next.js 16.5 writes is left out ([Next.js support](/docs/concepts/nextjs-support#165)) |
+| `parentFallbackMode`              | The route's `fallback` mode; `false` admits no parameters beyond the prerendered ones                                                                                                                                                                                                          |
+| `partialFallback`, `pprChain`     | Recorded; not acted on. In the next release, with `cacheComponents` and `partialPrefetching` on, a `partialFallback` shell is completed for the requested parameters in the background                                                                                                         |
+| `ensureStatic`                    | `navigation` for a route whose every navigation is static (Next.js 16.4)                                                                                                                                                                                                                       |
 
 A shell's `body` and `postponed` come from the same build, which is what makes serving one with the other correct. [How a request is served](/docs/concepts/requests#partial-prerendering) shows how the two are used.
 
 ### `staticFiles`
 
-Every file the edge serves as it is: `/_next/static/…`, everything in `public/`, and the small files Next.js emits (such as `favicon.ico` and the error documents).
+Every file the edge serves as it is: `/_next/static/…`, everything in `public/`, and the small files Next.js emits (such as the error documents, and `favicon.ico` when the app has one).
 
 | Field       | What it is                                                                                                    |
 | ----------- | ------------------------------------------------------------------------------------------------------------- |
@@ -222,7 +223,7 @@ The adapter takes the content type from the file name:
 | `.pdf`, `.mp4`, `.webm`, `.mp3`                   | `application/pdf`, `video/mp4`, `video/webm`, `audio/mpeg`         |
 | anything else                                     | `application/octet-stream`                                         |
 
-When the build split the app, or left bodies out of a Function, blobs nothing in the bundle names are removed before the build ends.
+When the build split the app, blobs nothing in the bundle names are removed before the build ends. The next release also removes them when it left bodies out of a Function or built a native Function.
 
 ## Functions
 
@@ -261,12 +262,12 @@ A Function in `bundle.json` is everything a host needs to upload one Worker:
 }
 ```
 
-| Field                | What it is                                                                                                                                            |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mainModule`         | The entry module, `index.mjs` for every app and middleware Function                                                                                   |
-| `modules`            | `{ name, type, blob }` for each module. `type` is `esm`, `commonjs`, `text`, `json`, `wasm` or `data`                                                 |
-| `compatibilityDate`  | A `YYYY-MM-DD` date. The adapter pins `2026-09-15`; the schema accepts dates from `2024-09-23`                                                        |
-| `compatibilityFlags` | `nodejs_compat` and `global_fetch_strictly_public`. A Go route adds `enable_request_signal`, and Go Proxy `request_signal_passthrough` (next release) |
+| Field                | What it is                                                                                                                                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mainModule`         | The entry module, `index.mjs` for every app and middleware Function                                                                                                                                                                                                                         |
+| `modules`            | `{ name, type, blob }` for each module. `type` is `esm`, `commonjs`, `text`, `json`, `wasm` or `data`                                                                                                                                                                                       |
+| `compatibilityDate`  | A `YYYY-MM-DD` date. The adapter pins `2026-09-15`. The 0.4.0 schema takes any date of that form; the next release refuses one before `2024-09-23`                                                                                                                                          |
+| `compatibilityFlags` | `nodejs_compat` and `global_fetch_strictly_public`. The 0.4.0 schema takes any strings; the next release holds them to an allowlist of safe flags. In the next release, a Go route adds `enable_request_signal`, and Go Proxy adds `enable_request_signal` and `request_signal_passthrough` |
 
 The modules of an app Function:
 
@@ -284,7 +285,13 @@ The modules of an app Function:
 
 The `middleware` Function has the same entry and runtime, carries your middleware, and carries no manifests and only the head of the runtime manifest. Each `durableObjects` Function is your class, built from your source, with `durable-object.mjs` as its `mainModule`.
 
-A Function may weigh at most **64 MiB uncompressed**; past that, the build fails and names the largest modules. The gzip size is recorded in `dependencies.json` but no longer limited.
+A Function may weigh at most **64 MiB uncompressed**; past that, the build fails and names the five largest modules:
+
+```txt
+@stayingupwind/adapter: the <function> server bundle is <size> MiB, over the 64.0 MiB limit; its largest modules are <module> (<size> MiB), …
+```
+
+The gzip size is recorded in `dependencies.json` but no longer limited.
 
 ### Native Functions :badge[Next release]{tone="next"}
 
@@ -303,24 +310,24 @@ A bundle with native Functions cannot also carry Durable Objects, Cloudflare Wor
 
 What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function and what each was expected to weigh.
 
-| Field                                | What it is                                                                                                              |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `modules`                            | `{ name, type, bytes }` for each module of the Function                                                                 |
-| `size`                               | `{ bytes, gzipBytes }`. `bytes` is what the 64 MiB limit measures                                                       |
-| `buildOutput`                        | `{ file, bytes }` for each file bundled from `.next/`                                                                   |
-| `packages`                           | For each package bundled from `node_modules`, `{ files, bytes }`                                                        |
-| `other`                              | Other bundled files: the generated entry, the stubs                                                                     |
-| `externals`                          | Specifiers left to the Function's own resolver: Node.js built-ins                                                       |
-| `stubs`                              | Specifiers resolved to an empty module (`require-in-the-middle`, for example)                                           |
-| `patches`                            | `{ patch, file, edits, notes }` for each rewrite of Next.js's code                                                      |
-| `dynamicRequires`                    | `require` or `import()` calls the bundler could not follow. Each fails at run time, so an unguarded one fails the build |
-| `guardedRequires`                    | Of those, the loads inside a `try` whose `catch` handles the failure. Recorded, not refused                             |
-| `wasmModules`, `compiledWasmModules` | WebAssembly the bundle imported, and the global or module name it is published under                                    |
-| `unresolved`                         | Specifiers no module was found for, among packages the runtime imports lazily. Recorded, not refused                    |
-| `edge`                               | The same record for the Function's edge bundle                                                                          |
-| `linked`                             | The same record for the packages linked as ES modules                                                                   |
+| Field                                | What it is                                                                                                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `modules`                            | `{ name, type, bytes }` for each module of the Function                                                                                                                              |
+| `size`                               | `{ bytes, gzipBytes }`. `bytes` is what the 64 MiB limit measures                                                                                                                    |
+| `buildOutput`                        | `{ file, bytes }` for each file bundled from `.next/`                                                                                                                                |
+| `packages`                           | For each package bundled from `node_modules`, `{ files, bytes }`                                                                                                                     |
+| `other`                              | Other bundled files: the generated entry, the stubs                                                                                                                                  |
+| `externals`                          | Specifiers left to the Function's own resolver: Node.js built-ins                                                                                                                    |
+| `stubs`                              | Specifiers resolved to an empty module (`require-in-the-middle`, for example)                                                                                                        |
+| `patches`                            | `{ patch, file, edits, notes }` for each rewrite of Next.js's code                                                                                                                   |
+| `dynamicRequires`                    | `require` or `import()` calls the bundler could not follow. An unguarded one fails the build, except the few the adapter knows to be safe, such as the Turbopack runtime's own loads |
+| `guardedRequires`                    | Of those, the loads inside a `try` whose `catch` handles the failure. Recorded, not refused                                                                                          |
+| `wasmModules`, `compiledWasmModules` | WebAssembly the bundle imported, and the global or module name it is published under                                                                                                 |
+| `unresolved`                         | Specifiers no module was found for, among packages the runtime imports lazily. Recorded, not refused                                                                                 |
+| `edge`                               | The same record for the Function's edge bundle                                                                                                                                       |
+| `linked`                             | The same record for the packages linked as ES modules                                                                                                                                |
 
-When a build grows or fails the size audit, `dependencies.json` is where you find out what is heavy.
+When a build grows, `dependencies.json` is where you find out what is heavy. A build that fails the size audit stops before it writes `dependencies.json`, which is why the error names the largest modules itself.
 
 ## Limits
 
@@ -351,7 +358,7 @@ See [Static export](/docs/develop/static-export).
 
 ```text title=".arkor/node/"
 .arkor/node/
-├── manifest.json      # { format: "upwind-node", v: 1, deploymentId, buildId, nextVersion, generatedAt, projectDir, distDir }
+├── manifest.json      # { format: "upwind-node", v: 1, deploymentId, buildId, nextVersion, generatedAt, projectDir, distDir, imageCacheBytes? }
 ├── runtime.json       # the routing, entrypoints, prerenders and static files
 ├── server.mjs         # the server: node server.mjs
 ├── function.mjs       # the shared runtime, built for Node.js
@@ -403,7 +410,7 @@ jq '.crons // []' .arkor/bundle.json
 To see a file the bundle names, find its blob and read it:
 
 ```sh
-sha=$(jq -r '.staticFiles[] | select(.pathname == "/favicon.ico") | .blob.sha256' .arkor/bundle.json)
+sha=$(jq -r '.staticFiles[] | select(.pathname == "/404") | .blob.sha256' .arkor/bundle.json)
 file .arkor/blobs/$sha
 ```
 

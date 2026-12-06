@@ -44,8 +44,12 @@ Every request that is not for `/__upwind` waits for Next.js to be ready. If Next
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
+  Applying modifyConfig from upwind
+✓ Running next.config.ts took 47ms
   ✓ Next.js 16.4.5 ready in 1127ms
 ```
+
+The two lines between come from Next.js as it loads `next.config`.
 
 ## The endpoints
 
@@ -79,7 +83,10 @@ $ curl -s http://localhost:3000/__upwind
   "adapter": "/home/you/my-app/node_modules/@stayingupwind/adapter/dist/index.js",
   "startedAt": "2026-10-20T08:22:21.884Z",
   "readyInMs": 1127,
-  "endpoints": ["/__upwind", "/__upwind/health"]
+  "endpoints": [
+    "/__upwind",
+    "/__upwind/health"
+  ]
 }
 ```
 

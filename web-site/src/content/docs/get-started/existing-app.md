@@ -191,7 +191,10 @@ $ curl -s localhost:3000/__upwind
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
   "startedAt": "2026-09-26T08:22:21.884Z",
   "readyInMs": 1127,
-  "endpoints": ["/__upwind", "/__upwind/health"]
+  "endpoints": [
+    "/__upwind",
+    "/__upwind/health"
+  ]
 }
 ```
 

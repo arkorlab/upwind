@@ -8,8 +8,10 @@ import type { Locale } from '@/i18n/locales.ts';
  * The order here is also the order of "Previous" and "Next" at the foot of every page, which is why
  * a group reads as a course: the page a reader needs first comes first.
  *
- * `registry.ts` has to know every slug named here, and `scripts/docs/check.mjs` holds the two lists
- * — and every link between pages — to each other.
+ * `registry.ts` has to know every slug named here, and nothing else: its type is a record of exactly
+ * `DocsSlug`, so a slug in one list and not the other fails the type check `next build` runs.
+ * `scripts/docs/check.mjs` holds the files under `src/content/docs/`, and every link between pages,
+ * to the two lists.
  */
 
 export interface DocsNavGroup {
@@ -18,7 +20,7 @@ export interface DocsNavGroup {
   readonly pages: readonly string[];
 }
 
-export const DOCS_NAV: readonly DocsNavGroup[] = [
+const GROUPS = [
   {
     id: 'get-started',
     title: { en: 'Get started', ja: 'はじめに' },
@@ -116,7 +118,12 @@ export const DOCS_NAV: readonly DocsNavGroup[] = [
       'resources/contributing',
     ],
   },
-];
+] as const satisfies readonly DocsNavGroup[];
+
+/** A page's slug: one the table of contents names. */
+export type DocsSlug = (typeof GROUPS)[number]['pages'][number];
+
+export const DOCS_NAV: readonly DocsNavGroup[] = GROUPS;
 
 /** Every slug, in reading order: the order of the sidebar, and of "Previous" and "Next". */
 export const DOCS_ORDER: readonly string[] = DOCS_NAV.flatMap((group) => group.pages);

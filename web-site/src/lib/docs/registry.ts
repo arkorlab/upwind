@@ -1,3 +1,4 @@
+import type { DocsSlug } from './nav.ts';
 import type { DocsPage } from './types.ts';
 
 /**
@@ -8,10 +9,11 @@ import type { DocsPage } from './types.ts';
  * chunk of its own. The imports are written out because a bundler can only follow an import it can
  * read — a path assembled at run time is a path it cannot compile ahead.
  *
- * A new page is a file under `src/content/docs/`, a line here, and its slug in `nav.ts`;
- * `scripts/docs/check.mjs` fails when the three disagree.
+ * A new page is a file under `src/content/docs/`, a line here, and its slug in `nav.ts`. The type
+ * holds this list to `nav.ts`'s: a slug missing here, or here and not there, fails the type check.
+ * `scripts/docs/check.mjs` fails when a file is in neither.
  */
-const PAGES: Record<string, () => Promise<{ readonly default: DocsPage }>> = {
+const PAGES: Record<DocsSlug, () => Promise<{ readonly default: DocsPage }>> = {
   '': async () => import('@/content/docs/index.md'),
   'get-started/what-is-upwind': async () => import('@/content/docs/get-started/what-is-upwind.md'),
   'get-started/quick-start': async () => import('@/content/docs/get-started/quick-start.md'),
@@ -75,13 +77,12 @@ export function docsSlugs(): readonly string[] {
   return Object.keys(PAGES);
 }
 
-export function hasDocsPage(slug: string): boolean {
+export function hasDocsPage(slug: string): slug is DocsSlug {
   return Object.hasOwn(PAGES, slug);
 }
 
 export async function loadDocsPage(slug: string): Promise<DocsPage | undefined> {
-  const load = Object.hasOwn(PAGES, slug) ? PAGES[slug] : undefined;
-  return load === undefined ? undefined : (await load()).default;
+  return hasDocsPage(slug) ? (await PAGES[slug]()).default : undefined;
 }
 
 /** Every page, in the registry's order. Build-time work: the sidebar, the search index, llms-full.txt. */

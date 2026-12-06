@@ -99,14 +99,14 @@ A build needs no credentials and calls no service. [Build output](/docs/concepts
 
 A Function is not a Node.js server with a disk. It is a bundle of modules uploaded together, with no `.next/` directory to read from at run time. Where Next.js's output assumes a disk, the adapter rewrites it while bundling. Each rewrite is one module under [`packages/adapter/src/patches/`](https://github.com/arkorlab/upwind/blob/main/packages/adapter/src/patches/index.ts), and each records what it changed in `dependencies.json`. Some examples:
 
-| Patch                                | What it changes                                                                                           | Why                                                                                |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `turbopack-runtime`                  | The Turbopack runtime's `require(path.resolve(RUNTIME_ROOT, chunkPath))` becomes a static table of chunks | A computed `require` of a file path cannot be bundled                              |
-| `load-manifest`                      | Next.js's manifest loader no longer runs `vm.runInNewContext`; the manifests are evaluated at build time  | A Function has no `vm` sandbox                                                     |
-| `wasm-loader`, `runtime-wasm-loader` | Turbopack's WebAssembly loader reads the module the Function carries                                      | A Function cannot compile WebAssembly from a file at run time                      |
-| `vercel-og`, `vercel-og-font`        | `next/og` loads its edge build lazily, and its fallback font from the Function                            | The Node.js build of the library needs native code                                 |
-| `instrumentation`                    | The computed `require` of `instrumentation.ts` becomes the file itself, or an empty module                | Same reason as the Turbopack runtime                                               |
-| `cache-handlers`                     | Your own `cacheHandler` and `cacheHandlers` are loaded from the Function                                  | They are bundled in; see [Caching](/docs/concepts/caching#your-own-cache-handlers) |
+| Patch                                | What it changes                                                                                                           | Why                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `turbopack-runtime`                  | The Turbopack runtime's `require(path.resolve(RUNTIME_ROOT, chunkPath))` becomes a static table of chunks                 | A computed `require` of a file path cannot be bundled                                              |
+| `load-manifest`                      | Next.js's manifest loader no longer evaluates client reference manifests with `node:vm`; they are evaluated at build time | A Function has no `vm` sandbox                                                                     |
+| `wasm-loader`, `runtime-wasm-loader` | Turbopack's WebAssembly loader reads the module the Function carries                                                      | A Function cannot compile WebAssembly from a file at run time                                      |
+| `vercel-og`, `vercel-og-font`        | `next/og` loads its edge build lazily, and its fallback font from the Function                                            | The Node.js build is an import no bundler can follow, and reads its WebAssembly and font from disk |
+| `instrumentation`                    | The computed `require` of `instrumentation.ts` becomes the file itself, or an empty module                                | Same reason as the Turbopack runtime                                                               |
+| `cache-handlers`                     | Your own `cacheHandler` and `cacheHandlers` are loaded from the Function                                                  | They are bundled in; see [Caching](/docs/concepts/caching#your-own-cache-handlers)                 |
 
 Each patch looks for an exact piece of Next.js's code, and fails the build when it does not find it, rather than shipping a Function that breaks at run time. [Next.js support](/docs/concepts/nextjs-support#how-upwind-keeps-up-with-nextjs) explains how every patch is checked against every Next.js release in the supported range.
 
@@ -116,11 +116,12 @@ The adapter fails the build when a Function would fail later:
 
 - **Code it cannot run.** A `require("vm")` or `runInNewContext`, a Node.js built-in outside the list the runtime provides under `nodejs_compat`, a module the bundler cannot resolve, or an unguarded dynamic `require` of something the bundle left out. A dynamic load inside a `try` whose `catch` handles the failure is allowed and listed as `guardedRequires`.
 - **A Function that is too large.** More than 64 MiB uncompressed fails the build and names the largest modules. The gzip size is reported in `dependencies.json` for information.
-- **Files that clash.** Two traced files that would land on the same module name.
+- **Files that clash.** A file your app reads at run time under a name the Function already uses for a module of its own, such as `runtime.json`.
+- **Output outside the project.** A `distDir` outside the project directory, which no module name in the Function could reach (a static export excepted).
 
 ## The Functions
 
-A Function is a Worker: an entry module and the modules it imports, uploaded together, plus the compatibility date and flags it was built for. Every Function the adapter builds has the same entry, `index.mjs`, which is `@stayingupwind/runtime` bundled for the `workerd` and `worker` conditions. What makes one Function different from another is what it carries:
+A Function is a Worker: an entry module and the modules it imports, uploaded together, plus the compatibility date and flags it was built for. Every app, middleware and workflow Function has the same entry, `index.mjs`, which is `@stayingupwind/runtime` bundled for the `workerd` and `worker` conditions; a Durable Object's Function has `durable-object.mjs` instead. What makes one Function different from another is what it carries:
 
 | Module                           | Type          | What it is                                                                           |
 | -------------------------------- | ------------- | ------------------------------------------------------------------------------------ |

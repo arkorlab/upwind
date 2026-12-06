@@ -8,14 +8,14 @@ Upwind does not carry a copy of Next.js. `upwind dev` and `upwind build` run the
 
 ## Which Next.js
 
-| Requirement  | Supported                                                                                    | Where it is declared                                                                                                                                                                                                                     |
-| ------------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Next.js      | `>=16.2.0 <17`: 16.2 and every later 16.x                                                    | `SUPPORTED_NEXT_RANGE` in [`packages/adapter/src/patches/versions.ts`](https://github.com/arkorlab/upwind/blob/main/packages/adapter/src/patches/versions.ts), and `peerDependencies.next` of both `upwind` and `@stayingupwind/adapter` |
-| Bundler      | Turbopack. Webpack is experimental and arrives with the next release ([Bundlers](#bundlers)) |                                                                                                                                                                                                                                          |
-| Workflow SDK | `workflow` 5 or later, if you use it. An earlier major fails the build                       | The adapter                                                                                                                                                                                                                              |
-| Node.js      | 24 or later (`engines.node`). The next release of `upwind` asks for 24.10 or later           | `package.json` of each package                                                                                                                                                                                                           |
+| Requirement  | Supported                                                                                                   | Where it is declared                                                                                                                                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Next.js      | `>=16.2.0 <17`: 16.2 and every later 16.x. The 0.4.0 adapter cannot build 16.5: pin `16.4.5` ([16.5](#165)) | `SUPPORTED_NEXT_RANGE` in [`packages/adapter/src/patches/versions.ts`](https://github.com/arkorlab/upwind/blob/main/packages/adapter/src/patches/versions.ts), and `peerDependencies.next` of both `upwind` and `@stayingupwind/adapter` |
+| Bundler      | Turbopack. Webpack is experimental and arrives with the next release ([Bundlers](#bundlers))                |                                                                                                                                                                                                                                          |
+| Workflow SDK | `workflow` 5 or later, if you use it. An earlier major fails the build                                      | The adapter                                                                                                                                                                                                                              |
+| Node.js      | 24 or later (`engines.node`). The next release of `upwind` asks for 24.10 or later                          | `package.json` of each package                                                                                                                                                                                                           |
 
-The range is the same in the 0.4.0 release and on `main`.
+The range is the same in the 0.4.0 release and on `main`. What a release can build is narrower when a later Next.js moves code its patches rewrite: 0.4.0 builds 16.2 to 16.4, and fails on 16.5, although the range admits it.
 
 ### Why 16.2 is the floor
 
@@ -83,12 +83,15 @@ What each minor release changes for Upwind. Everything here is in the 0.4.0 rele
 
 ### 16.5
 
+- **Building at all.** 16.5 evaluates its manifests with `vm.compileFunction` where 16.4 used `runInNewContext`, and 0.4.0's `load-manifest` patch knows only the older form, so a 0.4.0 build of 16.5 stops with `@stayingupwind/adapter: load-manifest could not patch <file>: <detail>; this Next.js version is not supported`. Pin `next` to `16.4.5` (see [Next.js 16.5 and the 0.4.0 adapter](/docs/resources/release-status#nextjs-165-and-the-040-adapter)). The next release patches both forms, and shares one copy of the OpenTelemetry API across the strict module chunks 16.5's Turbopack writes.
 - **Go.** 16.5 adds Go outputs to the Adapter API, behind `experimental.goRoutes`. The next release builds Go Route Handlers and a Go Proxy from them, both experimental and with Turbopack only. See [Go Route Handlers](/docs/develop/go) and [Go Proxy](/docs/develop/go-proxy).
-- **Prerender bypass by method.** 16.5 can mark a prerender as bypassed for a request method (`{ type: 'method', value: 'POST' }`) instead of by the two conditions that identify a Server Action, but only for an adapter that declares `supportsPrerenderMethodBypass`. Upwind does not declare it. If a build writes one anyway, the next release refuses it, because dropping it would answer a form action's `POST` with the prerendered page:
+- **Prerender bypass by method.** 16.5 can mark a prerender as bypassed for a request method (`{ type: 'method', value: 'POST' }`) instead of by the two conditions that identify a Server Action, but only for an adapter that declares `supportsPrerenderMethodBypass`. The next release declares it (`getCapabilities`) and leaves the `POST` condition out of the bundle, since nothing Upwind deploys serves a prerender to any method but `GET` and `HEAD`; a `GET` or `HEAD` that carries a `next-action` header or a multipart body is then served the prerender, as Next.js serves it. A condition on `GET` or `HEAD` itself would bypass the prerender for every request it is served to, so a build that writes one is refused:
 
   ```txt
-  @stayingupwind/adapter: Next.js bypasses a prerender for the POST method, which this adapter does not declare it supports (supportsPrerenderMethodBypass)
+  @stayingupwind/adapter: Next.js bypasses a prerender for the GET method, which every prerender is served for; only a method that is never served one can be left out (supportsPrerenderMethodBypass)
   ```
+
+  0.4.0 does not declare it.
 
 - **Agent files.** 16.5's `next dev` keeps a second managed block, telling an agent to follow the upgrade reminders Next.js prints. The next release of `upwind dev` calls `syncAgentUpgradeForDev` after `syncAgentRulesForDev`, as `next dev` does. 0.4.0 keeps only the rules block.
 - **Canaries.** The security floor for 16.5 canaries is `16.5.0-canary.14` in 0.4.0 and `16.5.0-canary.39` in the next release.
@@ -161,15 +164,15 @@ You do not import anything from Upwind for any of these. Your code stays Next.js
 
 ### Not supported
 
-| Feature                                                        | What happens                                                                                                                                                                         |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Revalidating a route on the edge runtime                       | Its outputs are served as built, or rendered in full on each request. They are never regenerated                                                                                     |
-| `experimental.optimizeCss`                                     | It inlines critical CSS from stylesheets on disk, and a Function has no disk. The first render that needs it fails with `experimental.optimizeCss is not supported on this platform` |
-| `partialFallback`                                              | Recorded in the bundle, not acted on                                                                                                                                                 |
-| `experimental.runtimeServerDeploymentId`                       | Its manifests evaluate, but the Function would need `NEXT_DEPLOYMENT_ID` in `process.env` at request time                                                                            |
-| A cache handler that reads files through `node:fs` at run time | What the handler imports is bundled. A file it reads is not carried                                                                                                                  |
-| A cache handler that is an ES module with top-level `await`    | The Function's bundle is CommonJS, and the bundler refuses it                                                                                                                        |
-| Webpack builds in 0.4.0                                        | The build fails. See [Bundlers](#bundlers)                                                                                                                                           |
+| Feature                                                        | What happens                                                                                                                                                                                 |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Revalidating a route on the edge runtime                       | Its outputs are served as built, or rendered in full on each request. They are never regenerated                                                                                             |
+| `experimental.optimizeCss`                                     | It inlines critical CSS from stylesheets on disk, and a Function has no disk. The first render that needs it fails with `experimental.optimizeCss is not supported on this platform`         |
+| `partialFallback`                                              | Recorded in the bundle, not acted on. With `cacheComponents` and `partialPrefetching` on, the next release completes a partial fallback shell for the requested parameters in the background |
+| `experimental.runtimeServerDeploymentId`                       | Its manifests evaluate, but the Function would need `NEXT_DEPLOYMENT_ID` in `process.env` at request time                                                                                    |
+| A cache handler that reads files through `node:fs` at run time | What the handler imports is bundled. A file it reads is not carried                                                                                                                          |
+| A cache handler that is an ES module with top-level `await`    | The Function's bundle is CommonJS, and the bundler refuses it                                                                                                                                |
+| Webpack builds in 0.4.0                                        | The build fails. See [Bundlers](#bundlers)                                                                                                                                                   |
 
 ## Bundlers
 
@@ -232,7 +235,7 @@ Where the warning appears:
 
   A static export is never warned: it carries no Next.js server code.
 
-- **In `upwind dev`**, under the version line of the banner. A development run optimizes `/_next/image` itself, where a deployment answers that path without Next.js, so it is exposed to one more class of advisory:
+- **In `upwind dev`**, on the line after the banner's `✓ Next.js <version> ready` line. A development run optimizes `/_next/image` itself, where a deployment answers that path without Next.js, so it is exposed to one more class of advisory:
 
   ```txt
   upwind: Next.js 16.4.4 is older than 16.4.5, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/november-2026-security-release
@@ -347,7 +350,7 @@ Upgrade this project's Next.js to the newest 16.x release and confirm that the U
 1. Find the package manager from the lockfile (pnpm-lock.yaml, package-lock.json, yarn.lock or bun.lock). Use it for every command.
 2. Record the current version: run `next --version` through the package manager, and note the `next` entry in package.json.
 3. Check that `upwind` and `@stayingupwind/adapter` are in devDependencies. Their supported range is `>=16.2.0 <17`. Do not install Next.js 17 or any canary.
-4. Install the newest 16.x: `next@16`. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
+4. Install the newest 16.x: `next@16`. If `@stayingupwind/adapter` is 0.4.0, install `next@16.4.5` instead: 0.4.0 cannot build 16.5. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
 5. Run the project's build script (normally `upwind build`). It must finish without an error.
 6. In the build output, look for warnings that start with `@stayingupwind/adapter:`. Report any security-floor warning ("is older than … the first release with the newest Next.js security fixes") and any "does not classify its prerenders" warning.
 7. Run `jq -r .nextVersion .arkor/bundle.json` and confirm it prints the new version.
@@ -360,18 +363,18 @@ Report the old and new Next.js versions, the files you changed, and every warnin
 
 ### Errors and warnings
 
-| Message                                                                                                                                                                   | Cause                                                              | What to do                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------- |
-| `@stayingupwind/adapter: <patch> could not patch <file>: …; this Next.js version is not supported`                                                                        | A patch did not find the code it expects                           | Pin the last version that built; report it                 |
-| `@stayingupwind/adapter: <module> requires <specifier>, which Next.js's require hook sends to <file>, and there is no such module; this Next.js version is not supported` | Next.js's require hook points at a file this version does not have | Same                                                       |
-| `@stayingupwind/adapter: only Turbopack builds are supported (no server runtime chunk found)`                                                                             | A webpack build, in 0.4.0                                          | Build with Turbopack: remove `--webpack`                   |
-| `@stayingupwind/adapter: the prerender … has no source route …`                                                                                                           | 16.2, with a prerender whose parent is not an entrypoint           | Upgrade to 16.3 or later                                   |
-| `@stayingupwind/adapter: Next.js … does not classify its prerenders …` (warning)                                                                                          | A 16.2 build                                                       | Nothing is broken; upgrade for `/_next/static/immutable/*` |
-| `… is older than …, the first release with the newest … security fixes …` (warning)                                                                                       | Next.js below the security floor                                   | Upgrade Next.js                                            |
-| `experimental.optimizeCss is not supported on this platform` (at render)                                                                                                  | `experimental.optimizeCss` is on                                   | Turn it off                                                |
-| ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm` …``                                                                                                    | Workflow SDK below 5                                               | Upgrade `workflow` to 5 or later                           |
-| ``upwind: no `next` is installed in <dir> …``                                                                                                                             | `upwind dev` or `upwind build` found no `next` in the project      | Install `next` in the project                              |
-| `next … is outside the versions deployed (>=16.2.0 <17.0.0)`                                                                                                              | `upwind deploy` (next release) with a version outside the range    | Use a 16.x release, 16.2 or later                          |
+| Message                                                                                                                                                                   | Cause                                                              | What to do                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `@stayingupwind/adapter: <patch> could not patch <file>: …; this Next.js version is not supported`                                                                        | A patch did not find the code it expects                           | Pin the last version that built; report it. 16.5 on 0.4.0 is known: pin `16.4.5` |
+| `@stayingupwind/adapter: <module> requires <specifier>, which Next.js's require hook sends to <file>, and there is no such module; this Next.js version is not supported` | Next.js's require hook points at a file this version does not have | Same                                                                             |
+| `@stayingupwind/adapter: only Turbopack builds are supported (no server runtime chunk found)`                                                                             | A webpack build, in 0.4.0                                          | Build with Turbopack: remove `--webpack`                                         |
+| `@stayingupwind/adapter: the prerender … has no source route …`                                                                                                           | 16.2, with a prerender whose parent is not an entrypoint           | Upgrade to 16.3 or later                                                         |
+| `@stayingupwind/adapter: Next.js … does not classify its prerenders …` (warning)                                                                                          | A 16.2 build                                                       | Nothing is broken; upgrade for `/_next/static/immutable/*`                       |
+| `… is older than …, the first release with the newest … security fixes …` (warning)                                                                                       | Next.js below the security floor                                   | Upgrade Next.js                                                                  |
+| `experimental.optimizeCss is not supported on this platform` (at render)                                                                                                  | `experimental.optimizeCss` is on                                   | Turn it off                                                                      |
+| ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm` …``                                                                                                    | Workflow SDK below 5                                               | Upgrade `workflow` to 5 or later                                                 |
+| ``upwind: no `next` is installed in <dir> …``                                                                                                                             | `upwind dev` or `upwind build` found no `next` in the project      | Install `next` in the project                                                    |
+| `next … is outside the versions deployed (>=16.2.0 <17.0.0)`                                                                                                              | `upwind deploy` (next release) with a version outside the range    | Use a 16.x release, 16.2 or later                                                |
 
 ## Related
 
