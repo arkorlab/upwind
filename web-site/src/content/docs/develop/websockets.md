@@ -72,13 +72,17 @@ Forward the upgrade to a Durable Object and return what its `fetch()` answers. T
 ```ts title="app/api/room/route.ts"
 import { durableObject } from '@stayingupwind/sdk/durable-object';
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
   if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
     return new Response('Upgrade required', { status: 426 });
   }
   const rooms = durableObject('CHAT');
   if (!rooms) throw new Error('CHAT namespace not published');
-  return rooms.get(rooms.idFromName('lobby')).fetch(request.url, { headers: request.headers });
+  const response = await rooms
+    .get(rooms.idFromName('lobby'))
+    .fetch(request.url, { headers: request.headers });
+  // Cloudflare's Response type is not the DOM's that `next build` checks a Route Handler against.
+  return response as unknown as Response;
 }
 ```
 

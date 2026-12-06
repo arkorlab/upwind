@@ -248,7 +248,9 @@ import { service } from '@stayingupwind/sdk/service';
 export async function GET(request: Request) {
   const orders = service('ORDERS');
   if (orders === undefined) return new Response('Service unavailable', { status: 503 });
-  return orders.fetch(new URL('/orders', request.url).href);
+  const response = await orders.fetch(new URL('/orders', request.url).href);
+  // Cloudflare's Response type is not the DOM's that `next build` checks a Route Handler against.
+  return response as unknown as Response;
 }
 ```
 
