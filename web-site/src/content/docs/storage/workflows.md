@@ -130,7 +130,7 @@ Add a Cloudflare Workflow to this Upwind app, run locally by `upwind dev`. The W
 
 1. Confirm `upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk` are installed from the same build and that `@stayingupwind/sdk/workflow` resolves; stop and tell me if it does not (it is not in the 0.4.0 release). Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first. If `lib/admin.ts` does not exist, create it exporting `adminSession(requestHeaders: Headers)`: it returns `await auth.api.getSession({ headers: requestHeaders })` only when that session is not `null`, `session.user.emailVerified` is true, and `session.user.email`, lowercased, is one of the comma-separated addresses in `ADMIN_EMAILS` (trimmed, lowercased, empty entries ignored); otherwise `null`.
 2. Create `src/workflows/approval.ts` exporting `class Approval extends WorkflowEntrypoint` (from `cloudflare:workers`) whose `async run(event, step)` does `step.do('record', async () => ({ orderId: event.payload.orderId }))`, then `step.waitForEvent('approval', { type: 'approved', timeout: '1 hour' })`, then returns `step.do('finish', async () => ({ orderId: event.payload.orderId, approved: true }))`.
-3. Create `app/api/orders/route.ts` with a `POST` that answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; reads `{ orderId }` from the JSON body (400 unless it matches `^[\w-]{1,64}$`); creates a run with `workflow.create({ id: 'order-' + crypto.randomUUID(), params: { orderId } })`, using the default export of `@stayingupwind/sdk/workflow`; records who started it with `store.put('run:' + run.id, session.user.id)`, using the default export of `@stayingupwind/sdk/kv` as `store`; and returns `{ id: run.id }`.
+3. Create `app/api/orders/route.ts` with a `POST` that answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; reads at most 1 KiB of the body, adding up the `byteLength` of each chunk from `request.body`'s reader and answering 413 once the total passes it (never `request.json()` on a body it has not bounded), then parses it as JSON and takes `orderId` (400 when the body is not JSON or `orderId` does not match `^[\w-]{1,64}$`); creates a run with `workflow.create({ id: 'order-' + crypto.randomUUID(), params: { orderId } })`, using the default export of `@stayingupwind/sdk/workflow`; records who started it with `store.put('run:' + run.id, session.user.id)`, using the default export of `@stayingupwind/sdk/kv` as `store`; and returns `{ id: run.id }`.
 4. Create `app/api/orders/[id]/route.ts`. Its `GET` answers 401 without a session, and 404 unless `await store.get('run:' + id)` is the session's user id or `await adminSession(request.headers)` is not `null`; then it returns `await (await workflow.get(id)).status()`. Its `POST` approves: it answers 403 unless `await adminSession(request.headers)` is not `null`, then calls `sendEvent({ type: 'approved', payload: true })` on that instance. The person who started a run does not approve it.
 5. Start the dev server with `UPWIND_CLOUDFLARE_WORKFLOWS='[{"name":"APPROVALS","module":"src/workflows/approval.ts","className":"Approval"}]'` in its environment (not in `.env`). Wait for `http://localhost:3000/__upwind/health` to answer 200, and fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables). Without signing in, confirm that `POST /api/orders` answers 401, `GET /api/orders/order-x` answers 401, and `POST /api/orders/order-x` answers 403. Stop the server.
 
@@ -196,11 +196,15 @@ import { workflow } from '@stayingupwind/sdk';
 import store from '@stayingupwind/sdk/kv';
 
 import { auth } from '@/auth';
+import { readJsonObject } from '@/lib/read-json';
 
 export async function POST(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (session === null) return new Response('Sign in first', { status: 401 });
-  const { orderId } = (await request.json()) as { orderId?: unknown };
+  // An order id is short: a body over 1 KiB is refused before it is read whole.
+  const body = await readJsonObject(request, 1024);
+  if (body === null) return new Response('Too large', { status: 413 });
+  const { orderId } = body;
   if (typeof orderId !== 'string' || !/^[\w-]{1,64}$/.test(orderId)) {
     return new Response('orderId is required', { status: 400 });
   }
@@ -228,6 +232,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   return Response.json(await run.status());
 }
 ```
+
+`readJsonObject` is the helper in [Read the body with a limit](/docs/storage/ai#read-the-body-with-a-limit). It counts the bytes as they arrive and returns `null` past the limit, so a body far larger than an order id is never held in memory, as it would be by `await request.json()`.
 
 | `CloudflareWorkflow` method                                  | What it does                                                                                                                                                                                          |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
