@@ -244,6 +244,56 @@ FILES = {
             start_response("200 OK", [])
             return [__name__.encode()]
     """,
+    "api/reports.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [b"reports"]
+    """,
+    "api/reports/daily.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [__name__.encode()]
+    """,
+    "api/charts/daily.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [b"nested " + __name__.encode()]
+    """,
+    "api/charts.daily.py": """
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [b"dotted " + __name__.encode()]
+    """,
+    "api/flaky.py": """
+        import os
+
+        if not os.path.exists(os.path.join(os.environ["LAZY_MARKER_DIR"], "flaky-ready")):
+            raise RuntimeError("not ready yet")
+
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return [b"ready"]
+    """,
+    "api/background.py": """
+        import asyncio
+        import os
+
+        def marked(name):
+            return os.path.join(os.environ["LAZY_MARKER_DIR"], name)
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"sent"})
+            # Work after the response, as a background task does, until the test ends it.
+            for _ in range(3000):
+                if os.path.exists(marked("background-release")):
+                    break
+                await asyncio.sleep(0.01)
+            open(marked("background-done"), "w").close()
+    """,
     "api/挨拶.py": """
         def app(environ, start_response):
             start_response("200 OK", [])
@@ -280,6 +330,12 @@ ENTRIES = {
     "/api/imports_state": "api/imports_state.py",
     "/api/slow_start": "api/slow_start.py",
     "/api/v1.0/dotted": "api/v1.0/dotted.py",
+    "/api/reports": "api/reports.py",
+    "/api/reports/daily": "api/reports/daily.py",
+    "/api/charts/daily": "api/charts/daily.py",
+    "/api/charts.daily": "api/charts.daily.py",
+    "/api/flaky": "api/flaky.py",
+    "/api/background": "api/background.py",
     "/api/status_handler": "api/status_handler.py",
     "/api/挨拶": "api/挨拶.py",
     "/api/waits": "api/waits.py",
@@ -445,7 +501,33 @@ class ServerTest(unittest.TestCase):
     def test_loads_a_module_whose_directory_is_no_module_name_from_its_file(self) -> None:
         for _ in range(2):
             status, _, body = self.request("GET", "/x", entry="/api/v1.0/dotted")
-            self.assertEqual((status, body), (200, b"api.v1.0.dotted"))
+            self.assertEqual((status, body), (200, b"api/v1.0/dotted"))
+
+    def test_serves_a_function_beside_another_function_of_its_directory_name(self) -> None:
+        # `api.reports` is a module, not a package: its neighbour loads from its file alone.
+        self.assertEqual(self.request("GET", "/x", entry="/api/reports/daily")[::2], (200, b"api.reports.daily"))
+        self.assertEqual(self.request("GET", "/x", entry="/api/reports")[::2], (200, b"reports"))
+
+    def test_keeps_a_dotted_file_apart_from_the_module_its_name_reads_as(self) -> None:
+        for _ in range(2):
+            self.assertEqual(self.request("GET", "/x", entry="/api/charts.daily")[::2], (200, b"dotted api/charts.daily"))
+            self.assertEqual(self.request("GET", "/x", entry="/api/charts/daily")[::2], (200, b"nested api.charts.daily"))
+
+    def test_imports_a_module_that_failed_again_on_the_next_request(self) -> None:
+        self.assertEqual(self.request("GET", "/x", entry="/api/flaky")[0], 500)
+        open(os.path.join(self.marker, "flaky-ready"), "w").close()
+        self.assertEqual(self.request("GET", "/x", entry="/api/flaky")[::2], (200, b"ready"))
+
+    def test_ends_an_asgi_response_before_the_work_the_application_does_after(self) -> None:
+        try:
+            started = time.monotonic()
+            status, _, body = self.request("GET", "/x", entry="/api/background")
+            self.assertEqual((status, body), (200, b"sent"))
+            self.assertLess(time.monotonic() - started, 5)
+            self.assertFalse(os.path.exists(os.path.join(self.marker, "background-done")))
+        finally:
+            open(os.path.join(self.marker, "background-release"), "w").close()
+        self.wait_for("background-done")
 
     def test_starts_one_application_without_holding_up_another(self) -> None:
         self.assertEqual(self.request("GET", "/x", entry="/api/asgi")[0], 200)
@@ -721,6 +803,12 @@ class ModuleNameTest(unittest.TestCase):
         self.assertEqual(server.module_name("api/compute.py"), "api.compute")
         self.assertEqual(server.module_name("api/v1/__init__.py"), "api.v1")
         self.assertEqual(server.module_name("api\\x.py"), "api.x")
+
+    def test_names_a_module_whose_path_has_a_dot_by_its_path(self) -> None:
+        self.assertEqual(server.module_name("api/v1.0/x.py"), "api/v1.0/x")
+        self.assertEqual(server.module_name("api/x.csv.py"), "api/x.csv")
+        self.assertFalse(server.importable(server.module_name("api/x.csv.py")))
+        self.assertTrue(server.importable(server.module_name("api/x-y/z.py")))
 
 
 if __name__ == "__main__":

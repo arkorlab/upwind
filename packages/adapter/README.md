@@ -885,18 +885,23 @@ credentials or a fragment (400 otherwise), and `x-upwind-python-entry`, percent-
 an entry of the table (404 otherwise). Every `x-upwind-*` header
 is taken off before the function sees the request, and `host` is the URL's. SIGTERM and SIGINT
 stop the server taking requests (503), wait up to 30 seconds for those in flight, end every ASGI
-lifespan, and stop it. Each connection carries one request, the response ending when it closes, and
-requests are served concurrently, each on a thread of its own.
+lifespan, and stop it. Each connection carries one request, the response ending when the server
+ends its side of the connection, and requests are served concurrently, each on a thread of its own.
 
 A function's module is imported on its first request and kept, once for every pathname of its
 file, as any module is: under the name Vercel gives it (`api/x.py` is `api.x`), so a function that
-imports another's module shares it, and from its file alone where a directory's name is not a
-module's (`api/v1.0/`). An ASGI application's lifespan startup holds up no other function. `handler` is served on the connection itself, a WSGI application through `environ` and
+imports another's module shares it. It is loaded from its file alone where that name cannot import
+it: when another function's module takes its package's name (`api/x.py` beside `api/x/y.py`), and,
+under its path, when a directory's or the file's name has a dot (`api/v1.0/x.py` is `api/v1.0/x`),
+whose dotted name could be another module's. A module that fails to import is imported again on the
+next request, as a function that fails to start starts afresh on Vercel. An ASGI application's
+lifespan startup holds up no other function. `handler` is served on the connection itself, a WSGI application through `environ` and
 `start_response` (`wsgi.input` ends with the body, and `wsgi.input_terminated` says so: a chunked
 body has no `CONTENT_LENGTH`, so an application that reads only up to it reads nothing), and an ASGI
 one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, which receives
-`http.disconnect` once the client has closed the connection, and not before while it is open. A
-module that fails to import, or defines none of the three, answers 500 and writes why to standard
+`http.disconnect` once the client has closed the connection, and not before while it is open, and
+whose response ends with its last body message: what it does after (a background task) holds up no
+client, though its request is in flight until it returns. A module that fails to import, or defines none of the three, answers 500 and writes why to standard
 error, as does a function that fails before it writes anything or sets a header whose name or value
 could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all), or
 a status whose code is not three digits or whose reason could end the status line (a line break or

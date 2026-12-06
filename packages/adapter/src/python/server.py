@@ -173,13 +173,21 @@ def log(message: str) -> None:
 
 
 def module_name(file: str) -> str:
-    """The module a function's file is imported as, as Vercel names it: `api/x.py` is `api.x`."""
+    """The name a function's module is imported as, as Vercel names it: `api/x.py` is `api.x`. Where
+    a directory's or the file's own name has a dot (`api/v1.0/x.py`, `api/x.csv.py`), a dotted name
+    would misname the module and could name another one, so the module is named by its path
+    (`api/v1.0/x`) and loaded from its file alone (`importable`)."""
     name = file.replace("\\", "/")
     if name.endswith(".py"):
         name = name[: -len(".py")]
     if name.endswith("/__init__"):
         name = name[: -len("/__init__")]
-    return name.replace("/", ".")
+    return name if "." in name else name.replace("/", ".")
+
+
+def importable(name: str) -> bool:
+    """Whether a function's module name can be imported, as `module_name` gives it."""
+    return "/" not in name
 
 
 class EntryFinder(importlib.abc.MetaPathFinder):
@@ -202,19 +210,22 @@ def same_file(module: ModuleType, path: str) -> bool:
 
 
 def package_importable(name: str) -> bool:
-    """Whether the package a function's module is in can be imported by its name: not when a
-    directory's name is not a module's (`api/v1.0/`), nor when an installed package takes it."""
+    """Whether the package a function's module is in can be imported by its name: not when an
+    installed package or another function's module takes it (`api/x.py` beside `api/x/y.py`)."""
     parent = name.rpartition(".")[0]
+    if not parent:
+        return True
     try:
-        return not parent or importlib.util.find_spec(parent) is not None
+        spec = importlib.util.find_spec(parent)
     except (ImportError, ValueError):
         return False
+    return spec is not None and spec.submodule_search_locations is not None
 
 
 def import_entry(name: str, path: str) -> ModuleType:
     """A function's module: imported as any module is (`EntryFinder`), so that a function that
     imports another's module first shares it, or else from its file alone, as Vercel loads it."""
-    if package_importable(name):
+    if importable(name) and package_importable(name):
         return importlib.import_module(name)
     existing = sys.modules.get(name)
     if existing is not None and same_file(existing, path):
@@ -244,22 +255,20 @@ class Entry:
         self.file = file
         self.lock = threading.Lock()
         self.loaded: tuple[str, Any] | None = None
-        self.failed: str | None = None
 
     def load(self) -> tuple[str, Any]:
+        # A failure is not kept: as on Vercel, where a function that fails to start starts afresh
+        # on its next request, the next request imports the module again.
         with self.lock:
-            if self.loaded is not None:
-                return self.loaded
-            if self.failed is not None:
-                raise EntryError(self.failed)
-            try:
-                self.loaded = self._import()
-            except EntryError as error:
-                self.failed = str(error)
-                raise
-            except BaseException:
-                self.failed = f'could not import "{self.file}":\n{traceback.format_exc()}'
-                raise EntryError(self.failed) from None
+            if self.loaded is None:
+                try:
+                    self.loaded = self._import()
+                except EntryError:
+                    raise
+                except BaseException:
+                    raise EntryError(
+                        f'could not import "{self.file}":\n{traceback.format_exc()}'
+                    ) from None
             return self.loaded
 
     def _import(self) -> tuple[str, Any]:
@@ -784,6 +793,8 @@ class Request(http.server.BaseHTTPRequestHandler):
                     for name, value in message.get("headers", [])
                 ]
             elif kind == "http.response.body":
+                if answered.done():
+                    return
                 data = message.get("body", b"")
                 more = message.get("more_body", False)
                 await loop.run_in_executor(None, self.write_asgi, response, data, more)
@@ -809,8 +820,18 @@ class Request(http.server.BaseHTTPRequestHandler):
             self.start(response["status"], "", response["headers"])
         if data and self.command != "HEAD":
             self.wfile.write(data)
-        if more:
-            self.wfile.flush()
+        self.wfile.flush()
+        if not more:
+            self.end_response()
+
+    def end_response(self) -> None:
+        """Ends the response once the application has sent all of it, as the connection's end is
+        the response's: the client does not wait for what the application does after (a background
+        task), which still holds the request until it returns."""
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
 
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -830,7 +851,8 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
             if file not in by_file:
                 by_file[file] = Entry(root, file)
             self.entries[name] = by_file[file]
-        self.finder = EntryFinder({module_name(file): os.path.join(root, file) for file in by_file})
+        names = {module_name(file): os.path.join(root, file) for file in by_file}
+        self.finder = EntryFinder({name: path for name, path in names.items() if importable(name)})
         sys.meta_path.insert(0, self.finder)
         self.lifespans = Lifespans()
         self.condition = threading.Condition()

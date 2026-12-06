@@ -47,6 +47,11 @@ describe('definesPythonEntry', () => {
     ['one after an inline suite on its own line', 'def helper(): pass\napp = make()\n'],
     ['a parenthesized name', '(app) = make()\n'],
     ['a starred target in brackets', '[settings, *app] = make()\n'],
+    ['a target after a name that starts with a keyword', 'força, app = make()\n'],
+    [
+      'a statement after an annotated name that starts with a keyword',
+      'força: int = 1; app = make()\n',
+    ],
   ])('finds %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(true);
   });
@@ -72,6 +77,10 @@ describe('definesPythonEntry', () => {
     ['a tuple key in a subscript', 'cache[tuple((region, app, env) for app in apps)] = result\n'],
     ['a subscript of a parenthesized name', '(app)[0] = 1\n'],
     ['an attribute in a target list', 'module.app, other = make()\n'],
+    [
+      'a definition whose name starts with an entry name',
+      'def appé(): pass\nclass handlerß: pass\n',
+    ],
   ])('finds no entry in %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(false);
   });
