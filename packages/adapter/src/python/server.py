@@ -42,8 +42,12 @@ function sees the request, and `host` is the public URL's.
 SIGTERM and SIGINT drain the server: it stops taking requests (503), waits up to 30 seconds for
 those in flight, ends every ASGI lifespan, and stops.
 
-One request per connection: the response ends when the connection closes. A response header
-with a line break, from a WSGI or an ASGI application, answers 500 instead of being written.
+One request per connection: the response ends when the connection closes. The host keeps its
+side of the connection open until it has read the response: once the request's body is read, an
+end of what the host sends is taken for the client gone, and an ASGI application hears
+`http.disconnect`. A response header with a line break, or a status line whose code is not three
+digits or whose reason has a line break or a control character, from any function, answers 500
+instead of being written.
 """
 
 from __future__ import annotations
@@ -57,6 +61,7 @@ import inspect
 import io
 import json
 import os
+import re
 import signal
 import socket
 import socketserver
@@ -80,6 +85,11 @@ DRAIN_SECONDS = 30.0
 CHUNK = 65536
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+# A status line's reason (RFC 9110): tabs, spaces and visible characters, never a line break.
+REASON = re.compile(r"[\t\x20-\x7e\x80-\xff]*")
+# A WSGI status (PEP 3333): a three-digit code, then a space and its reason.
+WSGI_STATUS = re.compile(r"([1-9][0-9]{2})(?: (.*))?", re.DOTALL)
 
 
 def address(url: urllib.parse.SplitResult) -> tuple[str, int]:
@@ -115,6 +125,22 @@ def checked_headers(headers: Iterable[tuple[str, str]]) -> list[tuple[str, str]]
         ):
             raise ValueError(f"a response header has a line break or an invalid name: {name!r}")
     return checked
+
+
+def checked_status(code: Any, reason: Any) -> None:
+    """A response's status, refused if it would not be one status line of a three-digit code."""
+    if isinstance(code, bool) or not isinstance(code, int) or not 100 <= code <= 999:
+        raise ValueError(f"a response status is not a three-digit code: {code!r}")
+    if reason is not None and REASON.fullmatch(str(reason)) is None:
+        raise ValueError(f"a response reason has a line break or a control character: {reason!r}")
+
+
+def wsgi_status(status: Any) -> tuple[int, str]:
+    """A WSGI application's status, as its code and its reason."""
+    matched = WSGI_STATUS.fullmatch(status) if isinstance(status, str) else None
+    if matched is None:
+        raise ValueError(f"a WSGI status is not a code and a reason: {status!r}")
+    return int(matched[1]), matched[2] or ""
 
 
 class Written:
@@ -371,6 +397,11 @@ class Request(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the base's name
         pass
 
+    def send_response_only(self, code: int, message: str | None = None) -> None:
+        # Checked before it is buffered, so that a refusal can still answer 500.
+        checked_status(code, message)
+        super().send_response_only(code, message)
+
     def __getattr__(self, name: str) -> Any:
         if name.startswith("do_"):
             return self.dispatch
@@ -484,6 +515,8 @@ class Request(http.server.BaseHTTPRequestHandler):
         # The application's own class answers on this connection, as if it had read the request.
         handler = cls.__new__(cls)
         handler.__dict__.update(self.__dict__)
+        # Its own: what it buffers and fails before writing must not go out with the 500.
+        handler._headers_buffer = []  # type: ignore[attr-defined]
         handler.path = urllib.parse.urlunsplit(("", "", url.path or "/", url.query, ""))
         message = http.client.HTTPMessage()
         for name, value in self.public_headers(url):
@@ -494,13 +527,20 @@ class Request(http.server.BaseHTTPRequestHandler):
         # Only what the class writes starts the response: a failure before that still answers 500.
         handler.wfile = Written(self.wfile, self.wrote)
         send_header = handler.send_header
+        send_response_only = handler.send_response_only
 
         def checked_send_header(keyword: str, value: str) -> None:
             # Refused as an application's WSGI or ASGI header is, before it reaches the buffer.
             checked_headers([(str(keyword), str(value))])
             send_header(keyword, value)
 
+        def checked_send_response_only(code: int, message: str | None = None) -> None:
+            # `send_response` and `send_error` write their status line through it.
+            checked_status(code, message)
+            send_response_only(code, message)
+
         handler.send_header = checked_send_header  # type: ignore[method-assign]
+        handler.send_response_only = checked_send_response_only  # type: ignore[method-assign]
         method = getattr(handler, f"do_{self.command}", None)
         if method is None:
             handler.send_error(501, f"Unsupported method ({self.command!r})")
@@ -572,8 +612,8 @@ class Request(http.server.BaseHTTPRequestHandler):
 
         def begin() -> None:
             if not state.get("started"):
-                code, _, reason = state["status"].partition(" ")
-                self.start(int(code), reason, state["headers"])
+                code, reason = wsgi_status(state["status"])
+                self.start(code, reason, state["headers"])
                 state["started"] = True
 
         def write(data: bytes) -> None:
@@ -619,7 +659,8 @@ class Request(http.server.BaseHTTPRequestHandler):
 
     def watch_close(self, loop: asyncio.AbstractEventLoop, closed: asyncio.Future[None]) -> Callable[[], None]:
         """Resolves `closed` when the client closes the connection, read once the body is: an end of
-        the stream there is the client gone. Answers how to stop watching."""
+        the stream there is the client gone, since the host does not end its side before it has
+        read the response. Answers how to stop watching."""
         descriptor = self.connection.fileno()
 
         def readable() -> None:

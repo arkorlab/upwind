@@ -844,7 +844,8 @@ hands over any request it does not own.
 - **`UPWIND_PYTHON`**, a fetcher on the first app Function that reaches the container, and nothing a
   visitor can reach otherwise. It sends each request to the container with the control token in
   `x-upwind-control-token` and the URL the Function gave it in `x-upwind-request-url`, as for a
-  native Node Function.
+  native Node Function, and keeps its side of the connection open until it has read the response:
+  once the body is read, the server takes an end of what the host sends for the client gone.
 
 **The server's protocol** is a native Node Function's. Every request carries the token (403
 without it). A request without `x-upwind-request-url` is the host's own: `GET /__upwind/ready`
@@ -868,7 +869,9 @@ one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, w
 `http.disconnect` once the client has closed the connection, and not before while it is open. A
 module that fails to import, or defines none of the three, answers 500 and writes why to standard
 error, as does a function that fails before it writes anything or sets a header whose name or value
-could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all).
+could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all), or
+a status whose code is not three digits or whose reason could end the status line (a line break or
+another control character but a tab).
 `src/python/test_server.py` runs the server with the standard library's `unittest`.
 
 `next dev`, the local stack and the standalone CLI do not run Python Functions; the local stack
