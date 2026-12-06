@@ -395,7 +395,10 @@ class Body(io.RawIOBase):
         else:
             assert self.remaining is not None
             want = min(len(buffer), self.remaining)
-        data = self.stream.read(want)
+        # What has come, up to `want`: a reader that wants more (a WSGI application's `read(n)`, a
+        # request handler class's) reads again, and an ASGI application gets what the client has
+        # sent so far rather than wait for a whole chunk of a slow upload.
+        data = self.stream.read1(want)
         if not data:
             self.done = True
             return 0
