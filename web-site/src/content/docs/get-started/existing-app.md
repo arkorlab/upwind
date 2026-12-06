@@ -201,6 +201,8 @@ When the adapter is not installed, the dev server still serves your app and stil
 upwind: @stayingupwind/adapter is not installed in this project, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first
 ```
 
+That is plain `upwind dev`. The 0.4.0 `dev` script above preloads the adapter with `node --import`, so without the adapter it does not start at all: Node.js stops with `ERR_MODULE_NOT_FOUND` for `@stayingupwind/adapter`.
+
 ### The build
 
 ```console
@@ -218,7 +220,7 @@ blobs  bundle.json  dependencies.json
 @stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.
 ```
 
-A host sets `NEXT_DEPLOYMENT_ID` for the builds it deploys. Set it yourself only to a value that starts with `dpl_`; anything else fails the build.
+A host sets `NEXT_DEPLOYMENT_ID` for the builds it deploys. Set it yourself only to a deployment id of the shape the adapter generates — `dpl_` followed by 21 Base58 characters, like the one in the warning. Anything else, `dpl_test` included, fails the build with `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`.
 
 ## Configure `next.config`
 

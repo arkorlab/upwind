@@ -15,7 +15,7 @@ This guide creates a new Next.js 16 app with Upwind already wired in, runs it lo
 Create a new Next.js app wired to Upwind 0.4.0 and check that it works.
 
 1. Run `pnpm create upwind my-app` (use `npm create upwind@latest my-app`, `yarn create upwind my-app` or `bun create upwind my-app` if this machine uses another package manager). Node.js must be 24 or later; stop and tell me if it is not.
-2. In `my-app`, apply the two fixes 0.4.0 needs: pin `next` to exactly `16.4.5` (the 0.4.0 adapter cannot build Next.js 16.5) with the package manager's exact-version flag, and change the `dev` script in `package.json` to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` (0.4.0's `upwind dev` otherwise stops at start). If `upwind --version` already prints a version newer than 0.4.0, skip this step.
+2. In `my-app`, apply the two fixes 0.4.0 needs: pin `next` to exactly `16.4.5` (the 0.4.0 adapter cannot build Next.js 16.5) with the package manager's exact-version flag, then check that `package.json` says `"next": "16.4.5"` with no `^` (pnpm 10 keeps the `^` of a dependency already listed; remove it by hand if so), and change the `dev` script in `package.json` to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` (0.4.0's `upwind dev` otherwise stops at start). If `upwind --version` already prints a version newer than 0.4.0, skip this step.
 3. Start the dev server with the `dev` script in the background, wait until `http://localhost:3000/__upwind/health` answers 200, then fetch `http://localhost:3000/` and confirm it answers 200. Stop the dev server.
 4. Run the `build` script and confirm that `.arkor/bundle.json` exists.
 5. Summarise what was created, which versions of `next`, `upwind` and `@stayingupwind/adapter` were installed, and anything the build warned about.
@@ -28,7 +28,7 @@ Create a new Next.js app wired to Upwind 0.4.0 and check that it works.
 
    ::pm{type="create" pkg="upwind" args="my-app"}
 
-   `create-upwind` asks one question at most — where to put the app — and you have answered it with `my-app`. It writes the app, installs its dependencies with the package manager you ran it with, and makes a first git commit.
+   `create-upwind` asks one question at most — where to put the app — and you have answered it with `my-app`. It writes the app, installs its dependencies with the package manager you ran it with, and makes a first git commit — unless the directory is already inside a git repository, or git has no identity to commit with, in which case it makes none and says "Created my-app." instead of "Created my-app with a first commit.".
 
 2. Apply the two 0.4.0 fixes
 
@@ -37,6 +37,8 @@ Create a new Next.js app wired to Upwind 0.4.0 and check that it works.
    Pin Next.js to 16.4. `create-upwind` 0.4.0 asks for `^16.4.2`, which now installs Next.js 16.5, and the 0.4.0 adapter cannot build 16.5:
 
    ::pm{type="install" pkg="next@16.4.5" exact}
+
+   Check that `package.json` now says `"next": "16.4.5"`. pnpm 10 keeps the `^` of a dependency that is already listed, and writes `"^16.4.5"`: the lockfile still installs 16.4.5, but `pnpm update`, or an install without the lockfile, would bring 16.5 back. If you see the `^`, delete it by hand.
 
    Then load the adapter before the dev server starts. In `my-app/package.json`, change the `dev` script:
 
@@ -135,7 +137,7 @@ my-app
 └── README.md
 ```
 
-- `next`, `react` and `react-dom` are the app's own dependencies, at the versions `create-upwind` was released with.
+- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.4.2` for `next` in 0.4.0, which is why step 2 pins it.
 - `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.4.0`), so what scaffolds the project and what runs it start out as the same release.
 - There is no ESLint, no `src/` directory and no component library.
 - There is no `start` script, on purpose: a Cloudflare deployment needs no server of yours. See [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script)

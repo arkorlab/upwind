@@ -34,7 +34,7 @@ Add file uploads to this Next.js app, stored in Upwind's built-in object storage
 
 1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing.
 2. Create `app/uploads/page.tsx`: a Server Component that awaits `connection()` from `next/server`, lists `bucket.list({ prefix: 'uploads/' })` (default export of `@stayingupwind/sdk/blob`, imported as `bucket`) and links each object to `/files/<key>`. Add a form with `<input type="file" name="file">` whose Server Action (`'use server'`) takes `formData.get('file')`, rejects anything that is not a non-empty `File`, stores it with `bucket.put('uploads/' + crypto.randomUUID() + '-' + safeName, file, { httpMetadata: { contentType: file.type || 'application/octet-stream' } })` where `safeName` keeps only `[A-Za-z0-9._-]` of `file.name`, and calls `revalidatePath('/uploads')`.
-3. Create `app/files/[...key]/route.ts` with a `GET` that joins the awaited `params.key` with `/`, calls `bucket.get(key, { onlyIf: request.headers, range: request.headers })`, answers 404 for `null`, 304 when the result has no `body`, and otherwise a `Response` of `object.body` with headers from `object.writeHttpMetadata(headers)`, `etag: object.httpEtag`, and, when the request has a `Range` header and `object.range` is set, status 206 with a `content-range` header (handle both `{ offset, length }` and `{ suffix }` ranges).
+3. Create `app/files/[...key]/route.ts` with a `GET` that joins the awaited `params.key` with `/`, calls `bucket.get(key, { onlyIf: request.headers, range: request.headers })`, answers 404 for `null`; when the result has no `body`, 412 if the request sent `If-Match` or `If-Unmodified-Since` and 304 otherwise; and otherwise a `Response` of `object.body` with headers from `object.writeHttpMetadata(headers)`, `etag: object.httpEtag`, and, when the request has a `Range` header and `object.range` is set, status 206 with a `content-range` header (handle both `{ offset, length }` and `{ suffix }` ranges).
 4. Leave Next.js's Server Action body limit at its default (1 MB) unless I say otherwise, and say so in your report.
 5. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/uploads` and confirm 200, then fetch `http://localhost:3000/files/does-not-exist` and confirm 404. Stop the server.
 
@@ -145,8 +145,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
   object.writeHttpMetadata(headers); // content-type, cache-control, … as stored
   headers.set('etag', object.httpEtag);
 
-  // A precondition failed (If-None-Match matched, for example): there is no body.
-  if (!('body' in object)) return new Response(null, { status: 304, headers });
+  // A condition kept the body back. If-Match or If-Unmodified-Since failed: 412.
+  // If-None-Match matched or If-Modified-Since found nothing newer: the client's copy is current, 304.
+  if (!('body' in object)) {
+    const precondition =
+      request.headers.has('if-match') || request.headers.has('if-unmodified-since');
+    return new Response(null, { status: precondition ? 412 : 304, headers });
+  }
 
   // A Range header was sent and R2 answered part of the object.
   if (request.headers.has('range') && object.range) {

@@ -111,16 +111,24 @@ export async function renamePost(id: number, title: string) {
 ```ts title="lib/transfer.ts"
 import db from '@stayingupwind/sdk/db';
 
+// Each update applies only when both accounts exist, so a missing one moves nothing.
+const BOTH_EXIST =
+  'exists (select 1 from accounts where id = ?) and exists (select 1 from accounts where id = ?)';
+
 export async function transfer(from: number, to: number, amount: number) {
   const [debit, credit] = await db.batch([
-    db.prepare('update accounts set balance = balance - ? where id = ?').bind(amount, from),
-    db.prepare('update accounts set balance = balance + ? where id = ?').bind(amount, to),
+    db
+      .prepare(`update accounts set balance = balance - ? where id = ? and ${BOTH_EXIST}`)
+      .bind(amount, from, from, to),
+    db
+      .prepare(`update accounts set balance = balance + ? where id = ? and ${BOTH_EXIST}`)
+      .bind(amount, to, from, to),
   ]);
   return debit.meta.changes === 1 && credit.meta.changes === 1;
 }
 ```
 
-Use a batch when statements must succeed or fail together, and to save round trips when you run several.
+Use a batch when statements must succeed or fail together, and to save round trips when you run several. A batch rolls back when a statement fails with an error. A statement that changes no rows has not failed, though: an `update` of an account that does not exist succeeds, and the batch commits the rest. That is why each update above checks that both accounts exist.
 
 ## Run raw SQL
 

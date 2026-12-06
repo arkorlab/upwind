@@ -7,7 +7,7 @@ Short answers, each with a link to the page that has the whole story. An answer 
 
 ## What is Upwind, in one sentence?
 
-Upwind turns the `next build` you already run into one self-contained deployment, `.arkor/`, and serves it — on Cloudflare Workers, on a Node.js server, or on a host that takes the bundle — using Next.js's official Adapter API, with no fork of Next.js and no rewrite of your app. [What is Upwind](/docs/get-started/what-is-upwind) says what that means in practice.
+Upwind turns the `next build` you already run into one self-contained deployment, `.arkor/`, and serves it — on Cloudflare Workers, on a Node.js server (from the next release), or on a host that takes the bundle — using Next.js's official Adapter API, with no fork of Next.js and no rewrite of your app. [What is Upwind](/docs/get-started/what-is-upwind) says what that means in practice.
 
 ## Do I need a Cloudflare account?
 

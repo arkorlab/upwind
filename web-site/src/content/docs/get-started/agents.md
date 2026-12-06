@@ -77,7 +77,7 @@ Whether a coding agent is running the server is Next.js's own detection, not Upw
 
 On Next.js 16.3, which writes `CLAUDE.md` as well, the line names both files: `AGENTS.md and CLAUDE.md written for …`.
 
-In the next release, the lines are the ones `next dev` prints:
+In the next release, it prints one line for each block it writes or removes, as `next dev` does, though in its own words (`next dev` says `Generated AGENTS.md for AI agents. …`):
 
 ```text nocopy
   ✓ AGENTS.md written for AI coding agents (`agentRules: false` in next.config turns it off)
@@ -170,7 +170,7 @@ What an agent should know about these endpoints:
 
 - **Pass the port.** `upwind dev` reads `-p`/`--port`, then `$PORT`, then uses `3000`.
 - **A port in use moves up**, as under `next dev`: `upwind dev` tries the next port, up to ten times, and prints `upwind: port 3000 is in use, trying 3001 instead`. An agent that waits on a fixed address should read the banner's `Local:` line or `/__upwind`'s `address`, or free the port first.
-- **One dev server per project.** The project's local storage, `.upwind/`, belongs to one process at a time. A second `upwind dev` of the same project — or an `upwind build` while a dev server runs — still serves, but publishes no storage and says so; see [Troubleshooting](/docs/resources/troubleshooting). Stop the first server before starting another, and before building.
+- **One dev server per project.** The project's local storage, `.upwind/`, belongs to one process at a time. A second `upwind dev` of the same project — or an `upwind build` while a dev server runs — still runs, but publishes no storage and says so; see [Troubleshooting](/docs/resources/troubleshooting). Stop the first server before starting another, and before building.
 - **Stopping.** `upwind dev` is a supervisor and a child. Ctrl-C, or a `SIGINT`/`SIGTERM` to the process the agent started, stops both.
 
 ## This documentation, for agents
@@ -226,7 +226,7 @@ Every page where you are about to do something — install, configure, deploy �
 Read https://www.stayingupwind.com/docs/<slug>.md for the full documentation of this step before you start.
 ```
 
-That line sends the agent to the page's Markdown before it starts, so the caveats, limits and troubleshooting on the page reach it as well as the steps. The prompt as shown on the page, and in the page's Markdown copy, does not include the line.
+That line sends the agent to the page's Markdown before it starts, so the caveats, limits and troubleshooting on the page reach it as well as the steps. The page's Markdown copy gives the prompt without the line; on the page, **Show the prompt** under the card shows exactly what the button copies, line included.
 
 ## Tell your agent about these docs
 
