@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -7,7 +8,12 @@ import { pythonEntryId } from '@stayingupwind/core/paas/python';
 import type { BlobStore } from './blobs.ts';
 import type { BuildContext } from './collect.ts';
 import { adapterRoot } from './native/adapter-root.ts';
-import { type NodeArchiveFile, nodeArtifactArchive } from './node-archive.ts';
+import {
+  archivedSize,
+  NODE_ARCHIVE_LIMITS,
+  type NodeArchiveFile,
+  nodeArtifactArchive,
+} from './node-archive.ts';
 import {
   dependencyManifestFor,
   dynamicSegment,
@@ -29,18 +35,22 @@ interface Pathnamed {
 
 /**
  * What the artifact leaves out of the project, as Vercel's Python builder leaves it out of a
- * function: version control, what a build or a package manager made, virtual environments and
+ * function: version control (Git, as Vercel does, and Mercurial, Subversion and Bazaar, whose
+ * settings may hold credentials), what a build or a package manager made, virtual environments and
  * caches, and Node.js lockfiles; the local `.env` files the Vercel CLI never uploads; the local
  * storage and secrets `upwind dev` and `upwind build` keep in `.upwind/`; and the adapter's own
  * output.
  */
 const LEFT_OUT_DIRECTORIES: ReadonlySet<string> = new Set([
+  '.bzr',
   '.git',
+  '.hg',
   '.mypy_cache',
   '.next',
   '.nuxt',
   '.pnpm-store',
   '.ruff_cache',
+  '.svn',
   '.upwind',
   '.venv',
   '.vercel',
@@ -89,6 +99,35 @@ function agreed<T>(
   return first as T;
 }
 
+/** Whether a directory entry is a file the artifact carries (`LEFT_OUT_FILES`). */
+function carriedFile(entry: Dirent): boolean {
+  // A link may lead out of the project; only the project's own files travel.
+  return (
+    entry.isFile() &&
+    !LEFT_OUT_FILES.has(entry.name) &&
+    !LOCAL_ENV.test(entry.name) &&
+    !entry.name.endsWith('.pyc')
+  );
+}
+
+/**
+ * Counts the files the artifact carries as they are found, against the archive's limits: a project
+ * too large for it fails before its files are read, not once they all are.
+ */
+function archiveBudget(): (name: string, size: number) => void {
+  let files = 0;
+  let bytes = 0;
+  return (name, size) => {
+    files += 1;
+    bytes += archivedSize(size);
+    if (files > NODE_ARCHIVE_LIMITS.files || bytes > NODE_ARCHIVE_LIMITS.bytes) {
+      fail(
+        `the project's files, up to ${name}, are more than the Python Functions' artifact carries (${NODE_ARCHIVE_LIMITS.files} files, ${NODE_ARCHIVE_LIMITS.bytes} bytes before compression). Move what the functions do not read out of the project.`,
+      );
+    }
+  };
+}
+
 /** The project's files the artifact carries, by their path in it (`LEFT_OUT_DIRECTORIES`). */
 async function projectFiles(
   projectDir: string,
@@ -97,6 +136,7 @@ async function projectFiles(
 ): Promise<NodeArchiveFile[]> {
   const files: NodeArchiveFile[] = [];
   const skippedDirectories = new Set([path.resolve(distDir), path.resolve(outDir)]);
+  const count = archiveBudget();
   async function visit(relative: string): Promise<void> {
     const directory = path.join(projectDir, relative);
     const entries = await readdir(directory, { withFileTypes: true });
@@ -109,14 +149,9 @@ async function projectFiles(
           (relative === '' && LEFT_OUT_AT_ROOT.has(entry.name)) ||
           skippedDirectories.has(absolute);
         if (!leftOut) await visit(name);
-      } else if (
-        // A link may lead out of the project; only the project's own files travel.
-        entry.isFile() &&
-        !LEFT_OUT_FILES.has(entry.name) &&
-        !LOCAL_ENV.test(entry.name) &&
-        !entry.name.endsWith('.pyc')
-      ) {
-        const { mode } = await stat(absolute);
+      } else if (carriedFile(entry)) {
+        const { mode, size } = await stat(absolute);
+        count(name, size);
         // A script or a binary a function runs (`subprocess`) stays executable, as in the project.
         // eslint-disable-next-line no-bitwise -- POSIX execute permission bits are the file's mode.
         const executable = (mode & EXECUTABLE_BITS) !== 0;
@@ -200,6 +235,7 @@ async function artifactFiles(
   ctx: PythonProject,
   outDir: string,
   entries: Readonly<Record<string, string>>,
+  dependencies: string | undefined,
 ): Promise<NodeArchiveFile[]> {
   const server = await readFile(path.join(await adapterRoot(), 'src', 'python', 'server.py'));
   const table = Object.fromEntries(
@@ -211,6 +247,12 @@ async function artifactFiles(
   if (missing !== undefined) {
     fail(
       `${missing} is in a directory the Python Functions' artifact leaves out (${[...LEFT_OUT_DIRECTORIES].join(', ')}). Move it.`,
+    );
+  }
+  // The host installs from the manifest by its path in the artifact, which carries no link.
+  if (dependencies !== undefined && !carried.has(dependencies)) {
+    fail(
+      `${dependencies}, the Python Functions' dependency manifest, is a link, and their artifact carries only the project's own files. Put the file itself there.`,
     );
   }
   return [
@@ -247,7 +289,9 @@ export async function pythonBuildOf(
   refuseUnsupported(functions, ctx.config.basePath);
   const environment = await environmentOf(ctx.projectDir, functions);
   const { entrypoints, entries } = routesOf(functions);
-  const archive = nodeArtifactArchive(await artifactFiles(ctx, options.outDir, entries));
+  const archive = nodeArtifactArchive(
+    await artifactFiles(ctx, options.outDir, entries, environment.dependencies),
+  );
   const artifact = await options.blobs.put(archive, 'application/gzip');
   return { entrypoints, spec: { artifact, ...environment, server: SERVER, entries } };
 }

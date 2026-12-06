@@ -52,6 +52,30 @@ describe('definesPythonEntry', () => {
       'a statement after an annotated name that starts with a keyword',
       'força: int = 1; app = make()\n',
     ],
+    [
+      'a statement after an f-string that reuses its quotes',
+      'label = f"{data["#"]}"; app = make()\n',
+    ],
+    ["a statement after a format specification's field", 'label = f"{x:{"#"}}"; app = make()\n'],
+    ['a statement after a nested f-string', 'label = f"{f"{name}"!r:>10}"; app = make()\n'],
+    ['a lambda as the value', 'app = lambda environ, start_response: []\n'],
+    [
+      'a definition after a raw f-string with a backslash before a doubled brace',
+      'label = rf"{name}\\{{"\ndef app(environ, start_response):\n    pass\n',
+    ],
+    ['a statement after a backslash before a field', 'label = f"\\{data["#"]}"; app = make()\n'],
+    [
+      "a statement after a backslash before a format specification's field",
+      'label = f"{x:\\{"#"}}"; app = make()\n',
+    ],
+    [
+      "a statement after a format specification's field that starts with a set",
+      'label = rf"{7:\\{{">4"}.pop()}}"; app = lambda environ, start_response: []\n',
+    ],
+    [
+      "a statement after a format specification's field that starts with a set, without a backslash",
+      'label = f"{7:{{">4"}.pop()}}"; app = make()\n',
+    ],
   ])('finds %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(true);
   });
@@ -80,6 +104,12 @@ describe('definesPythonEntry', () => {
     [
       'a definition whose name starts with an entry name',
       'def appé(): pass\nclass handlerß: pass\n',
+    ],
+    ["a lambda's defaults", 'callback = lambda x=0, app=1: None\n'],
+    ["a lambda's parameter", 'handler_of = lambda request, app=None: app\n'],
+    [
+      'a comment after an f-string that reuses its quotes',
+      'label = f"{data["#"]}"  # app = make()\n',
     ],
   ])('finds no entry in %s', (_name, source) => {
     expect(definesPythonEntry(source)).toBe(false);

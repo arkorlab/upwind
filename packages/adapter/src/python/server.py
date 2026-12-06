@@ -10,13 +10,15 @@ A request names its function in a reserved header, and its public URL in another
 function sees the URL the client asked for, whatever rewrite led to it. The function's module
 is imported on its first request and kept, so a cold start imports what it serves and no more.
 It is imported as any module is, under the name Vercel gives it (`api/x.py` is `api.x`), so a
-function that imports another's module shares it with that function; where its directory's name
-is not a module's (`api/v1.0/`), it is loaded from its file alone.
+function that imports another's module shares it with that function. Where a directory's or the
+file's own name has a dot (`api/v1.0/x.py`), it is loaded from its file alone, in the package
+Vercel's name puts it in, so that its relative imports resolve as on Vercel.
 
 What the module defines is served as Vercel's Python runtime serves it:
 
-- `handler`, a subclass of `http.server.BaseHTTPRequestHandler`: its `do_<METHOD>` answers the
-  request, on the connection itself, and a method it lacks is answered 501;
+- `handler`, a subclass of `http.server.BaseHTTPRequestHandler`: an instance of it answers the
+  request on the connection itself, run as a standard-library server runs one (`__init__`,
+  `setup`, `do_<METHOD>`, `finish`), and a method it lacks is answered 501;
 - `app` or `application`, a WSGI application (`app(environ, start_response)`), or an ASGI one
   (`async app(scope, receive, send)`, or an object whose `asgi` attribute is one), whose
   lifespan starts before its first request, holding up no other function's, and ends when the
@@ -44,22 +46,26 @@ percent-encoded as JavaScript's `encodeURI` encodes it (404 for one the build di
 function sees the request, and `host` is the public URL's.
 
 SIGTERM and SIGINT drain the server: it stops taking requests (503), waits up to 30 seconds for
-those in flight, ends every ASGI lifespan, and stops.
+those in flight, and stops. Once none is left, it first ends every ASGI lifespan, giving them 10
+seconds together; with requests still in flight after 30 seconds, it ends none.
 
 One request per connection: the response ends when the connection closes. The host keeps its
 side of the connection open until it has read the response: once the request's body is read, an
 end of what the host sends is taken for the client gone, and an ASGI application hears
-`http.disconnect`. A response header with a line break, or a status line whose code is not three
-digits or whose reason has a line break or a control character, from any function, answers 500
-instead of being written.
+`http.disconnect`, as it does once its response has ended. An application's own blocking reads
+and writes are done on its request's threads, so a slow client holds its own request alone, and
+a read waiting for the body holds up no write of the response. A
+response header with a line break or a character Latin-1 lacks, or a status line whose code is
+not three digits or whose reason has a line break or a control character, from any function,
+answers 500 instead of being written.
 """
 
 from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import hmac
-import http.client
 import http.server
 import importlib.abc
 import importlib.machinery
@@ -68,6 +74,7 @@ import inspect
 import io
 import json
 import os
+import queue
 import re
 import signal
 import socket
@@ -90,7 +97,10 @@ MIN_CONTROL_TOKEN_LENGTH = 32
 ENTRY_NAMES = ("app", "application", "handler")
 DEFAULT_PORT = 8080
 DRAIN_SECONDS = 30.0
+LIFESPAN_SHUTDOWN_SECONDS = 10.0
 CHUNK = 65536
+# A request target's characters (RFC 9112): visible ASCII; anything else is percent-encoded.
+TARGET_SAFE = "".join(chr(code) for code in range(0x21, 0x7F))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -132,6 +142,12 @@ def checked_headers(headers: Iterable[tuple[str, str]]) -> list[tuple[str, str]]
             character in value for character in "\r\n\0"
         ):
             raise ValueError(f"a response header has a line break or an invalid name: {name!r}")
+        try:
+            name.encode("latin-1")
+            value.encode("latin-1")
+        except UnicodeEncodeError:
+            # PEP 3333 and the standard library write headers as Latin-1, and fail midway otherwise.
+            raise ValueError(f"a response header has a character Latin-1 lacks: {name!r}") from None
     return checked
 
 
@@ -151,38 +167,28 @@ def wsgi_status(status: Any) -> tuple[int, str]:
     return int(matched[1]), matched[2] or ""
 
 
-class Written:
-    """A connection's writer that notes its first write: until then, a failure can still answer 500."""
-
-    def __init__(self, stream: Any, written: Callable[[], None]) -> None:
-        self.stream = stream
-        self.written = written
-
-    def write(self, data: Any) -> Any:
-        if data:
-            self.written()
-        return self.stream.write(data)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.stream, name)
-
-
 def log(message: str) -> None:
     sys.stderr.write(f"upwind python: {message}\n")
     sys.stderr.flush()
 
 
 def module_name(file: str) -> str:
-    """The name a function's module is imported as, as Vercel names it: `api/x.py` is `api.x`. Where
-    a directory's or the file's own name has a dot (`api/v1.0/x.py`, `api/x.csv.py`), a dotted name
-    would misname the module and could name another one, so the module is named by its path
-    (`api/v1.0/x`) and loaded from its file alone (`importable`)."""
-    name = file.replace("\\", "/")
-    if name.endswith(".py"):
-        name = name[: -len(".py")]
-    if name.endswith("/__init__"):
-        name = name[: -len("/__init__")]
-    return name if "." in name else name.replace("/", ".")
+    """The name a function's module is imported as, as Vercel names it: `api/x.py` is `api.x`.
+
+    Where a directory's or the file's own name has a dot (`api/charts.daily.py`), Vercel's name
+    (`api.charts.daily`) could be another module's (`api/charts/daily.py`). The module keeps the
+    package that name puts it in (`api.charts`), so that its relative imports resolve as they do on
+    Vercel, under a name of its own: its path, with `%` and `.` percent-encoded
+    (`api.charts.api/charts%2Edaily`). A name with a slash is no other module's, and is loaded from
+    its file alone (`importable`)."""
+    path = file.replace("\\", "/")
+    stem = path[: -len(".py")] if path.endswith(".py") else path
+    dotted = stem[: -len("/__init__")] if stem.endswith("/__init__") else stem
+    if "." not in dotted:
+        return dotted.replace("/", ".")
+    parent = dotted.replace("/", ".").rpartition(".")[0]
+    own = stem.replace("%", "%25").replace(".", "%2E")
+    return f"{parent}.{own}" if parent else own
 
 
 def importable(name: str) -> bool:
@@ -303,7 +309,7 @@ def interface(file: str, variable: str, value: Any) -> tuple[str, Any]:
         and isinstance(value, type)
         and issubclass(value, http.server.BaseHTTPRequestHandler)
     ):
-        return "handler", value
+        return "handler", served_handler(value)
     asgi = getattr(value, "asgi", None)
     if asgi is not None and callable(asgi):
         return "asgi", asgi
@@ -319,6 +325,36 @@ def interface(file: str, variable: str, value: Any) -> tuple[str, Any]:
         f'"{file}" defines "{variable}", which is neither a request handler class, '
         "a WSGI application (environ, start_response) nor an ASGI one (scope, receive, send)"
     )
+
+
+def served_handler(cls: type[http.server.BaseHTTPRequestHandler]) -> type[http.server.BaseHTTPRequestHandler]:
+    """A request handler class as the server runs it, a subclass as Vercel's runtime runs it: its
+    own `__init__`, `setup`, `handle` and `finish`, for one request on its connection. A status
+    line or a header the server refuses is refused before it is buffered, and an
+    `Expect: 100-continue` the server has answered is not answered again."""
+
+    class Served(cls):  # type: ignore[valid-type,misc]
+        def send_response_only(self, code: int, message: str | None = None) -> None:
+            # `send_response` and `send_error` write their status line through it.
+            checked_status(code, message)
+            super().send_response_only(code, message)
+
+        def send_header(self, keyword: str, value: str) -> None:
+            checked_headers([(str(keyword), str(value))])
+            super().send_header(keyword, value)
+
+        def handle_expect_100(self) -> bool:
+            return True
+
+        def handle_one_request(self) -> None:
+            super().handle_one_request()
+            # One request per connection: what follows its body is no other request.
+            self.close_connection = True
+
+    Served.__name__ = cls.__name__
+    Served.__qualname__ = cls.__qualname__
+    Served.__module__ = cls.__module__
+    return Served
 
 
 class Body(io.RawIOBase):
@@ -375,6 +411,64 @@ class Body(io.RawIOBase):
             if self.remaining == 0:
                 self.done = True
         return size
+
+
+class Replayed(io.RawIOBase):
+    """A request as a request handler class reads it: its request line and headers, then its body."""
+
+    def __init__(self, head: bytes, body: Body) -> None:
+        self.head = memoryview(head)
+        self.body = body
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        if len(self.head) == 0:
+            return self.body.readinto(buffer)
+        count = min(len(buffer), len(self.head))
+        buffer[:count] = self.head[:count]
+        self.head = self.head[count:]
+        return count
+
+
+class Sent(io.RawIOBase):
+    """What a request handler class writes, as its connection's file (`wbufsize`)."""
+
+    def __init__(self, send: Callable[[bytes], None]) -> None:
+        self.send = send
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        with memoryview(data) as view:
+            self.send(view.tobytes())
+            return view.nbytes
+
+
+class HandlerConnection:
+    """The connection as a request handler class sees it: the request, for its `setup` and `handle`
+    to read again, and what it writes, sent on the connection. Anything else is the socket's."""
+
+    def __init__(self, connection: socket.socket, head: bytes, body: Body, send: Callable[[bytes], None]) -> None:
+        self.connection = connection
+        self.reader = io.BufferedReader(Replayed(head, body))
+        self.send = send
+
+    def makefile(self, mode: str = "r", buffering: int | None = None, **_: Any) -> Any:
+        if "r" in mode:
+            return self.reader
+        raw = Sent(self.send)
+        if buffering == 0:
+            return raw
+        return io.BufferedWriter(raw, buffering if buffering and buffering > 0 else io.DEFAULT_BUFFER_SIZE)
+
+    def sendall(self, data: Any) -> None:
+        self.send(bytes(data))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.connection, name)
 
 
 class Lifespans:
@@ -437,18 +531,33 @@ class Lifespans:
             return None
         message = waiting.result()
         if message["type"] == "lifespan.startup.failed":
+            # It is not kept, so nothing would end it: the next request starts the lifespan anew.
+            task.cancel()
             raise EntryError(f"the ASGI lifespan failed to start: {message.get('message', '')}")
         return (task, received, sent, scope["state"])
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout: float = LIFESPAN_SHUTDOWN_SECONDS) -> None:
+        """Ends every lifespan at once, so that one slow to end holds up no other's end, nor the
+        server's stop past `timeout`: one still ending then is cancelled."""
         with self.lock:
             started = [value for value in self.started.values() if value is not None]
             self.started.clear()
-        for task, received, sent, _ in started:
-            try:
-                self.run(self._shutdown(task, received, sent))
-            except Exception:  # noqa: BLE001 - one application's failure does not stop the rest
-                log(f"an ASGI lifespan failed to end:\n{traceback.format_exc()}")
+        if started:
+            self.run(self._shutdown_all(started, timeout))
+
+    async def _shutdown_all(self, started: list[Any], timeout: float) -> None:
+        ending = {
+            self.loop.create_task(self._shutdown(task, received, sent)): task
+            for task, received, sent, _ in started
+        }
+        done, pending = await asyncio.wait(ending, timeout=timeout)
+        for each in done:
+            if not each.cancelled() and each.exception() is not None:
+                log(f"an ASGI lifespan failed to end: {each.exception()!r}")
+        for each in pending:
+            log(f"an ASGI lifespan did not end within {timeout:g} seconds")
+            each.cancel()
+            ending[each].cancel()
 
     async def _shutdown(self, task: Any, received: Any, sent: Any) -> None:
         await received.put({"type": "lifespan.shutdown"})
@@ -459,6 +568,77 @@ class Lifespans:
     def state(self, app: Any) -> dict[str, Any]:
         started = self.started.get(id(app))
         return dict(started[3]) if started else {}
+
+
+Job = tuple[asyncio.Future[Any], Callable[..., Any], tuple[Any, ...]]
+# The name of a thread that reads an ASGI request's body.
+BODY_THREAD = "asgi-body"
+
+
+class RequestIO:
+    """An ASGI request's blocking I/O, kept to the request, as a thread per connection keeps
+    WSGI's: its connection's thread writes the response while the application waits, and a thread
+    of the request's own, started once the request has a body to read, reads it. A client that
+    sends or reads slowly holds its own request and no other's, and a read that waits for the
+    client holds up no write: an application can answer before the body has come."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, body: Body) -> None:
+        self.loop = loop
+        self.body = body
+        self.writes: queue.SimpleQueue[Job | None] = queue.SimpleQueue()
+        self.reads: queue.SimpleQueue[Job | None] | None = None
+
+    def read(self, size: int) -> asyncio.Future[bytes]:
+        """A read of the body, done on the request's reading thread, which the first read of a body
+        not yet done starts. A read the application no longer waits for may be cancelled."""
+        if self.reads is None:
+            if self.body.done:
+                future: asyncio.Future[bytes] = self.loop.create_future()
+                future.set_result(b"")
+                return future
+            self.reads = queue.SimpleQueue()
+            threading.Thread(target=self.run, args=(self.reads,), name=BODY_THREAD, daemon=True).start()
+        return self.submit(self.reads, self.body.read, size)
+
+    def write(self, function: Callable[..., Any], *args: Any) -> asyncio.Future[Any]:
+        return self.submit(self.writes, function, *args)
+
+    def submit(
+        self, jobs: queue.SimpleQueue[Job | None], function: Callable[..., Any], *args: Any
+    ) -> asyncio.Future[Any]:
+        future = self.loop.create_future()
+        jobs.put((future, function, args))
+        return future
+
+    def serve(self, done: concurrent.futures.Future[Any], connection: socket.socket) -> None:
+        """Writes the response until the application has returned, then ends the reads: one the
+        application gave up on, still waiting for the client, ends as the body would."""
+        done.add_done_callback(lambda _: self.writes.put(None))
+        self.run(self.writes)
+        if self.reads is not None:
+            self.reads.put(None)
+            if not self.body.done:
+                with contextlib.suppress(OSError):
+                    connection.shutdown(socket.SHUT_RD)
+
+    def run(self, jobs: queue.SimpleQueue[Job | None]) -> None:
+        while (job := jobs.get()) is not None:
+            future, function, args = job
+            try:
+                result = function(*args)
+            except BaseException as error:  # noqa: BLE001 - the application's to handle
+                self.loop.call_soon_threadsafe(settle, future, None, error)
+            else:
+                self.loop.call_soon_threadsafe(settle, future, result, None)
+
+
+def settle(future: asyncio.Future[Any], result: Any, error: BaseException | None) -> None:
+    if future.cancelled():
+        return
+    if error is None:
+        future.set_result(result)
+    else:
+        future.set_exception(error)
 
 
 class Request(http.server.BaseHTTPRequestHandler):
@@ -590,44 +770,21 @@ class Request(http.server.BaseHTTPRequestHandler):
                 pass
 
     def serve_handler(self, cls: type[http.server.BaseHTTPRequestHandler], url: Any) -> None:
-        # The application's own class answers on this connection, as if it had read the request.
-        handler = cls.__new__(cls)
-        handler.__dict__.update(self.__dict__)
-        # Its own: what it buffers and fails before writing must not go out with the 500.
-        handler._headers_buffer = []  # type: ignore[attr-defined]
-        handler.path = urllib.parse.urlunsplit(("", "", url.path or "/", url.query, ""))
-        message = http.client.HTTPMessage()
-        for name, value in self.public_headers(url):
-            message[name] = value
-        handler.headers = message
-        handler.rfile = io.BufferedReader(self.body())
-        handler.close_connection = True
-        # Only what the class writes starts the response: a failure before that still answers 500.
-        handler.wfile = Written(self.wfile, self.wrote)
-        send_header = handler.send_header
-        send_response_only = handler.send_response_only
+        # The application's own class answers on this connection, reading the request as the
+        # client sent it, with the public URL: an instance of its own, with its own buffers, so
+        # that what it buffers and fails before writing does not go out with the 500.
+        target = urllib.parse.urlunsplit(("", "", url.path or "/", url.query, ""))
+        lines = [f"{self.command} {urllib.parse.quote(target, safe=TARGET_SAFE)} HTTP/1.1"]
+        lines.extend(f"{name}: {value}" for name, value in self.public_headers(url))
+        head = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
 
-        def checked_send_header(keyword: str, value: str) -> None:
-            # Refused as an application's WSGI or ASGI header is, before it reaches the buffer.
-            checked_headers([(str(keyword), str(value))])
-            send_header(keyword, value)
+        def send(data: bytes) -> None:
+            # Only what the class writes starts the response: a failure before that answers 500.
+            if data:
+                self._headers_sent = True
+            self.wfile.write(data)
 
-        def checked_send_response_only(code: int, message: str | None = None) -> None:
-            # `send_response` and `send_error` write their status line through it.
-            checked_status(code, message)
-            send_response_only(code, message)
-
-        handler.send_header = checked_send_header  # type: ignore[method-assign]
-        handler.send_response_only = checked_send_response_only  # type: ignore[method-assign]
-        method = getattr(handler, f"do_{self.command}", None)
-        if method is None:
-            handler.send_error(501, f"Unsupported method ({self.command!r})")
-            return
-        method()
-        handler.wfile.flush()
-
-    def wrote(self) -> None:
-        self._headers_sent = True
+        cls(HandlerConnection(self.connection, head, self.body(), send), self.client_address, self.server)  # type: ignore[arg-type]
 
     def environ(self, url: Any) -> dict[str, Any]:
         path = urllib.parse.unquote(url.path or "/", encoding="latin-1")
@@ -733,7 +890,11 @@ class Request(http.server.BaseHTTPRequestHandler):
             "server": (host, port),
             "state": self.server.lifespans.state(app),
         }
-        self.server.lifespans.run(self.exchange(app, scope, body))
+        loop = self.server.lifespans.loop
+        worker = RequestIO(loop, body)
+        done = asyncio.run_coroutine_threadsafe(self.exchange(app, scope, worker), loop)
+        worker.serve(done, self.connection)
+        done.result()
 
     def watch_close(self, loop: asyncio.AbstractEventLoop, closed: asyncio.Future[None]) -> Callable[[], None]:
         """Resolves `closed` when the client closes the connection, read once the body is: an end of
@@ -756,7 +917,7 @@ class Request(http.server.BaseHTTPRequestHandler):
         loop.add_reader(descriptor, readable)
         return lambda: loop.remove_reader(descriptor)
 
-    async def exchange(self, app: Callable[..., Any], scope: dict[str, Any], body: Body) -> None:
+    async def exchange(self, app: Callable[..., Any], scope: dict[str, Any], worker: RequestIO) -> None:
         loop = asyncio.get_running_loop()
         # Once the body is read, `receive` says the client is gone when the response has ended or
         # the client has closed the connection, and not before: an application listening for a
@@ -773,12 +934,29 @@ class Request(http.server.BaseHTTPRequestHandler):
 
         async def receive() -> dict[str, Any]:
             nonlocal read, unwatch
+            if answered.done():
+                # As ASGI has it, after the response: whatever of the body is left unread.
+                return {"type": "http.disconnect"}
             if read:
                 if unwatch is None:
                     unwatch = self.watch_close(loop, closed)
                 await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
                 return {"type": "http.disconnect"}
-            data = await loop.run_in_executor(None, body.read, CHUNK)
+            reading = worker.read(CHUNK)
+            if not reading.done():
+                try:
+                    await asyncio.wait({reading, answered}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    # A read the response's end overtook, or that the application stopped waiting
+                    # for, is given up; it ends once the application returns (`RequestIO.serve`).
+                    reading.cancel()
+            if answered.done():
+                # The response ended while the read waited: as after the response, the client is
+                # gone, and what the read got is not delivered.
+                if not reading.cancelled():
+                    reading.exception()
+                return {"type": "http.disconnect"}
+            data = reading.result()
             if not data:
                 read = True
                 return {"type": "http.request", "body": b"", "more_body": False}
@@ -797,7 +975,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                     return
                 data = message.get("body", b"")
                 more = message.get("more_body", False)
-                await loop.run_in_executor(None, self.write_asgi, response, data, more)
+                await worker.write(self.write_asgi, response, data, more)
                 if not more:
                     finish()
 
@@ -813,7 +991,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                 return
             if "status" not in response:
                 raise RuntimeError("the ASGI application returned without a response")
-            self.write_asgi(response, b"", False)
+            await worker.write(self.write_asgi, response, b"", False)
 
     def write_asgi(self, response: dict[str, Any], data: bytes, more: bool) -> None:
         if not getattr(self, "_headers_sent", False):

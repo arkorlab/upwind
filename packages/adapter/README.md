@@ -818,15 +818,20 @@ before. With one, the build (`python-build.ts`) adds:
   matches any route, so `next.config`'s rules and the middleware apply to it, and it is always an
   app route of the first app Function. A route of the application's, a page of its build or a file
   it ships at the same path is a build error, as are two functions that answer one pathname
-  (`api/x.py` and `api/x/index.py`).
+  (`api/x.py` and `api/x/index.py`). A function answers its pathname even where a dynamic route of
+  the application's would match it (`api/report.py` beside `app/api/[id]/route.ts`), as on Vercel,
+  where a function is an output the router finds before it tries dynamic routes.
 - **`functions.python`:**
-  - `artifact`: a gzip tar blob, 256 MiB at most, of the project's files (without version control,
+  - `artifact`: a gzip tar blob, 256 MiB at most, of the project's files (without version control:
+    `.git`, `.hg`, `.svn` and `.bzr`;
     `node_modules`, `.next`, the root `public`, `.upwind`, virtual environments, caches, Node.js
     lockfiles, the local `.env.*.local` files, `distDir` and the adapter's output), with the
     adapter's server at `server` (`.upwind-python/server.py`) and its table of functions at
     `.upwind-python/entries.json`. A file that is executable in the project is executable (`0755`)
-    in the artifact, and every other is `0644`. A link in the project is left out, and a function in
-    a directory left out is a build error.
+    in the artifact, and every other is `0644`. A link in the project is left out. A function in a
+    directory left out, a dependency manifest that is a link, and files beyond what the archive
+    holds (100,000 files, or 1 GiB before compression) are build errors, the last before the files
+    are read.
   - `version`: `3.12`, `3.13` or `3.14`, from the nearest `.python-version`, else the nearest
     `requires-python`, else the nearest `Pipfile.lock`'s locked version (raised to 3.12 if older),
     each looked for from the function's directory up on its own, as Vercel's Python builder chooses
@@ -884,26 +889,37 @@ the container is idle. A request with it is a function's: the URL must be http o
 credentials or a fragment (400 otherwise), and `x-upwind-python-entry`, percent-decoded, must name
 an entry of the table (404 otherwise). Every `x-upwind-*` header
 is taken off before the function sees the request, and `host` is the URL's. SIGTERM and SIGINT
-stop the server taking requests (503), wait up to 30 seconds for those in flight, end every ASGI
-lifespan, and stop it. Each connection carries one request, the response ending when the server
+stop the server taking requests (503), wait up to 30 seconds for those in flight, and stop it. Once
+none is left in flight, every ASGI lifespan is ended first, all at once, within 10 seconds (one
+still ending then is cancelled); with requests still in flight after 30 seconds, none is, so a host
+cannot count on every lifespan's shutdown. Each connection carries one request, the response ending when the server
 ends its side of the connection, and requests are served concurrently, each on a thread of its own.
 
 A function's module is imported on its first request and kept, once for every pathname of its
 file, as any module is: under the name Vercel gives it (`api/x.py` is `api.x`), so a function that
 imports another's module shares it. It is loaded from its file alone where that name cannot import
-it: when another function's module takes its package's name (`api/x.py` beside `api/x/y.py`), and,
-under its path, when a directory's or the file's name has a dot (`api/v1.0/x.py` is `api/v1.0/x`),
-whose dotted name could be another module's. A module that fails to import is imported again on the
+it: when another function's module takes its package's name (`api/x.py` beside `api/x/y.py`), and
+when a directory's or the file's name has a dot (`api/charts.daily.py`), whose dotted name could be
+another module's (`api/charts/daily.py`). That module is in the package its dotted name puts it in
+(`api.charts`), so that its relative imports resolve as on Vercel, under its path, with `%` and `.`
+percent-encoded (`api.charts.api/charts%2Edaily`). A module that fails to import is imported again on the
 next request, as a function that fails to start starts afresh on Vercel. An ASGI application's
-lifespan startup holds up no other function. `handler` is served on the connection itself, a WSGI application through `environ` and
+lifespan startup holds up no other function. `handler` is served on the connection itself by an
+instance of a subclass of it, as Vercel's runtime serves it, run as a standard-library server runs
+one (`__init__`, `setup`, `do_<METHOD>`, `finish`), a WSGI application through `environ` and
 `start_response` (`wsgi.input` ends with the body, and `wsgi.input_terminated` says so: a chunked
 body has no `CONTENT_LENGTH`, so an application that reads only up to it reads nothing), and an ASGI
-one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, which receives
-`http.disconnect` once the client has closed the connection, and not before while it is open, and
-whose response ends with its last body message: what it does after (a background task) holds up no
+one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, whose blocking
+writes are done on its request's own thread, and reads of the body on another of the request's,
+so that a client that sends or reads slowly holds up no other request, and a read that waits for
+the body holds up no write of the response; which receives `http.disconnect` once the client has closed the
+connection or its response has ended (whatever of the body it left unread, even in a receive
+that was already waiting for it), and not before while
+the connection is open; and whose response ends with its last body message: what it does after (a background task) holds up no
 client, though its request is in flight until it returns. A module that fails to import, or defines none of the three, answers 500 and writes why to standard
 error, as does a function that fails before it writes anything or sets a header whose name or value
-could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all), or
+could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all) or
+holds a character Latin-1 lacks, or
 a status whose code is not three digits or whose reason could end the status line (a line break or
 another control character but a tab).
 `src/python/test_server.py` runs the server with the standard library's `unittest`.

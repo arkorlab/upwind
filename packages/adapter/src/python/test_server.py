@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import http.client
 import json
 import os
@@ -260,9 +261,112 @@ FILES = {
             return [b"nested " + __name__.encode()]
     """,
     "api/charts.daily.py": """
+        from .helpers import LABEL
+
         def app(environ, start_response):
             start_response("200 OK", [])
-            return [b"dotted " + __name__.encode()]
+            return [f"dotted {__name__} {LABEL}".encode()]
+    """,
+    "api/charts/helpers.py": """
+        LABEL = "from api.charts.helpers"
+    """,
+    "api/initialized.py": """
+        import io
+        import os
+        from http.server import BaseHTTPRequestHandler
+
+        class handler(BaseHTTPRequestHandler):
+            wbufsize = io.DEFAULT_BUFFER_SIZE
+
+            def __init__(self, *args, **kwargs):
+                self.prefix = "hello"
+                super().__init__(*args, **kwargs)
+
+            def setup(self):
+                super().setup()
+                self.greeting = "world"
+
+            def do_GET(self):
+                body = f"{self.prefix} {self.greeting} {self.path}".encode()
+                self.send_response(200)
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def finish(self):
+                super().finish()
+                open(os.path.join(os.environ["LAZY_MARKER_DIR"], "handler-finished"), "w").close()
+    """,
+    "api/reads.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            size = 0
+            while True:
+                message = await receive()
+                size += len(message.get("body", b""))
+                if not message.get("more_body"):
+                    break
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": str(size).encode()})
+    """,
+    "api/answers_first.py": """
+        import os
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"answered"})
+            # The body is left unread, and the client still sends it.
+            message = await receive()
+            open(os.path.join(os.environ["LAZY_MARKER_DIR"], "after-answer-" + message["type"]), "w").close()
+    """,
+    "api/answers_early.py": """
+        import asyncio
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            # As an application that gives up on a slow upload does: it waits for the body, and
+            # answers before it has come.
+            reading = asyncio.ensure_future(receive())
+            await asyncio.sleep(0.1)
+            await send({"type": "http.response.start", "status": 408, "headers": []})
+            await send({"type": "http.response.body", "body": b"too slow"})
+            reading.cancel()
+    """,
+    "api/answers_then_waits.py": """
+        import asyncio
+        import os
+
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            # As one that answers before the body has come, and then waits for its pending read.
+            pending = asyncio.ensure_future(receive())
+            await asyncio.sleep(0.1)
+            await send({"type": "http.response.start", "status": 408, "headers": []})
+            await send({"type": "http.response.body", "body": b"too slow"})
+            message = await pending
+            open(os.path.join(os.environ["LAZY_MARKER_DIR"], "pending-" + message["type"]), "w").close()
+    """,
+    "api/lifespan_fails.py": """
+        import asyncio
+        import os
+
+        async def app(scope, receive, send):
+            if scope["type"] == "lifespan":
+                await receive()
+                await send({"type": "lifespan.startup.failed", "message": "no database"})
+                try:
+                    await receive()
+                except asyncio.CancelledError:
+                    open(os.path.join(os.environ["LAZY_MARKER_DIR"], "lifespan-cancelled"), "w").close()
+                    raise
+                return
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"started"})
     """,
     "api/flaky.py": """
         import os
@@ -334,6 +438,12 @@ ENTRIES = {
     "/api/reports/daily": "api/reports/daily.py",
     "/api/charts/daily": "api/charts/daily.py",
     "/api/charts.daily": "api/charts.daily.py",
+    "/api/initialized": "api/initialized.py",
+    "/api/reads": "api/reads.py",
+    "/api/answers_first": "api/answers_first.py",
+    "/api/answers_early": "api/answers_early.py",
+    "/api/answers_then_waits": "api/answers_then_waits.py",
+    "/api/lifespan_fails": "api/lifespan_fails.py",
     "/api/flaky": "api/flaky.py",
     "/api/background": "api/background.py",
     "/api/status_handler": "api/status_handler.py",
@@ -348,6 +458,11 @@ ENTRIES = {
     "/api/none": "api/none.py",
     "/api/methodless": "api/methodless.py",
 }
+
+
+def reading_threads() -> list[threading.Thread]:
+    """The threads reading an ASGI request's body (`server.RequestIO`)."""
+    return [thread for thread in threading.enumerate() if thread.name == server.BODY_THREAD]
 
 
 class ServerTest(unittest.TestCase):
@@ -444,6 +559,100 @@ class ServerTest(unittest.TestCase):
         # module the function imports from `api/` by its absolute name.
         self.assertEqual(body.decode(), f"hello /api/rewritten?q=1 example.com {self.root}")
 
+    def test_runs_a_request_handler_class_as_a_standard_library_server_does(self) -> None:
+        status, _, body = self.request("GET", "/internal", entry="/api/initialized", url="https://example.com/api/initialized?x=1")
+        self.assertEqual((status, body), (200, b"hello world /api/initialized?x=1"))
+        self.wait_for("handler-finished")
+
+    def test_keeps_a_client_that_sends_slowly_from_holding_up_other_asgi_requests(self) -> None:
+        # More than the event loop's default executor has threads (32 at most).
+        held = [self.held_request("/api/reads", b"content-length: 100\r\n\r\nx") for _ in range(40)]
+        try:
+            self.wait_until_active(40)
+            time.sleep(0.2)
+            started = time.monotonic()
+            self.assertEqual(self.request("POST", "/x", entry="/api/reads", body=b"abc")[::2], (200, b"3"))
+            self.assertLess(time.monotonic() - started, 2)
+        finally:
+            for connection in held:
+                connection.close()
+        self.wait_until_active(0)
+
+    def test_tells_an_asgi_application_that_answered_its_request_is_over(self) -> None:
+        connection = self.held_request("/api/answers_first", b"content-length: 100\r\n\r\nx")
+        try:
+            # Without the rest of the body, which the application does not read.
+            self.wait_for("after-answer-http.disconnect")
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            self.assertTrue(received.startswith(b"HTTP/1.1 200 "))
+            self.assertTrue(received.endswith(b"answered"))
+        finally:
+            connection.close()
+        self.wait_until_active(0)
+
+    def test_answers_while_an_asgi_application_waits_for_the_body(self) -> None:
+        connection = self.held_request("/api/answers_early", b"content-length: 100\r\n\r\nx")
+        try:
+            # Without the rest of the body, for which the application's read still waits.
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            self.assertTrue(received.startswith(b"HTTP/1.1 408 "))
+            self.assertTrue(received.endswith(b"too slow"))
+            self.wait_until_active(0)
+            # The read ends with the request, with the client's side of the connection still open.
+            deadline = time.monotonic() + 5
+            while reading_threads():
+                if time.monotonic() > deadline:
+                    self.fail("a read of the request's body outlived it")
+                time.sleep(0.02)
+        finally:
+            connection.close()
+
+    def test_ends_a_pending_asgi_read_with_a_disconnect_once_the_response_ends(self) -> None:
+        connection = self.held_request("/api/answers_then_waits", b"content-length: 100\r\n\r\nx")
+        try:
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            self.assertTrue(received.endswith(b"too slow"))
+            # The application hears that the client is gone, as after the response, and returns while
+            # the client still withholds the rest of the body.
+            self.wait_for("pending-http.disconnect")
+            self.wait_until_active(0)
+        finally:
+            connection.close()
+
+    def test_cancels_an_asgi_lifespan_that_failed_to_start(self) -> None:
+        self.assertEqual(self.request("GET", "/x", entry="/api/lifespan_fails")[0], 500)
+        self.wait_for("lifespan-cancelled")
+
+    def held_request(self, entry: str, rest: bytes) -> socket.socket:
+        """A request whose headers and the start of whose body are sent, and the rest not."""
+        connection = socket.create_connection(("127.0.0.1", self.instance.server_address[1]), timeout=10)
+        connection.sendall(
+            (
+                "POST /x HTTP/1.1\r\nhost: example.com\r\n"
+                f"{server.CONTROL_TOKEN_HEADER}: {TOKEN}\r\n"
+                f"{server.ENTRY_HEADER}: {entry}\r\n"
+                f"{server.REQUEST_URL_HEADER}: http://example.com{entry}\r\n"
+            ).encode()
+            + rest
+        )
+        return connection
+
+    def wait_until_active(self, count: int) -> None:
+        deadline = time.monotonic() + 10
+        while self.instance.snapshot()["activeRequests"] != count:
+            if time.monotonic() > deadline:
+                self.fail(f"{self.instance.snapshot()['activeRequests']} requests in flight, not {count}")
+            time.sleep(0.02)
+
     def test_answers_a_method_the_handler_lacks_with_501(self) -> None:
         self.assertEqual(self.request("PUT", "/x", entry="/api/methodless")[0], 501)
         self.assertEqual(self.request("GET", "/x", entry="/api/methodless")[0], 204)
@@ -501,7 +710,7 @@ class ServerTest(unittest.TestCase):
     def test_loads_a_module_whose_directory_is_no_module_name_from_its_file(self) -> None:
         for _ in range(2):
             status, _, body = self.request("GET", "/x", entry="/api/v1.0/dotted")
-            self.assertEqual((status, body), (200, b"api/v1.0/dotted"))
+            self.assertEqual((status, body), (200, b"api.v1.0.api/v1%2E0/dotted"))
 
     def test_serves_a_function_beside_another_function_of_its_directory_name(self) -> None:
         # `api.reports` is a module, not a package: its neighbour loads from its file alone.
@@ -509,8 +718,10 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/x", entry="/api/reports")[::2], (200, b"reports"))
 
     def test_keeps_a_dotted_file_apart_from_the_module_its_name_reads_as(self) -> None:
+        # In the package Vercel's name puts it in: its relative import resolves as on Vercel.
+        dotted = b"dotted api.charts.api/charts%2Edaily from api.charts.helpers"
         for _ in range(2):
-            self.assertEqual(self.request("GET", "/x", entry="/api/charts.daily")[::2], (200, b"dotted api/charts.daily"))
+            self.assertEqual(self.request("GET", "/x", entry="/api/charts.daily")[::2], (200, dotted))
             self.assertEqual(self.request("GET", "/x", entry="/api/charts/daily")[::2], (200, b"nested api.charts.daily"))
 
     def test_imports_a_module_that_failed_again_on_the_next_request(self) -> None:
@@ -591,10 +802,12 @@ class ServerTest(unittest.TestCase):
             ("/api/injected", {}),
             ("/api/injected_wsgi", {"x-value": "a%0D%0Aset-cookie: session=attacker"}),
             ("/api/injected_asgi", {}),
+            # Not Latin-1, which PEP 3333 asks for: the 500 is the response's only status line.
+            ("/api/injected_wsgi", {"x-value": "%E2%9C%93"}),
         ):
-            with self.subTest(entry=entry):
+            with self.subTest(entry=entry, headers=headers):
                 status, sent, _ = self.request("GET", "/x", entry=entry, headers=headers)
-                self.assertEqual((status, "set-cookie" in sent), (500, False))
+                self.assertEqual((status, "set-cookie" in sent, "x-value" in sent), (500, False, False))
         # Decoded from the request, as an application may decode it.
         status, sent, _ = self.request(
             "GET",
@@ -798,15 +1011,61 @@ class ProcessTest(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
 
+class LifespanShutdownTest(unittest.TestCase):
+    def test_ends_every_lifespan_at_once_and_cancels_one_too_slow_to_end(self) -> None:
+        ended: list[str] = []
+
+        def application(name: str, stalls: bool) -> object:
+            async def app(scope: dict, receive: object, send: object) -> None:
+                await receive()  # type: ignore[operator]
+                await send({"type": "lifespan.startup.complete"})  # type: ignore[operator]
+                await receive()  # type: ignore[operator]
+                try:
+                    if stalls:
+                        await asyncio.sleep(60)
+                    ended.append(name)
+                    await send({"type": "lifespan.shutdown.complete"})  # type: ignore[operator]
+                except asyncio.CancelledError:
+                    ended.append(f"{name} cancelled")
+                    raise
+
+            return app
+
+        lifespans = server.Lifespans()
+        try:
+            for app in (application("slow", True), application("quick", False)):
+                lifespans.start(app)
+            started = time.monotonic()
+            lifespans.shutdown(0.5)
+            self.assertLess(time.monotonic() - started, 3)
+            deadline = time.monotonic() + 5
+            while len(ended) < 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(sorted(ended), ["quick", "slow cancelled"])
+        finally:
+
+            async def settled() -> None:
+                tasks = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+            lifespans.run(settled())
+            lifespans.loop.call_soon_threadsafe(lifespans.loop.stop)
+            lifespans.thread.join(5)
+            lifespans.loop.close()
+
+
 class ModuleNameTest(unittest.TestCase):
     def test_names_modules_as_vercel_does(self) -> None:
         self.assertEqual(server.module_name("api/compute.py"), "api.compute")
         self.assertEqual(server.module_name("api/v1/__init__.py"), "api.v1")
         self.assertEqual(server.module_name("api\\x.py"), "api.x")
 
-    def test_names_a_module_whose_path_has_a_dot_by_its_path(self) -> None:
-        self.assertEqual(server.module_name("api/v1.0/x.py"), "api/v1.0/x")
-        self.assertEqual(server.module_name("api/x.csv.py"), "api/x.csv")
+    def test_names_a_module_whose_path_has_a_dot_in_its_package_by_its_path(self) -> None:
+        self.assertEqual(server.module_name("api/v1.0/x.py"), "api.v1.0.api/v1%2E0/x")
+        self.assertEqual(server.module_name("api/charts.daily.py"), "api.charts.api/charts%2Edaily")
+        self.assertNotEqual(server.module_name("api/a%2Eb.c.py"), server.module_name("api/a.b.c.py"))
         self.assertFalse(server.importable(server.module_name("api/x.csv.py")))
         self.assertTrue(server.importable(server.module_name("api/x-y/z.py")))
 

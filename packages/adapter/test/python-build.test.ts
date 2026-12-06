@@ -1,4 +1,13 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -6,6 +15,7 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
+import { NODE_ARCHIVE_LIMITS } from '../src/node-archive.ts';
 import {
   type PythonBuild,
   pythonBuildOf,
@@ -175,6 +185,46 @@ describe('a build with Python Functions', () => {
     expect([...files.keys()].filter((name) => !name.startsWith('.upwind-python/'))).toStrictEqual([
       'api/public/status.py',
     ]);
+  });
+
+  it('leaves out version control, whose settings may hold credentials', async () => {
+    await write({
+      'api/x.py': HANDLER,
+      '.git/config': '',
+      '.hg/hgrc': '[auth]\nx.password = secret\n',
+      '.svn/wc.db': '',
+      '.bzr/branch/branch.conf': '',
+    });
+    const python = await build();
+    const files = untarred(
+      await readFile(path.join(outDir, 'blobs', python?.spec.artifact.sha256 ?? '')),
+    );
+
+    expect([...files.keys()].filter((name) => !name.startsWith('.upwind-python/'))).toStrictEqual([
+      'api/x.py',
+    ]);
+  });
+
+  it('refuses a project too large for the artifact before it reads its files', async () => {
+    await write({ 'api/x.py': HANDLER, 'data/huge.bin': '' });
+    // Sparse: as large as the limit on disk's word, without the bytes.
+    await truncate(path.join(project, 'data/huge.bin'), NODE_ARCHIVE_LIMITS.bytes);
+
+    await expect(build()).rejects.toThrow(
+      "the project's files, up to data/huge.bin, are more than the Python Functions' artifact carries",
+    );
+  });
+
+  it('refuses a dependency manifest that is a link, which the artifact does not carry', async () => {
+    await write({ 'api/x.py': HANDLER, 'deps/requirements.txt': 'pandas\n' });
+    await symlink(
+      path.join(project, 'deps/requirements.txt'),
+      path.join(project, 'requirements.txt'),
+    );
+
+    await expect(build()).rejects.toThrow(
+      "requirements.txt, the Python Functions' dependency manifest, is a link",
+    );
   });
 
   it('keeps a file executable that is executable in the project, and no other', async () => {
