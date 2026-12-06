@@ -336,6 +336,15 @@ FILES = {
             await send({"type": "http.response.body", "body": b"too slow"})
             reading.cancel()
     """,
+    "api/first_read.py": """
+        async def app(scope, receive, send):
+            if scope["type"] != "http":
+                return
+            # As an application that answers from what the first read of the body brings.
+            message = await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": str(len(message["body"])).encode()})
+    """,
     "api/answers_then_waits.py": """
         import asyncio
         import os
@@ -442,6 +451,7 @@ ENTRIES = {
     "/api/reads": "api/reads.py",
     "/api/answers_first": "api/answers_first.py",
     "/api/answers_early": "api/answers_early.py",
+    "/api/first_read": "api/first_read.py",
     "/api/answers_then_waits": "api/answers_then_waits.py",
     "/api/lifespan_fails": "api/lifespan_fails.py",
     "/api/flaky": "api/flaky.py",
@@ -594,9 +604,9 @@ class ServerTest(unittest.TestCase):
         self.wait_until_active(0)
 
     def test_answers_while_an_asgi_application_waits_for_the_body(self) -> None:
-        connection = self.held_request("/api/answers_early", b"content-length: 100\r\n\r\nx")
+        connection = self.held_request("/api/answers_early", b"content-length: 100\r\n\r\n")
         try:
-            # Without the rest of the body, for which the application's read still waits.
+            # Without the body, for which the application's read still waits.
             connection.settimeout(5)
             received = b""
             while chunk := connection.recv(65536):
@@ -614,7 +624,7 @@ class ServerTest(unittest.TestCase):
             connection.close()
 
     def test_ends_a_pending_asgi_read_with_a_disconnect_once_the_response_ends(self) -> None:
-        connection = self.held_request("/api/answers_then_waits", b"content-length: 100\r\n\r\nx")
+        connection = self.held_request("/api/answers_then_waits", b"content-length: 100\r\n\r\n")
         try:
             connection.settimeout(5)
             received = b""
@@ -622,11 +632,39 @@ class ServerTest(unittest.TestCase):
                 received += chunk
             self.assertTrue(received.endswith(b"too slow"))
             # The application hears that the client is gone, as after the response, and returns while
-            # the client still withholds the rest of the body.
+            # the client still withholds the body.
             self.wait_for("pending-http.disconnect")
             self.wait_until_active(0)
         finally:
             connection.close()
+
+    def test_gives_an_asgi_read_what_has_come_of_a_slow_body(self) -> None:
+        connection = self.held_request("/api/first_read", b"content-length: 100\r\n\r\nx")
+        try:
+            connection.settimeout(5)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+            # The one byte sent, while the client withholds the other 99.
+            self.assertTrue(received.startswith(b"HTTP/1.1 200 "))
+            self.assertTrue(received.endswith(b"\r\n\r\n1"))
+        finally:
+            connection.close()
+
+    def test_reads_a_whole_length_of_a_body_sent_in_parts(self) -> None:
+        for entry, answer in (("/api/handler", b"dcba"), ("/api/wsgi", b"abcd")):
+            with self.subTest(entry=entry):
+                connection = self.held_request(entry, b"content-length: 4\r\n\r\nab")
+                try:
+                    time.sleep(0.2)
+                    connection.sendall(b"cd")
+                    connection.settimeout(5)
+                    received = b""
+                    while chunk := connection.recv(65536):
+                        received += chunk
+                    self.assertTrue(received.endswith(answer))
+                finally:
+                    connection.close()
 
     def test_cancels_an_asgi_lifespan_that_failed_to_start(self) -> None:
         self.assertEqual(self.request("GET", "/x", entry="/api/lifespan_fails")[0], 500)
