@@ -49,7 +49,9 @@ SIGTERM and SIGINT drain the server: it stops taking requests (503), waits up to
 those in flight, and stops. Once none is left, it first ends every ASGI lifespan, giving them 10
 seconds together; with requests still in flight after 30 seconds, it ends none.
 
-One request per connection: the response ends when the connection closes. The host keeps its
+One request per connection: the response ends when the connection closes, and one cut short (the
+function failed, or a write timed out) ends with the connection reset, so that the host does not
+take what came for all of it. The host keeps its
 side of the connection open until it has read the response: once the request's body is read, an
 end of what the host sends is taken for the client gone, and an ASGI application hears
 `http.disconnect`, as it does once its response has ended. An application's own blocking reads
@@ -79,6 +81,7 @@ import re
 import signal
 import socket
 import socketserver
+import struct
 import sys
 import threading
 import traceback
@@ -98,6 +101,11 @@ ENTRY_NAMES = ("app", "application", "handler")
 DEFAULT_PORT = 8080
 DRAIN_SECONDS = 30.0
 LIFESPAN_SHUTDOWN_SECONDS = 10.0
+# How long a connection waits on its client before it is closed, each wait on its own: for the
+# request, for more of its body, or for room to write more of the response. A client that
+# declares a body and withholds it, or stops reading the response, holds its threads no longer
+# than this: the time Node.js's own server gives a request to arrive.
+IDLE_SECONDS = 300.0
 CHUNK = 65536
 # A request target's characters (RFC 9112): visible ASCII; anything else is percent-encoded.
 TARGET_SAFE = "".join(chr(code) for code in range(0x21, 0x7F))
@@ -331,7 +339,9 @@ def served_handler(cls: type[http.server.BaseHTTPRequestHandler]) -> type[http.s
     """A request handler class as the server runs it, a subclass as Vercel's runtime runs it: its
     own `__init__`, `setup`, `handle` and `finish`, for one request on its connection. A status
     line or a header the server refuses is refused before it is buffered, and an
-    `Expect: 100-continue` the server has answered is not answered again."""
+    `Expect: 100-continue` the server has answered is not answered again. A timeout in its
+    `do_<METHOD>`, which the standard library's server takes for the request's end, is kept, so that
+    what it wrote is cut short (`Request.finish`)."""
 
     class Served(cls):  # type: ignore[valid-type,misc]
         def send_response_only(self, code: int, message: str | None = None) -> None:
@@ -344,6 +354,26 @@ def served_handler(cls: type[http.server.BaseHTTPRequestHandler]) -> type[http.s
             super().send_header(keyword, value)
 
         def handle_expect_100(self) -> bool:
+            return True
+
+        def parse_request(self) -> bool:
+            if not super().parse_request():
+                return False
+            name = f"do_{self.command}"
+            method = getattr(self, name, None)
+            if method is not None:
+
+                def timed(*args: Any, **kwargs: Any) -> Any:
+                    try:
+                        return method(*args, **kwargs)
+                    except TimeoutError:
+                        self._upwind_timed_out = True
+                        raise
+
+                # Among the instance's own attributes, where the standard library's server finds it
+                # first, rather than through the class's `__setattr__` or a property: one with no
+                # setter still answers as it would. A method a property gives stays as it is.
+                vars(self)[name] = timed
             return True
 
         def handle_one_request(self) -> None:
@@ -448,6 +478,34 @@ class Sent(io.RawIOBase):
         with memoryview(data) as view:
             self.send(view.tobytes())
             return view.nbytes
+
+
+class Writer(io.BufferedIOBase):
+    """A connection's file for writes, unbuffered (`wbufsize`): `write` returns once all of it is
+    sent, a `send` at a time, so that the socket's timeout bounds each wait for room to write, as it
+    bounds each read, and not the whole write (`sendall` counts it so). A write that failed is
+    kept, as the end of the connection depends on it (`Request.finish`)."""
+
+    def __init__(self, connection: socket.socket) -> None:
+        self.connection = connection
+        self.failed = False
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        view = memoryview(data).cast("B")
+        length = view.nbytes
+        try:
+            while view:
+                view = view[self.connection.send(view) :]
+        except BaseException:
+            self.failed = True
+            raise
+        return length
+
+    def fileno(self) -> int:
+        return self.connection.fileno()
 
 
 class HandlerConnection:
@@ -593,7 +651,7 @@ class RequestIO:
 
     def read(self, size: int) -> asyncio.Future[bytes]:
         """A read of the body, done on the request's reading thread, which the first read of a body
-        not yet done starts. A read the application no longer waits for may be cancelled."""
+        not yet done starts. A read nobody will take may be cancelled (`drop`)."""
         if self.reads is None:
             if self.body.done:
                 future: asyncio.Future[bytes] = self.loop.create_future()
@@ -635,6 +693,13 @@ class RequestIO:
                 self.loop.call_soon_threadsafe(settle, future, result, None)
 
 
+def drop(future: asyncio.Future[Any]) -> None:
+    """Gives up a future nobody takes: one not done is cancelled, so that its end is not
+    delivered, and one that has failed has its error taken, so that it is not logged as lost."""
+    if not future.cancel() and not future.cancelled():
+        future.exception()
+
+
 def settle(future: asyncio.Future[Any], result: Any, error: BaseException | None) -> None:
     if future.cancelled():
         return
@@ -648,7 +713,27 @@ class Request(http.server.BaseHTTPRequestHandler):
     """One connection: the host's control requests, or a request for a function."""
 
     protocol_version = "HTTP/1.1"
+    # The socket's timeout (`StreamRequestHandler.setup`): a read, or a send (`Writer`), that waits
+    # longer fails, and a function waiting on it sees the error. Only waiting on the client counts,
+    # not the time a function takes.
+    timeout = IDLE_SECONDS
     server: Server
+    wfile: Writer
+    # Whether the function's response has been written to its end (`finish`).
+    ended = False
+
+    def setup(self) -> None:
+        super().setup()
+        self.wfile = Writer(self.connection)
+
+    def finish(self) -> None:
+        super().finish()
+        if getattr(self, "_headers_sent", False) and (not self.ended or self.wfile.failed):
+            # A response cut short ends with the connection reset, not closed: a close ends a
+            # response without a length, and the client would take what came for all of it.
+            with contextlib.suppress(OSError):
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                self.connection.close()
 
     def handle(self) -> None:
         # One request per connection, whatever the request asks.
@@ -787,7 +872,10 @@ class Request(http.server.BaseHTTPRequestHandler):
                 self._headers_sent = True
             self.wfile.write(data)
 
-        cls(HandlerConnection(self.connection, head, self.body(), send), self.client_address, self.server)  # type: ignore[arg-type]
+        handler = cls(HandlerConnection(self.connection, head, self.body(), send), self.client_address, self.server)  # type: ignore[arg-type]
+        # What the class wrote is its response, unless it timed out: the standard library's server
+        # takes a timeout without raising it. A write that failed is cut short too (`finish`).
+        self.ended = not getattr(handler, "_upwind_timed_out", False)
 
     def environ(self, url: Any) -> dict[str, Any]:
         path = urllib.parse.unquote(url.path or "/", encoding="latin-1")
@@ -865,6 +953,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                 if data:
                     write(data)
             begin()
+            self.ended = True
         finally:
             close = getattr(result, "close", None)
             if close is not None:
@@ -929,6 +1018,7 @@ class Request(http.server.BaseHTTPRequestHandler):
         closed = loop.create_future()
         unwatch: Callable[[], None] | None = None
         read = False
+        pending: asyncio.Future[bytes] | None = None
         response: dict[str, Any] = {}
 
         def finish() -> None:
@@ -936,34 +1026,39 @@ class Request(http.server.BaseHTTPRequestHandler):
                 answered.set_result(None)
 
         async def receive() -> dict[str, Any]:
-            nonlocal read, unwatch
-            if answered.done():
-                # As ASGI has it, after the response: whatever of the body is left unread.
-                return {"type": "http.disconnect"}
-            if read:
-                if unwatch is None:
-                    unwatch = self.watch_close(loop, closed)
-                await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
-                return {"type": "http.disconnect"}
-            reading = worker.read(CHUNK)
-            if not reading.done():
-                try:
-                    await asyncio.wait({reading, answered}, return_when=asyncio.FIRST_COMPLETED)
-                finally:
-                    # A read the response's end overtook, or that the application stopped waiting
-                    # for, is given up; it ends once the application returns (`RequestIO.serve`).
-                    reading.cancel()
-            if answered.done():
-                # The response ended while the read waited: as after the response, the client is
-                # gone, and what the read got is not delivered.
-                if not reading.cancelled():
-                    reading.exception()
-                return {"type": "http.disconnect"}
-            data = reading.result()
-            if not data:
-                read = True
-                return {"type": "http.request", "body": b"", "more_body": False}
-            return {"type": "http.request", "body": data, "more_body": True}
+            nonlocal read, unwatch, pending
+            while True:
+                if answered.done():
+                    # As ASGI has it, after the response: whatever of the body is left unread.
+                    return {"type": "http.disconnect"}
+                if read:
+                    if unwatch is None:
+                        unwatch = self.watch_close(loop, closed)
+                    await asyncio.wait({answered, closed}, return_when=asyncio.FIRST_COMPLETED)
+                    return {"type": "http.disconnect"}
+                # A read that an earlier `receive` stopped waiting for (a timeout, a check for a
+                # disconnect that does not wait) is this one's, so that what it gets is not lost.
+                if pending is None:
+                    pending = worker.read(CHUNK)
+                reading = pending
+                # Waited for even when done (`asyncio.wait` always yields), so that a `receive`
+                # cancelled before it began, as Starlette's check for a disconnect is, stops here
+                # and leaves the read for the next.
+                await asyncio.wait({reading, answered}, return_when=asyncio.FIRST_COMPLETED)
+                if answered.done():
+                    # The response ended while the read waited: as after the response, the client
+                    # is gone, and what the read got is not delivered.
+                    return {"type": "http.disconnect"}
+                if pending is not reading:
+                    # Another `receive` that waited with this one took the read: this one goes on
+                    # to the next, so that no part of the body is delivered twice.
+                    continue
+                pending = None
+                data = reading.result()
+                if not data:
+                    read = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                return {"type": "http.request", "body": data, "more_body": True}
 
         async def send(message: dict[str, Any]) -> None:
             kind = message["type"]
@@ -988,6 +1083,10 @@ class Request(http.server.BaseHTTPRequestHandler):
             finish()
             if unwatch is not None:
                 unwatch()
+            if pending is not None:
+                # A read nobody takes now: one still waiting ends once the application has
+                # returned (`RequestIO.serve`), and is not delivered.
+                drop(pending)
         if not getattr(self, "_headers_sent", False):
             # A client that has gone gets nothing, and an application that stopped for it did not fail.
             if closed.done():
@@ -1008,7 +1107,11 @@ class Request(http.server.BaseHTTPRequestHandler):
     def end_response(self) -> None:
         """Ends the response once the application has sent all of it, as the connection's end is
         the response's: the client does not wait for what the application does after (a background
-        task), which still holds the request until it returns."""
+        task), which still holds the request until it returns. One whose write failed, which the
+        application let pass, is cut short (`finish`)."""
+        if self.wfile.failed:
+            return
+        self.ended = True
         try:
             self.connection.shutdown(socket.SHUT_WR)
         except OSError:

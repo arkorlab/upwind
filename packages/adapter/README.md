@@ -913,7 +913,9 @@ one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, w
 writes are done on its request's own thread, and reads of the body on another of the request's,
 so that a client that sends or reads slowly holds up no other request, and a read that waits for
 the body holds up no write of the response; each of whose `http.request` messages brings what of
-the body has come, up to 64 KiB, rather than wait for more; which receives `http.disconnect` once the client has closed the
+the body has come, up to 64 KiB, rather than wait for more, and a receive it stopped waiting
+for (a timeout, a check for a disconnect that does not wait) leaves what it would have brought
+to the next, and of receives that wait at once each brings its own part; which receives `http.disconnect` once the client has closed the
 connection or its response has ended (whatever of the body it left unread, even in a receive
 that was already waiting for it), and not before while
 the connection is open; and whose response ends with its last body message: what it does after (a background task) holds up no
@@ -923,6 +925,13 @@ could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, o
 holds a character Latin-1 lacks, or
 a status whose code is not three digits or whose reason could end the status line (a line break or
 another control character but a tab).
+A connection is closed once it has waited 300 seconds on its client, the time Node.js's own server
+gives a request to arrive, each wait on its own: for the request, for more of its body, or for
+room to write more of the response, so that a client reading a large response slowly gets all of
+it. A function waiting on it then sees the error; the time a function itself takes does not count.
+A response cut short, by a function that fails after it has begun to answer or by a write that
+waited too long, ends with the connection reset rather than closed: a response without a length
+ends with the connection, and the host would take what came for all of it.
 `src/python/test_server.py` runs the server with the standard library's `unittest`.
 
 `next dev`, the local stack and the standalone CLI do not run Python Functions; the local stack
