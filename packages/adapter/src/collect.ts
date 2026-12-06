@@ -396,7 +396,7 @@ function routeOf(
 
 /** What the bundle records about a prerender, apart from its blobs. */
 function prerenderFields(output: PrerenderOutput, route: string): Prerender {
-  const { bypassFor } = output.config;
+  const bypassFor = carriedBypassFor(output.config.bypassFor);
   return {
     id: output.id,
     pathname: output.pathname,
@@ -425,7 +425,7 @@ function prerenderFields(output: PrerenderOutput, route: string): Prerender {
     ...(output.pprChain !== undefined && { pprChain: output.pprChain }),
     ...(output.config.allowQuery !== undefined && { allowQuery: output.config.allowQuery }),
     ...(output.config.allowHeader !== undefined && { allowHeader: output.config.allowHeader }),
-    ...(bypassFor !== undefined && { bypassFor: carriedBypassFor(bypassFor) }),
+    ...(bypassFor !== undefined && { bypassFor }),
     ...(output.parentFallbackMode !== undefined && {
       parentFallbackMode: output.parentFallbackMode,
     }),

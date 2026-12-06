@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildProjectManifest } from '../src/manifest/manifest.ts';
 import type { ProjectManifest, RouteEntry, StaticFileEntry } from '../src/manifest/schema.ts';
+import { bypassForHolds } from '../src/request/blocking-metadata.ts';
 import { classifyRequest, type RequestClass } from '../src/request/classify.ts';
 import { ROUTER_REQUEST_HEADERS } from '../src/request/constants.ts';
 
@@ -612,6 +613,47 @@ describe('classifyRequest', () => {
     });
 
     expect(reasonOf(result)).toBe('no-manifest');
+  });
+});
+
+/**
+ * A page Next.js 16.5 bypasses the prerender of on `POST`, in place of a Server Action's header and
+ * a multipart body: the adapter leaves that condition out (`carriedBypassFor`), as no request but a
+ * read is ever answered with a document, and a read is now served the document whatever it carries
+ * of the two, as Next.js serves it the prerender.
+ */
+describe('a page whose prerender Next.js bypasses on the method', () => {
+  const MULTIPART = 'multipart/form-data; boundary=x';
+
+  it('never answers a request of another method with a document, whatever it carries', () => {
+    const carried = [
+      {},
+      { 'content-type': MULTIPART },
+      { 'content-type': 'application/x-www-form-urlencoded' },
+      { 'next-action': 'abc' },
+    ];
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      for (const headers of carried) {
+        expect(classify('/about', { method, headers }).kind).not.toBe('document');
+      }
+    }
+  });
+
+  it('answers a read carrying a multipart body type with the document', () => {
+    const headers = { 'content-type': MULTIPART };
+    const url = new URL('https://site.example.app/about');
+    const sent = new Headers({ ...NAVIGATION, ...headers });
+    const action = [
+      { type: 'header' as const, key: 'next-action' },
+      { type: 'header' as const, key: 'content-type', value: 'multipart/form-data;.*' },
+    ];
+
+    expect(classify('/about', { headers }).kind).toBe('document');
+    expect(classify('/about', { method: 'HEAD', headers }).kind).toBe('document');
+    // Nor does the route's own list hold for it, as the edge asks it once the middleware has run
+    // (`bypassed`) — where a build that wrote the two passes the same read on.
+    expect(bypassForHolds(entry, url, sent, manifest)).toBe(false);
+    expect(bypassForHolds({ ...entry, bypassFor: action }, url, sent, manifest)).toBe(true);
   });
 });
 

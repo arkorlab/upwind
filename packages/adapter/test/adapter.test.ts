@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { NextAdapter } from 'next';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import adapter from '../src/index.ts';
+import adapter, { createAdapter } from '../src/index.ts';
 import { projectDirOf } from '../src/project-dir.ts';
 
 /**
@@ -130,6 +130,34 @@ describe('modifyConfig', () => {
     await expect(
       modify({ output: 'export', cacheHandler: '/app/cache-handler.js' }),
     ).resolves.toBeDefined();
+  });
+});
+
+/**
+ * What Next.js 16.5 asks of the adapter it loads — the module's default export — once, before it
+ * writes the outputs, and reads only as it returns: an answer that is a promise says nothing. A
+ * release before it never asks.
+ */
+describe('getCapabilities', () => {
+  type GetCapabilities = NonNullable<NextAdapter['getCapabilities']>;
+  const ctx = { config: {} } as Parameters<GetCapabilities>[0];
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('declares a bypass on the method and nothing else, on either target, as it returns', () => {
+    vi.stubEnv('UPWIND_BUILD_TARGET', '');
+    const adapters = [
+      adapter,
+      createAdapter({ target: 'cloudflare' }),
+      createAdapter({ target: 'node' }),
+    ];
+
+    for (const each of adapters) {
+      const capabilities = each.getCapabilities?.(ctx);
+
+      expect(capabilities).not.toBeInstanceOf(Promise);
+      expect(capabilities).toStrictEqual({ supportsPrerenderMethodBypass: true });
+    }
   });
 });
 
