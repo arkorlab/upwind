@@ -5,6 +5,7 @@ import {
   BYPASS_QUERY_PREFIXES,
   bypassForHolds,
   dataRequestHeaders,
+  defersMetadata,
   DEPLOYMENT_ID_QUERY,
   DEPLOYMENT_ID_REQUEST_HEADER,
   hasBypassCookie,
@@ -97,7 +98,9 @@ const HANDED_ON_PAST_MIDDLEWARE =
 const UNPROVED = /^passthrough;reason=route-not-proved(?:;|$)/u;
 /** Document handoffs that require a captured middleware decision before judging their reason. */
 export const DOCUMENT_HANDOFFS =
-  /^passthrough;reason=(?:route-not-proved|bypass-for|rewrite-status|middleware-request-kind)(?:;|$)/u;
+  /^passthrough;reason=(?:route-not-proved|bypass-for|rewrite-status|middleware-request-kind|bot)(?:;|$)/u;
+/** What the edge says of a document it handed on whole for an agent `htmlLimitedBots` names. */
+const BOT = 'bot';
 /** What the edge says of a navigation the middleware made a request for Flight. */
 const MIDDLEWARE_REQUEST_KIND = 'middleware-request-kind';
 /** What the edge says of a request it hands on as the middleware failed, before the cause. */
@@ -502,10 +505,54 @@ export function documentHandedOnVerdict(
     case MIDDLEWARE_REQUEST_KIND: {
       return flightAskedVerdict(sent, decided);
     }
+    case BOT: {
+      return botHandedOnVerdict(stack, sent, decided);
+    }
     default: {
       return undefined;
     }
   }
+}
+
+/**
+ * A document the edge handed on whole for an agent `htmlLimitedBots` names, as it went out without
+ * its metadata (`delegateDeferredMetadata` in the edge), on a build that leaves those agents to the
+ * stored document (`htmlLimitedBotPrerenders`). Judged of the route the request landed on, with the
+ * agent it reached that route with: the middleware's where it ran, which may have rewritten a
+ * request for a route whose shell holds its metadata onto one whose shell does not
+ * (`sentBlockingMetadata`, which reads the route asked for, then took it for an ordinary visitor's).
+ */
+function botHandedOnVerdict(
+  stack: CheckedStack,
+  sent: SentRequest,
+  decided: KeptMiddlewareResult | undefined,
+): Verdict | undefined {
+  const { manifest } = stack;
+  if (manifest.htmlLimitedBotPrerenders !== true) {
+    return undefined;
+  }
+  if (decided?.kind !== 'continue') {
+    const covered = middlewareCovers(stack, sent.url, sent.headers);
+    const unrun = unrunFailure(decided, covered, 'handed it on for an HTML-limited bot');
+    if (unrun !== undefined) {
+      return failed(unrun);
+    }
+  }
+  const landed = decided?.kind === 'continue' ? landingOf(stack, decided.url, decided) : sent.route;
+  const agent =
+    decided?.kind === 'continue'
+      ? decided.requestHeaders.get('user-agent')
+      : (sent.headers['user-agent'] ?? null);
+  if (
+    landed === undefined ||
+    !defersMetadata(landed.headers) ||
+    !wantsBlockingMetadata(agent, manifest)
+  ) {
+    return undefined;
+  }
+  return skipped(
+    `handed on whole for an agent htmlLimitedBots names, as the route ${landed.pathname}'s shell went out without its metadata`,
+  );
 }
 
 /**
