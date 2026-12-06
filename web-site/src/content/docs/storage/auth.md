@@ -107,6 +107,50 @@ Do not edit the generated route file, and do not add `AUTH_SECRET` or OAuth cred
    In a new project, let a request reach `/__upwind/auth` before the first page that calls `auth.api` — open `/__upwind/auth/get-session` once. That request creates the tables (see [The database](#the-database)); `auth.api` called from a page does not, and Better Auth keeps the schema mismatch it finds, so such a page answers `Database schema mismatch … Missing tables user, session, account, verification` until `upwind dev` restarts.
 :::
 
+## Check who is asking, where you write
+
+A Server Action and a Route Handler are public endpoints. Anyone who can reach the app can call them, with any arguments, whatever your pages show: a form hidden from signed-out visitors protects nothing. So each one that reads or changes anything not meant for everyone checks the session itself, first:
+
+- **Take the user from the session**, never from an argument or a form field. `session.user.id` is who is asking; a `userId` the caller sent is whoever they say they are.
+- **Refuse without a session**: answer 401 from a Route Handler, or throw from a Server Action. Answer 403 when the user is signed in but may not do this.
+- **Build keys and paths on the server**, from the user's id and your own records, not from what the caller sent.
+
+```ts title="lib/session.ts"
+import { headers } from 'next/headers';
+
+import { auth } from '@/auth';
+
+/** The signed-in user, for a Server Action. Throws when there is none. */
+export async function currentUser() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (session === null) throw new Error('Sign in first');
+  return session.user;
+}
+```
+
+In a Route Handler, pass the request's headers instead: `auth.api.getSession({ headers: request.headers })`, and answer 401 when it is `null`.
+
+### Only some users
+
+What only some users may do — set a notice for the whole site, approve an order — needs more than a session. One way that needs no plugin is a list of administrators' email addresses in an environment variable, trusted only when the provider has verified the address:
+
+```ts title="lib/admin.ts"
+import { auth } from '@/auth';
+
+/** The session, when its user is an administrator: a verified address in ADMIN_EMAILS (comma-separated). */
+export async function adminSession(requestHeaders: Headers) {
+  const session = await auth.api.getSession({ headers: requestHeaders });
+  if (session === null || !session.user.emailVerified) return null;
+  const admins = (process.env.ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((address) => address.trim().toLowerCase())
+    .filter((address) => address !== '');
+  return admins.includes(session.user.email.toLowerCase()) ? session : null;
+}
+```
+
+Call it with `request.headers` in a Route Handler and with `await headers()` (from `next/headers`) in a Server Action. Locally, [the stand-in provider](#the-stand-in-provider) marks every address you type as verified, so typing an address that is in `ADMIN_EMAILS` signs you in as an administrator; with a real provider, the address must be one the provider has verified. When a list is not enough, Better Auth's admin plugin gives users roles.
+
 ## The route
 
 `upwind dev` and `upwind build` write one file whenever they find an auth config and the file is not there yet:

@@ -23,15 +23,16 @@ export async function isEnabled(flag: string) {
 
 - **No account, no setup.** The local namespace exists as soon as `upwind dev` starts, empty.
 
-:::prompt{title="Store a site notice in KV" description="Paste into a coding agent in an app that runs `upwind dev`. It adds a notice an admin form sets and every page reads, with an expiry."}
-Add a site-wide notice to this Next.js app, stored in Upwind's built-in KV namespace.
+:::prompt{title="Store a site notice in KV" description="Paste into a coding agent in an app that runs `upwind dev` and has sign-in. It adds a notice that only administrators may set and every page reads, with an expiry."}
+Add a site-wide notice to this Next.js app, stored in Upwind's built-in KV namespace. Only administrators may set or remove it.
 
-1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing.
-2. Create `lib/notice.ts` with `readNotice()` and `saveNotice(text, hours)`. Import the default export of `@stayingupwind/sdk/kv` as `store`. `readNotice()` returns `store.getWithMetadata<{ savedAt: string }>('site:notice', 'text')`. `saveNotice()` calls `store.put('site:notice', text, { expirationTtl: hours * 3600, metadata: { savedAt: new Date().toISOString() } })`; reject `hours` below 1.
-3. Create `app/notice/page.tsx`: a Server Component that awaits `connection()` from `next/server`, reads the notice, shows its text and `savedAt` (or "No notice"), and has a form whose Server Action (`'use server'`) reads `text` and `hours` from the form data, calls `saveNotice()`, and calls `revalidatePath('/notice')`. Add a second button whose action calls `store.delete('site:notice')`.
-4. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/notice` and confirm it answers 200. Stop the server.
+1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing. Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first.
+2. If `lib/admin.ts` does not exist, create it exporting `adminSession(requestHeaders: Headers)`: it returns `await auth.api.getSession({ headers: requestHeaders })` only when that session is not `null`, `session.user.emailVerified` is true, and `session.user.email`, lowercased, is one of the comma-separated addresses in the `ADMIN_EMAILS` environment variable (trimmed, lowercased, empty entries ignored); otherwise `null`.
+3. Create `lib/notice.ts` with `readNotice()` and `saveNotice(text, hours)`. Import the default export of `@stayingupwind/sdk/kv` as `store`. `readNotice()` returns `store.getWithMetadata<{ savedAt: string }>('site:notice', 'text')`. `saveNotice()` calls `store.put('site:notice', text, { expirationTtl: hours * 3600, metadata: { savedAt: new Date().toISOString() } })`; reject `hours` below 1.
+4. Create `app/notice/page.tsx`: a Server Component that awaits `connection()` from `next/server`, reads the notice, and shows its text and `savedAt` (or "No notice") to everyone. Only when `await adminSession(await headers())` (`headers` from `next/headers`) is not `null`, it also shows a form whose Server Action (`'use server'`) reads `text` and `hours` from the form data, calls `saveNotice()`, and calls `revalidatePath('/notice')`, and a second button whose action calls `store.delete('site:notice')` and `revalidatePath('/notice')`. Each of the two actions begins by awaiting `adminSession(await headers())` itself and throwing `new Error('Not allowed')` when it is `null`, before it writes: a Server Action can be called directly, whatever the page shows.
+5. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, and fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables). Then fetch `http://localhost:3000/notice` without signing in and confirm it answers 200 and its HTML has no `<form`. Stop the server.
 
-Do not change any other page, layout or configuration file. Report the files you created and anything the dev server printed starting with `upwind:`.
+Do not change any other page, layout or configuration file, and do not let either action write without the check. Report the files you created and anything the dev server printed starting with `upwind:`, and tell me to put my address in `ADMIN_EMAILS` in `.env.local` and sign in to see the form.
 :::
 
 ## Get the namespace
@@ -93,20 +94,33 @@ It takes the same types and options as `get`, and an array of keys too.
 
 import store from '@stayingupwind/sdk/kv';
 
-export async function saveSettings(userId: string, settings: { theme: string; beta: boolean }) {
-  await store.put(`settings:${userId}`, JSON.stringify(settings), {
+import { currentUser } from '@/lib/session';
+
+// Each export is a public endpoint: the user comes from the session, and the key is built here.
+
+export async function saveSettings(settings: { theme: string; beta: boolean }) {
+  const user = await currentUser();
+  const clean = {
+    theme: settings.theme === 'dark' ? 'dark' : 'light',
+    beta: settings.beta === true,
+  };
+  await store.put(`settings:${user.id}`, JSON.stringify(clean), {
     metadata: { savedAt: Date.now() },
   });
 }
 
-export async function rememberForAnHour(key: string, value: string) {
-  await store.put(key, value, { expirationTtl: 3600 });
+export async function saveDraft(text: string) {
+  const user = await currentUser();
+  await store.put(`draft:${user.id}`, text.slice(0, 10_000), { expirationTtl: 3600 });
 }
 
-export async function forget(key: string) {
-  await store.delete(key);
+export async function discardDraft() {
+  const user = await currentUser();
+  await store.delete(`draft:${user.id}`);
 }
 ```
+
+`currentUser()` reads the session and throws without one; it is in [Authentication](/docs/storage/auth#check-who-is-asking-where-you-write). A Server Action is a public endpoint, so a key built from what the caller sent — a `userId` argument, a key — would let anyone read or change anyone's.
 
 `put(key, value, options?)` stores a `string`, an `ArrayBuffer`, an `ArrayBufferView` (such as a `Uint8Array`) or a `ReadableStream`. JSON is yours to serialise: `put` does not stringify an object, and throws a `TypeError` for one. It replaces whatever the key held, metadata and expiry included.
 
@@ -199,9 +213,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
 import store from '@stayingupwind/sdk/kv';
 import { revalidateTag } from 'next/cache';
+import { headers } from 'next/headers';
+
+import { adminSession } from '@/lib/admin';
 
 export async function setNotice(text: string) {
-  await store.put('site:notice', text);
+  // The whole site shows it: administrators only (see Authentication).
+  if ((await adminSession(await headers())) === null) throw new Error('Not allowed');
+  await store.put('site:notice', text.slice(0, 500));
   revalidateTag('kv:site:notice', 'max');
 }
 ```
