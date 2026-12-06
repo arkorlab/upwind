@@ -72,7 +72,7 @@ Node.js evaluates the file itself, with its built-in type stripping. There is no
 - **A default export is required.** Without one the build fails with `expected a default export`.
 - **The default export may be a function** of no arguments, synchronous or `async`. Its return value is the configuration. Whatever it throws fails the build, named as this file's failure.
 - **In a project whose `package.json` has no `"type": "module"`** (a `create-upwind` app has none), Node.js prints `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified and it doesn't parse as CommonJS.` when it reads the file, then reads it as an ES module. The warning is harmless.
-- **It runs project code at build time**, and again when `upwind deploy` reads its settings. The deploy reads it after taking the Cloudflare credentials out of the environment, so the file never sees them.
+- **It runs project code at build time**, and again when `upwind deploy` reads its settings. The deploy reads it after taking the Cloudflare credentials out of `process.env`, but in its own process, which on Linux can read its starting environment back from `/proc/self/environ`. That is [a reduction, not a boundary](/docs/deploy/cloudflare#what-happens-to-your-credentials): keep the file and what it imports to code you trust with the deploy's token.
 
 ```ts title="upwind.config.ts"
 // A plain object: no import from Upwind is needed.

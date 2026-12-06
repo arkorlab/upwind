@@ -99,7 +99,7 @@ pnpm exec upwind preview --env-file .env.local
 
 `--env-file` adds every variable in the file, as for a deploy; repeat it for several files, a later one winning. A name in `deploy.secrets` that the environment sets wins over the files. `PORT` among the secrets is ignored with a warning: the Functions are given the port the preview serves on.
 
-Cloudflare credentials (`CLOUDFLARE_API_TOKEN` and the rest) are removed from the preview's environment before your config runs, as for a deploy, and an env file that sets one is refused.
+Cloudflare credentials (`CLOUDFLARE_API_TOKEN` and the rest) are removed from the preview's environment before your config runs, as for a deploy, and an env file that sets one is refused. As for a deploy, that is [a reduction, not a boundary](/docs/deploy/cloudflare#what-happens-to-your-credentials): a preview needs no token, so run it where none is set.
 
 ### Storage
 

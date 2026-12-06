@@ -311,7 +311,7 @@ A call then fails with `Workers AI is disabled locally; declare UPWIND_AI_BINDIN
 CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm dev --remote-ai
 ```
 
-The credentials are taken out of the environment your app sees. Without them, the server warns `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available`. If the connection fails, or does not start within 15 seconds, it warns `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`. [Workers AI](/docs/storage/ai) has the details.
+The credentials are taken out of the environment your app sees. That is a reduction, not a boundary: code running as the same user can still read a process's original environment from the operating system. Use a token limited to what Workers AI needs, and pass it only to an app whose code and dependencies you trust. Without the credentials, the server warns `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available`. If the connection fails, or does not start within 15 seconds, it warns `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`. [Workers AI](/docs/storage/ai) has the details.
 
 ## WebSockets :badge[Next release]{tone="next"}
 
