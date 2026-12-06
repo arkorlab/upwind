@@ -87,6 +87,7 @@ export async function GET(request: Request) {
 ```
 
 ```ts title="src/chat.ts"
+/// <reference types="@cloudflare/workers-types" />
 import { DurableObject } from 'cloudflare:workers';
 
 export class Chat extends DurableObject {

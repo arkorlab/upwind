@@ -135,6 +135,7 @@ Do not change other routes or configuration. Report the files you created, the s
 ### Write the class
 
 ```ts title="src/workflows/approval.ts"
+/// <reference types="@cloudflare/workers-types" />
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 
 type Params = { orderId: string };

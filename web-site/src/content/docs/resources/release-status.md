@@ -236,6 +236,8 @@ It runs the same `upwind dev`, with the same flags (`pnpm dev -p 4000`), and wor
 
 Put the script back to `upwind dev` when you upgrade to the next release.
 
+`upwind build` meets the same hook only when it runs local Durable Objects for prerendering. With `UPWIND_DURABLE_OBJECTS` set, it prints `upwind: could not prepare a local Durable Object; other local resources remain available:` and the message above, and `durableObject()` answers `undefined` while pages prerender; the rest of the build is unaffected. The same preload fixes it: `NODE_OPTIONS="--import @stayingupwind/adapter"` in the build's environment. See [Durable Objects](/docs/storage/durable-objects#for-upwind-dev-and-upwind-build).
+
 :::note[Why not plain `next dev`?]
 `next dev` starts, and the app renders. But nothing publishes the project's local storage to it, so every `@stayingupwind/sdk` import throws `` `db` found no storage published in this run ``, and there is no `/__upwind`. Use it only for an app that reads no storage.
 :::

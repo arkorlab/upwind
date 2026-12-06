@@ -147,6 +147,7 @@ These are the local checks. The first three are the SDK's, made before anything 
 A [Durable Object](/docs/storage/durable-objects) gets the same restricted capability, under the declared name, in its `env` — never the account-wide `Ai` binding:
 
 ```ts title="src/objects/assistant.ts"
+/// <reference types="@cloudflare/workers-types" />
 import { DurableObject } from 'cloudflare:workers';
 
 type Env = { INFERENCE: { run(model: string, inputs: unknown): Promise<unknown> } };

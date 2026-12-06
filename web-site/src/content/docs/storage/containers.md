@@ -65,6 +65,7 @@ Pass the registration as you pass any: in `UPWIND_DURABLE_OBJECTS` for `upwind d
 The object reaches its container through `this.ctx.container`, Cloudflare's [Container API](https://developers.cloudflare.com/containers/api/durable-object-container/):
 
 ```ts title="src/objects/jobs.ts"
+/// <reference types="@cloudflare/workers-types" />
 import { DurableObject } from 'cloudflare:workers';
 
 const PORT = 8080;
