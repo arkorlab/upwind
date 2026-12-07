@@ -29,6 +29,7 @@ import { entrypointSchema, sourcePageSchema } from './entrypoint.ts';
 import {
   functionSchema,
   isNodeContainerFunction,
+  pythonFunctionsSchema,
   workerFunctionSchema,
 } from './function-contract.ts';
 import { gateIssues } from './gate-conditions.ts';
@@ -38,6 +39,7 @@ import {
   isGoProxyBundleVersion,
 } from './go-proxy-version.ts';
 import { htmlLimitedBotsSchema } from './html-limited-bots.ts';
+import { pythonIssues } from './python-issues.ts';
 import { workerClassIssues } from './worker-classes.ts';
 
 export { type BlobRef, blobRefSchema } from './blob.ts';
@@ -538,6 +540,12 @@ const bundleSchema = z.object({
     workflow: workerFunctionSchema.optional(),
     durableObjects: durableObjectFunctionsSchema.optional(),
     cloudflareWorkflows: durableObjectFunctionsSchema.optional(),
+    /**
+     * Present exactly when an entrypoint is a Python route's (`runtime: 'python'`): what answers
+     * those routes. No version of its own: a reader that knows nothing of Python refuses the
+     * entrypoints' runtime before it could drop this.
+     */
+    python: pythonFunctionsSchema.optional(),
   }),
 });
 export type DeploymentBundle = z.infer<typeof bundleSchema>;
@@ -709,6 +717,7 @@ export const deploymentBundleSchema = bundleSchema
   })
   .superRefine((bundle, ctx) => {
     for (const message of workerClassIssues(bundle)) ctx.addIssue({ code: 'custom', message });
+    for (const message of pythonIssues(bundle)) ctx.addIssue({ code: 'custom', message });
   })
   .superRefine((bundle, ctx) => {
     const native = [bundle.functions.app, ...Object.values(bundle.functions.split ?? {})].some(

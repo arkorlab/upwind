@@ -10,8 +10,12 @@ export const entrypointSchema = z.object({
   kind: entrypointKindSchema,
   /** URL pathname as Next.js routes it (the source page for dynamic routes, e.g. `/[locale]`). */
   pathname: z.string().startsWith('/'),
-  /** Edge entries use Next.js's Web handler. Go app routes use the compiled WebAssembly handler. */
-  runtime: z.enum(['edge', 'go']).optional(),
+  /**
+   * Edge entries use Next.js's Web handler. Go app routes use the compiled WebAssembly handler.
+   * Python routes are no module of an app Function's: `functions.python` answers them, and every
+   * one is an `app-route` of the first app Function, which forwards it there.
+   */
+  runtime: z.enum(['edge', 'go', 'python']).optional(),
   /** Rust routes use an ordinary Next.js app route module backed by compiled WebAssembly. */
   sourceLanguage: z.literal('rust').optional(),
   /**

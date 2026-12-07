@@ -31,6 +31,14 @@ const USTAR = {
 } as const;
 type Field = readonly [offset: number, length: number];
 
+/** The limits `nodeArtifactArchive` holds an archive to before it compresses it. */
+export const NODE_ARCHIVE_LIMITS = { files: MAX_FILES, bytes: MAX_ARCHIVE_BYTES } as const;
+
+/** What a file of `size` bytes takes in an archive: its header, and its contents padded. */
+export function archivedSize(size: number): number {
+  return BLOCK + size + ((BLOCK - (size % BLOCK)) % BLOCK);
+}
+
 export interface NodeArchiveFile {
   readonly name: string;
   readonly bytes: Uint8Array;
@@ -117,7 +125,7 @@ export function nodeArtifactArchive(files: readonly NodeArchiveFile[]): Uint8Arr
     uniquePath(file.name, seen);
     const header = fileHeader(file);
     const padding = (BLOCK - (file.bytes.byteLength % BLOCK)) % BLOCK;
-    size += BLOCK + file.bytes.byteLength + padding;
+    size += archivedSize(file.bytes.byteLength);
     if (size > MAX_ARCHIVE_BYTES)
       throw new Error('Node artifact exceeds its uncompressed size limit');
     chunks.push(header, file.bytes, Buffer.alloc(padding));

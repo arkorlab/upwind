@@ -1,6 +1,7 @@
 import type { InputOptions, Plugin as RolldownPlugin } from 'rolldown';
 
 import { constExportSettersPlugin } from './const-export-setters.ts';
+import { databasePoolsPlugin } from './database-pools.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { linkedImportsPlugin } from './linked-externals.ts';
 import { manglePackagesPlugin } from './mangle-packages.ts';
@@ -63,7 +64,8 @@ export interface AppBundleSinks {
  *
  * Each of these is the reason something that would otherwise fail the build or the Function does
  * not, or the reason the audit knows what it knows: a Next.js file rewritten, a module-loader
- * hook emptied, an optional package resolved to the copy Next.js ships, and the built-ins left
+ * hook emptied, an optional package resolved to the copy Next.js ships, a PostgreSQL driver's
+ * module-scope clients served per request (`database-pools.ts`), and the built-ins left
  * to the Function reported as they resolve. Dropping one is silent — the bundle still builds, and
  * what it broke shows up in a customer's build or in their running Function — so the set is
  * asserted by name. (The loads the bundler could not follow are read off what it rendered, not
@@ -76,6 +78,8 @@ export function appBundlePlugins(
   return [
     ...(context.nativeCapabilities === undefined ? [] : [context.nativeCapabilities]),
     globalObjectPlugin(),
+    // Before anything else resolves a PostgreSQL driver: the module it is resolved to is this one's.
+    databasePoolsPlugin(),
     ...(context.pageRuntime === undefined ? [] : [pageRuntimeReactPlugin(context.pageRuntime)]),
     patchesPlugin(PATCHES, context.patch, (applied) => {
       sinks.patches.push(applied);

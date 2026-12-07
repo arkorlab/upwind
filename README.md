@@ -315,26 +315,28 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 
 ## What it serves
 
-| Feature                                                           | Notes                                                                              |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| App Router: Server Components, streaming, Server Actions          |                                                                                    |
-| Partial Prerendering, Cache Components                            | The shell from storage, the rest from the Function                                 |
-| `"use cache"`, ISR, `revalidateTag` / `updateTag`, cached `fetch` | Kept by a host's cache module, named at build time ([Caching](#caching))           |
-| A `cacheHandler` / `cacheHandlers` of your own                    | Bundled into a Function (not a static export's)                                    |
-| Pages Router: `getStaticProps`, `getServerSideProps`, API routes  | Including the `_next/data` outputs the client router asks for                      |
-| `proxy.ts`, and the deprecated `middleware.ts`                    | Also a Function of its own                                                         |
-| Routes with `export const runtime = 'edge'`                       | Served as built, or rendered in full on each request                               |
-| `next/image`                                                      | Optimized at the edge                                                              |
-| `next/og`                                                         | Drawn by the build, or by the Function where the route is dynamic                  |
-| WebAssembly                                                       | Compiled once, at upload                                                           |
-| Rust Route Handlers                                               | `app/**/route.rs` on Workers ([below](#rust-route-handlers))                       |
-| Go Route Handlers (experimental)                                  | Compiled to WebAssembly ([below](#go-route-handlers))                              |
-| Go Proxy (experimental)                                           | Dedicated Worker, with support for conditional [matchers](#go-proxy-on-workers)    |
-| `instrumentation.ts`, Draft Mode                                  |                                                                                    |
-| `basePath`, `trailingSlash`, `i18n`                               |                                                                                    |
-| Static export (`output: 'export'`)                                | The same bundle, with the server parts empty                                       |
-| Cron jobs                                                         | [Declared beside `next.config`](#scheduled-work)                                   |
-| The Workflow SDK (`"use workflow"`, `workflow` 5.x)               | Its flow route a Function of its own; the World a host's ([Workflows](#workflows)) |
+| Feature                                                                   | Notes                                                                              |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| App Router: Server Components, streaming, Server Actions                  |                                                                                    |
+| Partial Prerendering, Cache Components                                    | The shell from storage, the rest from the Function                                 |
+| `"use cache"`, ISR, `revalidateTag` / `updateTag`, cached `fetch`         | Kept by a host's cache module, named at build time ([Caching](#caching))           |
+| A `cacheHandler` / `cacheHandlers` of your own                            | Bundled into a Function (not a static export's)                                    |
+| Pages Router: `getStaticProps`, `getServerSideProps`, API routes          | Including the `_next/data` outputs the client router asks for                      |
+| `proxy.ts`, and the deprecated `middleware.ts`                            | Also a Function of its own                                                         |
+| Routes with `export const runtime = 'edge'`                               | Served as built, or rendered in full on each request                               |
+| `next/image`                                                              | Optimized at the edge                                                              |
+| `next/og`                                                                 | Drawn by the build, or by the Function where the route is dynamic                  |
+| WebAssembly                                                               | Compiled once, at upload                                                           |
+| Rust Route Handlers                                                       | `app/**/route.rs` on Workers ([below](#rust-route-handlers))                       |
+| Go Route Handlers (experimental)                                          | Compiled to WebAssembly ([below](#go-route-handlers))                              |
+| Go Proxy (experimental)                                                   | Dedicated Worker, with support for conditional [matchers](#go-proxy-on-workers)    |
+| Python Functions, `api/**/*.py` (experimental)                            | In a container a host runs ([below](#python-functions))                            |
+| PostgreSQL clients made once, at module scope (`postgres`, `pg`'s `Pool`) | Served one per request ([PostgreSQL](#postgresql))                                 |
+| `instrumentation.ts`, Draft Mode                                          |                                                                                    |
+| `basePath`, `trailingSlash`, `i18n`                                       |                                                                                    |
+| Static export (`output: 'export'`)                                        | The same bundle, with the server parts empty                                       |
+| Cron jobs                                                                 | [Declared beside `next.config`](#scheduled-work)                                   |
+| The Workflow SDK (`"use workflow"`, `workflow` 5.x)                       | Its flow route a Function of its own; the World a host's ([Workflows](#workflows)) |
 
 ### Not supported
 
@@ -501,6 +503,35 @@ be used with app functions that require a native Node.js container.
 [Next.js Go Proxy reference](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
 · [Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
 
+### Python Functions
+
+A Next.js project can keep Vercel-style Python Functions beside the app (experimental). Each `.py` file under `api/` that defines a top-level `handler`, `app` or `application` answers its own path: `api/compute.py` answers `/api/compute`, and `api/v1/index.py` answers `/api/v1` and `/api/v1/index`. A file or directory whose name starts with `_` or `.` is left out, as on Vercel, and a file that defines none of the three is a module the functions import.
+
+```python
+from http.server import BaseHTTPRequestHandler
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(b'Hello from Python')
+```
+
+- **What a module defines is served as Vercel serves it.** `handler` is a `BaseHTTPRequestHandler` subclass, run as a standard-library server runs it (`__init__`, `setup`, `do_<METHOD>`, `finish`), and a request whose method it has no `do_<METHOD>` for answers 501. `app` or `application` is a WSGI or an ASGI application; an ASGI application's lifespan starts before its first request. A module that fails to import answers 500 and writes why to its log.
+- **The functions share one environment.** The Python version is the nearest `.python-version`, else the nearest `requires-python`, else the version the nearest `Pipfile.lock` locked, each looked for from the function's directory up whichever file the dependencies come from: 3.12 by default, or 3.13 or 3.14. The dependencies are those of the nearest `pyproject.toml`, `Pipfile.lock`, `Pipfile` or `requirements.txt`. Every function must agree on both; a build where two differ says which.
+- **The project's root is the working directory, and first on the module path,** so `from api._http import respond` works. The project's files go with the functions, without `node_modules`, `.next`, the root `public`, `.upwind`, version control, virtual environments, caches, Node.js lockfiles and local `.env.*.local` files.
+- **A function sees the URL the client asked for.** `next.config`'s headers, redirects and rewrites, and the middleware, apply to it as to any route, and a rewrite that leads to a function hands it the original URL, as on Vercel. A function answers its path even where a dynamic route of the app would match it (`api/report.py` beside `app/api/[id]/route.ts`), as on Vercel.
+- **A module is imported on its function's first request,** so a cold start imports what it serves and no more.
+- **An app without a Python Function** is built as before; its Functions carry none of this.
+
+They run in a container, so they need a host that runs Containers: the build hands it an artifact of the project with a small server written with the standard library alone, and the host builds the container, installs the dependencies and sends the app's requests to it. The adapter's README says [what the host provides](packages/adapter/README.md#python-functions). `next dev`, `upwind dev` and `upwind preview` do not run them, and `upwind deploy` and the `node` target refuse a build that has one rather than leave its routes unanswered.
+
+A build refuses what is not supported yet: a dynamic segment (`api/users/[id].py`), `basePath`, a static export, and a path the Next.js app answers too. It refuses two functions that answer one path (`api/x.py` and `api/x/index.py`), and a function in a directory the project's files go without, naming them. WebSocket requests to an ASGI application are not served.
+
+**This changes what a build of such a project does:** a build that ignored `api/*.py`, leaving its paths to answer 404, now carries the functions, or refuses the project where they cannot run.
+
 ## Storage
 
 An app gets a D1 database, a KV namespace and an R2 bucket without writing a line of configuration. Locally, `upwind dev` and `upwind build` run them, keep their data in `.upwind/`, and publish them to your code. In a deployment, the Function publishes the storage the host attached. The SDK reads what was published, the same way in both.
@@ -550,6 +581,28 @@ See the [SDK guide](packages/sdk/README.md#durable-objects) for class and reques
 A host can attach a Cloudflare Container to an object's namespace, from a Dockerfile or an existing image. The class uses `ctx.container` or `@cloudflare/containers`, and Next.js reads its native namespace through the same SDK accessor, with no added serving hop. Configuration is the host's; see the [adapter contract](packages/adapter/README.md#container-enabled-objects) and the [local Docker setup](packages/upwind/README.md#local-containers).
 
 A Container-capable host can also isolate Next.js Functions that require runtime native addons. The adapter produces Node artifacts only for their route owners, and keeps independent Functions on Workers and existing edge cache delivery unchanged. This requires a host that supports bundle versions 11 and 12; automatic image provisioning is not yet available in the standalone CLI. See [native Function classification, artifacts and limits](docs/native-functions.md).
+
+### PostgreSQL
+
+**A client made once, at module scope, works as it does on Node.js.** On Workers, a connection belongs to the request that opened it, and a pooled connection fails the next request that reaches it with "Cannot perform I/O on behalf of a different request". For `postgres` (postgres.js 3.x) and `pg`'s `Pool`, a Function serves each request from a client of its own, made from the options your code gave, so the module-scope client those drivers document needs no change:
+
+```ts
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
+```
+
+- **A request's connections are its own.** Its queries, its transactions and the work `after()` runs once it has answered use them, and they close when the request is done. What postgres.js learns of the database's types on its first connection, later requests reuse rather than ask again; a request that calls `sql.reserve()` asks again for the array types on each connection it opens after the call.
+- **Outside a request** — while the module is evaluated, or in a Durable Object — and in the request that made it, the client is the one your code made.
+- **The drivers are their Workers builds.** postgres.js is the build it publishes for Workers, on `cloudflare:sockets`, and `pg` gets the socket module it loads there. Drizzle, and anything else over either driver, works unchanged.
+- **postgres.js behaves there as on Node.js:** it reads `PGHOST`, `PGUSER`, `PGPASSWORD` and the rest of libpq's variables from the Function's environment, a connection with `sslmode=prefer` goes on without TLS where the server declines it, `sql.reserve()` gets a connection of its own, a method kept apart from the client (`const { unsafe } = sql`) still uses the request's connections, and a class hung on it (`sql.PostgresError`) can still be constructed and extended.
+- **`postgres` is left out of the server chunks** (`serverExternalPackages`), as Next.js already does for `pg`, so that the Function bundles each copy the build resolves, a workspace package's own included — but not where the project lists it in `transpilePackages`. With `next build --webpack`, Next.js leaves a package out only where the project's own directory resolves the same copy: a copy that only a workspace package resolves is bundled into the chunks, and its clients are not served per request.
+- **A `pg` `Client` you connect yourself** is left as it is.
+- **postgres.js 4.x is left as it is.** It keeps what it learns of the database's types in each client, so a client made per request would not see the parsers an ORM such as Drizzle sets on yours. It is bundled as it resolves, and a client it makes at module scope still meets the error above: make the client inside the request instead.
+- **Connections are opened per request,** so a database that limits connections is best reached through a connection pooler when many requests run at once.
+
+Only in a Function built for Cloudflare: `next dev`, the prerendering in `next build`, and a Function on Node.js use the drivers as they are.
 
 ## Scheduled work
 
