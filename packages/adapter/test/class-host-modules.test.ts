@@ -159,6 +159,18 @@ describe('a class Worker with host modules', () => {
     expect(object?.trace.externals).toStrictEqual(['cloudflare:workers']);
   });
 
+  it('names a path given twice once, at its first place', async () => {
+    const { projectDir, hosts } = await fixture();
+    const [once] = await bundleDurableObjects(projectDir, [OBJECT], {
+      hostModules: hosts('last.mjs', 'recording.mjs'),
+    });
+    const [repeated] = await bundleDurableObjects(projectDir, [OBJECT], {
+      hostModules: hosts('last.mjs', 'recording.mjs', 'last.mjs'),
+    });
+
+    expect(repeated?.source).toBe(once?.source);
+  });
+
   it('refuses a path that is not absolute', async () => {
     const { projectDir } = await fixture();
 

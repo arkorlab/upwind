@@ -36,7 +36,11 @@ interface PreludeInfo {
   readonly name: string;
 }
 
-/** Absolute paths, as the host named them; anything else is refused before a module is bundled. */
+/**
+ * Absolute paths, as the host named them; anything else is refused before a module is bundled. A
+ * path named again is named once, at its first place: a module is evaluated once however often it
+ * is imported, and its `register` is to be called as often.
+ */
 export function checkedHostModules(value: unknown, option: string): readonly string[] {
   if (value === undefined) return [];
   if (
@@ -48,7 +52,7 @@ export function checkedHostModules(value: unknown, option: string): readonly str
   ) {
     throw new TypeError(`@stayingupwind/adapter: ${option} must be absolute module paths`);
   }
-  return [...value];
+  return [...new Set(value)];
 }
 
 /** What the prelude names the host module at `index` of the list. */

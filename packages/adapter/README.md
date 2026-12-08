@@ -1213,7 +1213,8 @@ opted into: `instrumentationModules` are Node.js hooks of Next.js's and are neve
 class Worker, and neither are `edgeInstrumentationModules`.
 
 Each module named is bundled into every class Worker, Durable Object and Workflow alike, and is
-evaluated before the class module, in the order given. The Worker's entry imports a generated
+evaluated before the class module, in the order given. A path named twice counts once, at its first
+place. The Worker's entry imports a generated
 prelude first, which imports each module and then calls each one's `register`, where it exports one:
 
 ```ts
