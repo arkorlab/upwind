@@ -139,19 +139,19 @@ The options are the same in both: `--skip-install`, `--no-git`, `--no-agents-md`
 
 ### Storage and the SDK
 
-| Feature                                                            | 0.4.0                                            | Next release                                                                          |
-| ------------------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| D1, KV and R2 through `@stayingupwind/sdk` (`/db`, `/kv`, `/blob`) | Yes, local under `upwind dev` and `upwind build` | Yes                                                                                   |
-| Workers AI (`@stayingupwind/sdk/ai`, `--remote-ai`)                | Yes                                              | Yes                                                                                   |
-| Durable Objects (`@stayingupwind/sdk/durable-object`)              | Yes, local                                       | Yes, and Durable Objects backed by a container                                        |
-| Containers                                                         | No                                               | Yes, run locally with Docker — [Containers](/docs/storage/containers)                 |
-| The Workflow SDK (`"use workflow"`)                                | Yes, with a World the host names                 | Yes                                                                                   |
-| Cloudflare Workflows (`@stayingupwind/sdk/workflow`)               | No                                               | Yes, also locally — [Workflows](/docs/storage/workflows)                              |
-| Service bindings (`@stayingupwind/sdk/service`)                    | No                                               | Yes — [Services](/docs/storage/services)                                              |
-| `@stayingupwind/sdk/logs`, `@stayingupwind/sdk/errors`             | No                                               | `setLogContext` and `captureException` — [Observability](/docs/develop/observability) |
-| `@stayingupwind/sdk/websocket`                                     | No                                               | `handleNodeWebSocket`, with `ws` as an optional peer (`>=8.22.0 <9`)                  |
-| Cron jobs declared beside `next.config`                            | Yes: validated and recorded in the bundle        | Yes, and fired by `upwind preview --crons` and by `upwind deploy`'s deployments       |
-| `@stayingupwind/auth`                                              | Yes                                              | Yes                                                                                   |
+| Feature                                                            | 0.4.0                                            | Next release                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| D1, KV and R2 through `@stayingupwind/sdk` (`/db`, `/kv`, `/blob`) | Yes, local under `upwind dev` and `upwind build` | Yes                                                                                                     |
+| Workers AI (`@stayingupwind/sdk/ai`, `--remote-ai`)                | Yes                                              | Yes                                                                                                     |
+| Durable Objects (`@stayingupwind/sdk/durable-object`)              | Yes, local                                       | Yes, and Durable Objects backed by a container                                                          |
+| Containers                                                         | No                                               | Yes, run locally with Docker — [Containers](/docs/storage/containers)                                   |
+| The Workflow SDK (`"use workflow"`)                                | Yes, with a World the host names                 | Yes                                                                                                     |
+| Cloudflare Workflows (`@stayingupwind/sdk/workflow`)               | No                                               | Yes, also locally — [Workflows](/docs/storage/workflows)                                                |
+| Service bindings (`@stayingupwind/sdk/service`)                    | No                                               | Yes — [Services](/docs/storage/services)                                                                |
+| `@stayingupwind/sdk/logs`, `@stayingupwind/sdk/errors`             | No                                               | `setLogContext`, `captureException` and `setErrorFilter` — [Observability](/docs/develop/observability) |
+| `@stayingupwind/sdk/websocket`                                     | No                                               | `handleNodeWebSocket`, with `ws` as an optional peer (`>=8.22.0 <9`)                                    |
+| Cron jobs declared beside `next.config`                            | Yes: validated and recorded in the bundle        | Yes, and fired by `upwind preview --crons` and by `upwind deploy`'s deployments                         |
+| `@stayingupwind/auth`                                              | Yes                                              | Yes                                                                                                     |
 
 The SDK's entry points in 0.4.0 are `@stayingupwind/sdk`, `/db`, `/kv`, `/blob`, `/ai` and `/durable-object`. An import of any other path fails to resolve until the next release.
 
