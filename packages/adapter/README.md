@@ -1203,6 +1203,48 @@ The default adapter and local CLI read downloaded registrations from
 `UPWIND_CLOUDFLARE_WORKFLOWS` when explicit adapter registrations are absent. This is a build input,
 not a request to create a remote Workflow.
 
+## Host modules in class Workers
+
+A class Worker — a registration's Durable Object or Cloudflare Workflow — carries the class's code
+and nothing else: no runtime, and no instrumentation hook of Next.js's for a host's to join. A host
+that wants to see what the class does, with an error reporter say, names modules of its own with
+`createAdapter({ classInstrumentationModules: [absoluteModulePath] })`. The option is explicitly
+opted into: `instrumentationModules` are Node.js hooks of Next.js's and are never bundled into a
+class Worker, and neither are `edgeInstrumentationModules`.
+
+Each module named is bundled into every class Worker, Durable Object and Workflow alike, and is
+evaluated before the class module, in the order given. The Worker's entry imports a generated
+prelude first, which imports each module and then calls each one's `register`, where it exports one:
+
+```ts
+export function register(info: { kind: string; name: string; env: unknown }): void;
+```
+
+- `kind` is `'durable-object'` or `'cloudflare-workflow'`, as `dependencies.json` names the class's
+  Function, and `name` is the registration's `name`. The object is frozen.
+- `env` is the Worker's environment as `cloudflare:workers` exports it: the bindings the class's own
+  `env` holds. Nothing else is passed. A module that needs more, `waitUntil` say, imports
+  `cloudflare:workers` itself; the class bundle leaves that module to workerd.
+- `register` is called synchronously, once per isolate, as the Worker's modules are evaluated —
+  after every host module has been evaluated, and before the class module's top level runs. That is
+  outside any request, where a Worker can do no I/O: a host keeps what it is handed and uses it once
+  a request arrives. A promise it returns is not awaited.
+- A `register` that throws is logged (`upwind: a host's class instrumentation failed to register`),
+  the next host's is still called, and the class is defined as it would have been. A module that
+  throws while it is evaluated is not caught: it is a static import, and its failure is the
+  Worker's.
+
+The modules are read as any other input of the class bundle is: resolved with the same conditions,
+listed in `inputs` and in the class Function's `dependencies.json` record, held to the same audit —
+an import workerd does not provide fails the build — and mapped as the class's own files are. A list
+that is not of absolute paths is refused when the adapter is created:
+`@stayingupwind/adapter: classInstrumentationModules must be absolute module paths`. The lower-level
+`bundleDurableObjects`, `bundleCloudflareWorkflows` and `buildCloudflareWorkflowFunctions` take the
+same list as `hostModules`.
+
+With the option left out, or empty, the entry is the one the adapter has always generated, and every
+class Worker is byte for byte what it was.
+
 ## Route gates
 
 A build declares, in `UPWIND_ROUTE_GATES`, a gate for each of the routes whose every answer is to be
