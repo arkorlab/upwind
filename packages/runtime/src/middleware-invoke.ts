@@ -53,43 +53,99 @@ function headersBeforeMiddleware(store: Store): HeaderManifest {
   return manifest;
 }
 
+/**
+ * The request headers the header rules ahead of the middleware are judged on for an answer the
+ * middleware gives itself (`rulesAheadOf`): those routing was handed, copied before the middleware's
+ * answer is applied to them (`responseToMiddlewareResult` changes them in place). None where there
+ * is no such rule, or where the edge lays them itself (`edgeJudgesHeaderRules`).
+ */
+function judgedOn(input: RoutedInput, store: Store, requestHeaders: Headers): Headers | undefined {
+  return (headersBeforeMiddleware(store).headerRules?.length ?? 0) === 0 ||
+    edgeJudgesHeaderRules(input.request.headers)
+    ? undefined
+    : new Headers(requestHeaders);
+}
+
+/** The headers the rules ahead of the middleware set for the request (`judgedOn`). */
+function rulesAheadOf(
+  input: RoutedInput,
+  store: Store,
+  requestHeaders: Headers | undefined,
+): Readonly<Record<string, string>> {
+  return requestHeaders === undefined
+    ? {}
+    : headerRulesFor(headersBeforeMiddleware(store), new URL(input.request.url), requestHeaders)
+        .headers;
+}
+
+/**
+ * Lay what the rules ahead of the middleware set under the middleware's own answer, as Next.js's
+ * router does: it collects them before it runs the middleware, and an answer the middleware gives
+ * itself goes out with them, its own headers over a rule's of the same name (`resolve-routes.ts`).
+ * A rule's cookies go out ahead of the middleware's own, as the edge lays them (`layConfiguredUnder`).
+ */
+function layRulesUnder(headers: Headers, configured: Readonly<Record<string, string>>): void {
+  for (const [name, value] of Object.entries(configured)) {
+    if (name === 'set-cookie') {
+      const cookies = headers.getSetCookie();
+      headers.delete(name);
+      headers.append(name, value);
+      for (const cookie of cookies) headers.append(name, cookie);
+    } else if (!headers.has(name)) {
+      headers.set(name, value);
+    }
+  }
+}
+
 /** The router's terminal Location path loses its earlier headers and still carries transport fields. */
 function terminalLocationResponse(
   input: RoutedInput,
   store: Store,
   response: Response,
-  requestHeaders: Headers,
+  requestHeaders: Headers | undefined,
 ): Response {
-  const configured = edgeJudgesHeaderRules(input.request.headers)
-    ? {}
-    : headerRulesFor(headersBeforeMiddleware(store), new URL(input.request.url), requestHeaders)
-        .headers;
+  const configured = rulesAheadOf(input, store, requestHeaders);
   return withHeadersChanged(response, (headers) => {
-    for (const [name, value] of Object.entries(configured)) {
-      if (name === 'set-cookie') {
-        const cookies = headers.getSetCookie();
-        headers.delete(name);
-        headers.append(name, value);
-        for (const cookie of cookies) headers.append(name, cookie);
-      } else if (!headers.has(name)) {
-        headers.set(name, value);
-      }
-    }
+    layRulesUnder(headers, configured);
     const transport = [...headers.keys()].filter((name) => name.startsWith('x-middleware-'));
     for (const name of transport) headers.delete(name);
   });
 }
 
 /**
- * A middleware's own answer without the copy of its cookies Next.js's router reads
- * (`x-middleware-set-cookie`), which a page's script could read where `Set-Cookie` hides an
- * `HttpOnly` one: `next start` takes it off every answer it sends (`sendResponse`). Copied only where
- * it is there.
+ * Whether the middleware answers the request itself, with neither a rewrite, nor `next`, nor a
+ * `Location`: what `responseToMiddlewareResult` reads as an answer whose body is sent (`bodySent`).
  */
-function withoutCookieCopy(response: Response): Response {
-  if (!response.headers.has(MIDDLEWARE_SET_COOKIE_HEADER)) return response;
+function answersItself(response: Response, location: string | null): boolean {
+  return (
+    (location === null || location === '') &&
+    (response.headers.get(REWRITE_HEADER) ?? '') === '' &&
+    (response.headers.get(NEXT_HEADER) ?? '') === ''
+  );
+}
+
+/**
+ * A middleware's own answer, under what the rules ahead of the middleware set for the request
+ * (`layRulesUnder`) — `@next/routing` hands back nothing it collected with such an answer
+ * (`middlewareResponded`), and the Proxy's own 202 went out without them
+ * (`docs-router-contract`, "terminates a direct Proxy response before beforeFiles and filesystem
+ * routes") — and without the copy of its cookies Next.js's router reads (`x-middleware-set-cookie`),
+ * which a page's script could read where `Set-Cookie` hides an `HttpOnly` one: `next start` takes it
+ * off every answer it sends (`sendResponse`). Handed on as it is where there is neither.
+ */
+function ownAnswer(
+  input: RoutedInput,
+  store: Store,
+  response: Response,
+  requestHeaders: Headers | undefined,
+): Response {
+  const configured = rulesAheadOf(input, store, requestHeaders);
+  if (Object.keys(configured).length === 0 && !response.headers.has(MIDDLEWARE_SET_COOKIE_HEADER)) {
+    return response;
+  }
   return withHeadersChanged(response, (headers) => {
     headers.delete(MIDDLEWARE_SET_COOKIE_HEADER);
+    layRulesUnder(headers, configured);
   });
 }
 
@@ -250,25 +306,29 @@ export function middlewareInvoker(
       return {};
     }
     const location = response.headers.get('location');
-    const beforeOverride =
-      location === null || location === '' || REDIRECT_STATUSES.has(response.status)
-        ? undefined
-        : new Headers(ctx.headers);
+    const terminalLocation =
+      location !== null && location !== '' && !REDIRECT_STATUSES.has(response.status);
+    // What the rules ahead of the middleware are judged on for an answer the middleware may give
+    // itself, taken before that answer is applied to the request.
+    const judged =
+      terminalLocation || answersItself(response, location)
+        ? judgedOn(input, store, ctx.headers)
+        : undefined;
     const result = responseToMiddlewareResult(response, ctx.headers, ctx.url);
     keptOnLoopback(result, ctx.url);
     // The routing helper passes a non-redirect Location through but leaves bodySent unset.
     // Next.js finishes with that response's body and status (resolve-routes.ts), before a
     // same-origin rewrite or next can continue. An external rewrite still takes precedence.
     if (
-      beforeOverride !== undefined &&
+      terminalLocation &&
       result.redirect === undefined &&
       (result.rewrite === undefined || result.rewrite.origin === ctx.url.origin)
     ) {
       result.bodySent = true;
-      trace.response = terminalLocationResponse(input, store, response, beforeOverride);
+      trace.response = terminalLocationResponse(input, store, response, judged);
     }
     if (result.bodySent === true && trace.response === undefined) {
-      trace.response = withoutCookieCopy(response);
+      trace.response = ownAnswer(input, store, response, judged);
     }
     trace.requestHeaders = result.requestHeaders;
     trace.responseHeaders = result.responseHeaders;

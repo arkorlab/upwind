@@ -119,6 +119,9 @@ describe('a redirect of next.config ahead of the middleware', () => {
     const response = await handle('/order/proxy');
 
     expect(response.status).toBe(202);
+    // The middleware's own answer goes out under the header rules ahead of it, as Next.js sends it.
+    expect(response.headers.get('x-contract-phase')).toBe('config-headers');
+    expect(response.headers.get('x-contract-proxy')).toBe('ran');
     await expect(response.json()).resolves.toStrictEqual({ destination: 'proxy' });
     expect(proxy).toHaveBeenCalledTimes(1);
   });
