@@ -438,7 +438,7 @@ Each Rust handler runs at request time. The Worker receives its precompiled Wasm
 
 ### Go Route Handlers
 
-With Next.js `16.5.0` (also tested with `16.5.0-rc.5`) and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` ([Next.js reference][go-route-ref]). Install Go 1.24 or newer, and make the app's Go dependencies available before running `next build`. Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go; its response headers name the Go version and the compilation target.
+With Next.js `16.5.1` (also tested with `16.5.0` and `16.5.0-rc.5`) and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` ([Next.js reference][go-route-ref]). Install Go 1.24 or newer, and make the app's Go dependencies available before running `next build`. Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go; its response headers name the Go version and the compilation target.
 
 The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARCH=wasm`. After middleware and rewrites, the selected handler receives the destination URL and the request body through `net/http`, and can use `http.Flusher` to start a response while it continues writing. Each request has its own Go execution state. On hosts that route to separate app Workers, a mixed app keeps its Go module in a Worker of its own, so JavaScript routes can start independently.
 
@@ -453,11 +453,11 @@ The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARC
 
 </details>
 
-[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ### Go Proxy on Workers
 
-With Next.js `16.5.0` (also tested with `16.5.0-rc.5` and `16.5.0-rc.6`), enable `experimental.goRoutes` and place
+With Next.js `16.5.1` (also tested with `16.5.0`, `16.5.0-rc.5` and `16.5.0-rc.6`), enable `experimental.goRoutes` and place
 `proxy.go` beside the App Router's `app` directory, in the project root or in `src`.
 The same Turbopack and Go toolchain requirements apply. A Proxy can run on its own or
 alongside Go Route Handlers. This Proxy adds a response header to account pages.
@@ -467,7 +467,7 @@ package proxy
 
 import (
 	"net/http"
-	"next/go/proxy"
+	"nextjs.org/go/proxy"
 )
 
 var Config = proxy.Config{Matcher: []proxy.Matcher{{Source: "/account/:path*"}}}
@@ -478,9 +478,11 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+Next.js 16.5.0 and earlier name the Go SDK `next/go`, so import `next/go/proxy` with those releases.
+
 Go runs in a dedicated Worker. A path matcher limits which requests pay its startup cost.
 Path matching follows the Adapter API router's case-insensitive default. For example,
-the matcher above also runs on `/ACCOUNT/settings`. Next.js 16.5.0's `next start` matches pathname case.
+the matcher above also runs on `/ACCOUNT/settings`. Next.js 16.5.1's `next start` matches pathname case.
 Omitting the matcher runs the Proxy on every eligible path. For a conditional matcher,
 a small JavaScript handler checks `Has` and `Missing` on candidate paths before invoking Go.
 Apps without a Go Proxy keep their existing Workers and routing.
@@ -500,7 +502,7 @@ when the matcher tests `Accept-Language`. Repeated occurrences of a condition co
 are also rejected. In an app with both Go features, Go Route Handlers apply these checks
 even when the Proxy is skipped. The Workers target supports all-Worker apps; a Go Proxy cannot
 be used with app functions that require a native Node.js container.
-[Next.js Go Proxy reference](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
+[Next.js Go Proxy reference](https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
 · [Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
 
 ### Python Functions
