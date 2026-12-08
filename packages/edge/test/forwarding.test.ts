@@ -11,6 +11,11 @@ const CONTEXT: ForwardingContext = {
 };
 const CREDENTIALS = { cookies: ['host-session'], headers: ['host-key'] };
 
+/** The `x-prerender-` headers a request handed on carries. */
+function prerenderHeadersOf(request: Request): string[] {
+  return [...request.headers.keys()].filter((name) => name.startsWith('x-prerender-'));
+}
+
 describe('forwarded native transport', () => {
   it('preserves a canonical WebSocket upgrade and application metadata while dropping host credentials', () => {
     const client = new Request('http://client.example:3000/a%2Fb?value=%2F%3F&space=one+two', {
@@ -104,6 +109,28 @@ describe('forwarded native transport', () => {
       invocation: null,
       token: null,
     });
+  });
+
+  it('hands on an application x-prerender- header, and neither of Next.js’s own', () => {
+    const client = new Request('https://customer.example.test/partial', {
+      headers: {
+        'x-prerender-methods-value': 'read',
+        'x-prerender-revalidate': 'forged',
+        'x-prerender-revalidate-if-generated': '1',
+      },
+    });
+
+    expect(prerenderHeadersOf(buildPassthroughRequest(client, CONTEXT, CREDENTIALS))).toStrictEqual(
+      ['x-prerender-methods-value'],
+    );
+    expect(
+      prerenderHeadersOf(
+        buildResumeRequest(
+          { clientRequest: client, ctx: CONTEXT, signal: client.signal },
+          CREDENTIALS,
+        ),
+      ),
+    ).toStrictEqual(['x-prerender-methods-value']);
   });
 
   it('filters an immutable response copy without changing the source or buffering its stream', async () => {

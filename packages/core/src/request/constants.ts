@@ -145,6 +145,11 @@ export const HOP_BY_HOP_HEADERS: readonly string[] = [
  * client (`INTERNAL_HEADERS`, `server/lib/server-ipc/utils.ts`, does not name it), and all one
  * gains by sending it is that its own action request is neither forwarded nor answered with the
  * page.
+ *
+ * Next.js's on-demand revalidation headers by name (`PRERENDER_REVALIDATE_HEADER`,
+ * `PRERENDER_REVALIDATE_ONLY_GENERATED_HEADER`, `lib/constants.ts`), which ask it to regenerate a
+ * page (`checkIsOnDemandRevalidate`) — the platform's to ask, not a client's. Next.js reads no other
+ * `x-prerender-` request header, so an application's own header that only begins so is handed on.
  */
 export const INTERNAL_REQUEST_HEADERS: readonly string[] = [
   NEXT_RESUME_HEADER,
@@ -153,6 +158,8 @@ export const INTERNAL_REQUEST_HEADERS: readonly string[] = [
   'x-invocation-id',
   'x-matched-path',
   'x-now-route-matches',
+  'x-prerender-revalidate',
+  'x-prerender-revalidate-if-generated',
   'x-real-ip',
   'host',
 ];
@@ -172,7 +179,6 @@ export const PLATFORM_HEADER_PREFIX = 'x-arkor-';
 export const MIDDLEWARE_PREFETCH_HEADER = 'x-middleware-prefetch';
 export const INTERNAL_REQUEST_HEADER_PREFIXES: readonly string[] = [
   'x-middleware-',
-  'x-prerender-',
   NEXTJS_HEADER_PREFIX,
   'x-next-',
   'x-invoke-',

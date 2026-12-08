@@ -129,6 +129,8 @@ describe('sanitizePassthroughHeaders', () => {
     'x-invocation-id',
     'x-matched-path',
     'x-now-route-matches',
+    'x-prerender-revalidate',
+    'x-prerender-revalidate-if-generated',
     'x-next-revalidated-tags',
     'x-next-revalidate-tag-token',
     'x-next-cache-tags',
@@ -169,6 +171,25 @@ describe('sanitizePassthroughHeaders', () => {
     }).toStrictEqual({ action: '7f00', forwarded: '1', matched: null, invocation: null });
     expect(handedOnAsSent('X-Action-Forwarded')).toBe(true);
   });
+
+  /**
+   * Next.js reads only two `x-prerender-` request headers, its on-demand revalidation ones, taken
+   * off by name; an application's own header that begins the same way is the application's.
+   */
+  it.each(['x-prerender-methods-value', 'x-prerender-revalidate-later', 'x-prerender-'])(
+    'hands on the application header %s',
+    (name) => {
+      const incoming = new Headers({ [name]: 'read', 'x-prerender-revalidate': 'forged' });
+
+      const passthrough = sanitizePassthroughHeaders(incoming, ctx);
+      const continuation = sanitizeContinuationHeaders(incoming, ctx);
+
+      expect(passthrough.get(name)).toBe('read');
+      expect(continuation.get(name)).toBe('read');
+      expect(passthrough.has('x-prerender-revalidate')).toBe(false);
+      expect(handedOnAsSent(name)).toBe(true);
+    },
+  );
 });
 
 describe('filterShellResponseHeaders', () => {

@@ -131,6 +131,32 @@ describe('native public boundary', () => {
     }
   });
 
+  /** Only Next.js's two on-demand revalidation headers are taken off of the `x-prerender-` ones. */
+  it('hands on an application header that only begins as a revalidation header does', async () => {
+    const server = createServer((req, res) => {
+      const request = nativeRequest(req, res, nativeOrigin('https://public.example'));
+      res.end(JSON.stringify(Object.fromEntries(request.headers)));
+    });
+    const url = await listening(server);
+    try {
+      const response = await fetch(new URL('/partial', url), {
+        headers: {
+          'x-prerender-methods-value': 'read',
+          'x-prerender-revalidate': 'forged',
+          'x-prerender-revalidate-if-generated': '1',
+        },
+      });
+      const headers = (await response.json()) as Record<string, string>;
+
+      expect(Object.keys(headers).filter((name) => name.startsWith('x-prerender-'))).toStrictEqual([
+        'x-prerender-methods-value',
+      ]);
+      expect(headers['x-prerender-methods-value']).toBe('read');
+    } finally {
+      await close(server);
+    }
+  });
+
   it('streams the first chunk before deferred work is released and keeps duplicate cookies', async () => {
     const deferred = Promise.withResolvers<undefined>();
     const server = createServer((req, res) => {
