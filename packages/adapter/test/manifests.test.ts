@@ -17,8 +17,8 @@ import { loadManifestPatch } from '../src/patches/load-manifest.ts';
  * The build evaluates a client reference manifest in place of the Next.js the project installed,
  * so what it ships has to be exactly what that Next.js's own `evalManifest` returns — and the
  * patched loader, handed what was shipped, has to return the same again. Both evaluators are held
- * to it: the installed Next.js, which runs the script as a function's body, and next@16.4.5, the
- * last release to run it in a context of its own.
+ * to it: the installed Next.js, which runs the script as a function's body, and next@16.4.5, a
+ * release of the 16.4 line, which runs it in a context of its own.
  */
 
 const require = createRequire(import.meta.url);
