@@ -567,6 +567,11 @@ async function assembleWithin(
     // Next.js streams a partially prerendered page to the crawlers it lists not from 16.3, and
     // renders it whole for every crawler before: such a build's crawlers are served no shell.
     crawlersStreamed: nextSupportOf(bundle.nextVersion) === 'full',
+    // Next.js 16.5 left the list's condition out of the routes' `bypassFor` for this build: the
+    // edge serves the agents it names the stored document, and passes one on only where that went
+    // out without its metadata. Written only where the bundle says so — an edge before the field
+    // drops it and passes them all on, as the routes of a build without it still say to.
+    htmlLimitedBotPrerenders: bundle.config.htmlLimitedBotPrerenders,
     ...(staticFileLocales !== undefined && { staticFileLocales }),
     ...(staticFileAssetPrefix !== undefined && { staticFileAssetPrefix }),
     ...(staticFileRequestKeysOf(bundle, input.previous) && { staticFileRequestKeys: true }),

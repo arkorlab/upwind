@@ -1,0 +1,24 @@
+{
+  "name": "upwind-next-rust-palette",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "cargo test --locked --target-dir target --manifest-path app/api/palette/Cargo.toml && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "geist": "1.9.2",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "6.0.3"
+  },
+  "packageManager": "pnpm@12.18.0"
+}

@@ -1,14 +1,8 @@
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '../cache/static-page-version.ts';
 import { cronsSchema } from '../cron/schema.ts';
 import { checkedImagesConfigSchema } from '../images/build.ts';
-import { runsBoundedHtmlLimitedBots } from '../request/blocking-metadata.ts';
-import {
-  runnableSourceRegexSchema,
-  unsafeRoutePatternReason,
-  unsafeSourcePatternReason,
-} from '../request/pattern-safety.ts';
+import { runnableSourceRegexSchema, unsafeRoutePatternReason } from '../request/pattern-safety.ts';
 import * as z from '../schema/index.ts';
-import { sourceRegexSchema } from '../util/regex-source.ts';
 import { forEachBlob } from './blob-references.ts';
 import { blobRefSchema } from './blob.ts';
 import {
@@ -31,9 +25,11 @@ import {
   DURABLE_OBJECT_BUNDLE_VERSION,
   DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
 } from './durable-objects.ts';
+import { entrypointSchema, sourcePageSchema } from './entrypoint.ts';
 import {
   functionSchema,
   isNodeContainerFunction,
+  pythonFunctionsSchema,
   workerFunctionSchema,
 } from './function-contract.ts';
 import { gateIssues } from './gate-conditions.ts';
@@ -42,10 +38,20 @@ import {
   GO_PROXY_SPLIT_BUNDLE_VERSION,
   isGoProxyBundleVersion,
 } from './go-proxy-version.ts';
+import { htmlLimitedBotsSchema } from './html-limited-bots.ts';
+import { pythonIssues } from './python-issues.ts';
 import { workerClassIssues } from './worker-classes.ts';
 
 export { type BlobRef, blobRefSchema } from './blob.ts';
 export { bundleBlobs } from './blob-references.ts';
+export {
+  type Entrypoint,
+  type EntrypointKind,
+  entrypointKindSchema,
+  entrypointSchema,
+  type SourcePage,
+  sourcePageSchema,
+} from './entrypoint.ts';
 export {
   type FunctionModule,
   type FunctionModuleType,
@@ -232,52 +238,6 @@ export const routingSchema = z.object({
 });
 export type Routing = z.infer<typeof routingSchema>;
 
-export const entrypointKindSchema = z.enum(['app-page', 'app-route', 'pages', 'pages-api']);
-export type EntrypointKind = z.infer<typeof entrypointKindSchema>;
-
-/** A route that runs code. Its module is part of the app Function and is required by `id`. */
-export const entrypointSchema = z.object({
-  id: z.string().min(1),
-  kind: entrypointKindSchema,
-  /** URL pathname as Next.js routes it (the source page for dynamic routes, e.g. `/[locale]`). */
-  pathname: z.string().startsWith('/'),
-  /** Edge entries use Next.js's Web handler. Go app routes use the compiled WebAssembly handler. */
-  runtime: z.enum(['edge', 'go']).optional(),
-  /**
-   * The app Function this route's code is in, when the build split the routes across more than
-   * one: a key of `functions.split`. Absent for a route of the first, `app` — which is every route
-   * of a bundle that was not split. A host sends the route's requests to that Function, and the
-   * Function that is handed a request for a route it does not hold says which one does.
-   */
-  function: splitFunctionNameSchema.optional(),
-});
-export type Entrypoint = z.infer<typeof entrypointSchema>;
-
-/**
- * Where an entrypoint's code sits in the application's own source tree, as the Adapter API states
- * it: `sourcePage` is `/[locale]/(site)/(legal)/terms/page` for the route `/[locale]/terms`.
- *
- * Next.js takes every route group (`(site)`) and parallel slot (`@modal`) out of a pathname
- * (`normalizeAppPath`), so no pathname can be read back into the folders the author wrote — the
- * build is the only place that still knows them, and this is where it says so. The Adapters RFC
- * names `sourcePage` as what replaces reading `app-path-routes-manifest.json`, which is
- * undocumented and versioned apart from Next.js.
- *
- * Recorded verbatim, in the two shapes Next.js emits (`build/adapter/build-complete.ts`): an App
- * Router entry keeps its leading slash and its `page` or `route` file (`/blog/[slug]/page`), a
- * Pages Router entry has neither (`blog/[slug]`).
- *
- * The adapter builds the Function's runtime manifest without this field (`index.ts`): nothing at
- * request time routes by a source page, and a Function that parsed these at every cold start would
- * spend the time before its first byte on what only a reader of the build ever looks at.
- */
-export const sourcePageSchema = z.object({
-  /** The entrypoint this is the source of, by its `id`. */
-  id: z.string().min(1),
-  sourcePage: z.string().min(1),
-});
-export type SourcePage = z.infer<typeof sourcePageSchema>;
-
 export const prerenderRouteTypeSchema = z.enum(['route', 'fallback', 'shell', 'page']);
 export const prerenderResponseSchema = z.enum(['empty', 'initial', 'complete']);
 export const prerenderComputeSchema = z.enum(['blocking', 'dynamic', 'resuming', 'static']);
@@ -324,7 +284,17 @@ export const prerenderSchema = z.object({
   allowQuery: z.array(z.string()).optional(),
   /** The request headers an ISR render may see. Never part of a cache key. */
   allowHeader: z.array(z.string()).optional(),
-  /** Run by the edge against the visitor's headers on every request for the page, as a route's are. */
+  /**
+   * Run by the edge against the visitor's headers on every request for the page, as a route's are,
+   * and by the runtime before it answers from the prerender: any one holding, the page is rendered
+   * for the request instead.
+   *
+   * Asked of reads alone. A request of any other method is never served a prerender — the edge hands
+   * it to the Function before it looks a route up (`classifyByMethod`), and the runtime to the
+   * route's handler — so the condition on `POST` that Next.js 16.5 writes for an adapter that
+   * declares `supportsPrerenderMethodBypass` holds for none of them, and the adapter leaves it out
+   * rather than add a condition type a reader from before it would refuse (`carriedBypassFor`).
+   */
   bypassFor: z.array(uploadedRouteHasSchema).optional(),
   /** `false`: the route admits no parameters beyond the prerendered ones; recorded, not relied on. */
   parentFallbackMode: z.union([z.boolean(), z.null(), z.string()]).optional(),
@@ -407,23 +377,6 @@ export const cacheLifeProfileSchema = z.object({
 });
 export type CacheLifeProfile = z.infer<typeof cacheLifeProfileSchema>;
 
-const htmlLimitedBotsSchema = z.union([
-  z.literal(''),
-  sourceRegexSchema.superRefine((pattern, ctx) => {
-    const reason = unsafeSourcePatternReason(pattern, ['i']);
-    if (reason !== undefined) {
-      ctx.addIssue({ code: 'custom', message: `unusable pattern: ${reason}` });
-      return;
-    }
-    if (!runsBoundedHtmlLimitedBots(pattern)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'htmlLimitedBots pattern exceeds bounded User-Agent evaluation cost',
-      });
-    }
-  }),
-]);
-
 /** The subset of `next.config` the runtime and the edge need at request time. */
 export const bundleConfigSchema = z.looseObject({
   basePath: z.string(),
@@ -444,6 +397,15 @@ export const bundleConfigSchema = z.looseObject({
    * judge them by (`ProjectManifest.htmlLimitedBots`).
    */
   htmlLimitedBots: htmlLimitedBotsSchema.optional(),
+  /**
+   * Whether Next.js left the user-agent condition out of its App Router pages' prerenders
+   * (`supportsHtmlLimitedBotPrerenders`, 16.5): a visitor `htmlLimitedBots` names is then served
+   * the stored document like anyone else, unless that document went out without its metadata
+   * (`x-next-prelude-metadata: 0`), and only then is the page rendered whole for it. Absent from a
+   * build that kept the condition, whose Function renders a partially prerendered page whole for
+   * every such visitor, as it always has.
+   */
+  htmlLimitedBotPrerenders: z.literal(true).optional(),
   poweredByHeader: z.boolean(),
   i18n: i18nSchema.nullable().optional(),
   /** What `/_next/image` enforces; absent when the build left `next/image` unoptimized. */
@@ -578,6 +540,12 @@ const bundleSchema = z.object({
     workflow: workerFunctionSchema.optional(),
     durableObjects: durableObjectFunctionsSchema.optional(),
     cloudflareWorkflows: durableObjectFunctionsSchema.optional(),
+    /**
+     * Present exactly when an entrypoint is a Python route's (`runtime: 'python'`): what answers
+     * those routes. No version of its own: a reader that knows nothing of Python refuses the
+     * entrypoints' runtime before it could drop this.
+     */
+    python: pythonFunctionsSchema.optional(),
   }),
 });
 export type DeploymentBundle = z.infer<typeof bundleSchema>;
@@ -749,6 +717,7 @@ export const deploymentBundleSchema = bundleSchema
   })
   .superRefine((bundle, ctx) => {
     for (const message of workerClassIssues(bundle)) ctx.addIssue({ code: 'custom', message });
+    for (const message of pythonIssues(bundle)) ctx.addIssue({ code: 'custom', message });
   })
   .superRefine((bundle, ctx) => {
     const native = [bundle.functions.app, ...Object.values(bundle.functions.split ?? {})].some(

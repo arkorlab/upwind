@@ -1,4 +1,5 @@
 import type { BlobRef, Prerender } from '@stayingupwind/core/bundle';
+import { METADATA_WITHHELD_HEADER } from '@stayingupwind/core/paas';
 import { NO_STORE_CACHE_CONTROL, SEGMENT_TREE_PATH } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
@@ -8,7 +9,14 @@ import { offeredFromFallback } from './delivery.ts';
 import { isDraftRequest } from './draft.ts';
 import { type Entry, entryFor } from './entries.ts';
 import { failureAnswer } from './error-pages.ts';
-import { isCrawler, isRscRequest, rscBase } from './incoming.ts';
+import {
+  isCrawler,
+  isRscRequest,
+  namesHtmlLimitedBot,
+  rscBase,
+  wantsBlockingMetadata,
+  type Withheld,
+} from './incoming.ts';
 import type { Resolved } from './outputs.ts';
 import {
   answeredAtMiss,
@@ -30,6 +38,7 @@ import {
 import { staticFileResponse } from './static-file.ts';
 import {
   hasGoRuntime,
+  rustStatusFiles,
   getStore,
   entrypointKindOf,
   findShell,
@@ -86,10 +95,54 @@ export function crawlerWantsWholePage(
   );
 }
 
+/**
+ * The request, noting whether the edge withheld the document it would have served it
+ * (`METADATA_WITHHELD_HEADER`): read off the request as it came, since routing hands the handler its
+ * headers without the edge's own (`routedHeaders`). Read only on a deployment whose build serves
+ * the agents `htmlLimitedBots` names the stored document (`htmlLimitedBotPrerenders`), where the
+ * edge sets it on one handoff alone (`delegateDeferredMetadata`); copied only where it is set.
+ */
+export function noteWithheld(input: RoutedInput, store: Store): RoutedInput {
+  return store.manifest.config.htmlLimitedBotPrerenders === true &&
+    input.request.headers.has(METADATA_WITHHELD_HEADER)
+    ? { ...input, metadataWithheld: true }
+    : input;
+}
+
+/**
+ * Whether the page is rendered whole for this visitor before any document is looked at: a
+ * partially prerendered one, for a visitor Next.js sends blocking metadata to, as Next.js bypasses
+ * the shell for it (`shouldForceDynamicPPRRender`) — on a build that kept the list's condition in
+ * its routes. One that left it out (`htmlLimitedBotPrerenders`) withholds only a document that went
+ * out without its metadata, once that is in hand (`withheldOf`) — or where the edge withheld the one
+ * it had in hand (`noteWithheld`): that may be a record this Function would not select for the
+ * request, a member's own beside its class's shell, and the shell it does select may say nothing of
+ * the metadata. The visitor is judged again, as Next.js judges it (`namesHtmlLimitedBot`), so an
+ * agent the edge took for one past its own bound, and Next.js takes for none, is answered as anyone
+ * is.
+ */
+export function blockingMetadataFirst(
+  input: RoutedInput,
+  store: Store,
+  shell: Prerender | undefined,
+): boolean {
+  const { config } = store.manifest;
+  if (config.htmlLimitedBotPrerenders === true) {
+    return (
+      input.metadataWithheld === true && namesHtmlLimitedBot(input.request, config.htmlLimitedBots)
+    );
+  }
+  return (
+    shell?.postponed !== undefined && wantsBlockingMetadata(input.request, config.htmlLimitedBots)
+  );
+}
+
 export interface BuiltDocument {
   readonly entry: Entry;
   /** The status the document goes out with when the build did not set one. */
   readonly status: number;
+  /** Who the build's document is withheld from, who is sent the page rendered whole (`withheldOf`). */
+  readonly withheld?: Withheld | undefined;
 }
 
 /**
@@ -106,14 +159,18 @@ export async function documentFromBuild(
   input: RoutedInput,
   store: Store,
   resolved: Resolved,
-  { entry, status: fallbackStatus }: BuiltDocument,
+  { entry, status: fallbackStatus, withheld }: BuiltDocument,
 ): Promise<Response> {
   // A draft, or a request a condition of the build's bypasses, asks for the page as it is now; the
-  // shell was written before either existed. A crawler asks for the page rather than the fallback.
+  // shell was written before either existed. A crawler asks for the page rather than the fallback,
+  // and a visitor the shell is withheld from — one Next.js sends blocking metadata to, of a shell
+  // that went out without its metadata — for the page rendered whole.
   const shell = findShell(store, resolved.route, resolved.pathname);
   if (
     bypassesPrerender(store, input.request, shell, resolved.url) ||
-    (shell !== undefined && crawlerWantsWholePage(store, shell, resolved, input.request))
+    (shell !== undefined &&
+      (crawlerWantsWholePage(store, shell, resolved, input.request) ||
+        withheld?.(shell.initialHeaders) === true))
   ) {
     return invokeEntry(input, entry, resolved.url, {
       onFailure: failureAnswer(store, entry, resolved.route),
@@ -344,7 +401,11 @@ async function notFoundEntry(
 ): Promise<{ readonly entry: Entry; readonly route: string } | undefined> {
   for (const name of [NOT_FOUND_ENTRY_ID, NOT_FOUND_PAGE]) {
     const route = `${basePath}${name}`;
-    if (hasGoRuntime && getStore().goRoutes?.has(route) === true) continue;
+    if (
+      (hasGoRuntime && getStore().goRoutes?.has(route) === true) ||
+      rustStatusFiles?.[route] !== undefined
+    )
+      continue;
     const entry = await entryFor(input, route);
     if (entry !== undefined) {
       return { entry, route };
@@ -422,7 +483,7 @@ export async function notFound(input: RoutedInput, store: Store, at: URL): Promi
     // The file for a not-found page that needs nothing of the request, and the prerender for one
     // the Pages Router built with `getStaticProps`: both are the document this build wrote.
     const pathname = `${basePath}${NOT_FOUND_PAGE}`;
-    const file = store.staticFiles.get(pathname);
+    const file = rustStatusFiles?.[pathname] ?? store.staticFiles.get(pathname);
     const stored = store.prerendersByPathname.get(pathname);
     const page =
       (file === undefined

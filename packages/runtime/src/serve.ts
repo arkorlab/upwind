@@ -87,6 +87,12 @@ export interface RoutedInput extends HandleInput {
    */
   readonly regenerated?: RouteEntryDescriptor | undefined;
   /**
+   * Whether the edge withheld the document it would have served the request
+   * (`METADATA_WITHHELD_HEADER`), read off the request as the edge handed it on, before routing
+   * leaves the edge's headers out of it (`noteWithheld`).
+   */
+  readonly metadataWithheld?: true | undefined;
+  /**
    * Whether a middleware ran for the request. The edge answers a build-owned file or record no
    * longer as everyone's when one did — it may have read the request's cookies — and a host that
    * answers by the edge's rules (the native target) needs to know it as the edge does.

@@ -30,6 +30,7 @@ import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
 import { readProjectConfig } from '../project-config.ts';
+import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from '../throwing-globals.ts';
@@ -254,8 +255,7 @@ async function bundleNativeModule(
         ...THROWING_GLOBALS,
         'process.env.NODE_ENV': '"production"',
         __ARKOR_FUNCTION_KIND__: '"app"',
-        __UPWIND_GO_PROXY__: 'false',
-        __UPWIND_GO_ROUTES__: 'false',
+        ...wasmRouteDefines({}),
         __ARKOR_FUNCTION_NAME__: '"app"',
         __ARKOR_WORKFLOW_SDK__: 'false',
         __ARKOR_BUNDLE_ROOT__: 'import.meta.dirname',
@@ -390,10 +390,13 @@ function assertNativeOptions(options: AdapterOptions): void {
   }
 }
 
-/** Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics. */
+/**
+ * Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics.
+ * `botPrerenders` is what the adapter held the build to of what it declared (`declaredCapabilities`).
+ */
 export async function emitNativeDeployment(
   ctx: BuildContext,
-  options: AdapterOptions,
+  options: AdapterOptions & { readonly botPrerenders?: boolean },
 ): Promise<void> {
   assertNativeOptions(options);
   const exported = isStaticExport(ctx.config);
@@ -463,7 +466,7 @@ export async function emitNativeDeployment(
     buildId: ctx.buildId,
     nextVersion: ctx.nextVersion,
     generatedAt,
-    config: bundleConfig(ctx.config, images),
+    config: bundleConfig(ctx.config, images, options.botPrerenders),
     routing: bundleRouting(ctx.routing, middleware),
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints,

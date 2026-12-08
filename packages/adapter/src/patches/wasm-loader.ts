@@ -1,5 +1,6 @@
 import { jsLiteral } from '../codegen.ts';
 import { type Patch, Rewrite } from './types.ts';
+import { type WasmFactory, wasmFactories } from './wasm-loader-factories.ts';
 
 /**
  * Turbopack's WebAssembly loader for the Node.js runtime reads the module off disk:
@@ -42,7 +43,7 @@ const NAME = 'wasm-loader';
 const TARGET = /\/server\/chunks\/.*\.js$/u;
 
 /** The `Content-Type` the loader gives the response it builds around the file it read. */
-const READS_A_FILE = /"content-type":\s*"application\/wasm"/gu;
+const READS_A_FILE = /"content-type":\s*"application\/wasm"/u;
 /** What only a module reading a `.wasm` off disk as a stream has, on top of the `Content-Type`. */
 const FILE_READ_MARKS = ['createReadStream', '.toWeb('];
 /**
@@ -51,8 +52,9 @@ const FILE_READ_MARKS = ['createReadStream', '.toWeb('];
  * through as well (`e.r(…)`). An application module that streams a `.wasm` of its own has the rest
  * of a file read, and no reason to know where Turbopack's runtime is.
  */
-const RUNTIME_ROOT_RESOLVE = /\((?<context>[\w$]+)\.w,\s*[\w$]+\)/u;
-/** What a module of a chunk ends with: its registration. One between two places parts modules. */
+const CONTEXT_REQUIRE = /(?<![\w$.])[\w$]+\.r\(/gu;
+const RUNTIME_ROOT_RESOLVE = /\([\w$]+\.w,\s*[\w$]+\)/gu;
+/** The registration that publishes the names of a loader factory. */
 const REGISTRATION = '.s([';
 /** How far from its file read the loader module's registration and functions may be. */
 const LOADER_SPAN = 2048;
@@ -293,55 +295,31 @@ function registrationAt(source: string, at: number): Registration | undefined {
   return undefined;
 }
 
-/**
- * The registration of the module the file read at `read` is in: the one it stands inside, where
- * the build wrote the read into the function it registers, and otherwise the first after it, which
- * is the one that ends its module.
- */
-function registrationOf(source: string, read: number): Registration | undefined {
-  const before = source.lastIndexOf(REGISTRATION, read);
-  const around = before === -1 ? undefined : registrationAt(source, before);
-  if (around !== undefined && around.end > read) {
-    return around;
+function hasContextCall(source: string, pattern: RegExp, prefix: string): boolean {
+  for (const [call] of source.matchAll(pattern)) {
+    if (call.startsWith(prefix)) return true;
   }
-  const at = source.indexOf(REGISTRATION, read);
-  return at === -1 || at - read > LOADER_SPAN ? undefined : registrationAt(source, at);
+  return false;
 }
 
-/**
- * The loader's registration, where the file read at `read` is the loader's.
- *
- * Read off the module the read is in and nothing else in the chunk. The registration is the one
- * that ends that module (`registrationOf`). The rest of a file read is in that module too — ahead
- * of the registration, or from 16.5 inside it — with its path resolved against Turbopack's runtime
- * root (`RUNTIME_ROOT_RESOLVE`). The module is taken to start where the registration before it
- * closes, so that what another module writes out in its registration is not read as this one's
- * text; where that registration cannot be read through, where it starts, as it always was. And
- * each export the registration names is one of the loader's functions — by its name where the
- * build kept the name, and by what the function is where the build mangled it (`roleOfValue`).
- * Another module's export of the same name, or of a function of the same letter, belongs to a
- * module this never looks at, so it is never what gets rewritten.
- */
-function loaderAt(source: string, read: number): LoaderRegistration | undefined {
-  const registration = registrationOf(source, read);
-  if (registration === undefined) {
+/** All evidence for a loader, including its local function declarations, belongs to the
+ * factory that registers these exports. A neighboring module may export a value without
+ * registering any names, or use the same minified locals for entirely different purposes. */
+function loaderAt(chunk: string, factory: WasmFactory): LoaderRegistration | undefined {
+  const source = chunk.slice(factory.start, factory.end);
+  const at = factory.registration - factory.start;
+  if (!source.startsWith(REGISTRATION, at)) return undefined;
+  const registration = registrationAt(source, at);
+  if (registration === undefined) return undefined;
+  const { end } = registration;
+  const own = source.slice(0, end);
+  if (
+    !READS_A_FILE.test(own.slice(Math.max(0, at - LOADER_SPAN))) ||
+    FILE_READ_MARKS.some((mark) => !own.includes(mark)) ||
+    !hasContextCall(own, CONTEXT_REQUIRE, `${factory.context}.r(`) ||
+    !hasContextCall(own, RUNTIME_ROOT_RESOLVE, `(${factory.context}.w,`)
+  )
     return undefined;
-  }
-  const { at, end } = registration;
-  const previous = at === 0 ? -1 : source.lastIndexOf(REGISTRATION, at - 1);
-  const previousClose =
-    previous === -1 ? undefined : closingOf(source, previous + REGISTRATION.indexOf('('), at);
-  const own = source.slice(
-    previousClose === undefined ? Math.max(0, previous) : previousClose + 1,
-    end,
-  );
-  if (FILE_READ_MARKS.some((mark) => !own.includes(mark))) {
-    return undefined;
-  }
-  const context = RUNTIME_ROOT_RESOLVE.exec(own)?.groups?.['context'];
-  if (context === undefined || !own.includes(`${context}.r(`)) {
-    return undefined;
-  }
   const exports: { name: string; role: LoaderRole }[] = [];
   for (const { name, value } of registration.entries) {
     const role = isRole(name) ? name : roleOfValue(source, value, at);
@@ -355,20 +333,22 @@ function loaderAt(source: string, read: number): LoaderRegistration | undefined 
   if (new Set(exports.map((one) => one.role)).size !== exports.length) {
     return undefined;
   }
-  return { at, text: source.slice(at, end), exports };
+  return { at: factory.registration, text: source.slice(at, end), exports };
 }
 
 /** Each copy of the loader a chunk carries, in the order they stand in it. */
 function loaderRegistrations(source: string): LoaderRegistration[] {
-  const found = new Map<number, LoaderRegistration>();
-  for (const read of source.matchAll(READS_A_FILE)) {
-    const registration = loaderAt(source, read.index);
-    if (registration !== undefined) {
-      found.set(registration.at, registration);
-    }
+  if (
+    !source.includes('"application/wasm"') ||
+    FILE_READ_MARKS.some((mark) => !source.includes(mark))
+  )
+    return [];
+  const found: LoaderRegistration[] = [];
+  for (const factory of wasmFactories(source)) {
+    const registration = loaderAt(source, factory);
+    if (registration !== undefined) found.push(registration);
   }
-  // By where each stands, for `apply` to splice from the last.
-  return [...found.values()].toSorted((one, other) => one.at - other.at);
+  return found;
 }
 
 /**

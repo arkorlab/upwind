@@ -54,7 +54,7 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
 }
 
 /**
- * The CLI declares split routing so the default adapter can give Go handlers their own Worker
+ * The CLI declares split routing so the default adapter can give Go and Rust handlers their own Workers
  * in a mixed app. Independently, a named cache host can serve prefetch segments and completed
  * page bodies from bundle storage. Its `createBundleBlobReader` handles bodies that would put a
  * Function over its size limit. Hosts without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV`

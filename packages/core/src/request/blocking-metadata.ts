@@ -1,6 +1,6 @@
 import type { ProjectManifest, RouteEntry } from '../manifest/index.ts';
 import { anyConditionHolds } from './conditions.ts';
-import { isHtmlLimitedBotUserAgent } from './constants.ts';
+import { isHtmlLimitedBotUserAgent, NEXT_PRELUDE_METADATA_HEADER } from './constants.ts';
 import { longestAffordable, patternCost } from './pattern-cost.ts';
 import {
   afterCharacterClass,
@@ -429,6 +429,32 @@ function judgeOf(pattern: string): BlockingJudge | undefined {
 }
 
 /**
+ * Whether the edge judges agents by this pattern itself, rather than taking every agent for one it
+ * names (`namesEveryAgent`): Next.js's own list in either spelling, or the empty pattern Next.js
+ * reads as that list, or one that compiles and, simplified, is of a shape the edge runs
+ * (`judgeOf`). A build declares `supportsHtmlLimitedBotPrerenders` only under such a list: the edge
+ * then asks it of a visitor only where the document it would serve went out without its metadata
+ * (`defersMetadata`), and a list it would not run would pass every visitor of such a page on.
+ */
+export function judgesHtmlLimitedBotsPattern(pattern: string): boolean {
+  return pattern === '' || judgeOf(pattern) !== undefined;
+}
+
+/**
+ * Whether a stored document went out without its metadata: Next.js 16.5 says so with
+ * `x-next-prelude-metadata: 0` (`NEXT_PRELUDE_METADATA_HEADER`), on a shell rendered while the
+ * page's metadata was dynamic and on the shell Cache Components recovers an error with. Such a
+ * document is not what a visitor `htmlLimitedBots` names is to be sent: it is rendered whole for
+ * that visitor instead, as Next.js's own platform renders it (`supportsHtmlLimitedBotPrerenders`),
+ * where every other document is served to it as to anyone. One look at headers already in hand:
+ * the recorded headers of the route, of a record, or of the build's prerender, keyed in lower case
+ * as each of those is.
+ */
+export function defersMetadata(headers: Readonly<Record<string, unknown>> | undefined): boolean {
+  return headers?.[NEXT_PRELUDE_METADATA_HEADER] === '0';
+}
+
+/**
  * The judge for a pattern the edge will not run: every agent may be one it names.
  *
  * Such a pattern the Function still runs, and a visitor it names is rendered whole there, with its
@@ -534,13 +560,25 @@ export function wantsBlockingMetadata(
  * the application's list names, `html-limited-bots` for any that names an agent under a list the
  * edge will not run (`judgesHtmlLimitedBots`) — or `undefined` where it is not: a page the build
  * finished, whose document is what Next.js sends that visitor too, or a visitor it streams to.
+ *
+ * Nor on a manifest whose build leaves such visitors to the stored document
+ * (`htmlLimitedBotPrerenders`): which document is served is not known here, and only one that went
+ * out without its metadata is withheld from them, where it is in hand (`defersMetadata`). The list
+ * is not asked of any navigation then, the edge's commonest request among them. A manifest a host
+ * published before the field, or read by an edge before it, has no such field, and every visitor
+ * the list names is passed on as before: the Function serves it the document all the same where
+ * its own bundle says so, and renders it whole where not.
  */
 export function blockingMetadataReason(
   entry: Pick<RouteEntry, 'cache'> | undefined,
   userAgent: string | null,
   manifest: ProjectManifest | undefined,
 ): 'bot' | 'html-limited-bots' | undefined {
-  if (entry?.cache?.delivery === 'complete' || !wantsBlockingMetadata(userAgent, manifest)) {
+  if (
+    manifest?.htmlLimitedBotPrerenders === true ||
+    entry?.cache?.delivery === 'complete' ||
+    !wantsBlockingMetadata(userAgent, manifest)
+  ) {
     return undefined;
   }
   return judgesHtmlLimitedBots(manifest) ? 'bot' : 'html-limited-bots';
@@ -667,13 +705,19 @@ const namingEveryAgent = new WeakMap<ProjectManifest, boolean>();
  * manifest that records none — is one it will not run (`namesEveryAgent`), or one that names every
  * agent there is (`namesAll`). Then, and only then, a request that names no agent is the one
  * visitor the route's shell goes to. Of a page the build finished, the list is not asked, and no
- * agent is passed on for it.
+ * agent is passed on for it. Where the build leaves the list's agents to the stored document
+ * (`htmlLimitedBotPrerenders`), it is the build's shell that decides instead, finished or not: the
+ * list is asked only of one that went out without its metadata (`defersMetadata`).
  */
 export function passesOnEveryAgent(
-  entry: Pick<RouteEntry, 'bypassFor' | 'cache'>,
+  entry: Partial<Pick<RouteEntry, 'headers'>> & Pick<RouteEntry, 'bypassFor' | 'cache'>,
   manifest: ProjectManifest,
 ): boolean {
-  if (entry.cache?.delivery === 'complete') {
+  const asked =
+    manifest.htmlLimitedBotPrerenders === true
+      ? defersMetadata(entry.headers)
+      : entry.cache?.delivery !== 'complete';
+  if (!asked) {
     return false;
   }
   let names = namingEveryAgent.get(manifest);

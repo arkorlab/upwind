@@ -13,6 +13,7 @@ import { servedOrOtherwise } from './generation-fallback.ts';
 import { type GenerationSource, serveFromGeneration, speculative } from './generations.ts';
 import { isMetadataOnlyRscRequest } from './incoming.ts';
 import { notFoundData } from './pages-not-found.ts';
+import { pythonAnswer } from './python-route.ts';
 import { rscRepresentation } from './representations.ts';
 import {
   answeredAtMiss,
@@ -208,6 +209,8 @@ export async function serveRouteHandler(
   if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
     return serveGoRoute(input, resolved);
   }
+  const python = pythonAnswer(input, store, resolved);
+  if (python !== undefined) return python;
   const entry = await entryFor(input, resolved.route);
   if (entry === undefined) {
     return notFoundResponse();

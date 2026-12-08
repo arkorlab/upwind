@@ -1,0 +1,68 @@
+name: Rust Route Handlers
+
+on:
+  pull_request:
+    paths:
+      - 'packages/adapter/**'
+      - 'packages/core/**'
+      - 'packages/edge/**'
+      - 'packages/local/**'
+      - 'packages/runtime/**'
+      - 'tools/next-matrix/**'
+      - 'fixtures/next-rust-routes/**'
+      - 'examples/next-rust/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/rust-route-handlers.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-route-handlers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workerd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      WASM_BINDGEN_VERSION: '0.2.130'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+      - name: Cache wasm-bindgen and Cargo packages
+        id: rust-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+          key: rust-routes-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ env.WASM_BINDGEN_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
+      - if: steps.rust-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --version "$WASM_BINDGEN_VERSION" wasm-bindgen-cli
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run packages/adapter/test/rust-compiler*.test.ts
+        env:
+          UPWIND_TEST_RUST: '1'
+      - run: pnpm --filter @stayingupwind/adapter build
+      - name: Build and test the Rust palette example
+        working-directory: examples/next-rust
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm build
+          node tests/worker.mjs
+      - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes
+      - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes-single
+      - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes-webpack

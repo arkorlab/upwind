@@ -28,6 +28,7 @@
     "./next": "./src/next/index.ts",
     "./paas": "./src/paas/index.ts",
     "./paas/go-proxy": "./src/paas/go-proxy.ts",
+    "./paas/python": "./src/paas/python.ts",
     "./request": "./src/request/index.ts",
     "./schema": "./src/schema/index.ts",
     "./source-archive": "./src/source-archive.ts",
