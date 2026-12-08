@@ -112,7 +112,7 @@ describe('build output paths in the Function', () => {
       path.join(dist, 'server', 'app', 'page_client-reference-manifest.js'),
       'globalThis.__RSC_MANIFEST = {"page": {}};',
     );
-    const modules = await collectManifests(project, dist, 'deployment');
+    const modules = await collectManifests(project, dist, 'deployment', 'compileFunction');
 
     expect(
       modules.map((module) => module.name).toSorted((a, b) => a.localeCompare(b)),
@@ -158,7 +158,9 @@ describe('build output paths in the Function', () => {
 
     await symlink(secret, path.join(dist, 'server', 'app', 'page_client-reference-manifest.js'));
 
-    await expect(collectManifests(project, dist, 'deployment')).rejects.toThrow('symlink');
+    await expect(collectManifests(project, dist, 'deployment', 'compileFunction')).rejects.toThrow(
+      'symlink',
+    );
   });
 
   it('uses the same names when shipping and fetching inline edge assets', async () => {

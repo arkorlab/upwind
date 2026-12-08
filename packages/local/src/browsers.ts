@@ -6,6 +6,7 @@ import {
 } from '@stayingupwind/core/manifest';
 import {
   bypassForHolds,
+  defersMetadata,
   NAVIGATION_REQUEST_HEADERS,
   passesOnEveryAgent,
   PREFETCH_HINT_HEADERS,
@@ -537,16 +538,21 @@ function passedOn(
 /**
  * Whether the application sends the agent of a navigation with these headers blocking metadata
  * (`htmlLimitedBots`), which the edge leaves the Function to render — but where the build finished
- * the page: decided of the agent the request names, before any middleware runs.
+ * the page: decided of the agent the request names, before any middleware runs. Where the build
+ * leaves such agents to the stored document (`htmlLimitedBotPrerenders`), it is the build's shell
+ * that decides instead: only one that went out without its metadata is withheld from them
+ * (`delegateDeferredMetadata`, in the edge), and a check serves the build's shell.
  */
 export function sentBlockingMetadata(
   manifest: ProjectManifest,
   route: RouteEntry,
   headers: Headers,
 ): boolean {
-  return (
-    route.cache?.delivery !== 'complete' && wantsBlockingMetadata(headers.get(USER_AGENT), manifest)
-  );
+  const asked =
+    manifest.htmlLimitedBotPrerenders === true
+      ? defersMetadata(route.headers)
+      : route.cache?.delivery !== 'complete';
+  return asked && wantsBlockingMetadata(headers.get(USER_AGENT), manifest);
 }
 
 /** Whether a rule asks of what a check makes up for a browser, but for `apartFrom`. */

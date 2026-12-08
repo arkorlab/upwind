@@ -444,7 +444,9 @@ function followInFront(
  * A record past its expiry, regenerated in the foreground for a `GET`: the response is the render
  * the regeneration writes. A `HEAD` is the application's instead, as a `HEAD` of a document a
  * resume completes is (`head-expired`): the whole page rendered and published for its headers
- * alone, by every `HEAD` of the route until a `GET` had it regenerated.
+ * alone, by every `HEAD` of the route until a `GET` had it regenerated. Nothing is told beside it of
+ * the record's metadata (`METADATA_WITHHELD_HEADER`), as nothing is beside the `GET`: no one is
+ * served this record, and the Function judges the render that replaces it (`answerFromRender`).
  */
 function regenerateInFront(
   input: CachedDocumentInput,

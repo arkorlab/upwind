@@ -20,7 +20,6 @@ import {
   type BuiltFunction,
   type EntryModule,
 } from './function.ts';
-import { goFunctionLayout, separateGoRouteIds } from './go-layout.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import type { TextModule } from './manifests.ts';
 import { instrumentationEntryTraces } from './native-addon-entries.ts';
@@ -32,6 +31,7 @@ import type { NodeBuiltFunction } from './node-function.ts';
 import { type BodiesLeftOut, withinTheLimit } from './page-body-layout.ts';
 import type { PatchContext } from './patches/index.ts';
 import { appFunctionLimit, type PlanBudget } from './plan.ts';
+import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { sameChunks } from './same-chunks.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import {
@@ -47,6 +47,7 @@ import {
   weighs,
 } from './split.ts';
 import { inlineAssetFiles, type TracedFile, tracedFiles } from './traced-files.ts';
+import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
 import { collectWasm, type WasmChunk, type WasmCollector } from './wasm.ts';
 import { offerEmbeddedWasm } from './workflow.ts';
 
@@ -92,8 +93,11 @@ export interface FunctionsContext {
   readonly hasGoProxy?: boolean | undefined;
   /** All app Functions route by the deployment's manifest, including handoffs to Go owners. */
   readonly goRoutes?: boolean | undefined;
-  /** The host can route this deployment between separate JS and Go Workers. */
-  readonly isolateGoRoutes?: boolean | undefined;
+  /** The deployment has Python Functions, which the first app Function forwards to. */
+  readonly pythonRoutes?: boolean | undefined;
+  /** The host can route this deployment between separate JavaScript, Go and Rust Workers. */
+  readonly isolateWasmRoutes?: boolean | undefined;
+  readonly rustStatusFiles?: RustStatusFiles | undefined;
   readonly ctx: BuildContext;
   readonly outDir: string;
   readonly blobs: BlobStore;
@@ -300,6 +304,8 @@ export async function appFunctionInput(
   return {
     kind: 'app',
     goRoutes: context.goRoutes,
+    pythonRoutes: context.pythonRoutes,
+    rustStatusFiles: context.rustStatusFiles,
     goProxy: context.hasGoProxy,
     ...(held !== undefined && held.name !== PRIMARY_FUNCTION && { name: held.name }),
     projectDir: ctx.projectDir,
@@ -428,7 +434,7 @@ function finalSize(name: string, built: BuiltFunction): void {
 }
 
 /**
- * The application's app Functions. Split-capable hosts isolate Go in mixed deployments. The
+ * The application's app Functions. Split-capable hosts isolate Go and Rust in mixed deployments. The
  * ordinary Worker routes are built together and weighed against the host's optional size budgets;
  * above budget the planner uses those measurements to build a Worker for each group of routes.
  *
@@ -483,9 +489,9 @@ export async function layOutAppFunctions<
   },
 ): Promise<AppFunctions<M, BuiltFunction>> {
   appFunctionLimit(options.reservedFunctions);
-  const go = separateGoRouteIds(context, runtimeManifest.entrypoints);
-  if (go !== undefined)
-    return goFunctionLayout(context, runtimeManifest, budget, { ...options, go });
+  const groups = separateWasmRoutes(context, runtimeManifest.entrypoints);
+  if (groups.length > 0)
+    return wasmFunctionLayout(context, runtimeManifest, budget, { ...options, groups });
   const { weighOnly } = options;
   const single = await buildAppFunction(
     context,

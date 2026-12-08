@@ -150,6 +150,17 @@ export const ROUTED_HEADER = 'x-arkor-routed';
  * (`scopeRevisionValue`, `parseScopeRevision`).
  */
 export const SCOPE_REVISION_HEADER = 'x-arkor-scope-revision';
+/**
+ * The edge withheld the document it would have served this request: one that went out without its
+ * metadata (`x-next-prelude-metadata: 0`), from a visitor the application's `htmlLimitedBots`
+ * names, on a deployment whose build leaves those visitors to the stored document
+ * (`htmlLimitedBotPrerenders`). The document the edge judged may be one the Function would never
+ * select for the request itself — a member's own record beside its class's shell, or a partial
+ * fallback's completed one — so the Function renders the page whole for such a visitor, where
+ * Next.js would take it for one too, whatever it would have answered from. Set only on that
+ * handoff; a client's own is dropped with every header under `PLATFORM_HEADER_PREFIX`.
+ */
+export const METADATA_WITHHELD_HEADER = 'x-arkor-metadata-withheld';
 /** The headers that tell the runtime what to do; stripped before the application sees a request. */
 export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   LOG_CORRELATION_HEADER,
@@ -175,6 +186,7 @@ export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   TEST_CLOCK_HEADER,
   ROUTED_HEADER,
   SCOPE_REVISION_HEADER,
+  METADATA_WITHHELD_HEADER,
 ];
 /**
  * What the runtime says about the regeneration a request asked for, on its response: for the

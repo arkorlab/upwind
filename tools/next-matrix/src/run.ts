@@ -21,6 +21,7 @@ import { conditionalGoProxyHolds, pathGoProxyHolds } from './go-proxy.ts';
 import { goRoutesHold, singleGoRoutesHold } from './go-routes.ts';
 import { instrumentationHolds } from './instrumentation.ts';
 import { largePrerenderHolds } from './large-prerender.ts';
+import { rustRoutesHold, singleRustRoutesHold } from './rust-routes.ts';
 import { checkFixtureVersions, selectFixtures } from './selection.ts';
 import { twoslashHolds } from './twoslash.ts';
 import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
@@ -123,6 +124,7 @@ type Holds = (
   bundle: DeploymentBundle,
   dependencies: Dependencies,
   out: string,
+  bundler?: FixtureCoverage['bundler'],
 ) => string[] | Promise<string[]>;
 
 interface Fixture extends FixtureCoverage {
@@ -268,6 +270,9 @@ const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-go-proxy': conditionalGoProxyHolds,
   'next-go-proxy-path': pathGoProxyHolds,
   'next-go-routes': goRoutesHold,
+  'next-rust-routes': rustRoutesHold,
+  'next-rust-routes-single': singleRustRoutesHold,
+  'next-rust-routes-webpack': rustRoutesHold,
   'next-go-routes-single': singleGoRoutesHold,
   'next-websocket': websocketHolds,
   'next-edge-instrumentation-baseline': instrumentationHolds,
@@ -443,7 +448,7 @@ async function checkOutput(fixture: Fixture, app: string): Promise<string[]> {
       firedOnce(patch, inChunks, 'rewrote nothing this build wrote'),
     ),
   ];
-  return [...problems, ...(await fixture.holds(parsed.data, dependencies, out))];
+  return [...problems, ...(await fixture.holds(parsed.data, dependencies, out, fixture.bundler))];
 }
 
 /**

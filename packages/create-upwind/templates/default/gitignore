@@ -17,6 +17,9 @@
 
 # this machine's own copy of the project's storage, which `upwind dev` and `upwind build` bind
 /.upwind/
+# Next.js entries generated from route.rs.
+route.upwind-rust.js
+!route.upwind-rust.js/
 
 # misc
 .DS_Store

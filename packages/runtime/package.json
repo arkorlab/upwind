@@ -19,6 +19,7 @@
   "exports": {
     "./bundle-blobs": "./src/bundle-blobs.ts",
     "./cache-host": "./src/cache/host.ts",
+    "./database-pools": "./src/database-pools.ts",
     "./function": "./src/function.ts",
     "./native": "./src/native/index.ts",
     "./node-bindings": "./src/node-bindings.ts",

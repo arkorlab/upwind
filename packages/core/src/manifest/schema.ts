@@ -699,6 +699,15 @@ const projectFields = {
    */
   crawlersStreamed: z.literal(true).optional(),
   /**
+   * Whether the build's routes leave the agents `htmlLimitedBots` names to the stored document
+   * (`BundleConfig.htmlLimitedBotPrerenders`, Next.js 16.5): such a visitor is served the shell
+   * like anyone else, and passed on only where the document it would be served went out without
+   * its metadata (`x-next-prelude-metadata: 0`). A reader that does not know the field drops it,
+   * and passes every such visitor on as before — which the build's Function still answers, by its
+   * own bundle — so no schema version turns on it either.
+   */
+  htmlLimitedBotPrerenders: z.literal(true).optional(),
+  /**
    * Where a shipped file is found as well, in an application with `i18n`: behind one of its
    * default locales — its own, and each domain's — under its base path (`findStaticFile`).
    */

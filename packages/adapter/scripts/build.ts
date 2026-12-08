@@ -33,6 +33,7 @@ const EXTERNAL = [
   'oxc-parser',
   '@oxc-project/types',
   'jsonc-parser',
+  'smol-toml',
   // The source map readers, which are dependencies of their own rather than code of this package's.
   '@jridgewell/sourcemap-codec',
   '@jridgewell/trace-mapping',
