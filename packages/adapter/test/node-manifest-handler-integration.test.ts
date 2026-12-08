@@ -76,6 +76,8 @@ describe('private Pages handler source integration', () => {
       'next-16.4.5-public-pages-server-minification-off',
       'next-16.4.6-public-pages-handler',
       'next-16.4.6-public-pages-server-minification-off',
+      'next-16.5.0-public-pages-handler',
+      'next-16.5.0-public-pages-server-minification-off',
     ]);
     expect(
       NODE_MANIFEST_HANDLER_PROFILES.every((profile) => {
@@ -245,13 +247,20 @@ describe('private Pages handler source integration', () => {
       profile.sources.filter((pin) => pin.relative === handler).map((pin) => pin.sha256),
     );
     assert(latest?.version === '16.5.0', 'Expected 16.5.0 as the newest release');
-    // Only the handler context reads the package as 16.5.0; every reference pins 16.4's handler.
+    // Every release has its references, so the handler context reads the package as 16.5.0 with
+    // handler bytes that no reference pins.
+    const unreferenced = Object.freeze({
+      ...latest,
+      source: (relative: string) =>
+        relative === handler ? '0'.repeat(64) : latest.source(relative),
+    });
     vi.spyOn(releases, 'nativeNextReleaseAt').mockImplementation((root) =>
-      root === own.own.root ? latest : original(root),
+      root === own.own.root ? unreferenced : original(root),
     );
 
     expect(pinned).toHaveLength(NODE_MANIFEST_HANDLER_PROFILES.length);
-    expect(pinned).not.toContain(latest.source(handler));
+    expect(pinned).toContain(latest.source(handler));
+    expect(pinned).not.toContain(unreferenced.source(handler));
     await expect(proveNodeManifests(own.input, own.own.graph)).rejects.toThrow(
       'Unproved Pages handler for Next.js 16.5.0: no reviewed getHandler reference was compiled with it yet; refusing helper member',
     );

@@ -80,8 +80,8 @@ operation. The Turbopack runtime of 16.4.4 to 16.4.6 installs no leading strict 
 which 16.4.3's and 16.5.0's chunks may carry, so a chunk with one beside that runtime is refused.
 Each release has its own reviewed getHandler references (`node-manifest-handler-catalog.ts`), with
 and without server minification, and a reference applies only to the release whose handler it pins.
-16.5.0 has none yet, so a Function whose Pages routes Turbopack compiles with it is refused, by a
-message naming the release. Changed compiler or template shapes are refused until their source
+A Function whose Pages routes Turbopack compiles with a release that no reference pins is refused,
+by a message naming the release. Changed compiler or template shapes are refused until their source
 contracts are reviewed. A minified
 CommonJS Pages factory can retain its original sloppy arrow function when its physical module
 mode and closed userland partition are proved alongside the protected template. This inspection
@@ -177,9 +177,8 @@ refuse artifacts they cannot execute. These errors preserve the application's ru
 The dedicated Linux CI control compiles and executes a real N-API binary, creates the actual adapter
 artifact, starts its Node HTTP entry, and checks that independent Worker and Edge routes remain on
 Workers. A separate CI step verifies the pinned, unchanged native fixture of each supported Next.js
-release, 16.4.3 to 16.4.6 and 16.5.0, from that release's own tree; 16.5.0's Pages fixture is
-refused until its getHandler references are reviewed. It builds the fixture with the actual adapter
-and invokes its emitted Node entry on loopback, including `/blog/second` with `fallback: true`. The unchanged App
+release, 16.4.3 to 16.4.6 and 16.5.0, from that release's own tree. It builds the fixture with the
+actual adapter and invokes its emitted Node entry on loopback, including `/blog/second` with `fallback: true`. The unchanged App
 Router fixture `test/e2e/app-dir/turbopack-reports` is built and invoked the same way. Its pages are
 prerendered, so the control adds one page rendered for each request, and checks that a route left
 on Workers is refused by the Node entry. This checks the artifact and Node transport; hosted cache

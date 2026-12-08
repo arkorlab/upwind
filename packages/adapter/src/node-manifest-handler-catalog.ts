@@ -5,16 +5,18 @@ import type {
 import { NEXT_16_4_4_HANDLER_REFERENCE } from './node-manifest-handler-reference-16-4-4.ts';
 import { NEXT_16_4_5_HANDLER_REFERENCE } from './node-manifest-handler-reference-16-4-5.ts';
 import { NEXT_16_4_6_HANDLER_REFERENCE } from './node-manifest-handler-reference-16-4-6.ts';
+import { NEXT_16_5_0_HANDLER_REFERENCE } from './node-manifest-handler-reference-16-5-0.ts';
 import { NEXT_16_4_3_HANDLER_REFERENCE } from './node-manifest-handler-reference.ts';
 import { NEXT_16_4_4_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-4-4-reference.ts';
 import { NEXT_16_4_5_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-4-5-reference.ts';
 import { NEXT_16_4_6_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-4-6-reference.ts';
+import { NEXT_16_5_0_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-5-0-reference.ts';
 import { NEXT_16_4_3_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-reference.ts';
 
 /**
  * The handler module. Each release pins its own bytes (`node-next-release.ts`), and a reference
  * applies only to the release whose bytes it pins: 16.4.3 to 16.4.6 publish the same module, and
- * 16.5.0 its own, for which no reference has been compiled yet.
+ * 16.5.0 its own.
  */
 export const NODE_MANIFEST_HANDLER_MODULE = 'dist/server/route-modules/pages/pages-handler.js';
 
@@ -58,4 +60,6 @@ export const NODE_MANIFEST_HANDLER_PROFILES: readonly NodeManifestHandlerProfile
   NEXT_16_4_5_UNMINIFIED_HANDLER_REFERENCE,
   NEXT_16_4_6_HANDLER_REFERENCE,
   NEXT_16_4_6_UNMINIFIED_HANDLER_REFERENCE,
+  NEXT_16_5_0_HANDLER_REFERENCE,
+  NEXT_16_5_0_UNMINIFIED_HANDLER_REFERENCE,
 ]);
