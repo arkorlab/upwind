@@ -289,7 +289,7 @@ require nextjs.org/go v0.0.0
 replace nextjs.org/go => ./node_modules/next/go
 ```
 
-The example has a module because its [Go Proxy](/docs/develop/go-proxy) imports `nextjs.org/go/proxy`; a route alone needs none. `next dev` and `next build` write the two `nextjs.org/go` lines themselves into a `go.mod` they find, pointing at the SDK inside the installed `next` package, and refresh them when that moves. Commit them.
+The example has a module because its [Go Proxy](/docs/develop/go-proxy) imports `nextjs.org/go/proxy`; a route alone needs none. `next dev` and `next build` write the two `nextjs.org/go` lines themselves into a `go.mod` they find, pointing at the SDK inside the installed `next` package, and refresh them when that moves. Commit them. These are Next.js 16.5.1's lines: 16.5.0 and its release candidates name the SDK `next/go`, so the two lines they write say `next/go` instead.
 
 ```go title="app/api/identicon/route.go"
 package identicon
