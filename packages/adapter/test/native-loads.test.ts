@@ -10,12 +10,7 @@ import { AuditError, auditFunction, type FunctionDependencies } from '../src/dep
 import { dynamicLoadsInChunk } from '../src/dynamic-loads.ts';
 import type { NativeAddonEntryTrace } from '../src/native-addons.ts';
 import { nativeLoadsPlugin } from '../src/native-loads.ts';
-
-// Fixed official Next.js fixture, kept byte-for-byte so review is tied to its Git blob.
-// https://github.com/vercel/next.js/blob/29bbeab09981148ade186e8599ecdede15abc281/test/e2e/prerender-native-module/bindings/index.js
-const REVIEWED_BINDINGS =
-  // eslint-disable-next-line no-template-curly-in-string -- Byte-identical official fixture source, including its runtime template expressions.
-  "// A minimal stand-in for the `bindings` npm package, reproducing only the part\n// both bundlers model: locate the calling package's root by walking up for a\n// `package.json`, then load the compiled binary from `build/Release`.\n//\n// Neither bundler evaluates this file. `@vercel/nft` maps the `bindings`\n// specifier to its own bundled copy, and Turbopack maps it to\n// `WellKnownFunctionKind::NodeBindings`; both then resolve the binary's path\n// themselves. `build/Release/<name>` is node-gyp's default output location and\n// is on both of their candidate lists, so this agrees with what they trace.\n\nconst fs = require('fs')\nconst path = require('path')\n\nfunction getCallerFile() {\n  const { prepareStackTrace } = Error\n  try {\n    Error.prepareStackTrace = (_error, stack) => stack\n    for (const frame of new Error().stack) {\n      const fileName = frame.getFileName()\n      if (typeof fileName === 'string' && fileName !== __filename) {\n        return fileName\n      }\n    }\n  } finally {\n    Error.prepareStackTrace = prepareStackTrace\n  }\n  throw new Error('bindings: could not determine the calling file')\n}\n\nfunction getPackageRoot(file) {\n  let dir = path.dirname(file)\n  while (!fs.existsSync(path.join(dir, 'package.json'))) {\n    const parent = path.dirname(dir)\n    if (parent === dir) {\n      throw new Error(`bindings: found no package.json above ${file}`)\n    }\n    dir = parent\n  }\n  return dir\n}\n\nmodule.exports = function bindings(name) {\n  const binary = path.join(\n    getPackageRoot(getCallerFile()),\n    'build',\n    'Release',\n    name\n  )\n\n  if (!fs.existsSync(binary)) {\n    throw new Error(\n      `bindings: ${binary} does not exist. The fixture addon is compiled by ` +\n        `node-gyp during install, which requires the package to be listed in ` +\n        `the test's pnpm.onlyBuiltDependencies.`\n    )\n  }\n\n  // Deliberately not wrapped. A non-context-aware addon fails on this line with\n  // Node's own `ERR_DLOPEN_FAILED` / \"Module did not self-register\", and the\n  // worker-thread tests assert on that message.\n  return require(binary)\n}\n";
+import { reviewedFixtureBindingsSource } from './fixtures/native-bindings-source.ts';
 
 function dependencies(chunk: OutputChunk): FunctionDependencies {
   const loads = dynamicLoadsInChunk(chunk);
@@ -301,60 +296,96 @@ describe('retained native capability proof', () => {
     await expect(bundled(source)).rejects.toBeInstanceOf(AuditError);
   });
 
-  it('recognizes the byte-pinned official bindings fixture only with the owned calling package binary', async () => {
-    // eslint-disable-next-line sonarjs/hashing -- SHA-1 identifies the pinned upstream Git blob, not an authentication digest.
-    const blob = createHash('sha1')
-      .update(`blob ${Buffer.byteLength(REVIEWED_BINDINGS)}\0`)
-      .update(REVIEWED_BINDINGS)
-      .digest('hex');
+  // Each release's fixture as it publishes it: 16.5.0 reworded the stand-in's missing-binary error.
+  const fixtureBindings = [
+    ['16.4', 'fd4a2e414af0b19ae18ef43baed3eaa37a918db5'],
+    ['16.5.0', 'd8b0867382e70b5f2e9e6b279e1c403138f0e801'],
+  ] as const;
+
+  it.each(fixtureBindings)(
+    'recognizes the byte-pinned official %s bindings fixture only with the owned calling package binary',
+    async (next, pinned) => {
+      const source = reviewedFixtureBindingsSource(next);
+      // eslint-disable-next-line sonarjs/hashing -- SHA-1 identifies the pinned upstream Git blob, not an authentication digest.
+      const blob = createHash('sha1')
+        .update(`blob ${Buffer.byteLength(source)}\0`)
+        .update(source)
+        .digest('hex');
+      const loader = path.join(directory, 'node_modules/bindings');
+      const release = path.join(directory, 'build/Release');
+      await mkdir(loader, { recursive: true });
+      await mkdir(release, { recursive: true });
+      await writeFile(path.join(loader, 'package.json'), '{"name":"bindings","main":"index.js"}\n');
+      await writeFile(path.join(loader, 'index.js'), source);
+      const selected = path.join(release, 'addon.node');
+      await writeFile(selected, new Uint8Array([3, 4, 5]));
+      // This reviewed fixture selects Release directly, unlike npm bindings' broader search.
+      await writeFile(path.join(directory, 'build/addon.node'), new Uint8Array([9]));
+      const { loads } = await bundled("module.exports = require('bindings')('addon.node');\n", [
+        { id: '/native', assets: { entry, selected } },
+      ]);
+
+      expect(blob).toBe(pinned);
+      expect(loads).toStrictEqual([
+        {
+          kind: 'bindings',
+          importer: entry,
+          binary: selected,
+          owners: ['/native'],
+          loaderSources: [
+            {
+              file: path.join(loader, 'index.js'),
+              gitBlob: blob,
+              sha256: createHash('sha256').update(source).digest('hex'),
+            },
+          ],
+        },
+      ]);
+    },
+  );
+
+  it.each(fixtureBindings)(
+    'refuses the first existing %s reviewed-loader binary when only another candidate is owned',
+    async (next) => {
+      const loader = path.join(directory, 'node_modules/bindings');
+      const release = path.join(directory, 'build/Release');
+      await mkdir(loader, { recursive: true });
+      await mkdir(release, { recursive: true });
+      await writeFile(path.join(loader, 'package.json'), '{"name":"bindings","main":"index.js"}\n');
+      await writeFile(path.join(loader, 'index.js'), reviewedFixtureBindingsSource(next));
+      await writeFile(path.join(release, 'addon.node'), new Uint8Array([7]));
+      const other = path.join(directory, 'build/addon.node');
+      await writeFile(other, new Uint8Array([8]));
+
+      await expect(
+        bundled("module.exports=require('bindings')('addon.node');\n", [
+          { id: '/native', assets: { entry, other } },
+        ]),
+      ).rejects.toThrow('first existing binary');
+    },
+  );
+
+  it('leaves a bindings stand-in one byte off the reviewed 16.5.0 fixture to the audit', async () => {
     const loader = path.join(directory, 'node_modules/bindings');
     const release = path.join(directory, 'build/Release');
     await mkdir(loader, { recursive: true });
     await mkdir(release, { recursive: true });
     await writeFile(path.join(loader, 'package.json'), '{"name":"bindings","main":"index.js"}\n');
-    await writeFile(path.join(loader, 'index.js'), REVIEWED_BINDINGS);
+    const reviewed = reviewedFixtureBindingsSource('16.5.0');
+    const altered = reviewed.replace('allowBuilds', 'allowbuilds');
+    await writeFile(path.join(loader, 'index.js'), altered);
     const selected = path.join(release, 'addon.node');
     await writeFile(selected, new Uint8Array([3, 4, 5]));
-    // This reviewed fixture selects Release directly, unlike npm bindings' broader search.
-    await writeFile(path.join(directory, 'build/addon.node'), new Uint8Array([9]));
-    const { loads } = await bundled("module.exports = require('bindings')('addon.node');\n", [
-      { id: '/native', assets: { entry, selected } },
-    ]);
+    const { chunk, loads } = await bundled(
+      "module.exports = require('bindings')('addon.node');\n",
+      [{ id: '/native', assets: { entry, selected } }],
+    );
 
-    expect(blob).toBe('fd4a2e414af0b19ae18ef43baed3eaa37a918db5');
-    expect(loads).toStrictEqual([
-      {
-        kind: 'bindings',
-        importer: entry,
-        binary: selected,
-        owners: ['/native'],
-        loaderSources: [
-          {
-            file: path.join(loader, 'index.js'),
-            gitBlob: blob,
-            sha256: createHash('sha256').update(REVIEWED_BINDINGS).digest('hex'),
-          },
-        ],
-      },
-    ]);
-  });
-
-  it('refuses the first existing reviewed-loader binary when only another candidate is owned', async () => {
-    const loader = path.join(directory, 'node_modules/bindings');
-    const release = path.join(directory, 'build/Release');
-    await mkdir(loader, { recursive: true });
-    await mkdir(release, { recursive: true });
-    await writeFile(path.join(loader, 'package.json'), '{"name":"bindings","main":"index.js"}\n');
-    await writeFile(path.join(loader, 'index.js'), REVIEWED_BINDINGS);
-    await writeFile(path.join(release, 'addon.node'), new Uint8Array([7]));
-    const other = path.join(directory, 'build/addon.node');
-    await writeFile(other, new Uint8Array([8]));
-
-    await expect(
-      bundled("module.exports=require('bindings')('addon.node');\n", [
-        { id: '/native', assets: { entry, other } },
-      ]),
-    ).rejects.toThrow('first existing binary');
+    expect(altered).not.toBe(reviewed);
+    expect(loads).toStrictEqual([]);
+    expect(() => {
+      auditFunction('app', { app: chunk.code }, dependencies(chunk));
+    }).toThrow(/a load the bundler could not follow: [^\n]*require\(binary\)/u);
   });
 
   it('does not upgrade an unreviewed custom bindings loader to a native capability', async () => {
