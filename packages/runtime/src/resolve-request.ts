@@ -86,12 +86,10 @@ export async function routingOf(
     pathnames: pathnamesFor(store, url),
     ...(routingI18nOf !== undefined && { i18n: routingI18nOf }),
     routes,
-    invokeMiddleware: middlewareInvoker(
-      input,
-      store,
-      asked.trace,
-      url === asked.url ? undefined : { routed: url, asked: asked.url },
-    ),
+    invokeMiddleware: middlewareInvoker(input, store, asked.trace, {
+      routed: url,
+      localized: url === asked.url ? undefined : { routed: url, asked: asked.url },
+    }),
   });
   return keptToTheirHosts(routed, routes, url);
 }

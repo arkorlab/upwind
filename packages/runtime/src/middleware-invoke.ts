@@ -6,6 +6,7 @@ import { REDIRECT_STATUSES, redirectAnswer } from '@stayingupwind/core/request';
 import { dataPagePathOf } from './data-locale.ts';
 import { middlewareHandler } from './entries.ts';
 import { edgeJudgesHeaderRules, hasBody } from './incoming.ts';
+import { claimedAhead, redirectsAhead } from './redirects-ahead.ts';
 import { withHeadersChanged } from './reframe.ts';
 import { type MiddlewareInvoker, routedHeaders } from './routing.ts';
 import type { HandleInput, RoutedInput } from './serve.ts';
@@ -202,20 +203,37 @@ function keptOnLoopback(result: MiddlewareResult, url: URL): void {
   result.responseHeaders?.set(REWRITE_HEADER, relative.startsWith('//') ? own.href : relative);
 }
 
+/** Where routing routes the request it may invoke the middleware for (`middlewareInvoker`). */
+export interface RoutedAt {
+  /** The URL routing was handed, which tells the redirects it was handed (`redirectsAhead`). */
+  readonly routed: URL;
+  /** A data request routed under the default locale it did not name (`localizedDataUrl`). */
+  readonly localized?: LocalizedData | undefined;
+}
+
 /**
  * Run the middleware for the router and keep what it decided.
  *
  * `resolveRoutes` returns the response headers routing collected (a middleware's cookies among
  * them) but not the request headers a middleware overrode: those are read off the object the
  * middleware result was applied to, which the router hands in and never hands back.
+ *
+ * Not for a request a redirect ahead of the middleware claims (`claimedAhead`), which Next.js answers
+ * before the middleware runs: the router is told the middleware decided nothing, and answers the
+ * redirect it already holds. Asked only where the middleware's matchers cover the request, so a
+ * request they do not cover is asked nothing more.
  */
 export function middlewareInvoker(
   input: RoutedInput,
   store: Store,
   trace: MiddlewareTrace,
-  localized?: LocalizedData,
+  at: RoutedAt,
 ): MiddlewareInvoker {
+  const { localized } = at;
   return async (ctx) => {
+    if (claimedAhead(store, redirectsAhead(store, at.routed), ctx.url, ctx.headers)) {
+      return {};
+    }
     trace.invoked = true;
     const handed = middlewareUrl(asked(ctx.url, localized), store);
     const response = await runMiddleware(
