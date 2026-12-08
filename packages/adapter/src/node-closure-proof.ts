@@ -31,6 +31,7 @@ import { withNodeJwtLoader } from './node-jwt-compiler-profiles.ts';
 import { nodeJwtCompilerSite, type NodeJwtCompilerProof } from './node-jwt-compiler-proof.ts';
 import { isGlobalCompiler } from './node-jwt-compiler-sites.ts';
 import { nodeNextCacheWriteSites } from './node-next-cache-write-proof.ts';
+import { nodeNextErrorInspectSites } from './node-next-error-inspect-proof.ts';
 import { nodeNextRequireHookSites } from './node-next-require-hook-proof.ts';
 import type { NodeNextRequireHookSites } from './node-next-require-hook-sites.ts';
 import { nodeWsLoaderSites } from './node-ws-loader-proof.ts';
@@ -40,6 +41,8 @@ export { originalNodeHostLoaderRefusal } from './node-original-host-proof.ts';
 type Origins = ReadonlyMap<Node, Origin> & {
   readonly assigned?: AssignedNodeHosts;
   readonly assignedDiagnostic?: string;
+  /** Reviewed interop calls, each the namespace it is handed (`node-next-error-inspect-proof.ts`). */
+  readonly interop?: ReadonlySet<Node>;
 };
 interface Visit {
   readonly node: Node;
@@ -146,6 +149,10 @@ function originOf(
       continue;
     }
     if (current.type === 'MemberExpression') return memberOrigin(current, scopes, imports, seen);
+    if (imports.interop?.has(current) === true) {
+      current = listOf(current, 'arguments')[0];
+      continue;
+    }
     if (
       (imports.assigned?.size ?? 0) > 0 &&
       ['ConditionalExpression', 'LogicalExpression'].includes(current.type)
@@ -301,6 +308,13 @@ function isNamespaceEscape(
   const origin = originOf(visit.node, visit.scopes, imports);
   if (origin?.builtin !== builtin || origin.member !== undefined || !isReference(visit))
     return false;
+  // A reviewed interop call is the namespace it is handed; its own uses are tracked in turn.
+  if (
+    visit.key === 'arguments' &&
+    visit.parent !== undefined &&
+    imports.interop?.has(visit.parent) === true
+  )
+    return false;
   if (
     builtin === 'child_process' &&
     (visit.parent?.type === 'ExpressionStatement' ||
@@ -451,6 +465,7 @@ export function dynamicNodeClosureRefusal(
   const origins = Object.assign(imports, {
     assigned: assigned.assigned,
     assignedDiagnostic: assigned.diagnostic,
+    interop: nodeNextErrorInspectSites(loaders?.nextErrorInspect, file, code, program),
   });
   const serverChunk = /[/\\]server[/\\]chunks[/\\]/u.test(file);
   if (serverChunk && unproved) return 'an unproved Turbopack factory table';

@@ -76,7 +76,12 @@ publishes its own route module sources, Route Handler and Pages API templates, `
 manifest evaluator and Pages handler, which are pinned the same way. Its `RouteKind` adds
 `APP_ROUTE_GO` before `IMAGE`, and its evaluator compiles a manifest as the body of a function
 instead of running it in a new context; each release's evaluator is permitted only its own one
-operation. The Turbopack runtime of 16.4.4 to 16.4.6 installs no leading strict factory table,
+operation. 16.5.0's error inspection extension hands Node's Module and process namespaces to SWC's
+wildcard interop helper, to ask `module.getSourceMapsSupport()` whether to patch error inspection.
+Only its exact published bytes in a `node_modules/next` package are proved
+(`node-next-error-inspect-proof.ts`): each of its two interop calls is tracked as the namespace it
+is handed, so a loader read or an escape of either namespace is still refused, and the same helper
+anywhere else receives the ordinary proof. The Turbopack runtime of 16.4.4 to 16.4.6 installs no leading strict factory table,
 which 16.4.3's and 16.5.0's chunks may carry, so a chunk with one beside that runtime is refused.
 Each release has its own reviewed getHandler references (`node-manifest-handler-catalog.ts`), with
 and without server minification, and a reference applies only to the release whose handler it pins.
