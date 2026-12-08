@@ -70,6 +70,42 @@ describe('forwarded native transport', () => {
     expect(owned.headers.get('upgrade')).toBeNull();
   });
 
+  /**
+   * Next.js forwards a Server Action to the Function that holds it through the public origin, so
+   * the forwarded request reaches the edge as a client's would, marked `x-action-forwarded`.
+   */
+  it('hands a forwarded Server Action on with its mark, and without internal headers', () => {
+    const forwarded = buildPassthroughRequest(
+      new Request('https://customer.example.test/delayed-action/edge', {
+        method: 'POST',
+        headers: {
+          'next-action': '7f00',
+          'x-action-forwarded': '1',
+          'x-matched-path': '/forged',
+          'x-invocation-id': 'forged',
+          'x-next-revalidate-tag-token': 'forged',
+        },
+        body: '[]',
+      }),
+      CONTEXT,
+      CREDENTIALS,
+    );
+
+    expect({
+      action: forwarded.headers.get('next-action'),
+      forwarded: forwarded.headers.get('x-action-forwarded'),
+      matched: forwarded.headers.get('x-matched-path'),
+      invocation: forwarded.headers.get('x-invocation-id'),
+      token: forwarded.headers.get('x-next-revalidate-tag-token'),
+    }).toStrictEqual({
+      action: '7f00',
+      forwarded: '1',
+      matched: null,
+      invocation: null,
+      token: null,
+    });
+  });
+
   it('filters an immutable response copy without changing the source or buffering its stream', async () => {
     let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
     const stream = new ReadableStream<Uint8Array>({

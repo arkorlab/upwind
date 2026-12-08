@@ -217,13 +217,17 @@ describe('rules over a header forwarding takes off', () => {
     expect(result).toStrictEqual({ requests: [] });
   });
 
-  it('still asks for a rule over a header forwarding hands on', () => {
-    const rule = ruleFor({ type: 'header', key: 'x-feature', value: '1' });
-    const result = requestsForRules(stackFor(rule), URL_OF_DOCUMENT, NAVIGATION_REQUEST_HEADERS, [
-      rule,
-    ]);
+  // Next.js's mark on a Server Action it forwards through the public origin is handed on.
+  it.each(['x-feature', 'x-action-forwarded'])(
+    'still asks for a rule over %s, a header forwarding hands on',
+    (key) => {
+      const rule = ruleFor({ type: 'header', key, value: '1' });
+      const result = requestsForRules(stackFor(rule), URL_OF_DOCUMENT, NAVIGATION_REQUEST_HEADERS, [
+        rule,
+      ]);
 
-    expect(result.unproved).toBeUndefined();
-    expect(result.requests.map((request) => request.headers['x-feature'])).toStrictEqual(['1']);
-  });
+      expect(result.unproved).toBeUndefined();
+      expect(result.requests.map((request) => request.headers[key])).toStrictEqual(['1']);
+    },
+  );
 });

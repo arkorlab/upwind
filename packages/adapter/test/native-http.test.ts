@@ -92,6 +92,45 @@ describe('native public boundary', () => {
     }
   });
 
+  /**
+   * Next.js forwards a Server Action to the handler that holds it by fetching the public origin
+   * (`createForwardedActionResponse`), so the forwarded request comes in here like any other, and
+   * its mark must reach the handler.
+   */
+  it('hands on the mark of a Server Action Next.js forwards, and no internal header', async () => {
+    const server = createServer((req, res) => {
+      const request = nativeRequest(req, res, nativeOrigin('https://public.example'));
+      res.end(JSON.stringify(Object.fromEntries(request.headers)));
+    });
+    const url = await listening(server);
+    try {
+      const response = await fetch(new URL('/delayed-action/node', url), {
+        method: 'POST',
+        headers: {
+          'next-action': '7f00',
+          'x-action-forwarded': '1',
+          'x-matched-path': '/forged',
+          'x-now-route-matches': 'forged',
+          'x-invocation-id': 'forged',
+          'x-next-revalidated-tags': 'forged',
+        },
+        body: '[]',
+      });
+      const headers = (await response.json()) as Record<string, string>;
+
+      expect({
+        action: headers['next-action'],
+        forwarded: headers['x-action-forwarded'],
+        // Of the `x-` headers sent, only the mark is left; the server writes its own `x-forwarded-*`.
+        sent: Object.keys(headers).filter(
+          (name) => name.startsWith('x-') && !name.startsWith('x-forwarded-'),
+        ),
+      }).toStrictEqual({ action: '7f00', forwarded: '1', sent: ['x-action-forwarded'] });
+    } finally {
+      await close(server);
+    }
+  });
+
   it('streams the first chunk before deferred work is released and keeps duplicate cookies', async () => {
     const deferred = Promise.withResolvers<undefined>();
     const server = createServer((req, res) => {

@@ -134,12 +134,23 @@ export const HOP_BY_HOP_HEADERS: readonly string[] = [
   'proxy-connection',
   'expect',
 ];
+/**
+ * Request headers a client may not send, taken off before an application sees the request.
+ *
+ * Not `x-action-forwarded`. Next.js marks a Server Action it forwards to the Function that holds it
+ * with that header and sends it to its own public origin (`createForwardedActionResponse`,
+ * `server/app-render/action-handler.ts`), through this boundary and the middleware again. Taken
+ * off, the receiving handler forwards it once more, in a loop where a rewrite sends it back, and
+ * renders the page into an answer the client does not apply. Next.js takes the header from any
+ * client (`INTERNAL_HEADERS`, `server/lib/server-ipc/utils.ts`, does not name it), and all one
+ * gains by sending it is that its own action request is neither forwarded nor answered with the
+ * page.
+ */
 export const INTERNAL_REQUEST_HEADERS: readonly string[] = [
   NEXT_RESUME_HEADER,
   NEXT_RESUME_STATE_LENGTH_HEADER,
   NEXT_DATA_HEADER,
   'x-invocation-id',
-  'x-action-forwarded',
   'x-matched-path',
   'x-now-route-matches',
   'x-real-ip',
