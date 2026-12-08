@@ -104,13 +104,17 @@ describe('a redirect of next.config ahead of the middleware', () => {
   });
 
   it('answers before the middleware runs', async () => {
-    const response = await handle('/order/redirect');
+    const response = await handle('/order/redirect?original=preserved');
 
     expect(response.status).toBe(307);
     expect(response.headers.get('x-contract-proxy')).toBeNull();
-    expect(new URL(response.headers.get('location')!, 'https://app.test').pathname).toBe(
-      '/api/echo',
-    );
+
+    const location = new URL(response.headers.get('location')!, 'https://app.test');
+
+    expect(location.pathname).toBe('/api/echo');
+    // The request's query goes along, under the destination's own (`withRequestQueryPassed`).
+    expect(location.searchParams.get('stage')).toBe('config-redirect');
+    expect(location.searchParams.get('original')).toBe('preserved');
     expect(proxy).not.toHaveBeenCalled();
     expect(invokeNodeHandler).not.toHaveBeenCalled();
   });

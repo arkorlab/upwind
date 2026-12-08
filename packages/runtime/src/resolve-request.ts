@@ -8,6 +8,7 @@ import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
 import { edgeJudgesHeaderRules } from './incoming.ts';
 import { middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
+import { withRequestQueryPassed } from './redirect-query.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import {
@@ -61,7 +62,8 @@ export function untraced(): MiddlewareTrace {
 
 /**
  * A request routed as Next.js's router routes it, by this deployment's tables, and never to a host a
- * rule does not name (`keptToTheirHosts`).
+ * rule does not name (`keptToTheirHosts`); a rule's redirect with the request's query passed through
+ * to it (`withRequestQueryPassed`).
  */
 export async function routingOf(
   input: RoutedInput,
@@ -91,7 +93,7 @@ export async function routingOf(
       localized: url === asked.url ? undefined : { routed: url, asked: asked.url },
     }),
   });
-  return keptToTheirHosts(routed, routes, url);
+  return withRequestQueryPassed(keptToTheirHosts(routed, routes, url), url, asked.trace.invoked);
 }
 
 /**
