@@ -130,7 +130,7 @@ pnpm dev
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
-  ✓ Next.js 16.5.0 ready in 1127ms
+  ✓ Next.js 16.5.1 ready in 1127ms
 ```
 
 <http://localhost:3000> を開いて、`app/page.tsx` を編集してみてください。通常の Next.js の開発サーバーと同じように動作します。デプロイ用バンドルを生成するには、次のコマンドを実行してください。

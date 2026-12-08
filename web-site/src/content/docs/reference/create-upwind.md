@@ -133,7 +133,7 @@ The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`,
     "preview": "upwind preview"
   },
   "dependencies": {
-    "next": "^16.5.0",
+    "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -155,7 +155,7 @@ The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`,
 | Field                         | 0.4.0       | `main` (next release) |
 | ----------------------------- | ----------- | --------------------- |
 | `scripts.preview`             | not written | `upwind preview`      |
-| `dependencies.next`           | `^16.4.2`   | `^16.5.0`             |
+| `dependencies.next`           | `^16.4.2`   | `^16.5.1`             |
 | `devDependencies.@types/node` | `^24.13.4`  | `^24.19.2`            |
 | `devDependencies.typescript`  | `^5.9.3`    | `^6.0.3`              |
 | Everything else               | same        | same                  |
@@ -244,7 +244,7 @@ npm create upwind@latest my-app -- --use-bun
 | Behaviour                                                        | 0.4.0                            | `main` (next release)                |
 | ---------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
 | `preview` script and its README section                          | no                               | yes                                  |
-| Versions of `next`, `@types/node`, `typescript`                  | `^16.4.2`, `^24.13.4`, `^5.9.3`  | `^16.5.0`, `^24.19.2`, `^6.0.3`      |
+| Versions of `next`, `@types/node`, `typescript`                  | `^16.4.2`, `^24.13.4`, `^5.9.3`  | `^16.5.1`, `^24.19.2`, `^6.0.3`      |
 | `.gitignore` entry for Rust route entries                        | no                               | yes                                  |
 | Next step on Windows                                             | `cd`, double-quoted where needed | `Set-Location -LiteralPath '<path>'` |
 | `AGENTS.md` refresh writes Next.js 16.5's upgrade-reminder block | no                               | yes                                  |

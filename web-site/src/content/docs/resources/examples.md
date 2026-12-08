@@ -196,7 +196,7 @@ pnpm install
 pnpm exec next dev
 ```
 
-The site asks for `next` `^16.5.0` and installs Upwind 0.4.0 from npm, so until the next release both of its scripts meet a 0.4.0 problem: `pnpm dev` [stops at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040), and a local `pnpm build` stops with the [Next.js 16.5 patch error](/docs/resources/release-status#nextjs-165-and-the-040-adapter). The site reads no storage, so `pnpm exec next dev` serves it as it is; a production build of it runs on Vercel, which leaves the adapter out.
+The site asks for `next` `^16.5.1` and installs Upwind 0.4.0 from npm, so until the next release both of its scripts meet a 0.4.0 problem: `pnpm dev` [stops at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040), and a local `pnpm build` stops with the [Next.js 16.5 patch error](/docs/resources/release-status#nextjs-165-and-the-040-adapter). The site reads no storage, so `pnpm exec next dev` serves it as it is; a production build of it runs on Vercel, which leaves the adapter out.
 
 It deploys in two places from the same commit. Arkor builds `main` with root directory `web-site`, `pnpm install --frozen-lockfile` and `pnpm build`, and serves `.arkor/` — settings on Arkor's side, which the site's README records; nothing in the repository deploys it. Vercel builds it too, with its own `next build`; [Deploy on Vercel](/docs/deploy/vercel) explains how one config serves both.
 

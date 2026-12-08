@@ -532,7 +532,7 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     // implementation stays intact until the adapter has checked its browser requirements.
     if (
       fixture.name === 'next-minimal' &&
-      (version === '16.2.0' || version === '16.4.6' || version === '16.5.0')
+      (version === '16.2.0' || version === '16.4.6' || version === '16.5.0' || version === '16.5.1')
     ) {
       await run(process.execPath, ['check-browser-polyfills.mjs'], app);
     }
