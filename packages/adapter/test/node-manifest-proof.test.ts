@@ -60,8 +60,8 @@ function routeSource(producer: string): string {
   ].join('\n');
 }
 
-/** The published package a fixture copies: next@16.4.3, or the catalog's next@16.5.0. */
-type Published = 'next-16-4-3' | 'next';
+/** The published package a fixture copies: next@16.4.3 or next@16.5.0, each under its alias. */
+type Published = 'next-16-4-3' | 'next-16-5-0';
 
 async function fixture(
   directory: string,
@@ -662,7 +662,7 @@ describe('original Node manifest operation proof', () => {
   });
 
   it('certifies 16.5.0’s one compiled manifest function in its own release', async () => {
-    const current = await fixture(directory, undefined, 'next');
+    const current = await fixture(directory, undefined, 'next-16-5-0');
     const proof = await proveNodeManifests(current.input, current.graph);
     const inspection = proof.inspectionCode(current.evaluator, current.source);
     const second = `${current.source}\n(0, _vm.compileFunction)(other, ['globalThis', 'process'], {filename: path});`;
@@ -684,8 +684,8 @@ describe('original Node manifest operation proof', () => {
   });
 
   it.each([
-    ['16.5.0 evaluator in a 16.4.3 package', 'next-16-4-3', 'next'],
-    ['16.4.3 evaluator in a 16.5.0 package', 'next', 'next-16-4-3'],
+    ['16.5.0 evaluator in a 16.4.3 package', 'next-16-4-3', 'next-16-5-0'],
+    ['16.4.3 evaluator in a 16.5.0 package', 'next-16-5-0', 'next-16-4-3'],
   ] as const)('refuses a %s', async (_title, published, other) => {
     const current = await fixture(directory, undefined, published);
     const code = await readFile(

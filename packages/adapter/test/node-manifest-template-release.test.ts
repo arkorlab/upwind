@@ -20,7 +20,7 @@ const ROOTS = {
   '16.4.3': path.dirname(require.resolve('next-16-4-3/package.json')),
   '16.4.6': path.dirname(require.resolve('next-16-4-6/package.json')),
   // The catalog's Next.js, until a later release takes its place.
-  '16.5.0': path.dirname(require.resolve('next/package.json')),
+  '16.5.0': path.dirname(require.resolve('next-16-5-0/package.json')),
 } as const;
 const TEMPLATES = ['dist/build/templates/app-route.js', 'dist/build/templates/pages-api.js'];
 const IMPORTS = ['dist/server/route-kind.js', 'dist/server/route-modules/pages/pages-handler.js'];
