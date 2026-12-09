@@ -23,7 +23,7 @@ const INSTALLED = [
   { version: '16.4.5', root: path.dirname(require.resolve('next-16-4-5/package.json')) },
   { version: '16.4.6', root: path.dirname(require.resolve('next-16-4-6/package.json')) },
   // The catalog's Next.js, until a later release takes its place.
-  { version: '16.5.0', root: path.dirname(require.resolve('next/package.json')) },
+  { version: '16.5.0', root: path.dirname(require.resolve('next-16-5-0/package.json')) },
 ] as const;
 /** Reviewed sources every release publishes with the same bytes. */
 const SHARED = [

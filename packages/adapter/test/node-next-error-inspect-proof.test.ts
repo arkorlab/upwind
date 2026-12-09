@@ -18,7 +18,7 @@ const RELATIVE = 'dist/server/node-environment-extensions/error-inspect.js';
 const ROOTS = {
   '16.4.6': path.dirname(require.resolve('next-16-4-6/package.json')),
   // The catalog's Next.js, until a later release takes its place.
-  '16.5.0': path.dirname(require.resolve('next/package.json')),
+  '16.5.0': path.dirname(require.resolve('next-16-5-0/package.json')),
 } as const;
 const REVIEWED = '3f3135f682062b38d0be4066dd85f1f7734588db6bd775019222e30a097ff3e4';
 const ESCAPE = 'an unproved Node Module namespace escape';
