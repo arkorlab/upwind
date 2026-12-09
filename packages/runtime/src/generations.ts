@@ -491,6 +491,11 @@ export async function serveFromGeneration(
   source: GenerationSource,
   handler: NodeHandler,
 ): Promise<Response | undefined> {
+  const member = failedMember(input, store, source);
+  const kept = member === undefined ? undefined : await keptMember(input, store, member, handler);
+  if (kept !== undefined) {
+    return kept;
+  }
   const answerable = answerableEntry(input, store, source);
   if (answerable === undefined) {
     return undefined;
@@ -498,12 +503,7 @@ export async function serveFromGeneration(
   const { runtime, descriptor } = answerable;
   const lookup = await currentGeneration(runtime, descriptor, nowMs(), input.waitUntil);
   const job: Job = { input, store, runtime, target: { descriptor, handler } };
-  const want: Want = {
-    representation: source.representation,
-    url: source.url,
-    prefetch: source.prefetch,
-    withheld: source.withheld,
-  };
+  const want = wantOf(source);
   // One regeneration of an entry a request. A foreground one that answered nothing has had it
   // (`routeRequest`), and found the entry dynamic here, which is all another would find: what is
   // left is a render of the request as it came — the build's path, for an entry with no record.
@@ -535,6 +535,73 @@ export async function serveFromGeneration(
     behind();
   }
   return answer;
+}
+
+/** What a request wants of the entry `source` names. */
+function wantOf(source: GenerationSource): Want {
+  return {
+    representation: source.representation,
+    url: source.url,
+    prefetch: source.prefetch,
+    withheld: source.withheld,
+  };
+}
+
+/**
+ * The member's own entry, where the regeneration in front of the request was of it
+ * (`runtimeCache.concreteUpgrade`: the edge served the member's record rather than its class
+ * shell's, and asked for it as the member's, `CACHE_UPGRADE_HEADER`) and failed: the usual path
+ * reads the entry the class's shell stands for (`documentGenerationSource`), and the member's record
+ * is the generation to keep answering with. Only where routing landed on the same route and member;
+ * `undefined` otherwise — and at once for any request whose regeneration did not fail.
+ */
+function failedMember(
+  input: RoutedInput,
+  store: Store,
+  source: GenerationSource,
+): GenerationSource | undefined {
+  const { regenerated } = input;
+  if (input.regenerationFailed !== true || regenerated?.route !== source.route) {
+    return undefined;
+  }
+  // The entry the usual path reads is the one regenerated: `answerExpired` keeps it.
+  if (normalizeRoutePathname(regenerated.pathname) === normalizeRoutePathname(source.pathname)) {
+    return undefined;
+  }
+  const asked = new URL(source.url, input.request.url).pathname;
+  const member = upgradePathname(store, source.route, asked);
+  return !isClassShell(asked, source.route) &&
+    normalizeRoutePathname(member) === normalizeRoutePathname(regenerated.pathname)
+    ? { ...source, pathname: regenerated.pathname }
+    : undefined;
+}
+
+/**
+ * The visitor's answer from the member's own generation (`failedMember`), as the request may be
+ * answered from any entry (`answerableEntry`): kept where it has expired (`keptAnswer`), and as it
+ * stands where another request has published one since. `undefined` where it has none to answer
+ * with, which leaves the class's shell to answer, as it would have without the member's record.
+ */
+async function keptMember(
+  input: RoutedInput,
+  store: Store,
+  source: GenerationSource,
+  handler: NodeHandler,
+): Promise<Response | undefined> {
+  const answerable = answerableEntry(input, store, source);
+  if (answerable === undefined || !sameEntry(input.regenerated, answerable.descriptor)) {
+    return undefined;
+  }
+  const { runtime, descriptor } = answerable;
+  const lookup = await currentGeneration(runtime, descriptor, nowMs(), input.waitUntil);
+  if (lookup.kind !== 'generation' || !keepable(lookup.current)) {
+    return undefined;
+  }
+  const job: Job = { input, store, runtime, target: { descriptor, handler } };
+  const want = wantOf(source);
+  return lookup.current.validity === 'expired'
+    ? keptAnswer(job, lookup.current, { source, want }, undefined)
+    : answerFromGeneration(job, lookup.current, source, want);
 }
 
 /**

@@ -8,6 +8,7 @@ import {
 import {
   CACHE_OUTCOME_HEADER,
   CACHE_ROUTE_HEADER,
+  CACHE_UPGRADE_HEADER,
   GENERATION_HEADER,
   REGENERATE_HEADER,
 } from '@stayingupwind/core/paas';
@@ -28,6 +29,7 @@ import {
 } from '../src/generations.ts';
 import * as native from '../src/native/delivery.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
+import { documentGenerationSource } from '../src/pages-fallback.ts';
 import { withRoutingHeaders } from '../src/routing-headers.ts';
 import type { RoutedInput } from '../src/serve.ts';
 import type { Store } from '../src/store.ts';
@@ -1003,6 +1005,70 @@ describe('a regeneration that fails, of an entry that has a generation', () => {
     );
   }
 
+  /** A route whose build left one shell, a document of its own, for every member it did not render. */
+  const SHELL = {
+    id: '/[slug]',
+    pathname: '/[slug]',
+    route: '/[slug]',
+    parentOutputId: '/[slug]',
+    groupId: 1,
+    body: { sha256: 'c'.repeat(64), byteLength: 5, contentType: 'text/html' },
+  } as Prerender;
+  const CLASS: RouteEntryDescriptor = { kind: 'app-page', route: '/[slug]', pathname: '/[slug]' };
+  /** A member of it the edge holds a record of its own of (`runtimeCache.concreteUpgrade`). */
+  const MEMBER: RouteEntryDescriptor = { kind: 'app-page', route: '/[slug]', pathname: '/post' };
+  const CLASS_HTML = '<!DOCTYPE html><html><body><p>[slug]</p></body></html>';
+  const MEMBER_HTML = '<!DOCTYPE html><html><body><p>post</p></body></html>';
+
+  function sharedShellStore(): Store {
+    return {
+      manifest: {
+        buildId: 'build',
+        entrypoints: [{ pathname: SHELL.route, kind: 'app-page' }],
+        config: { basePath: '', i18n: null },
+      },
+      prerendersByPathname: new Map<string, Prerender>(),
+      shellsByRoute: new Map([
+        [
+          SHELL.route,
+          { pages: new Map(), patterns: [{ pattern: /^\/[^/]+$/u, prerender: SHELL }] },
+        ],
+      ]),
+    } as unknown as Store;
+  }
+
+  /** The source the usual path reads the member under: the entry its class's shell stands for. */
+  function shellSource(store: Store): GenerationSource {
+    const resolved = { route: SHELL.route, pathname: MEMBER.pathname, url: MEMBER.pathname };
+    return documentGenerationSource(store, SHELL, resolved, false);
+  }
+
+  /** The class shell's generation, fresh; and the member's own, expired by `revalidatePath`. */
+  async function sharedShellAndMember(
+    authority: FakeAuthority,
+    { member }: { readonly member: boolean },
+  ): Promise<void> {
+    const generation = {
+      cacheTimestamp: T0,
+      policy: LIFETIME,
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8', 'x-own': 'class' },
+      tags: [],
+    };
+    await authority.record(CLASS, generation, new TextEncoder().encode(CLASS_HTML), 'build');
+    if (!member) return;
+    await authority.record(
+      MEMBER,
+      {
+        ...generation,
+        headers: { ...generation.headers, 'x-own': 'member' },
+        invalidation: { revision: 2, staleAt: REVALIDATED_AT, hardExpireAt: REVALIDATED_AT },
+      },
+      new TextEncoder().encode(MEMBER_HTML),
+      'runtime',
+    );
+  }
+
   it('answers with the generation it had, publishes nothing, and regenerates on the next request', async () => {
     const authority = fakeAuthority(SCOPE);
     const runtime = runtimeFor(authority);
@@ -1124,6 +1190,53 @@ describe('a regeneration that fails, of an entry that has a generation', () => {
     ]);
     await expect(answers[1]?.text()).resolves.toBe(PAGE_HTML);
     expect(other.headers.get('cache-control')).toBe('public, max-age=600');
+  });
+
+  it("answers an upgraded member's failed regeneration from the member's own generation, not its class shell's", async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = sharedShellStore();
+    await sharedShellAndMember(authority, { member: true });
+    vi.mocked(invokeNodeHandler).mockImplementation(THREW);
+    const pending: Promise<unknown>[] = [];
+    // The edge served the member's own record, and asks for the member's (`CACHE_UPGRADE_HEADER`).
+    const input = inFront(runtime, MEMBER, pending, 'generation-2');
+    input.request.headers.set(CACHE_UPGRADE_HEADER, '1');
+    const at = REVALIDATED_AT + SECOND;
+
+    const asked = await withClock(at, () => handleForeground(input, store));
+    const answer = await withClock(at, () =>
+      serveFromGeneration({ ...input, ...asked.usual }, store, shellSource(store), handler),
+    );
+    await settle(pending);
+
+    expect(asked.usual).toStrictEqual({ regenerated: MEMBER, regenerationFailed: true });
+    await expect(toldBy(answer)).resolves.toStrictEqual({
+      ...KEPT,
+      body: MEMBER_HTML,
+      own: 'member',
+      outcome: null,
+    });
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers an upgraded member's failed regeneration from its class shell where the member has no generation", async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = sharedShellStore();
+    await sharedShellAndMember(authority, { member: false });
+    const pending: Promise<unknown>[] = [];
+    const input = inFront(runtime, MEMBER, pending, 'generation-2');
+    const usual = { ...input, regenerated: MEMBER, regenerationFailed: true as const };
+
+    const answer = await withClock(REVALIDATED_AT + SECOND, () =>
+      serveFromGeneration(usual, store, shellSource(store), handler),
+    );
+    await settle(pending);
+
+    expect(answer?.headers.get('x-nextjs-cache')).toBe('HIT');
+    await expect(answer?.text()).resolves.toBe(CLASS_HTML);
+    expect(invokeNodeHandler).not.toHaveBeenCalled();
   });
 
   it("answers the edge's first regeneration in front that fails as before, with no generation to keep", async () => {
