@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { rolldown } from 'rolldown';
 
+import { writeShipped } from './shipped.ts';
+
 /**
  * The CLI as a published package reads: one JavaScript module with a hashbang.
  *
@@ -17,9 +19,16 @@ import { rolldown } from 'rolldown';
  * at startup. Neither is `miniflare`, which carries a runtime binary for the platform it was
  * installed on: there is nothing for a bundler to do with that.
  *
- * Two entries, not one. The second is the module `upwind build` tells the processes below it to
+ * `@stayingupwind/local`, which `upwind preview` serves a build with, is bundled in as the core is:
+ * it is not published at all. What it imports at runtime stays the installed packages it is —
+ * Rolldown, whose parser it reads JSON imports with, and `tldts`, whose list of public suffixes is
+ * data under a licence of its own — so both are dependencies of this package rather than code in
+ * its `dist/`.
+ *
+ * The resources entry is the module `upwind build` tells the processes below it to
  * `--import` (`src/resources/entry-path.ts`), which has to be a file of its own for a child to be
- * able to name it. Whatever the two share, Rolldown puts in a chunk beside them.
+ * able to name it. The WebSocket development preload is another public entry, so a project can
+ * keep its own `next dev` command. Rolldown shares their common code in adjacent chunks.
  */
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -31,9 +40,20 @@ async function main(): Promise<void> {
     input: {
       cli: path.join(ROOT, 'src/cli.ts'),
       'resources-entry': path.join(ROOT, 'src/resources/entry.ts'),
+      'websocket-dev': path.join(ROOT, 'src/websocket-dev.ts'),
     },
     platform: 'node',
-    external: [/^next(\/|$)/u, /^node:/u, /^miniflare$/u, /^wrangler$/u],
+    // The Workers' sources are reached only by a run from this repository's sources
+    // (`src/deploy/shipped.ts`); the published command reads `dist/shipped/` instead.
+    external: [
+      /^next(\/|$)/u,
+      /^node:/u,
+      /^miniflare$/u,
+      /^wrangler$/u,
+      /^rolldown(\/|$)/u,
+      /^tldts$/u,
+      /^ws$/u,
+    ],
   });
   // No `banner`: the hashbang is `src/cli.ts`'s own and Rolldown carries it to the top of the
   // bundle. Adding one as well makes two, which is a syntax error — and Rolldown answers that by
@@ -53,6 +73,13 @@ async function main(): Promise<void> {
   }
   const bytes = Buffer.byteLength(entry.code);
   console.log(`dist/cli.js: ${String(bytes)} bytes, ${String(output.length)} chunk(s)`);
+  // What `upwind deploy` and `upwind preview` run, bundled once here rather than on every machine
+  // they run on.
+  const shipped = await writeShipped(path.join(OUT_DIR, 'shipped'));
+  const preview = Object.keys(shipped.preview ?? {}).join(', ');
+  console.log(
+    `dist/shipped: ${Object.keys(shipped.workers).join(', ')}, the cache host, and a preview's ${preview}`,
+  );
 }
 
 await main();

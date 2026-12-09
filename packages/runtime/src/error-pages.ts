@@ -8,7 +8,7 @@ import { invokeEdgeHandler } from './edge-invoke.ts';
 import { type Entry, entryFor, nodeHandlerOf } from './entries.ts';
 import { initUrlOf, stripPlatformHeaders } from './incoming.ts';
 import type { FailureAnswer } from './node-bridge.ts';
-import { entrypointKindOf, getStore, type Store } from './store.ts';
+import { hasGoRuntime, rustStatusFiles, entrypointKindOf, getStore, type Store } from './store.ts';
 
 /**
  * The pages the build made for a miss and for a failure, and the hooks Next.js asks the platform
@@ -48,7 +48,7 @@ function documentOf(
   page: string,
 ): { bytes: Uint8Array<ArrayBuffer>; contentType: string } | undefined {
   const pathname = `${store.manifest.config.basePath}${page}`;
-  const file = store.staticFiles.get(pathname);
+  const file = rustStatusFiles?.[pathname] ?? store.staticFiles.get(pathname);
   if (file !== undefined) {
     return { bytes: store.readBlob(file.blob.sha256), contentType: file.blob.contentType };
   }
@@ -77,7 +77,10 @@ async function renderedPage(
   if (context === undefined) {
     return false;
   }
-  const id = `${getStore().manifest.config.basePath}${page}`;
+  const store = getStore();
+  const id = `${store.manifest.config.basePath}${page}`;
+  if ((hasGoRuntime && store.goRoutes?.has(id) === true) || rustStatusFiles?.[id] !== undefined)
+    return false;
   const handler = await nodeHandlerOf(context.tables, id);
   if (handler === undefined) {
     return false;
@@ -105,7 +108,7 @@ const NOT_COPIED: ReadonlySet<string> = new Set([
 /**
  * The URL a render for the request being answered is told the client asked for: the visitor's, and
  * in a regeneration — which renders for no visitor, under the request's own context — the URL of the
- * request the render was given (`staticRequest`, `cache/regenerate.ts`).
+ * request the render was given (`staticRequest`, `cache/static-render.ts`).
  */
 function initUrlFor(context: RequestContext, active: IncomingMessage): string {
   return isRegeneration()

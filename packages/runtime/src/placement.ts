@@ -9,8 +9,11 @@ import {
   RESUME_PRERENDER_HEADER,
   ROUTED_HEADER,
 } from '@stayingupwind/core/paas';
+import { pythonEntryId } from '@stayingupwind/core/paas/python';
 
+import { asksForCapture } from './capture-invoke.ts';
 import type { Resolved } from './outputs.ts';
+import { withHeadersChanged } from './reframe.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -78,13 +81,27 @@ export function ownerOfResolved(store: Store, resolved: Resolved): string | unde
   if (placed.size === 0 || store.staticFiles.has(resolved.route)) {
     return undefined;
   }
-  const route = entryIds.has(resolved.route)
-    ? resolved.route
-    : (
-        store.prerendersByPathname.get(resolved.pathname) ??
-        store.prerendersByPathname.get(resolved.route)
-      )?.route;
+  const route = entryOfResolved(store, entryIds, resolved);
   return route === undefined ? undefined : elsewhere(store, route);
+}
+
+/**
+ * The entrypoint a routed request lands on: its route's own, a Python Function's for the route's
+ * pathname (whose id is not the pathname, and which only the first app Function forwards — a
+ * rewrite in another leads there too), or the prerender the pathname names.
+ */
+function entryOfResolved(
+  store: Store,
+  entryIds: ReadonlySet<string>,
+  resolved: Resolved,
+): string | undefined {
+  if (entryIds.has(resolved.route)) return resolved.route;
+  const python = pythonEntryId(resolved.route);
+  if (entryIds.has(python)) return python;
+  return (
+    store.prerendersByPathname.get(resolved.pathname) ??
+    store.prerendersByPathname.get(resolved.route)
+  )?.route;
 }
 
 /** The responses this runtime made to say a request is another Function's. */
@@ -109,20 +126,22 @@ export function misdirected(
 }
 
 /**
- * The route a request that arrives already decided names, ahead of any routing: the prerender a
- * resume asks for, or the route a runtime resume or a regeneration names. `undefined` for a request
- * that names none, which is routed first.
+ * The route a request that arrives already decided names, ahead of any routing: the route a capture
+ * names, whatever else it carries, as a capture is answered ahead of every other mode
+ * (`asksForCapture`); the prerender a resume asks for; or the route a runtime resume or a
+ * regeneration names. `undefined` for a request that names none, which is routed first.
  */
 function namedRoute(store: Store, request: Request): string | undefined {
+  const named = pathFromHeaders(request.headers, CACHE_ROUTE_HEADER, CACHE_ROUTE_ESCAPED_HEADER);
+  if (asksForCapture(request)) {
+    return named;
+  }
   const prerenderId = pathFromHeaders(
     request.headers,
     RESUME_PRERENDER_HEADER,
     RESUME_PRERENDER_ESCAPED_HEADER,
   );
-  if (prerenderId !== undefined) {
-    return store.prerendersById.get(prerenderId)?.route;
-  }
-  return pathFromHeaders(request.headers, CACHE_ROUTE_HEADER, CACHE_ROUTE_ESCAPED_HEADER);
+  return prerenderId === undefined ? named : store.prerendersById.get(prerenderId)?.route;
 }
 
 /** The Function a response of `misdirected` names; `undefined` for any other response. */
@@ -156,12 +175,8 @@ export function withoutPlacementHeaders(response: Response): Response {
   ) {
     return response;
   }
-  const headers = new Headers(response.headers);
-  headers.delete(FUNCTION_HEADER);
-  headers.delete(ROUTED_HEADER);
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
+  return withHeadersChanged(response, (headers) => {
+    headers.delete(FUNCTION_HEADER);
+    headers.delete(ROUTED_HEADER);
   });
 }

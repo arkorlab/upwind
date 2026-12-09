@@ -1,0 +1,412 @@
+---
+title: Adapter reference
+description: '`@stayingupwind/adapter` in full: its exports, every option of `createAdapter`, what it reads from Next.js and what it reaches into, the build-time audits and their limits, and the environment variables it reads.'
+sidebar: Adapter
+---
+
+`@stayingupwind/adapter` is a [Next.js deployment adapter](https://nextjs.org/docs/app/api-reference/adapters). `next build` calls it with a description of the application, and it writes a deployment bundle under `.arkor/`: `bundle.json`, the content-addressed blobs it names, and the Functions that run your code under `@stayingupwind/runtime`. A build needs no credentials and makes no service calls; uploading the bundle is the host's job. This page is for hosts, for tool authors and for anyone debugging a build. To deploy an app, start at [How it works](/docs/concepts/how-it-works).
+
+::pm{type="install" pkg="@stayingupwind/adapter" dev}
+
+## Naming the adapter
+
+`upwind build` and `upwind deploy` name the adapter for you through `NEXT_ADAPTER_PATH`. To run `next build` yourself, name it in `next.config` or in the environment:
+
+```ts title="next.config.ts"
+import { createRequire } from 'node:module';
+
+import type { NextConfig } from 'next';
+
+const config: NextConfig = {
+  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),
+};
+
+export default config;
+```
+
+```sh
+NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter'))") next build
+```
+
+Both name a module whose default export is a `NextAdapter`. A host that needs options writes a two-line module of its own and names that instead:
+
+```ts title="host-adapter.mjs"
+import { createAdapter } from '@stayingupwind/adapter';
+
+export default createAdapter({
+  cacheHostModule: '/srv/host/cache-host.mjs',
+  sourceMaps: 'project',
+});
+```
+
+## Package
+
+| Entry point                             | What it is                                                                                                                                          | Types              | Release      |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------ |
+| `@stayingupwind/adapter`                | The adapter and its helpers (`./dist/index.js`)                                                                                                     | none shipped       | 0.4.0        |
+| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`, `readProjectConfigFile`; see [Configuration reference](/docs/reference/configuration#reading-the-file-from-your-own-tools) | standalone `.d.ts` | Next release |
+
+| Field           | 0.4.0                                                                                                                                   | Next release                   |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Peer dependency | `next >=16.2.0 <17`                                                                                                                     | same                           |
+| Node.js         | `>=24`                                                                                                                                  | same                           |
+| Dependencies    | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `rolldown` | adds `oxc-parser`, `smol-toml` |
+
+:::caution[No type declarations for the main entry]
+The main entry ships JavaScript only, in 0.4.0 and on `main`. A TypeScript module that imports `createAdapter` gets no types for it; a host's adapter module is usually plain `.mjs` for that reason.
+:::
+
+## Exports
+
+| Export                                                                                   | Kind            | Description                                                                                                                                           | Release      |
+| ---------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `default`                                                                                | `NextAdapter`   | The adapter with no host options. On `main`, configured from the environment (see [The default export](#the-default-export)).                         | 0.4.0        |
+| `createAdapter(options?)`                                                                | function        | An adapter configured by a host. See [createAdapter(options)](#createadapteroptions).                                                                 | 0.4.0        |
+| `AdapterOptions`                                                                         | type            | The options of `createAdapter`                                                                                                                        | 0.4.0        |
+| `OUT_DIR_NAME`                                                                           | `'.arkor'`      | The output directory under the project                                                                                                                | 0.4.0        |
+| `BUNDLE_FILE`                                                                            | `'bundle.json'` | The bundle's file name in `OUT_DIR_NAME`                                                                                                              | 0.4.0        |
+| `bundleDurableObjects(projectDir, declarations, options?)`                               | function        | Bundles Durable Object classes for local tools; returns `BundledDurableObject[]` (`declaration`, `source`, `inputs`, `wasmModules`, `trace`, `map?`)  | 0.4.0        |
+| `BundledDurableObject`                                                                   | type            | One bundled class                                                                                                                                     | 0.4.0        |
+| `UpwindConfig`                                                                           | type            | The input shape of `upwind.config.ts`                                                                                                                 | 0.4.0        |
+| `DeployConfig`                                                                           | type            | The validated `deploy` key                                                                                                                            | Next release |
+| `readProjectConfig(projectDir, hostConfigFiles?)`                                        | function        | Reads and validates the project's configuration file, as the build does                                                                               | Next release |
+| `RuntimeTarget`                                                                          | type            | `'cloudflare' \| 'node'`                                                                                                                              | Next release |
+| `bundleCloudflareWorkflows(projectDir, declarations, options?)`                          | function        | Bundles Workflow classes for local tools; returns their source and watched inputs                                                                     | Next release |
+| `buildCloudflareWorkflowFunctions({ projectDir, outDir, declarations, sourceMaps?, … })` | function        | Writes Workflow Functions' blobs under `outDir/blobs` and returns `functions`, `declarations`, `sourceMaps` and `dependencies`, with no Next.js build | Next release |
+| `BundledCloudflareWorkflow`                                                              | type            | One bundled Workflow class                                                                                                                            | Next release |
+
+The `options` of both bundle helpers are `{ outDir?, sourceMaps?, mode?: 'development' | 'production', onSourceFile?(file) }`. The adapter's `name`, as Next.js prints it, is `upwind`.
+
+## The default export
+
+| Release      | Default export                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| 0.4.0        | `createAdapter()`: no host options                                                                                    |
+| Next release | `createAdapter(environmentOptions())`: the options below, read from the environment when the adapter module is loaded |
+
+| Variable                                     | Option it sets                                                                                                                                                                                                                                                                |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UPWIND_BUILD_SPLIT_ROUTING=1`               | `functions.splitRouting: true`                                                                                                                                                                                                                                                |
+| `UPWIND_CACHE_HOST_MODULE` (non-empty)       | `cacheHostModule`. The two below are read only when this is set.                                                                                                                                                                                                              |
+| `UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments` | `unshippedOutputs: 'prefetch-segments'`                                                                                                                                                                                                                                       |
+| `UPWIND_UNSHIPPED_PRERENDER_BODIES`          | unset, empty or `auto`: `{ minBytes: 1 MiB, maxBytes: 32 MiB, when: 'over-limit' }`. `large`: the same range, `when: 'always'`. `none`: not set. Anything else throws `@stayingupwind/adapter: UPWIND_UNSHIPPED_PRERENDER_BODIES must be auto, large or none, not "<value>"`. |
+
+In the next release, when `upwind build` names the adapter itself for the Cloudflare target (you did not set `NEXT_ADAPTER_PATH`), it sets `UPWIND_BUILD_SPLIT_ROUTING=1`. The 0.4.0 CLI sets none of these. If the installed adapter is the same version as `upwind`, it also names Upwind's own cache host in `UPWIND_CACHE_HOST_MODULE`; otherwise it warns `upwind: @stayingupwind/adapter <version> is installed, and this is upwind <version>, so the Functions are built without the runtime cache's host — install the same version of both`. `upwind deploy` always names the cache host and sets `UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments`. Durable Objects, Cloudflare Workflows, route gates and the target come from their own variables, listed under [Environment variables](#environment-variables).
+
+## createAdapter(options)
+
+```ts
+function createAdapter(options?: AdapterOptions): NextAdapter;
+```
+
+Every option is optional. With none, the bundle has no cache: every cache read is a miss, so it serves what the build produced and revalidates nothing.
+
+| Option                        | Type                                                                      | Default                                    | Release      | Description                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------- | ------------------------------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `target`                      | `'cloudflare' \| 'node'`                                                  | `UPWIND_BUILD_TARGET`, else `'cloudflare'` | Next release | The runtime built for. `'node'` writes a [Node.js server](#the-nodejs-target) instead of Functions.                        |
+| `durableObjects`              | `DurableObjectDeclaration[]`                                              | `UPWIND_DURABLE_OBJECTS`                   | 0.4.0        | Host-registered Durable Object classes, each built into a Function of its own. [Details](#durable-objects).                |
+| `cloudflareWorkflows`         | `CloudflareWorkflowDeclaration[]`                                         | `UPWIND_CLOUDFLARE_WORKFLOWS`              | Next release | Host-registered Cloudflare Workflow classes. [Details](#cloudflare-workflows).                                             |
+| `cacheHostModule`             | `string` (absolute path)                                                  | none                                       | 0.4.0        | The module `arkor:cache-host` resolves to, bundled into the app Function's runtime. The cache reads and writes through it. |
+| `unshippedOutputs`            | `'none' \| 'prefetch-segments'`                                           | `'none'`                                   | 0.4.0        | `'prefetch-segments'` records every prefetch segment but ships no body for it, for a host that serves them itself.         |
+| `unshippedPrerenderBodies`    | `{ minBytes: number; maxBytes: number; when?: 'always' \| 'over-limit' }` | unset                                      | Next release | Leaves completed Node.js App Router HTML and whole RSC bodies within the inclusive byte range out of the Function.         |
+| `hostConfigFiles`             | `string[]`                                                                | `[]`                                       | 0.4.0        | Extra configuration file names, read after `upwind.*` and before `vercel.json`.                                            |
+| `instrumentationModules`      | `string[]` (absolute paths)                                               | `[]`                                       | 0.4.0        | Host instrumentation hooks, run before the project's in both Functions.                                                    |
+| `edgeInstrumentationModules`  | `string[]` (absolute paths)                                               | `[]`                                       | Next release | Edge-safe host hooks for edge-runtime code. Not inherited from `instrumentationModules`.                                   |
+| `clientInstrumentationSource` | `string` (source text)                                                    | none                                       | 0.4.0        | A browser module run before React hydrates. Production builds only. Needs Next.js 16.3.                                    |
+| `workflowWorldModule`         | `string` (absolute path)                                                  | none                                       | 0.4.0        | Exports `createWorld()`, the World the Workflow SDK keeps its runs in.                                                     |
+| `sourceMaps`                  | `boolean \| 'project'`                                                    | `false`                                    | 0.4.0        | Carry source maps as blobs nothing serves. `'project'` keeps each Function's map to the project's own files.               |
+| `functions.split`             | `{ maxMiB: number; maxCodeMiB: number; projects?: 'all' \| 'opted-in' }`  | none                                       | 0.4.0        | Size budgets past which the app's routes are split across Functions. [Details](#splitting-across-functions).               |
+| `functions.splitRouting`      | `boolean`                                                                 | `false`                                    | Next release | Places a mixed app's Rust and Go routes in Functions of their own.                                                         |
+
+### Errors when the adapter is created
+
+These are thrown by `createAdapter` itself, before any build output is written.
+
+| Message                                                                                                                           | Cause                                     | Release      |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------ |
+| `@stayingupwind/adapter: target must be cloudflare or node`                                                                       | Another `target`                          | Next release |
+| `@stayingupwind/adapter: UPWIND_BUILD_TARGET must be cloudflare or node`                                                          | Another value in the variable             | Next release |
+| `@stayingupwind/adapter: target <a> conflicts with UPWIND_BUILD_TARGET=<b>`                                                       | The option and the variable disagree      | Next release |
+| `@stayingupwind/adapter: the node target uses its persistent local cache; remove cacheHostModule or select the cloudflare target` | `cacheHostModule` with the Node.js target | Next release |
+| `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got <n>`                                      | `maxMiB` out of range                     | 0.4.0        |
+| `@stayingupwind/adapter: functions.split.maxCodeMiB must be more than 0, got <n>`                                                 | `maxCodeMiB` not positive                 | 0.4.0        |
+| `@stayingupwind/adapter: functions.split.projects must be 'all' or 'opted-in', got <value>`                                       | Another `projects`                        | 0.4.0        |
+| `@stayingupwind/adapter: unshippedPrerenderBodies requires positive integer minBytes <= maxBytes`                                 | A bad range                               | Next release |
+| `@stayingupwind/adapter: unshippedPrerenderBodies.when must be 'always' or 'over-limit', got <value>`                             | Another `when`                            | Next release |
+| `@stayingupwind/adapter: unshippedPrerenderBodies requires a nonempty cacheHostModule exporting createBundleBlobReader`           | No `cacheHostModule`                      | Next release |
+| `@stayingupwind/adapter: edgeInstrumentationModules must be absolute module paths`                                                | A relative path                           | Next release |
+
+### target
+
+`'node'` builds a self-contained Node.js server in `.arkor/node/` instead of Functions; see [The Node.js target](#the-nodejs-target). When both the option and `UPWIND_BUILD_TARGET` are set they must agree. `upwind build --target=node` sets the variable.
+
+### cacheHostModule and the unshipped options
+
+`cacheHostModule` is bundled into the app Function's runtime and minified with it: its functions and classes keep their names, but variables and parameters are renamed. A module that reads its own parameter names through `Function.prototype.toString()` breaks. The middleware Function is built without it.
+
+`unshippedOutputs: 'prefetch-segments'` and `unshippedPrerenderBodies` both require the host module to export `createBundleBlobReader` (from `@stayingupwind/runtime/bundle-blobs`). The Function reads a body it was not given through that reader.
+
+- **Prefetch segments.** Partial Prefetching writes one output per prefetchable segment; on one measured build they were 37% of the Function. With `'prefetch-segments'` they are recorded in the bundle (`segmentPath`, `parentOutputId`) but not shipped. A host that exports no reader answers such a prefetch `404`, and the client navigates without it.
+- **Prerender bodies.** The range applies to each body on its own. Small bodies, reusable or postponed shells, error documents, Pages Router and edge-runtime outputs always ship. `when: 'over-limit'` first lays the Functions out with every body, and applies the range only if an app Function is over the 64 MiB limit. A split that brings every Function under the limit keeps the bodies. A Function that needs an unshipped body waits for the reader and fails if the bytes are missing or the wrong length. The build checks that the export exists, without running the module.
+
+### Instrumentation
+
+| Option                        | Where it runs                                      | Order and isolation                                                                                                                                                                                                                                                                         |
+| ----------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `instrumentationModules`      | Both Functions, Node.js runtime                    | The host's `register` and `onRequestError` run first, inside a `try`; then the project's `instrumentation` file.                                                                                                                                                                            |
+| `edgeInstrumentationModules`  | Edge-runtime code, with the `edge-light` condition | Host hooks first; a host failure is logged and isolated. Must bundle into one module; extra emitted assets are refused.                                                                                                                                                                     |
+| `clientInstrumentationSource` | The browser, before hydration                      | Written under `.arkor/` and appended to Next.js's `instrumentationClientInject` (16.3+). On 16.2 the build throws: ``@stayingupwind/adapter: this Next.js has no `instrumentationClientInject`, which arrived in 16.3; a host that needs `clientInstrumentationSource` needs that release`` |
+
+### sourceMaps
+
+`true` or `'project'` turns on `productionBrowserSourceMaps` and `experimental.serverSourceMaps`, builds the Functions with maps, and **moves every `.map` out of the static files**, so they travel as blobs the host stores and nothing serves. Maps are kept through your own `compiler.runAfterProductionCompile`. Index maps are flattened. With `'project'`, a Function's map covers only the project's own files; a browser map is kept whole.
+
+## What the adapter changes in your config
+
+`modifyConfig` runs for every phase.
+
+| Phase                         | Change                                                                                                                                                                                                                                                                                                                                                                | Release      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| development server            | Two `beforeFiles` rewrites reserve `/__upwind` for the address in `UPWIND_DEV_ADDRESS`. Without the variable (plain `next dev`), nothing changes.                                                                                                                                                                                                                     | 0.4.0        |
+| production build              | `supportsImmutableAssets = true` (content-addressed `/_next/static/immutable/*`; 16.3+)                                                                                                                                                                                                                                                                               | 0.4.0        |
+| production build              | `experimental.cpus = 1` when `UPWIND_LOCAL_RESOURCES=1` and you did not choose `cpus`. Prints once: ``@stayingupwind/adapter: this build has the project's local storage in it, so its pages are rendered in one process. Set `experimental.cpus` yourself to decide otherwise — a page that reads storage while it prerenders then fails in every process but one.`` | 0.4.0        |
+| production build              | The Workflow SDK's own Worlds (`@workflow/world-local`, `@workflow/world-vercel`) are aliased to modules that refuse, unless you aliased them                                                                                                                                                                                                                         | 0.4.0        |
+| production build              | Source maps and client instrumentation, as above                                                                                                                                                                                                                                                                                                                      | 0.4.0        |
+| production build              | Turbopack's client polyfills are replaced with a `URL.canParse` fallback, when Next.js's default browser targets are in use and you set no Browserslist or alias of your own                                                                                                                                                                                          | Next release |
+| production build (Cloudflare) | A custom Webpack server `output.chunkFilename` must be a relative `.js` path under `server/chunks`                                                                                                                                                                                                                                                                    | Next release |
+| every phase                   | Rust routes are configured                                                                                                                                                                                                                                                                                                                                            | Next release |
+
+## What the adapter writes
+
+| Path                                                                    | What it is                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.arkor/bundle.json`                                                    | The deployment bundle. See [Build output](/docs/concepts/build-output).                                                                                                                                                    |
+| `.arkor/blobs/<sha256>`                                                 | Every file the bundle names, by content hash                                                                                                                                                                               |
+| Functions: `app`, `middleware`, `workflow`                              | The app Function (`app.cjs`, `index.mjs`, `edge.cjs` where needed, `wasm.mjs` and `wasm/<sha256>.wasm` where needed). The middleware Function when the app has middleware. The workflow Function for a Workflow SDK build. |
+| `app-2`, `app-3`, …                                                     | The app Functions after the first, in a split build (`functions.split`)                                                                                                                                                    |
+| `functions.durableObjects[name]`, `functions.cloudflareWorkflows[name]` | Host-registered classes, each a Function of its own                                                                                                                                                                        |
+| `.arkor/dependencies.json`                                              | Per Function: files and bytes from the build and each package, built-ins left external, stubs, patches applied with edit counts, dynamic loads and `guardedRequires`, WebAssembly, and sizes before and after gzip         |
+| `.arkor/node/`                                                          | The Node.js server, with the `node` target (Next release)                                                                                                                                                                  |
+
+Every Function is uploaded with compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`, so a `fetch()` to the app's own hostname goes out the front door. When `NEXT_DEPLOYMENT_ID` is unset the build generates one and warns: `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using <id>. Assets will not carry a deployment id.` A value that is not a `dpl_…` id fails the build. The last line of a build is `@stayingupwind/adapter: wrote .arkor/bundle.json (<n> prerenders, <n> static files, <n> blobs)`.
+
+## What the adapter reads from Next.js
+
+The adapter uses the stable Adapter API (`modifyConfig`, `onBuildComplete`). On `main` it also answers `getCapabilities`, which Next.js 16.5 asks once before it writes the outputs (an earlier Next.js never asks), with `{ supportsPrerenderMethodBypass: true }`: Next.js then bypasses an App Router page's prerender on `{ type: 'method', value: 'POST' }` instead of on the Server Action header and multipart body. The adapter leaves that method condition out of the bundle, because a prerender is only ever served to `GET` and `HEAD`, and refuses a build whose `bypassFor` names `GET` or `HEAD`. From the build context it reads:
+
+| Context field                                                                                                                                                         | Where it goes                                                   | Used by                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `nextVersion`, `buildId`                                                                                                                                              | `nextVersion`, `buildId`                                        | deployment summary; `buildId` on a resume                                                                                                 |
+| `projectDir`, `repoRoot`                                                                                                                                              | `projectDir` (relative)                                         | recorded                                                                                                                                  |
+| `distDir`                                                                                                                                                             | —                                                               | the adapter: manifests, chunks, the hook, `images-manifest.json`. An outside `distDir` is mounted under `.upwind-build/` in the Function. |
+| `config.output`                                                                                                                                                       | —                                                               | `'export'` builds a bundle with no server code                                                                                            |
+| `config.basePath`, `trailingSlash`, `skipTrailingSlashRedirect`, `skipProxyUrlNormalize`, `poweredByHeader`, `i18n`                                                   | `config.*`                                                      | runtime routing; which shells the edge may serve                                                                                          |
+| `config.images` (from `images-manifest.json`, default loader only)                                                                                                    | `config.images`                                                 | what the edge's `/_next/image` enforces                                                                                                   |
+| `routing.*`                                                                                                                                                           | `routing.*`, verbatim                                           | runtime (`@next/routing`); dynamic matchers, header rules                                                                                 |
+| `outputs.appPages`, `appRoutes`, `pages`, `pagesApi`                                                                                                                  | `entrypoints[]`; modules into the app Function; `sourcePages[]` | which module answers a route                                                                                                              |
+| `outputs.*[].edgeRuntime`, `wasmAssets`                                                                                                                               | —                                                               | the edge bundle `edge.cjs` and WebAssembly modules                                                                                        |
+| `outputs.middleware` (`filePath`, `assets`, `runtime`, `config.matchers`)                                                                                             | `middleware.matchers[]`; the module into both Functions         | when the edge runs the middleware                                                                                                         |
+| `outputs.prerenders[]`: `id`, `pathname`, `route`, `routeType`, `response`, `compute`, `fallback.*`, `parentFallbackMode`, `config.allowHeader`, `config.bypassToken` | the same names; bodies and postponed state as blobs             | which shell answers a route; resume; draft mode; the lifetime a host seeds                                                                |
+| `outputs.prerenders[]`: `config.bypassFor`                                                                                                                            | `bypassFor` (on `main`, without a condition on the method)      | edge and runtime: a request any condition holds for is rendered rather than answered from the prerender                                   |
+| `outputs.prerenders[]`: `parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `partialFallback`                                  | the same names                                                  | recorded                                                                                                                                  |
+| `config.cacheComponents`, `partialPrefetching`, `expireTime`, `cacheLife`                                                                                             | `config.*`                                                      | recorded                                                                                                                                  |
+| `config.cacheHandler`, `cacheHandlers`                                                                                                                                | —                                                               | bundled into the Function and loaded by a patch                                                                                           |
+| `outputs.staticFiles[]`, and `public/`                                                                                                                                | `staticFiles[]`                                                 | served from storage by the edge                                                                                                           |
+| `UPWIND_ROUTE_GATES` (environment)                                                                                                                                    | `gates`                                                         | the host; see [Route gates](#route-gates)                                                                                                 |
+
+Fields neither read nor recorded are not in the bundle. Next.js 16.4 collapses the route table by default (`experimental.collapseAdapterRoutes`); the bundle carries it as written, and `@stayingupwind/core` expands it where a page has to be named (`pageRoutes`). Bundles declare `aiInference: 1`; on `main` they also declare `routeBodyPrivacy: 2` and `staticPagesPrivacy: 3`.
+
+## What the adapter reaches into
+
+Beyond the API, the Function build depends on these parts of Next.js's output and package. Each is one module under `src/patches/`, checked against every Next.js in the supported range, and recorded in `dependencies.json`.
+
+| Target                                                                         | What happens                                                                                                                              |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `[turbopack]_runtime.js` (server and SSR)                                      | Chunk loads by computed path become static requires; `RUNTIME_ROOT` and `ABSOLUTE_ROOT` are fixed (`turbopack-runtime`, `turbopack-root`) |
+| `instrumentation-globals.external.js`                                          | The computed require of the hook becomes the hook's file, or an empty module                                                              |
+| `load-manifest.external.js`                                                    | Manifests evaluated at build time are read as JSON                                                                                        |
+| The Turbopack WebAssembly loader (16.2: the runtime; 16.3+: a server chunk)    | Reads a published `WebAssembly.Module` instead of a file (`wasm-loader`, `runtime-wasm-loader`)                                           |
+| `app-render/cache-signal.js` and its copies in `next-server/*.runtime.prod.js` | Pending tasks go through a generation guard (`cache-signal-timers`)                                                                       |
+| `use-cache/use-cache-wrapper.js` and copies                                    | `skipCrossRequestDedupe` reads `true` (`use-cache-cross-request`)                                                                         |
+| `next/dist/compiled/@vercel/og`                                                | Its native import becomes the edge build, with fonts and WebAssembly as modules (`vercel-og`)                                             |
+| `next-server/app-page*.runtime.prod.js`, `fast-set-immediate.external.js`      | A prerender's timers and immediates go through the runtime's task scheduler (`task-timers`, `fast-immediates`)                            |
+| `require-in-the-middle`, `import-in-the-middle`                                | Resolved to an empty module                                                                                                               |
+| `critters`, `next/dist/compiled/ws`                                            | Resolved to a module that throws                                                                                                          |
+| `next/dist/compiled/jsonwebtoken`, `fast-jwt` (no Pages Router route)          | Resolved to a module that throws                                                                                                          |
+| `next/dist/compiled/raw-body`                                                  | Resolved to the adapter's own copy                                                                                                        |
+| `app-page-turbo*.runtime.prod.js` in the middleware Function                   | Resolved to the React the runtime vendors                                                                                                 |
+| `@opentelemetry/api` and the copies compiled into chunks                       | One copy: the app's own, else Next.js's (`otel-chunks.ts`)                                                                                |
+| `patch-error-inspect.js`                                                       | Its `source-map` require is made lazy                                                                                                     |
+| The `AsyncLocalStorage` banner                                                 | `globalThis.AsyncLocalStorage ??= require('node:async_hooks').AsyncLocalStorage` heads `app.cjs` and `edge.cjs`                           |
+| `.next/server/edge/chunks/**`                                                  | Evaluated in `assets` order by a thunk in `edge.cjs`                                                                                      |
+| `*.json` under `.next/`, `BUILD_ID`, route manifests                           | Shipped as text modules under their `.next/...` names                                                                                     |
+| `cloudflare:node` `handleAsNodeRequest`                                        | Not a patch: the runtime's Node.js request bridge                                                                                         |
+| Node.js built-ins                                                              | Left to the runtime; one outside the known list fails the audit                                                                           |
+
+**Bundling.** Rolldown builds `app.cjs` (CommonJS, patches applied as files load), `index.mjs` (the runtime, `workerd` and `worker` conditions) and `edge.cjs`. All three are minified in whitespace and syntax. Variables and parameters are renamed only in the runtime and in Next.js's, React's and `react-dom`'s own modules; no other package's code is renamed, and no function or class is renamed anywhere. An import Rolldown cannot resolve fails the build, unless it sits inside a `try`. With Next.js 16.4's `experimental.turbopackModuleFragments`, setters of `const` exports are rewritten into the `TypeError` they would throw.
+
+## Build-time audits
+
+Each Function is audited before the bundle is written. A failure ends the build.
+
+| Audit               | Fails on                                                                                                                                          | Message                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `auditFunction`     | A surviving `require("vm")` or `runInNewContext`, a `require-in-the-middle`/`import-in-the-middle` require, or a chunk loader that resolves paths | `@stayingupwind/adapter: the <kind> Function would not run:` and one line per problem, such as `a use of node:vm survived bundling (…)` |
+|                     | A built-in outside the list the runtime provides                                                                                                  | `<name> is imported but not known to be provided by the deployment runtime`                                                             |
+|                     | A load the bundler could not follow, outside Next.js's own, that no `try` guards                                                                  | `a load the bundler could not follow: <load>`                                                                                           |
+| `auditFunctionSize` | A server bundle over 64 MiB, uncompressed                                                                                                         | `@stayingupwind/adapter: the <kind> server bundle is <size>, over the 64 MiB limit; its largest modules are …` (the five heaviest)      |
+| Name clash          | A file the app reads under a name the Function uses for its own module                                                                            | `@stayingupwind/adapter: the application reads <names>, which the <kind> Function carries a module of its own under; rename the file`   |
+
+**Their limits.**
+
+- The 64 MiB limit is the only size limit. Cloudflare removed the 3 MB and 10 MB compressed limits on 2026-09-04, so gzip figures in `dependencies.json` are informational. A bundle well inside the limit can still start slowly; the audit does not measure start-up time.
+- A guarded load (a `require` or `import()` inside a `try` whose `catch` is plain code) passes. It fails at run time into its own `catch`, as it does under Node.js with the module missing.
+- The audits read the bundle, not what runs. They do not prove that code reached through `eval`, a dynamic `import()` of a URL, or a native addon actually works. A Node.js `.node` addon kept in a server entry cannot load in Workers. When the graph audit fails, it also names server entries whose traces include native addons, as context only.
+- A cache handler's own `node:fs` reads at run time are not traced and not carried.
+
+## The Node.js target :badge[Next release]{tone="next"}
+
+With `target: 'node'` (or `upwind build --target=node`), the build writes `.arkor/node/`: `server.mjs`, a `manifest.json` (`format: 'upwind-node'`, `v: 1`), the routing and runtime code, the build outputs and traced Node.js dependencies. Run it with `upwind start` or `node .arkor/node/server.mjs`.
+
+- The directory can move, on the same OS and architecture as its native addons. Env files are not copied.
+- One process, a persistent local cache under the server's cache directory. Node's loader and native addons are kept; no Workers stubs or size limits apply.
+- **Not emulated:** Durable Objects, Containers, Cloudflare Workflows, storage bindings, route gates, scheduled jobs and edge CSP nonces. A build that needs them fails with a diagnostic.
+- Host instrumentation and a host Workflow World are not supported. `cacheHostModule` is refused. Split budgets do not apply.
+
+## The edge runtime, WebAssembly and the Workflow SDK
+
+| Feature                             | How it is built                                                                                                                                             | Limits                                                                                                                                                                           |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime = 'edge'`, `middleware.ts` | A second bundle, `edge.cjs`, with `NEXT_RUNTIME` pinned to `edge`; each entry evaluated on first use                                                        | No shell resume; no ISR (no response cache runs); Next.js refuses it with `cacheComponents`. The build warns: `@stayingupwind/adapter: on the deprecated edge runtime: <ids>. …` |
+| WebAssembly                         | Each `.wasm` is a `CompiledWasm` module, `wasm/<sha256>.wasm`; `wasm.mjs` publishes it as `wasm_<hash>` (edge) and `__arkorWasm_<sha256>` (Node.js runtime) | Cloudflare forbids compiling WebAssembly at run time                                                                                                                             |
+| Workflow SDK (`workflow` 5+)        | A third Function serving `/.well-known/workflow/v1/flow`, on QuickJS (`WORKFLOW_VM=quickjs` unless you set it)                                              | `workflow` older than 5 fails the build. The host provides the World (`workflowWorldModule`) and `VERCEL_URL`; without a World the build warns.                                  |
+| Webpack (`next build --webpack`)    | Supported for Node.js-runtime SSR and PPR pages and static exports                                                                                          | 0.4.0 supports Webpack for static exports only. :badge[Next release]{tone="next"}                                                                                                |
+
+## Splitting across Functions
+
+Only for a host that asks (`functions.split`) and can route between Functions. The app is built as one Function first and weighed. Within `maxMiB` and `maxCodeMiB` it stays one, as a version 3 bundle. Past either, routes are planned into as few Functions as fit, grouping routes that share code; the Pages Router stays whole. The first Function, with the most documents, is `app`; the others are `app-2`, `app-3`, … (at most 32), and the bundle is version 4. (Versions 1 and 2 are the same two shapes from before one-pass header references; the adapter writes 3 and 4 in 0.4.0 and on `main`. Durable Objects raise it to 5 and 6. On `main`, Containers take 7 and 8, Cloudflare Workflows 9 and 10, app Functions that need a native Node.js runtime 11 and 12, and a Go route proxy 13 and 14.)
+
+| Rule                   | Detail                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `projects`             | `'all'` (default) splits every app past the budgets; `'opted-in'` only those whose config sets `functions.split`                                                                      |
+| Project config         | `functions.split: false` turns it off; an object can only tighten the budgets. See [Configuration reference](/docs/reference/configuration#functionssplit).                           |
+| A host with no budgets | A project asking for a split gets a warning: `@stayingupwind/adapter: <file> asks for functions.split, but this host has no size-based split budgets` (Next release)                  |
+| Routing                | The host picks the Function with `functionFor`. A Function that does not hold the route answers `421`; see [Edge ↔ Function protocol](/docs/reference/protocol#misdirected-requests). |
+
+## Host registrations
+
+### Durable Objects
+
+`durableObjects: [{ name, module, className, definitionRevision?, container? }]`. When the option is absent, the declarations are read from `UPWIND_DURABLE_OBJECTS`, a JSON array of the same shape.
+
+| Field                | Type and rule                                                                                                                                                                  | Release      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| `name`               | Binding name: at most 64 characters, `^[A-Za-z_]\w*$`, not `ARKOR_RESOURCES`, `ARKOR_RESOURCE_CHANGES` or `__proto__`; unique                                                  | 0.4.0        |
+| `module`             | Project-relative path, 1–1024 characters: no leading `/`, no `\`, `:` or control characters, no empty, `.` or `..` segment. Must resolve inside the project, through symlinks. | 0.4.0        |
+| `className`          | A named export, at most 128 characters, `^[A-Za-z_$][\w$]*$`, not `default`                                                                                                    | 0.4.0        |
+| `definitionRevision` | Positive integer, copied into the bundle unchanged                                                                                                                             | 0.4.0        |
+| `container`          | `{ image: { dockerfile, buildContext? } \| { reference }, instanceType: 'lite' \| 'basic' \| 'standard-1' … 'standard-4', maxInstances: positive integer }`                    | Next release |
+
+At most 10. Invalid declarations fail the build with `@stayingupwind/adapter: invalid Durable Object declarations` (followed by `in UPWIND_DURABLE_OBJECTS` when they came from there), and a module that is not there with `@stayingupwind/adapter: <name>: the Durable Object module <module> does not exist or cannot be resolved`. Each becomes `functions.durableObjects[name]`, exporting the class as `UpwindDurableObject`, bundled apart from every Next.js Function (`server-only` is an empty module there). Bundle version 5 (6 when split); with a container, 7 (8 when split). The host provisions the SQLite namespace and binds it to the app Functions; `durableObject(name)` in the [SDK](/docs/reference/sdk) returns it. See [Durable Objects](/docs/storage/durable-objects) and [Containers](/docs/storage/containers).
+
+### Cloudflare Workflows :badge[Next release]{tone="next"}
+
+`cloudflareWorkflows: [{ name, module, className, definitionRevision? }]`, with the same field rules (no `container`, no limit of 10; names unique: `Cloudflare Workflow binding names must be unique`). The class should extend `WorkflowEntrypoint`. Each becomes `functions.cloudflareWorkflows[name]`, main module `cloudflare-workflow.mjs`, exporting `UpwindCloudflareWorkflow`. Bundle version 9 (10 when split). Read from `UPWIND_CLOUDFLARE_WORKFLOWS` when the option is absent. Invalid declarations fail the build with `@stayingupwind/adapter: invalid Cloudflare Workflow declarations`. See [Workflows](/docs/storage/workflows).
+
+### Route gates :badge[Next release]{tone="next"}
+
+`UPWIND_ROUTE_GATES` is a JSON object from a route (an entrypoint's `pathname` under the `basePath`, such as `/posts/[slug]`) to a gate name (a lowercase letter, then lowercase letters, digits and hyphens). Unset, blank or `{}` declares none. The bundle carries it as `gates`.
+
+The build fails for a route it does not have, a route shipped as a file, any route in a build with `i18n` or a middleware, a route a `next.config` rewrite may reach, or one the image optimizer may fetch. The host's edge asks the gate before serving any request of the route; the full contract is under [Route gates](/docs/develop/route-gates) and [Edge ↔ Function protocol](/docs/reference/protocol#route-gate-headers).
+
+## Next.js versions
+
+| Item                                | 0.4.0                                      | Next release                               |
+| ----------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| Peer range (`SUPPORTED_NEXT_RANGE`) | `>=16.2.0 <17`                             | `>=16.2.0 <17`                             |
+| Builds                              | 16.2 to 16.4                               | 16.2 to 16.5                               |
+| Security floor (warning only)       | `16.4.1` (`16.5.0-canary.14` for canaries) | `16.4.5` (`16.5.0-canary.39` for canaries) |
+
+:::caution[0.4.0 does not build Next.js 16.5]
+The 0.4.0 adapter's peer range admits 16.5, but its patches do not match it, and the build fails:
+
+```text nocopy
+PatchError: @stayingupwind/adapter: load-manifest could not patch …/next/dist/server/load-manifest.external.js: expected the manifest evaluation 1 time(s), found 0; this Next.js version is not supported
+```
+
+Stay on Next.js 16.4 with 0.4.0 (`create-upwind` 0.4.0 pins `^16.4.2`). The next release is checked against 16.5.
+:::
+
+A patch that no longer finds its target fails the build this way rather than shipping a Function that would not run. `pnpm check:patches` (with `--range` or `--canary`) and `pnpm check:matrix` hold the range to real Next.js releases in the repository.
+
+16.2 is the floor because that is where the Adapter API became stable. A build against a Next.js below the security floor ends with a warning naming the newer release; a static export is never warned. Routing is Upwind's own, so routing advisories are fixed in the runtime: for [GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv), the runtime strips client-sent `nxtP…` and `nxtI…` query keys before routing.
+
+What a 16.2 build lacks, and what the adapter does instead:
+
+| Missing in 16.2              | What happens                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| `routing.middlewareMatchers` | Filled from the middleware output's `config.matchers`                         |
+| `outputs.prerenders[].route` | Resolved through the parent entrypoint; a prerender with none fails the build |
+| Prerender classification     | Read off the outputs; the build warns once                                    |
+| `supportsImmutableAssets`    | No `/_next/static/immutable/*`. The one thing a 16.2 deployment does without. |
+| `config.partialPrefetching`  | Recorded as absent                                                            |
+
+## Not supported
+
+- A cache handler that reads files through `node:fs` at run time, or that is an ES module with top-level `await`.
+- Revalidation of an edge-runtime route.
+- `partialFallback` (recorded only).
+- `experimental.runtimeServerDeploymentId`.
+- Webpack builds other than static exports, in 0.4.0.
+
+## Next.js experimental settings it touches
+
+| Setting                                        | What the adapter does                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------- |
+| `experimental.cpus`                            | Set to `1` for a build with local storage, unless you chose a value |
+| `experimental.serverSourceMaps`                | Set to `true` with `sourceMaps`                                     |
+| `experimental.collapseAdapterRoutes` (16.4)    | Read as written; the bundle carries the collapsed table             |
+| `experimental.turbopackModuleFragments` (16.4) | `const` export setters are rewritten so Rolldown can bundle them    |
+| `experimental.runtimeServerDeploymentId`       | Not supported                                                       |
+| `experimental.adapterPath` (before 16.2)       | Not supported: the adapter needs the stable `adapterPath`           |
+
+## Environment variables
+
+| Variable                            | When it is read                        | Effect                                                                      | Release      |
+| ----------------------------------- | -------------------------------------- | --------------------------------------------------------------------------- | ------------ |
+| `NEXT_ADAPTER_PATH`                 | by Next.js                             | Names the adapter module                                                    | 0.4.0        |
+| `NEXT_DEPLOYMENT_ID`                | build                                  | The bundle's deployment id (`dpl_…`); generated with a warning when unset   | 0.4.0        |
+| `UPWIND_DEV_ADDRESS`                | `next dev` config                      | Where `/__upwind` is reserved to; set by `upwind dev`                       | 0.4.0        |
+| `UPWIND_LOCAL_RESOURCES`            | build config                           | `1` renders in one process; set by `upwind build` when the SDK is reachable | 0.4.0        |
+| `CIRCLE_NODE_TOTAL`                 | build config                           | Used for Next.js's default CPU count when deciding whether you chose `cpus` | 0.4.0        |
+| `UPWIND_DURABLE_OBJECTS`            | build, when `durableObjects` is absent | Durable Object declarations, as JSON                                        | 0.4.0        |
+| `UPWIND_BUILD_TARGET`               | adapter creation                       | `cloudflare` or `node`                                                      | Next release |
+| `UPWIND_BUILD_SPLIT_ROUTING`        | adapter creation                       | `1` sets `functions.splitRouting`                                           | Next release |
+| `UPWIND_CACHE_HOST_MODULE`          | adapter creation                       | `cacheHostModule` of the default export                                     | Next release |
+| `UPWIND_UNSHIPPED_OUTPUTS`          | adapter creation                       | `prefetch-segments`                                                         | Next release |
+| `UPWIND_UNSHIPPED_PRERENDER_BODIES` | adapter creation                       | `auto`, `large` or `none`                                                   | Next release |
+| `UPWIND_CLOUDFLARE_WORKFLOWS`       | build                                  | Cloudflare Workflow declarations, as JSON                                   | Next release |
+| `UPWIND_ROUTE_GATES`                | build                                  | Route gates, as JSON                                                        | Next release |
+| `CARGO_HOME`, `TURBOPACK_GO`        | build, Rust and Go routes              | Where Cargo's home is; which Go toolchain to run                            | Next release |
+
+`UPWIND_LOCAL_RESOURCES_SAID` and `UPWIND_BUILD_CACHE_HOST_MODULE` are internal. See [Environment variables reference](/docs/reference/environment-variables).
+
+## Related
+
+::::cards
+:::card{title="Build output" href="/docs/concepts/build-output"}
+What is in a bundle, and how a host reads it.
+:::
+
+:::card{title="Edge ↔ Function protocol" href="/docs/reference/protocol"}
+The headers and requests between a host's edge and these Functions.
+:::
+
+:::card{title="Next.js support" href="/docs/concepts/nextjs-support"}
+Which Next.js features work, and on which releases.
+:::
+
+:::card{title="Packages" href="/docs/reference/packages"}
+Every Upwind package and how they fit together.
+:::
+::::

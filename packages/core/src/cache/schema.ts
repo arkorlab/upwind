@@ -4,13 +4,24 @@ import { ARTIFACT_ENCODINGS, ARTIFACT_ROLES } from './artifacts.ts';
 import {
   CACHE_ENTRY_KINDS,
   DATA_ENTRY_KINDS,
-  MAX_TAG_LENGTH,
   MAX_TAGS_PER_ENTRY,
   ROUTE_ENTRY_KINDS,
-  TAG_KINDS,
 } from './keys.ts';
-import { GENERATION_SOURCE_KINDS, PACK_SCHEMA_VERSION } from './pack-header.ts';
+import {
+  COMPACT_PACK_SCHEMA_VERSION,
+  GENERATION_SOURCE_KINDS,
+  PACK_SCHEMA_VERSION,
+} from './pack-header.ts';
+import { STATIC_PAGES_FALLBACK_PRIVACY } from './static-page-version.ts';
+import { generationTagSchema } from './tag-schema.ts';
 import { CACHE_POLICY_SOURCES } from './timing.ts';
+
+export {
+  type GenerationTag,
+  generationTagSchema,
+  type TagKind,
+  tagKindSchema,
+} from './tag-schema.ts';
 
 /**
  * The cache's shapes, as core's schemas check them: what a host validates on its way in and what the
@@ -74,17 +85,6 @@ export const keyDescriptorSchema = z.object({
   allowQuery: z.array(z.string()).optional(),
 });
 export type KeyDescriptor = z.infer<typeof keyDescriptorSchema>;
-
-export const tagKindSchema = z.enum(TAG_KINDS);
-export type TagKind = z.infer<typeof tagKindSchema>;
-
-/** One tag a generation carries, as the generation records it. */
-export const generationTagSchema = z.object({
-  kind: tagKindSchema,
-  /** Exact, case-sensitive; never normalised. */
-  value: z.string().min(1).max(MAX_TAG_LENGTH),
-});
-export type GenerationTag = z.infer<typeof generationTagSchema>;
 
 export const durationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('finite'), seconds: z.number().nonnegative() }),
@@ -169,6 +169,8 @@ export const headerValuesSchema = z.record(z.string(), headerValueSchema);
 
 export const outputSnapshotSchema = z.object({
   outputId: z.string().min(1),
+  /** A host-admitted static Pages output proof; regeneration must earn version 2 independently. */
+  staticPagePrivacy: z.literal([1, 2, STATIC_PAGES_FALLBACK_PRIVACY]).optional(),
   /** Which representation of the entry this is: `html`, `rsc`, `segment:<path>`, `pages-data`, … */
   representationKey: z.string().min(1),
   pathname: z.string().nullable(),
@@ -199,14 +201,16 @@ export const packArtifactRefSchema = publicArtifactRefSchema.extend({
 });
 export type PackArtifactRef = z.infer<typeof packArtifactRefSchema>;
 
-/** The header of a delivery record (`pack.ts`). */
+/** A decoded delivery header; version-two repair tuples expand to these ordinary artifact objects. */
 export const generationPackHeaderSchema = z.object({
-  schemaVersion: z.literal(PACK_SCHEMA_VERSION),
+  schemaVersion: z.literal([PACK_SCHEMA_VERSION, COMPACT_PACK_SCHEMA_VERSION]),
   scopeId: z.string().min(1),
   entryId: z.string().min(1),
   generationId: z.string().min(1),
   seq: z.number().int().positive(),
   source: generationSourceKindSchema,
+  /** Versioned host proof projected only from an independently admitted static Pages output. */
+  staticPagePrivacy: z.literal([1, 2, STATIC_PAGES_FALLBACK_PRIVACY]).optional(),
   kind: routeEntryKindSchema,
   route: z.string().startsWith('/'),
   pathname: z.string().startsWith('/'),

@@ -26,6 +26,15 @@ export const NEXT_RESUME_STATE_LENGTH_HEADER = 'x-next-resume-state-length';
 export const NEXT_DID_POSTPONE_HEADER = 'x-nextjs-postponed';
 export const NEXT_IS_PRERENDER_HEADER = 'x-nextjs-prerender';
 /**
+ * Next.js 16.5's mark on a document whose prelude went out without its metadata (`0`): a shell
+ * rendered while the metadata was dynamic, or the shell Cache Components recovers an error with
+ * (`server/app-render/app-render.ts`). It tells the platform that a visitor needing a complete
+ * head should not be answered with that shell. Only a document says it: Next.js takes it off a
+ * page's Flight payload and segments (`getRscHeaders`, `build/adapter/build-complete.ts`), and off
+ * an RSC answer from an entry the document's render shares (`build/templates/app-page-runtime.ts`).
+ */
+export const NEXT_PRELUDE_METADATA_HEADER = 'x-next-prelude-metadata';
+/**
  * Marks a Pages Router data request for the middleware and the page. A client cannot send it, since
  * it is one of the headers stripped below, so whoever routes the request sets it from the path.
  */
@@ -94,6 +103,24 @@ export const NAVIGATION_REQUEST_HEADERS = {
  */
 export const PREFETCH_HINT_HEADERS: readonly string[] = ['sec-purpose', 'purpose', 'x-moz'];
 
+const CONTENT_LENGTH_HEADER = 'content-length';
+
+/**
+ * What describes a shipped file's bytes on the wire, which no rule of `next.config` says otherwise
+ * about, whether the edge judges the rule on the request or the manifest stores what it sets on the
+ * file (`StaticFileEntry.headers`): the length, the coding, the range sent, the entity and whether
+ * ranges of it are offered — every one the edge's own account of the bytes it sends from storage.
+ * Not the type: a rule may set that, as Next.js's file server lets one (`send` sets a type only
+ * where none is set), which is how an extensionless `public/` file is given one.
+ */
+export const SHIPPED_FILE_ENTITY_HEADERS: ReadonlySet<string> = new Set([
+  'accept-ranges',
+  'content-encoding',
+  'content-range',
+  CONTENT_LENGTH_HEADER,
+  'etag',
+]);
+
 /** Request headers that must never be forwarded from clients to the origin. */
 export const HOP_BY_HOP_HEADERS: readonly string[] = [
   'connection',
@@ -107,10 +134,32 @@ export const HOP_BY_HOP_HEADERS: readonly string[] = [
   'proxy-connection',
   'expect',
 ];
+/**
+ * Request headers a client may not send, taken off before an application sees the request.
+ *
+ * Not `x-action-forwarded`. Next.js marks a Server Action it forwards to the Function that holds it
+ * with that header and sends it to its own public origin (`createForwardedActionResponse`,
+ * `server/app-render/action-handler.ts`), through this boundary and the middleware again. Taken
+ * off, the receiving handler forwards it once more, in a loop where a rewrite sends it back, and
+ * renders the page into an answer the client does not apply. Next.js takes the header from any
+ * client (`INTERNAL_HEADERS`, `server/lib/server-ipc/utils.ts`, does not name it), and all one
+ * gains by sending it is that its own action request is neither forwarded nor answered with the
+ * page.
+ *
+ * Next.js's on-demand revalidation headers by name (`PRERENDER_REVALIDATE_HEADER`,
+ * `PRERENDER_REVALIDATE_ONLY_GENERATED_HEADER`, `lib/constants.ts`), which ask it to regenerate a
+ * page (`checkIsOnDemandRevalidate`) — the platform's to ask, not a client's. Next.js reads no other
+ * `x-prerender-` request header, so an application's own header that only begins so is handed on.
+ */
 export const INTERNAL_REQUEST_HEADERS: readonly string[] = [
   NEXT_RESUME_HEADER,
   NEXT_RESUME_STATE_LENGTH_HEADER,
   NEXT_DATA_HEADER,
+  'x-invocation-id',
+  'x-matched-path',
+  'x-now-route-matches',
+  'x-prerender-revalidate',
+  'x-prerender-revalidate-if-generated',
   'x-real-ip',
   'host',
 ];
@@ -130,12 +179,23 @@ export const PLATFORM_HEADER_PREFIX = 'x-arkor-';
 export const MIDDLEWARE_PREFETCH_HEADER = 'x-middleware-prefetch';
 export const INTERNAL_REQUEST_HEADER_PREFIXES: readonly string[] = [
   'x-middleware-',
-  'x-prerender-',
   NEXTJS_HEADER_PREFIX,
+  'x-next-',
   'x-invoke-',
   CLOUDFLARE_HEADER_PREFIX,
   'x-forwarded-',
   PLATFORM_HEADER_PREFIX,
+  'x-upwind-',
+];
+
+/** Fixed Next.js build protocol fields; active request controls are checked separately. */
+export const ROUTE_BODY_BUILD_HEADERS: readonly string[] = [
+  'host',
+  'x-matched-path',
+  'x-prerender-revalidate',
+  'x-prerender-revalidate-if-generated',
+  'x-next-revalidated-tags',
+  'x-next-revalidate-tag-token',
 ];
 
 /**
@@ -198,6 +258,9 @@ export const SHELL_RESPONSE_HEADER_ALLOWLIST: readonly string[] = [
   // Says a document may be prerendered from another origin of the site: without it, a browser
   // cancels a speculation rule's cross-origin prerender, which is served the shell like any other.
   'supports-loading-mode',
+  // A document's alone, and taken off what is served of a page beside it (`PAGE_ENTITY_HEADERS` at
+  // the edge, `outputHeaders` in the runtime), as Next.js takes it off.
+  NEXT_PRELUDE_METADATA_HEADER,
 ];
 
 /**
@@ -217,7 +280,7 @@ export const STORED_RESPONSE_HEADER_DENYLIST: readonly string[] = [
   'date',
   'expires',
   'pragma',
-  'content-length',
+  CONTENT_LENGTH_HEADER,
   'content-encoding',
   ...HOP_BY_HOP_HEADERS,
   'x-next-cache-tags',
@@ -269,17 +332,33 @@ export const SHARED_CACHE_CONTROL_HEADERS: readonly string[] = [
  * tells the platform a response was rendered with, which a stored response never keeps either
  * (`STORED_RESPONSE_HEADER_DENYLIST`) and `next start` never sends — a visitor of a Function's own
  * answer was handed the page's tags.
+ *
+ * And `x-middleware-set-cookie`: a copy of every cookie a `NextResponse` set, `HttpOnly` ones too,
+ * for the router to hand the render. On a client it is readable by the page's script. Next.js takes
+ * it off before an answer leaves its own server, and from 16.4.5 off an Edge route's
+ * (GHSA-f3mh-rxg3-f5g2); an earlier Edge route, and a middleware's own answer, still carry it here.
  */
 export const PASSTHROUGH_RESPONSE_HEADER_DENYLIST: readonly string[] = [
   ...HOP_BY_HOP_HEADERS,
-  'content-length',
+  CONTENT_LENGTH_HEADER,
   ...SHARED_CACHE_CONTROL_HEADERS,
   'x-next-cache-tags',
+  'x-middleware-set-cookie',
 ];
 
 /** Header value the edge sends for documents and everything that must not be cached. */
 export const NO_STORE_CACHE_CONTROL = 'private, no-store';
 export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+/**
+ * What a host answers with what may change under the same URL — a file that is not hashed, a
+ * prerendered page or route body: any cache may keep it, and must ask again before handing it out.
+ */
+export const REVALIDATE_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
+/**
+ * The same, kept from shared caches: an answer that a middleware, or a rule with a condition, may
+ * have made one visitor's.
+ */
+export const GATED_CACHE_CONTROL = 'private, max-age=0, must-revalidate';
 export const CONTINUATION_ACCEPT =
   'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 

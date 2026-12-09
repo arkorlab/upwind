@@ -8,6 +8,12 @@ This product is licensed under either of
 
 at your option.
 
+The Arkor name and Oddphin, the Arkor dolphin, are trademarks of Arkor. The
+Oddphin artwork (.github/assets/oddphin.png) is not licensed under either
+license above, and all rights in it are reserved. Neither license grants
+permission to use the Arkor name or Oddphin, beyond what describing the origin
+of this product requires.
+
 This product contains text from Next.js (https://github.com/vercel/next.js), used
 under the MIT license:
 
@@ -16,5 +22,9 @@ under the MIT license:
   * The agent-rules block that create-upwind writes into a scaffolded project's
     AGENTS.md, verbatim from Next.js's own server/lib/generate-agent-files.js
     (packages/create-upwind/src/agents.ts).
+  * Cases of Next.js's own end-to-end tests, copied from test/e2e at v16.4.3 and
+    unchanged at v16.4.6, with the branches they take when deployed resolved to
+    the other side, which the deploy tests run against deployments
+    (tools/deploy-tests/supplements).
 
 The MIT license text is in LICENSE-MIT.

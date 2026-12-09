@@ -5,24 +5,30 @@ import {
   queryDependent,
   underBasePath,
 } from '@stayingupwind/core/bundle';
-import { MIDDLEWARE_PREFETCH_HEADER } from '@stayingupwind/core/request';
+import { isWebSocketUpgrade, MIDDLEWARE_PREFETCH_HEADER } from '@stayingupwind/core/request';
 
 import { notFound, rscFromBuild } from './documents.ts';
-import { deferredEntryFor, entryFor } from './entries.ts';
+import { deferredEntryFor, type Entry, entryFor } from './entries.ts';
+import { servedOrOtherwise } from './generation-fallback.ts';
 import { type GenerationSource, serveFromGeneration, speculative } from './generations.ts';
+import { isMetadataOnlyRscRequest } from './incoming.ts';
 import { notFoundData } from './pages-not-found.ts';
+import { pythonAnswer } from './python-route.ts';
 import { rscRepresentation } from './representations.ts';
 import {
+  answeredAtMiss,
   bypassesPrerender,
   HTTP_OK,
   invokeEntry,
   notFoundResponse,
+  resume,
+  routeBodyResponse,
   type RoutedInput,
   staticResponse,
   withCacheState,
 } from './serve.ts';
-import { findShell, generationPathname, type Store } from './store.ts';
-import { renderedBy } from './with-body.ts';
+import { hasGoRuntime, findShell, generationPathname, isClassShell, type Store } from './store.ts';
+import { renderedBy, serveGoRoute } from './with-body.ts';
 
 /**
  * The outputs of an entry beside its document, which the Function answers itself: a Pages Router
@@ -79,6 +85,7 @@ export interface Resolved {
   readonly route: string;
   readonly pathname: string;
   readonly url: string;
+  readonly parameters?: RoutedInput['parameters'];
 }
 
 /** The type a prerender's body was recorded with; a route handler's is whatever it answered. */
@@ -170,29 +177,24 @@ export async function servePagesData(
     return invokeEntry(input, entry, target.url);
   }
   const built = store.prerendersByPathname.get(target.data);
-  const current = await serveFromGeneration(
-    input,
-    store,
-    {
-      route: template.route,
-      pathname: target.page,
-      url: target.url,
-      representation: 'pages-data',
-      dataPathname: target.data,
-      onMiss: built?.body === undefined ? 'render' : 'build',
-    },
-    entry.handler,
-  );
-  if (current !== undefined) {
-    return current;
-  }
-  if (built?.body !== undefined) {
-    return withCacheState(
-      staticResponse(store, built, JSON_UTF8_TYPE, built.initialStatus ?? HTTP_OK),
-      'HIT',
-    );
-  }
-  return invokeEntry(input, entry, target.url);
+  const source: GenerationSource = {
+    route: template.route,
+    pathname: target.page,
+    url: target.url,
+    representation: 'pages-data',
+    dataPathname: target.data,
+    onMiss: built?.body === undefined ? 'render' : 'build',
+  };
+  return servedOrOtherwise(input, store, { source, handler: entry.handler }, async (renderLeft) => {
+    if (built?.body !== undefined) {
+      return withCacheState(
+        staticResponse(store, built, JSON_UTF8_TYPE, built.initialStatus ?? HTTP_OK),
+        'HIT',
+      );
+    }
+    const answer = await invokeEntry(input, entry, target.url);
+    return renderLeft ? answeredAtMiss(answer) : answer;
+  });
 }
 
 /**
@@ -204,12 +206,18 @@ export async function serveRouteHandler(
   store: Store,
   resolved: Resolved,
 ): Promise<Response> {
+  if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
+    return serveGoRoute(input, resolved);
+  }
+  const python = pythonAnswer(input, store, resolved);
+  if (python !== undefined) return python;
   const entry = await entryFor(input, resolved.route);
   if (entry === undefined) {
     return notFoundResponse();
   }
   const built = store.prerendersByPathname.get(resolved.pathname);
   if (
+    isWebSocketUpgrade(input.request) ||
     entry.kind === 'edge' ||
     bypassesPrerender(store, input.request, built, resolved.url) ||
     built?.body === undefined ||
@@ -238,7 +246,7 @@ export async function serveRouteHandler(
   return (
     current ??
     withCacheState(
-      staticResponse(store, built, recordedContentType(built), built.initialStatus ?? HTTP_OK),
+      routeBodyResponse(store, built, recordedContentType(built), built.initialStatus ?? HTTP_OK),
       'HIT',
     )
   );
@@ -255,7 +263,11 @@ export async function serveRouteHandler(
  * shell, is kept under the shell its class completes to (`completedShell`); a prefetch of it before
  * anything is kept is answered from the class's own output — which leaves out what its parameters
  * hold up, a root layout that reads one — and the entry is rendered behind that answer, for the
- * requests after it.
+ * requests after it. A request with no prefetch header and no built shell also captures the render
+ * first when its generation key is concrete or completes more of the class's parameters: Next.js's
+ * static Flight output can then be reused by the client on later visits. An unchanged class key
+ * and other prefetch modes keep the native RSC path. Requests already recognized as speculative
+ * keep their background render.
  */
 function rscSource(
   input: RoutedInput,
@@ -265,10 +277,11 @@ function rscSource(
 ): GenerationSource {
   const blocking = shell?.ensureStatic === 'navigation' && shell.pathname !== resolved.pathname;
   const unbuilt = shell !== undefined && shell.body === undefined;
+  const prefetch = input.request.headers.get(store.manifest.routing.rsc.prefetchHeader);
   const want = {
     representation: rscRepresentation(input.request, store),
     url: resolved.url,
-    prefetch: input.request.headers.get(store.manifest.routing.rsc.prefetchHeader) === '1',
+    prefetch: prefetch === '1',
   };
   let pathname = resolved.pathname;
   if (shell !== undefined && !blocking) {
@@ -279,6 +292,12 @@ function rscSource(
     onMiss = 'render';
   } else if (unbuilt && speculative(want)) {
     onMiss = 'behind';
+  } else if (
+    unbuilt &&
+    prefetch === null &&
+    (!isClassShell(pathname, shell.route) || pathname !== shell.pathname)
+  ) {
+    onMiss = 'render';
   }
   // Under the route the build filed the shell under, which its entry is keyed by, as a document is.
   return { route: shell?.route ?? resolved.route, pathname, ...want, onMiss };
@@ -304,16 +323,66 @@ export async function serveRsc(
   const { entry, resolved } = rendered;
   if (entry.kind === 'node') {
     const shell = findShell(store, resolved.route, resolved.pathname);
+    // A shared static payload contains page segments this navigation already has. In minimal
+    // mode Next.js needs postponed metadata to keep the request tree and render only its head;
+    // an empty state selects that dynamic render for an unbuilt PPR member. Concrete prerenders
+    // and ensureStatic navigations must keep their static path: Next.js strips their Flight
+    // headers even when postponed metadata is supplied (`isDynamicRSCRequest`).
+    if (
+      store.manifest.config.cacheComponents === true &&
+      shell?.renderingMode === 'PARTIALLY_STATIC' &&
+      shell.pathname !== resolved.pathname &&
+      shell.ensureStatic !== 'navigation' &&
+      isMetadataOnlyRscRequest(input.request, store.manifest.routing.rsc.prefetchHeader)
+    ) {
+      return resume({ input, handler: entry.handler, postponed: '', url: resolved.url });
+    }
     const source = rscSource(input, store, shell, resolved);
-    const current = await serveFromGeneration(input, store, source, entry.handler);
-    if (current !== undefined) {
-      return current;
-    }
-    // Rendered for the request where nothing kept the blocking render — no cache, or none it may
-    // keep: the class's state is what answered such a member with nothing at all.
-    if (source.onMiss === 'render') {
-      return invokeEntry(input, entry, resolved.url);
-    }
+    return servedOrOtherwise(input, store, { source, handler: entry.handler }, (renderLeft) =>
+      rscWithoutGeneration(input, store, { entry, resolved, shell, source }, renderLeft),
+    );
   }
-  return rscFromBuild(input, store, entry, resolved);
+  return rscFromBuild(input, store, { entry, resolved });
+}
+
+/**
+ * A navigation's payload where the entry's generation answered nothing: rendered live for a member
+ * the build left to its first request, and otherwise from the build's state. Where its record did
+ * not come in time (`renderLeft`), what either renders is a render at a miss, and says so.
+ */
+async function rscWithoutGeneration(
+  input: RoutedInput,
+  store: Store,
+  asked: {
+    readonly entry: Extract<Entry, { readonly kind: 'node' }>;
+    readonly resolved: Resolved;
+    readonly shell: Prerender | undefined;
+    readonly source: GenerationSource;
+  },
+  renderLeft: boolean,
+): Promise<Response> {
+  const { entry, resolved, shell, source } = asked;
+  // A newly completed class falls back to its original RSC resume state if no captured answer
+  // is available. Blocking members still need the live entry: their class's state answers none
+  // of the member's Flight. Keep that existing fallback, including literal placeholder URLs.
+  const completedClass =
+    shell !== undefined &&
+    shell.body === undefined &&
+    shell.ensureStatic !== 'navigation' &&
+    source.pathname !== shell.pathname &&
+    isClassShell(source.pathname, shell.route);
+  if (completedClass || source.onMiss !== 'render') {
+    return rscFromBuild(input, store, { entry, resolved }, renderLeft);
+  }
+  // A cold member can reject its static render (for example, synchronous time after a
+  // parameter resolves). Minimal mode otherwise tries that static render again. An empty
+  // postponed state asks Next.js for the live Flight response without claiming a shell to
+  // resume; it must not turn a static prefetch or ensureStatic navigation dynamic.
+  const answer =
+    store.manifest.config.cacheComponents === true &&
+    shell?.ensureStatic !== 'navigation' &&
+    !speculative(source)
+      ? await resume({ input, handler: entry.handler, postponed: '', url: resolved.url })
+      : await invokeEntry(input, entry, resolved.url);
+  return renderLeft ? answeredAtMiss(answer) : answer;
 }

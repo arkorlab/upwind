@@ -11,7 +11,11 @@ import {
   OUTPUT_DIRECTORY_BUILD_ID,
   writeApplication,
 } from './check-application.ts';
+import { type CheckGroup, selectCheckGroups } from './check-groups.ts';
+import { installManagerScenarios } from './check-install-manager.ts';
 import { checkLifecycle, lifecycleScenarios } from './check-lifecycle.ts';
+import { nativeConfigScenario, ordinaryNodeOptions } from './check-native-config.ts';
+import { readinessScenario } from './check-readiness.ts';
 import { NEXT_JS_STACK, sameEnvironment, stackSizeScenario } from './check-stack-size.ts';
 import { workspaceScenario } from './check-workspace.ts';
 import { fakeHost, type FakeHost } from './fake-host.ts';
@@ -110,12 +114,11 @@ function bounded(
     // The script itself, by its own path, rather than a shell found on `PATH`: they are executable and
     // carry a shebang, and this is how the suite's harness starts them. Or through `via`, a Node.js
     // script handed that path, which starts it as a harness of its own would.
-    const script = path.join(SCRIPTS, name);
-    const options = { cwd: appDir, env, detached: true };
-    const child =
-      via === undefined
-        ? spawn(script, [], options)
-        : spawn(process.execPath, [via, script], options);
+    const child = spawn(
+      via === undefined ? path.join(SCRIPTS, name) : process.execPath,
+      via === undefined ? [] : [via, path.join(SCRIPTS, name)],
+      { cwd: appDir, env, detached: true },
+    );
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout = keptTo(stdout, chunk)));
@@ -294,42 +297,6 @@ async function ownUrlScenarios(
   }
 }
 
-/**
- * A suite of a `next.config.ts` that Node.js loads itself is built with that loader, as Next.js's own CI
- * builds it; any other suite is built without, as every application is.
- */
-async function nativeConfigScenario(
-  deploymentId: string,
-  appDir: string,
-  env: NodeJS.ProcessEnv,
-): Promise<void> {
-  const host = await fakeHost(deploymentId);
-  try {
-    await bounded(DEPLOY_HOOK, appDir, {
-      ...env,
-      ARKOR_API_URL: `http://127.0.0.1:${String(host.port)}`,
-      JEST_SUITE_NAME:
-        'deploy:e2e:test/e2e/app-dir/next-config-ts-native-ts/export-default/next-config-ts-export-default-esm.test.ts',
-    });
-    const build = readFileSync(path.join(appDir, '.adapter-build.log'), 'utf8');
-    holds(
-      "a suite of a next.config Node.js loads itself is built with Node.js's loader",
-      build.includes('__NEXT_NODE_NATIVE_TS_LOADER_ENABLED: YES'),
-    );
-    holds('and with types transformed', build.includes('the build saw types transformed: YES'));
-  } finally {
-    host.close();
-  }
-}
-
-/** The shell's `NODE_OPTIONS` without the one a native-TS suite's build is given (`e2e-deploy.sh`). */
-function ordinaryNodeOptions(options = ''): string | undefined {
-  const kept = options
-    .split(/\s+/u)
-    .filter((option) => option !== '' && option !== '--experimental-transform-types');
-  return kept.length === 0 ? undefined : kept.join(' ');
-}
-
 /** A harness as Next.js's is one: it starts the hook it is handed, with a suite's variable on top. */
 const HARNESS = `
 import { spawnSync } from 'node:child_process';
@@ -416,7 +383,7 @@ async function suiteEnvScenario(
   }
 }
 
-async function main(): Promise<void> {
+async function main(groups: readonly CheckGroup[]): Promise<void> {
   const workDir = mkdtempSync(path.join(os.tmpdir(), 'upwind-deploy-tests-check-'));
   const appDir = path.join(workDir, 'application');
   mkdirSync(appDir);
@@ -442,6 +409,13 @@ async function main(): Promise<void> {
     NODE_OPTIONS: ordinaryNodeOptions(process.env['NODE_OPTIONS']),
     NEXT_E2E_TEST_TIMEOUT: undefined,
     ADAPTER_TEST_HOOK_STARTED_MS: undefined,
+    ADAPTER_TEST_INSTALL_MANAGER: undefined,
+    ADAPTER_TEST_CACHE: undefined,
+    // The hook sets them for a host's build only where a scenario asks for the cache, so the shell's
+    // are kept out: the checks of which host a build carries, and of what it leaves out of its
+    // Functions, would otherwise read the shell's.
+    UPWIND_CACHE_HOST_MODULE: undefined,
+    UPWIND_UNSHIPPED_OUTPUTS: undefined,
     ARKOR_API_URL: `http://127.0.0.1:${String(host.port)}`,
     ARKOR_API_TOKEN_FILE: tokenFile,
     ADAPTER_TEST_PROJECT_ID: 'p',
@@ -482,7 +456,7 @@ async function main(): Promise<void> {
       );
     }
   };
-  try {
+  const hostChecks = async (): Promise<void> => {
     const deployed = await hook(DEPLOY_HOOK);
     const deployedAt = performance.now();
     const logs = await hook('e2e-logs.sh');
@@ -625,23 +599,28 @@ async function main(): Promise<void> {
     );
 
     await ownUrlScenarios(deploymentId, appDir, env);
-    await nativeConfigScenario(deploymentId, appDir, env);
-    await suiteEnvScenario(deploymentId, appDir, env);
-    await lifecycleScenarios({
-      deploymentId,
-      workDir,
-      env,
-      deploy: (dir, hookEnv) => bounded(DEPLOY_HOOK, dir, hookEnv),
-      holds,
-    });
-    await workspaceScenario({
-      deploymentId,
-      workDir,
-      env,
-      deploy: (dir, hookEnv) => bounded(DEPLOY_HOOK, dir, hookEnv),
-      said: (error) => (error instanceof HookFailureError ? error.said : undefined),
-      holds,
-    });
+  };
+  const scenario = {
+    deploymentId,
+    appDir,
+    workDir,
+    env,
+    deploy: (dir: string, hookEnv: NodeJS.ProcessEnv) => bounded(DEPLOY_HOOK, dir, hookEnv),
+    said: (error: unknown) => (error instanceof HookFailureError ? error.said : undefined),
+    holds,
+  };
+  try {
+    if (groups.includes('host')) await hostChecks();
+    if (groups.includes('environment')) {
+      await nativeConfigScenario(scenario);
+      await suiteEnvScenario(deploymentId, appDir, env);
+    }
+    // End this fixture's lifetime before another fake host can reuse an earlier one's port.
+    rmSync(appDir, { recursive: true, force: true });
+    if (groups.includes('lifecycle-workspace')) await lifecycleScenarios(scenario);
+    if (groups.includes('install-manager')) await installManagerScenarios(scenario);
+    if (groups.includes('lifecycle-workspace')) await workspaceScenario(scenario);
+    if (groups.includes('environment')) await readinessScenario(holds);
   } finally {
     harness.kill();
     host.close();
@@ -650,4 +629,4 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+await main(selectCheckGroups(process.argv.slice(2)));

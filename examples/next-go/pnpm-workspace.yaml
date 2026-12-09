@@ -1,0 +1,4 @@
+packages: []
+# Keep the Go SDK at the path used by go.mod on every platform.
+nodeLinker: hoisted
+verifyDepsBeforeRun: false

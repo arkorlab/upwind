@@ -1,5 +1,8 @@
+import type { Route } from '@stayingupwind/core/bundle';
 import {
   FUNCTION_HEADER,
+  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  HEADER_RULES_AFTER_HEADER,
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   MIDDLEWARE_DONE_HEADER,
@@ -12,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppModule, NodeHandler, WebHandler } from '../src/app-module.ts';
 import { handleRequest } from '../src/handle.ts';
 import { decodeHandOff, encodeHandOff } from '../src/handoff.ts';
+import { invokeNodeHandler } from '../src/node-bridge.ts';
 import { withRoutingOf } from '../src/resolve-request.ts';
 import type { RoutedInput } from '../src/serve.ts';
 import { getStore, type Store } from '../src/store.ts';
@@ -134,6 +138,21 @@ function handle(app: AppModule, request: Request): Promise<Response> {
   });
 }
 
+/** Count rule-list allocations while the production router prepares its tables. */
+function countedRoutes(routes: readonly Route[]) {
+  let allocations = 0;
+  class RuleList extends Array<Route> {
+    constructor(length: number) {
+      super(length);
+      allocations += 1;
+    }
+  }
+  const values = new RuleList(0);
+  values.push(...routes);
+  allocations = 0;
+  return { values, allocations: () => allocations };
+}
+
 describe('the header rules ahead of the middleware, where the edge ran it', () => {
   beforeEach(() => {
     vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
@@ -144,6 +163,20 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it('avoids an intermediate rule-list allocation when routing keeps every rule', async () => {
+    const store = deployment();
+    const counted = countedRoutes(store.manifest.routing.beforeMiddleware);
+    store.manifest.routing.beforeMiddleware = counted.values;
+    vi.mocked(getStore).mockReturnValue(store);
+    const { app } = passing();
+    const response = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-target')).toBe('rule');
+    // Conversion to the router's shape and rewrite marking already make their two lists.
+    expect(counted.allocations()).toBeLessThanOrEqual(2);
   });
 
   it('leaves them out, and says so, where the edge judged them', async () => {
@@ -157,6 +190,80 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     expect(response.headers.get('x-changed')).toBeNull();
     expect(response.headers.get(HEADER_RULES_LEFT_HEADER)).toBe('1');
     expect(runs()).toBe(0);
+  });
+
+  it.each(['afterFiles', 'onMatch'] as const)(
+    'names the fields the %s rules actually set after the deferred rules',
+    async (phase) => {
+      const store = deployment();
+      const headers = {
+        'cache-control': 'public,max-age=31536000,immutable',
+        'x-later': phase,
+        'set-cookie': 'later=1; Path=/',
+      };
+      const to = phase === 'afterFiles' ? '/intermediate' : TARGET;
+      store.manifest.routing[phase] = [
+        {
+          sourceRegex: `^${to}$`,
+          headers,
+          ...(phase === 'afterFiles' && { destination: TARGET }),
+        },
+      ];
+      vi.mocked(getStore).mockReturnValue(store);
+      const { app, runs } = passing();
+
+      const response = await handle(app, fromTheEdge(RAN_AND_JUDGED, to));
+
+      expect(response.headers.get('cache-control')).toBe(headers['cache-control']);
+      expect(response.headers.get('x-later')).toBe(phase);
+      expect(response.headers.getSetCookie()).toStrictEqual([headers['set-cookie']]);
+      expect(response.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER)).toBe('1');
+      expect(response.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',')).toStrictEqual([
+        'cache-control',
+        'set-cookie',
+        'x-later',
+      ]);
+      expect(response.headers.get(HEADER_RULES_LEFT_HEADER)).toBe('1');
+      expect(runs()).toBe(0);
+    },
+  );
+
+  /** The edge takes the counted cookies off the end, to lay the middleware's and the rules' first. */
+  it('keeps the later rules’ cookies after the handler’s, as the block it counts', async () => {
+    const store = deployment();
+    store.manifest.routing.onMatch = [
+      { sourceRegex: `^${TARGET}$`, headers: { 'set-cookie': 'later=1; Path=/' } },
+    ];
+    vi.mocked(getStore).mockReturnValue(store);
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+      new Response('page', { headers: [['set-cookie', 'own=1; Path=/']] }),
+    );
+    const { app } = passing();
+
+    const response = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+
+    expect(response.headers.getSetCookie()).toStrictEqual(['own=1; Path=/', 'later=1; Path=/']);
+    expect(response.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER)).toBe('1');
+  });
+
+  it('replaces an application marker even when no later rule set a header', async () => {
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+      new Response('page', {
+        headers: {
+          [HEADER_RULES_AFTER_HEADER]: 'x-handler',
+          [HEADER_RULES_AFTER_COOKIE_COUNT_HEADER]: '999',
+          'x-handler': 'own',
+        },
+      }),
+    );
+    const { app } = passing();
+
+    const response = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+
+    expect(response.headers.get('x-handler')).toBe('own');
+    expect(response.headers.get(HEADER_RULES_AFTER_HEADER)).toBe('');
+    expect(response.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER)).toBe('0');
+    expect(response.headers.get(HEADER_RULES_LEFT_HEADER)).toBe('1');
   });
 
   /** What an edge from before it sends: the rules are laid here, as they always were. */
@@ -197,6 +304,9 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     expect(response.headers.get('location')).toBe(TARGET);
     expect(response.headers.get('x-changed')).toBeNull();
     expect(response.headers.get(HEADER_RULES_LEFT_HEADER)).toBe('1');
+    // Its destination for a body, and a `Refresh`, as Next.js's server answers a permanent redirect.
+    expect(response.headers.get('refresh')).toBe(`0;url=${TARGET}`);
+    await expect(response.text()).resolves.toBe(TARGET);
   });
 
   /**
@@ -209,7 +319,11 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
       route: TARGET,
       pathname: TARGET,
       url: TARGET,
-      headers: [['x-collected', 'routing']],
+      headers: [
+        ['x-collected', 'routing'],
+        [HEADER_RULES_AFTER_HEADER, 'x-collected'],
+        [HEADER_RULES_AFTER_COOKIE_COUNT_HEADER, '0'],
+      ],
     });
 
     const judged = await handle(app, fromTheEdge({ ...RAN_AND_JUDGED, [ROUTED_HEADER]: handOff }));
@@ -219,6 +333,8 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     );
 
     expect(judged.headers.get('x-collected')).toBe('routing');
+    expect(judged.headers.get(HEADER_RULES_AFTER_HEADER)).toBe('x-collected');
+    expect(judged.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER)).toBe('0');
     expect(judged.headers.get(HEADER_RULES_LEFT_HEADER)).toBe('1');
     expect(unjudged.headers.has(HEADER_RULES_LEFT_HEADER)).toBe(false);
   });

@@ -1,8 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 
+import { WEBSOCKET_RESPONSE_SYMBOL } from '@stayingupwind/core/next';
+import { isWebSocketUpgrade } from '@stayingupwind/core/request';
 import { handleAsNodeRequest } from 'cloudflare:node';
 
-import type { NodeHandler } from './app-module.ts';
+import { changesSomething, type InvokeInput, type Run } from './invocation.ts';
+import { sentAsEncoded, withHeadersChanged } from './reframe.ts';
 import { runWithTaskScheduler } from './tasks.ts';
 
 /**
@@ -20,46 +23,8 @@ import { runWithTaskScheduler } from './tasks.ts';
  * whatever object is handed to `handleAsNodeRequest`.
  */
 
-/**
- * The async context a handler runs in. The server's request event is its own context: what the
- * request established with `AsyncLocalStorage` before it crossed the loopback (its clock, its
- * platform hooks) is re-established around the handler by this.
- */
-export type Run = <T>(work: () => Promise<T>) => Promise<T>;
-
-/** How a handler that threw before it sent anything is answered, in place of plain text. */
-export type FailureAnswer = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
-
-export interface InvokeInput {
-  readonly handler: NodeHandler;
-  readonly request: Request;
-  /** Path and query the handler sees as `req.url` (after rewrites), defaulting to the request's. */
-  readonly url?: string | undefined;
-  readonly requestMeta: Record<string, unknown>;
-  readonly waitUntil: (promise: Promise<unknown>) => void;
-  readonly run?: Run | undefined;
-  /**
-   * The handler is expected to answer through a callback rather than the response (a render
-   * the platform captures): a response it did not commit is ended empty rather than left open.
-   */
-  readonly expectNoResponse?: boolean | undefined;
-  /** The route's own answer to a failure, when it has one: the Pages Router's error page. */
-  readonly onFailure?: FailureAnswer | undefined;
-  /**
-   * The status the response starts at, for a render that reads it: Next.js sets a not-found's 404
-   * before it renders the Pages Router's error page, whose `getInitialProps` reads the status off
-   * the response, and sends whatever status the response then has.
-   */
-  readonly status?: number | undefined;
-}
-
-/** The methods that ask for something and change nothing (RFC 9110, "Safe Methods"). */
-const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
-
-/** Whether a request with this method may change something: whether it is held to its end. */
-export function changesSomething(method: string): boolean {
-  return !SAFE_METHODS.has(method);
-}
+export type { FailureAnswer, InvokeInput, Run } from './invocation.ts';
+export { changesSomething } from './invocation.ts';
 
 /** A port on the Function's own loopback: nothing listens there but this server. */
 const BRIDGE_PORT = 18_080;
@@ -112,6 +77,8 @@ const CUT_AT_A_COMMA: ReadonlySet<string> = new Set([
 interface Dispatch {
   readonly input: InvokeInput;
   readonly url: string;
+  /** Present only for an upgrade: its native transport never enters Node's HTTP serializer. */
+  readonly upgrade?: { response?: Response };
 }
 
 interface BridgedRequest extends IncomingMessage {
@@ -286,14 +253,59 @@ function onRequest(req: IncomingMessage, res: ServerResponse): void {
   restoreHost(req, dispatch.input.request.url);
   settableSocket(req);
   singleRedirectLocation(res);
-  const handled = handle(dispatch, req, res);
-  // The handler held to its own end for a request that may change something: its response leaves
-  // as soon as its headers commit, and a handler that goes on after them — a `POST` API route that
-  // writes and then updates a database — would otherwise be cancelled with a client that went away
-  // (`function.ts`).
-  if (changesSomething(dispatch.input.request.method)) {
-    dispatch.input.waitUntil(handled);
+  if (dispatch.upgrade !== undefined) {
+    const upgrade = dispatch.upgrade;
+    Reflect.set(res, Symbol.for(WEBSOCKET_RESPONSE_SYMBOL), (response: Response): void => {
+      upgrade.response = withHeadersChanged(response, (headers) => {
+        for (const [name, value] of Object.entries(res.getHeaders())) {
+          if (value === undefined) continue;
+          headers.delete(name);
+          const fields = Array.isArray(value) ? value : [value];
+          for (const field of fields) {
+            headers.append(name, String(field));
+          }
+        }
+      });
+      // Finish only the internal HTTP invocation. Its response is replaced with the captured
+      // native handshake below; a WebSocket cannot pass through workerd's node:http serializer.
+      res.statusCode = HTTP_NO_CONTENT;
+      res.statusMessage = 'No Content';
+      res.end();
+    });
   }
+  const handled = handle(dispatch, req, res);
+  retainHandler(dispatch.input, res, handled);
+}
+
+/**
+ * Keep mutations from the start, and a safe request's work once its response ends normally.
+ * An open body already owns the request's lifetime. Retaining its handler then would keep an
+ * upstream event stream subscribed after its reader disconnects. A normal finish can still leave
+ * work behind it — a GET's error hook, for example — and retains that work before the response's
+ * reader can finish. A premature close earns no such lifetime.
+ */
+function retainHandler(input: InvokeInput, res: ServerResponse, handled: Promise<void>): void {
+  if (changesSomething(input.request.method) || res.writableFinished) {
+    input.waitUntil(handled);
+    return;
+  }
+  if (res.destroyed) return;
+  if (res.writableEnded) {
+    input.waitUntil(handled);
+    return;
+  }
+  function forget(): void {
+    res.off('finish', finished);
+    res.off('close', forget);
+  }
+  function finished(): void {
+    forget();
+    input.waitUntil(handled);
+  }
+  res.once('finish', finished);
+  res.once('close', forget);
+  // eslint-disable-next-line unicorn/prefer-await -- Remove listeners without awaiting the handler before returning the response.
+  handled.then(forget).catch(forget);
 }
 
 /**
@@ -327,8 +339,49 @@ class Bridge {
 
 const bridge = new Bridge();
 
+/**
+ * The reason workerd's `node:http` server gives a status nobody named: its `ServerResponse` starts
+ * with it, and a handler that never calls `writeHead` answers under it. Node.js's names the status's
+ * own reason (`STATUS_CODES`).
+ */
+const UNNAMED_REASON = 'unknown';
+
+/**
+ * The handler's answer as Node.js's server would send it. workerd's `node:http` server makes the
+ * `Response` with the default `encodeBody: 'automatic'`, under which workerd encodes a body to the
+ * `content-encoding` it goes out with; so a handler that compresses its own body and says so — a
+ * route that gzips its answer — went out compressed twice, and a client that decoded it once read
+ * gzip. Node.js's server writes the bytes as they are, and so does this: `'manual'` wherever the
+ * handler named a coding, the body untouched. And a reason nobody named is left unnamed, for the
+ * status's own to be sent in its place, as the answers made from this one keep its reason
+ * (`withHeadersChanged`). Any other answer is the one it was.
+ */
+function asWritten(response: Response): Response {
+  const coding = response.headers.get('content-encoding');
+  const coded = coding !== null && coding.trim().toLowerCase() !== 'identity';
+  const unnamed = response.statusText === UNNAMED_REASON;
+  if (!coded && !unnamed) {
+    return response;
+  }
+  // workerd's own member of `ResponseInit`, which the DOM's type does not know.
+  const init: ResponseInit & { readonly encodeBody?: 'manual' } = {
+    status: response.status,
+    ...(!unnamed && { statusText: response.statusText }),
+    headers: response.headers,
+    ...(coded && { encodeBody: 'manual' }),
+  };
+  const written = new Response(response.body, init);
+  return coded ? sentAsEncoded(written) : written;
+}
+
 export async function invokeNodeHandler(input: InvokeInput): Promise<Response> {
   const target = new URL(input.request.url);
-  const dispatch: Dispatch = { input, url: input.url ?? `${target.pathname}${target.search}` };
-  return handleAsNodeRequest(bridge.port(), input.request, undefined, dispatch);
+  const upgrade = isWebSocketUpgrade(input.request) ? {} : undefined;
+  const dispatch: Dispatch = {
+    input,
+    url: input.url ?? `${target.pathname}${target.search}`,
+    ...(upgrade !== undefined && { upgrade }),
+  };
+  const response = await handleAsNodeRequest(bridge.port(), input.request, undefined, dispatch);
+  return dispatch.upgrade?.response ?? asWritten(response);
 }

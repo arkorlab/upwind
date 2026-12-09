@@ -1,17 +1,21 @@
 import type { Prerender } from '@stayingupwind/core/bundle';
+import { rendersFormActionsWithResumeData } from '@stayingupwind/core/next';
 import { NEXT_ACTION_HEADER } from '@stayingupwind/core/request';
 
 import { nowMs } from './cache/clock.ts';
 import { currentGeneration } from './cache/current.ts';
 import { postponedOf } from './documents.ts';
 import { isDraftRequest } from './draft.ts';
-import { type Entry, entryFor } from './entries.ts';
+import { type Entry, entryFor, goHandlerOf } from './entries.ts';
 import { failureAnswer } from './error-pages.ts';
 import { descriptorFor } from './generations.ts';
+import { possibleServerAction } from './methods.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
 import type { Resolved } from './outputs.ts';
-import { baseRequestMeta, invokeEntry, type RoutedInput } from './serve.ts';
+import { pythonAnswer } from './python-route.ts';
+import { baseRequestMeta, invokeEntry, notFoundResponse, type RoutedInput } from './serve.ts';
 import {
+  hasGoRuntime,
   completedShell,
   entrypointKindOf,
   findShell,
@@ -97,6 +101,16 @@ async function answeredFrom(
   return own ?? ofClass;
 }
 
+/** Whether a post is an action whose re-render the page's postponed state is handed to. */
+function isActionHandedState(request: Request, store: Store): boolean {
+  if (request.headers.has(NEXT_ACTION_HEADER)) {
+    return true;
+  }
+  return (
+    possibleServerAction(request) && rendersFormActionsWithResumeData(store.manifest.nextVersion)
+  );
+}
+
 /**
  * The postponed state a server action's re-render is handed, for an App Router page with one: its
  * current generation's, else the build's shell's. Next.js re-renders the page after the action
@@ -105,6 +119,10 @@ async function answeredFrom(
  * postponed state for server actions when in minimal mode"). Rendered without it, the re-render
  * computed them afresh, and a value cached for the page changed under the action
  * (`resume-data-cache`, "should use RDC for server action re-renders").
+ *
+ * An action a form posted without JavaScript names none in its headers, and is handed the state
+ * only where the build's Next.js renders such a post whole with it
+ * (`rendersFormActionsWithResumeData`); an earlier one answered it with what follows the shell.
  *
  * None where the current generation rendered whole, and so has none: the page was answered from
  * that generation, and the build's state would hand the re-render what the regeneration replaced.
@@ -117,7 +135,7 @@ async function actionPostponedFor(
   resolved: Resolved,
 ): Promise<string | undefined> {
   if (
-    !input.request.headers.has(NEXT_ACTION_HEADER) ||
+    !isActionHandedState(input.request, store) ||
     entrypointKindOf(store, resolved.route) !== 'app-page' ||
     isDraftRequest(store, input.request)
   ) {
@@ -142,6 +160,11 @@ export async function serveWithBody(
   store: Store,
   resolved: Resolved,
 ): Promise<Response | undefined> {
+  if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
+    return serveGoRoute(input, resolved);
+  }
+  const python = pythonAnswer(input, store, resolved);
+  if (python !== undefined) return python;
   const rendered = await renderedBy(input, store, resolved);
   if (rendered === undefined) {
     return undefined;
@@ -162,4 +185,11 @@ export async function serveWithBody(
     run: input.run,
     onFailure,
   });
+}
+
+/** Go app routes are always dynamic. Each generated entry selects a handler by its build-time id. */
+export async function serveGoRoute(input: RoutedInput, resolved: Resolved): Promise<Response> {
+  const handler = await goHandlerOf(input, resolved.route);
+  if (handler === undefined) return notFoundResponse();
+  return invokeEntry(input, { kind: 'edge', handler }, resolved.url);
 }

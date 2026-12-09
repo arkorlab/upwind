@@ -54,6 +54,19 @@ export interface SplitOptions {
   readonly projects?: 'all' | 'opted-in' | undefined;
 }
 
+/** Routing support for hosts with or without JS size budgets. */
+export interface FunctionRoutingOptions {
+  readonly splitRouting?: boolean | undefined;
+  readonly split?: SplitOptions | undefined;
+}
+
+export function isolateWasmRoutes(
+  host: FunctionRoutingOptions | undefined,
+  project: ProjectSplit | undefined,
+): boolean {
+  return project !== false && (host?.split !== undefined || host?.splitRouting === true);
+}
+
 /** The host's options, refused at configuration rather than at the end of a build. */
 export function checkSplitOptions(options: SplitOptions | undefined): void {
   if (options === undefined) {
@@ -140,8 +153,16 @@ const MIDDLEWARE_ENTRY_ID = '/_middleware';
  * `basePath` as Next.js names every output and the runtime looks them up — and the middleware,
  * which a Function runs itself whenever the edge did not.
  */
-export function everyFunction(basePath: string): ReadonlySet<string> {
-  return new Set([MIDDLEWARE_ENTRY_ID, ...ERROR_PAGES.map((page) => `${basePath}${page}`)]);
+export function everyFunction(
+  basePath: string,
+  entries: readonly Entrypoint[],
+): ReadonlySet<string> {
+  const shared = new Set([MIDDLEWARE_ENTRY_ID, ...ERROR_PAGES.map((page) => `${basePath}${page}`)]);
+  // A Wasm Route Handler can have the same pathname as a fallback document. Only its owner ships it.
+  for (const entry of entries) {
+    if (entry.runtime === 'go' || entry.sourceLanguage === 'rust') shared.delete(entry.id);
+  }
+  return shared;
 }
 
 /** The Pages Router's kinds: its pages travel together (`unitsOf`). */
@@ -175,8 +196,10 @@ export interface SplitInput {
   /** What every Function carries besides its routes. */
   readonly base: readonly BasePart[];
   readonly projectDir: string;
+  readonly repoRoot?: string | undefined;
   readonly distDir: string;
   readonly budget: PlanBudget;
+  readonly reservedFunctions?: number | undefined;
 }
 
 /** A file's size, or nothing for one that is not there to weigh. */
@@ -361,7 +384,12 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
     pieces.push(name);
     weights.items.set(name, { bytes: await sizeOf(file), code: true });
   }
-  const read = tracedFiles([{ assets: route.assets }], input.projectDir, input.distDir);
+  const read = tracedFiles(
+    [{ assets: route.assets }],
+    input.projectDir,
+    input.distDir,
+    input.repoRoot,
+  );
   for (const file of read) {
     const name = `f:${file.name}`;
     pieces.push(name);
@@ -488,6 +516,7 @@ export async function planSplit(input: SplitInput): Promise<PlannedFunction[]> {
     items: weights.items,
     base: baseWeight(input, units, weights.items),
     budget: input.budget,
+    reservedFunctions: input.reservedFunctions,
   });
 }
 
@@ -522,7 +551,7 @@ export function placedEntrypoints(
  * it cannot place.
  */
 export function routesOf(
-  planned: PlannedFunction,
+  planned: Pick<PlannedFunction, 'name'>,
   routes: readonly RouteCode[],
   placements: ReadonlyMap<string, string>,
   every: ReadonlySet<string>,
@@ -629,7 +658,7 @@ export function buildSplitBudget(
   const asked = project.split !== undefined && project.split !== false;
   if (asked && options.functions?.split === undefined) {
     console.warn(
-      `@stayingupwind/adapter: ${project.file ?? 'the project'} asks for functions.split, which this host does not offer: every route stays in one Function`,
+      `@stayingupwind/adapter: ${project.file ?? 'the project'} asks for functions.split, but this host has no size-based split budgets`,
     );
   }
   return splitBudget(options.functions?.split, project.split);

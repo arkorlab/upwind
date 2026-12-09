@@ -13,35 +13,103 @@ const config: KnipConfig = {
   workspaces: {
     // `playwright` is installed and run inside the Next.js checkout the deploy-tests workflow makes,
     // which is not a dependency of this repository and never will be.
-    '.': { ignoreBinaries: ['playwright'] },
-    'packages/adapter': {},
+    '.': {
+      ignoreBinaries: ['playwright'],
+      // CI invokes the pinned official native fixture control directly.
+      entry: ['tools/native-addon-next-ci.mts'],
+    },
+    // The native server and the Rust route's Webpack loader are loaded by generated paths.
+    // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
+    // it writes, not by a module of its own.
+    'packages/adapter': {
+      entry: ['src/native/server.ts', 'src/rust-routes/webpack-wasm-loader.mjs'],
+      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres'],
+    },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement
     // as the SDK below, and named here for the same reason.
     'packages/auth': { entry: ['src/{index,next,client}.ts'] },
     'packages/core': {},
+    'packages/host': {},
+    'packages/deploy': {},
+    // `cloudflare:workers` and `cloudflare:test` are the Workers runtime's own, not npm packages.
+    'packages/cache': {
+      // The native file-safety regression creates a FIFO with the host's own utility.
+      ignoreBinaries: ['mkfifo'],
+      ignoreDependencies: ['cloudflare'],
+    },
+    'packages/edge': { ignoreDependencies: ['cloudflare', 'arkor'] },
+    // A local stack's Workers are bundled by path (`bundleWorker`), so nothing imports them; `cloudflare:*`
+    // is the Workers runtime's own.
+    'packages/local': {
+      entry: ['src/workers/{agent,edge,outbound}.ts'],
+      ignoreDependencies: ['cloudflare'],
+    },
     // `templates/` is what this package copies, not what it runs: files nothing imports, on purpose.
     'packages/create-upwind': { ignore: ['templates/**'] },
     // `arkor:*` are the modules the adapter generates beside the runtime and resolves for it;
     // `cloudflare:*` are the Workers runtime's own. Neither is an npm package.
-    'packages/runtime': { ignoreDependencies: ['cloudflare', 'arkor'] },
-    // Six entry points, and `exports` names the `dist` they are built into — so the sources behind
+    'packages/runtime': {
+      // The native compiler selects these through build-time aliases rather than source imports.
+      entry: ['src/native/{function,environment,cache-host}.ts'],
+      ignoreDependencies: ['cloudflare', 'arkor'],
+    },
+    // `exports` names the `dist` the SDK entry points are built into — so the sources behind
     // them are named here rather than looked for through files this has not built.
     'packages/sdk': {
-      entry: ['src/{index,db,kv,blob,durable-object,ai}.ts', 'scripts/check-ai-types.ts'],
+      entry: [
+        'src/{index,db,kv,blob,durable-object,ai,service,websocket,errors}.ts',
+        'scripts/check-ai-types.ts',
+        'test/consumer-types/errors.ts',
+        'test/consumer-types/logs.ts',
+        'test/consumer-types/service.ts',
+        'test/consumer-types/websocket.ts',
+      ],
     },
     // Reached by path rather than by import: it is the module `upwind build` tells the processes
     // below it to `--import`, so nothing in this repository imports it and `bin` does not lead there.
-    'packages/upwind': { entry: ['src/resources/entry.ts'] },
+    'packages/upwind': {
+      // The Workers a deploy ships are bundled by path, so each is an entry of its own.
+      entry: [
+        'src/resources/entry.ts',
+        'src/websocket-dev.ts',
+        'src/deploy/workers/{agent,edge}.ts',
+      ],
+      // Imported by `@stayingupwind/local`, which the command's `dist` bundles, and kept out of that
+      // bundle for the Public Suffix List it carries: the command installs it instead.
+      ignoreDependencies: ['tldts'],
+    },
     'tools/benchmark': { entry: ['src/main.ts', 'src/publish.ts'] },
-    // The readers are started as child processes by path, so nothing here imports them.
-    'tools/deploy-tests': { entry: ['src/read-env.ts', 'src/read-suite-env.ts'] },
-    'tools/next-matrix': {},
-    'tools/vocabulary': {},
+    // The readers, and the server a local target serves a fixture with, are started as child
+    // processes by path, so nothing here imports them.
+    'tools/deploy-tests': {
+      entry: [
+        'src/read-env.ts',
+        'src/read-suite-env.ts',
+        'src/install-npm.ts',
+        'src/serve-cloudflare.ts',
+        'src/runner-watchdog.ts',
+      ],
+      // Local release-verification fixtures use the host's GnuPG installation.
+      ignoreBinaries: ['gpg', 'gpgconf'],
+    },
+    // The lifetime control is run directly by CI, beside the Next.js matrix runner.
+    'tools/next-matrix': { entry: ['src/node-handler-lifetime.ts'] },
+    // The file-safety regression creates a FIFO with the host's own utility.
+    'tools/vocabulary': { ignoreBinaries: ['mkfifo'] },
   },
   // Applications the matrix builds with a Next.js of their own, not code of this repository's — and
   // the site, which is an application too: its own project, its own lockfile, and its own install of
   // the published packages, none of which this workspace's dependency graph knows anything about.
-  ignore: ['fixtures/**', 'web-site/**'],
+  ignore: [
+    'fixtures/**',
+    'web-site/**',
+    'examples/next-go/**',
+    'examples/next-rust/**',
+    // Pinned public compiler inputs are copied into an isolated CI project with its own install.
+    'tools/native-pages-handler-profile/fixture/**',
+    // Cases copied out of Next.js's own suite, which the deploy tests write into its checkout.
+    'tools/deploy-tests/supplements/**',
+  ],
 };
 
 export default config;

@@ -2,16 +2,17 @@
 
 The code a deployment's Function is: it answers a request out of what `next build` produced, through
 the routing tables, the middleware and the prerenders the bundle carries. It holds the parts of serving a Next.js
-application that are the same whoever hosts it. The deployment runtime requires `nodejs_compat`, and the adapter builds every Function — the application's and its middleware's — to run with `global_fetch_strictly_public` as well, so that a `fetch()` to a hostname of the zone it is served from goes out the front door and reaches whatever answers there, the application itself included.
+application that are the same whoever hosts it. On Workers the deployment runtime requires `nodejs_compat`, and the adapter builds every Function — the application's and its middleware's — to run with `global_fetch_strictly_public` as well, so that a `fetch()` to a hostname of the zone it is served from goes out the front door and reaches whatever answers there, the application itself included. The opt-in [native Node target](../../README.md#run-on-native-nodejs) selects its transport and bootstrap at build time and needs no Cloudflare runtime.
 
 You do not install this to use it. `@stayingupwind/adapter` resolves it to a path and bundles it into
 each Function it builds, which is why it is published as TypeScript sources with no build step of its
 own, and why it must stay a package on disk rather than be inlined into the adapter.
 
-| Subpath        | What it is                                                                                                                                      |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `./function`   | The entry: one default export with `fetch` for the deployment runtime                                                                           |
-| `./cache-host` | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
+| Subpath            | What it is                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `./function`       | The entry: one default export with `fetch` for the deployment runtime                                                                           |
+| `./cache-host`     | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
+| `./database-pools` | What the adapter hands an application in place of `postgres` and `pg`: their module-scope clients, served one per request                       |
 
 ## What the adapter has to supply
 
@@ -115,10 +116,18 @@ resume or a regeneration naming another's route is answered so before anything i
 routing back, the Function that holds the route serves it without routing it again: the middleware
 has run, and what it decided travels with the request.
 
-A resume is the one exchange worth naming here. The edge serves the build's shell and asks the
+Two exchanges are worth naming here. In a resume, the edge serves the build's shell and asks the
 Function for the rest of the document, which comes back as the postponed part alone — so the visitor
 is not sent the shell twice. A route that cannot resume one (an entrypoint on the edge runtime never
 can) is not among the shells an edge is told it may serve.
+
+In a capture (`x-arkor-capture`, `capture-invoke.ts`), the edge names an App Router page's route as
+a regeneration does, and the page is rendered as a regeneration renders it — statically, handed
+nothing of the visitor's — but the Function answers with what the render made, as JSON
+(`CaptureAnswer` in `@stayingupwind/core`'s `./paas`), rather than with the page, and keeps none of
+it: no lease, no upload, no record, no value of the data cache, no invalidation. The render runs
+within the request, so what the application reads of the request for itself — its headers, through
+the request context below — is that request's own.
 
 ## What libraries find on the global
 

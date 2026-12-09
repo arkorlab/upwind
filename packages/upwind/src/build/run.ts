@@ -4,11 +4,18 @@ import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { UPWIND_LOCAL_RESOURCES_ENV } from '@stayingupwind/core/paas';
+import {
+  UPWIND_BUILD_SPLIT_ROUTING_ENV,
+  UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_LOCAL_RESOURCES_ENV,
+} from '@stayingupwind/core/paas';
 
 import { prepareAuth } from '../auth/prepare.ts';
+import { cacheHostModuleFor } from '../deploy/cache-host.ts';
+import { shippedCacheHost } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
 import { resolveFromProject } from '../dev/next-app.ts';
+import { moduleVersion, ownVersion } from '../manifest.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
 import type { BuildOptions } from './args.ts';
 
@@ -148,8 +155,104 @@ function isVercelsOwnBuild(): boolean {
   return vercel !== undefined && vercel !== '';
 }
 
+/**
+ * How a build is run, where it is not `upwind build`'s own: `upwind deploy` builds the same way,
+ * with three differences it asks for here.
+ */
+export interface BuildRun {
+  /** The environment the build inherits; this process's own when absent. */
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  /** Variables set for this build alone, over everything else it is given. */
+  readonly extraEnv?: Readonly<Record<string, string>> | undefined;
+  /**
+   * A build for `upwind deploy`: the adapter always, even on Vercel, since the bundle is the whole
+   * point; and no storage while prerendering, so that no page of a deployment is rendered from a
+   * development database.
+   */
+  readonly forDeploy?: boolean | undefined;
+}
+
+/**
+ * `upwind build`: the build, and then this process ends as the build did.
+ */
 export async function runBuild(options: BuildOptions): Promise<never> {
-  const vercel = isVercelsOwnBuild();
+  process.exit(await spawnBuild(options));
+}
+
+/**
+ * The runtime cache's host, named to the project's own adapter: every Function the build makes
+ * then carries it, as a deployment's does. Where a cache is bound — `upwind preview`, `upwind
+ * deploy` — it reads and writes that cache; where none is, it does nothing (`createCacheHost`
+ * answers no cache), so the bundle a host without a cache serves is what it was.
+ *
+ * Nothing where the adapter is not the project's own — one `NEXT_ADAPTER_PATH` names reads no
+ * environment and names its own host — nor where a host is named already, by the environment or by
+ * the run itself (`upwind deploy`'s build, `run.extraEnv`). Nor, said, where the adapter is of
+ * another version than this command: the host is this command's, built against its runtime, and a
+ * build bundles it with the adapter's — a build that ran before a host was named should not stop
+ * running for one, and a preview or a deploy refuses the two apart regardless.
+ */
+export async function cacheHostEnv(
+  projectDir: string,
+  adapter: string | undefined,
+  run: BuildRun,
+): Promise<Record<string, string>> {
+  const named = (process.env[ADAPTER_PATH_ENV] ?? '') !== '';
+  const hosted = ((run.env ?? process.env)[UPWIND_CACHE_HOST_MODULE_ENV] ?? '') !== '';
+  if (
+    adapter === undefined ||
+    named ||
+    hosted ||
+    run.extraEnv?.[UPWIND_CACHE_HOST_MODULE_ENV] !== undefined
+  ) {
+    return {};
+  }
+  const [adapterVersion, version] = await Promise.all([moduleVersion(adapter), ownVersion()]);
+  if (adapterVersion === undefined || adapterVersion !== version) {
+    console.warn(
+      `upwind: ${ADAPTER_PACKAGE} ${adapterVersion ?? '(unknown version)'} is installed, and this is upwind ${version ?? '(unknown version)'}, so the Functions are built without the runtime cache's host — install the same version of both`,
+    );
+    return {};
+  }
+  const host = await cacheHostModuleFor(await shippedCacheHost(), projectDir, adapter);
+  return {
+    [UPWIND_CACHE_HOST_MODULE_ENV]: host,
+    // A config-only native selection may remove this auto-host before workers inherit it.
+    UPWIND_BUILD_CACHE_HOST_MODULE: host,
+  };
+}
+
+async function buildAdapterEnv(
+  projectDir: string,
+  adapter: string | undefined,
+  native: boolean,
+  run: BuildRun,
+): Promise<Record<string, string>> {
+  if (adapter === undefined) return { [ADAPTER_PATH_ENV]: '' };
+  if (native) return { [ADAPTER_PATH_ENV]: adapter };
+  // The CLI's Workers deploy and preview both route to the owning app Function.
+  const own =
+    (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
+  return {
+    [ADAPTER_PATH_ENV]: adapter,
+    ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
+    ...(run.forDeploy !== true && storageEnv(projectDir)),
+    ...(await cacheHostEnv(projectDir, adapter, run)),
+  };
+}
+
+/** The project's own `next build`, with the adapter named; what it exits with. */
+export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Promise<number> {
+  const inherited = run.env ?? process.env;
+  const target =
+    options.target ?? run.extraEnv?.['UPWIND_BUILD_TARGET'] ?? inherited['UPWIND_BUILD_TARGET'];
+  if (target === 'node' && run.forDeploy === true) {
+    throw new Error(
+      'a native Node artifact is started with `upwind start`, not uploaded as Workers',
+    );
+  }
+  const native = target === 'node';
+  const vercel = run.forDeploy !== true && !native && isVercelsOwnBuild();
   if (vercel) {
     // Said rather than done quietly: what makes this command different from `next build` is the
     // adapter, and a run that names none has to be a run that says why. It says what *this* does and
@@ -183,10 +286,9 @@ export async function runBuild(options: BuildOptions): Promise<never> {
   // before anything else: this process cannot publish it for them, and the one that renders pages is
   // where an application asks for it (`storageEnv`, `resources/entry.ts`). Both together or neither:
   // storage is published for an adapter to bind, and a build with no adapter has nothing to bind it.
-  const adapterEnv =
-    adapter === undefined
-      ? { [ADAPTER_PATH_ENV]: '' }
-      : { [ADAPTER_PATH_ENV]: adapter, ...storageEnv(options.projectDir) };
+  //
+  // And the runtime cache's host, for the adapter to bundle into every Function (`cacheHostEnv`).
+  const adapterEnv = await buildAdapterEnv(options.projectDir, adapter, native, run);
   // Before the child, because the route it mounts has to be on disk when Next.js reads `app`. This
   // runs for a Vercel build too: what that build must not have is upwind's adapter and upwind's
   // storage, and a route the project would need either way is neither of those — leaving it out
@@ -200,7 +302,13 @@ export async function runBuild(options: BuildOptions): Promise<never> {
   // a shell.
   const child = spawn(process.execPath, [command, 'build', options.projectDir], {
     cwd: options.projectDir,
-    env: { ...process.env, ...adapterEnv, ...authEnv },
+    env: {
+      ...inherited,
+      ...adapterEnv,
+      ...authEnv,
+      ...run.extraEnv,
+      ...(options.target !== undefined && { UPWIND_BUILD_TARGET: options.target }),
+    },
     stdio: 'inherit',
   });
   // A signal this process is sent is the build's too. Without this, a `kill` on `upwind build` would
@@ -222,7 +330,7 @@ export async function runBuild(options: BuildOptions): Promise<never> {
     // failure of this one.
     await once(child, 'exit');
     // A build that ended on a signal chose no code of its own, and produced nothing: a failure.
-    process.exit(child.exitCode ?? 1);
+    return child.exitCode ?? 1;
   } finally {
     process.off('SIGINT', onInterrupt);
     process.off('SIGTERM', onTerminate);

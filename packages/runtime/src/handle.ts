@@ -9,26 +9,33 @@ import {
   RESUME_PRERENDER_HEADER,
   ROUTED_HEADER,
 } from '@stayingupwind/core/paas';
+import { isWebSocketUpgrade } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
+import { withheldOf } from './answers.ts';
 import { nowMs } from './cache/clock.ts';
-import { requestContextFor } from './cache/context.ts';
+import { type RequestContext, requestContextFor } from './cache/context.ts';
 import { catchUpWithScope } from './cache/pulls.ts';
+import { asksForCapture, handleCapture, keptByNobody } from './capture-invoke.ts';
+import { decidedApart, delivered, handedOn } from './delivery.ts';
 import {
+  blockingMetadataFirst,
   crawlerWantsWholePage,
   documentFromBuild,
   notFound,
+  noteWithheld,
   postponedOf,
+  afterRouting,
   staticFileResponse,
 } from './documents.ts';
 import { deferredEntryFor, entryFor, hasEntry } from './entries.ts';
 import { failureAnswer } from './error-pages.ts';
+import { servedOrOtherwise } from './generation-fallback.ts';
 import {
   handleDetached,
   handleForeground,
   outcomeOn,
   regenerateMode,
-  serveFromGeneration,
   withBackgroundRegeneration,
 } from './generations.ts';
 import {
@@ -38,9 +45,11 @@ import {
   requestChanges,
   type Routed,
 } from './handoff.ts';
+import { openImageCache } from './image-cache.ts';
 import {
   applicationHosts,
   fetchRemoteSource,
+  imageCacheInputOf,
   imageFallback,
   sourceRequest,
   sourceResponse,
@@ -50,11 +59,12 @@ import {
   edgeRewriteStatusOf,
   hasBody,
   isRscRequest,
-  wantsBlockingMetadata,
+  withoutRouteParameterKeys,
 } from './incoming.ts';
 import { isRead, methodNotAllowed, readsOnly } from './methods.ts';
 import { answerMiddlewareOnly, MIDDLEWARE_ENTRY_ID } from './middleware-invoke.ts';
 import { type Resolved, servePagesData, serveRouteHandler, serveRsc } from './outputs.ts';
+import { documentGenerationSource } from './pages-fallback.ts';
 import {
   misdirected,
   misdirectedAhead,
@@ -65,10 +75,12 @@ import {
 import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
-import { resumeUrlOf } from './route-parameters.ts';
+import { resumeParametersOf, resumeUrlOf } from './route-parameters.ts';
+import { withRoutingHeaders } from './routing-headers.ts';
 import {
   askedOf,
   landedRoute,
+  noteLaterHeaderRules,
   parametersDecode,
   redirectedBeforeRouting,
   redirectResponse,
@@ -77,10 +89,10 @@ import {
   undecodedResponse,
   withHeaderRulesLeft,
   withRewriteStatus,
-  withRoutingHeaders,
 } from './routing.ts';
 import { carriesResumeState, handleRuntimeResume } from './runtime-resume.ts';
 import {
+  answeredAtMiss,
   externalRewrite,
   type HandleInput,
   HTTP_NOT_FOUND,
@@ -94,14 +106,8 @@ import {
   withoutBody,
   withWritesLanded,
 } from './serve.ts';
-import {
-  completedShell,
-  entrypointKindOf,
-  findShell,
-  generationPathname,
-  getStore,
-  type Store,
-} from './store.ts';
+import { sourceInput } from './source-input.ts';
+import { entrypointKindOf, findShell, getStore, type Store } from './store.ts';
 import { unrouted } from './unrouted.ts';
 import { renderedBy, serveWithBody } from './with-body.ts';
 
@@ -114,6 +120,8 @@ import { renderedBy, serveWithBody } from './with-body.ts';
  * - regenerate: the edge served a stale generation, or had none valid to serve, and asks for a
  *   new one — after a resume, in the foreground, or on its own;
  * - resume: the edge served a shell, the build's or a generation's, and wants the rest;
+ * - capture: the edge wants a page rendered as a regeneration renders it, and what the render made
+ *   handed back rather than the page, with none of it kept here (`capture-invoke.ts`);
  * - everything else: a full request, routed as Next.js would, with a shell streamed ahead of its
  *   resume whenever the build or the cache holds one.
  *
@@ -155,6 +163,7 @@ async function handleResume(
     handler: entry.handler,
     postponed: postponedOf(store, prerender),
     url: resumeUrlOf(store, prerender.route, input.request),
+    params: resumeParametersOf(store, prerender.route, input.request),
   });
 }
 
@@ -174,42 +183,33 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   const shell = findShell(store, resolved.route, resolved.pathname);
   // A partially prerendered page streams its metadata after the shell. Next.js bypasses the shell
   // for a visitor it sends blocking metadata to and renders the page whole
-  // (`shouldForceDynamicPPRRender`, in the page's handler), so the handler is asked for it.
-  if (
-    shell?.postponed !== undefined &&
-    wantsBlockingMetadata(input.request, store.manifest.config.htmlLimitedBots)
-  ) {
+  // (`shouldForceDynamicPPRRender`, in the page's handler), so the handler is asked for it
+  // (`blockingMetadataFirst`). Not where the build left that bypass out of its routes
+  // (`htmlLimitedBotPrerenders`, Next.js 16.5): such a visitor is served the stored document like
+  // anyone else, and the page is rendered whole for it only where the document went out without its
+  // metadata (`withheldOf`), or where the edge says it withheld one (`noteWithheld`) — the list
+  // run only then, and as Next.js runs it. The bundle decides, whatever the edge in front
+  // of it knows: an edge, or a host, from before the field passes every such visitor on, and it is
+  // answered here.
+  if (blockingMetadataFirst(input, store, shell)) {
     return invokeEntry(input, entry, resolved.url, {
       onFailure: failureAnswer(store, entry, resolved.route),
     });
   }
-  const crawled =
-    shell !== undefined && crawlerWantsWholePage(store, shell, resolved, input.request);
-  if (shell !== undefined && entry.kind === 'node') {
-    const pathname = generationPathname(shell, resolved.pathname);
-    const built = shell.body !== undefined && !crawled && pathname === shell.pathname;
-    const current = await serveFromGeneration(
-      input,
-      store,
-      {
-        // The route the build filed the shell under, which its entry is keyed by: a locale's
-        // route of an application with `i18n` finds the page's (`findShell`). A member of a route
-        // that blocks is kept under the shell it completes to, where the build keys the route's
-        // entries on some of its parameters (`completedShell`), and under its own pathname else.
-        route: shell.route,
-        pathname: crawled ? completedShell(shell, resolved.pathname) : pathname,
-        url: resolved.url,
-        representation: 'html',
-        onMiss: built ? 'build' : 'render',
-      },
-      entry.handler,
-    );
-    if (current !== undefined) {
-      return current;
-    }
-  }
+  const withheld = withheldOf(input, store);
   // Nothing kept the render; `documentFromBuild` answers a crawler with one all the same.
-  return documentFromBuild(input, store, resolved, { entry, status: HTTP_OK });
+  const fromBuild = (): Promise<Response> =>
+    documentFromBuild(input, store, resolved, { entry, status: HTTP_OK, withheld });
+  if (shell === undefined || entry.kind !== 'node') {
+    return fromBuild();
+  }
+  const crawled = crawlerWantsWholePage(store, shell, resolved, input.request);
+  const generated = documentGenerationSource(store, shell, resolved, crawled);
+  const source = withheld === undefined ? generated : { ...generated, withheld };
+  return servedOrOtherwise(input, store, { source, handler: entry.handler }, async (renderLeft) => {
+    const built = await fromBuild();
+    return renderLeft ? answeredAtMiss(built) : built;
+  });
 }
 
 /**
@@ -233,7 +233,11 @@ async function serveImageSource(
     return fallback.response;
   }
   const { params } = fallback;
-  const { method } = request;
+  // Looked up before its source is asked for, where the target keeps images (`image-cache.ts`).
+  const opening = openImageCache(imageCacheInputOf(input, store.manifest, params, images));
+  const slot = opening === undefined ? undefined : await opening;
+  if (slot?.hit !== undefined) return slot.hit;
+  const keep = slot?.keep;
   if (fallback.kind === 'remote') {
     const remote = await fetchRemoteSource({
       href: params.href,
@@ -242,20 +246,20 @@ async function serveImageSource(
     });
     return remote.kind === 'refused'
       ? remote.response
-      : sourceResponse({ source: remote.response, params, images, internal: false, method });
+      : sourceResponse({ source: remote.response, params, images, internal: false, request, keep });
   }
   const source = sourceRequest(request, params.href);
   // Routed already, by the Function that handed the image here: answered from there.
   if (routed.source !== undefined) {
     source.headers.set(ROUTED_HEADER, routed.source);
   }
-  const answered = await handleFull({ ...input, request: source, initURL: source.url }, store);
+  const answered = await handleFull(sourceInput(input, source), store);
   // A source another app Function holds is that Function's to fetch: the request for the image goes
   // there whole, and its source is local when it arrives (`answerResolved`).
   if (misdirectedTo(answered) !== undefined) {
     return answered;
   }
-  return sourceResponse({ source: answered, params, images, internal: true, method });
+  return sourceResponse({ source: answered, params, images, internal: true, request, keep });
 }
 
 /**
@@ -264,8 +268,18 @@ async function serveImageSource(
  * (`withHeaderRulesLeft`) — the Function that handed a request over left them out of the routing it
  * hands over, as the same request's headers told it to — and a redirect ahead of routing carries
  * none to leave out.
+ *
+ * Its query goes on without the keys Next.js reads a route parameter from, which only routing
+ * writes (`withoutRouteParameterKeys`): nothing after this — the middleware, routing, a handler — is
+ * handed a client's. A client's own request comes here rid of them already, as it came in
+ * (`handleRequest`), and goes on as the same request; one routed within it — an image's source,
+ * named in the image's query — is rid of them here. Neither the edge nor the runtime sends one here
+ * of its own: a render of a page by its path alone — a regeneration, a resume — hands the handler its
+ * URL directly, and a Function that routed a request for another carries the URL routing came to in
+ * the hand-off (`ROUTED_HEADER`), not in the request's.
  */
-async function handleFull(input: RoutedInput, store: Store): Promise<Response> {
+async function handleFull(given: RoutedInput, store: Store): Promise<Response> {
+  const input = withoutRouteParameterKeys(given);
   const url = new URL(input.request.url);
   const handedOff = input.request.headers.get(ROUTED_HEADER);
   if (handedOff !== null) {
@@ -321,10 +335,18 @@ async function routeAndServe(
     trace,
   });
   settleRewrittenPath(routed.resolvedHeaders, requestHeaders, url, trace.rewrite);
+  noteLaterHeaderRules(routed, edgeJudgesHeaderRules(input.request.headers));
   if (routed.middlewareResponded === true && trace.response !== undefined) {
     // The middleware's own answer may be streaming its side of the body back: that side stays.
     dropHandlerBody();
     return trace.response;
+  }
+  // The request as a middleware that ran handed it on, which an answer to it may have been told by
+  // as much as by what the client sent: a host that answers by the edge's rules judges both, as the
+  // edge does (`handedOn`). Not the middleware's own answer above, which the edge judges by the
+  // client's alone.
+  if (trace.requestHeaders !== undefined) {
+    handedOn(request, trace.requestHeaders);
   }
   // A middleware that ran may still read its side after routing — work it left to `waitUntil` —
   // and that side holds no more than a proxy may read, so it stays. One that never ran leaves the
@@ -352,6 +374,11 @@ async function routeAndServe(
       // request's own, which the request hands over as it is copied.
       ...(bodies.handler !== request.body && { body: bodies.handler, duplex: 'half' }),
     }),
+    // What this routing came to, each set whatever the input said: a request routed within another
+    // — an image's source — is not the outer one's, and its middleware may not have run for it.
+    middlewareRan: trace.invoked ? true : undefined,
+    middlewareHeaders: trace.invoked ? trace.responseHeaders : undefined,
+    askedHeaders: requestHeaders,
   };
   if (routed.externalRewrite !== undefined) {
     return withRoutingHeaders(
@@ -423,14 +450,24 @@ async function answerResolved(
   const { images } = store.manifest.config;
   if (images !== undefined && routed.image) {
     const image = await serveImageSource(forwarded, store, images, routed);
-    return misdirectedTo(image) === undefined ? withRoutingHeaders(image, routed.headers) : image;
+    // Handed on as it came where its source is another Function's: the hand-off knows the answer
+    // itself (`misdirectedTo`), which one made again for the mark would not be (coderabbit).
+    return misdirectedTo(image) === undefined
+      ? withRoutingHeaders(decidedApart(image), routed.headers)
+      : image;
   }
-  return withRewriteStatus(
-    store,
-    resolved.route,
-    withRoutingHeaders(await serveResolved(forwarded, store, resolved, url), routed.headers),
-    routed.status,
+  // The status this routing named, and the headers it collected: never an outer request's.
+  const asked: RoutedInput = {
+    ...forwarded,
+    parameters: resolved.parameters,
+    rewriteStatus: routed.status,
+    routingHeaders: routed.headers,
+  };
+  const answer = withRoutingHeaders(
+    await serveResolved(asked, store, resolved, url),
+    routed.headers,
   );
+  return afterRouting(asked, withRewriteStatus(store, resolved.route, answer, routed.status));
 }
 
 /**
@@ -449,7 +486,7 @@ async function serveHandedOff(
   if (handOff === undefined) {
     return new Response('the routing handed over does not read', { status: HTTP_BAD_REQUEST });
   }
-  const resolved: Resolved = { route: handOff.route, pathname: handOff.pathname, url: handOff.url };
+  const resolved: Resolved = handOff;
   const owner = ownerOfResolved(store, resolved);
   if (owner !== undefined) {
     return misdirected(owner, input.request.body, value);
@@ -486,7 +523,7 @@ async function serveResolved(
     const status = staticFileStatus(resolved.route, store.manifest.config.basePath);
     const answer = await staticFileResponse(input, store, file, status);
     if (answer !== undefined) {
-      return answer;
+      return decidedApart(answer);
     }
   }
   if (hasBody(request.method)) {
@@ -536,9 +573,16 @@ async function routeRequest(input: RoutedInput): Promise<Response> {
     return new Response('middleware function', { status: HTTP_NOT_FOUND });
   }
   const store = getStore();
+  // A handshake is always decided by this request's route, never an HTTP generation, capture or
+  // resume protocol. Routing and middleware still decide which route may accept it.
+  if (isWebSocketUpgrade(request)) return handleFull(input, store);
   const elsewhere = misdirectedAhead(store, request);
   if (elsewhere !== undefined) {
-    return elsewhere;
+    return asksForCapture(request) ? keptByNobody(elsewhere) : elsewhere;
+  }
+  // Ahead of every mode that may keep something: a capture keeps nothing, whatever else it says.
+  if (asksForCapture(request)) {
+    return handleCapture(input, store);
   }
   const mode = regenerateMode(request);
   if (mode === 'detached') {
@@ -562,12 +606,46 @@ async function routeRequest(input: RoutedInput): Promise<Response> {
   if (prerenderId !== null || carriesResumeState(request)) {
     return handleAnyResume(input, store, prerenderId);
   }
-  return handleFull(input, store);
+  return handleFull(noteWithheld(input, store), store);
 }
 
-export async function handleRequest(handled: HandleInput): Promise<Response> {
+/**
+ * What `routed` comes to, once the host has recorded what the request invalidated, or the bound of
+ * each invalidation from when the request asked for it has gone by (`InvalidatedTags`,
+ * `INVALIDATIONS_RECORDED_WITHIN_MS`) — its headers not before then: whoever made the request moves
+ * on once they come. A Server Action's render goes on while the host records what the action
+ * invalidated (`invalidateOnce`, in `cache/handlers.ts`), so what is waited for here is what is left
+ * of that bound once the render has answered, not the bound again; and a render that failed waits
+ * too: its failure is answered with what the request invalidated as well (`function.ts`), as the
+ * change the action made stands whatever became of its render.
+ */
+async function onceRecorded(context: RequestContext, routed: Promise<Response>): Promise<Response> {
+  try {
+    return await routed;
+  } finally {
+    await context.invalidated.recorded(INVALIDATIONS_RECORDED_WITHIN_MS);
+  }
+}
+
+/**
+ * Answer a request a deployment's Function was handed: in the context it runs in (`run`) — its
+ * clock, its `waitUntil`, what it invalidates and writes — brought up to where its scope's tags
+ * stand first (`catchUpWithScope`), routed, and answered once what it invalidated is recorded
+ * (`onceRecorded`), telling the edge what it invalidated at once, with the end of its body held for
+ * the cache writes it handed over (`withWritesLanded`).
+ *
+ * Its query is rid of the keys Next.js reads a route parameter from as it comes in
+ * (`withoutRouteParameterKeys`), and it is one request from there on, whatever answers it: what is
+ * noted of it on the way by the request itself — the request headers its middleware handed on
+ * (`handedOn`) — is there for the request it is answered for (`delivered`). Rid of them further in,
+ * on a copy, the middleware's word was noted for the copy and never read, and where the runtime
+ * decides what a shared cache may keep (`native/delivery.ts`), an answer to credentials the
+ * middleware handed on went out as everyone's.
+ */
+export async function handleRequest(given: HandleInput): Promise<Response> {
+  const handled = withoutRouteParameterKeys(given);
   const context = requestContextFor({
-    tables: { app: handled.app, edge: handled.edge },
+    tables: { app: handled.app, edge: handled.edge, waitUntil: handled.waitUntil },
     runtime: handled.cache,
     request: handled.request,
     startedAt: handled.clock ?? nowMs(),
@@ -580,13 +658,12 @@ export async function handleRequest(handled: HandleInput): Promise<Response> {
     if (handled.cache !== undefined) {
       await catchUpWithScope(handled.cache, handled.request, handled.waitUntil);
     }
-    const response = withoutPlacementHeaders(await routeRequest(input));
-    // Not answered before the host has recorded what the request invalidated — its headers neither:
-    // whoever made it moves on once they come (`InvalidatedTags`).
-    await context.invalidated.recorded(INVALIDATIONS_RECORDED_WITHIN_MS);
+    // Not answered before the host has recorded what the request invalidated — its headers neither,
+    // nor a failure's (`onceRecorded`).
+    const routed = withoutPlacementHeaders(await onceRecorded(context, routeRequest(input)));
     const answered = withoutBody(
       handled.request,
-      withInvalidatedTags(response, context.invalidated),
+      withInvalidatedTags(delivered(handled.request, routed), context.invalidated),
     );
     // Without a cache there is nothing to write, and nothing to wait for.
     return handled.cache === undefined ? answered : withWritesLanded(answered, context.writes);

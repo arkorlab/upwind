@@ -11,14 +11,15 @@ import type { Copy } from './copy.ts';
  */
 export const en = {
   meta: {
-    title: 'upwind — a Next.js deployment adapter',
+    title: 'Upwind — a Next.js deployment adapter',
     description:
-      'upwind runs inside next build and writes a deployment bundle: every route, prerender and static file by content, and the Functions that serve them. For Next.js 16.3 and every 16 after it.',
-    siteName: 'upwind',
-    ogImageAlt: 'upwind — a Next.js deployment adapter and the runtime that serves what it builds',
+      'Upwind runs inside next build and writes a deployment bundle: every route, prerender and static file by content, and the Functions that serve them. For Next.js 16.3 and every 16 after it.',
+    siteName: 'Upwind',
+    ogImageAlt: 'Upwind — a Next.js deployment adapter and the runtime that serves what it builds',
   },
   nav: {
     skipToContent: 'Skip to content',
+    docs: 'Docs',
     repository: 'GitHub',
     npm: 'npm',
   },
@@ -27,7 +28,7 @@ export const en = {
     body: 'The adapter runs inside your own `next build` and writes a deployment bundle — every route, prerender and static file by content, and the Functions that run the application’s code. The build talks to nothing and needs no credentials: what comes out is a directory, and uploading it is the host’s half of the arrangement.',
     commandCaption: 'Start an application',
     commandNote:
-      'Writes a Next.js 16 application with Tailwind 4, wired to upwind, and installs it.',
+      'Writes a Next.js 16 application with Tailwind 4, wired to Upwind, and installs it.',
     primary: 'Read it on GitHub',
     secondary: 'Packages on npm',
   },
@@ -127,14 +128,14 @@ export const en = {
     body: 'Every package here is versioned with the others and published from one signed tag — so what scaffolds a project and what runs it are always of the same generation.',
     summaries: {
       upwind:
-        'The CLI. `upwind dev` runs the project’s Next.js behind upwind’s front door; `upwind build` is the project’s own `next build` with the adapter named.',
+        'The CLI. `upwind dev` runs the project’s Next.js behind Upwind’s front door; `upwind build` is the project’s own `next build` with the adapter named.',
       adapter:
         'Runs inside `next build`, writes the bundle, and builds the Functions that serve what it wrote.',
       runtime:
         'What a deployment’s Function contains: the routing tables, middleware, prerenders and cache used to serve your app.',
       core: 'The vocabulary the others speak — the bundle’s shape, the cache’s terms, and the protocol between an edge and a Function.',
       sdk: 'An application’s own D1, KV and R2, read the same way locally and in a deployment, with nothing to configure.',
-      auth: 'Better Auth with nothing to configure: the config beside your app is mounted for you and handed the project’s own database. In development, while you have configured neither OAuth credentials nor a signing key, upwind answers as the provider itself and no request leaves your machine.',
+      auth: 'Better Auth with nothing to configure: the config beside your app is mounted for you and handed the project’s own database. In development, while you have configured neither OAuth credentials nor a signing key, Upwind answers as the provider itself and no request leaves your machine.',
       create: '`pnpm create upwind`, and the application it writes.',
     },
     npmLabel: 'npm',
@@ -154,6 +155,7 @@ export const en = {
   },
   footer: {
     builtWith: 'This site is a Next.js application, built by `upwind build` and hosted on Arkor.',
+    docs: 'Docs',
     repository: 'GitHub',
     npm: 'npm',
     licence: 'Licence',

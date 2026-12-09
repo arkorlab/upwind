@@ -26,7 +26,8 @@ my-upwind-app
 {
   "scripts": {
     "dev": "upwind dev",
-    "build": "upwind build"
+    "build": "upwind build",
+    "preview": "upwind preview"
   },
   "dependencies": { "next": "…", "react": "…", "react-dom": "…" },
   "devDependencies": { "upwind": "…", "@stayingupwind/adapter": "…", "tailwindcss": "…", … }
@@ -62,19 +63,26 @@ it was built against is written first; then, where the install left a Next.js it
 is asked to write its own, before the first commit — so a project made after a release that words
 the block differently is committed with that release's wording rather than this one's.
 
+From Next.js 16.5 that file holds a second block too, asking an agent to follow the upgrade reminders
+Next.js prints, which `next dev` writes unless `experimental.agentUpgrade` is `false` — and the
+template's `next.config.ts` leaves it on. The text this release carries has only the first, so the
+installed Next.js writes both, its own words for each, and the first `next dev` finds nothing to
+change in what the first commit holds.
+
 Where there is nothing to reach, the text this release carries is what the project keeps until the
 first `upwind dev` corrects it. Under `--skip-install` there is no install to ask and nothing is
 said, which is the flag doing what it says. After an install that left nothing this can read — a
 Yarn Plug'n'Play project keeps its packages zipped, where a plain Node process cannot open them —
 it says so before it finishes.
 
-`upwind dev` asks the same question on any start where it finds a coding agent, which is the only
-kind of start the answer matters on, so a project stays current as its Next.js moves — and a plain
-`next dev` then agrees with what is already there instead of rewriting it.
+`upwind dev` asks the same question on the starts `next dev` would — every start from 16.5 — so a
+project stays current as its Next.js moves, and a plain `next dev` then agrees with what is already
+there instead of rewriting it.
 
-`--no-agents-md` leaves it out — and the first `upwind dev` an agent runs writes it, because that is
-what the project's Next.js does about a missing block, and `next dev` would do it too. The switch
-that lasts is Next.js's own: `agentRules: false` in `next.config.ts`, which both commands obey.
+`--no-agents-md` leaves it out — and the first `upwind dev` writes it, because that is what the
+project's Next.js does about a missing block, and `next dev` would do it too. The switches that last
+are Next.js's own: `agentRules: false` in `next.config.ts`, and `experimental.agentUpgrade: false`
+for the upgrade block, which both commands obey.
 
 ## Options
 

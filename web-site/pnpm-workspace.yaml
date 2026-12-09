@@ -9,8 +9,8 @@
 # them.
 packages: []
 
-# Only these dependencies may run install scripts. esbuild's puts its platform binary in place, and
-# the adapter runs esbuild during `next build` — without the script there is no binary to run.
+# Only these dependencies may run install scripts. esbuild's puts its platform binary in place for
+# the official tools that still use it transitively; the adapter's own bundles use Rolldown.
 allowBuilds:
   esbuild: true
   # `false`, the same answer and for the same reason as the root workspace, which says it at length:
@@ -49,7 +49,8 @@ strictPeerDependencies: true
 # Fix undici's HTTP client advisories, sharp's librsvg CVE-2026-96889, and source-map-js's
 # indexed-map denial of service CVE-2026-93749 without moving Next.js or the adapter.
 overrides:
-  'undici@>=7.0.0 <7.29.1': 7.29.1
+  # https://github.com/nodejs/undici/releases/tag/v7.30.4
+  'undici@>=7.0.0 <7.30.4': 7.30.5
   'sharp@>=0.35.0 <0.35.5': 0.35.5
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
 

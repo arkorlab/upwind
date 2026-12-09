@@ -4,12 +4,13 @@ import { fileURLToPath } from 'node:url';
 
 import {
   type FunctionModule,
-  type FunctionSpec,
   type ManifestHead,
   manifestHead,
   type SourceMapRef,
+  type WorkerCompatibilityFlag,
+  type WorkerFunctionSpec,
 } from '@stayingupwind/core/bundle';
-import { type OutputChunk, rolldown } from 'rolldown';
+import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
 import { appEntrySource } from './app-entry.ts';
@@ -17,7 +18,8 @@ import { type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildPaths } from './build-paths.ts';
 import {
   auditTracedFiles,
-  auditFunction,
+  AuditError,
+  auditNativePlacement,
   auditFunctionSize,
   bundled,
   bundleDependencies,
@@ -27,12 +29,15 @@ import {
   outputNameOf,
 } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
+import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { bundleEdge, type EdgeEntry } from './edge.ts';
 import { functionSize } from './function-size.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { bundleLinkedExternals, type LinkedExternals } from './linked-externals.ts';
 import type { TextModule } from './manifests.ts';
+import { auditNativeFunction, type NativeAddonEntryTrace } from './native-addons.ts';
+import { NativeFunctionRequiredError, nativeLoadsPlugin, type NativeLoad } from './native-loads.ts';
 import { type PageRuntimeRequire, withPageRuntimeAsReact } from './page-runtime-react.ts';
 import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts';
 import {
@@ -43,6 +48,7 @@ import {
   FUNCTION_BANNER,
 } from './patches/index.ts';
 import { bundleRuntimeModule } from './runtime-bundle.ts';
+import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import {
   carriesMaps,
   codeModules,
@@ -70,7 +76,7 @@ export const FUNCTION_COMPATIBILITY_DATE = '2026-09-15';
  * front door, through whatever Workers and security the zone has, and none goes to its origin. It is
  * given to every Function the adapter builds, the middleware's as well as the application's.
  */
-export const FUNCTION_COMPATIBILITY_FLAGS: readonly string[] = [
+export const FUNCTION_COMPATIBILITY_FLAGS: readonly WorkerCompatibilityFlag[] = [
   'nodejs_compat',
   'global_fetch_strictly_public',
 ];
@@ -93,6 +99,10 @@ export interface EntryModule {
 export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
 export interface BuildFunctionInput {
+  readonly goRoutes?: boolean | undefined;
+  readonly pythonRoutes?: boolean | undefined;
+  readonly rustStatusFiles?: RustStatusFiles | undefined;
+  readonly goProxy?: boolean | undefined;
   readonly kind: FunctionKind;
   /**
    * The Function's own name, where it is not its kind: `app-2`, `app-3`… for the app Functions
@@ -102,11 +112,18 @@ export interface BuildFunctionInput {
    */
   readonly name?: string | undefined;
   readonly projectDir: string;
+  /** The trusted repository root Next.js used to name explicitly traced declarations. */
+  readonly repoRoot?: string | undefined;
+  /** Trusted normalized build config, computed with Next.js's client asset-prefix rule. */
+  readonly clientAssetPrefix?: string | undefined;
   readonly outDir: string;
   readonly patch: PatchContext;
   readonly entries: readonly EntryModule[];
+  /** Owned route traces; native admission additionally requires a retained, proved load site. */
+  readonly entryTraces?: readonly NativeAddonEntryTrace[] | undefined;
   /** The entrypoints `next build` put on the edge runtime; they go into a bundle of their own. */
   readonly edgeEntries: readonly EdgeEntry[];
+  readonly edgeInstrumentation?: EdgeInstrumentation | undefined;
   /** The WebAssembly this Function carries, one module per distinct file (see `wasm.ts`). */
   readonly wasm: WasmCollector;
   readonly manifests: readonly TextModule[];
@@ -114,6 +131,7 @@ export interface BuildFunctionInput {
   readonly runtimeManifest: string;
   /** The module `arkor:cache-host` resolves to; a build given none gets no runtime cache. */
   readonly cacheHostModule: string | undefined;
+  readonly requireBundleBlobReader?: boolean | undefined;
   /** Blobs to ship inside the Function (prerendered bodies and postponed states). */
   readonly blobs: readonly { sha256: string; bytes: Uint8Array }[];
   /** The files the entries read through `node:fs`, at their paths in the project (`traced-files.ts`). */
@@ -182,7 +200,12 @@ function runtimeEntry(): string {
 async function bundleApp(
   input: BuildFunctionInput,
   workDir: string,
-): Promise<{ outFile: string; trace: BundleTrace; linked: ReadonlySet<string> }> {
+): Promise<{
+  outFile: string;
+  trace: BundleTrace;
+  linked: ReadonlySet<string>;
+  native: readonly NativeLoad[];
+}> {
   const entryFile = path.join(workDir, `${nameOf(input)}-entry.cjs`);
   const outFile = path.join(workDir, `${nameOf(input)}-${APP_MODULE}`);
   await writeFile(
@@ -190,13 +213,21 @@ async function bundleApp(
     appEntrySource(input.entries, buildPaths(input.projectDir, input.patch.distDir)),
   );
   // The middleware's Function, with the page runtime as React alone where that is enough.
+  const native = nativeLoadsPlugin(input.entryTraces ?? [], {
+    placementProbe: input.kind === 'app',
+  });
   const { chunk, sinks } =
     input.kind === 'middleware'
-      ? await withPageRuntimeAsReact(
-          (reactOnly) => writeAppBundle(input, entryFile, outFile, reactOnly),
-          input.patch.chunks,
-        )
-      : await writeAppBundle(input, entryFile, outFile, false);
+      ? await withPageRuntimeAsReact((reactOnly) => {
+          return writeAppBundle(input, entryFile, outFile, {
+            reactOnly,
+            nativeCapabilities: native.plugin,
+          });
+        }, input.patch.chunks)
+      : await writeAppBundle(input, entryFile, outFile, {
+          reactOnly: false,
+          nativeCapabilities: native.plugin,
+        });
   return {
     outFile,
     trace: {
@@ -208,6 +239,7 @@ async function bundleApp(
       dynamicLoads: dynamicLoadsInChunk(chunk),
     },
     linked: sinks.linked,
+    native: await native.retained(chunk),
   };
 }
 
@@ -219,12 +251,13 @@ async function writeAppBundle(
   input: BuildFunctionInput,
   entryFile: string,
   outFile: string,
-  reactOnly: boolean,
+  options: { readonly reactOnly: boolean; readonly nativeCapabilities: Plugin },
 ): Promise<{
   readonly chunk: OutputChunk;
   readonly sinks: AppBundleSinks;
   readonly pageRuntime: readonly PageRuntimeRequire[];
 }> {
+  const { reactOnly, nativeCapabilities } = options;
   const sinks: AppBundleSinks = {
     patches: [],
     stubs: [],
@@ -239,6 +272,7 @@ async function writeAppBundle(
       entryFile,
       {
         patch: input.patch,
+        nativeCapabilities,
         wasm: input.wasm,
         ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
         ...(input.kind === 'workflow' && { workflowFunction: true }),
@@ -281,16 +315,21 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     kind: input.kind,
     name: nameOf(input),
     workflowSdk: input.workflowSdk === true,
+    goRoutes: input.goRoutes === true,
+    pythonRoutes: input.pythonRoutes === true,
+    rustStatusFiles: input.rustStatusFiles,
+    goProxy: input.goProxy === true,
     modules: codeModules(nameOf(input)),
     edge: input.edgeEntries.length > 0,
     wasm: input.wasm.hasCandidates,
     cacheHostModule: input.cacheHostModule,
+    requireBundleBlobReader: input.requireBundleBlobReader,
   });
   return outFile;
 }
 
 export interface BuiltFunction {
-  readonly spec: FunctionSpec;
+  readonly spec: WorkerFunctionSpec;
   readonly dependencies: FunctionDependencies;
   /** The maps of this Function's own modules; empty unless the host asked for them. */
   readonly sourceMaps: SourceMapRef[];
@@ -382,70 +421,13 @@ async function linkedSource(linked: LinkedExternals): Promise<string> {
   return sources.join('\n');
 }
 
-/**
- * Bundle one Function and register its modules as blobs: the upload specification, and the record
- * of what went into it — audited, so a Function that would not run fails the build.
- */
-export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFunction> {
-  const workDir = path.join(input.outDir, 'work');
-  await mkdir(workDir, { recursive: true });
+/** Register each traced data module in its original order before the Function audit. */
+async function addFunctionData(
+  input: BuildFunctionInput,
+  modules: FunctionModule[],
+  applied: readonly AppliedPatch[],
+): Promise<void> {
   const name = nameOf(input);
-  const names = codeModules(name);
-  const [app, runtimeFile, edge] = await Promise.all([
-    bundleApp(input, workDir),
-    bundleRuntime(input, workDir),
-    input.edgeEntries.length === 0
-      ? undefined
-      : bundleEdge({
-          kind: name,
-          projectDir: input.projectDir,
-          distDir: input.patch.distDir,
-          workDir,
-          entries: input.edgeEntries,
-          ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
-        }),
-  ]);
-  const appFile = app.outFile;
-  auditExternalPagesApiDist(
-    input.projectDir,
-    input.patch.distDir,
-    input.entries,
-    app.trace.patches,
-  );
-  // What the chunks import from `.next/node_modules`, named only once the app bundle has run.
-  const linked = await bundleLinkedExternals({
-    distDir: input.patch.distDir,
-    workDir,
-    kind: name,
-    ids: app.linked,
-  });
-  const modules: FunctionModule[] = [
-    {
-      name: RUNTIME_MODULE,
-      type: 'esm',
-      blob: await input.blobStore.putFile(runtimeFile, contentTypeFor(runtimeFile)),
-    },
-    {
-      name: names.app,
-      type: 'commonjs',
-      blob: await input.blobStore.putFile(appFile, contentTypeFor(appFile)),
-    },
-    ...(edge === undefined
-      ? []
-      : [
-          {
-            name: names.edge,
-            type: 'commonjs' as const,
-            blob: await input.blobStore.putFile(edge.outFile, contentTypeFor(edge.outFile)),
-          },
-        ]),
-    {
-      name: RUNTIME_MANIFEST_MODULE,
-      type: 'text',
-      blob: await input.blobStore.putText(input.runtimeManifest, 'application/json'),
-    },
-    ...(await linkedModules(input.blobStore, linked)),
-  ];
   for (const manifest of input.manifests) {
     modules.push({
       name: manifest.name,
@@ -480,7 +462,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   }
   // `next/og`'s fallback font, when the bundle carries the library that reads it. Only then: it
   // is 126 KiB an application that renders no image never has to carry.
-  const font = await ogFallbackFont(app.trace.patches);
+  const font = await ogFallbackFont(applied);
   if (font !== undefined) {
     modules.push({
       name: OG_FONT_MODULE,
@@ -498,6 +480,77 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
       blob: await input.blobStore.putFile(file.filePath, contentTypeFor(file.filePath)),
     });
   }
+}
+
+/**
+ * Bundle one Function and register its modules as blobs: the upload specification, and the record
+ * of what went into it — audited, so a Function that would not run fails the build.
+ */
+export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFunction> {
+  const workDir = path.join(input.outDir, 'work');
+  await mkdir(workDir, { recursive: true });
+  const name = nameOf(input);
+  const names = codeModules(name);
+  const [app, runtimeFile, edge] = await Promise.all([
+    bundleApp(input, workDir),
+    bundleRuntime(input, workDir),
+    input.edgeEntries.length === 0
+      ? undefined
+      : bundleEdge({
+          kind: name,
+          projectDir: input.projectDir,
+          distDir: input.patch.distDir,
+          workDir,
+          entries: input.edgeEntries,
+          instrumentation: input.edgeInstrumentation,
+          ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
+        }),
+  ]);
+  const appFile = app.outFile;
+  auditExternalPagesApiDist(
+    input.projectDir,
+    input.patch.distDir,
+    input.entries,
+    app.trace.patches,
+  );
+  // What the chunks import from `.next/node_modules`, named only once the app bundle has run.
+  const linked = await bundleLinkedExternals({
+    projectDir: input.projectDir,
+    repoRoot: input.repoRoot,
+    files: input.files,
+    distDir: input.patch.distDir,
+    workDir,
+    kind: name,
+    ids: app.linked,
+  });
+  const modules: FunctionModule[] = [
+    {
+      name: RUNTIME_MODULE,
+      type: 'esm',
+      blob: await input.blobStore.putFile(runtimeFile, contentTypeFor(runtimeFile)),
+    },
+    {
+      name: names.app,
+      type: 'commonjs',
+      blob: await input.blobStore.putFile(appFile, contentTypeFor(appFile)),
+    },
+    ...(edge === undefined
+      ? []
+      : [
+          {
+            name: names.edge,
+            type: 'commonjs' as const,
+            blob: await input.blobStore.putFile(edge.outFile, contentTypeFor(edge.outFile)),
+          },
+        ]),
+    {
+      name: RUNTIME_MANIFEST_MODULE,
+      type: 'text',
+      blob: await input.blobStore.putText(input.runtimeManifest, 'application/json'),
+    },
+    ...(await linkedModules(input.blobStore, linked)),
+  ];
+  await addFunctionData(input, modules, app.trace.patches);
   const { distDir } = input.patch;
   const size = await functionSize(input.outDir, modules);
   const dependencies: FunctionDependencies = {
@@ -510,23 +563,39 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     }),
   };
   auditWasmLoader(name, input.patch, app.trace.patches);
-  auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
-  auditFunction(
+  const sources = {
+    app: await readFile(appFile, 'utf8'),
+    ...(edge !== undefined && { edge: await readFile(edge.outFile, 'utf8') }),
+    ...(linked !== undefined && { linked: await linkedSource(linked) }),
+  };
+  if (app.native.length > 0) {
+    auditNativePlacement(name, sources, dependencies, outputNameOf(input.projectDir, distDir));
+    if (input.kind !== 'app')
+      throw new AuditError(
+        `Native Node.js addons are unsupported in the ${input.kind} Function; automatic Container placement is limited to app Functions`,
+      );
+    throw new NativeFunctionRequiredError(app.native);
+  }
+  auditNativeFunction({
     name,
-    {
-      app: await readFile(appFile, 'utf8'),
-      ...(edge !== undefined && { edge: await readFile(edge.outFile, 'utf8') }),
-      ...(linked !== undefined && { linked: await linkedSource(linked) }),
-    },
+    sources,
     dependencies,
-    outputNameOf(input.projectDir, distDir),
-  );
+    output: outputNameOf(input.projectDir, distDir),
+    entryTraces: input.entryTraces ?? [],
+  });
+  auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
   return {
     spec: {
       mainModule: RUNTIME_MODULE,
       modules,
       compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
-      compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
+      compatibilityFlags: [
+        ...FUNCTION_COMPATIBILITY_FLAGS,
+        ...(input.goRoutes === true || input.goProxy === true
+          ? ['enable_request_signal' as const]
+          : []),
+        ...(input.goProxy === true ? ['request_signal_passthrough' as const] : []),
+      ],
     },
     dependencies,
     sourceMaps: await builtSourceMaps(input, { name, app: appFile, edge }),

@@ -1,4 +1,5 @@
 import type { RouteEntryDescriptor } from '@stayingupwind/core/cache';
+import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
 import { NULL_BODY_STATUSES, ROUTER_PROTOCOL_HEADERS } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
@@ -9,14 +10,19 @@ import {
   renderAppPage,
   renderCaptured,
 } from './cache/capture.ts';
+import { servable } from './cache/servable.ts';
+import { foundDynamic } from './dynamic-misses.ts';
+import type { GenerationSource } from './generation-source.ts';
+import { type Withheld, withheldFrom } from './incoming.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
+import { withHeadersChanged } from './reframe.ts';
 import {
   answerHeaders,
   PAGES_DATA,
   type Representation,
   SEGMENT_PREFIX,
 } from './representations.ts';
-import { resumeUrlOf } from './route-parameters.ts';
+import { resumeUrlOf, staticRenderParameters } from './route-parameters.ts';
 import {
   baseRequestMeta,
   concatShell,
@@ -26,7 +32,7 @@ import {
   type RoutedInput,
   stripPlatformHeaders,
 } from './serve.ts';
-import type { Store } from './store.ts';
+import { findShell, generationPathname, isClassShell, type Store } from './store.ts';
 
 /**
  * The visitor's answer from an entry's bytes — a render just made, or what a generation holds —
@@ -47,6 +53,27 @@ export interface Want {
   readonly url: string;
   /** A static RSC prefetch may use the captured payload without rendering its dynamic holes. */
   readonly prefetch?: boolean | undefined;
+  /**
+   * Whether a document stored with these headers is withheld from the visitor, who is sent the
+   * page rendered whole instead (`withheldOf`): asked of a document alone, never of a payload or a
+   * segment. Absent where no stored document is withheld from anyone.
+   */
+  readonly withheld?: Withheld | undefined;
+}
+
+/**
+ * Who the documents this deployment stores are withheld from: where its build serves the agents
+ * `htmlLimitedBots` names the stored document (`htmlLimitedBotPrerenders`, Next.js 16.5), a
+ * document that went out without its metadata, from a visitor Next.js sends blocking metadata to
+ * (`withheldFrom`) — whom Next.js's own platform renders the page whole for, and keeps nothing of.
+ * `undefined` on a deployment whose build kept the list's condition in its routes: such a visitor is
+ * rendered whole before any document is looked at (`serveDocument`).
+ */
+export function withheldOf(input: RoutedInput, store: Store): Withheld | undefined {
+  const { config } = store.manifest;
+  return config.htmlLimitedBotPrerenders === true
+    ? withheldFrom(input.request, config.htmlLimitedBots)
+    : undefined;
 }
 
 export interface Answer extends Want {
@@ -79,6 +106,13 @@ export function answerWith(input: RoutedInput, handler: NodeHandler, answer: Ans
   return new Response(concatShell(answer.body, rest), { status, headers });
 }
 
+/** `response`, saying what came of the regeneration behind it (`CACHE_OUTCOME_HEADER`). */
+export function withOutcome(response: Response, outcome: string): Response {
+  return withHeadersChanged(response, (headers) => {
+    headers.set(CACHE_OUTCOME_HEADER, outcome);
+  });
+}
+
 /** The output of a render a want names, as the render captured it. */
 function renderedOutput(
   render: CapturedRender,
@@ -95,7 +129,11 @@ function renderedOutput(
     : render.html;
 }
 
-/** The visitor's answer from a render; `undefined` when the render has no such output. */
+/**
+ * The visitor's answer from a render; `undefined` when the render has no such output. A document
+ * the render made that is withheld from the visitor (`Want.withheld`) is not sent: the page is
+ * rendered whole for them instead, and that render is answered.
+ */
 export async function answerFromRender(
   input: RoutedInput,
   handler: NodeHandler,
@@ -105,6 +143,10 @@ export async function answerFromRender(
   const resumed = resumeRsc(input, handler, want, render.postponed);
   if (resumed !== undefined) {
     return resumed;
+  }
+  // Rendered as the request came, with nothing to resume and nothing kept.
+  if (want.representation === 'html' && want.withheld?.(render.headers) === true) {
+    return resume({ input, handler, postponed: undefined, url: want.url });
   }
   const body = renderedOutput(render, want.representation);
   if (body === undefined) {
@@ -119,6 +161,25 @@ export async function answerFromRender(
     headers: render.headers,
     cache: 'MISS',
   });
+}
+
+/**
+ * The visitor's answer from the render this isolate is publishing of the entry — the page every
+ * request after its publish is answered with, already made — and told so; `undefined` where there
+ * is none, where it is not one a visitor may be answered with, or where it has no output the
+ * request wants.
+ */
+export async function answerFromPublishing(
+  input: RoutedInput,
+  handler: NodeHandler,
+  render: CapturedRender | undefined,
+  want: Want,
+): Promise<Response | undefined> {
+  if (render === undefined || !servable(render.status, render.headers)) {
+    return undefined;
+  }
+  const answered = await answerFromRender(input, handler, render, want);
+  return answered === undefined ? undefined : withOutcome(answered, 'publishing');
 }
 
 /**
@@ -146,7 +207,11 @@ export function resumeRsc(
 
 /** What the edge asks for on a document's behalf: the document itself. */
 export function documentWant(input: RoutedInput, store: Store, route: string): Want {
-  return { representation: 'html', url: resumeUrlOf(store, route, input.request) };
+  return {
+    representation: 'html',
+    url: resumeUrlOf(store, route, input.request),
+    withheld: withheldOf(input, store),
+  };
 }
 
 /**
@@ -241,6 +306,7 @@ export async function renderForVisitor(
   input: RoutedInput,
   target: Target,
   want: Want,
+  captureFailure?: 'fallback',
 ): Promise<Response | undefined> {
   const headers = stripPlatformHeaders(input.request.headers);
   headers.delete('cookie');
@@ -257,16 +323,68 @@ export async function renderForVisitor(
     headers.delete(name);
   }
   const url = new URL(pathname, input.request.url);
-  const render = await renderCaptured(kind, (meta) => {
-    return invokeNodeHandler({
-      handler: target.handler,
-      request: new Request(url, { headers }),
-      url: pathname,
-      requestMeta: { ...baseRequestMeta(input), ...meta.requestMeta },
-      waitUntil: input.waitUntil,
-      run: input.run,
-      expectNoResponse: meta.expectNoResponse,
+  let render: CapturedRender | undefined;
+  try {
+    render = await renderCaptured(kind, (meta) => {
+      return invokeNodeHandler({
+        handler: target.handler,
+        request: new Request(url, { headers }),
+        url: pathname,
+        requestMeta: { ...baseRequestMeta(input), ...meta.requestMeta },
+        waitUntil: input.waitUntil,
+        run: input.run,
+        expectNoResponse: meta.expectNoResponse,
+      });
     });
-  });
+  } catch (error) {
+    if (captureFailure !== 'fallback') throw error;
+    input.cache?.log('completed RSC visitor capture failed');
+    return undefined;
+  }
+  // Only the static capture may fall back: a visitor's failing resume keeps its own error.
   return render === undefined ? undefined : answerFromRender(input, target.handler, render, want);
+}
+
+/**
+ * An ordinary cold RSC navigation still needs the static stage of its completed class when the
+ * authority read is unavailable. Capture it for this visitor alone, as when a lease is held
+ * elsewhere: a generic build resume can leave the newly resolved parameters dynamic. Only the selected
+ * class is eligible; request-specific bypass and query guards have already run in the caller.
+ */
+export function renderCompletedRscForVisitor(
+  job: { readonly input: RoutedInput; readonly store: Store; readonly target: Target },
+  source: GenerationSource,
+  once: boolean,
+): Promise<Response | undefined> {
+  const { input, store, target } = job;
+  const { descriptor } = target;
+  if (
+    !once ||
+    source.onMiss !== 'render' ||
+    input.request.method !== 'GET' ||
+    descriptor.kind !== 'app-page' ||
+    source.representation !== 'rsc' ||
+    source.prefetch === true ||
+    input.request.headers.has(store.manifest.routing.rsc.prefetchHeader) ||
+    input.cache === undefined ||
+    foundDynamic(input.cache, descriptor)
+  ) {
+    return Promise.resolve(undefined);
+  }
+  const pathname = new URL(source.url, input.request.url).pathname;
+  const shell = findShell(store, descriptor.route, pathname);
+  if (
+    shell === undefined ||
+    shell.body !== undefined ||
+    shell.ensureStatic === 'navigation' ||
+    descriptor.pathname === shell.pathname ||
+    !isClassShell(descriptor.pathname, descriptor.route) ||
+    generationPathname(shell, pathname) !== descriptor.pathname ||
+    // Keep escaped catch-all classes on the usual path: this capture inherits the visitor's
+    // metadata, whose concrete parameters must not replace the class's unresolved placeholders.
+    staticRenderParameters(store, descriptor.route, descriptor.pathname).routeParams !== undefined
+  ) {
+    return Promise.resolve(undefined);
+  }
+  return renderForVisitor(input, target, source, 'fallback');
 }

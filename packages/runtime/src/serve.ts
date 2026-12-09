@@ -17,7 +17,10 @@ import { invokeEdgeHandler } from './edge-invoke.ts';
 import type { Entry, EntryTables } from './entries.ts';
 import { NEVER_STORED, render404 } from './error-pages.ts';
 import { stripPlatformHeaders } from './incoming.ts';
+import { keptItsLength } from './kept-length.ts';
 import { type FailureAnswer, invokeNodeHandler, type Run } from './node-bridge.ts';
+import { withHeadersChanged } from './reframe.ts';
+import { fetchRewrite } from './rewrite-fetch.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -55,6 +58,14 @@ export interface HandleInput extends EntryTables {
   readonly invalidated?: InvalidatedTags | undefined;
 }
 
+/** A render's separate route parameters and final search query, as Next.js can consume them. */
+export interface RenderParameters {
+  readonly params: Readonly<Record<string, string | string[]>>;
+  readonly query: Readonly<Record<string, string | string[]>>;
+  /** Only a resume takes them: any other render reads the URL (`spelledParameters`). */
+  readonly resumeOnly?: true | undefined;
+}
+
 /**
  * A request as it travels through the runtime: the URL the client asked for is read once, off the
  * request as the edge sent it, and stays with it through rewrites and the stripping of the
@@ -65,6 +76,8 @@ export interface RoutedInput extends HandleInput {
   readonly initURL: string;
   /** The context every render of the request runs in: its clock and its platform hooks. */
   readonly run: Run;
+  /** Parameters whose catch-all segment boundaries cannot be represented by a prefixed query. */
+  readonly parameters?: RenderParameters | undefined;
   /**
    * The entry the request has had its regeneration of already: one in the foreground whose render
    * answered nothing, which leaves the request to the usual path. Nothing on that path begins
@@ -73,15 +86,69 @@ export interface RoutedInput extends HandleInput {
    * a rewrite leads to — whose own regeneration no one has begun.
    */
   readonly regenerated?: RouteEntryDescriptor | undefined;
+  /**
+   * Whether the edge withheld the document it would have served the request
+   * (`METADATA_WITHHELD_HEADER`), read off the request as the edge handed it on, before routing
+   * leaves the edge's headers out of it (`noteWithheld`).
+   */
+  readonly metadataWithheld?: true | undefined;
+  /**
+   * Whether a middleware ran for the request. The edge answers a build-owned file or record no
+   * longer as everyone's when one did — it may have read the request's cookies — and a host that
+   * answers by the edge's rules (the native target) needs to know it as the edge does.
+   *
+   * This and the fields below are what this request's own routing came to, set by it: a request
+   * routed within another — an image's source (`serveImageSource`) — starts without the outer one's.
+   */
+  readonly middlewareRan?: true | undefined;
+  /**
+   * What the middleware set on its answer, where it ran and let the request on: what the edge reads
+   * apart from the rules' to answer a file as it does (`middlewareCacheControl`, `entityTagOf`) —
+   * its own `ETag` and `Cache-Control` — where routing's merge of the two no longer tells them apart.
+   */
+  readonly middlewareHeaders?: Headers | undefined;
+  /**
+   * The request's headers as routing judged them, before a middleware changed them: what the edge
+   * judges `next.config`'s header rules by (`headerRulesFor`), and what routing laid the rules'
+   * headers by.
+   */
+  readonly askedHeaders?: Headers | undefined;
+  /**
+   * The status a rewrite named, which the answer is given after it is made (`withRewriteStatus`).
+   * The edge judges a file's validators and ranges under it (`underRewriteStatus`), and so does a
+   * host that answers by the edge's rules.
+   */
+  readonly rewriteStatus?: number | undefined;
+  /**
+   * What routing collected to lay on the answer once it is made (`withRoutingHeaders`): the rules'
+   * headers and the middleware's, as the router merged them. A host that answers a file by the edge's
+   * rules judges it by what it will carry: the `Last-Modified` it is given, a cookie beside it.
+   */
+  readonly routingHeaders?: Headers | undefined;
 }
 
 export { initUrlOf, resumeUrl, stripPlatformHeaders } from './incoming.ts';
 
+/** Next.js normalizes these objects in place; each invocation owns its records and arrays. */
+function copyValues(
+  values: Readonly<Record<string, string | string[]>>,
+): Record<string, string | string[]> {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value]),
+  );
+}
+
 export function baseRequestMeta(input: RoutedInput): Record<string, unknown> {
+  const { parameters } = input;
   return {
     minimalMode: true,
     relativeProjectDir: '.',
     initURL: input.initURL,
+    ...(parameters !== undefined &&
+      parameters.resumeOnly !== true && {
+        params: copyValues(parameters.params),
+        query: copyValues(parameters.query),
+      }),
     // What the Pages Router asks the platform for when a render ends in `notFound: true`, or
     // when a `fallback: false` route is asked for a member the build did not make.
     render404,
@@ -149,6 +216,38 @@ export function staticResponse(
 }
 
 /**
+ * The headers of a route handler's answer that say how its body travelled, which `next start` does
+ * not send from 16.4.5 on (`FORBIDDEN_HEADERS`, `server/send-response.ts`), a body its cache holds
+ * included: it answers a prerendered route by handing the recorded body and headers to that same
+ * `sendResponse`.
+ */
+const ROUTE_FRAMING_HEADERS = ['content-encoding', 'content-length', 'transfer-encoding'] as const;
+
+/**
+ * A route handler's body as the build wrote it (`staticResponse`), without the framing its headers
+ * recorded. Next.js records a route's answer as it was handed back (`export/routes/app-route.js`):
+ * one that hands a `fetch` on unchanged is stored as the bytes Node.js's Fetch decoded, under the
+ * coding they arrived with and their encoded length. Sent under those, a client fails to decode the
+ * body, and on a connection kept for the next request the length ends the answer early and leaves
+ * the rest to be read as another answer (GHSA-pc58-hwjq-p385). As in `next start`, a route that
+ * compressed its own body is sent as plain bytes, and compressing is left to the server in front.
+ * A generation's record is filtered so already (`generationResponseHeaders`); a page's headers
+ * describe a document the build rendered itself, and are left as they are.
+ */
+export function routeBodyResponse(
+  store: Store,
+  prerender: Prerender,
+  contentType: string,
+  status: number,
+): Response {
+  const response = staticResponse(store, prerender, contentType, status);
+  for (const name of ROUTE_FRAMING_HEADERS) {
+    response.headers.delete(name);
+  }
+  return response;
+}
+
+/**
  * Where an answer complete from the cache came from, as Next.js says it (`x-nextjs-cache`): `HIT`
  * from the cache, `STALE` from it while it is regenerated, `MISS` rendered for the request. Its own
  * server sets it on a page answered whole, and not on one a resume completes; in minimal mode it
@@ -162,12 +261,23 @@ export function withCacheState(response: Response, state: NextCacheState): Respo
   return response;
 }
 
+/**
+ * The caller's answer for a request whose entry's record did not come in time, where the entry is
+ * rendered at a miss (`GenerationSource.onRenderLeft`): a render for the request is `MISS`, as
+ * Next.js's own server says of a page it rendered for one, which minimal mode leaves to the
+ * platform. An answer that says where it came from already — the build's own page, `HIT` — is left
+ * as it is.
+ */
+export function answeredAtMiss(response: Response): Response {
+  return response.headers.has(NEXT_CACHE_HEADER) ? response : withCacheState(response, 'MISS');
+}
+
 export async function externalRewrite(request: Request, target: URL): Promise<Response> {
   const headers = stripPlatformHeaders(request.headers);
   headers.delete('host');
   let response: Response;
   try {
-    response = await fetch(target, {
+    response = await fetchRewrite(target, {
       method: request.method,
       headers,
       body: request.body,
@@ -307,6 +417,39 @@ export interface ResumeInput {
   readonly url?: string | undefined;
   /** The request Next.js sees; the routed request, stripped of the platform's headers, by default. */
   readonly request?: Request | undefined;
+  /** Route parameters for a resume no routing named them for (`resumeParametersOf`). */
+  readonly params?: RenderParameters['params'] | undefined;
+}
+
+/** Whether `value` is spelled as the placeholder of the parameter `name`. */
+function spelledAsPlaceholder(name: string, value: string | readonly string[]): boolean {
+  if (typeof value === 'string') {
+    return value === `[${name}]`;
+  }
+  const [only] = value;
+  return value.length === 1 && (only === `[...${name}]` || only === `[[...${name}]]`);
+}
+
+/**
+ * The route parameters a resume hands Next.js. In minimal mode a value spelled as its own
+ * placeholder reads as one the platform left unresolved (`getPlaceholderFallbackRouteParams`), and
+ * Next.js refuses to resume with one ("postponed state should not be provided when fallback params
+ * are provided"): a visitor's `/shop/[id]` would end at its shell. Nothing is unresolved in a
+ * resume, which finishes a request, so the value is escaped past that comparison. No spelling
+ * gives the page what `next start` does, since Next.js compares the value it encodes for the page:
+ * `[id]` reaches the page as `%255Bid%255D` here, and `%5Bid%5D` there.
+ */
+function resumedParams(params: RenderParameters['params']): Record<string, string | string[]> {
+  const resumed = copyValues(params);
+  for (const [name, value] of Object.entries(resumed)) {
+    if (spelledAsPlaceholder(name, value)) {
+      resumed[name] =
+        typeof value === 'string'
+          ? encodeURIComponent(value)
+          : value.map((member) => encodeURIComponent(member));
+    }
+  }
+  return resumed;
 }
 
 /** Render what the prerender left out; the response body is the suffix only. */
@@ -314,13 +457,19 @@ export function resume(r: ResumeInput): Promise<Response> {
   const request =
     r.request ??
     new Request(r.input.request, { headers: stripPlatformHeaders(r.input.request.headers) });
+  const { parameters } = r.input;
+  const params = r.params ?? parameters?.params;
   return invokeNodeHandler({
     handler: r.handler,
     request,
     url: r.url,
     requestMeta: {
       ...baseRequestMeta(r.input),
-      ...(r.postponed !== undefined && { postponed: r.postponed }),
+      ...(r.postponed !== undefined && {
+        postponed: r.postponed,
+        ...(params !== undefined && { params: resumedParams(params) }),
+        ...(parameters !== undefined && { query: copyValues(parameters.query) }),
+      }),
     },
     waitUntil: r.input.waitUntil,
     run: r.input.run,
@@ -337,21 +486,17 @@ export function withoutBody(request: Request, response: Response): Response {
   return new Response(null, response);
 }
 
-/**
- * How long a response waits, before it is answered at all, for the host to record the
- * invalidations its request asked for (`InvalidatedTags.recorded`): past this it is answered all
- * the same, and they go on in `waitUntil` as they did.
- */
-export const INVALIDATIONS_RECORDED_WITHIN_MS = 2000;
+// How long a response waits for the host to record what its request invalidated, from the moment the
+// request asked for it: kept beside what holds the response for it (`InvalidatedTags`).
+export { INVALIDATIONS_RECORDED_WITHIN_MS } from './cache/context.ts';
 
 /**
  * `response`, telling the edge the tags the request invalidated at once
- * (`INVALIDATED_TAGS_HEADER`): those invalidated before its headers were written, which for a
- * Server Action that answers with the page it changed is every one — Next.js applies what the
- * action invalidated before it renders — and for a route handler, whose revalidations Next.js runs
- * behind its response, every one the host recorded while its headers waited
- * (`INVALIDATIONS_RECORDED_WITHIN_MS`). Never what the application said under that name, which is
- * the platform's to say.
+ * (`INVALIDATED_TAGS_HEADER`): every one the host recorded before its headers were written — those
+ * it recorded while they waited (`INVALIDATIONS_RECORDED_WITHIN_MS`), a Server Action's as a route
+ * handler's: Next.js runs a route handler's revalidations behind its response, and an action's page
+ * renders while the host records what the action invalidated (`invalidateOnce`). Never what the
+ * application said under that name, which is the platform's to say.
  */
 export function withInvalidatedTags(response: Response, invalidated: InvalidatedTags): Response {
   const { tags, revision } = invalidated;
@@ -362,19 +507,15 @@ export function withInvalidatedTags(response: Response, invalidated: Invalidated
   if (response.status === 0 || (!said && tags.size === 0)) {
     return response;
   }
-  const headers = new Headers(response.headers);
-  headers.delete(INVALIDATED_TAGS_HEADER);
-  headers.delete(INVALIDATED_REVISION_HEADER);
-  if (tags.size > 0) {
-    headers.set(INVALIDATED_TAGS_HEADER, invalidatedTagsValue(tags));
-    if (revision !== undefined) {
-      headers.set(INVALIDATED_REVISION_HEADER, String(revision));
+  return withHeadersChanged(response, (headers) => {
+    headers.delete(INVALIDATED_TAGS_HEADER);
+    headers.delete(INVALIDATED_REVISION_HEADER);
+    if (tags.size > 0) {
+      headers.set(INVALIDATED_TAGS_HEADER, invalidatedTagsValue(tags));
+      if (revision !== undefined) {
+        headers.set(INVALIDATED_REVISION_HEADER, String(revision));
+      }
     }
-  }
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
   });
 }
 
@@ -382,8 +523,14 @@ export function withInvalidatedTags(response: Response, invalidated: Invalidated
  * How long the end of a response waits for the cache writes its request handed over behind it
  * (`RequestWrites`): past this its body ends all the same, and the writes go on in `waitUntil` as
  * they did. Shorter than a write waits for the one of its key ahead of it (`WRITE_PATIENCE_MS`).
+ *
+ * 4.5 s from 2026-10-28, 2 s until then. Measured on a host that day, a first render's publish
+ * held its response's end 1.0–1.6 s with nothing else running, and under a full run's load
+ * outlasted the 2 s: the request after the response, in another isolate, found the entry's lease
+ * held, rendered the page itself, and answered a document of its own. Only the end waits, and only
+ * while a write is out; the first byte is the same.
  */
-export const WRITES_LAND_WITHIN_MS = 2000;
+export const WRITES_LAND_WITHIN_MS = 4500;
 
 /**
  * `response`, ending only once the cache writes its request handed over have landed
@@ -396,6 +543,10 @@ export const WRITES_LAND_WITHIN_MS = 2000;
  * are committed — so the response goes without one, and its end is the stream's. It is made from
  * the response itself, which keeps what a runtime holds of one beside its status and headers: on
  * workerd, a body the application encoded itself (`encodeBody: 'manual'`).
+ *
+ * But a shipped file a host sends as the edge sends one keeps its length (`keepsItsLength`): the
+ * edge answers a file with it whatever the request wrote, and nothing of the file waits on a write.
+ * Its end still waits for them, as every answer's does.
  */
 export async function withWritesLanded(
   response: Response,
@@ -411,6 +562,8 @@ export async function withWritesLanded(
     }),
   );
   const held = new Response(body, response);
-  held.headers.delete('content-length');
+  if (!keptItsLength(response)) {
+    held.headers.delete('content-length');
+  }
   return held;
 }

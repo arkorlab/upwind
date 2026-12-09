@@ -1,3 +1,5 @@
+import { LOG_CORRELATION_HEADER } from './log-context.ts';
+
 /**
  * The wire protocol between the edge and an application's runtime Function. Both sides import these
  * names; nothing else on the request carries platform intent.
@@ -38,6 +40,21 @@ export const HEADER_RULES_JUDGED_HEADER = 'x-arkor-header-rules-judged';
  * every header of the platform's is.
  */
 export const HEADER_RULES_LEFT_HEADER = 'x-arkor-header-rules-left';
+/**
+ * Names of the response fields routing set after the rules the edge judged, beside
+ * `HEADER_RULES_LEFT_HEADER`. The edge keeps those fields above its earlier rules and middleware;
+ * a handler's own fields still take the earlier rules. The runtime replaces this marker with the
+ * actual routing result, including an empty value, so an application's response cannot supply it.
+ * Only names travel, not another copy of their values. Stripped before the answer reaches a client.
+ */
+export const HEADER_RULES_AFTER_HEADER = 'x-arkor-header-rules-after';
+/**
+ * How many cookies the later routing fields append to the Function's own cookies, beside
+ * `HEADER_RULES_AFTER_HEADER`. The edge inserts the earlier rule and middleware cookies before
+ * that final block, so distinct cookies survive and a later cookie of the same name wins. Values
+ * are not copied into the protocol; the runtime owns even a zero count. Stripped before delivery.
+ */
+export const HEADER_RULES_AFTER_COOKIE_COUNT_HEADER = 'x-arkor-header-rules-after-cookies';
 /** Resume this prerender: render only what its postponed state left out. */
 export const RESUME_PRERENDER_HEADER = 'x-arkor-prerender';
 /** The same, escaped where a header cannot carry it as it is (`pathHeaders`). */
@@ -59,6 +76,46 @@ export const RESUME_STATE_LENGTH_HEADER = 'x-arkor-resume-state-length';
 export const REGENERATE_HEADER = 'x-arkor-regenerate';
 export const REGENERATE_MODES = ['background', 'foreground', 'detached'] as const;
 export type RegenerateMode = (typeof REGENERATE_MODES)[number];
+/**
+ * Render the page the request names as a regeneration renders it — statically, handed nothing of
+ * the visitor's — and answer with what the render made (`CaptureAnswer`) in place of the page,
+ * keeping none of it: no lease, no upload, no record, no value of the data cache, no invalidation.
+ * `1` asks for one. The request is a `GET` of the page's own path, which is what is rendered, its
+ * query left out as a regeneration leaves it out; and it names the page's route up front
+ * (`CACHE_ROUTE_HEADER`), as a resume or a regeneration does. Whatever of the request the
+ * application reads for itself is the request's own, though Next.js is handed none of it.
+ *
+ * A request that cannot be captured — not a `GET`, a route the Function renders no App Router page
+ * for, a page Next.js answered dynamically rather than handing its render over, a render that
+ * answered other than 2xx — is answered `422`, and a render whose outputs come to more than the
+ * largest body a delivery record carries `413`, each with a line of plain text that says why.
+ */
+export const CAPTURE_HEADER = 'x-arkor-capture';
+/** What a capture is answered with: `CaptureAnswer`, as JSON. */
+export const CAPTURE_CONTENT_TYPE = 'application/vnd.upwind.capture+json';
+/** The version of `CaptureAnswer` this protocol writes, which every answer carries as `v`. */
+export const CAPTURE_VERSION = 1;
+/**
+ * A capture's answer (`CAPTURE_HEADER`): the status the page is answered with, and of its headers
+ * those a shell may replay, by their lower-case names, as a generation of the page keeps them
+ * (`generationResponseHeaders`); its document, and the state that resumes it where the render left
+ * anything to a resume; its RSC payload and the segments of it a prefetch asks for, by key, in
+ * base64; and the lifetime Next.js gave the render — `revalidate` `false` for none, and `expire`
+ * `null` where it set none.
+ */
+export interface CaptureAnswer {
+  readonly v: typeof CAPTURE_VERSION;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly html: string;
+  readonly postponed: string | null;
+  readonly rsc: string | null;
+  readonly segments: readonly (readonly [key: string, base64: string])[];
+  readonly cacheControl: {
+    readonly revalidate: number | false;
+    readonly expire: number | null;
+  };
+}
 /** The cache scope and entry the request concerns, when it concerns one. */
 export const CACHE_SCOPE_REQUEST_HEADER = 'x-arkor-cache-scope';
 export const CACHE_ENTRY_HEADER = 'x-arkor-cache-entry';
@@ -93,8 +150,20 @@ export const ROUTED_HEADER = 'x-arkor-routed';
  * (`scopeRevisionValue`, `parseScopeRevision`).
  */
 export const SCOPE_REVISION_HEADER = 'x-arkor-scope-revision';
+/**
+ * The edge withheld the document it would have served this request: one that went out without its
+ * metadata (`x-next-prelude-metadata: 0`), from a visitor the application's `htmlLimitedBots`
+ * names, on a deployment whose build leaves those visitors to the stored document
+ * (`htmlLimitedBotPrerenders`). The document the edge judged may be one the Function would never
+ * select for the request itself — a member's own record beside its class's shell, or a partial
+ * fallback's completed one — so the Function renders the page whole for such a visitor, where
+ * Next.js would take it for one too, whatever it would have answered from. Set only on that
+ * handoff; a client's own is dropped with every header under `PLATFORM_HEADER_PREFIX`.
+ */
+export const METADATA_WITHHELD_HEADER = 'x-arkor-metadata-withheld';
 /** The headers that tell the runtime what to do; stripped before the application sees a request. */
 export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
+  LOG_CORRELATION_HEADER,
   MIDDLEWARE_ONLY_HEADER,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
@@ -105,6 +174,7 @@ export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   RESUME_STATE_HEADER,
   RESUME_STATE_LENGTH_HEADER,
   REGENERATE_HEADER,
+  CAPTURE_HEADER,
   CACHE_SCOPE_REQUEST_HEADER,
   CACHE_ENTRY_HEADER,
   CACHE_ROUTE_HEADER,
@@ -116,6 +186,7 @@ export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   TEST_CLOCK_HEADER,
   ROUTED_HEADER,
   SCOPE_REVISION_HEADER,
+  METADATA_WITHHELD_HEADER,
 ];
 /**
  * What the runtime says about the regeneration a request asked for, on its response: for the

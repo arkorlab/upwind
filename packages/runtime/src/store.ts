@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 
 import {
   type DeploymentBundle,
@@ -13,6 +13,7 @@ import {
   type Route,
   standsForClass,
   type StaticFile,
+  terminalShellPathname,
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
 import { completedPathname, keyedParameters } from '@stayingupwind/core/manifest';
@@ -24,7 +25,8 @@ import { ByteLru } from '@stayingupwind/core/util';
  * a deployment is immutable, so the bytes shipped with the code are the truth for its lifetime.
  */
 
-const BUNDLE_ROOT = '/bundle';
+const BUNDLE_ROOT =
+  typeof __ARKOR_BUNDLE_ROOT__ === 'undefined' ? '/bundle' : __ARKOR_BUNDLE_ROOT__;
 const RUNTIME_MANIFEST = 'runtime.json';
 /** What `next build` puts in front of a dynamic route's pattern in an application with `i18n`. */
 const LOCALE_PATTERN = '[/]?(?<nextLocale>[^/]{1,})';
@@ -62,7 +64,24 @@ interface RouteShells {
   readonly patterns: readonly { pattern: RegExp; prerender: Prerender }[];
 }
 
+/** Bundled as a constant so ordinary builds omit the Go dispatch path entirely. */
+export const hasGoRuntime = typeof __UPWIND_GO_ROUTES__ === 'undefined' || __UPWIND_GO_ROUTES__;
+
+/** Bundled as a constant so a deployment without Python Functions omits their forwarding. */
+export const hasPythonRuntime =
+  typeof __UPWIND_PYTHON_ROUTES__ === 'undefined' || __UPWIND_PYTHON_ROUTES__;
+
+// eslint-disable-next-line @typescript-eslint/naming-convention -- a bundler define
+declare const __UPWIND_RUST_STATUS_FILES__: Readonly<Record<string, StaticFile | null>> | undefined;
+
+/** Absent from built code unless a Rust handler owns a built-in status URL. */
+export const rustStatusFiles =
+  typeof __UPWIND_RUST_STATUS_FILES__ === 'undefined' ? undefined : __UPWIND_RUST_STATUS_FILES__;
+
 export interface Store {
+  readonly goRoutes?: ReadonlySet<string>;
+  /** The routes the deployment's Python Functions answer, where it has any (`hasPythonRuntime`). */
+  readonly pythonRoutes?: ReadonlySet<string>;
   readonly manifest: RuntimeManifest;
   readonly prerendersById: ReadonlyMap<string, Prerender>;
   readonly prerendersByPathname: ReadonlyMap<string, Prerender>;
@@ -197,6 +216,19 @@ function readBundleFileIfThere(name: string): Uint8Array<ArrayBuffer> | undefine
     if (code === 'ENOENT') {
       return undefined;
     }
+    throw error;
+  }
+}
+
+/** Metadata of an immutable bundle blob; HEAD must not read or copy its body bytes. */
+export function hasBundleBlob(sha256: string): boolean {
+  try {
+    // Only a selected, build-owned BlobRef reaches this path, never a request's pathname.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    return statSync(`${BUNDLE_ROOT}/blobs/${sha256}`).isFile();
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT')
+      return false;
     throw error;
   }
 }
@@ -391,16 +423,29 @@ export function getStore(): Store {
   const staticFiles = new Map(manifest.staticFiles.map((file) => [file.pathname, file]));
   // At most one entry for each blob the manifest names.
   const absent = new Set<string>();
+  // Read once for the shells and for the names the router resolves exactly (`routerPathnames`).
+  const isDocument = documentPrerenders(manifest.prerenders, manifest.entrypoints);
   shared.store = {
     manifest,
+    ...(hasGoRuntime && {
+      goRoutes: new Set(
+        manifest.entrypoints
+          .filter((entry) => entry.kind === 'app-route' && entry.runtime === 'go')
+          .map((entry) => entry.pathname),
+      ),
+    }),
+    ...(hasPythonRuntime && {
+      pythonRoutes: new Set(
+        manifest.entrypoints
+          .filter((entry) => entry.runtime === 'python')
+          .map((entry) => entry.pathname),
+      ),
+    }),
     prerendersById,
     prerendersByPathname,
-    shellsByRoute: buildShells(
-      manifest.prerenders,
-      documentPrerenders(manifest.prerenders, manifest.entrypoints),
-    ),
+    shellsByRoute: buildShells(manifest.prerenders, isDocument),
     staticFiles,
-    ...namedExactly(manifest),
+    ...namedExactly(manifest, isDocument),
     dynamicRoutes: routerDynamicRoutes(manifest),
     renderedPages: renderedPages(manifest),
     readBlob(sha256) {
@@ -518,10 +563,29 @@ export function completedShell(shell: Prerender, pathname: string): string {
  * A built PPR fallback whose output varies on unresolved root parameters needs an entry completed
  * with those values. All other built shells keep their existing entry and manual-revalidation
  * behavior. An unrelated query key cannot be represented by any pathname and remains excluded.
+ *
+ * Never a shell Next.js classifies as the most specific of its class (`routeType: 'shell'`), whose
+ * open parameters cannot complete it into a more specific prerender; some of a `fallback`'s can
+ * (`remainingPrerenderableParams`, `build/index.ts`). Only those, and root parameters, may key a
+ * class's entries: one that can never be prerendered "would create a cache entry per param value",
+ * and a platform strips it before the render instead (`build/adapter/build-complete.ts`,
+ * `build/templates/app-page-runtime.ts`). A root parameter can always be — a build with Cache
+ * Components is given a value of each (`validateParams`, `build/static-paths/app.ts`) — so a root
+ * fallback is a `fallback`, as a partial one is, and both are completed here
+ * (`param-matching-root-params`, `prefetch-fallback-static`).
+ *
+ * A `shell`'s keys are none where it postponed something and every route key where it postponed
+ * nothing (`build-complete.ts`), which says nothing of what varies: Next.js answers each member
+ * with the shell (`next start`), and its own render of one defers what the shell left open
+ * (`getStagedFallbackParams`, `server/request/fallback-params.ts`). Completed by those keys, each
+ * member was an entry of its own, rendered in the foreground on its first request and served to
+ * everyone after: for a page that reads its parameters in the browser, markup left hidden beside
+ * the page React renders there (`client-params-shallow-routing`).
  */
 export function queryCompletedShell(shell: Prerender, pathname: string): string | undefined {
   if (
     shell.body === undefined ||
+    shell.routeType === 'shell' ||
     (shell.allowQuery?.length ?? 0) === 0 ||
     shell.renderingMode !== 'PARTIALLY_STATIC' ||
     shell.route.includes('[...') ||
@@ -541,6 +605,22 @@ export function generationPathname(shell: Prerender, pathname: string): string {
   return (
     queryCompletedShell(shell, pathname) ??
     (shell.body === undefined ? completedShell(shell, pathname) : shell.pathname)
+  );
+}
+
+/**
+ * Whether no one generation stands for the entry at `pathname`, which varies on a query that
+ * pathname leaves unnamed (`queryDependent`): never the entry a terminal shell keeps for every
+ * member (`terminalShellPathname`).
+ */
+export function variesOnQuery(
+  shell: Prerender | undefined,
+  route: string,
+  pathname: string,
+): boolean {
+  return (
+    queryDependent(shell, route, pathname) &&
+    (shell === undefined || terminalShellPathname(shell) !== pathname)
   );
 }
 

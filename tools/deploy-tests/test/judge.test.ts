@@ -1,0 +1,1071 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { fails, judge, type Measured, type Verdict } from '../src/judge.ts';
+import type { JestCase, JestSuite } from '../src/results.ts';
+import { REVIEWED, type ReviewedCase } from '../src/reviewed.ts';
+import { indentationOnly } from '../src/symptoms.ts';
+import type { ShardVerdict } from '../src/verdicts.ts';
+
+const RELEASE = { version: '16.4.3', commit: '29bbeab09981148ade186e8599ecdede15abc281' };
+const ON_NODE: Measured = { target: 'node', next: RELEASE };
+const ON_CLOUDFLARE: Measured = { target: 'cloudflare', next: RELEASE };
+const ANOTHER_COMMIT: Measured = { ...ON_NODE, next: { ...RELEASE, commit: 'c'.repeat(40) } };
+const ANOTHER_VERSION: Measured = { ...ON_NODE, next: { ...RELEASE, version: '16.4.4' } };
+const SUITE = 'test/e2e/app-dir/feed/feed.test.ts';
+
+const GATE_PASSED =
+  'Error: Failing test passed even though it was supposed to fail. Remove `.failing` to remove error.\n' +
+  '    at Object.apply (/home/runner/work/upwind/upwind/nextjs/test/lib/e2e-utils/index.ts:66:30)';
+
+function jestCase(fullName: string, status: string, failureMessages: string[] = []): JestCase {
+  return {
+    ancestorTitles: ['feed'],
+    title: fullName,
+    fullName,
+    status,
+    failureMessages: status === 'failed' ? failureMessages : [],
+  };
+}
+
+function suiteOf(cases: JestCase[], extra: Partial<JestSuite> = {}, at = SUITE): JestSuite {
+  return {
+    path: at,
+    status: cases.some((entry) => entry.status === 'failed') ? 'failed' : 'passed',
+    interrupted: false,
+    runtimeError: false,
+    cases,
+    ...extra,
+  };
+}
+
+const READ_HERE: readonly ReviewedCase[] = [
+  { next: RELEASE, suite: SUITE, fullName: 'feed gated', reading: 'deploy-gate', record: 'gate' },
+  {
+    next: RELEASE,
+    suite: SUITE,
+    fullName: 'feed header',
+    reading: 'vercel',
+    symptom: (message) => message.includes('Received: null'),
+    record: 'header',
+  },
+  {
+    next: RELEASE,
+    suite: SUITE,
+    fullName: '*',
+    targets: ['cloudflare'],
+    reading: 'environment',
+    symptom: (message) => message.includes('would not run'),
+    record: 'native',
+  },
+];
+
+function judged(cases: JestCase[], measured = ON_NODE, extra: Partial<JestSuite> = {}): Verdict {
+  return judge(measured, [SUITE], new Map([[SUITE, suiteOf(cases, extra)]]), READ_HERE);
+}
+
+const HEADER_READ = { suite: SUITE, fullName: 'feed header', reading: 'vercel', record: 'header' };
+
+describe('a shard judged against the reviewed cases', () => {
+  it('counts what passed and what did not run, and fails on nothing', () => {
+    const verdict = judged([jestCase('feed answers', 'passed'), jestCase('feed later', 'pending')]);
+
+    expect(verdict.cases).toStrictEqual({
+      passed: 1,
+      gates: 0,
+      reviewed: { vercel: 0, upstream: 0, environment: 0 },
+      skipped: 1,
+      failed: 0,
+    });
+    expect(fails(verdict)).toBe(false);
+  });
+
+  it('reads a reviewed failure that answers its symptom, and fails one that does not', () => {
+    const read = judged([jestCase('feed header', 'failed', ['Expected: "HIT"\nReceived: null'])]);
+    const otherwise = judged([jestCase('feed header', 'failed', ['Received: 500'])]);
+
+    expect(read.cases.reviewed.vercel).toBe(1);
+    expect(read.read).toStrictEqual([HEADER_READ]);
+    expect(fails(read)).toBe(false);
+    expect(otherwise.unexplained).toStrictEqual([
+      {
+        suite: SUITE,
+        fullName: 'feed header',
+        why: 'reviewed (header), but it failed otherwise than recorded',
+      },
+    ]);
+    expect(fails(otherwise)).toBe(true);
+  });
+
+  it('reads a message without its colours', () => {
+    const coloured = 'Expected: "HIT"\n\u{1B}[31mReceived: null\u{1B}[39m';
+
+    expect(judged([jestCase('feed header', 'failed', [coloured])]).cases.reviewed.vercel).toBe(1);
+  });
+
+  it('counts a deploy gate failed by Jest’s refusal alone as passed, and fails it otherwise', () => {
+    const refused = judged([jestCase('feed gated', 'failed', [GATE_PASSED])]);
+    const bodyFailed = judged([jestCase('feed gated', 'passed')]);
+    const failedOtherwise = judged([jestCase('feed gated', 'failed', [GATE_PASSED, 'a hook'])]);
+
+    expect(refused.cases).toMatchObject({ passed: 0, gates: 1, failed: 0 });
+    expect(fails(refused)).toBe(false);
+    expect(bodyFailed.unexplained[0]?.why).toContain('its body failed');
+    expect(failedOtherwise.unexplained[0]?.why).toContain("otherwise than by Jest's refusal");
+  });
+
+  it('fails a failure nobody reviewed', () => {
+    const verdict = judged([jestCase('feed answers', 'failed', ['Expected: 200'])]);
+
+    expect(verdict.unexplained).toStrictEqual([
+      { suite: SUITE, fullName: 'feed answers', why: 'not reviewed' },
+    ]);
+    expect(verdict.cases.failed).toBe(1);
+  });
+
+  it('holds a reading to its release and to its targets', () => {
+    const header = jestCase('feed header', 'failed', ['Received: null']);
+    const native = jestCase('feed native', 'failed', ['the app Function would not run']);
+
+    expect(judged([header], ANOTHER_COMMIT).unexplained[0]?.why).toBe('not reviewed');
+    expect(judged([header], ANOTHER_VERSION).unexplained[0]?.why).toBe('not reviewed');
+    expect(judged([native], ON_CLOUDFLARE).cases.reviewed.environment).toBe(1);
+    expect(judged([native], ON_NODE).unexplained[0]?.why).toBe('not reviewed');
+  });
+
+  it('prefers a case’s own reading to its suite’s', () => {
+    const header = jestCase('feed header', 'failed', ['Received: null']);
+
+    expect(judged([header], ON_CLOUDFLARE).read).toStrictEqual([HEADER_READ]);
+  });
+
+  it('names a suite that left no result, or one that is not Jest’s', () => {
+    const results = new Map<string, JestSuite | 'unreadable'>([
+      ['test/e2e/broken.test.ts', 'unreadable'],
+      [SUITE, suiteOf([jestCase('feed answers', 'passed')])],
+    ]);
+    const listed = [SUITE, 'test/e2e/never-started.test.ts', 'test/e2e/broken.test.ts'];
+    const verdict = judge(ON_NODE, listed, results, READ_HERE);
+
+    expect(verdict.suites).toStrictEqual({
+      listed: 3,
+      missing: ['test/e2e/never-started.test.ts'],
+    });
+    expect(verdict.unexplained).toStrictEqual([
+      { suite: 'test/e2e/broken.test.ts', why: "its result could not be read as Jest's" },
+    ]);
+    expect(fails(verdict)).toBe(true);
+  });
+
+  it('fails a suite that failed outside its cases', () => {
+    const passing = [jestCase('feed answers', 'passed')];
+
+    expect(judged(passing, ON_NODE, { status: 'failed' }).unexplained).toStrictEqual([
+      { suite: SUITE, why: 'the suite failed outside its cases' },
+    ]);
+    expect(judged(passing, ON_NODE, { interrupted: true }).unexplained[0]?.why).toBe(
+      'Jest said the run was interrupted',
+    );
+    expect(judged(passing, ON_NODE, { runtimeError: true }).unexplained[0]?.why).toBe(
+      'Jest reported an error of the file outside its cases (a hook, or the file itself)',
+    );
+  });
+
+  it('does not list a case that passed where a reading covers its whole suite', () => {
+    const verdict = judged([jestCase('feed native', 'passed')], ON_CLOUDFLARE);
+
+    expect(verdict.passedAnyway).toStrictEqual([]);
+  });
+
+  it('fails a suite whose reviewed failure comes with an error of the file’s own', () => {
+    const header = jestCase('feed header', 'failed', ['Received: null']);
+    const verdict = judged([header], ON_NODE, { runtimeError: true });
+
+    expect(verdict.cases.reviewed.vercel).toBe(1);
+    expect(verdict.unexplained).toStrictEqual([
+      {
+        suite: SUITE,
+        why: 'Jest reported an error of the file outside its cases (a hook, or the file itself)',
+      },
+    ]);
+    expect(fails(verdict)).toBe(true);
+  });
+
+  it('lists a case reviewed as failing that passed', () => {
+    const verdict = judged([jestCase('feed header', 'passed')]);
+
+    expect(verdict.passedAnyway).toStrictEqual([HEADER_READ]);
+    expect(fails(verdict)).toBe(false);
+  });
+});
+
+const AT = '/home/runner/work/upwind/upwind/nextjs/test/e2e/app-dir';
+/** The same, for a suite outside `app-dir`. */
+const AT_E2E = '/home/runner/work/upwind/upwind/nextjs/test/e2e';
+/** How `app-static`'s two pages answered the same value, thrown at `line` of its test. */
+function sameValueAt(line: number): string {
+  return `Error: expect(received).not.toBe(expected) // Object.is equality\n\nExpected: not "data: 0.30350974937330055"\n    at Object.toBe (${AT}/app-static/app-static.test.ts:${String(line)}:27)`;
+}
+/** A manifest's `<link>` without the `crossOrigin` Vercel's preview deployments give it. */
+function noCrossOriginAt(line: number): string {
+  return `Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 1\n\n  Object {\n-   "crossOrigin": "use-credentials",\n+   "crossOrigin": null,\n    "href": "/api/manifest",\n  }\n    at Object.<anonymous> (${AT}/metadata/metadata.test.ts:${String(line)}:7)`;
+}
+
+/** A snapshot of Vercel's build log against Next.js's own (`use-cache-segment-configs`, 16.4.3). */
+const INDENTED = [
+  'Error: expect(received).toMatchInlineSnapshot(snapshot)',
+  '',
+  "Snapshot name: `use-cache-segment-configs it should error when using segment configs that aren't supported by useCache 1`",
+  '',
+  '- Snapshot  - 5',
+  '+ Received  + 5',
+  '',
+  '  "Error: Turbopack build failed with 1 error:',
+  '  ./app/runtime/page.tsx:1:14',
+  "  > 1 | export const runtime = 'edge'",
+  '- |              ^^^^^^^',
+  '+     |              ^^^^^^^',
+  '- 2 |',
+  '+   2 |',
+  '  Ecmascript file had an error',
+  '- at ignore-listed frames"',
+  '+     at ignore-listed frames"',
+  `    at Object.toMatchInlineSnapshot (${AT}/use-cache-segment-configs/use-cache-segment-configs.test.ts:83:11)`,
+].join('\n');
+
+describe('a snapshot that differs in indentation alone', () => {
+  it('is one whose removed and added lines are the same without their leading whitespace', () => {
+    expect(indentationOnly(INDENTED)).toBe(true);
+  });
+
+  it('is not one whose words differ, nor a message that is not a snapshot’s', () => {
+    expect(indentationOnly(INDENTED.replace('+   2 |', '+   3 |'))).toBe(false);
+    expect(indentationOnly(INDENTED.replace('+   2 |', '+   2 |\n-'))).toBe(false);
+    expect(indentationOnly('Error: expect(received).toBe(expected)')).toBe(false);
+  });
+});
+
+const NATIVE_CONTAINER =
+  'Error: Custom deploy script failed: Progress: resolved 1\nthe server ended before it served:\n' +
+  'Error: upwind-app requires a native Node Container, which this local stack does not run';
+/** The App Router suite's, whose native route is split off into a Function of its own. */
+const NATIVE_SPLIT_CONTAINER =
+  'Error: Custom deploy script failed: Progress: resolved 1\nthe server ended before it served:\n' +
+  'Error: upwind-app-2 requires a native Node Container, which this local stack does not run';
+/** What the App Router suite failed with before #388: refused at build, with no stack to start. */
+const NATIVE_REFUSED =
+  'Error: Custom deploy script failed: Progress: resolved 1\n> Build error occurred\n' +
+  'Error [AuditError]: Unproved Next.js Turbopack consumer graph uncertified duplicate module ' +
+  'registration; refusing native publication';
+
+/** What each reviewed suite failed with at 16.4.3, cut short: the parts its symptom reads. */
+const RECORDED: Readonly<Record<string, readonly string[]>> = {
+  'test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts': [
+    `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: "HIT"\nReceived: null\n    at toBe (${AT}/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts:565:63)`,
+    `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: "MISS"\nReceived: null\n    at Object.toBe (${AT}/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts:697:66)`,
+  ],
+  'test/e2e/app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts': [
+    `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: "HIT"\nReceived: null\n    at toBe (${AT}/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts:300:69)`,
+  ],
+  'test/e2e/app-dir/empty-generate-static-params/empty-generate-static-params.test.ts': [INDENTED],
+  'test/e2e/app-dir/use-cache-segment-configs/use-cache-segment-configs.test.ts': [INDENTED],
+  'test/e2e/app-dir/non-root-project-monorepo/non-root-project-monorepo.test.ts': [
+    'Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: "file:///vercel/path0/apps/web/app/import-meta-url-rsc/page.tsx"\nReceived: "file:///tmp/next-test-1/apps/web/app/import-meta-url-rsc/page.tsx"',
+  ],
+  'test/e2e/app-dir/not-found-non-document/not-found-non-document.test.ts': [
+    'Error: expect(received).toContain(expected) // indexOf\n\nExpected substring: "text/html"\nReceived string:    "text/plain; charset=utf-8"',
+  ],
+  'test/e2e/app-dir/next-dist-client-esm-import/next-dist-client-esm-import.test.ts': [
+    "Error: Custom deploy script failed: Progress: resolved 1\n  Creating an optimized production build ...\nFATAL: An unexpected Turbopack error occurred:\n  x Expected ';', got 'ident'\n\nCaused by:\n- failed to parse source code",
+  ],
+  'test/e2e/app-dir/app-client-cache/client-cache.original.test.ts': [
+    `page.waitForSelector: Timeout 10000ms exceeded.\nCall log:\n\u{1B}[2m  - waiting for locator('#loading') to be visible\u{1B}[22m\n\n    at waitForSelector (/home/runner/work/upwind/upwind/nextjs/test/lib/browsers/playwright.ts:585:29)\n    at Object.<anonymous> (${AT}/app-client-cache/client-cache.original.test.ts:386:34)`,
+  ],
+  'test/e2e/app-dir/router-autoscroll/router-autoscroll.test.ts': [
+    "page.waitForSelector: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator('#loading-component') to be visible",
+  ],
+  'test/e2e/app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts': [
+    `Error: Timed out waiting for a request to be initiated.\n    at act (${AT}/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts:104:11)`,
+  ],
+  'test/e2e/prerender-native-module.test.ts': [NATIVE_CONTAINER],
+  'test/e2e/app-dir/turbopack-reports/turbopack-reports.test.ts': [NATIVE_SPLIT_CONTAINER],
+  'test/e2e/app-dir/metadata/metadata.test.ts': [noCrossOriginAt(95), noCrossOriginAt(132)],
+  'test/e2e/app-dir/searchparams-reuse-loading/searchparams-reuse-loading.test.ts': [
+    `Error: Duplicate request\n    at ${AT}/searchparams-reuse-loading/searchparams-reuse-loading.test.ts:239:27`,
+    `page.waitForSelector: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator('#params') to be visible\n\n    at Object.waitForElementByCss (${AT}/searchparams-reuse-loading/searchparams-reuse-loading.test.ts:287:38)`,
+  ],
+  'test/e2e/app-dir/i18n-hybrid/i18n-hybrid.test.ts': [
+    `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 404\nReceived: 200\n    at toBe (${AT}/i18n-hybrid/i18n-hybrid.test.ts:71:26)`,
+  ],
+  'test/e2e/skip-trailing-slash-redirect/index.test.ts': [
+    `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 404\n    at Object.toBe (${AT_E2E}/skip-trailing-slash-redirect/index.test.ts:35:26)`,
+    `page.waitForSelector: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('#to-another') to be visible\n\n    at Object.elementByCss (${AT_E2E}/skip-trailing-slash-redirect/index.test.ts:127:21)`,
+  ],
+  'test/e2e/cancel-request/stream-cancel.test.ts': [
+    `Error: thrown: "Exceeded timeout of 2500 ms for a test.\nAdd a timeout value to this test to increase the timeout, if this is a long-running test. See https://jestjs.io/docs/api#testname-fn-timeout."\n    at it (${AT_E2E}/cancel-request/stream-cancel.test.ts:61:5)`,
+  ],
+};
+
+/** What the native suites failed with under Node.js 26: their addon, built at install, did not build. */
+const NATIVE_ON_26 =
+  'Error: Custom deploy script failed: Node.js v26.13.0 builds and serves the application\n' +
+  '.../node_modules/native-addon install: ../addon.cc:8:35: error: ‘class v8::Context’ has no member named ‘GetIsolate’';
+
+/** What a record's cases failed with, where it reads a suite that another record reads otherwise. */
+const RECORDED_RECORDS: Readonly<Record<string, readonly string[]>> = {
+  'a-fetch-keyed-by-its-tags': [sameValueAt(167)],
+  'a-cache-handler-of-the-applications-own': [sameValueAt(189)],
+  'native-addons-on-nodejs-26': [NATIVE_ON_26],
+  'preview-mode-on-nodejs-26': [
+    'Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 500',
+    'Error: expect(received).toMatch(expected)\n\nMatcher error: received value must be a string\n\nReceived has value: null',
+    'Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 2\n+ Received  + 2\n\n  Object {\n-   "preview": true,\n-   "previewData": Object {},\n+   "preview": false,\n+   "previewData": null,\n  }',
+    'SyntaxError: Unexpected end of JSON input\n    at JSON.parse (<anonymous>)',
+  ],
+  'slowbuffer-on-nodejs-26': [
+    'Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  -  4\n+ Received  + 13\n\n  Object {\n    "Buffer === B.Buffer": true,\n-   "exposedKeys": ArrayContaining [\n-     "constants",\n+   "exposedKeys": Array [\n+     "Buffer",\n      "kMaxLength",\n-     "Buffer",\n-     "SlowBuffer",\n+     "btoa",',
+  ],
+};
+
+/** An inline snapshot's failure in the trace suite, with these lines of its diff. */
+function traceDiff(...lines: string[]): string {
+  return [
+    'Error: expect(received).toMatchInlineSnapshot(snapshot)',
+    '',
+    '- Snapshot  - 2',
+    '+ Received  + 2',
+    '',
+    ...lines,
+    `    at Object.toMatchInlineSnapshot (${AT}/otel-middleware-trace/otel-middleware-trace.test.ts:206:26)`,
+  ].join('\n');
+}
+
+const IN_THE_ROUTE_HANDLER = [
+  '- [trace A] [remote]',
+  '- └─ GET /route-handler (BaseServer.handleRequest) {http.target=/route-handler, http.route=/route-handler, next.route=/route-handler, http.status_code=200}',
+];
+
+const SVG_SUITE =
+  'test/e2e/app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts';
+const SVG_RELEASE = { version: '16.4.5', commit: '4e5335a00314be7fbb2aace5e9be56a88e64e5a8' };
+const SVG_NODE_24: Measured = { target: 'node', node: '24', next: SVG_RELEASE };
+/** Exact per-case messages from run 41812368398, job 126514552592. */
+const SVG_FAILURES = [
+  {
+    label: 'ordinary SVG',
+    fullName:
+      'avif-svg-signature-confusion rejects an ordinary SVG when dangerouslyAllowSVG is false',
+    position: '17:32',
+    message: String.raw`Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: "INVALID_IMAGE_OPTIMIZE_REQUEST"
+Received string:    "\"url\" parameter is valid but image type is not allowed"
+    at Object.toContain (${AT}/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts:17:32)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)`,
+  },
+  {
+    label: 'prefixed SVG',
+    fullName: 'avif-svg-signature-confusion rejects an SVG prefixed with <!--ftypavif-->',
+    position: '34:26',
+    message: `Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 200
+Received: 400
+    at Object.toBe (${AT}/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts:34:26)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)`,
+  },
+] as const;
+
+/** What a case failed with where its suite's cases each failed their own way. */
+const RECORDED_CASES: Readonly<Record<string, readonly string[]>> = {
+  ...Object.fromEntries(SVG_FAILURES.map(({ fullName, message }) => [fullName, [message]])),
+  'otel-middleware-trace - proxy (nodejs runtime) traces a page rendered after NextResponse.next()':
+    [
+      traceDiff(
+        '@@ -1,10 +1,8 @@',
+        '  [trace A] GET (Next.request) {http.target=/page}',
+        '- │  ├─ load instrumentation module (Instrumentation.loadModule)',
+        '- │  ├─ prepare route module (RouteModule.prepare)',
+        '- │  ├─ register instrumentation (Instrumentation.register)',
+        '+ │  ├─ prepare route module (RouteModule.prepare)',
+        '  │  └─ render route (app) /page (AppRender.getBodyResult) {next.route=/page}',
+      ),
+    ],
+  'otel-middleware-trace - proxy (nodejs runtime) traces instrumentation registration in the triggering request':
+    [
+      traceDiff(
+        ...IN_THE_ROUTE_HANDLER,
+        '+ [trace A] GET (Next.request) {http.target=/page}',
+        '+ └─ middleware GET (Middleware.execute) {http.target=/page}',
+        '     ├─ load instrumentation module (Instrumentation.loadModule)',
+      ),
+    ],
+  'otel-middleware-trace - middleware (edge runtime) traces instrumentation registration in the triggering request':
+    [
+      traceDiff(
+        ...IN_THE_ROUTE_HANDLER,
+        '+ [trace A] GET (Next.request) {http.target=/page}',
+        '+ └─ GET /page (BaseServer.handleRequest) {http.target=/page, http.route=/page, next.route=/page, http.status_code=200}',
+        '     ├─ load instrumentation module (Instrumentation.loadModule)',
+      ),
+    ],
+};
+
+/** What a reviewed case was read from: Jest's refusal for a deploy gate, else what was recorded. */
+function recordedFor(entry: ReviewedCase): readonly string[] {
+  if (entry.reading === 'deploy-gate') {
+    return [GATE_PASSED];
+  }
+  return (
+    RECORDED_RECORDS[entry.record] ?? RECORDED_CASES[entry.fullName] ?? RECORDED[entry.suite] ?? []
+  );
+}
+
+function svgVerdict(
+  entry: (typeof SVG_FAILURES)[number],
+  messages: string[] = [entry.message],
+  measured: Measured = SVG_NODE_24,
+  fullName: string = entry.fullName,
+): Verdict {
+  const result = suiteOf([jestCase(fullName, 'failed', messages)], {}, SVG_SUITE);
+  return judge(measured, [SVG_SUITE], new Map([[SVG_SUITE, result]]), REVIEWED);
+}
+
+describe('the recorded Vercel image CDN expectations', () => {
+  it.each(SVG_FAILURES)('reads the exact $label failure on its observed lane', (entry) => {
+    const verdict = svgVerdict(entry);
+
+    expect(verdict.cases).toMatchObject({ reviewed: { vercel: 1 }, failed: 0 });
+    expect(fails(verdict)).toBe(false);
+  });
+
+  it.each(SVG_FAILURES)('does not extend $label to another release, target or lane', (entry) => {
+    const unmeasured: Measured[] = [
+      { ...SVG_NODE_24, next: RELEASE },
+      {
+        ...SVG_NODE_24,
+        next: { version: '16.4.4', commit: 'b175f52b05a5f6c6c39ca72565ea178542be323b' },
+      },
+      { ...SVG_NODE_24, next: { ...SVG_RELEASE, version: '16.4.6' } },
+      { ...SVG_NODE_24, next: { ...SVG_RELEASE, commit: 'c'.repeat(40) } },
+      { ...SVG_NODE_24, target: 'cloudflare' },
+      { ...SVG_NODE_24, node: '26' },
+      { target: 'node', next: SVG_RELEASE },
+    ];
+
+    for (const measured of unmeasured) {
+      expect(svgVerdict(entry, [entry.message], measured).unexplained).toHaveLength(1);
+    }
+
+    expect(
+      svgVerdict(entry, [entry.message], SVG_NODE_24, `${entry.fullName} another case`).unexplained,
+    ).toHaveLength(1);
+  });
+
+  it.each(SVG_FAILURES)(
+    'requires the exact assertion and first stack frame for $label',
+    (entry) => {
+      const frame = entry.message.split('\n').find((line) => line.startsWith('    at Object.'))!;
+      const differentFrame = frame.replace(entry.position, '99:99');
+      const elsewhere = entry.message.replace(frame, () => differentFrame);
+      const unrecorded = [
+        entry.message.replace(frame, () =>
+          frame.replace('avif-svg-signature-confusion.test.ts', 'other.test.ts'),
+        ),
+        elsewhere,
+        `${elsewhere}\n${frame}`,
+        entry.message.replace(frame, () => `    at helper (/tmp/another.test.ts:1:1)\n${frame}`),
+        entry.message.replace(frame, () => `> 17 | ${frame}\n${frame}`),
+        entry.message.replace('Error: expect', 'TypeError: expect'),
+      ];
+
+      for (const message of unrecorded) {
+        expect(svgVerdict(entry, [message]).unexplained).toHaveLength(1);
+      }
+
+      expect(
+        svgVerdict(entry, [entry.message, 'Error: another case error']).unexplained,
+      ).toHaveLength(1);
+    },
+  );
+
+  it('does not read another error body as the ordinary SVG rejection', () => {
+    const entry = SVG_FAILURES[0];
+    const unrecorded = [
+      entry.message.replace('image type is not allowed', 'upstream image could not be fetched'),
+      entry.message.replace('INVALID_IMAGE_OPTIMIZE_REQUEST', 'OTHER_IMAGE_ERROR'),
+      entry.message.replace('Received string:    ', 'Received string: '),
+    ];
+
+    for (const message of unrecorded) {
+      expect(svgVerdict(entry, [message]).unexplained).toHaveLength(1);
+    }
+  });
+
+  it('does not read a 500 or another status as the prefixed SVG rejection', () => {
+    const entry = SVG_FAILURES[1];
+    for (const status of ['500', '403', '200']) {
+      const message = entry.message.replace('Received: 400', () => `Received: ${status}`);
+
+      expect(svgVerdict(entry, [message]).unexplained).toHaveLength(1);
+    }
+  });
+});
+
+/** A heading's anchor, as GitHub makes it. */
+function anchorOf(heading: string): string {
+  return heading
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replaceAll(/\s/gu, '-');
+}
+
+/**
+ * A reviewed case judged on its own, failed with `message`, under the Node.js `node` names: by
+ * default the first the case is read for, or none where it is read for every one.
+ */
+function judgedAlone(
+  entry: ReviewedCase,
+  target: Measured['target'],
+  message: string,
+  node: Measured['node'] = entry.nodes?.[0],
+): Verdict {
+  const name = entry.fullName === '*' ? 'any case' : entry.fullName;
+  // Beside the cases the reading needs to have passed with it, as they did in the run read.
+  const beside = (entry.beside ?? []).map((other) => jestCase(other, 'passed'));
+  const result = suiteOf([jestCase(name, 'failed', [message]), ...beside], {}, entry.suite);
+  return judge(
+    { target, ...(node !== undefined && { node }), next: entry.next },
+    [entry.suite],
+    new Map([[entry.suite, result]]),
+    REVIEWED,
+  );
+}
+
+const VERIFIED_GATES = [
+  {
+    suite: 'test/e2e/app-dir/prerender-encoding/prerender-encoding.test.ts',
+    fullName: 'prerender-encoding should preserve an encoded slash in an open catch-all fallback',
+  },
+  {
+    suite: 'test/e2e/app-dir/segment-cache/metadata/segment-cache-metadata.test.ts',
+    fullName: 'segment cache (metadata) requests only the head when the page segments are cached',
+  },
+] as const;
+
+/** One of the gates, as the unmodified deploy suite reported it. */
+function gateVerdict(
+  entry: Pick<ReviewedCase, 'suite' | 'fullName'>,
+  measured: Measured,
+  status = 'failed',
+  messages = [GATE_PASSED],
+): Verdict {
+  const result = suiteOf([jestCase(entry.fullName, status, messages)], {}, entry.suite);
+  return judge(measured, [entry.suite], new Map([[entry.suite, result]]), REVIEWED);
+}
+
+describe('the reviewed cases', () => {
+  const record = readFileSync(path.resolve(import.meta.dirname, '../REVIEWED.md'), 'utf8');
+  const headings = record.split('\n').filter((line) => line.startsWith('#'));
+  const anchors = new Set(headings.map((line) => anchorOf(line.replace(/^#+\s*/u, ''))));
+
+  it('each have a heading of REVIEWED.md', () => {
+    const unrecorded = REVIEWED.filter(({ record: anchor }) => !anchors.has(anchor));
+
+    expect(unrecorded).toStrictEqual([]);
+  });
+
+  it('read a deploy gate by Jest’s refusal alone, and every other case by a symptom', () => {
+    const misread = REVIEWED.filter(
+      ({ reading, symptom }) => (reading === 'deploy-gate') === (symptom !== undefined),
+    );
+
+    expect(misread).toStrictEqual([]);
+  });
+
+  it('read no case twice on one target under one Node.js', () => {
+    const keys = REVIEWED.flatMap((entry) => {
+      return (entry.targets ?? ['cloudflare', 'node']).map(
+        (target) =>
+          `${entry.next.commit} ${target} ${entry.nodes?.join(',') ?? 'every'} ${entry.suite} ${entry.fullName}`,
+      );
+    });
+
+    expect(keys).toHaveLength(new Set(keys).size);
+  });
+
+  it.each(VERIFIED_GATES)(
+    'reads $fullName only on verified targets at the recorded release and exact name',
+    (entry) => {
+      expect(gateVerdict(entry, ON_CLOUDFLARE).cases).toMatchObject({ gates: 1, failed: 0 });
+      expect(gateVerdict(entry, { ...ON_NODE, node: '24' }).cases).toMatchObject({
+        gates: 1,
+        failed: 0,
+      });
+      // Read on both lanes since the night's run of 2026-11-01; a run that names no lane, on neither.
+      expect(gateVerdict(entry, { ...ON_NODE, node: '26' }).cases).toMatchObject({
+        gates: 1,
+        failed: 0,
+      });
+      expect(gateVerdict(entry, ON_NODE).cases).toMatchObject({ gates: 0, failed: 1 });
+      expect(
+        gateVerdict(entry, { ...ON_CLOUDFLARE, next: ANOTHER_COMMIT.next }).cases,
+      ).toMatchObject({ gates: 0, failed: 1 });
+      expect(
+        gateVerdict(entry, { ...ON_CLOUDFLARE, next: ANOTHER_VERSION.next }).cases,
+      ).toMatchObject({ gates: 0, failed: 1 });
+      expect(
+        gateVerdict({ ...entry, fullName: `${entry.fullName} another case` }, ON_CLOUDFLARE).cases,
+      ).toMatchObject({ gates: 0, failed: 1 });
+    },
+  );
+
+  it.each(VERIFIED_GATES)(
+    'fails $fullName when its body fails or it has multiple case errors',
+    (entry) => {
+      expect(gateVerdict(entry, ON_CLOUDFLARE, 'passed').cases).toMatchObject({
+        gates: 0,
+        failed: 1,
+      });
+      expect(
+        gateVerdict(entry, ON_CLOUDFLARE, 'failed', ['Error: the body failed']).cases,
+      ).toMatchObject({ gates: 0, failed: 1 });
+      expect(
+        gateVerdict(entry, ON_CLOUDFLARE, 'failed', [GATE_PASSED, 'Error: another case error'])
+          .cases,
+      ).toMatchObject({ gates: 0, failed: 1 });
+    },
+  );
+
+  it.each(VERIFIED_GATES)('fails the suite when $fullName has a separate hook error', (entry) => {
+    const result = suiteOf(
+      [jestCase(entry.fullName, 'failed', [GATE_PASSED])],
+      { runtimeError: true },
+      entry.suite,
+    );
+    const verdict = judge(ON_CLOUDFLARE, [entry.suite], new Map([[entry.suite, result]]), REVIEWED);
+
+    expect(verdict.cases).toMatchObject({ gates: 1, failed: 0 });
+    expect(verdict.unexplained).toStrictEqual([
+      {
+        suite: entry.suite,
+        why: 'Jest reported an error of the file outside its cases (a hook, or the file itself)',
+      },
+    ]);
+    expect(fails(verdict)).toBe(true);
+  });
+
+  it('read no other failure of the build-directory cases than the directory', () => {
+    const entry = REVIEWED.find(({ record: anchor }) => anchor === 'vercels-build-directory');
+    const expected =
+      'Expected: "file:///vercel/path0/apps/web/app/import-meta-url-encoded-rsc/with%20space.ts"';
+
+    expect(entry).toBeDefined();
+
+    for (const received of [
+      'Received: undefined',
+      'Received: "file:///tmp/next-test-1/apps/web/app/import-meta-url-encoded-rsc/with space.ts"',
+      'Received: "file:///tmp/next-test-1/apps/web/app/another-file.ts"',
+    ]) {
+      const { unexplained } = judgedAlone(entry!, 'node', `${expected}\n${received}`);
+
+      expect(unexplained).toHaveLength(1);
+    }
+  });
+
+  it('read no other change of a trace than where instrumentation was registered', () => {
+    const entry = REVIEWED.find(({ fullName }) => fullName.endsWith('after NextResponse.next()'));
+    const changed = traceDiff(
+      '- │  ├─ load instrumentation module (Instrumentation.loadModule)',
+      '- │  ├─ prepare route module (RouteModule.prepare)',
+      '- │  ├─ register instrumentation (Instrumentation.register)',
+      '- │  └─ render route (app) /page (AppRender.getBodyResult) {next.route=/page}',
+      '+ │  ├─ prepare route module (RouteModule.prepare)',
+    );
+
+    expect(entry).toBeDefined();
+    expect(judgedAlone(entry!, 'cloudflare', changed).unexplained).toHaveLength(1);
+  });
+
+  it('no longer read the App Router suite refused at build', () => {
+    const entry = REVIEWED.find(({ suite }) => suite.endsWith('turbopack-reports.test.ts'));
+
+    expect(entry).toBeDefined();
+    expect(judgedAlone(entry!, 'cloudflare', NATIVE_REFUSED).unexplained).toHaveLength(1);
+  });
+
+  /**
+   * Under Node.js 26 the native suites fail at install, before they get as far as the refusal the
+   * reading for every Node.js records on `cloudflare`: the lane's own reading is tried first.
+   */
+  it("read a lane's own failure before the one recorded for every Node.js", () => {
+    const entry = REVIEWED.find(
+      ({ suite, record: anchor }) =>
+        suite === 'test/e2e/prerender-native-module.test.ts' && anchor.includes('cloudflare'),
+    );
+
+    expect(entry).toBeDefined();
+    expect(judgedAlone(entry!, 'cloudflare', NATIVE_ON_26, '26').unexplained).toStrictEqual([]);
+    expect(judgedAlone(entry!, 'cloudflare', NATIVE_ON_26, '24').unexplained).toHaveLength(1);
+    expect(judgedAlone(entry!, 'cloudflare', NATIVE_CONTAINER, '24').unexplained).toStrictEqual([]);
+  });
+
+  it('read no lane-specific entry under another Node.js, nor where the run names none', () => {
+    const lanes = REVIEWED.filter(({ nodes }) => nodes !== undefined);
+    // An entry read on both lanes has no other lane to be refused under.
+    const oneLane = lanes.filter(({ nodes }) => nodes?.length === 1);
+
+    expect(oneLane).not.toHaveLength(0);
+
+    for (const entry of oneLane) {
+      const target = entry.targets?.[0] ?? 'node';
+      const [message = ''] = recordedFor(entry);
+      const other = entry.nodes?.includes('24') === true ? '26' : '24';
+
+      expect(judgedAlone(entry, target, message, other).unexplained).toHaveLength(1);
+    }
+    const [preview] = lanes;
+    const result = suiteOf(
+      [jestCase(preview!.fullName, 'failed', [...recordedFor(preview!)])],
+      {},
+      preview!.suite,
+    );
+    const { unexplained } = judge(
+      { target: 'node', next: preview!.next },
+      [preview!.suite],
+      new Map([[preview!.suite, result]]),
+      REVIEWED,
+    );
+
+    expect(unexplained).toHaveLength(1);
+  });
+
+  it('read the failures they were read from', () => {
+    for (const entry of REVIEWED) {
+      const messages = recordedFor(entry);
+      const targets = entry.targets ?? (['cloudflare', 'node'] as const);
+
+      expect(messages).not.toHaveLength(0);
+
+      for (const target of targets) {
+        for (const message of messages) {
+          const { unexplained } = judgedAlone(entry, target, message);
+
+          expect({ suite: entry.suite, unexplained }).toStrictEqual({
+            suite: entry.suite,
+            unexplained: [],
+          });
+        }
+      }
+    }
+  });
+});
+
+const STREAM_CANCEL = 'test/e2e/cancel-request/stream-cancel.test.ts';
+const STALLED =
+  'streaming responses cancel inner stream after disconnect middleware cancels stalled stream';
+const PROGRESSING =
+  'streaming responses cancel inner stream after disconnect middleware cancels stream making progress';
+const STREAM_TIMEOUT = `Error: thrown: "Exceeded timeout of 2500 ms for a test."\n    at it (/home/runner/work/upwind/upwind/nextjs/test/e2e/cancel-request/stream-cancel.test.ts:61:5)`;
+
+/** `stream-cancel` on `cloudflare`, its middleware's stalled stream timed out beside `progressing`. */
+function streamCancelVerdict(progressing: string, messages: string[] = []): Verdict {
+  const result = suiteOf(
+    [jestCase(STALLED, 'failed', [STREAM_TIMEOUT]), jestCase(PROGRESSING, progressing, messages)],
+    {},
+    STREAM_CANCEL,
+  );
+  return judge(ON_CLOUDFLARE, [STREAM_CANCEL], new Map([[STREAM_CANCEL, result]]), REVIEWED);
+}
+
+describe('a reading that needs another case to have passed beside it', () => {
+  it('reads a stalled stream where the same route’s progressing stream passed', () => {
+    const verdict = streamCancelVerdict('passed');
+
+    expect(verdict.unexplained).toStrictEqual([]);
+    expect(verdict.cases.reviewed.environment).toBe(1);
+  });
+
+  /** The same timeout where the route's requests themselves stall: no cancellation is to blame. */
+  it('reads nothing where the progressing stream timed out too', () => {
+    const verdict = streamCancelVerdict('failed', [STREAM_TIMEOUT]);
+
+    expect(verdict.unexplained).toStrictEqual([
+      {
+        suite: STREAM_CANCEL,
+        fullName: STALLED,
+        why: `reviewed (a-disconnect-on-cloudflare), but "${PROGRESSING}" did not pass beside it`,
+      },
+      { suite: STREAM_CANCEL, fullName: PROGRESSING, why: 'not reviewed' },
+    ]);
+  });
+
+  it('reads nothing where the progressing stream did not run', () => {
+    expect(streamCancelVerdict('skipped').unexplained).toHaveLength(1);
+  });
+});
+
+const GATED = 'test/e2e/app-dir/expire-time/expire-time.test.ts';
+const GATED_CASE = {
+  ancestorTitles: ['expire-time'],
+  title: 'should do a blocking revalidation when the cache entry has expired',
+  fullName: 'expire-time should do a blocking revalidation when the cache entry has expired',
+  status: 'failed',
+  failureMessages: [GATE_PASSED],
+};
+
+/** The gated suite's result as the run writes it (`<suite>.results.json`). */
+function gatedResult(cases: unknown[], runtimeErrors = 0) {
+  return {
+    numRuntimeErrorTestSuites: runtimeErrors,
+    wasInterrupted: false,
+    testResults: [
+      { name: `/home/runner/work/nextjs/${GATED}`, status: 'failed', assertionResults: cases },
+    ],
+  };
+}
+
+describe('a shard judged by the workflow', () => {
+  const dirs: string[] = [];
+  const script = path.resolve(import.meta.dirname, '../src/judge-results.ts');
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function shard(
+    results: Record<string, unknown>,
+    listed = Object.keys(results),
+    runnerFinished = true,
+    { ended = [], population = '' }: { ended?: readonly string[]; population?: string } = {},
+  ) {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-judge-results-'));
+    dirs.push(base);
+    const nextDir = path.join(base, 'nextjs');
+    const output = path.join(base, 'deploy-results');
+    const summary = path.join(base, 'summary.md');
+    mkdirSync(path.join(nextDir, 'packages/next'), { recursive: true });
+    writeFileSync(path.join(nextDir, 'packages/next/package.json'), '{"version":"16.4.3"}');
+    mkdirSync(output);
+    writeFileSync(path.join(output, 'expected-tests.txt'), `${listed.join('\n')}\n`);
+    if (runnerFinished) {
+      writeFileSync(path.join(output, 'runner-exit-code.txt'), '1\n');
+    }
+    if (ended.length > 0) {
+      writeFileSync(path.join(output, 'watchdog.json'), JSON.stringify({ ended }));
+    }
+    for (const [suite, body] of Object.entries(results)) {
+      mkdirSync(path.join(nextDir, path.dirname(suite)), { recursive: true });
+      writeFileSync(path.join(nextDir, `${suite}.results.json`), JSON.stringify(body));
+    }
+    const run = spawnSync(process.execPath, [script, '--next-dir', nextDir, '--results', output], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env['PATH'],
+        TARGET: 'node',
+        SHARD: '3',
+        NEXT_COMMIT: RELEASE.commit,
+        GITHUB_STEP_SUMMARY: summary,
+        POPULATION: population,
+      },
+    });
+    return { run, output, summary };
+  }
+
+  it('passes a shard whose failures are all read, and keeps its verdict beside its results', () => {
+    const { run, output, summary } = shard({ [GATED]: gatedResult([GATED_CASE]) });
+    const verdict = JSON.parse(
+      readFileSync(path.join(output, 'verdict.json'), 'utf8'),
+    ) as ShardVerdict;
+
+    expect(run.status).toBe(0);
+    expect(verdict).toMatchObject({
+      target: 'node',
+      shard: 3,
+      next: RELEASE,
+      cases: { passed: 0, gates: 1, failed: 0 },
+      read: [{ suite: GATED, reading: 'deploy-gate', record: 'expire-time' }],
+    });
+    expect(JSON.stringify(verdict)).not.toContain('Failing test passed');
+    expect(readFileSync(summary, 'utf8')).toContain('### `node`, Next.js 16.4.3 (29bbeab09981)');
+  });
+
+  it('heads a shard of what Next.js skips in deploy mode so, and reads its cases the same', () => {
+    const { run, output, summary } = shard({ [GATED]: gatedResult([GATED_CASE]) }, [GATED], true, {
+      population: 'skipped',
+    });
+    const verdict = JSON.parse(
+      readFileSync(path.join(output, 'verdict.json'), 'utf8'),
+    ) as ShardVerdict;
+
+    expect(run.status).toBe(0);
+    expect(verdict).toMatchObject({ population: 'skipped', cases: { gates: 1, failed: 0 } });
+    expect(readFileSync(summary, 'utf8')).toContain(
+      '### `node`, Next.js 16.4.3 (29bbeab09981): what Next.js skips in deploy mode',
+    );
+  });
+
+  it('says nothing of a population in the verdict of a shard of the manifest’s suites', () => {
+    const { output } = shard({ [GATED]: gatedResult([GATED_CASE]) });
+    const verdict = JSON.parse(readFileSync(path.join(output, 'verdict.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+
+    expect(verdict).not.toHaveProperty('population');
+  });
+
+  it('fails a shard whose read failure comes with an error of the file’s own', () => {
+    // As Jest 29.7 writes an `afterAll` hook's error beside a failed case: the file's runtime error.
+    const { run, summary } = shard({ [GATED]: gatedResult([GATED_CASE], 1) });
+
+    expect(run.status).toBe(1);
+    expect(readFileSync(summary, 'utf8')).toContain(
+      `- \`${GATED}\`: Jest reported an error of the file outside its cases`,
+    );
+  });
+
+  it('fails a shard whose runner did not finish, though every suite left a result', () => {
+    // As on 2026-10-27: every suite's result written, and the runner stopped at its time limit.
+    const { run, output, summary } = shard({ [GATED]: gatedResult([GATED_CASE]) }, [GATED], false);
+    const verdict = JSON.parse(
+      readFileSync(path.join(output, 'verdict.json'), 'utf8'),
+    ) as ShardVerdict;
+
+    expect(run.status).toBe(1);
+    expect(verdict).toMatchObject({ runnerFinished: false, unexplained: [] });
+    expect(readFileSync(summary, 'utf8')).toContain('**1 shard whose runner did not finish:** 3.');
+  });
+
+  it('names a suite whose Jest process the watchdog ended, without failing the shard for it', () => {
+    const { run, output, summary } = shard({ [GATED]: gatedResult([GATED_CASE]) }, [GATED], true, {
+      ended: [GATED],
+    });
+    const verdict = JSON.parse(
+      readFileSync(path.join(output, 'verdict.json'), 'utf8'),
+    ) as ShardVerdict;
+
+    expect(run.status).toBe(0);
+    expect(verdict.ended).toStrictEqual([GATED]);
+    expect(readFileSync(summary, 'utf8')).toContain(
+      `whose Jest process did not exit after its result, and was ended`,
+    );
+  });
+
+  it('fails a shard with a failure nobody reviewed, or a suite that left no result', () => {
+    const unread = {
+      ...GATED_CASE,
+      fullName: 'expire-time something else',
+      failureMessages: ['Error: 500'],
+    };
+    const listed = [GATED, 'test/e2e/never-started.test.ts'];
+    const { run, summary } = shard({ [GATED]: gatedResult([unread]) }, listed);
+    const text = readFileSync(summary, 'utf8');
+
+    expect(run.status).toBe(1);
+    expect(text).toContain(`- \`${GATED}\` › expire-time something else: not reviewed (shard 3)`);
+    expect(text).toContain('- `test/e2e/never-started.test.ts`: left no result (shard 3)');
+  });
+});
+
+function verdictOf(shard: number, passed: number): ShardVerdict {
+  return {
+    version: 1,
+    target: 'node',
+    next: RELEASE,
+    shard,
+    suites: { listed: 2, missing: [] },
+    cases: {
+      passed,
+      gates: 1,
+      reviewed: { vercel: 2, upstream: 0, environment: 0 },
+      skipped: 1,
+      failed: 0,
+    },
+    unexplained: [],
+    read: [],
+    passedAnyway: [],
+  };
+}
+
+describe('a run’s verdicts summed for its report', () => {
+  const dirs: string[] = [];
+  const script = path.resolve(import.meta.dirname, '../src/report-results.ts');
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('sums each target’s shards and names those that left no verdict', () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-report-results-'));
+    dirs.push(base);
+    for (const [name, verdict] of [
+      ['deploy-results-7-1-node-1', verdictOf(1, 10)],
+      ['deploy-results-7-1-node-3', verdictOf(3, 5)],
+    ] as const) {
+      mkdirSync(path.join(base, name));
+      writeFileSync(path.join(base, name, 'verdict.json'), JSON.stringify(verdict));
+    }
+    const matrix = { include: [1, 2, 3].map((shard) => ({ target: 'node', shard })) };
+    const run = spawnSync(process.execPath, [script, '--dir', base], {
+      encoding: 'utf8',
+      env: { PATH: process.env['PATH'], MATRIX: JSON.stringify(matrix) },
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('| 4 | 15 | 2 | 4 | 0 | 0 | 2 | 0 |');
+    expect(run.stdout).toContain('**1 shard left no verdict:** 2.');
+  });
+
+  /** A night's run has a lane for each Node.js: one target's shards under each are summed apart. */
+  it('sums each lane apart, a target under each Node.js the run names', () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-report-results-'));
+    dirs.push(base);
+    for (const [name, verdict] of [
+      ['deploy-results-7-1-node-node24-1', { ...verdictOf(1, 10), node: '24' }],
+      ['deploy-results-7-1-node-node26-1', { ...verdictOf(1, 3), node: '26' }],
+    ] as const) {
+      mkdirSync(path.join(base, name));
+      writeFileSync(path.join(base, name, 'verdict.json'), JSON.stringify(verdict));
+    }
+    const matrix = {
+      include: ['24', '26'].flatMap((node) =>
+        [1, 2].map((shard) => ({ target: 'node', node, shard })),
+      ),
+    };
+    const run = spawnSync(process.execPath, [script, '--dir', base], {
+      encoding: 'utf8',
+      env: { PATH: process.env['PATH'], MATRIX: JSON.stringify(matrix) },
+    });
+    const [under24, under26] = run.stdout.split('### ').slice(1);
+
+    expect(run.status).toBe(0);
+    expect(under24).toContain('`node, Node.js 24`');
+    expect(under24).toContain('| 2 | 10 | 1 | 2 | 0 | 0 | 1 | 0 |');
+    expect(under24).toContain('**1 shard left no verdict:** 2.');
+    expect(under26).toContain('`node, Node.js 26`');
+    expect(under26).toContain('| 2 | 3 | 1 | 2 | 0 | 0 | 1 | 0 |');
+    expect(under26).toContain('**1 shard left no verdict:** 2.');
+  });
+
+  it('finds the one artifact a run kept, unpacked without a directory of its own', () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-report-results-'));
+    dirs.push(base);
+    mkdirSync(path.join(base, 'results'));
+    writeFileSync(path.join(base, 'verdict.json'), JSON.stringify(verdictOf(1, 7)));
+    writeFileSync(path.join(base, 'results', 'feed.test.ts.json'), '{}');
+    const matrix = { include: [{ target: 'node', shard: 1 }] };
+    const run = spawnSync(process.execPath, [script, '--dir', base], {
+      encoding: 'utf8',
+      env: { PATH: process.env['PATH'], MATRIX: JSON.stringify(matrix) },
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('| 2 | 7 | 1 | 2 | 0 | 0 | 1 | 0 |');
+    expect(run.stdout).not.toContain('left no verdict');
+  });
+});

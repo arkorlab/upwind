@@ -16,9 +16,8 @@ import { rolldown } from 'rolldown';
  *
  * - **the modules**, one per entry point, with `@stayingupwind/core` bundled in. Core is published as
  *   the TypeScript it is, so an installed copy of this package could not import it at runtime — the
- *   same reason the CLI bundles it. What is taken from it is two constants: the symbol key and the
- *   version. They are taken rather than written out again because they are the contract, and a copy
- *   of a contract is a copy that goes stale without saying so.
+ *   same reason the CLI bundles it. Shared resource constants and the log context protocol are
+ *   bundled rather than copied, so the SDK and its host use the same contract.
  * - **the declarations**, from `tsc`, which is also what holds this package's public types to being
  *   its own and Cloudflare's — a declaration that reached into core would make every application
  *   compile core's sources, with the `tsconfig` that needs.
@@ -28,7 +27,19 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = path.join(ROOT, 'dist');
 
 /** The entry points `exports` names, and the only names `dist` is entered through. */
-const ENTRIES = ['index', 'db', 'kv', 'blob', 'durable-object', 'ai'] as const;
+const ENTRIES = [
+  'index',
+  'db',
+  'kv',
+  'blob',
+  'durable-object',
+  'ai',
+  'service',
+  'logs',
+  'errors',
+  'workflow',
+  'websocket',
+] as const;
 
 async function modules(): Promise<number> {
   const build = await rolldown({
@@ -36,6 +47,7 @@ async function modules(): Promise<number> {
     // Neither Node nor a browser: this runs wherever the application does, which is a Function as
     // often as it is a development server.
     platform: 'neutral',
+    external: [/^node:/u, 'ws'],
   });
   const { output } = await build.write({
     dir: OUT_DIR,
@@ -47,17 +59,17 @@ async function modules(): Promise<number> {
   return output.length;
 }
 
-function declarations(): void {
+function compile(config: string): void {
   // The `tsc` this package was installed beside, rather than one from a PATH that may hold another.
   const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
-  const emit = spawnSync(process.execPath, [tsc, '-p', path.join(ROOT, 'tsconfig.build.json')], {
+  const emit = spawnSync(process.execPath, [tsc, '-p', path.join(ROOT, config)], {
     stdio: 'inherit',
   });
   if (emit.status !== 0) {
     // `status` is `null` for a `tsc` that never started or that a signal ended, and then what went
     // wrong is on the result rather than on the terminal.
     const why = emit.error?.message ?? emit.signal ?? `exit ${String(emit.status)}`;
-    throw new Error(`the declarations did not build (${why})`);
+    throw new Error(`${config} did not compile (${why})`);
   }
 }
 
@@ -110,8 +122,10 @@ async function pointAtJavaScript(): Promise<void> {
 async function main(): Promise<void> {
   await rm(OUT_DIR, { recursive: true, force: true });
   const chunks = await modules();
-  declarations();
+  compile('tsconfig.build.json');
   await pointAtJavaScript();
+  // Self-references resolve the actual package exports, including each public types condition.
+  compile('test/consumer-types/tsconfig.json');
   console.log(`dist/: ${String(ENTRIES.length)} entry point(s), ${String(chunks)} chunk(s)`);
 }
 

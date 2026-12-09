@@ -1,14 +1,25 @@
-import type { BlobRef, Prerender, StaticFile } from '@stayingupwind/core/bundle';
+import type { BlobRef, Prerender } from '@stayingupwind/core/bundle';
+import { METADATA_WITHHELD_HEADER } from '@stayingupwind/core/paas';
 import { NO_STORE_CACHE_CONTROL, SEGMENT_TREE_PATH } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { renderDocumentForVisitor } from './answers.ts';
+import { builtPageResponse } from './built-page.ts';
+import { offeredFromFallback } from './delivery.ts';
 import { isDraftRequest } from './draft.ts';
 import { type Entry, entryFor } from './entries.ts';
 import { failureAnswer } from './error-pages.ts';
-import { isCrawler, isRscRequest, rscBase } from './incoming.ts';
+import {
+  isCrawler,
+  isRscRequest,
+  namesHtmlLimitedBot,
+  rscBase,
+  wantsBlockingMetadata,
+  type Withheld,
+} from './incoming.ts';
 import type { Resolved } from './outputs.ts';
 import {
+  answeredAtMiss,
   bypassesPrerender,
   concatShell,
   HTML_CONTENT_TYPE,
@@ -23,9 +34,19 @@ import {
   type RoutedInput,
   RSC_CONTENT_TYPE,
   staticResponse,
-  withCacheState,
 } from './serve.ts';
-import { entrypointKindOf, findShell, isClassShell, type Store } from './store.ts';
+import { staticFileResponse } from './static-file.ts';
+import {
+  hasGoRuntime,
+  rustStatusFiles,
+  getStore,
+  entrypointKindOf,
+  findShell,
+  isClassShell,
+  type Store,
+} from './store.ts';
+
+export { afterRouting, staticFileResponse } from './static-file.ts';
 
 /**
  * What the build made of a route, answered from the bundle: a document from its shell and the
@@ -46,44 +67,6 @@ export function postponedOf(store: Store, prerender: Prerender): string | undefi
   return prerender.postponed === undefined
     ? undefined
     : new TextDecoder().decode(store.readBlob(prerender.postponed.sha256));
-}
-
-/**
- * A file the manifest names, under `status`: with the bytes the Function carries, or — for one it
- * does not carry, a file under `_next/static` a rewrite of the build's may land on, which the
- * adapter lists for such a build only — with the host's, which keeps every file of the build.
- * `undefined` where neither has it. A `HEAD` is answered with the headers alone, and reads nothing
- * where the host could give the file: the host's bytes are a read of the whole of it.
- */
-export async function staticFileResponse(
-  input: RoutedInput,
-  store: Store,
-  file: StaticFile,
-  status: number,
-): Promise<Response | undefined> {
-  const { sha256 } = file.blob;
-  if (input.request.method === 'HEAD') {
-    const answerable = input.blobs !== undefined || store.tryReadBlob(sha256) !== undefined;
-    return answerable ? fileResponse(file, null, status) : undefined;
-  }
-  const bytes = store.tryReadBlob(sha256) ?? (await fromHost(input, file.blob));
-  return bytes === undefined ? undefined : fileResponse(file, bytes, status);
-}
-
-function fileResponse(
-  file: StaticFile,
-  bytes: Uint8Array<ArrayBuffer> | null,
-  status: number,
-): Response {
-  return new Response(bytes, {
-    status,
-    headers: {
-      'content-type': file.blob.contentType,
-      'cache-control': file.immutable
-        ? 'public, max-age=31536000, immutable'
-        : 'public, max-age=0, must-revalidate',
-    },
-  });
 }
 
 /**
@@ -112,10 +95,54 @@ export function crawlerWantsWholePage(
   );
 }
 
+/**
+ * The request, noting whether the edge withheld the document it would have served it
+ * (`METADATA_WITHHELD_HEADER`): read off the request as it came, since routing hands the handler its
+ * headers without the edge's own (`routedHeaders`). Read only on a deployment whose build serves
+ * the agents `htmlLimitedBots` names the stored document (`htmlLimitedBotPrerenders`), where the
+ * edge sets it on one handoff alone (`delegateDeferredMetadata`); copied only where it is set.
+ */
+export function noteWithheld(input: RoutedInput, store: Store): RoutedInput {
+  return store.manifest.config.htmlLimitedBotPrerenders === true &&
+    input.request.headers.has(METADATA_WITHHELD_HEADER)
+    ? { ...input, metadataWithheld: true }
+    : input;
+}
+
+/**
+ * Whether the page is rendered whole for this visitor before any document is looked at: a
+ * partially prerendered one, for a visitor Next.js sends blocking metadata to, as Next.js bypasses
+ * the shell for it (`shouldForceDynamicPPRRender`) — on a build that kept the list's condition in
+ * its routes. One that left it out (`htmlLimitedBotPrerenders`) withholds only a document that went
+ * out without its metadata, once that is in hand (`withheldOf`) — or where the edge withheld the one
+ * it had in hand (`noteWithheld`): that may be a record this Function would not select for the
+ * request, a member's own beside its class's shell, and the shell it does select may say nothing of
+ * the metadata. The visitor is judged again, as Next.js judges it (`namesHtmlLimitedBot`), so an
+ * agent the edge took for one past its own bound, and Next.js takes for none, is answered as anyone
+ * is.
+ */
+export function blockingMetadataFirst(
+  input: RoutedInput,
+  store: Store,
+  shell: Prerender | undefined,
+): boolean {
+  const { config } = store.manifest;
+  if (config.htmlLimitedBotPrerenders === true) {
+    return (
+      input.metadataWithheld === true && namesHtmlLimitedBot(input.request, config.htmlLimitedBots)
+    );
+  }
+  return (
+    shell?.postponed !== undefined && wantsBlockingMetadata(input.request, config.htmlLimitedBots)
+  );
+}
+
 export interface BuiltDocument {
   readonly entry: Entry;
   /** The status the document goes out with when the build did not set one. */
   readonly status: number;
+  /** Who the build's document is withheld from, who is sent the page rendered whole (`withheldOf`). */
+  readonly withheld?: Withheld | undefined;
 }
 
 /**
@@ -132,14 +159,18 @@ export async function documentFromBuild(
   input: RoutedInput,
   store: Store,
   resolved: Resolved,
-  { entry, status: fallbackStatus }: BuiltDocument,
+  { entry, status: fallbackStatus, withheld }: BuiltDocument,
 ): Promise<Response> {
   // A draft, or a request a condition of the build's bypasses, asks for the page as it is now; the
-  // shell was written before either existed. A crawler asks for the page rather than the fallback.
+  // shell was written before either existed. A crawler asks for the page rather than the fallback,
+  // and a visitor the shell is withheld from — one Next.js sends blocking metadata to, of a shell
+  // that went out without its metadata — for the page rendered whole.
   const shell = findShell(store, resolved.route, resolved.pathname);
   if (
     bypassesPrerender(store, input.request, shell, resolved.url) ||
-    (shell !== undefined && crawlerWantsWholePage(store, shell, resolved, input.request))
+    (shell !== undefined &&
+      (crawlerWantsWholePage(store, shell, resolved, input.request) ||
+        withheld?.(shell.initialHeaders) === true))
   ) {
     return invokeEntry(input, entry, resolved.url, {
       onFailure: failureAnswer(store, entry, resolved.route),
@@ -162,7 +193,17 @@ export async function documentFromBuild(
   const status = shell.initialStatus ?? fallbackStatus;
   if (shell.postponed === undefined) {
     releaseStream(input.request.body, 'static document: handler body unused');
-    return withCacheState(staticResponse(store, shell, HTML_CONTENT_TYPE, status), 'HIT');
+    const built = builtPageResponse(input, store, shell, {
+      document: shell,
+      contentType: HTML_CONTENT_TYPE,
+      status,
+      allowHost: entry.kind === 'node' && shell.pathname === resolved.pathname,
+    });
+    // A member the build left to its first request is answered with the route's loading fallback:
+    // what a host with no edge in front of it shares of that, as the edge would.
+    return shell.pathname === resolved.pathname
+      ? built
+      : offeredFromFallback(input, store, shell, await built);
   }
   if (entry.kind === 'edge') {
     return invokeEntry(input, entry, resolved.url);
@@ -290,20 +331,24 @@ async function fromHost(
   input: RoutedInput,
   ref: BlobRef,
 ): Promise<Uint8Array<ArrayBuffer> | undefined> {
-  const bytes = await input.blobs?.(ref.sha256);
+  const bytes = await input.blobs?.(ref.sha256, ref.byteLength);
   return bytes === undefined ? undefined : new Uint8Array(bytes);
 }
 
 /**
  * A route's React Server Components: a prefetched segment as built, else its payload resumed —
- * and, for a route on the edge runtime, which resumes nothing, rendered whole.
+ * and, for a route on the edge runtime, which resumes nothing, rendered whole. Where the entry's
+ * record did not come in time and the entry is one rendered at a miss (`renderLeft`), what this
+ * renders is that render, for the request, and says so (`answeredAtMiss`); what the build wrote is
+ * answered as it was, and a draft or a bypass, which no generation is asked about, as it renders.
  */
 export async function rscFromBuild(
   input: RoutedInput,
   store: Store,
-  entry: Entry,
-  resolved: Resolved,
+  asked: { readonly entry: Entry; readonly resolved: Resolved },
+  renderLeft = false,
 ): Promise<Response> {
+  const { entry, resolved } = asked;
   const shell = findShell(store, resolved.route, resolved.pathname);
   if (bypassesPrerender(store, input.request, shell, resolved.url)) {
     return invokeEntry(input, entry, resolved.url);
@@ -312,18 +357,21 @@ export async function rscFromBuild(
   if (built !== undefined) {
     return built;
   }
+  const atMiss = (render: Response): Response => (renderLeft ? answeredAtMiss(render) : render);
   const twin =
     shell === undefined
       ? undefined
       : store.prerendersByPathname.get(`${rscBase(shell.pathname)}${RSC_SUFFIX}`);
   const source = twin?.postponed === undefined ? shell : twin;
   if (source?.postponed !== undefined && entry.kind === 'node') {
-    return resume({
-      input,
-      handler: entry.handler,
-      postponed: postponedOf(store, source),
-      url: resolved.url,
-    });
+    return atMiss(
+      await resume({
+        input,
+        handler: entry.handler,
+        postponed: postponedOf(store, source),
+        url: resolved.url,
+      }),
+    );
   }
   if (
     shell?.pathname === resolved.pathname &&
@@ -331,27 +379,14 @@ export async function rscFromBuild(
     twin?.body !== undefined &&
     twin.postponed === undefined
   ) {
-    return builtPayload(store, twin);
+    return builtPageResponse(input, store, twin, {
+      document: shell,
+      contentType: RSC_CONTENT_TYPE,
+      status: twin.initialStatus ?? HTTP_OK,
+      allowHost: entry.kind === 'node',
+    });
   }
-  return invokeEntry(input, entry, resolved.url);
-}
-
-/**
- * A page's whole payload as the build wrote it, for a page the build made complete: answered as
- * a platform answers it, from the build, under the status the build gave it — none, whatever the
- * page itself answered (`initialStatus: undefined` for a data route, `build/adapter/
- * build-complete.ts`). A redirect or a `notFound()` is carried in the payload, which the client's
- * router follows itself. Asked to render it, the page's handler answered from its cache under the
- * page's own status, which in minimal mode it leaves to the platform to take off (`app-page.ts`,
- * "Redirect information is encoded in RSC payload"): a client navigation to a page that redirects
- * was answered 307 (`app-dir/rsc-redirect`).
- */
-function builtPayload(store: Store, twin: Prerender): Response {
-  const response = staticResponse(store, twin, RSC_CONTENT_TYPE, twin.initialStatus ?? HTTP_OK);
-  response.headers.delete('link');
-  response.headers.set(CACHE_CONTROL, NO_STORE_CACHE_CONTROL);
-  response.headers.set('vary', store.manifest.routing.rsc.varyHeader);
-  return withCacheState(response, 'HIT');
+  return atMiss(await invokeEntry(input, entry, resolved.url));
 }
 
 /**
@@ -366,6 +401,11 @@ async function notFoundEntry(
 ): Promise<{ readonly entry: Entry; readonly route: string } | undefined> {
   for (const name of [NOT_FOUND_ENTRY_ID, NOT_FOUND_PAGE]) {
     const route = `${basePath}${name}`;
+    if (
+      (hasGoRuntime && getStore().goRoutes?.has(route) === true) ||
+      rustStatusFiles?.[route] !== undefined
+    )
+      continue;
     const entry = await entryFor(input, route);
     if (entry !== undefined) {
       return { entry, route };
@@ -443,7 +483,7 @@ export async function notFound(input: RoutedInput, store: Store, at: URL): Promi
     // The file for a not-found page that needs nothing of the request, and the prerender for one
     // the Pages Router built with `getStaticProps`: both are the document this build wrote.
     const pathname = `${basePath}${NOT_FOUND_PAGE}`;
-    const file = store.staticFiles.get(pathname);
+    const file = rustStatusFiles?.[pathname] ?? store.staticFiles.get(pathname);
     const stored = store.prerendersByPathname.get(pathname);
     const page =
       (file === undefined
@@ -475,7 +515,7 @@ export async function notFound(input: RoutedInput, store: Store, at: URL): Promi
     }
     return new Response(document.body, { status: HTTP_NOT_FOUND, headers: document.headers });
   }
-  const payload = await rscFromBuild(input, store, entry, resolved);
+  const payload = await rscFromBuild(input, store, { entry, resolved });
   // A payload rendered goes out under the status the not-found stands for; a render that failed,
   // or answered with something other than a payload, keeps the status that says so.
   if (!payload.ok) {

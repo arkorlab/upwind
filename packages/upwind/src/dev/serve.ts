@@ -13,10 +13,12 @@ import { prepareAuth } from '../auth/prepare.ts';
 import { answerInternal } from '../internal/router.ts';
 import { ownVersion } from '../manifest.ts';
 import { takeRemoteAiCredentials } from '../resources/local-ai.ts';
-import { type LocalResources, startLocalResources } from '../resources/local.ts';
+import type { LocalResources } from '../resources/local.ts';
+import { getOrStartLocalResources } from '../resources/shared.ts';
 import { installAdapterPath } from './adapter.ts';
 import { displayAddress, internalAddress } from './address.ts';
 import { ensureAgentRules } from './agent-rules.ts';
+import { attestLocalAuth } from './auth-boundary.ts';
 import { printListening, printReady } from './banner.ts';
 import { type StopWatching, watchConfigFiles, watchSourceFiles } from './config-watch.ts';
 import { setEnv } from './env.ts';
@@ -26,6 +28,7 @@ import { reachable } from './probe.ts';
 import { beforeRestart, restart, stopDuringStartup } from './restart.ts';
 import { createSession } from './session.ts';
 import { closeDevResources } from './shutdown.ts';
+import { closeWebSocketDev } from './websocket-loader.ts';
 
 /**
  * One `upwind dev` run: upwind holds the port, and Next.js is behind it.
@@ -136,10 +139,10 @@ function internalPathname(pathname: string): string | undefined {
   return isUpwindAuthPath(decoded) ? undefined : decoded;
 }
 
-/** How far along a run is, for the signal handler to know what there is to close. */
-type Phase = 'starting' | 'running' | 'stopping';
-
 export async function serveDev(options: DevOptions): Promise<void> {
+  /** How far along a run is, for the signal handler to know what there is to close. */
+  type Phase = 'starting' | 'running' | 'stopping';
+
   const remoteAiAuth = options.remoteAi === true ? takeRemoteAiCredentials() : undefined;
   const devSession = createSession({
     projectDir: options.projectDir,
@@ -192,7 +195,8 @@ export async function serveDev(options: DevOptions): Promise<void> {
     void answerOrFail(req, res);
   });
 
-  const bound = await listen(server, options.port, options.hostname);
+  const bound = await listen(server, options.port, options.hostname ?? '127.0.0.1');
+  using localAuth = attestLocalAuth(bound);
   devSession.address = displayAddress(options.hostname, bound.port);
   // The supervisor is told, so that a restart lands on this port rather than on another one the kernel
   // picks for a `--port 0` run, or on a port that has since been taken by something else. `connected`
@@ -280,8 +284,10 @@ export async function serveDev(options: DevOptions): Promise<void> {
     server.close();
     server.closeAllConnections();
     await closeDevResources(async () => {
+      await closeWebSocketDev();
       await (await shutdown.local)?.dispose();
     }, closeApp);
+    localAuth[Symbol.dispose]();
   });
   const stopWatching = await watchConfigFiles(options.projectDir);
   shutdown.config = stopWatching;
@@ -295,7 +301,7 @@ export async function serveDev(options: DevOptions): Promise<void> {
   // Also before Next.js, and for a harder reason: the application's own modules may look for their
   // storage as they are evaluated, and everything Next.js evaluates it evaluates after this line.
   // In this process, because Next.js runs in this one — a supervisor's bindings would reach nothing.
-  const startingLocal = startLocalResources(options.projectDir, {
+  const startingLocal = getOrStartLocalResources(options.projectDir, {
     // This run answers its own interrupts, above, and disposes of the runtime on its way out.
     answersSignals: true,
     mode: 'development',
@@ -351,11 +357,17 @@ export async function serveDev(options: DevOptions): Promise<void> {
     // The runtime this run started goes with the run. Its own exit hook would kill it anyway; doing
     // it here means the directories under `.upwind/` are released before `cli.ts` ends the process,
     // rather than while it is ending.
-    await closeDevResources(() => local.dispose(), closeApp);
+    await closeDevResources(async () => {
+      await closeWebSocketDev();
+      await local.dispose();
+    }, closeApp);
     throw error;
   }
   if (isStopping()) {
-    await closeDevResources(() => local.dispose(), closeApp);
+    await closeDevResources(async () => {
+      await closeWebSocketDev();
+      await local.dispose();
+    }, closeApp);
     return;
   }
   // Next.js has read the config, and with it the adapter this run named and the address it gave;
@@ -370,10 +382,10 @@ export async function serveDev(options: DevOptions): Promise<void> {
   // After the banner, because it is not what anybody is waiting for, and before the wait, because an
   // agent reading the project is reading it now. Nothing here can fail the run (`agent-rules.ts`).
   //
-  // Raced against the stop rather than awaited, because on the one run where it does real work it
-  // loads the config, which took a second in testing — and a Ctrl-C arriving in that second would be
-  // a shutdown that had not started yet when the supervisor's two seconds (`EXIT_GRACE_MS`) ran out
-  // and killed this outright.
+  // Raced against the stop rather than awaited, because on a run where it has something to decide it
+  // loads the config — every run, from Next.js 16.4 on — which took a second in testing, and a Ctrl-C
+  // arriving in that second would be a shutdown that had not started yet when the supervisor's two
+  // seconds (`EXIT_GRACE_MS`) ran out and killed this outright.
   //
   // What losing the race abandons is almost always the config load, which is the slow part and costs
   // nothing to drop. Next.js writes the files themselves synchronously, so a write that has begun has
@@ -399,8 +411,12 @@ export async function serveDev(options: DevOptions): Promise<void> {
   // child two seconds after it signals one, and a `SIGKILL` runs
   // no exit hook, so a runtime still up at that point is a runtime nothing reaps. Nothing is left to
   // read storage by now — the port is closed and the connections with it.
-  await closeDevResources(() => local.dispose(), closeApp);
+  await closeDevResources(async () => {
+    await closeWebSocketDev();
+    await local.dispose();
+  }, closeApp);
   // Next.js's dev bundler keeps handles of its own, so this process would not end on its own. What
   // was asked for is over.
+  localAuth[Symbol.dispose]();
   process.exit(0);
 }

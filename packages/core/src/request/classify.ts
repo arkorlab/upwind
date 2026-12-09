@@ -2,6 +2,8 @@ import { isImmutableAssetPath } from '../assets/admission.ts';
 import { pageOfPagesData } from '../bundle/pages-data.ts';
 import type { DeploymentFingerprint } from '../deployment/fingerprint.ts';
 import {
+  findRouteBody,
+  findStaticPage,
   findRouteEntry,
   findStaticFile,
   isExactPathname,
@@ -10,11 +12,12 @@ import {
   memberRouteFor,
   type RouteEntry,
   type ProjectManifest,
-  type StaticFileEntry,
   staticFileBuildWithoutDpl,
 } from '../manifest/index.ts';
+import type { StaticFileEntry } from '../manifest/schema.ts';
 import { acceptsHtml } from './accept.ts';
 import { blockingMetadataReason } from './blocking-metadata.ts';
+import { anyConditionHolds } from './conditions.ts';
 import {
   BYPASS_COOKIE_NAMES,
   BYPASS_QUERY_KEYS,
@@ -30,6 +33,7 @@ import {
   NEXT_RESUME_STATE_LENGTH_HEADER,
   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
   PREFETCH_HINT_HEADERS,
+  ROUTER_PROTOCOL_HEADERS,
   ROUTER_REQUEST_HEADERS,
   RSC_CACHE_BUSTING_QUERY,
   RSC_HEADER,
@@ -37,70 +41,12 @@ import {
 } from './constants.ts';
 import { parseCookieHeader } from './cookies.ts';
 import { dataRequestHeaders } from './headers.ts';
+import { fallbackPagesRequest } from './pages-fallback.ts';
+import { hasRouteBodyControlHeader } from './route-bodies.ts';
+import { staticPageRequestPrivate } from './static-pages.ts';
+import type { PassthroughReason, RequestClass, ClassifyInput } from './types.ts';
 
-export type PassthroughReason =
-  | 'method'
-  | 'service-worker'
-  | 'range'
-  | 'well-known'
-  | 'next-internal'
-  | 'router-header'
-  | 'internal-header'
-  | 'bot'
-  | 'html-limited-bots'
-  | 'bypass-cookie'
-  | 'vdpl-mismatch'
-  | 'cookie'
-  | 'bypass-query'
-  | 'dpl-mismatch'
-  | 'sec-fetch-dest'
-  | 'sec-fetch-mode'
-  | 'accept'
-  | 'no-manifest'
-  | 'repeated-slash'
-  | 'route-not-proved';
-
-export type RequestClass =
-  /** `entry.pathname` is the manifest key: the pathname itself, or the template of its class. */
-  | { readonly kind: 'document'; readonly entry: RouteEntry }
-  | { readonly kind: 'immutable-asset-candidate'; readonly originUrl: URL }
-  /** A file the manifest holds by content: served from storage, and nobody is asked. */
-  | { readonly kind: 'static-file'; readonly pathname: string; readonly file: StaticFileEntry }
-  | { readonly kind: 'rsc' }
-  /**
-   * A router prefetch of part of a page: `segmentPath` is the `next-router-segment-prefetch` it
-   * asks under, and `entry` the route it belongs to — `undefined` where the build proved none, as
-   * it is for a document at a pathname the build never wrote.
-   */
-  | {
-      readonly kind: 'segment-prefetch';
-      readonly segmentPath: string;
-      readonly entry: RouteEntry | undefined;
-    }
-  /**
-   * A router's request for the whole payload of a page: the build payload, or a cache-backed
-   * App Router generation which can supply one. `entry` is the route its URL names, or absent
-   * for a dynamic class with no shell whose concrete member record the host must check.
-   * Other requests for React Server Components remain `rsc`.
-   */
-  | { readonly kind: 'rsc-payload'; readonly entry: RouteEntry | undefined }
-  /**
-   * A Pages Router client's request for a page's props, at a page whose props the build wrote
-   * (`RouteEntry.pagesData`): `entry` is that page's route. Any other `/_next/data` request is the
-   * Function's, as every one was before.
-   */
-  | { readonly kind: 'pages-data'; readonly entry: RouteEntry }
-  | { readonly kind: 'action' }
-  | { readonly kind: 'passthrough'; readonly reason: PassthroughReason };
-
-export interface ClassifyInput {
-  readonly method: string;
-  readonly url: URL;
-  readonly headers: Headers;
-  readonly manifest: ProjectManifest | undefined;
-  readonly deployment: DeploymentFingerprint | undefined;
-}
-
+export type { PassthroughReason, RequestClass, ClassifyInput } from './types.ts';
 /**
  * Only a top-level document is served from the edge, and only when the client says it is one.
  *
@@ -120,11 +66,15 @@ const DOCUMENT_REQUEST_INTERNAL_HEADERS: ReadonlySet<string> = new Set([
   NEXT_RESUME_STATE_LENGTH_HEADER,
   ...INTERNAL_REQUEST_HEADERS.filter((name) => name !== 'host' && name !== 'x-real-ip'),
 ]);
-const DOCUMENT_REQUEST_INTERNAL_PREFIXES: readonly string[] = ['x-middleware-', 'x-prerender-'];
+const DOCUMENT_REQUEST_INTERNAL_PREFIXES: readonly string[] = ['x-middleware-'];
 
 const BYPASS_QUERY: PassthroughReason = 'bypass-query';
 const RSC_CLASS = 'rsc';
+const PAGES_FALLBACK_PRIVACY = 3;
 const DPL_MISMATCH: PassthroughReason = 'dpl-mismatch';
+const ROUTE_BODY_BYPASS: PassthroughReason = 'route-body-bypass';
+const STATIC_PAGE_BYPASS: PassthroughReason = 'static-page-bypass';
+const INTERNAL_HEADER: PassthroughReason = 'internal-header';
 
 function passthrough(reason: PassthroughReason): RequestClass {
   return { kind: 'passthrough', reason };
@@ -400,6 +350,21 @@ function classifyByNavigationHints(headers: Headers): RequestClass | undefined {
   return undefined;
 }
 
+/** An ordinary anonymous browser opening a document, for optional work specific to these visits. */
+export function isAnonymousDocumentNavigation(method: string, headers: Headers): boolean {
+  return (
+    method === 'GET' &&
+    headers.get(FETCH_DEST_HEADER) === DOCUMENT_FETCH_DESTINATION &&
+    headers.get(FETCH_MODE_HEADER) === NAVIGATION_FETCH_MODE &&
+    !headers.has('cookie') &&
+    !headers.has('authorization') &&
+    !headers.has('proxy-authorization') &&
+    PREFETCH_HINT_HEADERS.every((name) => !headers.has(name)) &&
+    ROUTER_PROTOCOL_HEADERS.every((name) => !headers.has(name)) &&
+    acceptsHtml(headers.get('accept'))
+  );
+}
+
 const STATIC_FILE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 
 /**
@@ -462,8 +427,16 @@ function staticFileBuild(
   }
   if (file.previous?.deploymentId === dplId) {
     // A name kept with the build before beside it is not a content hash (`previous`), so neither
-    // are its bytes, whatever the entry says of its own build.
-    return { ...file.previous, immutable: false };
+    // are its bytes, whatever the entry says of its own build. What the rules set on the name is the
+    // name's, whichever build's bytes answer it, as the rules the edge judges itself are.
+    return {
+      ...file.previous,
+      immutable: false,
+      ...(file.headers !== undefined && { headers: file.headers }),
+      ...(file.assetPrefixHeaders !== undefined && {
+        assetPrefixHeaders: file.assetPrefixHeaders,
+      }),
+    };
   }
   return undefined;
 }
@@ -478,9 +451,13 @@ export function classifyRequest(input: ClassifyInput): RequestClass {
   if (early !== undefined) {
     return early;
   }
+  const body = routeBodyRequest(input);
+  if (body !== undefined) {
+    return body;
+  }
   const segmentPath = segmentPrefetchOf(headers);
   if (hasInternalDocumentHeader(headers, segmentPath !== undefined)) {
-    return passthrough('internal-header');
+    return passthrough(INTERNAL_HEADER);
   }
   const late = classifyByPins(url, headers, segmentPath !== undefined, input.deployment);
   if (late !== undefined) {
@@ -520,7 +497,9 @@ export function classifyRequest(input: ClassifyInput): RequestClass {
   // a prerendered page's metadata at build time, so the finished document is what such a visitor
   // is sent either way. Of a pathname that names no proved route, though: the middleware may
   // rewrite it onto one. Under a list the edge will not run, every visitor that names an agent is
-  // passed on, and says so: for the list, not for being a crawler (`blockingMetadataReason`).
+  // passed on, and says so: for the list, not for being a crawler (`blockingMetadataReason`). Where
+  // the build leaves such visitors to the stored document (`htmlLimitedBotPrerenders`), none is
+  // passed on here, and the list is asked only of a document that went out without its metadata.
   const userAgent = headers.get('user-agent');
   if (renderedWholeForCrawlers(input.manifest, entry, userAgent)) {
     return passthrough('bot');
@@ -544,10 +523,64 @@ function classifyEarly(input: ClassifyInput): RequestClass | undefined {
     classifyByMethod(input.method, headers) ??
     (headers.has('service-worker') ? passthrough('service-worker') : undefined) ??
     (headers.has('range') ? passthrough('range') : undefined) ??
+    fallbackPagesRequest(input, fallbackPageControls) ??
     pagesDataRequest(input) ??
     classifyByPath(url) ??
     classifyByRouterHeaders(headers);
   return early?.kind === RSC_CLASS ? (payloadRequest(input) ?? early) : early;
+}
+
+/** Protocol gates shared with exact static pages; run before a new representation is selected. */
+function fallbackPageControls(input: ClassifyInput, pagesData: boolean): RequestClass | undefined {
+  if (hasInternalDocumentHeader(input.headers, pagesData, pagesData))
+    return passthrough(INTERNAL_HEADER);
+  return classifyByPins(input.url, input.headers, pagesData, input.deployment);
+}
+
+/** A route body needs no browser navigation hints, but keeps every request-level bypass. */
+function routeBodyRequest(input: ClassifyInput): RequestClass | undefined {
+  const { manifest, url, headers } = input;
+  if (manifest === undefined) {
+    return undefined;
+  }
+  const staticPage =
+    manifest.staticPages === undefined ? undefined : findStaticPage(manifest, url.pathname);
+  if (staticPage?.staticPagePrivacy === PAGES_FALLBACK_PRIVACY)
+    return passthrough(STATIC_PAGE_BYPASS);
+  const entry = staticPage ?? findRouteBody(manifest, url.pathname);
+  if (entry === undefined) {
+    return undefined;
+  }
+  const bypass: PassthroughReason =
+    staticPage === undefined ? ROUTE_BODY_BYPASS : STATIC_PAGE_BYPASS;
+  if (manifest.cache === undefined) {
+    return passthrough(bypass);
+  }
+  if (url.pathname.includes('//')) {
+    return passthrough('repeated-slash');
+  }
+  if (hasInternalDocumentHeader(headers, false)) {
+    return passthrough(INTERNAL_HEADER);
+  }
+  const pins = classifyByPins(url, headers, false, input.deployment);
+  if (pins !== undefined) {
+    return pins;
+  }
+  if (staticPage !== undefined && staticPageRequestPrivate(url, headers)) {
+    return passthrough(bypass);
+  }
+  if (staticPage === undefined && hasRouteBodyControlHeader(headers)) {
+    return passthrough(bypass);
+  }
+  if (
+    isReserved(manifest, url, headers, true) ||
+    anyConditionHolds(entry.bypassFor ?? [], url, headers)
+  ) {
+    return passthrough(bypass);
+  }
+  return staticPage === undefined
+    ? { kind: 'route-body', entry }
+    : { kind: 'static-page', entry: staticPage };
 }
 
 /**

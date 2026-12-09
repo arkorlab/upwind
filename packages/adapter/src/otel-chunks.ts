@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import type { ArrayExpression, Expression, Program } from '@oxc-project/types';
+import type { ArrayExpression, Expression, Program, Statement } from '@oxc-project/types';
 import { type Plugin, RolldownMagicString } from 'rolldown';
 import { parseAst } from 'rolldown/parseAst';
 
@@ -54,7 +54,12 @@ const TRACER_TAKES =
 /** What every copy of the API keeps its state under (`internal/global-utils`), and nothing else does. */
 const GLOBAL_KEY = 'opentelemetry.js.api.';
 
-/** What a copy becomes: an external, as Turbopack writes one, of the copy the bundler resolves. */
+/**
+ * What a copy becomes: an external, as Turbopack writes one, of the copy the bundler resolves.
+ * Turbopack's runtime calls every factory with the module's context, the module, and its exports,
+ * whether the chunk wrote it in its strict part or not (`instantiateModule`), so the one external
+ * stands in for a copy in either.
+ */
 const EXTERNAL = `(e,r)=>{r.exports=e.x(${jsLiteral(VENDORED_OTEL_API)},()=>require(${jsLiteral(VENDORED_OTEL_API)}))}`;
 
 /** The ids of the modules the tracer in `chunks` requires the API by, the one in its `catch` too. */
@@ -87,6 +92,50 @@ function isFactory(element: Expression): boolean {
 }
 
 /**
+ * The one statement of a function Turbopack calls where it writes it, to make what it holds strict:
+ * from 16.5, `(()=>{"use strict";return[…]})()` around the strict part of a chunk's table, and
+ * `(()=>{"use strict";module.exports=[…];})()` around a chunk whose every module is strict. A call
+ * with arguments, of a function with parameters, an `async` one's promise, a generator, a body of
+ * anything but the directive, where it is there, and the one statement, is none.
+ */
+function strictStatement(expression: Expression): Statement | undefined {
+  if (expression.type !== 'CallExpression' || expression.arguments.length > 0) {
+    return undefined;
+  }
+  const { callee } = expression;
+  if (
+    (callee.type !== 'ArrowFunctionExpression' && callee.type !== 'FunctionExpression') ||
+    callee.async ||
+    callee.generator ||
+    callee.params.length > 0 ||
+    callee.body?.type !== 'BlockStatement'
+  ) {
+    return undefined;
+  }
+  const [first, ...rest] = callee.body.body;
+  const statements =
+    first?.type === 'ExpressionStatement' && first.directive === 'use strict'
+      ? rest
+      : callee.body.body;
+  const [statement] = statements;
+  return statements.length === 1 ? statement : undefined;
+}
+
+/**
+ * The list of entries a chunk's table starts with, where it starts with one: the list itself, as
+ * 16.4 wrote it, or the list the strict function 16.5 writes there returns.
+ */
+function leadingTable(element: Expression): ArrayExpression | undefined {
+  if (element.type === 'ArrayExpression') {
+    return element;
+  }
+  const statement = strictStatement(element);
+  return statement?.type === 'ReturnStatement' && statement.argument?.type === 'ArrayExpression'
+    ? statement.argument
+    : undefined;
+}
+
+/**
  * The entries of a chunk's table, as Turbopack's runtime installs them: a list of entries first,
  * where there is one, then ids followed by the factory each of them is installed with.
  */
@@ -96,8 +145,11 @@ function entriesOf(table: ArrayExpression): TableEntry[] {
   for (const [at, element] of table.elements.entries()) {
     if (element === null || element.type === 'SpreadElement') {
       ids = [];
-    } else if (at === 0 && element.type === 'ArrayExpression') {
-      entries.push(...entriesOf(element));
+      continue;
+    }
+    const leading = at === 0 ? leadingTable(element) : undefined;
+    if (leading !== undefined) {
+      entries.push(...entriesOf(leading));
     } else if (element.type === 'Literal' && typeof element.value === 'number') {
       ids.push(element.value);
     } else {
@@ -110,13 +162,17 @@ function entriesOf(table: ArrayExpression): TableEntry[] {
   return entries;
 }
 
-/** The table a chunk is: the list its `module.exports` is assigned. */
+/**
+ * The table a chunk is: the list its `module.exports` is assigned, in the strict function a chunk
+ * of strict modules alone is written in or not.
+ */
 function tableOf(program: Program): ArrayExpression | undefined {
   for (const statement of program.body) {
     if (statement.type !== 'ExpressionStatement') {
       continue;
     }
-    const { expression } = statement;
+    const wrapped = strictStatement(statement.expression);
+    const { expression } = wrapped?.type === 'ExpressionStatement' ? wrapped : statement;
     if (
       expression.type === 'AssignmentExpression' &&
       expression.operator === '=' &&

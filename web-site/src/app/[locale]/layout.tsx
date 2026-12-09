@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import '../globals.css';
 
+import { ThemeScript } from '@/components/docs/theme-script.tsx';
 import { dictionary } from '@/content/dictionary.ts';
 import { htmlLang, locales } from '@/i18n/locales.ts';
 import { frameLocale } from '@/i18n/resolve-locale.ts';
@@ -45,7 +46,12 @@ export default async function RootLayout(
   // `frameLocale`, not `resolveLocale`: a 404 thrown here would have no layout left to render in.
   const locale = frameLocale((await props.params).locale);
   return (
-    <html lang={htmlLang[locale]}>
+    // `suppressHydrationWarning`: the theme script puts the reader's scheme on `<html>` before React
+    // hydrates it, which is the one difference between the server's document and the browser's.
+    <html lang={htmlLang[locale]} suppressHydrationWarning>
+      <head>
+        <ThemeScript />
+      </head>
       <body className="flex min-h-dvh flex-col antialiased">{props.children}</body>
     </html>
   );

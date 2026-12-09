@@ -36,6 +36,20 @@ export {
   functionModuleTypeSchema,
   functionSchema,
   type FunctionSpec,
+  MIN_WORKER_COMPATIBILITY_DATE,
+  WORKER_COMPATIBILITY_FLAGS,
+  type WorkerCompatibilityFlag,
+  workerCompatibilityDateSchema,
+  workerCompatibilityFlagSchema,
+  type WorkerFunctionSpec,
+  type NodeContainerFunctionSpec,
+  workerFunctionSchema,
+  nodeContainerFunctionSchema,
+  nodeContainerAbiSchema,
+  nodeArtifactPathSchema,
+  isNodeContainerFunction,
+  NATIVE_FUNCTION_BUNDLE_VERSION,
+  NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION,
   MAX_APP_FUNCTIONS,
   ONE_PASS_BUNDLE_VERSION,
   ONE_PASS_SPLIT_BUNDLE_VERSION,
@@ -44,7 +58,11 @@ export {
   type WorkflowSpec,
 } from './schema.ts';
 export {
+  type DocumentRewriteHint,
+  documentRewriteHintSchema,
   gateNameSchema,
+  rewriteHintsOf,
+  rootRewriteHintSchema,
   type RouteGates,
   routeGatesSchema,
   type RouteHas,
@@ -52,6 +70,13 @@ export {
   splitFunctionNameSchema,
 } from './carried.ts';
 export { DEPLOYMENT_ID_PREFIX, deploymentIdSchema } from './deployment-id.ts';
+export {
+  PYTHON_VERSIONS,
+  type PythonFunctionsSpec,
+  type PythonVersion,
+  pythonFunctionsSchema,
+} from './function-contract.ts';
+export { GO_PROXY_BUNDLE_VERSION, GO_PROXY_SPLIT_BUNDLE_VERSION } from './go-proxy-version.ts';
 export { PRIMARY_FUNCTION } from './function-name.ts';
 export { declaredRouteGates, gatedPathnamesOf, ROUTE_GATES_ENV } from './gates.ts';
 export { type ManifestHead, manifestHead } from './head.ts';
@@ -70,11 +95,13 @@ export {
   pageOfDataPathname,
   pageOfPagesData,
   pagesDataPathnameUnder,
+  pagesDataPathnameAtPrefix,
   underBasePath,
 } from './pages-data.ts';
 export { queryDependent } from './query.ts';
+export { completeAppPageBody } from './page-bodies.ts';
 export { partialFallbackUpgradeOf } from './partial-fallback.ts';
-export { sharedShellPathname } from './shared-shell.ts';
+export { sharedShellPathname, terminalShellPathname } from './shared-shell.ts';
 export {
   namesSpelledBy,
   type RouterNamed,
@@ -95,30 +122,29 @@ export {
   routePathnameOf,
   standsForClass,
 } from './spelling.ts';
+export { documentPrerenders, primaryPrerenders } from './documents.ts';
 export {
-  cacheablePrerenders,
-  completePrerenders,
-  documentPrerenders,
-  dynamicRouting,
-  edgeServablePrerenders,
-  edgeServedRewrites,
   foldedHeaderRulesOf,
   headerRulesOf,
-  prerenderResponseHeaders,
-  primaryPrerenders,
-  resumablePrerenders,
   routeHandlerPrerenders,
   type ServableOptions,
   type ServedRewrite,
-  shellHeaders,
+  type ServingBundle,
 } from './serving.ts';
 export { spelledPrefixOf } from './spelled-prefix.ts';
+export { type ShippedFileHeaders, shippedFileHeadersOf } from './file-headers.ts';
 export {
   staticFileAssetPrefixOf,
   staticFileLocalesOf,
   travelsWithFunction,
 } from './static-files.ts';
 
+export {
+  type ContainerDefinition,
+  containerDefinitionSchema,
+  CONTAINER_BUNDLE_VERSION,
+  CONTAINER_SPLIT_BUNDLE_VERSION,
+} from './containers.ts';
 export {
   type DurableObjectDeclaration,
   durableObjectDeclarationSchema,
@@ -127,3 +153,53 @@ export {
   DURABLE_OBJECT_BUNDLE_VERSION,
   DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
 } from './durable-objects.ts';
+
+export { edgeServableRouteBodies } from './route-bodies.ts';
+
+export {
+  type CloudflareWorkflowDeclaration,
+  cloudflareWorkflowDeclarationSchema,
+  cloudflareWorkflowDeclarationsSchema,
+  CLOUDFLARE_WORKFLOW_EXPORT,
+  CLOUDFLARE_WORKFLOW_BUNDLE_VERSION,
+  CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
+} from './cloudflare-workflows.ts';
+
+export {
+  edgeServableStaticPages,
+  staticPagePrivacyFor,
+  staticPagesPrivacyOf,
+} from './static-pages.ts';
+
+export {
+  staticFallbackParametersFor,
+  staticFallbackPageFor,
+  staticFallbackPagesOf,
+  staticPagesMembersOf,
+  type StaticFallbackPage,
+} from './fallback-pages.ts';
+
+export {
+  BuildPatternBudget,
+  BuildPatternBudgetExceededError,
+  BUILD_PATTERN_BUDGET,
+} from './pattern-budget.ts';
+
+export type { BuildPatternMatcher } from './pattern-matcher.ts';
+export {
+  cacheablePrerenders,
+  completePrerenders,
+  dynamicRouting,
+  edgeServablePrerenders,
+  edgeServedRewrites,
+  prerenderResponseHeaders,
+  resumablePrerenders,
+  shellHeaders,
+} from './build-serving.ts';
+export {
+  bodyHeaders,
+  bodyTypeAllowed,
+  narrowCacheControl,
+  noTransform,
+} from './route-body-record.ts';
+export { htmlType, pageDataArtifact, pageHeaders } from './static-page-record.ts';

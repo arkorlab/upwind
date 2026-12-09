@@ -1,6 +1,7 @@
 import type {
   D1Database,
   DurableObjectNamespace,
+  Fetcher,
   KVNamespace,
   R2Bucket,
   Rpc,
@@ -9,6 +10,7 @@ import type {
 import { type AiInference, inference } from './ai-inference.ts';
 import { AI, BLOB, D1, type Kind, KV, DURABLE_OBJECT } from './kinds.ts';
 import { read, unreadable } from './published.ts';
+import { type CloudflareWorkflow, workflowBinding } from './workflow-binding.ts';
 
 /**
  * Storage by the name it was bound under.
@@ -18,7 +20,7 @@ import { read, unreadable } from './published.ts';
  * that fell back to a default is a typo nobody ever finds; a KV namespace answering to `d1('DB')` is
  * one found at the first `prepare`, in a stack that says nothing about the name that was wrong.
  */
-function byName(name: string, kind: Kind): unknown {
+function byName(name: string, kind: Pick<Kind, 'type'>): unknown {
   const reading = read();
   if (reading.state === 'unreadable') {
     // The one thing here that throws. "This run published a shape I cannot read" is not an answer
@@ -65,4 +67,15 @@ export function durableObject<T extends Rpc.DurableObjectBranded | undefined = u
 export function ai(name: string): AiInference | undefined {
   const binding = byName(name, AI);
   return binding === undefined ? undefined : inference(binding);
+}
+
+/** The native service binding published under this name, or nothing. No request is made. */
+export function service(name: string): Fetcher | undefined {
+  return byName(name, { type: 'service' }) as Fetcher | undefined;
+}
+
+/** A project-scoped Cloudflare Workflow capability; no request is made during lookup. */
+export function workflow<Params = unknown>(name: string): CloudflareWorkflow<Params> | undefined {
+  const binding = byName(name, { type: 'workflow' });
+  return binding === undefined ? undefined : workflowBinding<Params>(binding);
 }

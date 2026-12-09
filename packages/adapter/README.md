@@ -1,5 +1,32 @@
 # @stayingupwind/adapter
 
+## Native Node deployments
+
+`upwind build --target=node` selects a native Node.js deployment instead of the default Cloudflare
+deployment. A project can also export `createAdapter({ target: 'node' })` from its adapter module.
+An explicit adapter target that conflicts with `UPWIND_BUILD_TARGET` fails the build.
+
+The resulting `.arkor/node/` directory contains `server.mjs`, a dedicated `manifest.json`, the
+shared routing/runtime code, build outputs and traced Node dependencies. Run it with `upwind start`
+or `node .arkor/node/server.mjs`. The directory can be moved independently of the application's
+source and installed packages, on the same operating system and architecture as its native addons.
+It requires neither Cloudflare bindings nor a Workers emulator. Environment files are not copied;
+give secrets to the server at runtime.
+
+The native build retains Node's module loader and native addons. It does not apply Workers-only
+module stubs, task-scheduler rewrites or upload-size limits. Static files still pass through the
+shared router and middleware. PPR, RSC, Server Actions and revalidation use the same runtime
+contracts as the Cloudflare build; image requests retain the runtime's source-image fallback.
+
+Native deployments use one process and a persistent local cache. Cloudflare Durable Objects,
+Containers, Workflows and storage bindings, host route gates, scheduled jobs and edge CSP nonces
+are not emulated. A build that requires those capabilities fails with a diagnostic. Host-added
+instrumentation and a host Workflow World are currently unsupported; the application's own
+Next.js instrumentation is preserved.
+`cacheHostModule` is rejected for the native target, whose persistent local cache is configured by
+the server's cache-directory option. Function split budgets apply to Cloudflare deployments;
+every native route runs in the same process.
+
 Bundles declare `aiInference: 1` at the top level when their runtime supports publishing inference-only
 AI service bindings. The marker is independent of the bundle version and resource manifest version.
 A host must require it before publishing an AI-enabled deployment, including an uploaded bundle.
@@ -27,6 +54,30 @@ or by environment, which is how a host builds an application without touching it
 NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter'))") next build
 ```
 
+With the adapter configured, run `next build --webpack` to build for Cloudflare Workers. The
+Webpack matrix covers SSR and PPR pages using Next.js's default Node.js route runtime, including
+serving a prerendered shell and resuming its dynamic content. Static exports also accept Webpack.
+If you customize Webpack's server `output.chunkFilename`, use a canonical relative `.js` path under
+Next.js's `server/chunks` directory, for example `lazy/[name].js`. The adapter rejects emitted chunk
+names containing `.` or `..` path segments because the Worker's lookup table uses the traced filenames.
+
+## WebSocket route handlers
+
+A dynamic App Router `GET` can return a native Cloudflare `Response` with status `101` and a
+`webSocket`, either from `WebSocketPair` or a Durable Object's `fetch()`. The runtime preserves the
+socket through Next.js's cookie merge, routing headers and the Node HTTP bridge. Middleware and
+rewrites run before the route accepts the connection; a normal HTTP response rejects the handshake.
+Upgrade requests invoke the route directly rather than reading a prerender or response generation.
+Application data caching and revalidation retain their existing semantics.
+
+Make the route dynamic by reading its request headers or using `await connection()`. An upgrade
+cannot be prerendered or cached as an HTTP response. Native Workers manage the accepted connection;
+there is no Node server `upgrade` event or TCP socket exposed by this integration. For opt-in `ws`
+and Socket.IO compatibility, see the [SDK WebSocket helper](../sdk/README.md#websockets-in-route-handlers).
+
+`upwind dev` provides the same route transport locally. Direct `next dev` needs the explicit
+development preload described in the [CLI documentation](../upwind/README.md#websocket-development).
+
 The adapter uses the stable [Next.js Adapter API](https://nextjs.org/docs/app/api-reference/adapters)
 (`modifyConfig`, `onBuildComplete`), whose shape changes only in a major release. This file is
 the record of what it reads from that API, what it makes of it, and where it reaches past the
@@ -40,11 +91,28 @@ bundle or adds a request-time file lookup. The external mount's name is reserved
 an output that is the project or its ancestor, overlaps `.arkor/`, or supplies data through a
 symlink escaping its output is refused before deployment.
 
-The Pages API template keeps its route module private in Next.js 16.4.2. For external outputs
-alone, the adapter rewrites that runtime's constructor to use the mount before any manifest is
-read; ordinary outputs skip this rewrite and its record. The build refuses an unknown constructor
-shape or a Pages API bundle that never applied it. The installed-version checker validates the
+The Pages API template keeps its route module private in Next.js 16.4.2. For external outputs alone,
+the adapter rewrites that runtime's constructor to use the mount before any manifest is read;
+ordinary outputs skip this rewrite and its record. The build refuses an unknown constructor shape or
+a Pages API bundle that never applied it. A module at `pages/api.js` is one of those unless its
+trace names a Pages page runtime and no Pages API runtime: webpack builds a page file at `pages/api`
+into a Pages API route, Turbopack into a page. The installed-version checker validates the
 conditional patch with an external-output context, and the matrix serves a real Pages API route.
+
+Bundles declare `staticPagesPrivacy: 3`. Complete static Node.js Pages HTML with no time-based
+revalidation retains its version 1 build proof. Exact literal Node.js Pages ISR routes can earn
+version 2, including a regenerated primary HTML output checked against the immutable build manifest
+and the runtime's own synthetic request. Captured Next metadata is a consistency check, never
+permission by itself. Version 3 separately admits supported `fallback: true` Pages members with
+paired HTML and build-scoped data JSON. Both outputs must earn their own version 3 proof in the
+same generation. A loading class is published separately as immutable loading bytes, with no
+entry ID or complete-generation marker. The initial scope is canonical unencoded named single
+segments, without a base path, locale routing, export, catch-all or optional parameters. Every
+other loading/PPR shell, JSON output, dynamic route and older bundle grants no new permission.
+The host must verify each generation before sharing; a runtime proof retains the
+Function's existing private delivery policy.
+The [core contract](../core/README.md#complete-static-pages-documents) defines the host's remaining
+identity, privacy and request checks.
 
 ## What the adapter reads
 
@@ -72,7 +140,8 @@ the bundle at all, so no consumer can come to depend on it by accident.
 | `outputs.prerenders[].fallback.filePath`, `postponedState`                                                                                       | `body`, `postponed` (blobs)                                                                                                          | runtime and control (shell and resume)                                                                                                                                                                        |
 | `outputs.prerenders[].pathname`, read against `routing.rsc.prefetchSegmentDirSuffix` and `prefetchSegmentSuffix`                                 | `segmentPath`                                                                                                                        | the host (which router prefetches it can answer from its own storage, `prefetchSegments`)                                                                                                                     |
 | `outputs.prerenders[].fallback.initialStatus`, `initialHeaders`                                                                                  | same names                                                                                                                           | runtime and control (the shell's status and headers)                                                                                                                                                          |
-| `outputs.prerenders[].parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `bypassFor`, `partialFallback`   | same names                                                                                                                           | recorded                                                                                                                                                                                                      |
+| `outputs.prerenders[].parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `partialFallback`                | same names                                                                                                                           | recorded                                                                                                                                                                                                      |
+| `outputs.prerenders[].config.bypassFor`                                                                                                          | `bypassFor`; a condition on the request's method left out (below)                                                                    | edge and runtime (a request any one holds for is rendered, not answered from the prerender); control (carried to the manifest)                                                                                |
 | `outputs.prerenders[].parentFallbackMode`                                                                                                        | same name                                                                                                                            | runtime (a member of a `fallback: false` route is resolved by its own name, since its dynamic matcher fires only for a draft)                                                                                 |
 | `outputs.prerenders[].fallback.initialRevalidate`, `initialExpiration`; `config.allowHeader`                                                     | same names                                                                                                                           | the host (the lifetime it seeds a build's generation with); runtime (the headers a regeneration may see)                                                                                                      |
 | `outputs.prerenders[].config.bypassToken`                                                                                                        | `bypassToken`, once for the build                                                                                                    | runtime (a request whose `__prerender_bypass` carries it is in draft mode, and is rendered rather than answered from the build or the cache)                                                                  |
@@ -94,6 +163,14 @@ Before 16.4 Next.js turns it off again for a static export, in `finalizeConfig`,
 run, and such an export's hashed names are read off the rule its own server answers them by.
 `next/image` is left as the application configured it: the edge optimizes `/_next/image`.
 
+For production Turbopack builds using Next.js's default browser targets, the adapter replaces
+the built-in client polyfills with a fallback for `URL.canParse`. The supported browsers already
+implement the other methods. This applies to both routers and both deployment targets. The
+adapter checks the installed Next.js polyfill and browser floor before adding the browser alias.
+A production Browserslist configuration takes precedence, as does a project alias that matches
+the bootstrap import (`../build/polyfills/polyfill-module`) or its generated destination
+(`./.arkor/browser-polyfills.mjs`). An unrecognized Next.js implementation keeps its own polyfills.
+
 The route table goes into the bundle as the build wrote it, collapsed or not. 16.4 collapses it by
 default (`experimental.collapseAdapterRoutes`): a dynamic page and its `.rsc` and per-segment forms
 become one entry whose destination ends in the suffix that matched (`/blog/[slug]$2`), and a run of
@@ -101,6 +178,50 @@ fallback shells one entry whose destination begins with the prefix that matched 
 The Functions route with it as it is. Where a page has to be named — the edge's shell for a dynamic
 route, the Function a split route is in — `@stayingupwind/core` reads each such entry back into the
 ones it replaced (`pageRoutes`), which name their pages as every release before 16.4 did.
+
+## Capabilities declared to Next.js
+
+From 16.5, `next build` asks the adapter what the deployment supports (`getCapabilities`), once,
+before it writes the outputs; an earlier release never asks, and builds as it always has. The
+adapter answers the same on both targets:
+
+- `supportsPrerenderMethodBypass`. An App Router page's prerender is then bypassed on
+  `{ type: 'method', value: 'POST' }` in place of the two conditions that say a request is a
+  Server Action's (a `next-action` header, a `multipart/form-data` body); a route handler's keeps
+  the two. The adapter leaves that condition out of the bundle rather than carry it, and a
+  prerender left with none carries no `bypassFor`. Nothing here serves a prerender to a request of
+  any method but `GET` and `HEAD`: the edge hands every other one to the Function before it looks a
+  route up, and the Function hands it to the route's handler. A condition on `POST` would never
+  hold where `bypassFor` is asked, and carried, it would be a condition type a host or edge from
+  before it refuses. A `GET` that carries either header is served the prerender, as Next.js serves
+  it once it writes the method. A condition on `GET` or `HEAD` would bypass the prerender for every
+  request it is served to, and a build that writes one is refused.
+- `supportsHtmlLimitedBotPrerenders`, under three conditions: Cache Components is on
+  (`cacheComponents`), the list Next.js writes the user-agent condition from — the application's
+  `htmlLimitedBots`, or Next.js's own where it names none — is at most 4096 bytes in UTF-8, and the
+  edge runs that list itself (`judgesHtmlLimitedBotsPattern`, of `@stayingupwind/core/request`): a
+  pattern the bundle accepts whose simplified form is of a shape bounded by the agent's length.
+  Otherwise it answers `false`, and the build keeps the condition. With it, `next build` leaves
+  that condition out of every App Router page's prerender, and a visitor the list names is served
+  the stored document like anyone else — unless the document went out without its metadata
+  (`x-next-prelude-metadata: 0`, on a shell rendered while the metadata was dynamic and on the
+  shell Cache Components recovers an error with), and then the page is rendered whole for it and
+  nothing of that render is kept. A payload or a segment is never withheld. The edge judges the
+  record it would serve — a member's own beside its class's shell, say — and tells the Function when
+  it withheld one (`x-arkor-metadata-withheld`, which no client can send), so that the Function
+  renders the page whole for that visitor whichever record it would itself have answered from, after
+  judging the agent as Next.js does. `onBuildComplete` holds the answer to the outputs: the bundle
+  says `config.htmlLimitedBotPrerenders: true` only where the capability was declared for the build
+  and no prerender still carries the condition, and warns where Next.js kept one all the same. The
+  host carries the field to the manifest, where the edge reads it; the runtime reads it off its own
+  bundle.
+
+  Each part decides on what it knows, so any order of deploying them holds. A build before 16.5,
+  or one under a list the edge does not run, keeps the condition and says nothing: the edge passes
+  every such visitor on, and the Function renders the page whole for it, as before. A host from
+  before the field drops it from the manifest, and an edge from before it never reads it: such a visitor is passed on then too, and the Function, which reads its own bundle, serves it
+  the stored document where nothing withholds it — the condition its routes no longer carry asks
+  nothing of it either.
 
 ## The development server
 
@@ -124,16 +245,45 @@ the project's own (`src/project-config.ts`). Four names are looked for directly 
 **the first that exists is the whole of the configuration**; they are not merged, because merging
 means deciding which file wins a key neither meant to share.
 
-| Read              | Bundle field             | Held to                                                                                                                                                                           |
-| ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crons[]`         | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
-| `functions.split` | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
-| anything else     | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
+| Read                  | Bundle field             | Held to                                                                                                                                                                           |
+| --------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crons[]`             | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
+| `functions.split`     | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
+| `rootRewriteHint`     | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                        |
+| `documentRewriteHint` | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                            |
+| anything else         | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
+
+When middleware commonly rewrites `/` to a partially prerendered page, set
+`"rootRewriteHint": "/welcome"` in `upwind.json` to let the edge prepare that page while
+middleware runs. The pathname must match the published page exactly, including any base path or
+trailing slash. A concrete page generated from a dynamic route qualifies. Publication omits the
+hint if this build has no resumable page at that pathname. Middleware still chooses the response
+on each request, including redirects and rewrites to other pages.
+
+When middleware commonly rewrites a group of pages, set
+`"documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" }`.
+Use two distinct, concrete, non-root path prefixes in request URL spelling, each without a trailing
+slash. They match whole segments and preserve the remaining path. For example, a browser opening
+`/guides/setup` can start reading the generated document for `/en/guides/setup` while middleware
+runs. Only anonymous HTML `GET` navigations qualify. The edge skips prefetches and requests carrying
+cookies, authorization headers, or a host-defined credential header. The destination must be a
+concrete, resumable page in the build. When the source
+already resolves to a generated page, including through a dynamic route, the edge uses its existing
+document read. Middleware still determines the response, including redirects.
 
 An `upwind.config.ts` is evaluated by Node itself — type stripping, no build step, erasable syntax
 only — and may export a function, so what a project declares can be computed. A file that will not
 parse, a key whose shape is wrong, or a schedule that cannot be run fails the build with the file
 named: the alternative is a deployment whose jobs quietly never fire.
+
+Build tools can import `findProjectConfigFile` and `readProjectConfigFile` from
+`@stayingupwind/adapter/project-config`. Both use this same filename order and accept additional
+host filenames before `vercel.json`. The finder returns the selected filename without executing
+it. The reader returns `{ file, value }`, preserving settings for the caller to validate; an absent
+file returns `{ file: undefined, value: {} }`. TypeScript evaluation runs project code, so callers
+must provide the same isolation and time limits they use for a build.
+The published subpath includes standalone type declarations; `value` remains `unknown` until
+the caller validates it.
 
 ## A large application, split across Functions
 
@@ -248,12 +398,13 @@ the two checks described under "Which Next.js" below, and recorded per build in
 
 | Where                                                                                                                                                                      | What                                                                                                                                                                                                                                                                                                                                                                                                             | Why, and what guards it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.next/server/chunks/[turbopack]_runtime.js`, `.next/server/chunks/ssr/[turbopack]_runtime.js`                                                                             | the two `require(path.resolve(RUNTIME_ROOT, chunkPath))` sites become a static table (`turbopack-runtime` patch); a chunk whose code another chunk has is loaded from that one's file (`same-chunks.ts`)                                                                                                                                                                                                         | The deployment runtime resolves only the names in the bundle; a table is what esbuild can follow. Exactly two sites per file, or the build fails. Only Turbopack builds are accepted. Turbopack writes the same chunk under several names, and the bundle carried each; two chunks are the same when their code is, once the map comment, the `debugId` and `chunkId` comments and the first-line statement recording that id are set aside                                                                                                                                                                                                                                                       |
+| `.next/server/chunks/[turbopack]_runtime.js`, `.next/server/chunks/ssr/[turbopack]_runtime.js`                                                                             | the two `require(path.resolve(RUNTIME_ROOT, chunkPath))` sites become a static table (`turbopack-runtime` patch); a chunk whose code another chunk has is loaded from that one's file (`same-chunks.ts`)                                                                                                                                                                                                         | The deployment runtime resolves only the names in the bundle; a table is what Rolldown can follow. Exactly two sites per file, or the build fails. Turbopack writes the same chunk under several names, and the bundle carried each; two chunks are the same when their code is, once the map comment, the `debugId` and `chunkId` comments and the first-line statement recording that id are set aside                                                                                                                                                                                                                                                                                          |
 | `.next/server/chunks/[turbopack]_runtime.js`, `.next/server/chunks/ssr/[turbopack]_runtime.js`                                                                             | `RUNTIME_ROOT` and `ABSOLUTE_ROOT`, both `path.resolve(__filename, …)`, are resolved from the runtime's own path under `/bundle` instead (`turbopack-root` patch)                                                                                                                                                                                                                                                | bundled into the Function's module, `__filename` is at the top of the module tree, so both roots were `/`: a file a server module refers to by URL (`new URL('./data.json', import.meta.url)`, which Turbopack copies to `server/assets` and the Function now carries) was read from `/server/assets/…`, where nothing is. One of each per file, and none left over, or the build fails                                                                                                                                                                                                                                                                                                           |
 | `next/dist/server/lib/router-utils/instrumentation-globals.external.js`                                                                                                    | the computed `require` of the hook becomes the hook's file, or an empty module when the app has none (`instrumentation` patch)                                                                                                                                                                                                                                                                                   | one site, or the build fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `next/dist/server/load-manifest.external.js`                                                                                                                               | `readFileSync(path)` + `vm.runInNewContext` become a JSON read (`load-manifest` patch); the JSON is what `evaluateManifestScript` produced at build time with the same `vm` evaluation Next.js would run, in a context holding `process.env.NEXT_DEPLOYMENT_ID` = the bundle's deployment id                                                                                                                     | four sites, no `vm` left, or the build fails. `test/manifests.test.ts` compares every manifest of every built app with Next.js's own `evalManifest`. A missing manifest still surfaces as Next.js's own invariant ("The manifests singleton was not initialized"), since Next.js swallows the read's failure                                                                                                                                                                                                                                                                                                                                                                                      |
+| `next/dist/server/load-manifest.external.js`                                                                                                                               | The Worker reads JSON produced by `evaluateManifestScript` at build time with the deployment id. The `load-manifest` patch replaces `vm.runInNewContext` or the `vm.compileFunction` loader in Next.js 16.5.                                                                                                                                                                                                     | four sites, no `vm` left, or the build fails. `test/manifests.test.ts` compares every manifest of every built app with Next.js's own `evalManifest`. A missing manifest still surfaces as Next.js's own invariant ("The manifests singleton was not initialized"), since Next.js swallows the read's failure                                                                                                                                                                                                                                                                                                                                                                                      |
 | the Turbopack WebAssembly loader for the Node.js runtime, wherever the version keeps it: the server chunk it was moved into (16.3), or the Turbopack runtime itself (16.2) | its two entry points — `compileModule`/`instantiate` in the module, `loadWebAssemblyModule`/`loadWebAssembly` in the runtime — become reads of the module the Function carries, keyed by the `.wasm` path relative to `distDir` (`wasm-loader` and `runtime-wasm-loader`, both in `patches/wasm-loader.ts`)                                                                                                      | Turbopack's loader reads the file off disk with `createReadStream` and compiles it with `WebAssembly.compileStreaming`: a Function has no file, and would compile it in every application instance. Only the registration is rewritten — the read itself is a named declaration or an inlined expression depending on how many ways the build imports a `.wasm`, and what is left of it is unreferenced. Neither file has a fixed name, so each is found by what only it carries — the module by its two marks together, the runtime by assigning a _function_ to `contextPrototype.w` where 16.3 assigns the root — and the build asserts one of them fired when an entrypoint named WebAssembly |
 | `next/dist/server/app-render/cache-signal.js`, and the copy inside each `next/dist/compiled/next-server/*.runtime.prod.js`                                                 | the signal arms its pending task through a generation guard, so cancelling it does not depend on the timer being cleared (`cache-signal-timers` patch)                                                                                                                                                                                                                                                           | under `cacheComponents` every dynamic `import()` is tracked on one signal per application instance, and a timer it scheduled in one request cannot be cleared from another ("Cannot perform I/O on behalf of a different request") — measured, and refused the same way whether or not that request has ended, so a timer that fires anyway would wake the listeners a round of the event loop early. With the guard the clear is only an optimization                                                                                                                                                                                                                                            |
+| `next/dist/server/use-cache/use-cache-wrapper.js`, the ESM copy beside it, and the server chunk a build compiled it into                                                   | both places that read `skipCrossRequestDedupe` read `true`: a `"use cache"` invocation joins only an invocation of its own request, and registers itself for no other request to join (`use-cache-cross-request` patch)                                                                                                                                                                                          | from 16.3 a module-scope map lets a request join another request's invocation of the same key and tee the stream of its entry. An entry read from a cache handler is a body of the request that read it, and teeing it from another request throws ("Cannot perform I/O on behalf of a different request") and leaves it locked, so every fork after it fails as well — raced in workerd by `fixtures/next-use-cache-concurrency`. Each read is found by the debug message beside it, once to each copy of the wrapper, or the build fails; 16.2 deduplicates nothing and is left as it is                                                                                                        |
 | `next/dist/compiled/@vercel/og`                                                                                                                                            | Turbopack's `externalImport` of `index.node.js` becomes an `import()` of `index.edge.js` — dynamic, so the library is evaluated by the first request that renders an image and not at the Function's start (`vercel-og` patch), and that build's fallback-font `fetch` a read of the font the Function carries (`vercel-og-font` patch); its `./resvg.wasm?module` imports resolve to the Function's own modules | the Node.js build is external — a module no bundler can follow and the Function does not have — and reads its font and `resvg.wasm` off disk before compiling the WebAssembly in every application instance. The edge build is the same library written for a runtime with neither, so `next/og` answers with an image instead of a 500                                                                                                                                                                                                                                                                                                                                                           |
 | `next/dist/compiled/next-server/app-page*.runtime.prod.js`                                                                                                                 | the one `setTimeout` a prerender's task group is scheduled with becomes the runtime's task scheduler, `setTimeout` staying as the fallback (`task-timers` patch); the warning that Cache Components "cannot be guaranteed" is silenced                                                                                                                                                                           | a prerender with `cacheComponents` is a sequence of `setTimeout(…, 0)` tasks between which React's `setImmediate` work is drained by Next.js's patch of `setImmediate` and `process.nextTick`; the deployment runtime fires the timers first and has no `nextTick` queue, so the render was aborted empty and hung when decoded. `packages/runtime/src/tasks.ts` runs each task once the immediates before it have run. One timer and one warning, or the build fails                                                                                                                                                                                                                             |
 | `next/dist/server/node-environment-extensions/fast-set-immediate.external.js`                                                                                              | a task of a prerender captures no immediates where the runtime's task scheduler is installed (`fast-immediates` patch); under `next build`, where none is, Next.js captures them as before                                                                                                                                                                                                                       | Next.js runs what a task captured once the task's microtasks are done, which it finds with a `process.nextTick` queued from a microtask; the deployment runtime's `nextTick` is a microtask of its own, so React's work ran two microtasks into the task. A prerender's server rendering started before the payload it renders had been read, reached a read of the time with the viewport unresolved, and failed. The scheduler already holds each task until the immediates scheduled before it have run. One site, or the build fails                                                                                                                                                          |
@@ -264,7 +415,7 @@ the two checks described under "Which Next.js" below, and recorded per build in
 | `next/dist/compiled/raw-body`                                                                                                                                              | resolved to the adapter's own copy (`patches/raw-body.ts`)                                                                                                                                                                                                                                                                                                                                                       | the compiled module bundles `depd`, which builds a function from a string; the deployment runtime refuses that at load, and the Pages Router's API body parser answered every request `400 Invalid body`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `next/dist/compiled/next-server/app-page-turbo*.runtime.prod.js`, in the middleware Function                                                                               | resolved to a module holding the React the runtime vendors for server components, `vendored["react-rsc"].React` — `next/dist/compiled/react*/react.react-server.js`, as the runtime hands it out — and nothing else (`page-runtime-react.ts`)                                                                                                                                                                    | a Node.js middleware reaches the runtime only for that React, through `NextResponse`, the cookies, `connection()` and the tracking of dynamic rendering, and carried and evaluated all 664 KB of it as it loaded. What the middleware's chunks read of the runtime is read off them once the bundle is built: a read of anything more, a require that is not a chunk's external, or a chunk not written as this reads it, and the Function is bundled again with the runtime itself                                                                                                                                                                                                               |
 | `next/dist/compiled/ws`                                                                                                                                                    | resolved to a module that throws                                                                                                                                                                                                                                                                                                                                                                                 | Next.js requires it only from the `WebSocket` getter it installs where the runtime has none, and the deployment runtime has one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `next/dist/compiled/jsonwebtoken`, in a build with no Pages Router route                                                                                                   | resolved to a module that throws                                                                                                                                                                                                                                                                                                                                                                                 | it verifies the preview data a Pages Router route signs into a cookie, and is required only inside the `try` that reads the cookie back; with no route to sign any, a failure to load it comes to what a token that does not verify already does. Asked of the build, not of a Function: a cookie one Function sets is sent to all                                                                                                                                                                                                                                                                                                                                                                |
+| `next/dist/compiled/jsonwebtoken` and `next/dist/compiled/fast-jwt`, in a build with no Pages Router route                                                                 | resolved to a module that throws                                                                                                                                                                                                                                                                                                                                                                                 | it verifies the preview data a Pages Router route signs into a cookie, and is required only inside the `try` that reads the cookie back; with no route to sign any, a failure to load it comes to what a token that does not verify already does. Asked of the build, not of a Function: a cookie one Function sets is sent to all                                                                                                                                                                                                                                                                                                                                                                |
 | `@opentelemetry/api`, `next/dist/compiled/@opentelemetry/api`                                                                                                              | each resolves to the app's own copy where it installed one, and to Next.js's where it did not (`vendoredOtelPlugin`); for Next.js's, the app's own is looked for from Next.js's package, whoever asks                                                                                                                                                                                                            | Next.js prefers the app's and falls back to its own inside a `try`, which a bundler cannot see: bundling both carried the API twice, and bundling only the app's left an external the Function cannot load. The page runtime's own require of Next.js's copy (16.4) keeps nothing of what it returns. The chunks below ask for Next.js's copy from the build's output, where a strict install that has the API only as Next.js's peer has none to find                                                                                                                                                                                                                                            |
 | the OpenTelemetry API in `.next/server/chunks/**`: the copies Next.js's tracer, compiled into the chunks, requires in its `try` and its `catch`                            | each becomes an external of `next/dist/compiled/@opentelemetry/api`, as Turbopack writes one, where a chunk's table installs it under its id alone and it carries the key the API keeps its state under (`otel-chunks.ts`)                                                                                                                                                                                       | Turbopack compiles the tracer into the chunks of every layer that reaches it and bundles both requires there: each layer held a copy of each beside the one Next.js's server is bundled with, seven of the API in the minimal fixture's app Function. The API keeps its state on a global, so one copy answers as the copies did                                                                                                                                                                                                                                                                                                                                                                  |
 | `next/dist/server/patch-error-inspect.js`                                                                                                                                  | its top-level `require` of `next/dist/compiled/source-map` becomes a read on first use (`lazy-source-map` patch)                                                                                                                                                                                                                                                                                                 | the library maps an error's frames through a source map, and the Function carries none of its maps, yet it was evaluated at every start. Every read of the library has to be of `SourceMapConsumer`, or the build fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -349,10 +500,53 @@ fails in the Function into its own `catch`, as it does under Node.js with the mo
 — which is how `@protobufjs/inquire` loads `protobufjs`'s optional modules, and how TypeScript
 loads a compiler plugin. `auditFunctionSize` fails the build on a server bundle over the
 64 MiB limit, so that the build says so rather than the upload. That limit applies to the uncompressed bundle.
+
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
 gzipped figure in the record is informational. A server bundle
 well inside the limit can still be worth making smaller: larger bundles can increase startup
 time, which is a cost the audit does not measure and a first response pays.
+A host that keeps the deployment's blobs can opt in to leaving large, completed Node App-page
+HTML and whole RSC bodies out of the Function with
+`unshippedPrerenderBodies: { minBytes: 1024 * 1024, maxBytes: 32 * 1024 * 1024 }`.
+The range is inclusive and applies to each body independently. The default ships every body;
+small bodies, reusable or postponed shells, error pages, Pages Router and edge-runtime outputs
+stay shipped. The bundle still records and uploads every immutable blob, and a body shared with
+an output that needs it stays in that output's Function.
+
+`when: 'over-limit'` in the same option leaves those bodies out only of a build that could not be
+uploaded with them: `unshippedPrerenderBodies: { minBytes, maxBytes, when: 'over-limit' }`. The
+build lays its app Functions out with every body in them first, as if the option were unset, and a
+build within the 64 MiB limit is then exactly that build — the same modules, the same runtime, and
+no body left to the host's reader. Only when an app Function of that layout is over the limit does
+the build lay them out again, from the same `next build` output and with the range applied as the
+default `when: 'always'` applies it to every build, and audit them again: a build that is still over
+the limit fails as it would have without the option, and one with no body in the range fails without
+being laid out again. The build log says when this happened, and how many bodies and bytes were left
+out. A split (`functions.split`) that brings every Function within the limit leaves the bodies where
+they are. The host module requirement below applies to either setting, since which builds will need
+the reader is only known once each has been weighed.
+
+This option requires a nonempty `cacheHostModule` path whose module exports
+`createBundleBlobReader`. A missing or blank module path is rejected when the adapter is created,
+before a build writes output. The build requires a named runtime ESM export, including named or
+star reexports; a CommonJS host can provide an explicit ESM facade. This links the export without
+executing the host, and does not prove the factory's return value or backend availability.
+Its reader receives the exact blob hash and an optional expected byte
+length; older hash-only readers remain compatible. Set `maxBytes` to what that reader can return
+within its own size and time bounds.
+Shipped responses remain synchronous and edge delivery is unchanged. A Function missing an
+eligible body waits for the reader and fails if the bytes are unavailable or have the wrong
+length; it does not render a replacement. HEAD and bodyless statuses read no body. This reduces
+Function size, while the latency and memory cost of that fallback depend on the host.
+
+A build that `upwind build` or `upwind deploy` runs names upwind's own cache host, whose module
+exports that reader, and so the default export applies `when: 'over-limit'` with the range above to
+it unless told otherwise: a build within the limit is the build it was, and one that could not be
+uploaded with its large page bodies is uploaded without them. `UPWIND_UNSHIPPED_PRERENDER_BODIES`
+says otherwise: `large` leaves the range out of every build, `none` ships every body, and `auto` is
+the default spelled out. A cache host named through `UPWIND_CACHE_HOST_MODULE` that exports no
+reader is built with `none`. A project that names the adapter in its `next.config` configures it
+there, and none of this applies to it.
 
 The middleware Function answers one request, which runs the middleware and hands back its response,
 and carries what that path reads: its runtime manifest keeps the configuration and the `next.config`
@@ -366,6 +560,98 @@ renamed with it (above): its functions and classes keep their names, and its var
 parameters are renamed short. A cache module that reads its own functions' parameter names, through
 `Function.prototype.toString()`, would read renamed ones and not work.
 
+### Native Node.js addons
+
+A native package used only by build tooling runs in the Node.js build process; it does not need
+Workers support. A native package retained in a server entry is different: Workers cannot load a
+Node.js `.node` addon through
+[`process.dlopen`](https://github.com/cloudflare/workerd/blob/d0c519786437b6b79dc79caddc35641762fbba57/src/node/internal/public_process.ts#L270-L275).
+An existing graph-audit refusal also names the server entries whose Next.js traces include native
+addons, when those traces are available. This context is bounded and does not replace the original
+audit error or prove that a traced addon was invoked.
+
+A prerendered response alone does not make its server entry build-only. The Adapter API records
+[bypass, revalidation and fallback conditions separately from static compute](https://nextjs.org/docs/app/api-reference/adapters/output-types);
+Draft Mode or a later render can still need that entry. The adapter keeps those runtime contracts
+and the graph audit. It does not remove an entry or substitute native exports to make a build pass.
+
+## Type declarations a Function carries
+
+A server module that runs TypeScript while it answers, such as Twoslash or a documentation renderer,
+reads the `.d.ts` files the build traced for it (`outputFileTracingIncludes`). The Function holds
+them in its in-memory file system under `/bundle`, the project's directory, where TypeScript runs
+(`tracedFiles` in `src/traced-files.ts`, `packageLinks` in `src/package-links.ts`). Code is bundled
+and does not travel this way. Only the declarations a trace lists do, with the `package.json` of a
+package held under a link.
+
+The Function's file system has no links. pnpm keeps each package in its store and links it into
+`node_modules`, so a declaration goes up under the name TypeScript finds its package by from
+`/bundle`:
+
+- **A package the project reaches through a link** is held at `node_modules/<name>`, whichever level
+  of the repository the link is at, the nearest from the project deciding. A link is held only when
+  it is what its path says: inside the repository, leading to a directory inside the real
+  repository, onto the package its name says. A link that fails that, such as an npm alias or one
+  out of the repository, holds nothing, and still hides farther packages of that name.
+- **Its traced `package.json` goes with it,** so TypeScript reads the package's entry and its
+  `typesVersions` (`@types/node` sends TypeScript 5.6 to `ts5.6/index.d.ts`).
+- **What it depends on** is held where TypeScript's upward walk from the held package finds it. That
+  means pnpm's links beside it in the store, under any `virtualStoreDir`, the store's own hoisted
+  `node_modules`, and a workspace package's own `node_modules`, up to the project's chain of
+  `node_modules` directories. A version other than the one the project's view holds goes inside the
+  package that depends on it. Only what the trace lists is followed, so this ends.
+- **A package in pnpm's store** drops its store path once it is held under a link. It is recognised
+  by pnpm's layout, `<store>/<id>/node_modules/<name>`, where `<id>` is pnpm's id for the package
+  (`@types+node@26.1.0`, `react-dom@18.3.1_react@18.3.1`). Any other package keeps its own path
+  beside the one under the link.
+- **Other traced links** keep their path from the repository, beside the declarations that name
+  them: a workspace package's own `node_modules`, and an intermediate ancestor's that a traced
+  declaration outside the project resolves through.
+- **TypeScript's own package** keeps the names the trace gives it: `@typescript/vfs` reads its
+  library from the one directory the build checked.
+
+What this does not do, by decision. Each case is left as described; a review that raises one of
+them again is answered by this list.
+
+1. **npm installs.** A package an npm install keeps in a real directory travels under its own path,
+   so a nested npm app's own `node_modules` is not reached from `/bundle`.
+2. **Aliases and links out of the repository** are never held. A `virtualStoreDir` outside the
+   repository is such a case.
+3. **TypeScript as a dependency.** A held package that imports `typescript` does not find it.
+   `lib/typescript.d.ts` is in the library directory `@typescript/vfs` requires to be the only one,
+   and a second mount of it is refused.
+4. **Dependencies are found up to the project's chain.** Past it, the project's view decides. A
+   linked workspace package, or a store package, that takes a root-level version the app shadows
+   with its own finds the app's version.
+5. **The repository root's `node_modules`** is the Function's `/bundle/node_modules`, which also
+   holds what the project finds. A declaration that travels under its own path elsewhere in the
+   repository and resolves through the root finds what the project finds there, even where the
+   root holds another version.
+6. **Intermediate ancestors.** An ancestor's `node_modules` goes up at its own path only when a
+   traced declaration outside the project lies under that ancestor. A package found both there and
+   by the project then goes up twice.
+7. **Type references.** `/// <reference types>` resolves from the project's type roots, in the
+   Function as on the build machine; only module imports resolve from a declaration's own place.
+8. **Store detection** follows pnpm's ids. A store whose directories don't, such as a hand-made
+   symlink farm, keeps both names.
+9. **Hoisting.** A dependency placed beside a top-level package, or found in the store's hoisted
+   `node_modules`, becomes visible to the project, as in an npm install.
+10. **Cycles.** A cycle of alternating versions is cut; the innermost copy resolves the version
+    above it.
+11. **Workspace links to large directories.** A link to a directory holding other traced
+    declarations, such as the repository root, names them again under the link.
+12. **Shadowed and mixed layouts.** A workspace root's package the project shadows still ships under
+    its store names, unreachable. A project link and a root real directory that claim one name fail
+    the build with "one logical name identifies different physical files".
+13. **`preserveSymlinks`.** Resolution from a link's own location, which the compiler option asks
+    for, is not modelled: placement follows where each package really is.
+14. **Relative references out of a relocated package.** A declaration inside a held package that
+    names a file outside the package by a relative path (`../shared/types.d.ts`) points at nothing
+    from its relocated copy. The original path, where it is kept, still resolves.
+15. **Untraced nearer packages.** The project's view, and a held package's dependencies, look only
+    at what the trace lists. A package that is on disk nearer, but untraced, does not hide a farther
+    traced one, which can then be held at that name, or inside the package that depends on it.
+
 ## The edge runtime
 
 A route with `export const runtime = 'edge'`, and the deprecated `middleware.ts`, are not modules
@@ -376,6 +662,27 @@ and the reason the two cannot share a bundle. `edge.cjs` is a table of thunks, a
 a Function loads at startup only the table and evaluates an entry's chunks on the first request that
 needs it; a deployment with no such entrypoint has no `edge.cjs` at all, and its Function is byte
 for byte what it was before.
+
+Hosts may opt into Edge instrumentation with
+`createAdapter({ edgeInstrumentationModules: [absoluteModulePath] })`. These modules must be
+Edge-safe; their imports use the `edge-light` package condition. Their `register` and
+`onRequestError` hooks run before the project's own Edge-compiled hook when Next.js dispatches
+the hook. A host's load or hook
+failure is logged and isolated, while the project's failure keeps Next.js's own behavior.
+Registration is awaited once before the handler can answer. Builds without this option keep their
+existing Edge load path: neither Node `instrumentationModules` nor a generated Workflow World
+registration is inherited. A host needing both runtimes supplies each option explicitly.
+Added host modules must bundle into the Function's single JavaScript module. Additional emitted
+assets are refused rather than omitted; the exact requested source map is retained separately.
+This option does not add raw host WebAssembly loading support.
+
+The adapter installs this composition before Next.js can cache its instrumentation registry entry,
+including when the project's hook imports `next/server`. It retains Next.js's compiled Edge hook
+and checks the Turbopack instrumentation-file prefix and registration shape. An incompatible shape
+fails instead of dropping observability. This does not add Edge support to a host's Node-only
+Workflow World.
+This preserves upstream error dispatch: Next.js 16.4.2's Edge route wrapper does not call either
+`onRequestError` hook for a thrown route handler, while its middleware wrapper does.
 
 Three consequences, all from Next.js's own templates:
 
@@ -436,6 +743,199 @@ What this is checked against is Next.js's own `test/e2e/edge-can-use-wasm-files`
 route with `runtime = 'edge'`, called twice. `fixtures/next-minimal` does the same on the Node.js
 runtime, in both of the forms Turbopack compiles — `?module`, which compiles, and the plain
 import, which instantiates.
+
+## PostgreSQL clients
+
+A connection on Workers belongs to the request that opened it: once that request is done, the next
+request to reach it fails with "Cannot perform I/O on behalf of a different request". An
+application written for Node.js makes its `postgres` (postgres.js) client or its `pg` `Pool` once,
+at module scope, as both drivers document, and one isolate serves many requests, so such an
+application would fail on its second request. A Function built for Cloudflare serves each request
+from a client of its own instead:
+
+- **`modifyConfig`** adds `postgres` to `serverExternalPackages` where the project neither lists
+  it already nor transpiles it (Next.js refuses a package listed both ways). `pg` is on Next.js's
+  own list. Each chunk then names the package to the runtime, as `pg` already is, and the Function
+  bundles what it names (`linked-externals.ts`). Turbopack links each copy it resolves under a name
+  of its own, a workspace package's copy included, so the bundler decides per copy, whatever the
+  project directory installs. webpack leaves a package out only where the project directory
+  resolves the same copy, and bundles any other copy into the chunks, where it is served as it
+  is.
+- **The Function's bundler** — the app bundle's and the linked modules' — resolves each driver's
+  entry to a module of its own (`database-pools.ts`), whatever names it: `require`, `import()`, or
+  Turbopack's `<name>-<hash>` link. It hands the application the driver from
+  `@stayingupwind/runtime/database-pools`: postgres.js's factory, whose clients are served per
+  request, and `pg` with a `Pool` that is.
+- **Only these two packages resolve through their `workerd` export:** postgres.js to the build it
+  publishes for Workers, on `cloudflare:sockets`; and `pg-cloudflare`, which `pg` loads on Workers
+  and whose default export is an empty module. Adding the condition for every package would change
+  what everything else resolves to.
+- **postgres.js's Workers polyfills are its own but three** (`postgresPolyfills`): `process`, whose
+  `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`, …)
+  are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on, which
+  postgres.js then uses without it under `sslmode=prefer`, and which the build's own socket would
+  leave unread until the connection timed out.
+
+What the runtime does with them is in `packages/runtime/src/database-pools.ts`: a client keeps the
+one the application made as a template, and a request is served by a client made from its options
+the first time the request uses one, kept by the request's context
+(`Symbol.for('@vercel/request-context')`) and collected with it. Outside a request, and in the
+request that made it, the template is used. A request's client is never ended: work `after()` runs
+may still be using it, and workerd closes what the request opened. A `pg` pool's options are copied
+when the application constructs it, as `pg` copies them, so a request's pool connects where the
+application's would even if the object it passed changes later. postgres.js shares the template's
+parsed options, so what an ORM changed on it holds, and the array types its first connection
+fetched are not fetched again, except in a request that calls `reserve()`: from then on, each
+connection that request opens, the reservation's and any ordinary one after it, fetches them
+again, one more round trip each. postgres.js hands a reservation a connection only once that
+connection has fetched them, and the connection opened for one can still be starting when another
+frees up and takes the reservation. A method read off the client is a function that asks for the
+request's client when it is called, since postgres.js makes its methods as closures over the client
+they belong to, and constructs what that client's is, so a class hung on it (`sql.PostgresError`)
+is still one to `new` and to extend.
+
+Only postgres.js 3.x is served so. 4.x keeps what it learns of the database's types in each client,
+so a client made per request would not see the parsers an ORM set on the application's; it
+resolves as it would without the adapter.
+
+`next dev`, the prerendering in `next build`, the `node` target and native Node Functions run the
+drivers as they are. A project that uses neither driver gets the same bundle as before.
+`test/database-pools.test.ts` runs both drivers, with Drizzle over each, in workerd against a
+PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
+app bundle, and as the linked ES modules a Turbopack chunk imports.
+
+## Python Functions
+
+A build finds the project's Python Functions as Vercel finds them in a Next.js project
+(`python-functions.ts`): each `.py` file under `api/` that defines a top-level `app`, `application`
+or `handler` (`python-source.ts` reads the module without running it), outside a file or directory
+whose name starts with `_` or `.` and outside `node_modules`. `api/x.py` answers `/api/x`, and
+`api/x/index.py` answers `/api/x` and `/api/x/index`. A project without one gets the same bundle as
+before. With one, the build (`python-build.ts`) adds:
+
+- **A route for each pathname a function answers:** an `app-route` entrypoint with
+  `runtime: 'python'`, the id `python:<pathname>` and no `function`. The router matches it as it
+  matches any route, so `next.config`'s rules and the middleware apply to it, and it is always an
+  app route of the first app Function. A route of the application's, a page of its build or a file
+  it ships at the same path is a build error, as are two functions that answer one pathname
+  (`api/x.py` and `api/x/index.py`). A function answers its pathname even where a dynamic route of
+  the application's would match it (`api/report.py` beside `app/api/[id]/route.ts`), as on Vercel,
+  where a function is an output the router finds before it tries dynamic routes.
+- **`functions.python`:**
+  - `artifact`: a gzip tar blob, 256 MiB at most, of the project's files (without version control:
+    `.git`, `.hg`, `.svn` and `.bzr`;
+    `node_modules`, `.next`, the root `public`, `.upwind`, virtual environments, caches, Node.js
+    lockfiles, the local `.env.*.local` files, `distDir` and the adapter's output), with the
+    adapter's server at `server` (`.upwind-python/server.py`) and its table of functions at
+    `.upwind-python/entries.json`. A file that is executable in the project is executable (`0755`)
+    in the artifact, and every other is `0644`. A link in the project is left out. A function in a
+    directory left out, a dependency manifest that is a link, and files beyond what the archive
+    holds (100,000 files, or 1 GiB before compression) are build errors, the last before the files
+    are read.
+  - `version`: `3.12`, `3.13` or `3.14`, from the nearest `.python-version`, else the nearest
+    `requires-python`, else the nearest `Pipfile.lock`'s locked version (raised to 3.12 if older),
+    each looked for from the function's directory up on its own, as Vercel's Python builder chooses
+    it. A major version alone (`3`, `<4`, `==3.*`) is read as PEP 440 reads it. A version none of
+    the three satisfies warns and takes 3.12.
+  - `dependencies`: the nearest dependency manifest, relative to the artifact's root
+    (`pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.frozen.txt`,
+    `requirements-frozen.txt`, `requirements.txt`, `requirements.in` or `requirements/prod.txt`, in
+    that order); none without one.
+  - `entries`: each pathname, to the file that answers it.
+
+Every function shares one container, so a build whose functions ask for different versions or
+manifests fails, naming two of them. A dynamic segment, `basePath` and a static export fail too, as
+does the `node` target. The bundle version is unchanged: a reader that predates Python Functions
+refuses `runtime: 'python'` rather than drop the routes. The schema holds each Python route to an
+entry of `functions.python.entries` and back, and refuses Python Functions beside native Node
+Functions.
+
+**The Functions.** `__UPWIND_PYTHON_ROUTES__` is true in each app Function of a build with Python
+Functions and false elsewhere, where the forwarding code is left out of the bundle. The first app
+Function hands a request a Python route matched to the `UPWIND_PYTHON` binding
+(`packages/runtime/src/python-route.ts`): at the URL the client asked for, whatever rewrite led to
+the route, with the method, the body and the headers after the middleware, but without the
+runtime's own; with the route's pathname in `x-upwind-python-entry`, percent-encoded as
+`encodeURI` encodes it (a header value carries ASCII alone), over any the client sent; and with
+`redirect: 'manual'`, so the function's redirect reaches the client as it answered it. Without the
+binding, the request answers 500 and the Function logs why. In a split deployment, another app
+Function hands the first one a request whose middleware or rewrites led to a Python route, as it
+hands over any request it does not own.
+
+**What the host provides:**
+
+- **An image** for the artifact: CPython of `version` (the slim `python` images are enough, since
+  the server uses the standard library alone), the artifact's files unpacked with their modes, and the dependencies
+  installed from `dependencies`, where there is one, into the interpreter's environment. The build
+  imports nothing of the project's, and neither need the host.
+- **A container** that runs `python .upwind-python/server.py` from the artifact's root with
+  `UPWIND_CONTROL_TOKEN` set to a secret of at least 32 characters, which the server takes out of
+  its environment before it imports anything, and with the project's environment variables. The
+  project's root is the working directory and the first entry of `sys.path`. The server listens on
+  port 8080, or on `PORT`.
+- **`UPWIND_PYTHON`**, a fetcher on the first app Function that reaches the container, and nothing a
+  visitor can reach otherwise. It sends each request to the container with the control token in
+  `x-upwind-control-token` and the URL the Function gave it in `x-upwind-request-url`, as for a
+  native Node Function, and keeps its side of the connection open until it has read the response:
+  once the body is read, the server takes an end of what the host sends for the client gone.
+
+**The server's protocol** is a native Node Function's. Every request carries the token (403
+without it). A request without `x-upwind-request-url` is the host's own: `GET /__upwind/ready`
+answers `{"v": 1, "ready": true}`; `GET /__upwind/tasks` answers
+`{"v": 1, "activeRequests": n, "backgroundTasks": 0, "draining": false}`; and `POST /__upwind/drain`
+waits up to 30 seconds for the requests in flight, still taking new ones, and answers 200 when
+none is left and 503 when some are, with the tasks: a host asks it after each request to learn when
+the container is idle. A request with it is a function's: the URL must be http or https, without
+credentials or a fragment (400 otherwise), and `x-upwind-python-entry`, percent-decoded, must name
+an entry of the table (404 otherwise). Every `x-upwind-*` header
+is taken off before the function sees the request, and `host` is the URL's. SIGTERM and SIGINT
+stop the server taking requests (503), wait up to 30 seconds for those in flight, and stop it. Once
+none is left in flight, every ASGI lifespan is ended first, all at once, within 10 seconds (one
+still ending then is cancelled); with requests still in flight after 30 seconds, none is, so a host
+cannot count on every lifespan's shutdown. Each connection carries one request, the response ending when the server
+ends its side of the connection, and requests are served concurrently, each on a thread of its own.
+
+A function's module is imported on its first request and kept, once for every pathname of its
+file, as any module is: under the name Vercel gives it (`api/x.py` is `api.x`), so a function that
+imports another's module shares it. It is loaded from its file alone where that name cannot import
+it: when another function's module takes its package's name (`api/x.py` beside `api/x/y.py`), and
+when a directory's or the file's name has a dot (`api/charts.daily.py`), whose dotted name could be
+another module's (`api/charts/daily.py`). That module is in the package its dotted name puts it in
+(`api.charts`), so that its relative imports resolve as on Vercel, under its path, with `%` and `.`
+percent-encoded (`api.charts.api/charts%2Edaily`). A module that fails to import is imported again on the
+next request, as a function that fails to start starts afresh on Vercel. An ASGI application's
+lifespan startup holds up no other function. `handler` is served on the connection itself by an
+instance of a subclass of it, as Vercel's runtime serves it, run as a standard-library server runs
+one (`__init__`, `setup`, `do_<METHOD>`, `finish`), a WSGI application through `environ` and
+`start_response` (`wsgi.input` ends with the body, and `wsgi.input_terminated` says so: a chunked
+body has no `CONTENT_LENGTH`, so an application that reads only up to it reads nothing), and an ASGI
+one (HTTP, and its lifespan; not WebSocket) on an event loop the server keeps, whose blocking
+writes are done on its request's own thread, and reads of the body on another of the request's,
+so that a client that sends or reads slowly holds up no other request, and a read that waits for
+the body holds up no write of the response; each of whose `http.request` messages brings what of
+the body has come, up to 64 KiB, rather than wait for more, and a receive it stopped waiting
+for (a timeout, a check for a disconnect that does not wait) leaves what it would have brought
+to the next, and of receives that wait at once each brings its own part; which receives `http.disconnect` once the client has closed the
+connection or its response has ended (whatever of the body it left unread, even in a receive
+that was already waiting for it), and not before while
+the connection is open; and whose response ends with its last body message: what it does after (a background task) holds up no
+client, though its request is in flight until it returns. A module that fails to import, or defines none of the three, answers 500 and writes why to standard
+error, as does a function that fails before it writes anything or sets a header whose name or value
+could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all) or
+holds a character Latin-1 lacks, or
+a status whose code is not three digits or whose reason could end the status line (a line break or
+another control character but a tab).
+A connection is closed once it has waited 300 seconds on its client, the time Node.js's own server
+gives a request to arrive, each wait on its own: for the request, for more of its body, or for
+room to write more of the response, so that a client reading a large response slowly gets all of
+it. A function waiting on it then sees the error; the time a function itself takes does not count.
+A response cut short, by a function that fails after it has begun to answer or by a write that
+waited too long, ends with the connection reset rather than closed: a response without a length
+ends with the connection, and the host would take what came for all of it.
+`src/python/test_server.py` runs the server with the standard library's `unittest`.
+
+`next dev`, the local stack and the standalone CLI do not run Python Functions; the local stack
+and the CLI refuse a bundle that has them.
 
 ## The Workflow SDK
 
@@ -517,15 +1017,38 @@ against a Next.js older than `SECURITY_FLOOR` (`@stayingupwind/core/next`, the n
 carrying security fixes that this release of upwind knows of, and for a canary numbered past it
 `SECURITY_CANARY_FLOOR`, the first canary carrying the same fixes) ends with a warning naming it,
 and `upwind dev` says the same thing under its own version line. What answers a request is the
-Next.js the project installed, and the fixes that matter to a deployment are inside Next.js's own
-code — the React Server Components transport it vendors, which reads back what a `use cache`
-function returned and what is sent to a Server Action — so none of them is something a rewrite here
-could supply. A development run is exposed to one more, which is why `upwind dev` says it too: it
-optimizes `/_next/image` itself, where a deployment answers that path without Next.js in it. A
+Next.js the project installed, and the fixes of Next.js's own code that matter to a deployment — how
+`use cache` keys what it stores, and what the Edge adapter and the Node response writer leave on an
+answer — are ones no rewrite here could supply. A development run is exposed to one more, which is
+why `upwind dev` says it too: it optimizes `/_next/image` itself, where a deployment answers that
+path without Next.js in it. A
 project that has to stay on 16.2 keeps a deployment that works and is told what it is;
 `check-patches.ts` holds the floor to being inside the range, and nothing can tell either of them
 that a newer security release exists. A static export is warned for nothing: it carries no Next.js
 server code.
+
+Routing is the other side of that line. A deployment's requests are routed by upwind — its edge,
+and its runtime through the `@next/routing` upwind ships with — rather than by Next.js's own server,
+so an advisory against that layer is fixed in upwind's runtime, whatever Next.js the project
+installed: a fix in Next.js's router never runs in a deployment, and a project on a release without
+one is covered all the same.
+[GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv) is
+one. A handler Next.js's own server does not wrap takes its route parameters from the query keys
+routing writes them into (`nxtP…`, and `nxtI…` for an interception marker), over what its path
+matches, and the fix Next.js released holds only for the requests its own server routes. The runtime
+takes every such key a client sends out of the query before it runs the middleware or routes the
+request (`dropRouteParameterKeys`, in `packages/runtime/src/incoming.ts`), so a page of either router
+is handed only the parameters routing matched from its path.
+
+From 16.5 a `"use cache"` entry is keyed by the function's code hash, the Next.js version and a hash
+of the environment variables it reads, where the build wrote that metadata — Turbopack does, with
+`experimental.durableUseCacheEntries`, on by default — rather than by the build. Such an entry could
+outlive a deploy whose code did not change. The cache this adapter gives Next.js is the deployment's
+own (its scope is the deployment id), so nothing is reused across deployments, as before 16.5, and
+the keys are held as they come: nothing here reads their shape. A project that brings its own
+`cacheHandlers` store and shares it across deployments or environments will reuse entries across
+them, and only what the key holds tells them apart: statically named `process.env` reads, not
+bindings or other data the function reads, nor the rewrites this adapter makes to Next.js's code.
 
 ### What a build before 16.3 does not carry
 
@@ -550,8 +1073,7 @@ servable from the edge.
 
 ## Not supported, and not prepared for
 
-builds by webpack (except for a static export, which carries no built code and so is taken from any
-bundler); what a cache handler of the application's reads at run time through `node:fs` (what it
+What a cache handler of the application's reads at run time through `node:fs` (what it
 imports is bundled with it, but nothing traces it apart from the whole server, so a file it reads is
 not carried), and one that is an ES module awaiting at its top level (the Function's bundle is
 CommonJS, and Rolldown refuses it); revalidation of a route on the edge runtime (its outputs are
@@ -579,9 +1101,11 @@ Each registration becomes a dedicated `functions.durableObjects[name]` FunctionS
 array is carried as top-level `durableObjects`. Its source class is re-exported as `UpwindDurableObject`,
 keeping the native namespace's class identity independent of source refactoring. Source code is
 bundled separately from every Next.js Function, by Rolldown as those are, with Cloudflare and native
-Node imports left to workerd; a `require()` of a built-in becomes an import of it. The Function is
-checked against the existing upload size bound and uses the same compatibility date and flags as the
-other Functions.
+Node imports left to workerd; a `require()` of a built-in becomes an import of it. The bare
+specifier `server-only` is an empty module in this bundle, whichever module imports it and whether
+or not the package is installed, as in Next.js's server bundles; `client-only` and the package's
+subpaths resolve as any import does. The Function is checked against the existing upload size bound
+and uses the same compatibility date and flags as the other Functions.
 
 Imported `.wasm` files travel beside the class code as native compiled modules. Their
 `dependencies.json` entries use `compiledWasmModules: [{ file, module }]`; `wasmModules` remains
@@ -603,6 +1127,82 @@ registration, bundled source and its dependency paths. The CLI uses this to star
 modules in its local runtime. The adapter's default export also reads downloaded declarations from
 `UPWIND_DURABLE_OBJECTS`, which is the local build input rather than a storage registration command.
 
+### Container-enabled objects
+
+A registration may also carry a host-owned `container` definition:
+
+```ts
+{
+  name: 'JOBS',
+  module: 'src/objects/jobs.ts',
+  className: 'Jobs',
+  container: {
+    image: { dockerfile: 'container/Dockerfile', buildContext: '.' },
+    instanceType: 'lite',
+    maxInstances: 3,
+  },
+}
+```
+
+For an existing image, use `image: { reference: 'registry.example/jobs:release' }`.
+Dockerfile and context paths are project-relative; an omitted context means the Dockerfile's
+directory. `@stayingupwind/core/bundle` exports `ContainerDefinition` and
+`containerDefinitionSchema`. Fixed instance sizes are `lite`, `basic`, and `standard-1` through
+`standard-4`; the host applies its own instance and account limits.
+
+This definition uses Cloudflare's `default` scheduling policy. The host prepares a digest-pinned
+image separately, provisions the Container application against the owner's namespace, and keeps the
+source definition and its optional `definitionRevision` sealed together. The adapter copies source
+metadata unchanged and does not run Docker or include the image in a Next.js Function. Without
+Workflow declarations, Container bundles use version 7, or 8 when app Functions are split; ordinary
+objects retain versions 5 and 6.
+An older host refuses the version instead of silently publishing a namespace without its Container.
+
+Classes can use the native `this.ctx.container` API or extend `Container` from
+`@cloudflare/containers`. With this policy, `ctx.container.start()` takes no image or instance-size
+options. Starting returns before the process is ready, so a class that forwards requests must check
+its listening port first. Runtime image selection belongs to a different scheduling policy and is
+not part of this definition. See Cloudflare's
+[Container API](https://developers.cloudflare.com/containers/api/durable-object-container/).
+
+The application's `durableObject(name)` accessor remains a native namespace. Nothing starts an
+instance during bundling or namespace publication; an application's explicit call is what reaches
+its object and Container. The deployment's ordinary Next.js serving path gains no lookup or proxy.
+
+## Cloudflare Workflows
+
+Pass `cloudflareWorkflows: [{ name, module, className, definitionRevision? }]` to `createAdapter`.
+These are host registrations. Module paths are relative to the application directory and must resolve
+inside it, including through symlinks. The registered named class export should extend Cloudflare's
+`WorkflowEntrypoint`; bundling checks missing imports and exports before anything is deployed.
+
+Each declaration produces `functions.cloudflareWorkflows[name]`, with main module
+`cloudflare-workflow.mjs` exporting the class as `UpwindCloudflareWorkflow`. Top-level
+`cloudflareWorkflows` carries the exact registrations. Modules, WebAssembly, source maps and dependency
+reports use the same content-addressed format as other Functions. The native class is built separately
+from the application's routes and introduces no page-routing or request-time lookup.
+
+Next.js bundles with these artifacts use version 9, or 10 with split app Functions. Durable Objects,
+including Container-enabled objects, and the Workflow SDK may coexist with them. A bundle without Cloudflare Workflows keeps its
+existing version. `bundleBlobs` includes every Workflow artifact.
+
+Other framework hosts can call the exported `buildCloudflareWorkflowFunctions({ projectDir, outDir,
+declarations, sourceMaps? })`. It writes blobs beneath `outDir/blobs` and returns `functions`, checked
+`declarations`, `sourceMaps` and `dependencies` without writing a deployment bundle. The lower-level
+`bundleCloudflareWorkflows(projectDir, declarations, options?)` returns bundled class source and watched
+inputs for local tools. Neither entry point needs a Next.js build or credentials.
+
+The host supplies execution, private scoped Workflow bindings, resource adapters, ownership checks,
+and immutable code/environment retention while instances remain active. It must reject a bundle whose
+registrations differ from its sealed deployment configuration. The standard Worker Loader accepts
+data and service capabilities; native storage bindings need host resource adapters when executing in
+a Dynamic Worker. See [Dynamic Workflows](https://developers.cloudflare.com/dynamic-workers/usage/dynamic-workflows/)
+and [Worker Loader environments](https://developers.cloudflare.com/dynamic-workers/api-reference/#env-object).
+
+The default adapter and local CLI read downloaded registrations from
+`UPWIND_CLOUDFLARE_WORKFLOWS` when explicit adapter registrations are absent. This is a build input,
+not a request to create a remote Workflow.
+
 ## Route gates
 
 A build declares, in `UPWIND_ROUTE_GATES`, a gate for each of the routes whose every answer is to be
@@ -621,7 +1221,9 @@ served with no gate asked. A rewrite to the optimizer that leaves the source to 
 in what its rule captured, may have it fetch any. The edge runs a middleware itself only for the
 requests it serves as documents; one it hands on runs the middleware in the Function, where a
 rewrite onto a gated route reaches that route with no gate asked, so no build with a middleware
-declares a gate. Nor may a rule of the routing ask for a header the edge takes off what it hands the
+declares a gate. Hosts that publish through `buildProjectManifest` have the same restriction,
+independently of their adapter. Structural manifest parsing does not perform this publication
+check. Nor may a rule of the routing ask for a header the edge takes off what it hands the
 Function or writes there itself — a forwarding header, `host`, `via`, a hop's own, the platform's —
 as the edge would judge the rule on what the visitor sent and the router on what it is handed.
 Nor may a prerendered page be served as a gated route and as another: its own, and a class ahead of
@@ -641,13 +1243,70 @@ captured from the query, a header or a cookie, or one a pattern of the applicati
 (`:id(\d+)`), may hold `/` and `..`, and so reaches every route. A redirect, or a rewrite to another
 origin (`http://` or `https://`), reaches none of the routes.
 
-The host binds a gate under each name, and its edge asks the route's gate about every `GET` and
-`HEAD` of the route — a document, a router's request for its payload, a prefetch, a Pages Router
-page's props — before it serves the request anything. An answer that says `x-upwind-gate: pass` has
-the request served as though there were no gate; any other is the answer, kept nowhere. A gate that
-cannot be reached is a `503`, never what was kept of the route. A request of any other method goes
-to the Function, as it does without a gate. Nor is a gated route an image the optimizer may take:
+The host binds a gate under each name, and its edge asks the route's gate about every request of
+the route, whatever its method, before it serves the request anything or hands it to the Function.
+A `GET` or `HEAD` — a document, a router's request for its payload, a prefetch, a Pages Router
+page's props — is asked as itself, any other by a probe. An answer that says `x-upwind-gate: pass` has
+the request served as though there were no gate, with its answer kept from shared caches even
+where the application permits public caching: the gate admitted this visitor alone. The browser's
+own cache directives remain. That restriction also applies when a routing pattern exceeds its
+allowance after admission and the Function answers the fallback. Any other is the answer, kept nowhere. A gate that
+cannot be reached is a `503`, never what was kept of the route. A publisher also carries
+`hasGates: true` on the deployment's pointer. If its routing manifest cannot be read, every request,
+whatever its method, is answered `503`: without the routing table the edge cannot prove that the
+request is of an ungated route. The marker is retained whenever the same deployment's pointer is rebuilt;
+an ungated or legacy pointer omits it and keeps its existing fallback behavior. A gated pointer uses
+version 2 together with `hasGates: true`; an ungated pointer keeps version 1 and its existing bytes.
+A reader that knows only version 1 rejects the entire gated pointer before routing or Function
+fallback. A new reader refuses a version 2 pointer without the marker, or a version 1 pointer with
+it. Hosts composing their own pointer schema preserve this pairing; those selecting public service
+members also require a gate-capable pointer version when any reachable member is gated. During a
+mixed rollout an old reader serves none of the newly gated deployment, so deploy gate-capable
+readers first to preserve availability. A legacy `requiresGate`-only version 1 pointer retains that
+independent admission marker without acquiring `hasGates` or version 2. Nor is a gated route an
+image the optimizer may take:
 `/_next/image` answers a source of one `400`, as it answers a source that is no image, before
 anything is fetched or kept — what it optimizes is kept for every visitor, and a gated route's
 every answer is its gate's. An image of a gated route is marked `unoptimized`, so that the browser
 asks for it at its route, of its gate.
+
+Every other method is asked about as well — a Server Action's `POST`, a form's, a `PUT`, a
+`DELETE`, an `OPTIONS` — since the Function answers a request of a gated route whatever its method,
+and an App Router page renders for a `POST` as it does for a `GET`. The gate is handed a probe in
+the request's place: a `GET` of the same URL, on the visitor's other headers, with
+`x-upwind-gate-method` naming the method it stands for, and with nothing of the request's body —
+no `content-*` header, no `transfer-encoding`, `trailer`, `expect`, `digest` or `repr-digest` —
+and no validator or range (`if-match`, `if-none-match`, `if-modified-since`, `if-unmodified-since`,
+`if-range`, `range`). A `GET` or `HEAD` asked as itself never carries `x-upwind-gate-method`, and
+whatever a visitor sends under that name is taken off. The body is never read, copied or held for
+the gate: where the gate passes the probe, the visitor's request goes to the Function as it came,
+body intact, its answer kept from shared caches as an admitted read's is. Any other answer — a
+refusal, a redirect to sign in — is the visitor's, as it is for a read, and a gate that cannot be
+reached is a `503`. A gate with no reason to tell the two apart answers a probe as it answers a
+`GET` of the route, which admits no one a read would not. A probe takes no shell and asks no
+capture: a shell answered to one is a `503`, and a capture asked beside a pass is the pass alone. A
+gate that said it decides documents alone (`x-upwind-gate-scope: documents`) is asked about such a
+request all the same, every time.
+
+`OPTIONS` is no exception, a CORS preflight included. The Function answers an `OPTIONS` of the route
+as the application does — a route handler's own, or the page — so leaving it unasked would leave a
+method that reaches the route past its gate, and nothing the edge can read tells a browser's
+preflight from one a client made up. A preflight never carries the visitor's cookies or other
+credentials (the Fetch standard sends it without them), so a gate that admits by session refuses
+one, and the cross-origin request it was for is then never sent. A gate that is to admit such
+requests passes a probe whose `x-upwind-gate-method` is `OPTIONS` and that carries
+`access-control-request-method`, judging it by its `origin`. A same-origin request is never
+preflighted.
+
+Only a deployment that declares a gate pays for any of this. A request of another method of a
+single Function is handed on before its manifest is read, unless the pointer says the deployment is
+gated — `hasGates: true`, or the legacy `requiresGate: true` — when it waits for the manifest, which
+says whether its route is gated, and a gated route's waits for its gate as well. A deployment
+without gates waits for nothing it did not wait for before. A pointer published before
+`requiresGate` existed carries neither marker, so the edge cannot tell its gated deployment from one
+without gates until the manifest is read, and hands its other methods on unasked: publish such a
+pointer again.
+
+Accepted validation requests keep this restriction: bypassing a route's admission gate to prove a
+candidate does not make that route a source for the image optimizer. Validate such an image at its own
+route rather than through `/_next/image`.

@@ -1,7 +1,9 @@
 import { testWithin } from '../request/pattern-budget.ts';
+import { IMAGE_FLAGS, unsafeSourcePatternReason } from '../request/pattern-shape.ts';
 import type { ImageLocalPattern, ImageRemotePattern, ImagesConfig } from './config.ts';
-import { isLocalAddress } from './local-address.ts';
+import { isLocalAddress, normalizeImageHostname } from './local-address.ts';
 import { negotiateImageFormat } from './negotiate.ts';
+import { withoutTrailingDotSource } from './trailing-dot-pattern.ts';
 
 /**
  * `/_next/image?url=…&w=…&q=…`, checked the way Next.js's own optimizer checks it
@@ -27,6 +29,7 @@ export type ImageRequestResult =
 
 const MAX_URL_LENGTH = 3072;
 const NOT_ALLOWED = '"url" parameter is not allowed';
+const INVALID_URL = '"url" parameter is invalid';
 const MAX_QUALITY = 100;
 /** Where the optimizer lives by default; Next.js refuses this as a source wherever it appears. */
 const RECURSIVE_IMAGE_PATH = /\/_next\/image(?:$|\/)/u;
@@ -46,7 +49,13 @@ function invalid(errorMessage: string): Invalid {
  * object, on the first image request rather than when the manifest is parsed, so a manifest with
  * images costs a document request nothing.
  */
-const remoteRegExps = new WeakMap<ImageRemotePattern, { hostname: RegExp; pathname: RegExp }>();
+interface CompiledRemotePattern {
+  readonly hostname: RegExp;
+  readonly pathname: RegExp;
+  withoutTrailingDot?: RegExp | false;
+}
+
+const remoteRegExps = new WeakMap<ImageRemotePattern, CompiledRemotePattern>();
 const localRegExps = new WeakMap<ImageLocalPattern, RegExp>();
 
 function compile(source: string): RegExp {
@@ -55,13 +64,35 @@ function compile(source: string): RegExp {
   return new RegExp(source);
 }
 
-function remoteRegExpsOf(pattern: ImageRemotePattern): { hostname: RegExp; pathname: RegExp } {
+function remoteRegExpsOf(pattern: ImageRemotePattern): CompiledRemotePattern {
   let regexps = remoteRegExps.get(pattern);
   if (regexps === undefined) {
     regexps = { hostname: compile(pattern.hostname), pathname: compile(pattern.pathname) };
     remoteRegExps.set(pattern, regexps);
   }
   return regexps;
+}
+
+function trailingDotRegExpOf(
+  regexps: CompiledRemotePattern,
+  pattern: ImageRemotePattern,
+): RegExp | false {
+  if (regexps.withoutTrailingDot === undefined) {
+    const rewritten = withoutTrailingDotSource(pattern.hostname);
+    if (
+      rewritten === undefined ||
+      unsafeSourcePatternReason(rewritten, IMAGE_FLAGS) !== undefined
+    ) {
+      regexps.withoutTrailingDot = false;
+    } else {
+      try {
+        regexps.withoutTrailingDot = compile(rewritten);
+      } catch {
+        regexps.withoutTrailingDot = false;
+      }
+    }
+  }
+  return regexps.withoutTrailingDot;
 }
 
 function localRegExpOf(pattern: ImageLocalPattern): RegExp {
@@ -73,6 +104,23 @@ function localRegExpOf(pattern: ImageLocalPattern): RegExp {
   return regexp;
 }
 
+function matchesTrailingDotHostname(
+  regexps: CompiledRemotePattern,
+  pattern: ImageRemotePattern,
+  url: URL,
+  normalizedHostname: string,
+): boolean {
+  if (normalizedHostname === '' || !url.hostname.endsWith('.')) {
+    return false;
+  }
+  const withoutTrailingDot = trailingDotRegExpOf(regexps, pattern);
+  return (
+    withoutTrailingDot !== false &&
+    testWithin(regexps.hostname, `${normalizedHostname}.`) &&
+    testWithin(withoutTrailingDot, normalizedHostname)
+  );
+}
+
 function matchesRemotePattern(pattern: ImageRemotePattern, url: URL): boolean {
   if (pattern.protocol !== undefined && pattern.protocol !== url.protocol.replace(/:$/u, '')) {
     return false;
@@ -81,7 +129,11 @@ function matchesRemotePattern(pattern: ImageRemotePattern, url: URL): boolean {
     return false;
   }
   const regexps = remoteRegExpsOf(pattern);
-  if (!testWithin(regexps.hostname, url.hostname)) {
+  const normalizedHostname = normalizeImageHostname(url.hostname);
+  if (
+    !testWithin(regexps.hostname, normalizedHostname) &&
+    !matchesTrailingDotHostname(regexps, pattern, url, normalizedHostname)
+  ) {
     return false;
   }
   if (pattern.search !== undefined && pattern.search !== url.search) {
@@ -99,21 +151,32 @@ function matchesLocalPattern(pattern: ImageLocalPattern, url: URL): boolean {
 
 /** A pathname parsed the way Next.js parses one: against a placeholder origin it never uses. */
 const LOCAL_BASE = 'https://n';
+const NON_ASCII_HOST = /\P{ASCII}/u;
+const NOT_HOST_NAME = /[\s#%/:<>?@[\\\]^|]/u;
 
-function localAllowed(config: ImagesConfig, href: string): boolean {
-  const url = new URL(href, LOCAL_BASE);
+function normalizedConfiguredDomain(domain: string): string {
+  if (NON_ASCII_HOST.test(domain) && !NOT_HOST_NAME.test(domain)) {
+    const probe = `http://${domain}`;
+    if (URL.canParse(probe)) {
+      return normalizeImageHostname(new URL(probe).hostname);
+    }
+  }
+  return normalizeImageHostname(domain);
+}
+
+function localAllowed(config: ImagesConfig, url: URL): boolean {
   return config.localPatterns.some((pattern) => matchesLocalPattern(pattern, url));
 }
 
 function remoteAllowed(config: ImagesConfig, url: URL): boolean {
+  const hostname = normalizeImageHostname(url.hostname);
   return (
-    config.domains.includes(url.hostname) ||
+    config.domains.some((domain) => normalizedConfiguredDomain(domain) === hostname) ||
     config.remotePatterns.some((pattern) => matchesRemotePattern(pattern, url))
   );
 }
 
-function decodedPathname(href: string): string {
-  const { pathname } = new URL(href, LOCAL_BASE);
+function decodedPathname({ pathname }: URL): string {
   try {
     return decodeURIComponent(pathname);
   } catch {
@@ -136,7 +199,7 @@ function withoutTrailingSlash(path: string): string {
  * does not look, and which would otherwise have the optimizer ask itself, once per level the
  * URL nests. The path is compared without the trailing slash `trailingSlash` gives it.
  */
-function isRecursive(config: ImagesConfig, url: string): boolean {
+function isRecursive(config: ImagesConfig, url: URL): boolean {
   const pathname = decodedPathname(url);
   if (RECURSIVE_IMAGE_PATH.test(pathname)) {
     return true;
@@ -157,10 +220,19 @@ function sourceOf(config: ImagesConfig, url: string): Source {
     return invalid('"url" parameter cannot be a protocol-relative URL (//)');
   }
   if (url.startsWith('/')) {
-    if (isRecursive(config, url)) {
+    // Parsed once, as both checks below read it and the source is fetched by it. A path the parser
+    // cannot read — `/\ [`, which it takes for a host after two slashes — is refused, as an absolute
+    // URL that does not parse is (Sentry), where Next.js's own check would throw and answer 500.
+    let local: URL;
+    try {
+      local = new URL(url, LOCAL_BASE);
+    } catch {
+      return invalid(INVALID_URL);
+    }
+    if (isRecursive(config, local)) {
       return invalid('"url" parameter cannot be recursive');
     }
-    if (!localAllowed(config, url)) {
+    if (!localAllowed(config, local)) {
       return invalid(NOT_ALLOWED);
     }
     return { kind: 'ok', href: url, isAbsolute: false };
@@ -169,10 +241,10 @@ function sourceOf(config: ImagesConfig, url: string): Source {
   try {
     parsed = new URL(url);
   } catch {
-    return invalid('"url" parameter is invalid');
+    return invalid(INVALID_URL);
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return invalid('"url" parameter is invalid');
+    return invalid(INVALID_URL);
   }
   // A local address is refused as the optimizer refuses one it resolved, in the same words.
   const local = !config.dangerouslyAllowLocalIP && isLocalAddress(parsed.hostname);

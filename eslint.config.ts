@@ -34,7 +34,10 @@ const NODE_ONLY_FILES = [
   ...CLI_FILES,
   'packages/auth/scripts/**/*.ts',
   'packages/sdk/scripts/**/*.ts',
-  'tools/**/*.ts',
+  'tools/**/*.{ts,mts}',
+  // What runs a local stack: Node, around the Workers it bundles.
+  'packages/local/src/*.ts',
+  'packages/local/test/**/*.ts',
   '*.config.ts',
   '**/*.config.ts',
 ];
@@ -47,6 +50,21 @@ const NODE_ONLY_FILES = [
 const RUNTIME_NEUTRAL_FILES = [
   'packages/auth/src/**/*.ts',
   'packages/core/**/*.ts',
+  // Read by an edge, by the cache behind it and by whatever deploys to them, each of which may run
+  // as a Worker or under Node.
+  'packages/host/**/*.ts',
+  // Run by whatever deploys a build, which may be a Worker or a command under Node.
+  'packages/deploy/**/*.ts',
+  // A Worker's, and a Function's: the cache's authority and gateways, and the client a Function
+  // reaches them with. Its adapter preset runs under Node, and says so where it imports a built-in.
+  'packages/cache/**/*.ts',
+  // A Worker's: the edge in front of a deployment. Where it compresses a document as it goes out, it
+  // reads the one built-in the Workers runtime gives it for that, and says so.
+  'packages/edge/**/*.ts',
+  // A local stack's own Workers. The rest of `packages/local` runs them from Node, listed below.
+  'packages/local/src/workers/**/*.ts',
+  // The Workers `upwind deploy` puts on an account; the command around them runs under Node.
+  'packages/upwind/src/deploy/workers/**/*.ts',
   'packages/sdk/src/**/*.ts',
 ];
 /** The suites, and what they share, wherever a package or a tool keeps them. */
@@ -68,6 +86,35 @@ const NODE_BUILTINS = builtinModules.flatMap((name) =>
   name.startsWith('_') ? [] : [name, `node:${name}`],
 );
 
+/** Syntax no TypeScript here is written in. */
+const RESTRICTED_SYNTAX = [
+  { selector: 'TSEnumDeclaration', message: 'Use string literal unions instead of enums.' },
+  {
+    selector: 'TSParameterProperty',
+    message: 'Parameter properties are not erasable syntax; declare fields explicitly.',
+  },
+  {
+    selector: 'ExportDefaultDeclaration > ArrowFunctionExpression',
+    message: 'Default-export a named function declaration, not an arrow function.',
+  },
+];
+
+/**
+ * zod's `z`, imported as a namespace in a package an application may compile into itself. zod's
+ * entry hands its whole namespace out as the binding `z`, and Turbopack keeps everything behind
+ * that binding once a module names it; imported as a namespace, the same calls leave what nothing
+ * reads behind. Bundlers that shake either are no reason to write it the other way here.
+ */
+const ZOD_NAMESPACE_SYNTAX = [
+  "ImportDeclaration[source.value='zod'][importKind!='type'] > ImportSpecifier[imported.name='z'][importKind!='type']",
+  "ImportDeclaration[source.value='zod'][importKind!='type'] > ImportDefaultSpecifier",
+].map((selector) => {
+  return {
+    selector,
+    message: "Import zod as `import * as z from 'zod'`, which a bundler can shake.",
+  };
+});
+
 export default defineConfig([
   globalIgnores([
     '**/node_modules/**',
@@ -88,6 +135,12 @@ export default defineConfig([
     // its own lockfile. This configuration is type-aware and written for Node, and nothing in it
     // knows what a React component or a Server Action is; `next build` is what checks that project.
     'web-site/**',
+    // The standalone Next.js examples each have their own install and TypeScript project.
+    'examples/next-go/**',
+    'examples/next-rust/**',
+    // Cases copied out of Next.js's own suite, run inside its checkout by the deploy tests: its code,
+    // kept as upstream wrote it (`tools/deploy-tests/src/population.ts`).
+    'tools/deploy-tests/supplements/**',
   ]),
 
   // 1. Base JavaScript rules: everything on, then a short, justified opt-out list.
@@ -209,18 +262,7 @@ export default defineConfig([
         'error',
         { considerDefaultExhaustiveForUnions: false, requireDefaultForNonUnion: true },
       ],
-      'no-restricted-syntax': [
-        'error',
-        { selector: 'TSEnumDeclaration', message: 'Use string literal unions instead of enums.' },
-        {
-          selector: 'TSParameterProperty',
-          message: 'Parameter properties are not erasable syntax; declare fields explicitly.',
-        },
-        {
-          selector: 'ExportDefaultDeclaration > ArrowFunctionExpression',
-          message: 'Default-export a named function declaration, not an arrow function.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX],
     },
   },
 
@@ -279,6 +321,8 @@ export default defineConfig([
       'unicorn/no-break-in-nested-loop': 'off', // `switch` inside parser loops is idiomatic
       'unicorn/no-non-function-verb-prefix': 'off', // zod schema names such as `createSiteRequestSchema` are nouns
       'unicorn/prefer-iterator-to-array': 'off', // `Iterator#toArray` is not in the ES2024 lib the tsconfigs name
+      // Small request-path predicates keep direct comparisons without allocating an array per call.
+      'unicorn/prefer-includes-over-repeated-comparisons': 'off',
       'unicorn/prefer-number-coercion': 'off', // `parseInt` with an explicit radix is intentional for tolerant header parsing
       'unicorn/consistent-boolean-name': 'off', // rejects idiomatic predicates (`startsWith`, `equals`)
       'unicorn/import-style': 'off',
@@ -380,7 +424,7 @@ export default defineConfig([
   },
 
   // The modules of the adapter that write JavaScript: the entry tables it feeds the bundlers, the
-  // rewrites the patches apply, and the `define` values esbuild substitutes as source.
+  // rewrites the patches apply, and the `define` values Rolldown substitutes as source.
   //
   // `JSON.stringify` is an escape for JSON, and JSON is not JavaScript: it leaves `<`, `>` and the
   // two line separators U+2028 and U+2029 as themselves, so a value that carries one ends the
@@ -464,10 +508,20 @@ export default defineConfig([
   // output. The paths they touch are under a directory they made themselves, or under a package
   // they just fetched — neither is a literal anyone could have written here.
   {
-    files: ['tools/**/*.ts'],
+    files: ['tools/**/*.{ts,mts}'],
     rules: {
       'no-console': 'off',
       'security/detect-non-literal-fs-filename': 'off',
+    },
+  },
+
+  // A local stack serves the build it is told to, from wherever it was told it is, on a Node version
+  // without Temporal; its suites build the stacks they ask in directories of their own.
+  {
+    files: ['packages/local/src/*.ts', 'packages/local/test/**/*.ts'],
+    rules: {
+      'security/detect-non-literal-fs-filename': 'off',
+      'unicorn/prefer-temporal': 'off',
     },
   },
 
@@ -508,6 +562,71 @@ export default defineConfig([
     },
   },
 
+  // The packages that serve a deployment are refused a Node.js built-in by its resolved name as well
+  // as by the specifiers above, as they are wherever they are developed beside a host.
+  {
+    files: [
+      'packages/{cache,deploy,edge,host}/**/*.ts',
+      'packages/local/src/workers/**/*.ts',
+      'packages/upwind/src/deploy/workers/**/*.ts',
+    ],
+    rules: { 'import-x/no-nodejs-modules': 'error' },
+  },
+
+  // The native cache is explicitly Node-only. Worker thread messages are not window messages.
+  {
+    files: ['packages/cache/src/native/**/*.ts', 'packages/cache/test/native/**/*.ts'],
+    rules: {
+      'no-restricted-imports': 'off',
+      'import-x/no-nodejs-modules': 'off',
+      'unicorn/require-post-message-target-origin': 'off',
+    },
+  },
+
+  // This local Worker has nodejs_compat; its async context attributes only its own reads.
+  // Other Workers and Node built-ins retain their existing restrictions.
+  {
+    files: ['packages/local/src/workers/edge.ts'],
+    rules: {
+      'import-x/no-nodejs-modules': ['error', { allow: ['node:async_hooks'] }],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: NODE_BUILTINS.filter((name) => name !== 'node:async_hooks').map((name) => {
+            return {
+              name,
+              message: 'This package must stay runtime-neutral: no Node.js built-in modules.',
+            };
+          }),
+        },
+      ],
+    },
+  },
+
+  // A Worker's entry is loaded for its default export, which is the Worker.
+  {
+    files: [
+      'packages/cache/src/prefetch/worker.ts',
+      'packages/cache/src/standalone/{read-worker,worker}.ts',
+      'packages/edge/src/{blob,standalone}/worker.ts',
+      'packages/local/src/workers/{agent,edge,outbound}.ts',
+      'packages/upwind/src/deploy/workers/{agent,edge}.ts',
+    ],
+    rules: { 'import-x/no-default-export': 'off' },
+  },
+
+  // A Worker's logger writes each line to the console, which is where a Worker's logs are read.
+  {
+    files: ['packages/cache/src/logger.ts', 'packages/edge/src/{blob,observability}/logger.ts'],
+    rules: { 'no-console': 'off' },
+  },
+
+  // An application may compile `@stayingupwind/host` into itself, so its zod is a namespace.
+  {
+    files: ['packages/host/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX, ...ZOD_NAMESPACE_SYNTAX] },
+  },
+
   // The suites. A literal in a test is the case it is about, and the same literal across tests is
   // the same case: naming either would hide what each test asks.
   {
@@ -539,5 +658,10 @@ export default defineConfig([
   },
 
   // Prettier last: it turns off every stylistic rule the formatter owns.
+  {
+    // This fixed public compiler input deliberately retains one server-only selection marker.
+    files: ['tools/native-pages-handler-profile/fixture/pages/index.js'],
+    rules: { 'unicorn/no-global-object-property-assignment': 'off' },
+  },
   prettierConfig,
 ]);

@@ -1,5 +1,4 @@
-import { writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -59,10 +58,27 @@ export async function writeAgentRules(target: string): Promise<void> {
   await writeFile(path.join(target, 'AGENTS.md'), AGENTS_MD);
 }
 
+/** `generate-agent-files` as an importer receives it: its exports, or all of them under `default`. */
+type NextModule = Record<string, unknown> & { default?: Record<string, unknown> };
+
 /**
- * Hand the block over to the Next.js the install actually brought, and let it have the last word.
+ * One of Next.js's writers, from whichever of the two places it arrived.
  *
- * The text above is the one this release was built against, and the manifest asks for `^16.4.2` —
+ * Both shapes, because Node's lexer reads the names out of some CommonJS modules and not others, and
+ * the one it cannot read arrives with all of `module.exports` under `default`. Given a signature on
+ * the way out, since what comes back from a `find` over `unknown` is only a `Function`, and calling
+ * one of those is a call nothing has checked.
+ */
+function writerOf(module: NextModule, name: string): ((dir: string) => unknown) | undefined {
+  return [module[name], module.default?.[name]].find((value) => typeof value === 'function') as
+    | ((dir: string) => unknown)
+    | undefined;
+}
+
+/**
+ * Hand `AGENTS.md` over to the Next.js the install actually brought, and let it have the last word.
+ *
+ * The text above is the one this release was built against, and the manifest asks for `^16.5.0` —
  * so a project made once a later 16 is out installs a Next.js this scaffolder has never seen. If
  * that release words the block differently, everything written above is last version's wording, and
  * the project's first `next dev` rewrites a file that was committed a minute earlier. Which is
@@ -75,44 +91,52 @@ export async function writeAgentRules(target: string): Promise<void> {
  * not written to at all. Called after the install and before the first commit, so that a correction
  * is in the first commit rather than arriving as a change to it.
  *
- * Resolved from the project and called through, the same way `upwind`'s `src/dev/agent-rules.ts`
- * does it at dev time — duplicated deliberately: the two live in different packages, neither depends
- * on the other, and sharing thirty lines would mean one of them reaching across the workspace.
+ * The same goes for the block the text above does not have. From 16.5 `next dev` keeps a second one
+ * in `AGENTS.md`, telling an agent to follow the upgrade reminders Next.js prints, and writes it
+ * unless `experimental.agentUpgrade` is `false` — which the default, `'security'`, is not. The
+ * text above is held to what `writeAgentFiles` writes into an empty directory, and that is the rules
+ * block alone; left there, a 16.5 project's first `next dev` would add the second block to a file
+ * committed a minute earlier, which is the same drift by another door. So the installed Next.js
+ * writes that one too, with its own `writeAgentUpgradeFiles`, after the rules block as `next dev`
+ * does — and both blocks being its own, its first `next dev` finds nothing to change.
  *
- * There is one layout this cannot read, and it is a supported one. A Yarn Plug'n'Play install writes
- * no `node_modules` at all: packages stay zipped in Yarn's cache, reachable only through the runtime
- * `.pnp.cjs` sets up, and this scaffolder is a plain Node process that spawned `yarn install` as a
- * child rather than running under it. So `createRequire().resolve()` answers `MODULE_NOT_FOUND`, and
- * even resolving through `.pnp.cjs` by hand would hand back a path inside a zip that plain `fs`
- * cannot open. Reaching it would mean running this through the project's own manager — `yarn node` —
- * which is a child process and a script to quote, for a correction that is a no-op in every release
- * where the block has not changed. It is not done, and it is not hidden either: `asked` is false and
- * the caller says so.
+ * Unconditionally, because no project this writes turns the block off: the one template's
+ * `next.config.ts` sets nothing under `experimental`. A template that set `agentUpgrade: false`
+ * would have to skip this, or the first `next dev` would take the block back out. Before 16.5 there
+ * is no such writer and no such block, and nothing is asked.
  *
- * `upwind dev` is under no such handicap, because `yarn dev` runs it *inside* the runtime — resolution
- * and the dynamic `import` both work there — so a Yarn project is corrected on its first dev run
- * instead of at its first commit.
+ * Only the dependency mapping installed at `target/node_modules/next` is trusted here. That path
+ * may be pnpm's symlink into its store. An absent mapping (including plain Node outside Yarn PnP)
+ * keeps the static rules: ancestor module lookup must never execute an unrelated package.
  *
  * Never fatal. `--skip-install` leaves nothing to ask, an older Next.js may not have the module, and
- * a project that starts with this release's wording is a long way from a project with none.
+ * a project that starts with this release's wording is a long way from a project with none. The
+ * upgrade block least of all: a writer that fails leaves the rules block written, and the block to
+ * the first `next dev`, which is where it came from before this wrote it.
  *
- * @returns whether the project's own Next.js was reached and given the last word.
+ * @returns whether the project's own Next.js was reached and given the last word on the rules block.
+ * The upgrade block does not change the answer.
  */
 export async function refreshAgentRules(target: string): Promise<boolean> {
   try {
-    const entry = createRequire(path.join(target, 'package.json')).resolve(
-      'next/dist/server/lib/generate-agent-files.js',
+    const nextRoot = await realpath(path.join(target, 'node_modules/next'));
+    const manifest: unknown = JSON.parse(
+      await readFile(path.join(nextRoot, 'package.json'), 'utf8'),
     );
-    const module = (await import(pathToFileURL(entry).href)) as Record<string, unknown> & {
-      default?: Record<string, unknown>;
-    };
-    // Both shapes, because Node's lexer reads the names out of some CommonJS modules and not others,
-    // and the one it cannot read arrives with all of `module.exports` under `default`. Given a
-    // signature on the way out, since what comes back from a `find` over `unknown` is only a
-    // `Function`, and calling one of those is a call nothing has checked.
-    const write = [module['writeAgentFiles'], module.default?.['writeAgentFiles']].find(
-      (value) => typeof value === 'function',
-    ) as ((dir: string) => unknown) | undefined;
+    if (
+      manifest === null ||
+      typeof manifest !== 'object' ||
+      !('name' in manifest) ||
+      manifest.name !== 'next'
+    ) {
+      return false;
+    }
+    const entry = await realpath(path.join(nextRoot, 'dist/server/lib/generate-agent-files.js'));
+    const relative = path.relative(nextRoot, entry);
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
+      return false;
+    const module = (await import(pathToFileURL(entry).href)) as NextModule;
+    const write = writerOf(module, 'writeAgentFiles');
     if (write === undefined) {
       return false;
     }
@@ -120,6 +144,16 @@ export async function refreshAgentRules(target: string): Promise<boolean> {
     // returned a promise instead would otherwise have the first commit racing the write, and would
     // reject somewhere no `catch` of this one's could reach.
     await write(target);
+    // Absent before 16.5, where there is no upgrade block to write. Awaited for the reason above.
+    const writeUpgrade = writerOf(module, 'writeAgentUpgradeFiles');
+    if (writeUpgrade !== undefined) {
+      try {
+        await writeUpgrade(target);
+      } catch {
+        // The rules block is written, which is the answer this gives; the upgrade block is left to
+        // the first `next dev`.
+      }
+    }
     return true;
   } catch {
     // Nothing resolvable, nothing readable, nothing writable: the files written above stand.

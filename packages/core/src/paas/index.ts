@@ -1,8 +1,20 @@
-export { isUpwindAuthPath, UPWIND_AUTH_BASE_PATH, UPWIND_AUTH_SECRET_ENV } from './auth.ts';
+export {
+  isUpwindAuthPath,
+  UPWIND_AUTH_BASE_PATH,
+  UPWIND_AUTH_LOCAL_DEV_ENV,
+  UPWIND_AUTH_SECRET_ENV,
+} from './auth.ts';
+export {
+  UPWIND_BUILD_SPLIT_ROUTING_ENV,
+  UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_UNSHIPPED_OUTPUTS_ENV,
+  UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV,
+} from './deploy.ts';
 export {
   isUpwindInternalPath,
   UPWIND_DEV_ADDRESS_ENV,
   UPWIND_DURABLE_OBJECTS_ENV,
+  UPWIND_CLOUDFLARE_WORKFLOWS_ENV,
   UPWIND_INTERNAL_PREFIX,
   UPWIND_LOCAL_RESOURCES_ENV,
 } from './dev.ts';
@@ -11,6 +23,7 @@ export {
   middlewareApplies,
   mergeMiddlewareResponseHeaders,
   type MiddlewareResult,
+  onLoopbackOrigin,
   readMiddlewareResponse,
 } from './middleware.ts';
 export {
@@ -20,9 +33,15 @@ export {
   CACHE_ROUTE_HEADER,
   CACHE_SCOPE_REQUEST_HEADER,
   CACHE_UPGRADE_HEADER,
+  CAPTURE_CONTENT_TYPE,
+  CAPTURE_HEADER,
+  CAPTURE_VERSION,
+  type CaptureAnswer,
   FUNCTION_HEADER,
   GENERATION_HEADER,
   GENERATION_SEQ_HEADER,
+  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  HEADER_RULES_AFTER_HEADER,
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   INVALIDATED_REVISION_HEADER,
@@ -31,6 +50,7 @@ export {
   invalidatedTagsValue,
   IP_COUNTRY_HEADER,
   isRegenerateMode,
+  METADATA_WITHHELD_HEADER,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_ONLY_HEADER,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
@@ -61,6 +81,7 @@ export {
   parseResourcesManifest,
   publishedD1BindingCount,
   type PublishedResource,
+  type PublishedResourceType,
   type PublishedResources,
   RESOURCE_TYPES,
   type ResourceManifestEntry,
@@ -93,6 +114,18 @@ export {
   tagNextCacheRead,
 } from './next-cache-registry.ts';
 export { type SqlEffect, sqlEffect } from './sql-effect.ts';
+export {
+  isLogCorrelationId,
+  LOG_CONTEXT_MESSAGE,
+  LOG_CORRELATION_HEADER,
+  logContextEnvelope,
+  type LogContextEnvelope,
+  MAX_LOG_CONTEXT_BYTES,
+  MAX_LOG_CONTEXT_ENTRIES,
+  MAX_LOG_CONTEXT_KEY_LENGTH,
+  MAX_LOG_CONTEXT_VALUE_LENGTH,
+  readLogContext,
+} from './log-context.ts';
 export {
   RESOURCE_CHANGES_ENTRYPOINT,
   RESOURCE_CHANGES_SERVICE_BINDING,

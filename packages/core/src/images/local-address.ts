@@ -7,10 +7,9 @@
  * registries, the tables below being that library's — plus `localhost`, which is loopback by
  * definition (RFC 6761), and the deprecated IPv4-compatible `::/96` prefix (RFC 4291).
  *
- * Only a literal address is judged; a hostname is not resolved. Next.js looks its sources up
- * before fetching them, and a Function cannot — nor needs to: the platform refuses a request to a
- * bare address, and has no route into private space. What this keeps is the optimizer's own
- * refusal, in its own words, for what it would have refused.
+ * This classifier judges addresses without resolving hostnames. The portable destination check
+ * uses it for URL literals, and the native image transport also uses it for its socket's DNS
+ * answers. Workers leave network transport to the platform.
  */
 
 const DOTTED_QUAD = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u;
@@ -156,13 +155,22 @@ function ipv6IsLocal(value: bigint): boolean {
   return IPV6_SPECIAL.some((special) => within(value, special, IPV6_BITS));
 }
 
+/** `hostname` in lower case and without any trailing FQDN root dots. */
+export function normalizeImageHostname(hostname: string): string {
+  let end = hostname.length;
+  while (end > 0 && hostname[end - 1] === '.') {
+    end -= 1;
+  }
+  return (end === hostname.length ? hostname : hostname.slice(0, end)).toLowerCase();
+}
+
 /**
  * Whether `hostname`, as a URL carries it (an IPv6 address in brackets), names an address the
  * optimizer refuses without `dangerouslyAllowLocalIP` — or `localhost`, written with or without
  * the root's own trailing dot, which a URL keeps on a name and which names the same host.
  */
 export function isLocalAddress(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/\.$/u, '');
+  const host = normalizeImageHostname(hostname);
   if (host === 'localhost' || host.endsWith('.localhost')) {
     return true;
   }

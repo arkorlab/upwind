@@ -1,6 +1,7 @@
 import type { ProjectManifest, RouteEntry } from '../manifest/index.ts';
 import { anyConditionHolds } from './conditions.ts';
-import { isHtmlLimitedBotUserAgent } from './constants.ts';
+import { isHtmlLimitedBotUserAgent, NEXT_PRELUDE_METADATA_HEADER } from './constants.ts';
+import { longestAffordable, patternCost } from './pattern-cost.ts';
 import {
   afterCharacterClass,
   afterGroup,
@@ -27,7 +28,7 @@ import {
  * on the application's own time, and answers the page either way. A browser's user agent, or a
  * crawler's, runs to a couple of hundred characters.
  */
-const MAX_TESTED_USER_AGENT_LENGTH = 512;
+export const MAX_TESTED_USER_AGENT_LENGTH = 512;
 
 /**
  * The longest pattern run here. Its alternatives without a repetition cost at most their own
@@ -54,7 +55,8 @@ const MAX_RUN_PATTERN_LENGTH = 4096;
 const MAX_BACKTRACKING_REPETITIONS = 2;
 
 /**
- * Next.js's own list, as the source it tests (`HTML_LIMITED_BOT_UA_RE_STRING`, `is-bot.js`).
+ * Next.js's own list, as the source it tests (`HTML_LIMITED_BOT_UA_RE_STRING`, `is-bot.js`) from
+ * 16.2 to 16.4; 16.5 spells it otherwise (`NEXT_16_5_HTML_LIMITED_BOTS`).
  * Loading the config puts it in `htmlLimitedBots` when an application names no list, so it is the
  * pattern nearly every build records. It is the list `isHtmlLimitedBotUserAgent` reads without
  * backtracking, so it is read that way, at any length, rather than compiled. Compiled, its leading
@@ -62,7 +64,23 @@ const MAX_BACKTRACKING_REPETITIONS = 2;
  * with the square of the agent's length: four seconds at 50 KB, measured. Read without, it costs
  * a millisecond at 128 KB, and no agent is too long to be judged.
  */
-const NEXT_HTML_LIMITED_BOTS = String.raw`[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight`;
+export const NEXT_HTML_LIMITED_BOTS = String.raw`[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight`;
+
+/**
+ * Next.js's own list as 16.5 spells it (`HTML_LIMITED_BOT_UA_RE`, `html-bots.js`): its two Google
+ * patterns without their `+`. Tested anywhere in the agent, as every list is, `[\w-]+-Google` holds
+ * exactly where `[\w-]-Google` does — at the last character of the repetition — and
+ * `Google-[\w-]+` where `Google-[\w-]` does, so the two spellings name the same agents, the ones
+ * `isHtmlLimitedBotUserAgent` names. A build records whichever its Next.js spells, and either is
+ * read that way (`isNextOwnList`). Compiled instead, this one would pass on every agent longer
+ * than `MAX_TESTED_USER_AGENT_LENGTH`, where Next.js streams to most of them.
+ */
+const NEXT_16_5_HTML_LIMITED_BOTS = String.raw`[\w-]-Google|Google-[\w-]|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight`;
+
+/** Whether a pattern is Next.js's own list, as any version this adapter supports spells it. */
+export function isNextOwnList(pattern: string): boolean {
+  return pattern === NEXT_HTML_LIMITED_BOTS || pattern === NEXT_16_5_HTML_LIMITED_BOTS;
+}
 
 type BlockingJudge = (userAgent: string) => boolean;
 
@@ -362,25 +380,78 @@ function compiled(pattern: string): RegExp | undefined {
 }
 
 /**
+ * The simplified form of `pattern` compiled for bounded User-Agent testing, or `undefined` when
+ * `pattern` does not compile or its simplified shape is not bounded by `runsBounded`.
+ */
+export function compiledBoundedHtmlLimitedBots(pattern: string): RegExp | undefined {
+  // A pattern Next.js could not compile is not run here either, simplified or not.
+  if (pattern.length > MAX_READ_PATTERN_LENGTH || compiled(pattern) === undefined) {
+    return undefined;
+  }
+  const simple = simplifiedPattern(pattern);
+  return runsBounded(simple) ? compiled(simple) : undefined;
+}
+
+/**
+ * Whether an application's `htmlLimitedBots` pattern runs within bounded cost across a
+ * `MAX_TESTED_USER_AGENT_LENGTH` User-Agent header: Next.js's built-in list, a pattern whose
+ * simplified shape satisfies `runsBounded`, or one whose polynomial cost budget reaches
+ * `MAX_TESTED_USER_AGENT_LENGTH`.
+ */
+export function runsBoundedHtmlLimitedBots(pattern: string): boolean {
+  if (isNextOwnList(pattern)) {
+    return true;
+  }
+  if (compiled(pattern) === undefined) {
+    return false;
+  }
+  if (compiledBoundedHtmlLimitedBots(pattern) !== undefined) {
+    return true;
+  }
+  return longestAffordable(patternCost(pattern, 'i', false)) >= MAX_TESTED_USER_AGENT_LENGTH;
+}
+
+/**
  * The application's pattern as the edge judges it, or `undefined` for one it will not run: one
  * that does not compile, or whose simplified form (`simplifiedPattern`) is not of a shape it runs
  * (`runsBounded`). Next.js's own list is read as `isHtmlLimitedBotUserAgent` reads it. What is run
  * is the simplified pattern, which names the agents the one written does.
  */
 function judgeOf(pattern: string): BlockingJudge | undefined {
-  if (pattern === NEXT_HTML_LIMITED_BOTS) {
+  if (isNextOwnList(pattern)) {
     return isHtmlLimitedBotUserAgent;
   }
-  // A pattern Next.js could not compile is not run here either, simplified or not.
-  if (pattern.length > MAX_READ_PATTERN_LENGTH || compiled(pattern) === undefined) {
-    return undefined;
-  }
-  const simple = simplifiedPattern(pattern);
-  const regex = runsBounded(simple) ? compiled(simple) : undefined;
+  const regex = compiledBoundedHtmlLimitedBots(pattern);
   if (regex === undefined) {
     return undefined;
   }
   return (userAgent) => userAgent.length > MAX_TESTED_USER_AGENT_LENGTH || regex.test(userAgent);
+}
+
+/**
+ * Whether the edge judges agents by this pattern itself, rather than taking every agent for one it
+ * names (`namesEveryAgent`): Next.js's own list in either spelling, or the empty pattern Next.js
+ * reads as that list, or one that compiles and, simplified, is of a shape the edge runs
+ * (`judgeOf`). A build declares `supportsHtmlLimitedBotPrerenders` only under such a list: the edge
+ * then asks it of a visitor only where the document it would serve went out without its metadata
+ * (`defersMetadata`), and a list it would not run would pass every visitor of such a page on.
+ */
+export function judgesHtmlLimitedBotsPattern(pattern: string): boolean {
+  return pattern === '' || judgeOf(pattern) !== undefined;
+}
+
+/**
+ * Whether a stored document went out without its metadata: Next.js 16.5 says so with
+ * `x-next-prelude-metadata: 0` (`NEXT_PRELUDE_METADATA_HEADER`), on a shell rendered while the
+ * page's metadata was dynamic and on the shell Cache Components recovers an error with. Such a
+ * document is not what a visitor `htmlLimitedBots` names is to be sent: it is rendered whole for
+ * that visitor instead, as Next.js's own platform renders it (`supportsHtmlLimitedBotPrerenders`),
+ * where every other document is served to it as to anyone. One look at headers already in hand:
+ * the recorded headers of the route, of a record, or of the build's prerender, keyed in lower case
+ * as each of those is.
+ */
+export function defersMetadata(headers: Readonly<Record<string, unknown>> | undefined): boolean {
+  return headers?.[NEXT_PRELUDE_METADATA_HEADER] === '0';
 }
 
 /**
@@ -489,13 +560,25 @@ export function wantsBlockingMetadata(
  * the application's list names, `html-limited-bots` for any that names an agent under a list the
  * edge will not run (`judgesHtmlLimitedBots`) — or `undefined` where it is not: a page the build
  * finished, whose document is what Next.js sends that visitor too, or a visitor it streams to.
+ *
+ * Nor on a manifest whose build leaves such visitors to the stored document
+ * (`htmlLimitedBotPrerenders`): which document is served is not known here, and only one that went
+ * out without its metadata is withheld from them, where it is in hand (`defersMetadata`). The list
+ * is not asked of any navigation then, the edge's commonest request among them. A manifest a host
+ * published before the field, or read by an edge before it, has no such field, and every visitor
+ * the list names is passed on as before: the Function serves it the document all the same where
+ * its own bundle says so, and renders it whole where not.
  */
 export function blockingMetadataReason(
   entry: Pick<RouteEntry, 'cache'> | undefined,
   userAgent: string | null,
   manifest: ProjectManifest | undefined,
 ): 'bot' | 'html-limited-bots' | undefined {
-  if (entry?.cache?.delivery === 'complete' || !wantsBlockingMetadata(userAgent, manifest)) {
+  if (
+    manifest?.htmlLimitedBotPrerenders === true ||
+    entry?.cache?.delivery === 'complete' ||
+    !wantsBlockingMetadata(userAgent, manifest)
+  ) {
     return undefined;
   }
   return judgesHtmlLimitedBots(manifest) ? 'bot' : 'html-limited-bots';
@@ -598,10 +681,13 @@ export function writtenFromList(
  * Whether a route's user-agent condition was written from the recorded list: as it is, or wrapped
  * (`listWritten`). The condition is compared as it is first. Next.js 16.3 writes a list of the
  * wrapper's own shape (`.*(?:…).*`) as it is, and stripped, it would be taken for some other
- * pattern and run as written, unbounded, even on a page the build finished.
+ * pattern and run as written, unbounded, even on a page the build finished. Next.js's own list
+ * stands for itself in either spelling (`isNextOwnList`): an application that records an empty
+ * one is written the list of the version that built it, which is not always the one named here.
  */
 function writtenFrom(value: string, list: string): boolean {
-  return value === list || listWritten(value) === list;
+  const written = listWritten(value);
+  return value === list || written === list || (isNextOwnList(list) && isNextOwnList(written));
 }
 
 /**
@@ -619,13 +705,19 @@ const namingEveryAgent = new WeakMap<ProjectManifest, boolean>();
  * manifest that records none — is one it will not run (`namesEveryAgent`), or one that names every
  * agent there is (`namesAll`). Then, and only then, a request that names no agent is the one
  * visitor the route's shell goes to. Of a page the build finished, the list is not asked, and no
- * agent is passed on for it.
+ * agent is passed on for it. Where the build leaves the list's agents to the stored document
+ * (`htmlLimitedBotPrerenders`), it is the build's shell that decides instead, finished or not: the
+ * list is asked only of one that went out without its metadata (`defersMetadata`).
  */
 export function passesOnEveryAgent(
-  entry: Pick<RouteEntry, 'bypassFor' | 'cache'>,
+  entry: Partial<Pick<RouteEntry, 'headers'>> & Pick<RouteEntry, 'bypassFor' | 'cache'>,
   manifest: ProjectManifest,
 ): boolean {
-  if (entry.cache?.delivery === 'complete') {
+  const asked =
+    manifest.htmlLimitedBotPrerenders === true
+      ? defersMetadata(entry.headers)
+      : entry.cache?.delivery !== 'complete';
+  if (!asked) {
     return false;
   }
   let names = namingEveryAgent.get(manifest);
@@ -643,7 +735,7 @@ export function passesOnEveryAgent(
  * simplification leaves where an alternative matched anything (`simplifiedPattern`).
  */
 function namesAll(pattern: string): boolean {
-  if (pattern === NEXT_HTML_LIMITED_BOTS) {
+  if (isNextOwnList(pattern)) {
     return false;
   }
   if (judgeOf(pattern) === undefined) {

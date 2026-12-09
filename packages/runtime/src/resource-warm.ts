@@ -1,4 +1,4 @@
-import { pagesDataPathnameUnder, queryDependent } from '@stayingupwind/core/bundle';
+import { pagesDataPathnameUnder } from '@stayingupwind/core/bundle';
 import type { RouteEntryDescriptor } from '@stayingupwind/core/cache';
 import {
   type ResourceWarmProps,
@@ -8,13 +8,14 @@ import {
 
 import { nowMs } from './cache/clock.ts';
 import { requestContextFor } from './cache/context.ts';
+import { generationClassShell } from './cache/generation-tags.ts';
 import { regenerate } from './cache/regenerate.ts';
 import type { CacheRuntime } from './cache/runtime.ts';
 import { type EntryTables, nodeHandlerOf } from './entries.ts';
 import { descriptorFor } from './generations.ts';
-import { routingParameters } from './route-parameters.ts';
+import { staticRenderParameters } from './route-parameters.ts';
 import { bypassesPrerender } from './serve.ts';
-import { findShell, getStore, isClassShell } from './store.ts';
+import { findShell, getStore, isClassShell, variesOnQuery } from './store.ts';
 
 function fields(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -73,7 +74,7 @@ export async function warmResourceRoute(input: ResourceWarmInput): Promise<Resou
   const shell =
     store.prerendersByPathname.get(entry.pathname) ?? findShell(store, entry.route, entry.pathname);
   if (
-    queryDependent(shell, entry.route, entry.pathname) ||
+    variesOnQuery(shell, entry.route, entry.pathname) ||
     bypassesPrerender(store, request, shell)
   ) {
     return { v: 1, kind: 'skipped' };
@@ -88,9 +89,7 @@ export async function warmResourceRoute(input: ResourceWarmInput): Promise<Resou
     waitUntil,
     clock: runtime.clockOf(request),
   });
-  // As routing hands a render of a request for it the page's parameters, where Next.js would read
-  // them otherwise off its name (`routingParameters`).
-  const parameters = routingParameters(store, entry.route, entry.pathname);
+  const parameters = staticRenderParameters(store, entry.route, entry.pathname);
   return context.run(() => {
     return withPrimaryResourceReads(async (): Promise<ResourceWarmResult> => {
       const outcome = await regenerate({
@@ -99,6 +98,7 @@ export async function warmResourceRoute(input: ResourceWarmInput): Promise<Resou
         handler,
         target: {
           descriptor: entry,
+          isClass: generationClassShell(entry, shell),
           reason: 'invalidated',
           allowHeader: shell?.allowHeader,
           ...(entry.kind === 'pages' && {
@@ -108,8 +108,9 @@ export async function warmResourceRoute(input: ResourceWarmInput): Promise<Resou
               entry.pathname,
             ),
           }),
-          ...(parameters !== undefined && { parameters }),
+          ...parameters,
         },
+        staticPagesManifest: store.manifest,
         previewToken: store.manifest.bypassToken,
         waitUntil,
         run: context.run,

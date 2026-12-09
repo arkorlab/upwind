@@ -1,22 +1,77 @@
-import { sha256HexSchema } from '../artifact/artifact.ts';
+import { STATIC_PAGES_FALLBACK_PRIVACY } from '../cache/static-page-version.ts';
 import { cronsSchema } from '../cron/schema.ts';
 import { checkedImagesConfigSchema } from '../images/build.ts';
 import { runnableSourceRegexSchema, unsafeRoutePatternReason } from '../request/pattern-safety.ts';
 import * as z from '../schema/index.ts';
+import { forEachBlob } from './blob-references.ts';
+import { blobRefSchema } from './blob.ts';
 import {
+  documentRewriteHintSchema,
+  rootRewriteHintSchema,
   routeGatesSchema,
   routeHasSchema,
   routerReferencesSchema,
   splitFunctionNameSchema,
 } from './carried.ts';
+import {
+  cloudflareWorkflowDeclarationsSchema,
+  CLOUDFLARE_WORKFLOW_BUNDLE_VERSION,
+  CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
+} from './cloudflare-workflows.ts';
+import { CONTAINER_BUNDLE_VERSION, CONTAINER_SPLIT_BUNDLE_VERSION } from './containers.ts';
 import { deploymentIdSchema } from './deployment-id.ts';
 import {
   durableObjectDeclarationsSchema,
   DURABLE_OBJECT_BUNDLE_VERSION,
   DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
 } from './durable-objects.ts';
-import { judgedApart } from './gate-conditions.ts';
-import { gatedEitherWay, isOptimizerPath, rewritesOnto } from './gate-routes.ts';
+import { entrypointSchema, sourcePageSchema } from './entrypoint.ts';
+import {
+  functionSchema,
+  isNodeContainerFunction,
+  pythonFunctionsSchema,
+  workerFunctionSchema,
+} from './function-contract.ts';
+import { gateIssues } from './gate-conditions.ts';
+import {
+  GO_PROXY_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
+  isGoProxyBundleVersion,
+} from './go-proxy-version.ts';
+import { htmlLimitedBotsSchema } from './html-limited-bots.ts';
+import { pythonIssues } from './python-issues.ts';
+import { workerClassIssues } from './worker-classes.ts';
+
+export { type BlobRef, blobRefSchema } from './blob.ts';
+export { bundleBlobs } from './blob-references.ts';
+export {
+  type Entrypoint,
+  type EntrypointKind,
+  entrypointKindSchema,
+  entrypointSchema,
+  type SourcePage,
+  sourcePageSchema,
+} from './entrypoint.ts';
+export {
+  type FunctionModule,
+  type FunctionModuleType,
+  functionModuleSchema,
+  functionModuleTypeSchema,
+  type FunctionSpec,
+  functionSchema,
+  MIN_WORKER_COMPATIBILITY_DATE,
+  WORKER_COMPATIBILITY_FLAGS,
+  type WorkerCompatibilityFlag,
+  workerCompatibilityDateSchema,
+  workerCompatibilityFlagSchema,
+  type WorkerFunctionSpec,
+  workerFunctionSchema,
+  type NodeContainerFunctionSpec,
+  nodeContainerFunctionSchema,
+  nodeContainerAbiSchema,
+  nodeArtifactPathSchema,
+  isNodeContainerFunction,
+} from './function-contract.ts';
 
 export {
   type RouteHas,
@@ -61,16 +116,32 @@ export const SPLIT_BUNDLE_VERSION = 2;
 export const ONE_PASS_BUNDLE_VERSION = 3;
 export const ONE_PASS_SPLIT_BUNDLE_VERSION = 4;
 
+/** Native Node.js renderers use immutable physical artifacts, rather than Worker modules. */
+export const NATIVE_FUNCTION_BUNDLE_VERSION = 11;
+export const NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION = 12;
+
 /** The versions of a bundle whose routes the build split across app Functions. */
 const SPLIT_VERSIONS: ReadonlySet<number> = new Set([
+  CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
+  CONTAINER_SPLIT_BUNDLE_VERSION,
   DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
+  NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION,
   ONE_PASS_SPLIT_BUNDLE_VERSION,
   SPLIT_BUNDLE_VERSION,
 ]);
 /** The versions of a bundle that says how its Functions fill a header's references. */
 const ONE_PASS_VERSIONS: ReadonlySet<number> = new Set([
+  CLOUDFLARE_WORKFLOW_BUNDLE_VERSION,
+  CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
+  CONTAINER_BUNDLE_VERSION,
+  CONTAINER_SPLIT_BUNDLE_VERSION,
   DURABLE_OBJECT_BUNDLE_VERSION,
   DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
+  GO_PROXY_BUNDLE_VERSION,
+  GO_PROXY_SPLIT_BUNDLE_VERSION,
+  NATIVE_FUNCTION_BUNDLE_VERSION,
+  NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION,
   ONE_PASS_BUNDLE_VERSION,
   ONE_PASS_SPLIT_BUNDLE_VERSION,
 ]);
@@ -81,30 +152,6 @@ const ONE_PASS_VERSIONS: ReadonlySet<number> = new Set([
  * adapter's planner makes, and is here so that no bundle can ask for thousands.
  */
 export const MAX_APP_FUNCTIONS = 32;
-
-/**
- * What a blob is served as.
- *
- * The adapter writes a media type, but the bundle is uploaded as JSON by whoever owns the project,
- * and this string is put in a `content-type` header — by the edge on the hot path, by the shell
- * a reader that frames a build's shells, by the Cache API write behind a static file. A value a header cannot hold makes the
- * response fail to build where it is served rather than where it was accepted, so the upload is
- * where it is refused: printable ASCII (no newline can split a response, no control character can
- * confuse a parser) with the slash a media type has.
- */
-const contentTypeSchema = z
-  .string()
-  .min(1)
-  .regex(/^[\u{20}-\u{7E}]+$/u, 'expected printable ASCII')
-  .refine((value) => value.includes('/'), 'expected a media type');
-
-/** A file in the bundle, named by content. */
-export const blobRefSchema = z.object({
-  sha256: sha256HexSchema,
-  byteLength: z.number().int().nonnegative(),
-  contentType: contentTypeSchema,
-});
-export type BlobRef = z.infer<typeof blobRefSchema>;
 
 /**
  * A route's condition (`routeHasSchema`, in `carried.ts`), with its pattern held to what the edge
@@ -191,60 +238,9 @@ export const routingSchema = z.object({
 });
 export type Routing = z.infer<typeof routingSchema>;
 
-export const entrypointKindSchema = z.enum(['app-page', 'app-route', 'pages', 'pages-api']);
-export type EntrypointKind = z.infer<typeof entrypointKindSchema>;
-
-/** A route that runs code. Its module is part of the app Function and is required by `id`. */
-export const entrypointSchema = z.object({
-  id: z.string().min(1),
-  kind: entrypointKindSchema,
-  /** URL pathname as Next.js routes it (the source page for dynamic routes, e.g. `/[locale]`). */
-  pathname: z.string().startsWith('/'),
-  /**
-   * Present only on a route the build put on Next.js's deprecated edge runtime. Such a route is
-   * answered by a Web handler the Function loads from its own bundle, and — this is what the field
-   * is read for — it cannot resume a postponed shell: Next.js's edge template renders with
-   * `postponed: undefined`, so nothing it renders is the rest of a document.
-   */
-  runtime: z.literal('edge').optional(),
-  /**
-   * The app Function this route's code is in, when the build split the routes across more than
-   * one: a key of `functions.split`. Absent for a route of the first, `app` — which is every route
-   * of a bundle that was not split. A host sends the route's requests to that Function, and the
-   * Function that is handed a request for a route it does not hold says which one does.
-   */
-  function: splitFunctionNameSchema.optional(),
-});
-export type Entrypoint = z.infer<typeof entrypointSchema>;
-
-/**
- * Where an entrypoint's code sits in the application's own source tree, as the Adapter API states
- * it: `sourcePage` is `/[locale]/(site)/(legal)/terms/page` for the route `/[locale]/terms`.
- *
- * Next.js takes every route group (`(site)`) and parallel slot (`@modal`) out of a pathname
- * (`normalizeAppPath`), so no pathname can be read back into the folders the author wrote — the
- * build is the only place that still knows them, and this is where it says so. The Adapters RFC
- * names `sourcePage` as what replaces reading `app-path-routes-manifest.json`, which is
- * undocumented and versioned apart from Next.js.
- *
- * Recorded verbatim, in the two shapes Next.js emits (`build/adapter/build-complete.ts`): an App
- * Router entry keeps its leading slash and its `page` or `route` file (`/blog/[slug]/page`), a
- * Pages Router entry has neither (`blog/[slug]`).
- *
- * The adapter builds the Function's runtime manifest without this field (`index.ts`): nothing at
- * request time routes by a source page, and a Function that parsed these at every cold start would
- * spend the time before its first byte on what only a reader of the build ever looks at.
- */
-export const sourcePageSchema = z.object({
-  /** The entrypoint this is the source of, by its `id`. */
-  id: z.string().min(1),
-  sourcePage: z.string().min(1),
-});
-export type SourcePage = z.infer<typeof sourcePageSchema>;
-
 export const prerenderRouteTypeSchema = z.enum(['route', 'fallback', 'shell', 'page']);
 export const prerenderResponseSchema = z.enum(['empty', 'initial', 'complete']);
-export const prerenderComputeSchema = z.enum(['blocking', 'resuming', 'static']);
+export const prerenderComputeSchema = z.enum(['blocking', 'dynamic', 'resuming', 'static']);
 
 /**
  * A prerendered response, or the reusable shell of one. `body` is the bytes the build produced
@@ -288,7 +284,17 @@ export const prerenderSchema = z.object({
   allowQuery: z.array(z.string()).optional(),
   /** The request headers an ISR render may see. Never part of a cache key. */
   allowHeader: z.array(z.string()).optional(),
-  /** Run by the edge against the visitor's headers on every request for the page, as a route's are. */
+  /**
+   * Run by the edge against the visitor's headers on every request for the page, as a route's are,
+   * and by the runtime before it answers from the prerender: any one holding, the page is rendered
+   * for the request instead.
+   *
+   * Asked of reads alone. A request of any other method is never served a prerender — the edge hands
+   * it to the Function before it looks a route up (`classifyByMethod`), and the runtime to the
+   * route's handler — so the condition on `POST` that Next.js 16.5 writes for an adapter that
+   * declares `supportsPrerenderMethodBypass` holds for none of them, and the adapter leaves it out
+   * rather than add a condition type a reader from before it would refuse (`carriedBypassFor`).
+   */
   bypassFor: z.array(uploadedRouteHasSchema).optional(),
   /** `false`: the route admits no parameters beyond the prerendered ones; recorded, not relied on. */
   parentFallbackMode: z.union([z.boolean(), z.null(), z.string()]).optional(),
@@ -336,26 +342,6 @@ export const sourceMapSchema = z.object({
   sources: blobRefSchema.optional(),
 });
 export type SourceMapRef = z.infer<typeof sourceMapSchema>;
-
-export const functionModuleTypeSchema = z.enum(['esm', 'commonjs', 'text', 'json', 'wasm', 'data']);
-export type FunctionModuleType = z.infer<typeof functionModuleTypeSchema>;
-
-export const functionModuleSchema = z.object({
-  /** Module path inside the Function (`index.mjs`, `.next/server/app-paths-manifest.json`). */
-  name: z.string().min(1),
-  type: functionModuleTypeSchema,
-  blob: blobRefSchema,
-});
-export type FunctionModule = z.infer<typeof functionModuleSchema>;
-
-/** A Function as it will be uploaded: its modules, entry, and the runtime it was built for. */
-export const functionSchema = z.object({
-  mainModule: z.string().min(1),
-  modules: z.array(functionModuleSchema),
-  compatibilityDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
-  compatibilityFlags: z.array(z.string()),
-});
-export type FunctionSpec = z.infer<typeof functionSchema>;
 
 /**
  * What a host needs to know of the Workflow SDK a deployment runs: where the workflow Function
@@ -410,7 +396,16 @@ export const bundleConfigSchema = z.looseObject({
    * prerendered page whole for them, as Next.js does; a manifest carries it on for the edge to
    * judge them by (`ProjectManifest.htmlLimitedBots`).
    */
-  htmlLimitedBots: z.string().optional(),
+  htmlLimitedBots: htmlLimitedBotsSchema.optional(),
+  /**
+   * Whether Next.js left the user-agent condition out of its App Router pages' prerenders
+   * (`supportsHtmlLimitedBotPrerenders`, 16.5): a visitor `htmlLimitedBots` names is then served
+   * the stored document like anyone else, unless that document went out without its metadata
+   * (`x-next-prelude-metadata: 0`), and only then is the page rendered whole for it. Absent from a
+   * build that kept the condition, whose Function renders a partially prerendered page whole for
+   * every such visitor, as it always has.
+   */
+  htmlLimitedBotPrerenders: z.literal(true).optional(),
   poweredByHeader: z.boolean(),
   i18n: i18nSchema.nullable().optional(),
   /** What `/_next/image` enforces; absent when the build left `next/image` unoptimized. */
@@ -431,7 +426,7 @@ export const bundleConfigSchema = z.looseObject({
 });
 export type BundleConfig = z.infer<typeof bundleConfigSchema>;
 
-const durableObjectFunctionsSchema = z.record(z.string(), functionSchema);
+const durableObjectFunctionsSchema = z.record(z.string(), workerFunctionSchema);
 
 const bundleSchema = z.object({
   v: z.literal([
@@ -441,6 +436,14 @@ const bundleSchema = z.object({
     ONE_PASS_SPLIT_BUNDLE_VERSION,
     DURABLE_OBJECT_BUNDLE_VERSION,
     DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
+    CLOUDFLARE_WORKFLOW_BUNDLE_VERSION,
+    CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
+    CONTAINER_BUNDLE_VERSION,
+    CONTAINER_SPLIT_BUNDLE_VERSION,
+    NATIVE_FUNCTION_BUNDLE_VERSION,
+    NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION,
+    GO_PROXY_BUNDLE_VERSION,
+    GO_PROXY_SPLIT_BUNDLE_VERSION,
   ]),
   deploymentId: deploymentIdSchema,
   nextVersion: z.string().min(1),
@@ -448,10 +451,14 @@ const bundleSchema = z.object({
   resourceChanges: z.literal(1).optional(),
   /** Inference-only AI service bindings can be published to this deployment. */
   aiInference: z.literal(1).optional(),
+  /** 1 preserves privacy vetoes; 2 also preserves targeted no-transform prohibitions. */
+  routeBodyPrivacy: z.literal([1, 2]).optional(),
+  /** 1 proves static build HTML; 2 also supports independently proved Pages ISR outputs. */
+  staticPagesPrivacy: z.literal([1, 2, STATIC_PAGES_FALLBACK_PRIVACY]).optional(),
   /**
    * How this deployment's Functions fill a header's `$` references (`routerReferencesSchema`), so
    * that what the edge answers for them carries the values the Function would have given it. Said
-   * by a bundle of version 3, 4, 5 or 6, and by no other: absent from a
+   * by a bundle of version 3 through 14, and by no other: absent from a
    * bundle an earlier adapter wrote, whose Functions route with the router before.
    */
   routerReferences: routerReferencesSchema.optional(),
@@ -480,6 +487,10 @@ const bundleSchema = z.object({
    * this field existed.
    */
   crons: cronsSchema.optional(),
+  /** An optional destination to read while the root request's middleware runs. */
+  rootRewriteHint: rootRewriteHintSchema.optional(),
+  /** Optional segment prefixes for preparing a generated document while middleware runs. */
+  documentRewriteHint: documentRewriteHintSchema.optional(),
   /**
    * The routes the build declares a gate for, each with the name of its gate (`ROUTE_GATES_ENV`):
    * the edge asks the gate a host binds under that name about each request of the route before it
@@ -494,7 +505,10 @@ const bundleSchema = z.object({
   gates: routeGatesSchema.optional(),
   /** Host registrations; their code is carried separately from the Next.js Functions. */
   durableObjects: durableObjectDeclarationsSchema.optional(),
-  middleware: z.object({ matchers: z.array(routeSchema) }).optional(),
+  cloudflareWorkflows: cloudflareWorkflowDeclarationsSchema.optional(),
+  middleware: z
+    .object({ matchers: z.array(routeSchema), runtime: z.literal('go').optional() })
+    .optional(),
   /**
    * The Workflow SDK, when the project uses it (`withWorkflow` from `workflow/next`): the route its
    * queue delivers to, and the SDK it was built with. That route is answered by the workflow
@@ -513,7 +527,9 @@ const bundleSchema = z.object({
   functions: z.object({
     /** The application's code: every route's, or — when `split` is there — the first group's. */
     app: functionSchema,
-    middleware: functionSchema.optional(),
+    middleware: workerFunctionSchema.optional(),
+    /** Private Go guest behind the middleware that evaluates conditional matchers. */
+    goProxy: workerFunctionSchema.optional(),
     /**
      * The app Functions after the first, by name, when the build split the routes across them
      * (`SPLIT_BUNDLE_VERSION`). Each carries its own routes' code and prerendered bodies, and every
@@ -521,8 +537,15 @@ const bundleSchema = z.object({
      */
     split: z.record(splitFunctionNameSchema, functionSchema).optional(),
     /** Present exactly when `workflow` is: the Function that runs the project's workflows. */
-    workflow: functionSchema.optional(),
+    workflow: workerFunctionSchema.optional(),
     durableObjects: durableObjectFunctionsSchema.optional(),
+    cloudflareWorkflows: durableObjectFunctionsSchema.optional(),
+    /**
+     * Present exactly when an entrypoint is a Python route's (`runtime: 'python'`): what answers
+     * those routes. No version of its own: a reader that knows nothing of Python refuses the
+     * entrypoints' runtime before it could drop this.
+     */
+    python: pythonFunctionsSchema.optional(),
   }),
 });
 export type DeploymentBundle = z.infer<typeof bundleSchema>;
@@ -598,7 +621,9 @@ function splitIssues(bundle: DeploymentBundle): string[] {
     issues.push('functions.split names no Function; a bundle that was not split leaves it out');
   }
   if (SPLIT_VERSIONS.has(bundle.v) !== names.length > 0) {
-    issues.push(`a split bundle must use version 2, 4 or 6, and only such a bundle does`);
+    issues.push(
+      `a split bundle must use version 2, 4, 6, 8, 10, 12 or 14, and only such a bundle does`,
+    );
   }
   if (names.length + 1 > MAX_APP_FUNCTIONS) {
     issues.push(
@@ -623,76 +648,6 @@ function splitIssues(bundle: DeploymentBundle): string[] {
     }
   }
   return issues;
-}
-
-/** Whether the build has a middleware: its matchers, in either place, or a Function of its own. */
-function hasMiddleware(bundle: DeploymentBundle): boolean {
-  return (
-    bundle.middleware !== undefined ||
-    bundle.functions.middleware !== undefined ||
-    bundle.routing.middlewareMatchers.length > 0
-  );
-}
-
-/**
- * What of a bundle's gates no host could ask: a `gates` that declares none; a route the build ships
- * as a file, which is answered from storage before any route is looked for, or the image
- * optimizer's own path, which is answered as the optimizer's before any route is; a route the
- * build does not have, a misspelling among them; any gate of a build with `i18n`, whose dynamic
- * routes the edge leaves to its Function unread, and so could not tell a request of a gated route
- * from another; any gate of a build with a middleware, whose rewrites no build can know, and which
- * runs in the Function for every request the edge hands on rather than serves itself — or whose
- * router reads a data URL as the page it names, which Next.js writes for such a build alone; a
- * route a rewrite of `next.config` may send a request to, or have the image optimizer fetch as its
- * source (`rewritesOnto`), which is served there with no gate asked; a rule a gate is found by that
- * asks for what the deployment's router is not handed as the visitor sent it (`judgedApart`), which
- * the edge would judge otherwise; and a prerendered pathname that may be served as a gated route
- * or as another (`gatedEitherWay`), of which the one gate asked would answer for a route it is not
- * the gate of. Each would be a route served to some visitor with no gate asked, or answered by a
- * gate that is not its own, which declaring a gate says must not happen: the build is refused
- * rather than served so.
- */
-function gateIssues(bundle: DeploymentBundle): string[] {
-  const { gates } = bundle;
-  if (gates === undefined) {
-    return [];
-  }
-  const routes = Object.keys(gates);
-  if (routes.length === 0) {
-    return ['gates declares no gate; a bundle that declares none leaves it out'];
-  }
-  const issues: string[] = [];
-  const { i18n } = bundle.config;
-  if (i18n !== undefined && i18n !== null) {
-    issues.push(
-      'a build with i18n may declare no gate: the edge leaves its dynamic routes to its Function',
-    );
-  }
-  if (hasMiddleware(bundle)) {
-    issues.push(
-      'a build with a middleware may declare no gate: the edge runs the middleware itself only for the requests it serves as documents, and one it hands on runs it in the Function, where a rewrite onto a gated route reaches that route with no gate asked',
-    );
-  }
-  if (bundle.routing.shouldNormalizeNextData) {
-    issues.push(
-      'a build whose router reads a Pages Router data URL as the page it names (shouldNormalizeNextData) may declare no gate: Next.js has it do so only for a build with a middleware',
-    );
-  }
-  const entrypoints = new Set(bundle.entrypoints.map((entry) => entry.pathname));
-  const files = new Set(bundle.staticFiles.map((file) => file.pathname));
-  issues.push(...judgedApart(bundle), ...gatedEitherWay(bundle, gates));
-  for (const route of routes) {
-    if (files.has(route)) {
-      issues.push(`gates names ${route}, which the build ships as a file, served before any gate`);
-    } else if (isOptimizerPath(bundle, route)) {
-      issues.push(
-        `gates names ${route}, the image optimizer's path, answered as the optimizer's before any gate`,
-      );
-    } else if (!entrypoints.has(route)) {
-      issues.push(`gates names ${route}, which is no route of this build`);
-    }
-  }
-  return [...issues, ...rewritesOnto(bundle, routes)];
 }
 
 /**
@@ -733,13 +688,26 @@ export const deploymentBundleSchema = bundleSchema
     if (ONE_PASS_VERSIONS.has(bundle.v) !== (bundle.routerReferences !== undefined)) {
       ctx.addIssue({
         code: 'custom',
-        message: `a bundle says how its Functions fill a header's references at version 3, 4, 5 or 6, and only such a bundle does`,
+        message: `a bundle says how its Functions fill a header's references at version 3 through 14, and only such a bundle does`,
       });
     }
   })
   .superRefine((bundle, ctx) => {
     // One without the other is a bundle a host cannot act on: a route with no Function to deliver
     // to, or a Function nothing says how to reach.
+    if (isGoProxyBundleVersion(bundle.v) !== (bundle.middleware?.runtime === 'go')) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Go Proxy requires bundle version 13 or 14, and only a Go Proxy uses those versions',
+      });
+    }
+    if (bundle.middleware?.runtime === 'go' && bundle.functions.middleware === undefined) {
+      ctx.addIssue({ code: 'custom', message: 'Go Proxy requires a middleware Function' });
+    }
+    if (bundle.functions.goProxy !== undefined && bundle.middleware?.runtime !== 'go') {
+      ctx.addIssue({ code: 'custom', message: 'a private Go Proxy guest requires Go middleware' });
+    }
     if ((bundle.workflow === undefined) !== (bundle.functions.workflow === undefined)) {
       ctx.addIssue({
         code: 'custom',
@@ -748,68 +716,32 @@ export const deploymentBundleSchema = bundleSchema
     }
   })
   .superRefine((bundle, ctx) => {
-    const declarations = bundle.durableObjects ?? [];
-    const functions = Object.keys(bundle.functions.durableObjects ?? {});
-    const carriesObjects = declarations.length > 0;
-    const objectVersion =
-      bundle.v === DURABLE_OBJECT_BUNDLE_VERSION ||
-      bundle.v === DURABLE_OBJECT_SPLIT_BUNDLE_VERSION;
+    for (const message of workerClassIssues(bundle)) ctx.addIssue({ code: 'custom', message });
+    for (const message of pythonIssues(bundle)) ctx.addIssue({ code: 'custom', message });
+  })
+  .superRefine((bundle, ctx) => {
+    const native = [bundle.functions.app, ...Object.values(bundle.functions.split ?? {})].some(
+      (spec) => isNodeContainerFunction(spec),
+    );
+    const version =
+      bundle.v === NATIVE_FUNCTION_BUNDLE_VERSION ||
+      bundle.v === NATIVE_FUNCTION_SPLIT_BUNDLE_VERSION;
+    if (native !== version)
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'native Functions require bundle version 11 or 12, and only such a bundle uses those versions',
+      });
     if (
-      objectVersion !== carriesObjects ||
-      declarations.length !== functions.length ||
-      declarations.some(
-        (entry) => !Object.hasOwn(bundle.functions.durableObjects ?? {}, entry.name),
-      ) ||
-      (!carriesObjects &&
-        (bundle.durableObjects !== undefined || bundle.functions.durableObjects !== undefined))
+      native &&
+      (bundle.durableObjects !== undefined ||
+        bundle.cloudflareWorkflows !== undefined ||
+        bundle.workflow !== undefined)
     ) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Durable Object declarations and Functions must match, at bundle version 5 or 6',
+        message:
+          'native Functions currently support shared cache, HTTP services and plain environment values only',
       });
     }
   });
-
-/** The complete reference walk shared by validation and collection. */
-function forEachBlob(bundle: DeploymentBundle, visit: (ref: BlobRef) => void): void {
-  const add = (ref: BlobRef | undefined): void => {
-    if (ref !== undefined) {
-      visit(ref);
-    }
-  };
-  for (const prerender of bundle.prerenders) {
-    add(prerender.body);
-    add(prerender.postponed);
-  }
-  for (const file of bundle.staticFiles) {
-    add(file.blob);
-  }
-  if (bundle.sourceMaps !== undefined) {
-    for (const map of bundle.sourceMaps) {
-      add(map.blob);
-      add(map.sources);
-    }
-  }
-  const functions = [
-    bundle.functions.app,
-    bundle.functions.middleware,
-    ...Object.values(bundle.functions.split ?? {}),
-    bundle.functions.workflow,
-    ...Object.values(bundle.functions.durableObjects ?? {}),
-  ];
-  for (const spec of functions) {
-    if (spec === undefined) {
-      continue;
-    }
-    for (const module of spec.modules) {
-      add(module.blob);
-    }
-  }
-}
-
-/** Every blob a validated bundle references, deduplicated by content. */
-export function bundleBlobs(bundle: DeploymentBundle): Map<string, BlobRef> {
-  const blobs = new Map<string, BlobRef>();
-  forEachBlob(bundle, (ref) => blobs.set(ref.sha256, ref));
-  return blobs;
-}

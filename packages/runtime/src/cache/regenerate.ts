@@ -1,16 +1,14 @@
 import {
   type DecodedGenerationPack,
-  generationResponseHeaders,
   type GenerationTag,
   policyFromCacheControl,
   type RouteEntryDescriptor,
-  tagKindOf,
 } from '@stayingupwind/core/cache';
 
 import type { NodeHandler } from '../app-module.ts';
-import { render404 } from '../error-pages.ts';
-import { invokeNodeHandler, type Run } from '../node-bridge.ts';
-import { type CapturedRender, renderCaptured } from './capture.ts';
+import type { Run } from '../node-bridge.ts';
+import type { StaticRouteParameters } from '../route-parameters.ts';
+import type { CapturedRender } from './capture.ts';
 import { nowMs } from './clock.ts';
 import { asRegeneration } from './context.ts';
 import {
@@ -20,12 +18,11 @@ import {
   publishedRecordOf,
   rememberRecord,
 } from './current.ts';
-import { generationTagValues } from './generation-tags.ts';
+import { generationTags, generationTagValues } from './generation-tags.ts';
 import { HeldTags } from './held-tags.ts';
 import {
   type AttemptOutcome,
   type AttemptReason,
-  type AttemptRequest,
   CacheHostError,
   type CommitArtifact,
   type CommitOutput,
@@ -36,11 +33,11 @@ import {
 import { answerable, supersededWith, turnedAway } from './later.ts';
 import {
   abandon,
+  attemptRequestOf,
   elapsedSince,
   giveUp,
   heartbeat,
   type Leased,
-  RegenerationError,
   supersededBy,
   within,
 } from './lease.ts';
@@ -53,7 +50,14 @@ import {
   publishingKeyOf,
 } from './publishing.ts';
 import type { CacheRuntime } from './runtime.ts';
-import { refusedTags } from './tag-bounds.ts';
+import {
+  generationHeadersFor,
+  PAGES_FALLBACK_PRIVACY,
+  type StaticPagesManifest,
+  type StaticRender,
+  staticPageRender,
+} from './static-pages.ts';
+import { renderStatically } from './static-render.ts';
 import { uploaderFor } from './uploads.ts';
 
 /**
@@ -83,20 +87,10 @@ const OCTET_STREAM = 'application/octet-stream';
 const ROUTE_BODY = 'route-body';
 /** The artifact role and representation of a Pages Router page's data. */
 const PAGES_DATA = 'pages-data';
-/** Headers every static render is given, as a browser navigation carries them. */
-const STATIC_REQUEST_HEADERS: Readonly<Record<string, string>> = {
-  accept: 'text/html,application/xhtml+xml',
-  'sec-fetch-dest': 'document',
-  'sec-fetch-mode': 'navigate',
-};
 /**
- * How Next.js is told that a regeneration was asked for rather than come due: the header it
- * compares against the build's own token (`checkIsOnDemandRevalidate`, `api-utils/index.ts`). It
- * is what `getStaticProps` reads as `revalidateReason: 'on-demand'`, where a render without it
- * reads `'stale'` however the regeneration came about.
+ * The reasons that are somebody asking — `revalidate()`, and an invalidation of a tag — which the
+ * render is told of (`StaticRenderInput.onDemandToken`).
  */
-const ON_DEMAND_HEADER = 'x-prerender-revalidate';
-/** The reasons that are somebody asking: `revalidate()`, and an invalidation of a tag. */
 const ON_DEMAND_REASONS: ReadonlySet<AttemptReason> = new Set<AttemptReason>([
   'invalidated',
   'manual',
@@ -104,20 +98,16 @@ const ON_DEMAND_REASONS: ReadonlySet<AttemptReason> = new Set<AttemptReason>([
 const HTTP_OK = 200;
 const HTTP_SERVER_ERROR = 500;
 
-interface RegenerationTarget {
+interface RegenerationTarget extends StaticRouteParameters {
   readonly descriptor: RouteEntryDescriptor;
+  /** The already selected build's class/member classification; never part of the entry's key. */
+  readonly isClass?: boolean | undefined;
   readonly reason: AttemptReason;
   /** The request headers Next.js lets the render see (`allowHeader`); none by default. */
   readonly allowHeader?: readonly string[] | undefined;
   readonly observation?: ServedObservation | undefined;
   /** A Pages Router page's data route, which its data output is recorded under. */
   readonly dataPathname?: string | undefined;
-  /**
-   * The parameters the render is handed in its query, as routing hands them to a render of a
-   * visitor's request, where Next.js would read them otherwise off the pathname
-   * (`routingParameters`); none by default.
-   */
-  readonly parameters?: Readonly<Record<string, string>> | undefined;
   /**
    * The generation the request judged and would replace — `null` for an entry it found none of —
    * where it judged one (`supersededBy`); absent where it did not say.
@@ -131,6 +121,8 @@ export interface RegenerationInput {
   readonly request: Request;
   readonly handler: NodeHandler;
   readonly target: RegenerationTarget;
+  /** The Store's immutable build manifest; runtime proof is earned inside renderStatic. */
+  readonly staticPagesManifest?: StaticPagesManifest | undefined;
   /**
    * The token `next build` generated for this build, which says a request may make Next.js render
    * rather than read what the build wrote. Absent for a build that generated none.
@@ -198,93 +190,39 @@ function detail(error: unknown): string {
 }
 
 /**
- * The URL a static render is handed: the entry's pathname, with the parameters routing would name
- * in its query where there are any (`RegenerationTarget.parameters`).
+ * Render the entry statically (`renderStatically`) and keep what a cache would; nothing is
+ * answered. The render's reads are a regeneration's (`asRegeneration`), each noted under the tags
+ * it was judged under (`HeldTags`), and the build's token tells Next.js that somebody asked for it
+ * where somebody did (`ON_DEMAND_REASONS`).
  */
-function staticUrl(target: RegenerationTarget): string {
-  const { descriptor, parameters } = target;
-  return parameters === undefined
-    ? descriptor.pathname
-    : `${descriptor.pathname}?${new URLSearchParams(parameters).toString()}`;
-}
-
-/** The request a static render is given: the pathname, and nothing of the visitor's. */
-function staticRequest(input: RegenerationInput, attemptId: string): Request {
-  const url = new URL(input.target.descriptor.pathname, input.request.url);
-  const headers = new Headers(STATIC_REQUEST_HEADERS);
-  const host = input.request.headers.get('host');
-  if (host !== null) {
-    headers.set('host', host);
-  }
-  if (input.target.allowHeader !== undefined) {
-    for (const name of input.target.allowHeader) {
-      const value = input.request.headers.get(name);
-      if (value !== null) {
-        headers.set(name, value);
-      }
-    }
-  }
-  // Next.js's own scoping of its minimal-mode response cache to one invocation.
-  headers.set('x-invocation-id', attemptId);
-  if (input.previewToken !== undefined && ON_DEMAND_REASONS.has(input.target.reason)) {
-    headers.set(ON_DEMAND_HEADER, input.previewToken);
-  }
-  return new Request(url, { headers });
-}
-
-/**
- * Render the entry statically and keep what a cache would; nothing is answered. A Pages Router
- * render that ends in `notFound: true` asks for `render404` here as on a visitor's request, and
- * what it writes is what is kept: without it, the line of text Next.js ends with was kept, and
- * served, in place of the application's not-found page.
- */
-function renderStatic(
+async function renderStatic(
   input: RegenerationInput,
   attemptId: string,
   held: HeldTags,
-): Promise<CapturedRender | undefined> {
-  const request = staticRequest(input, attemptId);
-  return renderCaptured(input.target.descriptor.kind, (meta) => {
-    return invokeNodeHandler({
-      handler: input.handler,
-      request,
-      url: staticUrl(input.target),
-      requestMeta: {
-        minimalMode: true,
-        relativeProjectDir: '.',
-        initURL: request.url,
-        render404,
-        ...meta.requestMeta,
-      },
-      waitUntil: input.waitUntil,
-      run: (work) => input.run(() => asRegeneration(() => held.run(work))),
-      expectNoResponse: meta.expectNoResponse,
-    });
+): Promise<StaticRender | undefined> {
+  const { target } = input;
+  const { request, captured, answered } = await renderStatically({
+    request: input.request,
+    handler: input.handler,
+    kind: target.descriptor.kind,
+    pathname: target.descriptor.pathname,
+    parameters: target.parameters,
+    routeParams: target.routeParams,
+    renderPathname: target.renderPathname,
+    prepareQuery: target.prepareQuery,
+    allowHeader: target.allowHeader,
+    onDemandToken: ON_DEMAND_REASONS.has(target.reason) ? input.previewToken : undefined,
+    invocationId: attemptId,
+    waitUntil: input.waitUntil,
+    run: (work) => input.run(() => asRegeneration(() => held.run(work))),
   });
-}
-
-/**
- * The tags the render leaves on the entry, as the commit names them (`generationTagValues`).
- *
- * Refused here rather than at the gateway where a generation may not carry them (`refusedTags`): a
- * request past the contract's bounds is turned away by a schema whose message says nothing about
- * tags — so the entry would go on failing every regeneration with no way to read why. Said here,
- * before the outputs are uploaded, the attempt carries what was wrong and the pathname into the
- * inspector.
- */
-function tagsOf(
-  target: RegenerationTarget,
-  render: CapturedRender,
-  entryId: string,
-): GenerationTag[] {
-  const values = [...generationTagValues(target.descriptor, render, entryId)];
-  const refused = refusedTags(values);
-  if (refused !== undefined) {
-    throw new RegenerationError(`the render of ${target.descriptor.pathname} ${refused.message}`, {
-      code: refused.code,
-    });
+  // A server error answered rather than kept is the render failing, as one kept is (`regenerate`):
+  // not a page dynamic here, which answers what it renders, and not to be remembered as one.
+  if (captured === undefined && answered !== undefined && answered >= HTTP_SERVER_ERROR) {
+    throw new Error(`the render answered ${answered}`);
   }
-  return values.map((value) => ({ kind: tagKindOf(value), value }));
+  if (captured === undefined) return undefined;
+  return staticPageRender(input, request, captured);
 }
 
 interface Uploads {
@@ -346,12 +284,15 @@ function artifact(
 /** The primary output: the document of a page, or the body of a route handler. */
 function primaryOutput(
   target: RegenerationTarget,
-  render: CapturedRender,
+  render: StaticRender,
   uploads: Uploads,
 ): CommitOutput {
   const { pathname, kind } = target.descriptor;
   const primary = bodyArtifact(target, render);
   return {
+    ...(render.staticPagePrivacy !== undefined && {
+      staticPagePrivacy: render.staticPagePrivacy,
+    }),
     representationKey: kind === 'app-route' ? ROUTE_BODY : 'html',
     pathname,
     status: render.status,
@@ -389,16 +330,19 @@ function sideOutput(
 
 function outputsOf(
   target: RegenerationTarget,
-  render: CapturedRender,
+  render: StaticRender,
   uploads: Uploads,
 ): CommitOutput[] {
   const { pathname } = target.descriptor;
   const outputs: CommitOutput[] = [primaryOutput(target, render, uploads)];
   if (uploads.data !== undefined) {
+    const data = sideOutput(PAGES_DATA, target.dataPathname ?? pathname, JSON_UTF8_TYPE, [
+      artifact(PAGES_DATA, uploads.data, JSON_UTF8_TYPE),
+    ]);
     outputs.push(
-      sideOutput(PAGES_DATA, target.dataPathname ?? pathname, JSON_UTF8_TYPE, [
-        artifact(PAGES_DATA, uploads.data, JSON_UTF8_TYPE),
-      ]),
+      render.staticPagePrivacy === PAGES_FALLBACK_PRIVACY
+        ? { ...data, staticPagePrivacy: PAGES_FALLBACK_PRIVACY }
+        : data,
     );
   }
   if (uploads.rsc !== undefined) {
@@ -417,45 +361,36 @@ function outputsOf(
  * revision of the tag view its reads were judged against, and what that view held of each tag.
  */
 interface Made {
+  /**
+   * When the render was made: what the generation's freshness is measured from, as Next.js
+   * measures an entry's from the moment its render is set (`lastModified`).
+   */
+  readonly at: number;
   readonly uploads: Uploads;
   readonly tags: readonly GenerationTag[];
   readonly observedTagRevision: number;
   readonly heldTagRevisions: Readonly<Record<string, number>>;
 }
 
-/**
- * The headers the generation a render publishes is recorded with (`generationResponseHeaders`),
- * which every answer from it carries, whether from the render itself while it is being published
- * (`Publishing`) or from the generation once it is.
- */
-function generationHeadersOf(
-  target: RegenerationTarget,
-  render: CapturedRender,
-): Record<string, string> {
-  return generationResponseHeaders(
-    target.descriptor.kind,
-    render.status,
-    Object.entries(render.headers),
-  );
-}
-
 function commitRequest(
   input: RegenerationInput,
   lease: Leased,
-  render: CapturedRender,
+  render: StaticRender,
   made: Made,
 ): CommitRequest {
-  const now = nowMs();
   return {
     fencingToken: lease.fencingToken,
     observedTagRevision: made.observedTagRevision,
     heldTagRevisions: made.heldTagRevisions,
     generation: {
-      cacheTimestamp: now,
-      producedAt: now,
+      // Not the moment the commit is asked for: the uploads ahead of it take round trips, and a
+      // generation stamped once they had landed stayed fresh for as long past its lifetime — and
+      // short of its `expire` for a visitor answered from the render meanwhile.
+      cacheTimestamp: made.at,
+      producedAt: nowMs(),
       policy: policyFromCacheControl(render.cacheControl),
       status: render.status,
-      headers: generationHeadersOf(input.target, render),
+      headers: generationHeadersFor(input.target.descriptor.kind, render),
       // Handed in rather than read here, because `tagsOf` ran before the uploads did: a render
       // carrying more tags than a generation may is refused without paying to store its outputs.
       tags: [...made.tags],
@@ -472,7 +407,7 @@ function commitRequest(
  * what a request left out never settles once it has — and the attempt ends as failed rather than
  * holding its lease, renewed by its heartbeat, for as long as the request lives.
  */
-const TAG_SYNC_DEADLINE_MS = 10_000;
+export const TAG_SYNC_DEADLINE_MS = 10_000;
 
 /**
  * Upload what the render made and commit it, behind whoever was answered from the render, and keep
@@ -492,18 +427,26 @@ async function publish(
 ): Promise<PublishOutcome> {
   const { runtime, target } = input;
   const { render, observedTagRevision, held, began } = rendered;
+  // Called as the render is made, ahead of everything its publish waits for.
+  const at = nowMs();
   let published: DecodedGenerationPack | undefined;
   try {
     // Ahead of the uploads: a render the contract will not take is one whose outputs are not
-    // worth sending, and what says so is `tagsOf`.
-    const tags = tagsOf(target, render, lease.entryId);
+    // worth sending, and what says so is `generationTags`.
+    const tags = generationTags(target.descriptor, render, lease.entryId, target.isClass);
     const uploads = await upload(input, lease, render);
     // What the render's view held of each of its tags (`HeldTags`), its reads over with it.
     const values = tags.map((tag) => tag.value);
     const heldTagRevisions = held.of(values, observedTagRevision);
     const committed = await runtime.host.commit(
       lease.attemptId,
-      commitRequest(input, lease, render, { uploads, tags, observedTagRevision, heldTagRevisions }),
+      commitRequest(input, lease, render, {
+        at,
+        uploads,
+        tags,
+        observedTagRevision,
+        heldTagRevisions,
+      }),
     );
     if (committed.kind === 'published') {
       published = await publishedRecordOf(committed.record, lease.entryId, committed.generationId);
@@ -516,7 +459,7 @@ async function publish(
     });
     return { kind: 'refused', reason: committed.reason };
   } catch (error) {
-    return { kind: 'failed', error: await giveUp(input, lease, error, began) };
+    return { kind: 'failed', error: await giveUp(input, lease, { error, began }) };
   } finally {
     stopHeartbeat();
     // Whatever came of it. A read begun since the render let go of the entry may have kept the
@@ -531,20 +474,6 @@ async function publish(
       rememberRecord(runtime, lease.entryId, published);
     }
   }
-}
-
-/**
- * What the host is asked for a lease of the entry with: what the edge served, where it said, and the
- * generation the request judged (`replaces`), for a host to hand back the record of a later one it
- * holds (`AttemptOutcome.record`).
- */
-function attemptRequestOf(target: RegenerationTarget): AttemptRequest {
-  return {
-    entry: target.descriptor,
-    reason: target.reason,
-    ...(target.observation !== undefined && { observation: target.observation }),
-    ...(target.replaces !== undefined && { replaces: target.replaces }),
-  };
 }
 
 /**
@@ -632,13 +561,15 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   // The view the render's reads are judged against: its revision, and the marks it had let go of.
   let observed: { readonly tagRevision: number; readonly losses: number };
   let viewed: boolean;
-  let captured: CapturedRender | undefined;
+  let captured: StaticRender | undefined;
+  let failureStage: 'render' | undefined;
   try {
     viewed = await within(synced, TAG_SYNC_DEADLINE_MS, {
       code: 'tags_not_synced',
       message: 'the tags were not synced',
     });
     observed = { tagRevision: runtime.tags.revision, losses: runtime.tags.losses.count };
+    failureStage = 'render';
     captured = await renderStatic(input, lease.attemptId, held);
     // What the render read is all read: work it left behind its answer reads in its context still.
     held.close();
@@ -656,7 +587,11 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
     }
   } catch (error) {
     stopHeartbeat();
-    return { kind: 'failed', render: captured, error: await giveUp(input, lease, error, began) };
+    return {
+      kind: 'failed',
+      render: captured,
+      error: await giveUp(input, lease, { error, began, stage: failureStage }),
+    };
   }
   // What this isolate holds of the entry is the generation the render replaces. Let go of it with
   // the answer rather than with the commit, so that a request after the answer asks the host —
@@ -676,9 +611,11 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
         runtime,
         key,
         {
-          render: { ...captured, headers: generationHeadersOf(target, captured) },
+          render: { ...captured, headers: generationHeadersFor(target.descriptor.kind, captured) },
           attemptId: lease.attemptId,
-          tags: [...generationTagValues(target.descriptor, captured, lease.entryId)],
+          tags: [
+            ...generationTagValues(target.descriptor, captured, lease.entryId, target.isClass),
+          ],
           observedTagRevision: observed.tagRevision,
           observedLosses: observed.losses,
           held,

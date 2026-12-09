@@ -8,7 +8,10 @@ import {
 } from './dynamic.ts';
 import { findRouteEntry, findStaticFile } from './manifest.ts';
 import { pageKeyOf } from './page-keys.ts';
+import { findRouteBody } from './route-bodies.ts';
 import type { ProjectManifest, ReservedRoute } from './schema.ts';
+import { findStaticPage, findPagesFallback } from './static-pages.ts';
+const PAGES_FALLBACK_PRIVACY = 3;
 
 /**
  * Which gate a request is asked of before the edge serves it anything, for a deployment that
@@ -65,7 +68,10 @@ function basePathOf(manifest: ProjectManifest): string {
  * as a route is (`pageKeyOf`), so that a page of its own the path also spells wins as it does there.
  */
 function exactKeyOf(manifest: ProjectManifest, pathname: string): string | undefined {
-  const entry = findRouteEntry(manifest, pathname);
+  const entry =
+    findRouteEntry(manifest, pathname) ??
+    findRouteBody(manifest, pathname) ??
+    findStaticPage(manifest, pathname);
   if (entry !== undefined) {
     return entry.pathname;
   }
@@ -118,7 +124,7 @@ function namedOf(manifest: ProjectManifest, pathname: string): Named | undefined
  * manifest's `pagesDataPrefix` whose page holds the props the build wrote (`RouteEntry.pagesData`).
  * Any other request at a data URL — of an App Router page among them — is no request for those.
  */
-function propsPageOf(manifest: ProjectManifest, url: URL): string | undefined {
+function propsPageOf(manifest: ProjectManifest, url: URL, headers: Headers): string | undefined {
   const prefix = manifest.pagesDataPrefix;
   if (prefix === undefined) {
     return undefined;
@@ -128,7 +134,16 @@ function propsPageOf(manifest: ProjectManifest, url: URL): string | undefined {
   const page = pageOfPagesData(prefix, basePath, url.pathname, trailingSlash);
   const entry =
     page !== undefined && Object.hasOwn(manifest.routes, page) ? manifest.routes[page] : undefined;
-  return entry?.pagesData === undefined ? undefined : page;
+  if (entry?.pagesData !== undefined) return page;
+  if (page === undefined) return undefined;
+  const exact = findStaticPage(manifest, page);
+  if (exact?.staticPagePrivacy === PAGES_FALLBACK_PRIVACY && exact.dataPathname === url.pathname)
+    return page;
+  const pageUrl = new URL(url.href);
+  pageUrl.pathname = page;
+  return findPagesFallback(manifest, pageUrl, headers)?.dataPathname === url.pathname
+    ? page
+    : undefined;
 }
 
 /** Each manifest's rules as its router has them (`routerRules`), by its reserved routes. */
@@ -174,9 +189,13 @@ function gatedRouteOf(manifest: ProjectManifest, url: URL, headers: Headers): st
   if (isReserved(manifest, url, routed, true)) {
     return undefined;
   }
-  const props = propsPageOf(manifest, url);
+  const props = propsPageOf(manifest, url, routed);
   if (props !== undefined) {
-    return gatedOf(manifest, props);
+    const named = namedOf(manifest, props);
+    if (named !== undefined) return named.gated;
+    const pageUrl = new URL(url.href);
+    pageUrl.pathname = props;
+    return routedDynamicRouteFor(manifest, pageUrl, routed)?.gated;
   }
   const named = namedOf(manifest, url.pathname);
   if (named !== undefined) {
@@ -188,8 +207,9 @@ function gatedRouteOf(manifest: ProjectManifest, url: URL, headers: Headers): st
 }
 
 /**
- * The gate a request is asked of first (above), or `undefined` for none. Asked only of a `GET` or a
- * `HEAD`: a request of any other method is the application's Function's, and no gate's.
+ * The gate a request is asked of first (above), or `undefined` for none — whatever the request's
+ * method: the application's Function renders a gated route for a `POST` as for a `GET`, so a host
+ * asks the gate before it hands on a request of any method.
  */
 export function gateFor(
   manifest: ProjectManifest,

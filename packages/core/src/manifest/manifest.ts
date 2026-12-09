@@ -1,6 +1,11 @@
 import { canonicalJson, sha256HexOfText } from '../artifact/hash.ts';
 import { MAX_IMMUTABLE_ASSET_BYTES } from '../assets/admission.ts';
-import type { RouteGates, RouterReferences } from '../bundle/carried.ts';
+import {
+  type DocumentRewriteHint,
+  rewriteHintsOf,
+  type RouteGates,
+  type RouterReferences,
+} from '../bundle/carried.ts';
 import type { DeploymentFingerprint } from '../deployment/fingerprint.ts';
 import type { ImagesConfig } from '../images/config.ts';
 import { compareCodeUnits } from '../util/bytes.ts';
@@ -13,7 +18,8 @@ import {
   spellingReaching,
 } from './built-names.ts';
 import { pageKeyOf } from './page-keys.ts';
-import { namesPagesDataPrefix, pagesDataPrefixOf } from './pages-data-prefix.ts';
+import { pagesDataFields, unaddressedProps } from './pages-data.ts';
+import { routeBodyFields } from './route-bodies.ts';
 import {
   type AppRuntime,
   type AssetPolicy,
@@ -21,20 +27,27 @@ import {
   type ContinuationConfig,
   type DynamicRoute,
   MANIFEST_SCHEMA_VERSION,
+  PAGES_FALLBACK_SCHEMA_VERSION,
   type ManifestCache,
   type MiddlewareMatcher,
   type ReservedRoute,
+  type RouteBodyEntry,
+  type StaticPageEntry,
+  type PagesFallbackEntry,
   type RouteEntry,
   type ProjectManifest,
   projectManifestSchema,
+  REQUEST_FILE_KEYS_SCHEMA_VERSION,
   type SpelledPrefix,
   type StaticFileAssetPrefix,
   type StaticFileEntry,
   type StaticFileLocales,
 } from './schema.ts';
 import { spellsPrefixOf } from './spelled-prefix.ts';
-import { fromStoredManifest, toStoredManifest } from './stored.ts';
+import { staticPageFields } from './static-pages.ts';
+import { fromStoredManifest, headersFlag, readManifestJson, toStoredManifest } from './stored.ts';
 
+const PAGES_FALLBACK_PRIVACY = 3;
 const DEFAULT_FIRST_BYTE_TIMEOUT_MS = 15_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 300_000;
 
@@ -55,11 +68,16 @@ export interface BuildProjectManifestInput {
   readonly originHost: string;
   readonly deployment: DeploymentFingerprint;
   readonly routes: readonly RouteEntry[];
+  readonly routeBodies?: readonly RouteBodyEntry[] | undefined;
+  readonly staticPages?: readonly StaticPageEntry[] | undefined;
+  readonly pagesFallbacks?: readonly PagesFallbackEntry[] | undefined;
   readonly continuation?: Partial<ContinuationConfig> | undefined;
   readonly assetPolicy?: Partial<AssetPolicy> | undefined;
   readonly app: AppRuntime;
   readonly staticFiles?: Record<string, StaticFileEntry> | undefined;
   readonly middleware?: { readonly matchers: readonly MiddlewareMatcher[] } | undefined;
+  readonly rootRewriteHint?: string | undefined;
+  readonly documentRewriteHint?: DocumentRewriteHint | undefined;
   readonly dynamicRoutes?: readonly DynamicRoute[] | undefined;
   readonly trailingSlash?: boolean | undefined;
   readonly reservedRoutes?: readonly ReservedRoute[] | undefined;
@@ -79,8 +97,11 @@ export interface BuildProjectManifestInput {
   readonly htmlLimitedBots?: string | undefined;
   /** Whether the build's Next.js streams a partially prerendered page to crawlers it lists not. */
   readonly crawlersStreamed?: boolean | undefined;
+  /** Whether the build leaves the agents its list names to the stored document (Next.js 16.5). */
+  readonly htmlLimitedBotPrerenders?: boolean | undefined;
   readonly staticFileLocales?: StaticFileLocales | undefined;
   readonly staticFileAssetPrefix?: StaticFileAssetPrefix | undefined;
+  readonly staticFileRequestKeys?: boolean | undefined;
   readonly staticFileTrailingSlash?: boolean | undefined;
   /**
    * The base path and the build id a Pages Router page's props are asked for under, where a route
@@ -94,13 +115,17 @@ export interface BuildProjectManifestInput {
   readonly cache?: ManifestCache | undefined;
 }
 
-/** Who the application sends blocking metadata to, and whether its Next.js streams to the rest. */
+/**
+ * Who the application sends blocking metadata to, whether its Next.js streams to the rest, and
+ * whether its routes leave those it sends it to to the stored document.
+ */
 function crawlerFields(
   input: BuildProjectManifestInput,
-): Pick<ProjectManifest, 'htmlLimitedBots' | 'crawlersStreamed'> {
+): Pick<ProjectManifest, 'htmlLimitedBots' | 'crawlersStreamed' | 'htmlLimitedBotPrerenders'> {
   return {
     ...(input.htmlLimitedBots !== undefined && { htmlLimitedBots: input.htmlLimitedBots }),
     ...(input.crawlersStreamed === true && { crawlersStreamed: true as const }),
+    ...(input.htmlLimitedBotPrerenders === true && { htmlLimitedBotPrerenders: true as const }),
   };
 }
 
@@ -128,13 +153,19 @@ function staticFileFields(
   input: BuildProjectManifestInput,
 ): Pick<
   ProjectManifest,
-  'staticFileLocales' | 'staticFileAssetPrefix' | 'staticFileTrailingSlash'
+  | 'staticFileHeaders'
+  | 'staticFileLocales'
+  | 'staticFileAssetPrefix'
+  | 'staticFileRequestKeys'
+  | 'staticFileTrailingSlash'
 > {
   return {
+    ...headersFlag(input.staticFiles),
     ...(input.staticFileLocales !== undefined && { staticFileLocales: input.staticFileLocales }),
     ...(input.staticFileAssetPrefix !== undefined && {
       staticFileAssetPrefix: input.staticFileAssetPrefix,
     }),
+    ...(input.staticFileRequestKeys === true && { staticFileRequestKeys: true as const }),
     ...(input.staticFileTrailingSlash === true && { staticFileTrailingSlash: true as const }),
   };
 }
@@ -153,12 +184,16 @@ function unreachableFunctions(input: BuildProjectManifestInput): string[] {
       unreachable.add(name);
     }
   };
-  for (const route of input.routes) {
-    check(route.function);
-  }
-  if (input.dynamicRoutes !== undefined) {
-    for (const route of input.dynamicRoutes) {
-      check(route.function);
+  const routeTables = [
+    input.routes,
+    input.routeBodies,
+    input.staticPages,
+    input.pagesFallbacks,
+    input.dynamicRoutes,
+  ];
+  for (const entries of routeTables) {
+    if (entries !== undefined) {
+      for (const entry of entries) check(entry.function);
     }
   }
   if (input.exactFunctions !== undefined) {
@@ -168,43 +203,6 @@ function unreachableFunctions(input: BuildProjectManifestInput): string[] {
     }
   }
   return [...unreachable].toSorted(compareCodeUnits);
-}
-
-/**
- * What is wrong with where the manifest says a client asks for a page's props, if anything. Props
- * no prefix names are asked for at no URL, and a base path or a build id a prefix cannot carry, or a
- * request cannot spell as written, names no request: either way every data request would go to the
- * Function, and nothing would say why. So a manifest like that is refused where it is built, as one
- * naming an unreachable Function is.
- */
-function unaddressedProps(input: BuildProjectManifestInput): string | undefined {
-  const under = input.pagesDataUnder;
-  if (under !== undefined && !namesPagesDataPrefix(under.basePath, under.buildId)) {
-    return `pagesDataUnder names no prefix: base path ${under.basePath}, build ${under.buildId}`;
-  }
-  if (under === undefined && input.routes.some((route) => route.pagesData !== undefined)) {
-    return "routes hold a page's props (pagesData), and no pagesDataUnder says where a client asks for them";
-  }
-  return undefined;
-}
-
-/**
- * Where a client asks for props, where a route holds some (`RouteEntry.pagesData`): the prefix as a
- * request spells it, and the base path it is under, as the build wrote it, for naming the page a
- * request asks for; neither where no route's props sit under them, so that the fields say what
- * they say.
- */
-function pagesDataFields(
-  input: BuildProjectManifestInput,
-): Pick<ProjectManifest, 'pagesDataBasePath' | 'pagesDataPrefix'> {
-  const under = input.pagesDataUnder;
-  if (under === undefined || input.routes.every((route) => route.pagesData === undefined)) {
-    return {};
-  }
-  return {
-    pagesDataPrefix: pagesDataPrefixOf(under.buildId, under.basePath),
-    ...(under.basePath !== '' && { pagesDataBasePath: under.basePath }),
-  };
 }
 
 /** The routes the manifest finds a request of by its exact pathname, and by a dynamic route. */
@@ -267,6 +265,18 @@ function gateFields(
   return { gates, ...(gatedPathnames !== undefined && { gatedPathnames }) };
 }
 
+/** Version-three Pages authority requires its reader; unrelated builds keep their format. */
+function schemaVersionFor(input: BuildProjectManifestInput): ProjectManifest['schemaVersion'] {
+  if (
+    (input.pagesFallbacks?.length ?? 0) > 0 ||
+    input.staticPages?.some((page) => page.staticPagePrivacy === PAGES_FALLBACK_PRIVACY) === true
+  )
+    return PAGES_FALLBACK_SCHEMA_VERSION;
+  return input.staticFileRequestKeys === true
+    ? REQUEST_FILE_KEYS_SCHEMA_VERSION
+    : MANIFEST_SCHEMA_VERSION;
+}
+
 /** Assemble a manifest from a build's routes; validates the result against the schema. */
 export function buildProjectManifest(input: BuildProjectManifestInput): ProjectManifest {
   const unreachable = unreachableFunctions(input);
@@ -284,7 +294,7 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     routes[entry.pathname] = entry;
   }
   return projectManifestSchema.parse({
-    schemaVersion: MANIFEST_SCHEMA_VERSION,
+    schemaVersion: schemaVersionFor(input),
     projectId: input.projectId,
     runId: input.runId,
     generatedAt: input.generatedAt,
@@ -296,10 +306,13 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     app: input.app,
     ...(input.staticFiles !== undefined && { staticFiles: input.staticFiles }),
     ...(input.middleware !== undefined && { middleware: input.middleware }),
+    ...rewriteHintsOf(input),
     ...(input.dynamicRoutes !== undefined && { dynamicRoutes: input.dynamicRoutes }),
     ...(input.trailingSlash === true && { trailingSlash: true }),
     ...(input.reservedRoutes !== undefined && { reservedRoutes: input.reservedRoutes }),
     ...pathnameFields(input),
+    ...routeBodyFields(input, routes),
+    ...staticPageFields(input, routes),
     ...(input.exactFunctions !== undefined && { exactFunctions: input.exactFunctions }),
     ...(input.headerRules !== undefined && { headerRules: input.headerRules }),
     ...(input.routerReferences !== undefined && { routerReferences: input.routerReferences }),
@@ -339,7 +352,9 @@ export const MAX_MANIFEST_BYTES = MANIFEST_MIB * MIB;
 
 /** Parse and validate a manifest document, as stored or not (throws on schema violations). */
 export function parseProjectManifest(json: string): ProjectManifest {
-  return projectManifestSchema.parse(fromStoredManifest(JSON.parse(json)));
+  const sharedInputs = new WeakSet();
+  const manifest = fromStoredManifest(readManifestJson(json, MAX_MANIFEST_BYTES), sharedInputs);
+  return projectManifestSchema.parseShared(manifest, sharedInputs);
 }
 
 /** The documents `next build` writes for an error, by the name they are shipped under. */
@@ -378,6 +393,7 @@ function keyOf(
   record: Readonly<Record<string, unknown>>,
   pathname: string,
   prefix: SpelledPrefix | undefined,
+  manifest?: FileLookup,
 ): string | undefined {
   if (Object.hasOwn(record, pathname)) {
     return pathname;
@@ -391,9 +407,23 @@ function keyOf(
   } catch {
     return undefined;
   }
-  return Object.hasOwn(record, decoded) && spellsPrefixOf(prefix, pathname, decoded)
-    ? decoded
-    : undefined;
+  if (!Object.hasOwn(record, decoded) || !spellsPrefixOf(prefix, pathname, decoded)) {
+    return undefined;
+  }
+  // Request-key aliases may sit outside the base path. Only the decoded-hit branch needs to
+  // verify the literal asset prefix too; raw hits and ordinary misses never read this flag.
+  const assetPrefix = manifest?.staticFileAssetPrefix;
+  if (
+    assetPrefix !== undefined &&
+    manifest?.staticFileRequestKeys === true &&
+    manifest.schemaVersion !== undefined &&
+    manifest.schemaVersion >= REQUEST_FILE_KEYS_SCHEMA_VERSION &&
+    decoded.startsWith(`${assetPrefix.assetPrefix}/_next/`) &&
+    !spellsPrefixOf({ basePath: assetPrefix.assetPrefix }, pathname, decoded)
+  ) {
+    return undefined;
+  }
+  return decoded;
 }
 
 /**
@@ -439,9 +469,10 @@ type FileLookup = Pick<
   | 'staticFiles'
   | 'staticFileLocales'
   | 'staticFileAssetPrefix'
+  | 'staticFileRequestKeys'
   | 'staticFileTrailingSlash'
   | 'spelledPrefix'
->;
+> & { readonly schemaVersion?: ProjectManifest['schemaVersion'] };
 
 /**
  * The pathname the manifest ships a file under, for a pathname a request names: as spelled or
@@ -478,6 +509,13 @@ export function staticFileKey(manifest: FileLookup, pathname: string): string | 
     return localized;
   }
   if (staticFileAssetPrefix === undefined) {
+    return undefined;
+  }
+  if (
+    manifest.staticFileRequestKeys === true &&
+    manifest.schemaVersion !== undefined &&
+    manifest.schemaVersion >= REQUEST_FILE_KEYS_SCHEMA_VERSION
+  ) {
     return undefined;
   }
   const unprefixed =
@@ -619,7 +657,8 @@ function namedFileKey(
   prefix: SpelledPrefix | undefined,
 ): string | undefined {
   return (
-    keyOf(staticFiles, pathname, prefix) ?? slashedFileKey(manifest, staticFiles, pathname, prefix)
+    keyOf(staticFiles, pathname, prefix, manifest) ??
+    slashedFileKey(manifest, staticFiles, pathname, prefix)
   );
 }
 
@@ -627,8 +666,9 @@ function namedFileKey(
  * A file whose last segment names no file, in an application with `trailingSlash`, by the spelling
  * the router finds it by (`staticFileTrailingSlash`): Next.js redirects `/manual` to `/manual/`
  * and answers the file there, so `/manual/` is the file `/manual` (`routerSpellings`) — and where
- * `skipTrailingSlashRedirect` leaves the redirect out, the router still finds the file so. A name
- * with an extension has no such spelling: the redirect takes the slash off it.
+ * `skipTrailingSlashRedirect` leaves the redirect out, with `trailingSlash` or without it, the
+ * router still finds the file so. A name with an extension has no such spelling: the redirect
+ * takes the slash off it.
  */
 function slashedFileKey(
   manifest: FileLookup,
@@ -642,7 +682,7 @@ function slashedFileKey(
   // Judged on the file's own name, which the runtime makes the alias of: a request may escape the
   // dot that makes a name a file's (`/manual%2Etxt/`), and the file it decodes to takes no slash.
   // Nor does one whose name has a bracket in it, which the runtime reads as a template's.
-  const key = keyOf(staticFiles, pathname.slice(0, -1), prefix);
+  const key = keyOf(staticFiles, pathname.slice(0, -1), prefix, manifest);
   return key !== undefined && namesNoFile(key) && !key.includes('[') ? key : undefined;
 }
 
@@ -669,16 +709,4 @@ export function staticFileBuildWithoutDpl(
   return kept && file.dplOnly === true ? undefined : file;
 }
 
-/**
- * Exact-match route lookup (case-sensitive, no trailing-slash normalization), of the pathname as
- * the request spelled it and then as Next.js finds the page it asks for (`pageKeyOf`). A route is
- * named by the spelling a request asks for it by — behind the slash, for an application that
- * keeps its pages there — so the other spelling finds nothing, and is Next.js's to redirect.
- */
-export function findRouteEntry(
-  manifest: ProjectManifest,
-  pathname: string,
-): RouteEntry | undefined {
-  const key = pageKeyOf(manifest.routes, pathname, manifest);
-  return key === undefined ? undefined : manifest.routes[key];
-}
+export { findRouteEntry, rootRewriteEntry } from './page-keys.ts';

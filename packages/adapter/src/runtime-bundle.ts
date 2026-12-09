@@ -3,6 +3,7 @@ import { type OutputChunk, rolldown } from 'rolldown';
 import { jsLiteral } from './codegen.ts';
 import { generatedModulesPlugin } from './generated-modules.ts';
 import { manglerGetsWrong } from './mangle-packages.ts';
+import { wasmRouteDefines, type RustStatusFiles } from './rust-routes/status-files.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 
 /** What the runtime module of one Function is bundled from, and as. */
@@ -16,11 +17,16 @@ export interface RuntimeBundleInput {
   /** The Function's own name, which a request for another Function's route is told apart by. */
   readonly name: string;
   readonly workflowSdk: boolean;
+  readonly goRoutes?: boolean | undefined;
+  readonly pythonRoutes?: boolean | undefined;
+  readonly rustStatusFiles?: RustStatusFiles | undefined;
+  readonly goProxy?: boolean | undefined;
   /** The names this Function's code is uploaded under (`codeModules`). */
   readonly modules: { readonly app: string; readonly edge: string };
   readonly edge: boolean;
   readonly wasm: boolean;
   readonly cacheHostModule: string | undefined;
+  readonly requireBundleBlobReader?: boolean | undefined;
 }
 
 /**
@@ -50,6 +56,7 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
         edge: input.edge,
         wasm: input.wasm,
         cacheHostModule: input.cacheHostModule,
+        requireBundleBlobReader: input.requireBundleBlobReader,
       }),
     ],
     transform: {
@@ -59,6 +66,8 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
         ...THROWING_GLOBALS,
         'process.env.NODE_ENV': '"production"',
         __ARKOR_FUNCTION_KIND__: jsLiteral(input.kind),
+        ...wasmRouteDefines(input),
+        __ARKOR_BUNDLE_ROOT__: '"/bundle"',
         // Which Function this is, among a deployment's app Functions: what a request for a route of
         // another one is told apart by (`placement.ts`).
         __ARKOR_FUNCTION_NAME__: jsLiteral(input.name),

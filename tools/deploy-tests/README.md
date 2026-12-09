@@ -1,23 +1,50 @@
 # `@upwind-tools/deploy-tests`
 
-Runs Next.js's own deploy-mode test suite against this adapter, by deploying each test application to a
-host over that host's public API and letting the host serve it.
+Runs Next.js's own deploy-mode test suite against this adapter: each test application is built and
+served by the whole of what serves a deployment of it — on a host, deployed over that host's public API,
+or on this machine, on Cloudflare's runtime or on Node.js's (below).
 
-This is the only honest way to run that suite against an adapter. What the adapter produces is a
+That is the only honest way to run that suite against an adapter. What the adapter produces is a
 deployment bundle; serving one — its static files, its prerendered shells, the routing in front of the
-Function — is the host's half of the contract. A harness that stood the bundle's Function up on its own
+Function — is the other half of the contract. A harness that stood the bundle's Function up on its own
 would answer `404` for every `/_next/static/…`, and a page without its chunks never hydrates: measured
-on a host's private harness, 240 of 944 suites failed for that one reason and nothing else. So a real
+on a host's private harness, 240 of 944 suites failed for that one reason and nothing else. So a whole
 deployment it is.
+
+## Where the applications are served
+
+`ADAPTER_TEST_TARGET` names it:
+
+| Target           | What serves each application                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `host` (default) | A host, deployed to over its public API: the variables below                                                                                                       |
+| `cloudflare`     | Cloudflare's runtime, on this machine: the local stack `upwind preview` serves on — the edge, the runtime cache, the prefetch Worker and the Functions, on workerd |
+| `node`           | Node.js, on this machine: the native server `upwind start` runs                                                                                                    |
+
+The two on this machine need no credential and no project. For `cloudflare`, the build is the one
+`upwind deploy` makes — the runtime cache's host in every Function, the prefetch segments left to the
+prefetch Worker — and the edge transforms images, as one bound to Cloudflare Images does. For `node`, the
+build is `upwind build --target=node`'s. The deploy hook starts the server as a process of its own,
+which outlives the hook and logs to `.adapter-runtime.log`. The cleanup hook stops it and then prints
+the end of that log. The suite passes the cleanup hook's output into its own, which a run prints only
+for a failing suite, so a test that saw a 500 shows the server's stack too. The logs hook is called
+before the tests, so it cannot. Each application is served on a port of its own, so the suite may run several at once
+(`-c 2`).
 
 The lifecycle is the
 [documented contract](https://nextjs.org/docs/app/api-reference/adapters/testing-adapters): three
 scripts, named to the suite through `NEXT_TEST_DEPLOY_SCRIPT_PATH`,
-`NEXT_TEST_DEPLOY_LOGS_SCRIPT_PATH` and `NEXT_TEST_CLEANUP_SCRIPT_PATH`. Nothing in the suite is
-modified and no expectation of theirs is rewritten: their `test/deploy-tests-manifest.json` decides
-which suites deploy mode selects.
+`NEXT_TEST_DEPLOY_LOGS_SCRIPT_PATH` and `NEXT_TEST_CLEANUP_SCRIPT_PATH`. Their
+`test/deploy-tests-manifest.json` decides which suites deploy mode selects. Before the CI run,
+`src/prepare-upstream.ts` adds a prefetch barrier to the shared Form loading-state test: observe the
+actual `/search` prefetch response, wait for its body, and use the idle-network barrier already used
+by Next.js's dedicated Form prefetch test. Loading, result, and soft-navigation assertions remain
+unchanged. Preparation rejects an unfamiliar source layout instead of silently changing it. It
+changes only the test checkout, with no delay in a deployed application's request path. One run
+takes what the manifest leaves out instead; for it, the checkout gains a manifest of its own and copies
+of cases beside their suites ([What Next.js skips in deploy mode](#what-nextjs-skips-in-deploy-mode)).
 
-## What it needs
+## What a host needs
 
 | Variable                      | What it is                                                             |
 | ----------------------------- | ---------------------------------------------------------------------- |
@@ -33,7 +60,9 @@ too. Nothing is passed on a command line, which is in every process list on the 
 **The suite is somebody else's code, on the machine that holds the credential.** It is Next.js's
 repository at a ref the run chose, and its applications' `package.json` scripts are run by the deploy
 hook. So: the hook runs a fixture's install and build with these variables removed, the workflow keeps
-the token in a file and gives the suite only its path, and `nextjsRef` should name a tag. None of that
+the token in a file — there for the preflight alone, and then not again until Next.js is built — and
+gives the suite only its path, and a dispatch's `nextjsRef` has to name a release tag of Next.js
+(`v16.5.0`, `v16.6.0-canary.1`). None of that
 is a boundary — a fixture's build and the deploy hook are the same user on the same machine, and a
 process can read what another process of its own user can. What it removes is the ordinary way a secret
 escapes, which is something printing the environment it was handed. So use a credential whose loss is
@@ -59,7 +88,8 @@ value. A fixture is minutes of building before the first call to the API, so a t
 is worth learning about first.
 
 Then, from a checkout of Next.js that has been built (`pnpm install && pnpm build && pnpm install`, and
-`pnpm playwright install --with-deps chromium`):
+`pnpm playwright install --only-shell chromium`, with `--with-deps` on a machine that lacks Chromium's
+libraries):
 
 ```console
 $ NEXT_TEST_MODE=deploy \
@@ -79,6 +109,123 @@ run with Corepack's last known good pnpm, and pnpm 11 and 12 refuse such a proje
 version Next.js pins every other fixture to, from the Next.js checkout, as the workflow does:
 `corepack install -g "$(node -p "require('./package.json').packageManager")"`.
 
+### The runtime cache on a host
+
+A host's builds are the adapter alone unless `ADAPTER_TEST_CACHE=hosted` (the workflow's `cache`
+input) asks for the runtime cache a host serves behind an edge of its own: then
+`packages/cache/src/function/hosted.ts` goes into every Function the build writes. Where the host
+binds the application a cache, its Functions read and write it, and learn where its scope stands
+from the host's edge alone (`SCOPE_REVISION_HEADER`). They keep none of their own, as a standalone
+cache's do (`function/host.ts`, the `cloudflare` target's): one that asked the authority itself
+would learn of an invalidation whatever the edge in front of it said, and a suite would then pass
+whether that edge had told it or not. Where the host binds none, the host module finds nothing to
+reach, and every read is a miss, as without it. Unset, empty or `none` is the adapter alone; another
+value, or `hosted` for a target on this machine, fails before anything is built.
+
+The build is then the one a host makes of its own deployments in what it leaves out of the Functions
+as well: the prefetch segments (`UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments`), for the host's edge to
+answer from the bundle, and — the adapter's default beside a named cache host — the large bodies of
+completed pages where a Function would be over its size limit with them, for the host's reader.
+
+### What a host's run keeps
+
+Each shard of a run on a host keeps a public artifact, `deploy-results-<run>-<attempt>-<shard>`, for
+a compatibility record to be made from: `metadata.json` (the run and its attempt, when it was planned
+and when the shard ended, the selection and its pieces, the target, the cache, and the commits of
+Next.js and of this adapter), `expected-tests.txt` (the suites the shard was to run, listed before it
+ran them, so that one it never reached is known to be missing), `runner-exit-code.txt` (where the
+runner ran: a shard whose setup failed before it has none, rather than a code nothing returned), and
+`results/<suite>.json` for each suite that left a result (`src/keep-results.ts`). A result keeps each
+case's names and status and nothing it said — no message, no application URL, no project — except
+that a case failed only by Jest's `test.failing` refusal, its body having completed, says so
+(`failure: "failing-test-passed"`): a case upstream expects to fail on its own provider reads by
+that.
+
+### How a run on this machine is judged
+
+A run on this machine's targets keeps its results in the same form, as
+`deploy-results-<run>-<attempt>-<target>-<shard>`, and judges them where it ran
+(`src/judge-results.ts`). Every failure is read against [`REVIEWED.md`](REVIEWED.md): for each
+release of Next.js, the cases whose failure says nothing against this adapter, with the reason, the
+evidence and upstream's word where it has one, and the failure each was read from. A case read there
+does not fail its shard. Any other failure does, as does a suite that left no result, and so does a
+runner that did not finish: on these targets the run is given two minutes a suite, thirty at the
+least, where a night's slice takes a few in all, and a runner stopped there wrote no exit code beside
+the results. The verdict, names and counts and never a message, goes into the results kept
+(`verdict.json`) and into the job's summary, and a last job sums every shard's for each target
+(`src/report-results.ts`).
+
+The run goes through a watchdog (`src/runner-watchdog.ts`). Where every suite has left its result and
+the runner still waits five minutes later, a Jest process has not exited: the watchdog writes what
+the processes are doing to the job's log and ends it, and the summary names its suite, whose result
+stands.
+
+A failure that is not this adapter's is recorded in `REVIEWED.md` and in `src/reviewed.ts`
+together, and a test holds the two to each other. A run of another release of Next.js reads nothing
+there until its failures have been read again.
+
+### What Next.js skips in deploy mode
+
+`population: skipped` (a dispatch, and the night's third run) takes what Next.js
+leaves out when its suite is deployed, rather than what it selects (`src/population.ts`):
+
+- the suites `test/deploy-tests-manifest.json` excludes whole;
+- the suites it lists cases of, as failing or flaky on Vercel. Nothing selects a case by name, so these
+  run whole, and their other cases are the manifest's own as well;
+- the cases its suites register otherwise when deployed, or not at all: copied into `supplements/`, each
+  beside a record in `SUPPLEMENTS`. A copy keeps the suite's and the case's names, and resolves each
+  branch on `isNextDeploy` to the side the suite takes when it is not deployed. A check of
+  `x-vercel-cache`, which only Vercel answers, goes with its branch, so that a case goes on to what it
+  asks of the page; where a case waited on it, the copy waits on the page's own render time instead,
+  since a deployment may publish a shell behind its answer, and where it was the only proof a case
+  had, the copy leaves the case out. It is written into the
+  checkout beside its suite, as a `.test.ts` of its own, so that `files: __dirname` builds the same
+  fixture, and upstream's own file is left as it was. It holds for the upstream directory it was copied
+  from, by its Git tree: on another commit, a directory that changed or is gone leaves the copy out, and
+  the step's summary says so; on the commit it was copied from, it is refused as a broken record.
+
+Not in it: a case under `@force-gate !deploy`, which upstream marks as one whose body cannot run against
+a deployment at all.
+
+The run is given a manifest of its own (`skipped-manifest.json`), written beside the shard's results
+with what the population is made of (`population.json`). Its `metadata.json` says `"population":
+"skipped"`, a field a run of the manifest's suites never has. Its counts are not the suite's, and the
+summaries head them so. It is judged as any other run, against the same readings, and a failure nobody
+has read fails its shard. Only `tests: all` runs the whole population: named paths run as one piece, as
+they do for the manifest's suites. With `all` and no `shards`, it is cut into 8 pieces on the runner,
+and on a host as any other run there (one piece per project, six under six projects) but into no more
+than 8. A `shards` that is given is used as it is, as for any other run. Its results are not judged on
+a host, and their metadata keeps them apart from a record of the manifest's suites.
+
+### Choosing the installer
+
+`ADAPTER_TEST_INSTALL_MANAGER=npm` selects npm for the isolated application's **install step**.
+Unset, or explicitly `pnpm`, keeps the existing `pnpm install --no-frozen-lockfile --prod=false`.
+An empty or another value fails before installation. This option never changes an official fixture,
+its dependencies or its assertions. The build still uses pnpm, including `prebuild`, the harness's
+appended `pnpm post-build`, and `postbuild`, so the pnpm setup above is still required.
+
+The npm option currently requires **npm 11.19.1**. It uses a two-day minimum release age and allows
+git, remote, directory and file dependencies only when declared by the root application. Its package
+name exemptions match the unversioned entries in the test-install security profile of Next.js 16.4.3
+through 16.4.6, which is the same in all four.
+That profile also has five version-qualified exemptions; npm's name-only matcher cannot express
+them, so this hook omits them rather than exempting every version of those packages. The npm policy
+is consequently more restrictive for those entries.
+
+This is a narrow opt-in: an absent `pnpm-workspace.yaml`, or the exact three-key security profile
+written by Next.js 16.4.3 through 16.4.6 (standard js-yaml YAML or canonical JSON), is supported.
+Other workspace settings, comments, reordered or custom security profiles are rejected instead of
+being silently ignored. The hook also checks npm's effective security settings privately: a custom
+`before`, age, exemption list or stricter exotic-dependency restriction fails before installation.
+Registry and authentication configuration is not printed. Other npm settings remain in force. A
+failed policy probe or install fails the hook before build or deployment.
+
+Choosing npm changes dependency layout and can change installation outcomes. A successful build with
+one manager does not establish that every official test passes, or that the managers have identical
+policies. Record the installer with the results when comparing runs; this option adds no work to a
+deployed application's request handling.
+
 A fixture that is a workspace and builds one of its packages (`pnpm run --dir apps/web build`, as
 `import-meta-glob-monorepo` does) has its bundle beside that package, which is where the adapter writes
 it, rather than at its own root. The deploy hook deploys from the one place that holds a bundle — the
@@ -89,10 +236,29 @@ application or one of its packages (`node src/main.ts bundle` prints which) — 
 an adapter made to answer otherwise than one Vercel's own builder made, and read it to know which they
 are testing: with it set, they expect the adapter's answers; without it, the builder's.
 
-`.github/workflows/deploy-tests.yaml` is the same thing on a runner, dispatched by hand. Its `tests`
+`.github/workflows/deploy-tests.yaml` is the same thing on a runner, dispatched by hand, and run by
+every push to a pull request: `node` over the whole manifest against the supported release, 64 jobs,
+with no credentials, so a pull request from a fork runs it too. A newer push to the same pull request
+cancels the run before it; other pull requests' runs, the nightly runs and dispatches are left alone. Its `tests`
 input takes upstream paths, or `all` for everything the manifest allows; `shards` cuts `all` into that
 many pieces (upstream's own `-g n/total`), and `only` runs one piece on its own, for taking a slice again
-after it was cut short.
+after it was cut short. On the runner's targets nothing is shared, so a run is cut as finely as the
+workflow cuts — 64 pieces unless `shards` says otherwise, all at once. Every night both targets run
+the whole manifest in two separate runs: the supported release at 17:23 UTC (02:23 JST), and the latest
+published `next@canary` at 18:23 UTC (03:23 JST). Each run builds and serves the applications under
+Node.js 24 and under Node.js 26, so it has 256 jobs, the most a matrix holds. A dispatch picks either
+or both with `node` (24 unless it says otherwise), and a pull request's run takes 24. The harness itself
+runs on Node.js 24.22.3 either way, since Next.js's `run-tests.js` does not load on 26. Under 26, the
+deploy and cleanup hooks put Node.js 26.13.1 first on their own `PATH` (`ADAPTER_TEST_NODE_DIR`), so the
+application's install, its build and the server that serves it all run on it. The job summary and the
+report name each lane: `node, Node.js 26`. The canary run reads npm's
+dist-tag once and resolves that version's Git tag to a commit SHA, which every shard checks out. Its
+plan summary names the version and SHA; a failed lookup stops the plan. Results and summaries stay
+separate for each run, and canary failures are judged on their own version and commit, without the
+supported release's reviewed exceptions. A third run each night, at 19:23 UTC (04:23 JST), takes what
+the supported release skips in deploy mode, on both targets under both Node.js versions, in 8 pieces
+([below](#what-nextjs-skips-in-deploy-mode)). Both targets run locally on the runner, with no hosted
+deployment or credentials. What follows is a host's.
 
 **Queueing behind one project, a full run is bounded by two of GitHub's limits at once**, and they pull in
 opposite directions. The manifest selects around 1,100 suites, about six hundred of which deploy — the
@@ -100,7 +266,8 @@ rest declare `skipDeployment` upstream and pass in a couple of seconds. A shard 
 about three minutes of its own setup, and must stay under the 6 hours a job may execute; the last shard
 waits for the other `n - 1` of those, and must start within the 24 hours a job may sit in the queue before
 it is cancelled. Measured: a full pass in six shards took 11h41m, about two hours a shard, the last one
-starting nine and three-quarter hours in — which is why the default is `6`, with room on both sides.
+starting nine and three-quarter hours in — which is why a host of fewer than six projects is cut into `6`,
+with room on both sides.
 
 A settle is paid by every deploying suite: at its one-minute ceiling, about six hundred minutes across the
 run, a hundred or so a shard — about four hours a shard at most, at six, still inside both limits. A host
@@ -108,24 +275,40 @@ that gives each deployment a URL of its own costs none of it (below).
 
 Given a project per shard, none of that applies: the jobs all start at once, the queue limit never comes
 near, and the run is one shard long. That is the section below, and it is the answer for a run much longer
-than the measured one rather than a different number of shards.
+than the measured one rather than a different number of shards — and, with six projects or more, the
+default.
 
 Without a host at all, `pnpm check:deploy-tests` runs the three hooks against a fake one: a fake
 application, a fake API, and the real scripts. It is what CI runs, and what keeps the shell contract
 (standard output, which variables a fixture's scripts can see, which file the build id comes from) and
 the order of the calls from breaking quietly between runs against a real host.
 
-**Serially, `-c 1`.** One project takes one fixture at a time, because a deployment replaces the
-project's environment and changes which deployment its requests reach; a second fixture deploying while the
-first is under test makes the _first_ fail, for a reason nothing in its own output explains. The deploy
-hook refuses rather than let that happen, and says which application holds the project.
+`pnpm check:deploy-tests --group <host|environment|lifecycle-workspace|install-manager>` runs one
+independent group. CI runs these groups on separate runners, each with its own applications, fake
+hosts, deployment claims and harness process. Without `--group`, every scenario runs in its original
+order. Poll intervals, settle checks and timeouts are the same for grouped and complete runs.
+
+`pnpm check:deploy-tests-local [--target cloudflare|node]` runs the same hooks for real on this machine's
+targets, with no harness: `fixtures/next-minimal` copied, installed and built by the deploy hook, asked
+over HTTP, its markers read back through the logs hook, and its server gone after the cleanup hook,
+which prints what the server said. CI
+runs it for both targets on every pull request.
+
+**On a host, serially, `-c 1`.** One project takes one fixture at a time, because a deployment replaces
+the project's environment and changes which deployment its requests reach; a second fixture deploying while
+the first is under test makes the _first_ fail, for a reason nothing in its own output explains. The
+deploy hook refuses rather than let that happen, and says which application holds the project. On this
+machine nothing is shared, and the workflow runs two at a time.
 
 **Parallelism is bought with projects, one per shard.** `ADAPTER_TEST_PROJECT_IDS` holds them, separated
 by whitespace, and the count is how many shards the workflow runs at once — a shard takes the id at its
 own position, so nothing is pooled and no two shards share a project. Fewer ids than shards is a slower
 run rather than a broken one: the extra shards queue behind the ids that exist. Six projects turn a
 day-long serial run into an afternoon, and they are made on the dashboard, since the public API deploys
-into a project and does not create one.
+into a project and does not create one. Unless `shards` says otherwise, a run of `all` on a host is cut
+into a shard a project — the ids in order, up to the first that repeats, at most 32 (`HOST_SHARDS`) — and
+every shard runs at once; under six projects it is six shards, one after another. A slice taken again
+with `only` names the run's `shards` as well, since the split follows the list.
 
 **A project's run still under way is waited for.** A host deploys one run of a project at a time and
 refuses the next finalize while one is going (`run_in_progress`). That run is the previous fixture's —
@@ -164,7 +347,8 @@ Beyond that, these limits are worth knowing before reading a failure as this ada
   too. Two limits of reading a difference: a suite's variable with the very value the harness started
   with is not told apart, and is not given; and a variable the harness's process sets as it runs is
   taken for the suite's unless it is named. Named and never given: the shell's own (`PWD`, `OLDPWD`,
-  `SHLVL`, `_`), Next.js's harness's (`TEST_FILE_PATH`, `NEXT_TEST_*`), Jest's (`JEST_*`), the stack
+  `SHLVL`, `_`), Next.js's harness's (`TEST_FILE_PATH`, `NEXT_TEST_*` but for the
+  `NEXT_TEST_CACHE_TAG_PREFIX` a suite sets), Jest's (`JEST_*`), the stack
   size Next.js sets in any process that loads its native bindings, the harness included
   (`RUST_MIN_STACK`, at Next.js's own value: a suite's other value is given), `NEXT_DEPLOYMENT_ID` (the
   host gives a deployment its own), this tool's (`ARKOR_*`, `ADAPTER_TEST_*`), and what a `.env` file
@@ -184,13 +368,21 @@ Beyond that, these limits are worth knowing before reading a failure as this ada
   data cache, no `use cache`, no page kept between requests and no regeneration seen. Every suite that
   asserts on caching or revalidation fails for that alone. A host that plugs its cache in
   (`createAdapter({ cacheHostModule })`) tests what it deploys by naming that adapter in
-  `NEXT_ADAPTER_PATH`, which the deploy hook then uses instead of its own.
+  `NEXT_ADAPTER_PATH`, which the deploy hook then uses instead of its own. A host that serves the
+  runtime cache behind its own edge can instead have this adapter carry its Function host
+  ([`ADAPTER_TEST_CACHE=hosted`](#the-runtime-cache-on-a-host)).
 - **A `next.config.ts` that Node.js loads itself is built the way Next.js's own CI builds it.** The
   suites under `next-config-ts-native-ts` and `-mts` await at the top level of their configs on
   purpose, and Next.js's CI builds them alone with Node.js's loader turned on
   (`__NEXT_NODE_NATIVE_TS_LOADER_ENABLED=true`, `NODE_OPTIONS=--experimental-transform-types`). The
-  deploy hook does the same for those suites, by the test file `run-tests.js` names in
-  `JEST_SUITE_NAME`, and for no other; run outside `run-tests.js`, they fail as they would anywhere.
+  deploy hook selects that loader for those suites, by the test file `run-tests.js` names in
+  `JEST_SUITE_NAME`, and adds the transformation flag only on runtimes that support it. Node 26
+  uses its built-in type stripping. Run outside `run-tests.js`, these suites fail as they would anywhere.
+- **`non-ascii-cache-item-name` is built with `VERCEL=1`.** Its fixture leaves its cache to the
+  deployment only where `VERCEL` is set at build, and otherwise configures a handler that keeps
+  nothing, while the case it runs when deployed expects its values to stay cached. The deploy hook sets
+  it for that suite's build alone, by `JEST_SUITE_NAME`, so that the case tests the deployment's cache,
+  as it does on Vercel. The deployment itself is not given it.
 - **No runtime logs.** The API serves a built deployment's build log, and an uploaded deployment has
   none, so what the logs hook shows is the build and the deployment. A suite that asserts on server
   output may fail for want of it.

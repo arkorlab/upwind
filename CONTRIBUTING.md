@@ -31,6 +31,16 @@ upwind/
 │   │              #   the D1 database, KV namespace and R2 bucket its deployment published
 │   ├── auth/      # @stayingupwind/auth — Better Auth with nothing to configure: the config beside
 │   │              #   the app is mounted, given that database, and signed in against upwind itself
+│   ├── host/      # @stayingupwind/host — what an edge, its runtime cache and what deploys to them
+│   │              #   share: the delivery policy, the pointer, the cache's contracts, storage keys
+│   ├── deploy/    # @stayingupwind/deploy — what deploying a build assembles from it: the manifest,
+│   │              #   the shells, the cache's seed, the Functions' bindings, the pointer
+│   ├── cache/     # @stayingupwind/cache — a deployment's runtime cache: the authority that keeps
+│   │              #   its scope, the gateways in front of it, and the client a Function reaches it with
+│   ├── edge/      # @stayingupwind/edge — the edge in front of a deployment: shell-first documents,
+│   │              #   the build's files and images, prefetch segments, middleware, the cache's reads
+│   ├── local/     # @stayingupwind/local — a build served on one machine as it is served deployed:
+│   │              #   the edge, the runtime cache and the build's Functions under Miniflare
 │   ├── upwind/    # upwind — the CLI; `upwind dev` runs a Next.js dev server behind its own door
 │   └── create-upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
@@ -53,7 +63,9 @@ upwind/
     └── release-signers.asc              # the keys a release tag may be signed with
 ```
 
-The seven packages under `packages/` are what a release publishes, and all of them move together.
+The packages under `packages/` are what a release publishes, and all of them move together — all
+but a package whose manifest says `private`, which a release leaves out until it is ready to be
+published for the first time.
 The workspace root, `tools/`, `fixtures/` and `web-site/` are not —
 and the fixtures are deliberately outside the pnpm workspace, since a workspace package would be
 pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
@@ -65,11 +77,12 @@ uncommitted beside it. It has its own lockfile and its own install, `pnpm lint`,
 
 ## Development setup
 
-Node 24 — the repository names `24.22.0` — and pnpm 12. You do not install pnpm yourself:
-`packageManager` names the exact version, and Corepack fetches it. Corepack ships with Node but is
-not on until you say so, which is the one step a fresh machine needs.
+Node 26 — the repository names `26.13.1` — and pnpm 12. You do not install pnpm yourself:
+`packageManager` names the exact version, and Corepack fetches it. Node 26 requires installing Corepack
+separately and enabling it once per machine.
 
 ```bash
+npm install -g corepack@latest
 corepack enable          # once per machine; `pnpm` does not exist until this runs
 git clone https://github.com/arkorlab/upwind.git
 cd upwind
@@ -120,6 +133,27 @@ None of them is in your way on a normal change: the first two are the fast ones,
 only matters if you touched `packages/adapter/src/patches/`. The patch checks are described in
 [the adapter's readme](packages/adapter/README.md), under "Which Next.js".
 
+## GitHub Actions dependencies
+
+Every workflow is covered by `.github/workflows/actions.lock`, which records the direct and
+transitive action dependencies at their locked commits. Keep the existing full commit SHA references
+and their version comments when changing an action. After adding or removing a workflow or changing
+an action reference, regenerate the lockfile from the repository root with the official GitHub CLI
+extension. Install the [GitHub CLI](https://cli.github.com/) and authenticate with `gh auth login`
+before running these commands:
+
+```bash
+gh extension install github/gh-actions-lock --pin v0.4.1
+gh actions-lock --no-interactive --no-narrow
+gh actions-lock --verify
+```
+
+Commit the generated lockfile with the workflow changes; do not edit it by hand. Review changed
+commits as dependency updates, and investigate changes to `owner_id` or `repo_id` before accepting
+them. `gh actions-lock --verify-local` checks coverage without a network connection; CI runs the full
+`--verify` check, which also verifies the locked dependencies upstream. The existing Dependabot
+GitHub Actions updates keep lockfile entries in sync for workflows already covered by the lockfile.
+
 ## Style
 
 - **oxfmt formats everything.** 100 columns for code. Comments and markdown run past it where the
@@ -140,7 +174,7 @@ only matters if you touched `packages/adapter/src/patches/`. The patch checks ar
 
 ## Releases
 
-Maintainers only. The version of all seven packages moves in lockstep, in a pull request like any
+Maintainers only. The version of every package moves in lockstep, in a pull request like any
 other; a tag is not a place to make a change. A package published for the first time also gets a row
 in `PACKAGES` in [`web-site/src/lib/site.ts`](web-site/src/lib/site.ts) — but **after** the release,
 not in the bump: that table links to npm, the site deploys when a change lands on `main`, and the

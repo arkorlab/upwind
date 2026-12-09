@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 import type { NextConfig } from 'next';
 
@@ -15,9 +16,9 @@ import type { NextConfig } from 'next';
  * resolve from the project, which is the only place that has the adapter. Basing it on the current
  * directory instead would be wrong for a `next build ./some-app` run from anywhere else.
  *
- * `upwind build` sets the same thing in the environment, so a build started that way needs nothing
- * from this file. This line is what makes a plain `next build` — from CI, from a script, from
- * anything that does not know about upwind — produce the same deployment bundle.
+ * An explicit `NEXT_ADAPTER_PATH` is the build's choice, including a host's configured adapter.
+ * Leave it to Next.js's environment default. The installed copy below is only the fallback for a
+ * plain `next build` that names none — from CI, from a script, or from another build tool.
  *
  * **Except on Vercel**, which builds this site too, from the same commit. An adapter named in a build
  * takes the deployment over: the build writes a bundle Vercel does not read,
@@ -29,11 +30,47 @@ import type { NextConfig } from 'next';
  */
 const vercel = process.env['VERCEL'];
 const onVercel = vercel !== undefined && vercel !== '';
+const namedAdapter = process.env['NEXT_ADAPTER_PATH'];
+const environmentNamesAdapter = namedAdapter !== undefined && namedAdapter !== '';
+
+/**
+ * The documentation is Markdown under `src/content/docs/`, compiled when it is imported: a page is a
+ * module like any other, so `next dev` recompiles one the moment it is saved, and a build carries the
+ * compiled page rather than a Markdown parser or a highlighter (`scripts/docs/`).
+ */
+const DOCS_LOADER = {
+  loader: fileURLToPath(new URL('scripts/docs/loader.cjs', import.meta.url)),
+  options: {
+    siteUrl: 'https://www.stayingupwind.com',
+    contentDir: fileURLToPath(new URL('src/content/docs', import.meta.url)),
+    repositoryPath: 'web-site/src/content/docs',
+  },
+};
 
 const config: NextConfig = {
-  ...(onVercel
+  ...(onVercel || environmentNamesAdapter
     ? {}
     : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+  turbopack: {
+    rules: {
+      // A RegExp, which matches part of the path: Turbopack's project root can be the workspace's,
+      // and a glob is matched against the whole path from there.
+      '*.md': {
+        condition: { path: /(?:^|\/)src\/content\/docs\// },
+        loaders: [DOCS_LOADER],
+        as: '*.js',
+      },
+    },
+  },
+  webpack(webpackConfig: { module: { rules: unknown[] } }) {
+    webpackConfig.module.rules.push({
+      test: /\.md$/u,
+      include: DOCS_LOADER.options.contentDir,
+      use: [DOCS_LOADER],
+      type: 'javascript/auto',
+    });
+    return webpackConfig;
+  },
   experimental: {
     /*
      * The root layout of this site is `app/[locale]/layout.tsx`, because English is served on the

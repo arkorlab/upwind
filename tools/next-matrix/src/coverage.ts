@@ -15,10 +15,18 @@
 /** The patch names more than one of the lists below spells, kept in one place. */
 const FETCH_CACHE_WAIT_UNTIL = 'fetch-cache-wait-until';
 const GRAPH_MANIFESTS = 'graph-manifests';
+const LOAD_MANIFEST = 'load-manifest';
 const RESOURCE_CACHE_BRIDGE = 'resource-cache-bridge';
 const TURBOPACK_RUNTIME = 'turbopack-runtime';
+const WEBPACK_RUNTIME = 'webpack-runtime';
 /** The same runtime chunk's roots, rewritten wherever the runtime is (`patches/turbopack-root.ts`). */
 const TURBOPACK_ROOT = 'turbopack-root';
+/**
+ * Next.js's `"use cache"` wrapper, joined within a request alone (`patches/use-cache-cross-request.ts`).
+ * A build compiles it into a chunk wherever a cached function is, from 16.2 on; it finds deduplication
+ * to rewrite there from 16.3, and in 16.2 is applied and leaves the chunk as it is.
+ */
+const USE_CACHE_CROSS_REQUEST = 'use-cache-cross-request';
 /** The Workflow SDK's QuickJS engine, its WebAssembly shipped compiled (`patches/workflow-quickjs.ts`). */
 const WORKFLOW_QUICKJS = 'workflow-quickjs-wasm';
 /**
@@ -26,6 +34,8 @@ const WORKFLOW_QUICKJS = 'workflow-quickjs-wasm';
  * 16.3, and the Turbopack runtime itself in 16.2 (`patches/wasm-loader.ts`).
  */
 const WASM_LOADER = ['wasm-loader', 'runtime-wasm-loader'] as const;
+/** The file a fixture that configures the adapter itself does it in. */
+const ADAPTER_FILE = 'adapter.mjs';
 
 /** The rewrites that reach Next.js's own package, and so every build of any fixture. */
 const PACKAGE_PATCHES = [
@@ -35,7 +45,7 @@ const PACKAGE_PATCHES = [
   GRAPH_MANIFESTS,
   'hanging-input-abort',
   'instrumentation',
-  'load-manifest',
+  LOAD_MANIFEST,
   'resume-cache-limit',
   'task-timers',
 ] as const;
@@ -51,6 +61,16 @@ const PACKAGE_PATCHES = [
 export type Expected = string | readonly string[];
 
 export interface FixtureCoverage {
+  readonly bundler?: 'webpack';
+  /** A variant may copy another fixture before removing its project instrumentation hook. */
+  readonly sourceFixture?: string;
+  readonly removeOwnInstrumentation?: boolean;
+  /** Replace proxy.go in a copied fixture to exercise an alternate static matcher declaration. */
+  readonly goProxyFile?: string;
+  /** A fixture may configure the built adapter with its own generic host hooks. */
+  readonly adapterFile?: string;
+  /** A dedicated proof: opt in with `--fixture` and use one of these resolved Next.js versions. */
+  readonly proofVersions?: readonly string[];
   /** The physical output in dependency records; omitted for the usual `.next/`. */
   readonly buildDirectory?: string;
   /** Every patch a build of this fixture has to apply, in one Function or the other. */
@@ -71,12 +91,99 @@ export function namesIn(expected: readonly Expected[]): string[] {
   return expected.flatMap((one) => (typeof one === 'string' ? [one] : [...one]));
 }
 
+const NEXT_GO_RC5 = '16.5.0-rc.5';
+const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
+
 export const FIXTURE_COVERAGE = {
+  'next-webpack': {
+    bundler: 'webpack',
+    expected: [WEBPACK_RUNTIME],
+    chunks: [WEBPACK_RUNTIME],
+  },
+  'next-go-proxy': {
+    adapterFile: ADAPTER_FILE,
+    proofVersions: ['16.5.0-rc.6', '16.5.0'],
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-go-proxy-path': {
+    adapterFile: ADAPTER_FILE,
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
+    sourceFixture: 'next-go-proxy',
+    goProxyFile: 'proxy-path.go.fixture',
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-go-routes-single': {
+    sourceFixture: 'next-go-routes',
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-go-routes': {
+    adapterFile: ADAPTER_FILE,
+    proofVersions: [NEXT_GO_RC5, '16.5.0'],
+    expected: GO_ROUTE_PATCHES,
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-rust-routes': {
+    adapterFile: ADAPTER_FILE,
+    proofVersions: ['16.5.0'],
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-rust-routes-single': {
+    sourceFixture: 'next-rust-routes',
+    proofVersions: ['16.5.0'],
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-rust-routes-webpack': {
+    sourceFixture: 'next-rust-routes',
+    adapterFile: ADAPTER_FILE,
+    bundler: 'webpack',
+    proofVersions: ['16.5.0'],
+    expected: [WEBPACK_RUNTIME],
+    chunks: [WEBPACK_RUNTIME],
+  },
+  'next-websocket': {
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'websocket-response'],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'websocket-response'],
+  },
+  'next-edge-instrumentation-baseline': {
+    sourceFixture: 'next-edge-instrumentation',
+    adapterFile: 'adapter-node.mjs',
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-edge-instrumentation': {
+    adapterFile: ADAPTER_FILE,
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-edge-instrumentation-no-own': {
+    sourceFixture: 'next-edge-instrumentation',
+    removeOwnInstrumentation: true,
+    adapterFile: ADAPTER_FILE,
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
   // A real HTTP request through the bundled route and client-reference manifest, from an output
   // beside the project. Unlike the other fixtures, this also exercises the Function in workerd.
   'next-external-output': {
     buildDirectory: '../.next/',
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'external-pages-api-dist'],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-large-prerender-bodies': {
+    proofVersions: ['16.4.5'],
+    adapterFile: ADAPTER_FILE,
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-twoslash': {
+    proofVersions: ['16.4.5'],
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   // Every patch an application reaches without the Workflow SDK: this fixture exists to be the one
@@ -87,6 +194,7 @@ export const FIXTURE_COVERAGE = {
       RESOURCE_CACHE_BRIDGE,
       TURBOPACK_RUNTIME,
       TURBOPACK_ROOT,
+      USE_CACHE_CROSS_REQUEST,
       WASM_LOADER,
       'vercel-og',
       'vercel-og-font',
@@ -99,6 +207,7 @@ export const FIXTURE_COVERAGE = {
       'hanging-input-abort',
       TURBOPACK_RUNTIME,
       TURBOPACK_ROOT,
+      USE_CACHE_CROSS_REQUEST,
       'vercel-og',
       WASM_LOADER,
     ],
@@ -122,6 +231,13 @@ export const FIXTURE_COVERAGE = {
       TURBOPACK_ROOT,
       WORKFLOW_QUICKJS,
     ],
+  },
+  // Two requests for one `"use cache"` entry in one isolate, the second while the first reads it,
+  // against a cache host of the fixture's own: the Function is run in workerd, not only built.
+  'next-use-cache-concurrency': {
+    adapterFile: ADAPTER_FILE,
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, USE_CACHE_CROSS_REQUEST],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, USE_CACHE_CROSS_REQUEST],
   },
 } as const satisfies Readonly<Record<string, FixtureCoverage>>;
 

@@ -788,8 +788,9 @@ describe('the gates a build’s rewrites may reach', () => {
   /**
    * The router resolves the optimizer's own path as the optimizer's where it resolves the names it
    * is handed before its dynamic routes — a request as it comes, one a rule ahead of the filesystem
-   * rewrites — and asks its dynamic routes first of what a rule after the filesystem rewrites: a
-   * catch-all serves the optimizer's path there, and its path behind a trailing slash everywhere.
+   * rewrites — and, before 16.5, asked its dynamic routes first of what a rule after the filesystem
+   * rewrites: a catch-all served the optimizer's path there, which is still counted, and serves its
+   * path behind a trailing slash everywhere.
    */
   it.each([
     ['ahead of the filesystem', 'beforeFiles', '/_next/image?url=https://img.example/a.png', []],
@@ -1361,14 +1362,20 @@ describe('the gate a request is asked of', () => {
 
   /**
    * No page Next.js resolves exactly is found by its name behind a slash where the application
-   * keeps none, so nothing serves such a request as the page; where it keeps one, that is a name.
+   * keeps none and a redirect takes the slash off, so nothing serves such a request as the page;
+   * where it keeps one, or no redirect takes the slash off (`skipTrailingSlashRedirect`), that is a
+   * name the router resolves as the page, and the page's gate is asked of it.
    */
-  it('is the page’s behind a trailing slash only where the application keeps its pages there', () => {
+  it('is the page’s behind a trailing slash wherever the router resolves that as the page', () => {
     const gates = { '/private': 'checker' };
     const slashless = manifestOf(bundleOf({ gates }));
     const slashed = bundleOf({
       gates,
       config: { ...bundleOf().config, trailingSlash: true, skipTrailingSlashRedirect: true },
+    });
+    const unredirected = bundleOf({
+      gates,
+      config: { ...bundleOf().config, skipTrailingSlashRedirect: true },
     });
 
     expect(gateOf(slashless, '/private/')).toBeUndefined();
@@ -1376,6 +1383,27 @@ describe('the gate a request is asked of', () => {
       route: '/private',
       name: 'checker',
     });
+    expect(gateOf(manifestOf(unredirected), '/private/')).toStrictEqual({
+      route: '/private',
+      name: 'checker',
+    });
+  });
+
+  /** The base path's own root takes the slash whatever its last segment reads like (`/docs.v1/`). */
+  it('is the base path root’s behind a slash no redirect takes off, a dotted one too', () => {
+    for (const basePath of ['/docs', '/docs.v1']) {
+      const bundle = bundleOf({
+        gates: { [basePath]: 'checker' },
+        config: { ...bundleOf().config, basePath, skipTrailingSlashRedirect: true },
+        entrypoints: [{ id: '/', kind: 'app-page', pathname: basePath }],
+        prerenders: [],
+        staticFiles: [],
+        routing: { ...bundleOf().routing, dynamicRoutes: [] },
+      });
+      const based = manifestOf(bundle, { spelledPrefix: { basePath } });
+
+      expect(gateOf(based, `${basePath}/`)).toStrictEqual({ route: basePath, name: 'checker' });
+    }
   });
 
   /** A page's payload is a name of its own, which the build writes only where it prerendered it. */
@@ -1424,6 +1452,17 @@ describe('the gate a request for a page’s props is asked of', () => {
   it('is the page’s for its props the edge holds, and for a member’s it does not', () => {
     expect(gateOf(withProps(), today)).toStrictEqual(newsGate);
     expect(gateOf(withProps(), `/_next/data/${BUILD}/news/yesterday.json`)).toStrictEqual(newsGate);
+  });
+
+  it('does not borrow a gated catch-all for the props of an exact ungated page', () => {
+    const manifest = withProps({
+      routes: [routeEntry('/about', { pagesData: { artifact: ARTIFACT } })],
+      gates: { [ALL]: 'checker' },
+      gatedPathnames: {},
+      dynamicRoutes: [{ sourceRegex: '^/(.+?)(?:/)?$', route: ALL, gated: ALL }],
+    });
+
+    expect(gateOf(manifest, `/_next/data/${BUILD}/about.json`)).toBeUndefined();
   });
 
   /** A redirect or a rewrite ahead of the filesystem takes the request elsewhere first. */

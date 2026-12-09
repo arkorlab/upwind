@@ -101,12 +101,25 @@ function narrowerClass(prerender: ClassedPrerender): boolean {
  *
  * Every other prerender is reached through its route's entrypoint — through the dynamic routes,
  * the first that holds of it and lands on a name winning.
+ *
+ * A narrower class is a document (`isDocument`, `documentPrerenders`). Next.js 16.5 classifies a
+ * page's whole Flight payload as it classifies the page (`getRscPrerenderClassification`,
+ * `build/adapter/build-complete.ts`), so the payload beside a shell or a fallback is one too, and
+ * its name — the shell's, `.rsc` added — has as many segments as the route: read as a class, the
+ * payload of every route's own template became a name of its own, which no earlier build named.
+ * The other two kinds read nothing that classification changes — a `_next/data` pathname, and
+ * the route's `parentFallbackMode`, which a member's payload carries as its document does — and
+ * name a payload as they always did.
  */
-export function resolvedByName(prerender: ClassedPrerender, basePath: string): boolean {
+export function resolvedByName<P extends ClassedPrerender>(
+  prerender: P,
+  basePath: string,
+  isDocument: (prerender: P) => boolean,
+): boolean {
   return (
     isPagesDataPathname(basePath, prerender.pathname) ||
     prerender.parentFallbackMode === false ||
-    narrowerClass(prerender)
+    (narrowerClass(prerender) && isDocument(prerender))
   );
 }
 
@@ -136,7 +149,7 @@ export function builtSpellings(pathname: string, basePath: string): string[] {
  * out, Next.js serves a page at both spellings, and the edge serves it at the one the build named
  * it by, as it always did — the spelling without the slash stays the edge's.
  */
-export function keepsTrailingSlash(bundle: DeploymentBundle): boolean {
+export function keepsTrailingSlash(bundle: Pick<DeploymentBundle, 'config'>): boolean {
   const { skipTrailingSlashRedirect, trailingSlash } = bundle.config;
   return trailingSlash && !skipTrailingSlashRedirect;
 }
@@ -151,7 +164,10 @@ export function keepsTrailingSlash(bundle: DeploymentBundle): boolean {
  * Read against the name the build gave the page instead, the redirect `next build` adds for
  * `trailingSlash` claimed every page but the root, and kept all of them off the edge.
  */
-export function requestedPathname(bundle: DeploymentBundle, pathname: string): string {
+export function requestedPathname(
+  bundle: Pick<DeploymentBundle, 'config'>,
+  pathname: string,
+): string {
   if (!keepsTrailingSlash(bundle)) {
     return pathname;
   }
@@ -161,19 +177,26 @@ export function requestedPathname(bundle: DeploymentBundle, pathname: string): s
 
 /**
  * Every spelling the router finds a pathname of the build by: as the build named it, as a request
- * asks for it (`requestedPathname`), and — where the application has `trailingSlash` — with the
- * slash, wherever its last segment names no file. That takes in a shipped file (`/manual/` is the
- * file `/manual`) and a path under `/.well-known`, which Next.js's redirect gives no slash but which
- * its router finds by one all the same, as a page or a file of that name. The router finds them so
- * whether or not the build writes the redirect: `skipTrailingSlashRedirect` leaves the page named
- * without the slash, and the router still finds it by both spellings.
+ * asks for it (`requestedPathname`), and — where the application has `trailingSlash`, or no redirect
+ * takes the slash off (`skipTrailingSlashRedirect`) — with the slash, wherever its last segment
+ * names no file. That takes in a shipped file (`/manual/` is the file `/manual`) and a path under
+ * `/.well-known`, which Next.js's redirect gives no slash but which its router finds by one all the
+ * same, as a page or a file of that name: it looks a path up without its trailing slash (`getItem`,
+ * `server/lib/router-utils/filesystem.ts`). The runtime hands its router the same spellings
+ * (`routerPathnames`), and what the edge holds of a route — the gate it asks, the Function it sends
+ * a request to, what it serves by name — is found by these: a spelling the router resolves and
+ * these leave out would reach a gated page with no gate asked. The base path's own root takes the
+ * slash whatever its last segment reads like, as `requestedPathname` gives it.
  */
-export function routerSpellings(bundle: DeploymentBundle, pathname: string): string[] {
+export function routerSpellings(
+  bundle: Pick<DeploymentBundle, 'config'>,
+  pathname: string,
+): string[] {
+  const { basePath, skipTrailingSlashRedirect, trailingSlash } = bundle.config;
   const takesSlash =
-    bundle.config.trailingSlash &&
-    namesNoFile(pathname) &&
-    !isTemplate(pathname) &&
-    !pathname.endsWith('/');
+    (trailingSlash || skipTrailingSlashRedirect) &&
+    ((basePath !== '' && pathname === basePath) ||
+      (namesNoFile(pathname) && !isTemplate(pathname) && !pathname.endsWith('/')));
   return [
     ...new Set([
       pathname,

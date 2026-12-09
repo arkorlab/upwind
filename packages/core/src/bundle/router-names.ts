@@ -1,5 +1,6 @@
 import { builtNameOf } from '../manifest/built-names.ts';
 import { decodedPath } from '../manifest/pages-data-prefix.ts';
+import { type DocumentCandidate, documentPrerenders } from './documents.ts';
 import { resolvedByName } from './spelling.ts';
 
 /**
@@ -8,19 +9,23 @@ import { resolvedByName } from './spelling.ts';
  * router to where it lands a request (`gate-routes.ts`): the two read a build alike.
  */
 
-/** A prerender, as far as whether the router resolves it by name (`resolvedByName`). */
-type NamedPrerender = Parameters<typeof resolvedByName>[0];
+/**
+ * A prerender, as far as whether the router resolves it by name (`resolvedByName`) and whether it
+ * is a document (`documentPrerenders`).
+ */
+type NamedPrerender = DocumentCandidate & Parameters<typeof resolvedByName>[0];
 
 /** What of a build names what its router resolves exactly. */
-export interface RouterNamed {
+export interface RouterNamed<P extends NamedPrerender = NamedPrerender> {
   readonly config: {
     readonly basePath: string;
     readonly trailingSlash: boolean;
+    readonly skipTrailingSlashRedirect?: boolean | undefined;
     readonly i18n?: { readonly locales: readonly string[] } | null | undefined;
     readonly images?: { readonly path: string } | undefined;
   };
-  readonly entrypoints: readonly { readonly pathname: string }[];
-  readonly prerenders: readonly NamedPrerender[];
+  readonly entrypoints: readonly { readonly pathname: string; readonly kind: string }[];
+  readonly prerenders: readonly P[];
   readonly staticFiles: readonly { readonly pathname: string }[];
 }
 
@@ -44,19 +49,26 @@ function takesTrailingSlash(pathname: string): boolean {
 
 /**
  * The pages named with a trailing slash that are the page without it: every page that takes one,
- * where the application keeps its pages there; and, in an application with `i18n` that does not,
- * the root of each locale. `@next/routing` routes the application's root as `/<locale>/`, the
- * default locale put in front of the root's own slash, and Next.js serves `/<locale>/` as that
- * locale's root when no redirect takes the slash off first (`internalRedirect`).
+ * where the application keeps its pages there, or where no redirect takes the slash off
+ * (`skipTrailingSlashRedirect`): Next.js's router looks a path up without its trailing slash
+ * (`getItem`, `server/lib/router-utils/filesystem.ts`), so with no redirect ahead of it a page is
+ * found at both spellings, where `@next/routing` matches only the one it is handed. The base path's
+ * own root takes one whatever its last segment reads like (`/docs.v1/`), as a request asks for it
+ * (`requestedPathname`). And, in an
+ * application with `i18n` that does neither, the root of each locale. `@next/routing` routes the
+ * application's root as `/<locale>/`, the default locale put in front of the root's own slash, and
+ * Next.js serves `/<locale>/` as that locale's root when no redirect takes the slash off first
+ * (`internalRedirect`).
  */
 function slashSpellingsOf(
   config: RouterNamed['config'],
   named: readonly string[],
 ): Map<string, string> {
-  if (config.trailingSlash) {
+  if (config.trailingSlash || config.skipTrailingSlashRedirect === true) {
+    const root = config.basePath === '' ? undefined : config.basePath;
     return new Map(
       named
-        .filter((pathname) => takesTrailingSlash(pathname))
+        .filter((pathname) => pathname === root || takesTrailingSlash(pathname))
         .map((pathname) => [`${pathname}/`, pathname] as const),
     );
   }
@@ -76,12 +88,18 @@ function slashSpellingsOf(
  * name (`resolvedByName`): naming one makes it the route a request resolves to, which is not the
  * route the build filed its shell under, and the runtime puts that back (`renderedBy`), so a member
  * of a closed route is still served from its shell and resumed rather than rendered whole.
+ *
+ * `isDocument` is the build's own reading of which outputs are documents, which a caller that has
+ * one already — the runtime, which files its shells by it — hands in rather than read it again.
  */
-export function routerPathnames(build: RouterNamed): RouterNames {
+export function routerPathnames<P extends NamedPrerender>(
+  build: RouterNamed<P>,
+  isDocument: (prerender: P) => boolean = documentPrerenders(build.prerenders, build.entrypoints),
+): RouterNames {
   const named = [
     ...build.entrypoints.map((entry) => entry.pathname),
     ...build.prerenders
-      .filter((prerender) => resolvedByName(prerender, build.config.basePath))
+      .filter((prerender) => resolvedByName(prerender, build.config.basePath, isDocument))
       .map((prerender) => prerender.pathname),
     ...build.staticFiles.map((file) => file.pathname),
   ];

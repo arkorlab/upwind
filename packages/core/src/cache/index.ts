@@ -1,3 +1,16 @@
+/** Thirty minutes for an authority-confirmed, individually purgeable document copy. */
+export const EXTENDED_RECORD_COPY_MS = 1_800_000;
+
+export {
+  compactCacheArtifact,
+  compactPackArtifact,
+  createRepairStorageNamespace,
+  createRepairStorageRef,
+  isRepairStorageRef,
+  REPAIR_STORAGE_REF_LENGTH,
+  type RepairArtifactTuple,
+  type RepairPackArtifactTuple,
+} from './artifact-locator.ts';
 export { publicArtifactRef, publicOutputSnapshot } from './artifacts.ts';
 export {
   evaluateFreshness,
@@ -43,6 +56,8 @@ export {
   tagKindOf,
 } from './keys.ts';
 export {
+  COMPACT_PACK_SCHEMA_VERSION,
+  isSupportedPackSchemaVersion,
   type DecodedGenerationPack,
   decodeGenerationPack,
   type DecodeGenerationPackResult,
@@ -135,3 +150,11 @@ export {
   UNKNOWN_DEADLINE,
   UNKNOWN_DURATION,
 } from './timing.ts';
+
+export {
+  staticPageHeadersAllowSharing,
+  staticPageDataHeadersAllowSharing,
+  staticPageHasNoTransform,
+} from './static-pages.ts';
+
+export { STATIC_PAGES_FALLBACK_PRIVACY, type StaticPagePrivacy } from './static-page-version.ts';

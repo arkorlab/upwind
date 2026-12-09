@@ -8,8 +8,18 @@ import {
 } from '@stayingupwind/core/paas';
 import {
   BYPASS_QUERY_PREFIXES,
+  compiledBoundedHtmlLimitedBots,
+  defersMetadata,
   isBotUserAgent,
   isHtmlLimitedBotUserAgent,
+  isNextOwnList,
+  longestAffordable,
+  MAX_TESTED_USER_AGENT_LENGTH,
+  NEXT_ROUTER_PREFETCH_HEADER,
+  NEXT_ROUTER_STATE_TREE_HEADER,
+  patternCost,
+  runsBoundedHtmlLimitedBots,
+  unsafeSourcePatternReason,
 } from '@stayingupwind/core/request';
 
 import type { ServedObservation } from './cache/host.ts';
@@ -23,6 +33,7 @@ import type { ServedObservation } from './cache/host.ts';
  */
 
 const RSC_HEADER = 'rsc';
+const USER_AGENT_HEADER = 'user-agent';
 
 /** The headers the edge adds for the Function's own use; Next.js never sees them. */
 export function stripPlatformHeaders(headers: Headers): Headers {
@@ -72,24 +83,127 @@ export function initUrlOf(request: Request): string {
 }
 
 /**
- * The path and query a resume renders for, with the query keys Next.js reads its own route
- * parameters from (`nxtPorgSlug`) left out. The edge sends a class shell's member by its own
- * path, and the parameters come from that path: a key smuggled into the query is not given the
- * chance to compete with it.
+ * Where a key of a query may begin with one of `BYPASS_QUERY_PREFIXES`, read off a URL or its query
+ * as text: after a `?` or a `&`, each letter spelled as it is or escaped, which the query's parser
+ * reads back as the same letter (`%6ExtPid` is `nxtPid`). Wider than the prefixes — in either case of
+ * each letter, after any `?` or `&` of the text, a path's own among them — and never narrower: what it
+ * finds is judged key by key (`isRouteParameterKey`).
+ */
+const ROUTE_PARAMETER_KEY_START = /[&?](?:n|%6e)(?:x|%78)(?:t|%74)(?:[ip]|%49|%50)/iu;
+
+/**
+ * Whether Next.js reads `key` as its own rather than the application's: a route parameter
+ * (`nxtPorgSlug`) or an interception marker (`nxtI…`), which a handler Next.js's own server does not
+ * wrap takes its route parameters from, over what its path matches (`normalizeQueryParams`, in
+ * `RouteModule.prepare`) — what routing writes into a dynamic route's destination for them. The
+ * prefix alone is an ordinary key, as Next.js reads it (`normalizeNextQueryParam`).
+ */
+export function isRouteParameterKey(key: string): boolean {
+  return BYPASS_QUERY_PREFIXES.some(
+    (prefix) => key.length > prefix.length && key.startsWith(prefix),
+  );
+}
+
+/**
+ * The key of one pair of a query (`name=value`), as Next.js reads it: by the query's own parser,
+ * handed the pair behind a `&`, which it skips, so that a `?` the pair begins with stays the key's
+ * own, as it does within a query.
+ */
+function keyOf(pair: string): string {
+  return new URLSearchParams(`&${pair}`).keys().next().value ?? '';
+}
+
+/**
+ * Take the keys Next.js reads as its own (`isRouteParameterKey`) out of `url`'s query, and say
+ * whether there were any. Every other pair stays where it was, spelled as it was.
+ *
+ * They are routing's to write: a dynamic route names its parameters in the query it hands the
+ * route's handler (`?nxtPid=$nxtPid`), and the handler reads them from there. Next.js fixed the
+ * same keys sent by a client (GHSA-492v-c6pp-mqqv) only for the requests its own server routes, so
+ * a client's are not handed on here: a page's parameters are the ones routing matched from its
+ * path. Only a query that may hold one (`ROUTE_PARAMETER_KEY_START`) is split into its pairs; any
+ * other is left as it is, unparsed.
+ *
+ * What is kept is set behind a `?` of its own: the URL takes one leading `?` off whatever it is set
+ * to, and handed the pairs alone, it took the one a first pair began with — a pair that is no route
+ * parameter (`?nxtPid`, a key of its own, after the query's own `?`) came back as one (`nxtPid`).
+ */
+export function dropRouteParameterKeys(url: URL): boolean {
+  const { search } = url;
+  if (!ROUTE_PARAMETER_KEY_START.test(search)) {
+    return false;
+  }
+  const pairs = search.slice(1).split('&');
+  const kept = pairs.filter((pair) => !isRouteParameterKey(keyOf(pair)));
+  if (kept.length === pairs.length) {
+    return false;
+  }
+  url.search = kept.length === 0 ? '' : `?${kept.join('&')}`;
+  return true;
+}
+
+/**
+ * What a request is handled with (`input`), its request without the keys of its query Next.js reads
+ * as its own (`dropRouteParameterKeys`): a copy of both where the query held one, and `input` itself
+ * otherwise — as for every request an application's own links make, which is neither parsed nor
+ * copied (`ROUTE_PARAMETER_KEY_START`, read off the request's URL).
+ *
+ * What a handler is told the client asked for (`initURL`) follows, where it is the request's own
+ * URL: an image's source is told the URL it is asked by (`sourceInput`), and kept as it was, that
+ * still held a key the request no longer did.
+ */
+export function withoutRouteParameterKeys<
+  T extends { readonly request: Request; readonly initURL?: string },
+>(input: T): T {
+  const href = input.request.url;
+  if (!ROUTE_PARAMETER_KEY_START.test(href)) {
+    return input;
+  }
+  const url = new URL(href);
+  if (!dropRouteParameterKeys(url)) {
+    return input;
+  }
+  const request = new Request(url, input.request);
+  return input.initURL === href
+    ? { ...input, request, initURL: request.url }
+    : { ...input, request };
+}
+
+/**
+ * The path and query a resume renders for, without the keys Next.js reads its own route parameters
+ * from (`dropRouteParameterKeys`). The edge sends a class shell's member by its own path, and the
+ * parameters come from that path.
  */
 export function resumeUrl(request: Request): string {
   const url = new URL(request.url);
-  const smuggled = [...url.searchParams.keys()].filter((key) =>
-    BYPASS_QUERY_PREFIXES.some((prefix) => key.startsWith(prefix)),
-  );
-  for (const key of smuggled) {
-    url.searchParams.delete(key);
-  }
+  dropRouteParameterKeys(url);
   return `${url.pathname}${url.search}`;
 }
 
 export function isRscRequest(request: Request): boolean {
   return request.headers.get(RSC_HEADER) === '1';
+}
+
+/** A navigation whose segments are cached and whose router asks for only the page's head. */
+export function isMetadataOnlyRscRequest(
+  request: Request,
+  prefetchHeader = NEXT_ROUTER_PREFETCH_HEADER,
+): boolean {
+  if (!isRscRequest(request) || request.headers.has(prefetchHeader)) {
+    return false;
+  }
+  const tree = request.headers.get(NEXT_ROUTER_STATE_TREE_HEADER);
+  // Ordinary navigations keep their existing path without decoding or parsing the router state.
+  if (tree?.includes('metadata-only') !== true) {
+    return false;
+  }
+  try {
+    const state: unknown = JSON.parse(decodeURIComponent(tree));
+    return Array.isArray(state) && state[3] === 'metadata-only';
+  } catch {
+    // Next.js still validates malformed router state when the usual path invokes its handler.
+    return false;
+  }
 }
 
 /** The pathname a shell's RSC twins hang off: the build names the root's `/index`. */
@@ -101,22 +215,55 @@ export function hasBody(method: string): boolean {
   return method !== 'GET' && method !== 'HEAD';
 }
 
-/** `htmlLimitedBots` compiled, by its pattern: one application's, for every request it serves. */
-const compiledBots = new Map<string, RegExp | undefined>();
+interface CompiledBotsEntry {
+  readonly invalid?: true;
+  readonly regex: RegExp | undefined;
+  readonly maxLength: number;
+  /** Whether `regex` is the pattern simplified to a shape bounded at any length the edge judges. */
+  readonly bounded?: true;
+}
 
-function botsRegexOf(pattern: string): RegExp | undefined {
-  if (!compiledBots.has(pattern)) {
-    let regex: RegExp | undefined;
-    try {
-      // Compiled as Next.js compiles it, case-insensitive and without the unicode flag.
-      // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp
-      regex = new RegExp(pattern, 'i');
-    } catch {
-      regex = undefined;
-    }
-    compiledBots.set(pattern, regex);
+/** `htmlLimitedBots` compiled with its bounded User-Agent length, cached per pattern. */
+const botsByPattern = new Map<string, CompiledBotsEntry>();
+
+function compileBotsPattern(pattern: string): RegExp | undefined {
+  try {
+    // Compiled as Next.js compiles it, case-insensitive and without the unicode flag.
+    // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp
+    return new RegExp(pattern, 'i');
+  } catch {
+    return undefined;
   }
-  return compiledBots.get(pattern);
+}
+
+function buildBotsEntry(pattern: string): CompiledBotsEntry {
+  const rawRegex = compileBotsPattern(pattern);
+  if (rawRegex === undefined) {
+    return { invalid: true, regex: undefined, maxLength: 0 };
+  }
+  if (unsafeSourcePatternReason(pattern, ['i']) !== undefined) {
+    return { regex: undefined, maxLength: 0 };
+  }
+  const cost = patternCost(pattern, 'i', false);
+  const affordable = Math.max(0, longestAffordable(cost));
+  const maxLength = runsBoundedHtmlLimitedBots(pattern)
+    ? MAX_TESTED_USER_AGENT_LENGTH
+    : Math.min(MAX_TESTED_USER_AGENT_LENGTH, affordable);
+  const bounded = compiledBoundedHtmlLimitedBots(pattern);
+  return {
+    regex: bounded ?? rawRegex,
+    maxLength,
+    ...(bounded !== undefined && { bounded: true }),
+  };
+}
+
+function botsEntryOf(pattern: string): CompiledBotsEntry {
+  let entry = botsByPattern.get(pattern);
+  if (entry === undefined) {
+    entry = buildBotsEntry(pattern);
+    botsByPattern.set(pattern, entry);
+  }
+  return entry;
 }
 
 /**
@@ -124,17 +271,77 @@ function botsRegexOf(pattern: string): RegExp | undefined {
  * application's `htmlLimitedBots` names, tested as Next.js tests it — case-insensitive, anywhere in
  * the value (`shouldServeStreamingMetadata`, `server/lib/streaming-metadata.ts`) — or one on
  * Next.js's own list when the build recorded no pattern, or an empty one, which Next.js reads as
- * none (`htmlLimitedBots || HTML_LIMITED_BOT_UA_RE_STRING`) rather than as naming everyone.
+ * none (`htmlLimitedBots || HTML_LIMITED_BOT_UA_RE_STRING`) rather than as naming everyone. That
+ * list, recorded in either version's spelling (`isNextOwnList`), is read without being compiled.
  */
 export function wantsBlockingMetadata(request: Request, pattern: string | undefined): boolean {
-  const userAgent = request.headers.get('user-agent');
+  const userAgent = request.headers.get(USER_AGENT_HEADER);
   if (userAgent === null || userAgent === '') {
     return false;
   }
-  if (pattern === undefined || pattern === '') {
+  if (pattern === undefined || pattern === '' || isNextOwnList(pattern)) {
     return isHtmlLimitedBotUserAgent(userAgent);
   }
-  return botsRegexOf(pattern)?.test(userAgent) ?? false;
+  const entry = botsEntryOf(pattern);
+  if (entry.invalid === true) {
+    return false;
+  }
+  if (userAgent.length > entry.maxLength) {
+    return true;
+  }
+  return entry.regex?.test(userAgent) ?? false;
+}
+
+/**
+ * The longest user agent Next.js 16.5 judges at all: a longer one it takes for no bot, and streams
+ * to (`isOversizedUserAgent`, `shared/lib/router/utils/is-bot.ts`).
+ */
+const MAX_JUDGED_USER_AGENT_LENGTH = 1024;
+
+/**
+ * Whether Next.js 16.5 sends this visitor blocking metadata, as it judges that
+ * (`shouldServeStreamingMetadata`, `server/lib/streaming-metadata.ts`): an agent the application's
+ * `htmlLimitedBots` names, tested case-insensitively anywhere in it, or Next.js's own list where the
+ * build recorded none — but never an agent that is empty or longer than
+ * `MAX_JUDGED_USER_AGENT_LENGTH`, which it takes for no bot at all.
+ *
+ * What a deployment whose build serves such visitors the stored document asks
+ * (`htmlLimitedBotPrerenders`): the page is rendered whole for one only where the document went out
+ * without its metadata, and only for an agent Next.js itself would render it whole for. The edge
+ * passes on more than that — an agent past its own bound is taken for one the list names — and is
+ * answered here as Next.js would answer it. Its list is one the edge runs, which the build declared
+ * the capability under alone, so it is the bounded simplification of the pattern that is run; a
+ * list that somehow is not is judged as `wantsBlockingMetadata` judges it, past its own bound.
+ */
+export function namesHtmlLimitedBot(request: Request, pattern: string | undefined): boolean {
+  const userAgent = request.headers.get(USER_AGENT_HEADER);
+  if (userAgent === null || userAgent === '' || userAgent.length > MAX_JUDGED_USER_AGENT_LENGTH) {
+    return false;
+  }
+  if (pattern === undefined || pattern === '' || isNextOwnList(pattern)) {
+    return isHtmlLimitedBotUserAgent(userAgent);
+  }
+  const entry = botsEntryOf(pattern);
+  if (entry.invalid === true) {
+    return false;
+  }
+  if (entry.bounded !== true && userAgent.length > entry.maxLength) {
+    return true;
+  }
+  return entry.regex?.test(userAgent) ?? false;
+}
+
+/** Whether a stored document is withheld from the visitor, of the headers it was stored with. */
+export type Withheld = (stored: Readonly<Record<string, unknown>> | undefined) => boolean;
+
+/**
+ * Who a stored document is withheld from, on a deployment that serves the stored document to the
+ * visitors `htmlLimitedBots` names (`htmlLimitedBotPrerenders`): one that went out without its
+ * metadata (`defersMetadata`), from a visitor Next.js sends blocking metadata to
+ * (`namesHtmlLimitedBot`) — asked in that order, so that the list is run only of such a document.
+ */
+export function withheldFrom(request: Request, pattern: string | undefined): Withheld {
+  return (stored) => defersMetadata(stored) && namesHtmlLimitedBot(request, pattern);
 }
 
 /**
@@ -144,7 +351,7 @@ export function wantsBlockingMetadata(request: Request, pattern: string | undefi
  * application may answer with a list of its own; this one Next.js decides alone.
  */
 export function isCrawler(request: Request): boolean {
-  const userAgent = request.headers.get('user-agent');
+  const userAgent = request.headers.get(USER_AGENT_HEADER);
   return userAgent !== null && userAgent !== '' && isBotUserAgent(userAgent);
 }
 

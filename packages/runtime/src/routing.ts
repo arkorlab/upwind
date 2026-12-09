@@ -11,14 +11,23 @@ import {
   isPagesDataRequestPath,
   type Route,
 } from '@stayingupwind/core/bundle';
-import { HEADER_RULES_LEFT_HEADER, ORIGINAL_URL_HEADER } from '@stayingupwind/core/paas';
-import { NEXT_DATA_HEADER, NULL_BODY_STATUSES } from '@stayingupwind/core/request';
+import {
+  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  HEADER_RULES_AFTER_HEADER,
+  HEADER_RULES_LEFT_HEADER,
+  ORIGINAL_URL_HEADER,
+} from '@stayingupwind/core/paas';
+import { NEXT_DATA_HEADER, NULL_BODY_STATUSES, redirectAnswer } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
-import { edgeJudgesHeaderRules, stripPlatformHeaders } from './incoming.ts';
+import { markedDestinations } from './destination-hosts.ts';
+import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
 import { escapedNameOf, namesWithSpellings, prerenderedName } from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
+import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
+import { withHeadersChanged, withStatus } from './reframe.ts';
+import { renderQuery, withRouteParameters } from './render-query.ts';
 import {
   AFTER_FILES,
   BEFORE_FILES,
@@ -26,9 +35,11 @@ import {
   FALLBACK,
   markedRewrites,
 } from './rewritten-path.ts';
-import { routeQuery } from './route-parameters.ts';
+import { appRouteParameters, routeQuery, spelledParameters } from './route-parameters.ts';
+import { withRoutingHeaders } from './routing-headers.ts';
+import { routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
-import { entrypointKindOf, type Store } from './store.ts';
+import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
 /**
  * The bundle's routing tables in the shape `@next/routing` takes, what it hands back, and what
@@ -61,32 +72,6 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
 
 export type RoutingTables = ResolveRoutesParams['routes'];
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
-
-/** The bundle's routes carry optional fields as `undefined`; the router wants them absent. */
-function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
-  return routes.map((route) => {
-    const out: RoutingRoute = { sourceRegex: route.sourceRegex };
-    if (route.destination !== undefined) out.destination = route.destination;
-    if (route.headers !== undefined) out.headers = route.headers;
-    if (route.has !== undefined) out.has = route.has.map((has) => routingHas(has));
-    if (route.missing !== undefined) out.missing = route.missing.map((has) => routingHas(has));
-    if (route.status !== undefined) out.status = route.status;
-    return out;
-  });
-}
-
-function routingHas(
-  has: NonNullable<Route['has']>[number],
-): NonNullable<RoutingRoute['has']>[number] {
-  if (has.type === 'host') {
-    return { type: 'host', value: has.value ?? '' };
-  }
-  return {
-    type: has.type,
-    key: has.key ?? '',
-    ...(has.value !== undefined && { value: has.value }),
-  };
-}
 
 type RoutingI18n = NonNullable<Parameters<typeof resolveRoutes>[0]['i18n']>;
 
@@ -141,22 +126,21 @@ export function routedHeaders(request: Request, url: URL, basePath: string): Hea
 }
 
 /**
- * Whether a rule is a redirect `next build` writes itself: one that gives a path the trailing slash
- * the application keeps, or takes away the one it does not. Its routes manifest marks them
- * `internal`, and the routing it hands an adapter marks them `priority` — as it does a header rule
- * of its own (`Service-Worker-Allowed`), which is not one of them and stays where it is.
- */
-function isInternal(route: Route): boolean {
-  return route.priority === true && route.status !== undefined;
-}
-
-/**
  * Whether a rule ahead of the middleware only sets headers: one that neither answers nor rewrites,
  * as core reads the same list (`beforeFilesPhases`). Every rule of `next.config`'s `headers` is one,
  * and so is a header rule `next build` writes itself.
  */
 function isHeaderRule(route: Route): boolean {
   return route.status === undefined && route.destination === undefined;
+}
+
+/**
+ * A table's rules in the shape `@next/routing` takes, each carrying the platform's marks: where a
+ * rewrite went (`markedRewrites`), and which rule put something of the request in the host it sends
+ * a request to (`markedDestinations`).
+ */
+function marked(routes: readonly Route[], table: number): RoutingRoute[] {
+  return markedDestinations(markedRewrites(routingRoutes(routes), table), table);
 }
 
 /**
@@ -175,8 +159,9 @@ function isHeaderRule(route: Route): boolean {
  * Without the header rules ahead of the middleware either, where the edge judged them itself
  * (`skipHeaderRules`, `edgeJudgesHeaderRules`): Next.js judges them on the request as the client
  * sent it, and this one comes as the middleware the edge ran left it. The redirects ahead of the
- * middleware stay: the edge runs the middleware for a path one of them claims as well, and where the
- * middleware leaves the path as it was, the redirect is the one Next.js makes there.
+ * middleware stay: where the edge ran the middleware for a path one of them claims, and the
+ * middleware left the path as it was, the redirect is the one Next.js makes there. Where routing runs
+ * the middleware itself, it does not run it for a request one of them claims (`claimedAhead`).
  */
 export function routingTables(
   store: Store,
@@ -185,42 +170,42 @@ export function routingTables(
   skipHeaderRules: boolean,
 ): RoutingTables {
   const { routing, config } = store.manifest;
-  const internalLeftOut =
-    (config.i18n !== null && config.i18n !== undefined) ||
-    isPagesDataRequestPath(config.basePath, url.pathname);
-  const ahead = routing.beforeMiddleware.filter(
-    (route) => !(internalLeftOut && isInternal(route)) && !(skipHeaderRules && isHeaderRule(route)),
-  );
+  const internalLeftOut = ownRulesLeftOut(config, url);
+  const ahead =
+    internalLeftOut || skipHeaderRules
+      ? routing.beforeMiddleware.filter((route) => {
+          return (
+            !(internalLeftOut && isInternal(route)) && !(skipHeaderRules && isHeaderRule(route))
+          );
+        })
+      : routing.beforeMiddleware;
   return {
-    beforeMiddleware: markedRewrites(routingRoutes(ahead), BEFORE_MIDDLEWARE),
+    beforeMiddleware: marked(ahead, BEFORE_MIDDLEWARE),
     middlewareMatchers: skipMiddleware ? [] : routingRoutes(routing.middlewareMatchers),
-    beforeFiles: markedRewrites(routingRoutes(routing.beforeFiles), BEFORE_FILES),
-    afterFiles: markedRewrites(routingRoutes(routing.afterFiles), AFTER_FILES),
+    beforeFiles: marked(routing.beforeFiles, BEFORE_FILES),
+    afterFiles: marked(routing.afterFiles, AFTER_FILES),
     dynamicRoutes: routingRoutes(store.dynamicRoutes),
     onMatch: routingRoutes(routing.onMatch),
-    fallback: markedRewrites(routingRoutes(routing.fallback), FALLBACK),
+    fallback: marked(routing.fallback, FALLBACK),
     shouldNormalizeNextData: routing.shouldNormalizeNextData,
   };
 }
 
 /**
- * The headers routing decided a response carries — `next.config` header rules, what the
- * middleware set — added to the response that was produced. Cookies accumulate; anything else
- * routing said wins over what the handler said, as it does on Next.js's own server.
+ * Record which fields routing set after the rules the edge judged. Called after the existing
+ * routing await, before any handler answers or a route is handed to another Function. Even an
+ * empty routing result owns the marker, so a handler cannot claim its own fields came later.
+ * Only the names and cookie count of fields routing already collected are visited; no rules
+ * are judged again, and no header values are copied into the protocol.
  */
-export function withRoutingHeaders(response: Response, added: Headers | undefined): Response {
-  if (added === undefined) {
-    return response;
-  }
-  const headers = new Headers(response.headers);
-  for (const [name, value] of added) {
-    if (name === 'set-cookie') {
-      headers.append(name, value);
-    } else {
-      headers.set(name, value);
-    }
-  }
-  return new Response(response.body, { status: response.status, headers });
+export function noteLaterHeaderRules(routed: ResolveRoutesResult, judged: boolean): void {
+  if (!judged) return;
+  const headers = routed.resolvedHeaders ?? new Headers();
+  routed.resolvedHeaders = headers;
+  headers.delete(HEADER_RULES_AFTER_HEADER);
+  headers.delete(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER);
+  headers.set(HEADER_RULES_AFTER_HEADER, [...headers.keys()].join(','));
+  headers.set(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER, String(headers.getSetCookie().length));
 }
 
 /**
@@ -234,9 +219,9 @@ export function withHeaderRulesLeft(request: Request, response: Response): Respo
   if (!edgeJudgesHeaderRules(request.headers) || misdirectedTo(response) !== undefined) {
     return response;
   }
-  const headers = new Headers(response.headers);
-  headers.set(HEADER_RULES_LEFT_HEADER, '1');
-  return new Response(response.body, { status: response.status, headers });
+  return withHeadersChanged(response, (headers) => {
+    headers.set(HEADER_RULES_LEFT_HEADER, '1');
+  });
 }
 
 /**
@@ -273,13 +258,17 @@ export function withRewriteStatus(
     return response;
   }
   if (!NULL_BODY_STATUSES.has(status)) {
-    return new Response(response.body, { status, headers: response.headers });
+    return withStatus(response, status, response.body);
   }
   releaseStream(response.body, 'rewrite status: no body');
-  return new Response(null, { status, headers: response.headers });
+  return withStatus(response, status, null);
 }
 
-/** A redirect routing decided, whether from a rule or the middleware, with everything else it set. */
+/**
+ * A redirect routing decided, whether from a rule or the middleware, with everything else it set,
+ * answered as Next.js's server answers it (`redirectAnswer`): its destination for a body, and on a
+ * permanent redirect a `Refresh` as well.
+ */
 export function redirectResponse(
   url: string,
   status: number,
@@ -287,7 +276,7 @@ export function redirectResponse(
 ): Response {
   const out = new Headers(headers);
   out.set('location', url);
-  return new Response(null, { status, headers: out });
+  return redirectAnswer(url, status, out);
 }
 
 type Config = Store['manifest']['config'];
@@ -546,22 +535,20 @@ function isTemplate(pathname: string): boolean {
   return pathname.includes('[');
 }
 
-/** What `@next/routing` writes into a dynamic route's destination for its parameters. */
-const ROUTE_PARAM_PREFIXES = ['nxtP', 'nxtI'];
-/** The Pages Router's kinds of route, whose `query` holds the parameters a rewrite named. */
-const PAGES_ROUTER: ReadonlySet<string> = new Set(['pages', 'pages-api']);
-
 /**
  * The route a rewrite landed on, where `@next/routing` let a dynamic route claim a page of the
  * build's own.
  *
- * After a `next.config` rewrite, `@next/routing` asks its dynamic routes before the pathnames the
- * build named (`checkDynamicRoutes` ahead of `matchesPathname`, in its `afterFiles` and `fallback`
- * phases; the latest canary too). Next.js's own router looks the rewritten path up in the
- * filesystem first, and only then among the dynamic routes. So a rewrite of `/rewrite-1` to
- * `/ssr-page` was answered by `pages/[id].js`, which matches `/ssr-page` as well. A path that names
- * a page of its own — an entrypoint, or a file the build wrote for a page — is that page, and the
- * parameters the dynamic route wrote into the query are no parameters of it.
+ * After a `next.config` rewrite, Next.js's own router looks the rewritten path up in the filesystem
+ * first, and only then among the dynamic routes. Before 16.5, `@next/routing` asked its dynamic
+ * routes first (`checkDynamicRoutes` ahead of `matchesPathname`, in its `afterFiles` and `fallback`
+ * phases), so a rewrite of `/rewrite-1` to `/ssr-page` was answered by `pages/[id].js`, which
+ * matches `/ssr-page` as well. From 16.5 it looks the path up by name first (vercel/next.js#101934),
+ * but by the names it is handed as they are, where Next.js's filesystem check finds a page decoded
+ * as well (`getItem`): a path a rewrite spells as none of them — escaped otherwise than the runtime
+ * spells a name (`namesWithSpellings`) — still lands on a dynamic route that matches it. A path that
+ * names a page of its own — an entrypoint, or a file the build wrote for a page — is that page, and
+ * the parameters the dynamic route wrote into the query are no parameters of it.
  */
 export function landedRoute(
   store: Store,
@@ -582,9 +569,7 @@ export function landedRoute(
     return { route, target };
   }
   const query = Object.fromEntries(
-    Object.entries(target.query).filter(([key]) =>
-      ROUTE_PARAM_PREFIXES.every((prefix) => !key.startsWith(prefix)),
-    ),
+    Object.entries(target.query).filter(([key]) => !isRouteParameterKey(key)),
   );
   return { route: page, target: { ...target, query } };
 }
@@ -600,8 +585,8 @@ export function landedRoute(
  * under is named off the route itself either way (`resolvedPathname`, in `RouteModule.prepare`).
  *
  * A `next.config` rewrite the handler applies again itself, to that URL (`handleRewrites`, in
- * `RouteModule.prepare`), so it is handed that URL as it came — an App Router route with the
- * route's parameters after it (`withRouteParameters`). A middleware's it cannot, so the path asked
+ * `RouteModule.prepare`), so it is handed that URL as it came — with the route's parameters after
+ * it (`withRouteParameters`). A middleware's it cannot, so the path asked
  * for comes with the query routing ended on: what the middleware added, and the route's
  * parameters, which the handler takes from the query and leaves out of `req.url` (`nxtP…`,
  * `normalizeCdnUrl`) — "deployed proxies include query values added while resolving rewrites in
@@ -611,13 +596,19 @@ export function landedRoute(
  * A member of a route the build closed resolves by its own name, which names no entrypoint: the
  * route it was built from does, and that is the page whose handler is asked.
  */
-function handlerUrl(
-  store: Store,
-  route: string,
-  target: NonNullable<ResolveRoutesResult['invocationTarget']>,
-  asked: Asked,
-): string {
-  const routed = `${target.pathname}${queryString(target.query)}`;
+type Target = NonNullable<ResolveRoutesResult['invocationTarget']> & { separated?: true };
+
+function handlerUrl(store: Store, route: string, target: Target, asked: Asked): string {
+  // A catch-all with an escaped slash is handed over as metadata, preserving its segment
+  // boundaries. A prefixed query would override those arrays after decoding and splitting them
+  // (RouteModule.prepare), so no route parameter is duplicated there for this render.
+  const targetQuery =
+    target.separated === true
+      ? Object.fromEntries(
+          Object.entries(target.query).filter(([key]) => key === 'nxtP' || !key.startsWith('nxtP')),
+        )
+      : target.query;
+  const routed = `${target.pathname}${queryString(targetQuery)}`;
   const { url } = asked;
   const kind = answeringKind(store, route);
   if (
@@ -627,44 +618,14 @@ function handlerUrl(
   ) {
     return routed;
   }
+  const query =
+    target.separated === true
+      ? targetQuery
+      : routeQuery(store, route, target, withoutTrailingSlash(target.pathname));
   if (asked.rewrite !== undefined) {
-    const query = routeQuery(store, route, target, withoutTrailingSlash(target.pathname));
     return `${inLocaleOf(store, url.pathname, target.pathname)}${queryString(query)}`;
   }
-  return PAGES_ROUTER.has(kind)
-    ? `${url.pathname}${url.search}`
-    : `${url.pathname}${withRouteParameters(
-        url.search,
-        routeQuery(store, route, target, withoutTrailingSlash(target.pathname)),
-      )}`;
-}
-
-/**
- * The query asked for, with the route's parameters as routing ended on (`nxtP…`, `nxtI…`) after
- * it, the query itself left as it was spelled.
- *
- * An App Router route that a `next.config` rewrite led to applies the rewrite again, and the
- * rewrite puts the dynamic route's parameters in the query it renders (`handleRewrites`, in
- * `server-utils.ts`), which is its `searchParams`. It takes them out again only for the parameters
- * the platform handed it as `nxtP…` (`RouteModule.prepare`, "Remove any normalized params from the
- * query"), so without them a page's `searchParams` said its own `params` as well
- * (`app-dir/rewrite-with-search-params`).
- */
-function withRouteParameters(search: string, query: Record<string, string | string[]>): string {
-  const parameters = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    const items = Array.isArray(value) ? value : [value];
-    if (ROUTE_PARAM_PREFIXES.some((prefix) => key.startsWith(prefix))) {
-      for (const item of items) {
-        parameters.append(key, item);
-      }
-    }
-  }
-  const added = parameters.toString();
-  if (added === '') {
-    return search;
-  }
-  return search === '' ? `?${added}` : `${search}&${added}`;
+  return `${url.pathname}${withRouteParameters(url.search, query)}`;
 }
 
 /**
@@ -729,9 +690,33 @@ export function resolvedOf(
   // slash (`/about%20us/`) is that slash spelling (`/about us/`) first.
   const unescaped = escapedNameOf(store, route) ?? route;
   const page = store.slashSpellings.get(unescaped) ?? unescaped;
+  const requestPathname = withoutTrailingSlash(target.pathname);
+  if (hasGoRuntime && store.goRoutes?.has(page) === true) {
+    // A Go handler receives the final destination; it cannot reapply a Next.js rewrite.
+    return {
+      route: page,
+      pathname: requestPathname,
+      url: `${target.pathname}${queryString(renderQuery(target.query))}`,
+    };
+  }
+  const params = appRouteParameters(store, page, requestPathname);
+  const spelled =
+    params === undefined ? spelledParameters(store, page, requestPathname) : undefined;
+  const url = handlerUrl(
+    store,
+    page,
+    params === undefined ? target : { ...target, separated: true },
+    asked,
+  );
   return {
     route: page,
-    pathname: prerenderedName(store, withoutTrailingSlash(target.pathname)),
-    url: handlerUrl(store, page, target, asked),
+    pathname: prerenderedName(store, requestPathname),
+    url,
+    ...(params !== undefined && {
+      parameters: { params, query: renderQuery(target.query) },
+    }),
+    ...(spelled !== undefined && {
+      parameters: { params: spelled, query: renderQuery(target.query), resumeOnly: true },
+    }),
   };
 }

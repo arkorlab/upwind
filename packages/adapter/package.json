@@ -17,11 +17,16 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./project-config": "./src/project-config.ts"
   },
   "publishConfig": {
     "exports": {
-      ".": "./dist/index.js"
+      ".": "./dist/index.js",
+      "./project-config": {
+        "types": "./dist/project-config.d.ts",
+        "default": "./dist/project-config.js"
+      }
     }
   },
   "scripts": {
@@ -35,12 +40,21 @@
     "@stayingupwind/core": "workspace:*",
     "@stayingupwind/runtime": "workspace:*",
     "jsonc-parser": "catalog:",
-    "rolldown": "catalog:"
+    "oxc-parser": "catalog:",
+    "rolldown": "catalog:",
+    "smol-toml": "catalog:"
   },
   "devDependencies": {
     "@oxc-project/types": "catalog:",
     "@types/node": "catalog:",
+    "drizzle-orm": "catalog:",
+    "miniflare": "catalog:",
     "next": "catalog:",
+    "next-16-4-3": "npm:next@16.4.3",
+    "next-16-4-4": "npm:next@16.4.4",
+    "next-16-4-5": "npm:next@16.4.5",
+    "pg": "catalog:",
+    "postgres": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
