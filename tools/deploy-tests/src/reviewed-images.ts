@@ -16,13 +16,11 @@ function imageFailureAt(assertion: string, matcher: string, position: string): S
   };
 }
 
-/** Vercel image CDN expectations, observed only at 16.4.5 on node under Node.js 24. */
-export const IMAGE_CDN_16_4_5 = [
+/** Vercel image CDN expectations, as each release reads them on the targets and lanes it names. */
+const IMAGE_CDN = [
   {
     reading: 'vercel',
     record: RECORD,
-    targets: ['node'],
-    nodes: ['24'],
     symptom: imageFailureAt(
       [
         'Error: expect(received).toContain(expected) // indexOf',
@@ -42,8 +40,6 @@ export const IMAGE_CDN_16_4_5 = [
   {
     reading: 'vercel',
     record: RECORD,
-    targets: ['node'],
-    nodes: ['24'],
     symptom: imageFailureAt(
       [
         'Error: expect(received).toBe(expected) // Object.is equality',
@@ -59,3 +55,18 @@ export const IMAGE_CDN_16_4_5 = [
     },
   },
 ] as const;
+
+/** Observed only at 16.4.5 on node under Node.js 24. */
+export const IMAGE_CDN_16_4_5 = IMAGE_CDN.map((group) => {
+  return {
+    ...group,
+    targets: ['node'] as const,
+    nodes: ['24'] as const,
+  };
+});
+
+/**
+ * Observed at 16.5.0 on both targets under Node.js 24, the only lane run there: the suite is 16.4.5's
+ * byte for byte, and each case failed at the same assertion and position on both.
+ */
+export const IMAGE_CDN_16_5_0 = IMAGE_CDN.map((group) => ({ ...group, nodes: ['24'] as const }));
