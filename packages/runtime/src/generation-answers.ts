@@ -11,7 +11,7 @@ import type { GenerationSource } from './generation-source.ts';
 import { markKept } from './kept-mark.ts';
 import type { PartialFallbackJob as Job } from './partial-fallback.ts';
 import { withHeadersChanged } from './reframe.ts';
-import { type NextCacheState, resume } from './serve.ts';
+import { NEXT_CACHE_HEADER, type NextCacheState, resume } from './serve.ts';
 import { findShell, type Store } from './store.ts';
 
 /**
@@ -177,7 +177,7 @@ export function keepable(current: CurrentGeneration): boolean {
  * after (`keptUnshared`, as it is delivered). Said of with `outcome` where it is given
  * (`CACHE_OUTCOME_HEADER`). `undefined` where it leads to no output of its own — a build's
  * generation, whose outputs the build holds — which leaves the build's to answer, as for any record
- * read.
+ * read; the caller is told (`onKeptFromBuild`), and marks that answer as this one (`keptFromBuild`).
  */
 export async function keptAnswer(
   job: Job,
@@ -186,13 +186,28 @@ export async function keptAnswer(
   outcome: string | undefined,
 ): Promise<Response | undefined> {
   const answered = await generationAnswer(job, current, wanted, { cache: 'STALE', offered: false });
-  return (
-    answered &&
-    withHeadersChanged(answered, (headers) => {
-      markKept(headers);
-      if (outcome !== undefined) headers.set(CACHE_OUTCOME_HEADER, outcome);
-    })
-  );
+  if (answered === undefined) {
+    wanted.source.onKeptFromBuild?.();
+    return undefined;
+  }
+  return withHeadersChanged(answered, (headers) => {
+    markKept(headers);
+    if (outcome !== undefined) headers.set(CACHE_OUTCOME_HEADER, outcome);
+  });
+}
+
+/**
+ * The build's answer where it stands for a generation kept past its expiry (`onKeptFromBuild`): a
+ * build's generation answers a navigation's payload from the bundle (`rscFromBuild`), which says
+ * `HIT` of it, and a page's data where its record names none. It is that kept generation's, marked
+ * stale as its own answer would be, and marked kept (`markKept`), so that no cache holds it whatever
+ * routing lays on it.
+ */
+export function keptFromBuild(answer: Response): Response {
+  return withHeadersChanged(answer, (headers) => {
+    markKept(headers);
+    if (headers.has(NEXT_CACHE_HEADER)) headers.set(NEXT_CACHE_HEADER, 'STALE');
+  });
 }
 
 /**

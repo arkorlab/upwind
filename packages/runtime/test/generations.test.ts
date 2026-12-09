@@ -29,6 +29,7 @@ import {
 } from '../src/generations.ts';
 import * as native from '../src/native/delivery.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
+import { serveRsc } from '../src/outputs.ts';
 import { documentGenerationSource } from '../src/pages-fallback.ts';
 import { withRoutingHeaders } from '../src/routing-headers.ts';
 import type { RoutedInput } from '../src/serve.ts';
@@ -1254,5 +1255,177 @@ describe('a regeneration that fails, of an entry that has a generation', () => {
     await expect(asked.response?.text()).resolves.toBe('upstream down');
     expect(asked.usual).toStrictEqual({ regenerated: FEED });
     expect(authority.commits).toHaveLength(0);
+  });
+});
+
+/** What each answer says of where it came from, and of who may keep it. */
+function marksOf(answers: readonly Response[]): (string | null)[][] {
+  return answers.map((answer) => {
+    const { headers } = answer;
+    return [headers.get('x-nextjs-cache'), headers.get('cache-control')];
+  });
+}
+
+describe("a generation kept past its expiry, answered from the build's outputs", () => {
+  const ROUTE = '/built';
+  const PAGE: RouteEntryDescriptor = { kind: 'app-page', route: ROUTE, pathname: ROUTE };
+  const HTML = new TextEncoder().encode('<!DOCTYPE html><html><body>built</body></html>');
+  const FLIGHT = new TextEncoder().encode('0:{"built":true}\n');
+  const DATA = new TextEncoder().encode('{"pageProps":{"built":true}}');
+  /** The page as the build wrote it, its payload beside it (`.rsc`). */
+  const SHELL = {
+    id: ROUTE,
+    pathname: ROUTE,
+    route: ROUTE,
+    parentOutputId: ROUTE,
+    groupId: 1,
+    routeType: 'page',
+    body: { sha256: 'd'.repeat(64), byteLength: HTML.byteLength, contentType: 'text/html' },
+  } as Prerender;
+  const TWIN = {
+    ...SHELL,
+    id: `${ROUTE}.rsc`,
+    pathname: `${ROUTE}.rsc`,
+    routeType: undefined,
+    body: {
+      sha256: 'e'.repeat(64),
+      byteLength: FLIGHT.byteLength,
+      contentType: 'text/x-component',
+    },
+  } as Prerender;
+  const PROPS = {
+    ...SHELL,
+    id: '/_next/data/build/built.json',
+    pathname: '/_next/data/build/built.json',
+    routeType: undefined,
+    body: { sha256: 'f'.repeat(64), byteLength: DATA.byteLength, contentType: 'application/json' },
+  } as Prerender;
+  const BLOBS = new Map([
+    [PROPS.body!.sha256, DATA],
+    [SHELL.body!.sha256, HTML],
+    [TWIN.body!.sha256, FLIGHT],
+  ]);
+  const REVALIDATED_AT = T0 + SECOND;
+  const THREW = answering('Internal Server Error', { status: 500 });
+  /** A rule of `next.config` that lets every cache keep the route's answers for ten minutes. */
+  const PUBLIC = new Headers({ 'cache-control': 'public, max-age=600' });
+
+  afterEach(() => {
+    vi.mocked(invokeNodeHandler).mockReset();
+  });
+
+  function builtStore(kind: RouteEntryDescriptor['kind']): Store {
+    return {
+      manifest: {
+        buildId: 'build',
+        entrypoints: [{ id: ROUTE, pathname: ROUTE, kind }],
+        config: { basePath: '', i18n: null },
+        routing: {
+          rsc: {
+            header: 'rsc',
+            varyHeader: 'rsc, next-router-state-tree, next-router-prefetch',
+            prefetchHeader: 'next-router-prefetch',
+            prefetchSegmentHeader: 'next-router-segment-prefetch',
+            suffix: '.rsc',
+            prefetchSegmentSuffix: '.segment.rsc',
+            prefetchSegmentDirSuffix: '.segments',
+          },
+        },
+      },
+      prerendersByPathname: new Map([SHELL, TWIN, PROPS].map((made) => [made.pathname, made])),
+      shellsByRoute: new Map([[ROUTE, { pages: new Map([[ROUTE, SHELL]]), patterns: [] }]]),
+      readBlob: (sha256: string) => BLOBS.get(sha256),
+    } as unknown as Store;
+  }
+
+  /** The build's generation of the page, as the seed put it there, expired by `revalidatePath`. */
+  async function seeded(
+    authority: FakeAuthority,
+    kind: RouteEntryDescriptor['kind'],
+  ): Promise<void> {
+    await authority.record(
+      { ...PAGE, kind },
+      {
+        cacheTimestamp: T0,
+        policy: policyFromCacheControl({ revalidate: false, expire: undefined }),
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        tags: [],
+        invalidation: { revision: 2, staleAt: REVALIDATED_AT, hardExpireAt: REVALIDATED_AT },
+      },
+      HTML,
+      'build',
+    );
+  }
+
+  /** `answer` as the client is sent it on each target, once routing has laid `PUBLIC` over it. */
+  function deliveredOn(request: Request, answer: Response | undefined): Response[] {
+    const routedOver = withRoutingHeaders(answer!, PUBLIC);
+    return [delivered(request, routedOver.clone()), native.delivered(request, routedOver)];
+  }
+
+  it("answers a navigation's payload from the build's, stale and kept from every cache", async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = builtStore('app-page');
+    await seeded(authority, 'app-page');
+    vi.mocked(invokeNodeHandler).mockImplementation(THREW);
+    const pending: Promise<unknown>[] = [];
+    const input = {
+      ...routed(runtime, ROUTE, pending),
+      app: { entries: { [ROUTE]: () => ({ handler }) } },
+      request: new Request(`${HOST}${ROUTE}`, { headers: { rsc: '1' } }),
+    };
+
+    const answer = await withClock(REVALIDATED_AT + SECOND, () =>
+      serveRsc(input, store, { route: ROUTE, pathname: ROUTE, url: ROUTE }),
+    );
+    await settle(pending);
+    const answers = deliveredOn(input.request, answer);
+
+    expect(authority.failures.map((failure) => failure.outcome)).toStrictEqual(['failed']);
+    expect(marksOf(answers)).toStrictEqual([
+      ['STALE', 'private, no-store'],
+      ['STALE', 'private, no-store'],
+    ]);
+    await expect(answers[0]?.text()).resolves.toBe(new TextDecoder().decode(FLIGHT));
+  });
+
+  it.each([
+    {
+      answered: "a Pages Router page's data",
+      kind: 'pages' as const,
+      source: { representation: 'pages-data' as const, dataPathname: PROPS.pathname },
+      body: DATA,
+    },
+    {
+      answered: "a route handler's body",
+      kind: 'app-route' as const,
+      source: { representation: 'route-body' as const },
+      body: HTML,
+    },
+  ])('answers $answered stale and kept from every cache', async ({ kind, source, body }) => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = builtStore(kind);
+    await seeded(authority, kind);
+    vi.mocked(invokeNodeHandler).mockImplementation(
+      answering('upstream down', { status: 500, headers: { 'cache-control': ISR } }),
+    );
+    const request = new Request(`${HOST}${ROUTE}`);
+
+    const answer = await serve(
+      runtime,
+      store,
+      { route: ROUTE, pathname: ROUTE, url: ROUTE, onMiss: 'build', ...source },
+      REVALIDATED_AT + SECOND,
+    );
+    const answers = deliveredOn(request, answer);
+
+    expect(marksOf(answers)).toStrictEqual([
+      ['STALE', 'private, no-store'],
+      ['STALE', 'private, no-store'],
+    ]);
+    expect(new Uint8Array(await answers[1]!.arrayBuffer())).toStrictEqual(body);
   });
 });

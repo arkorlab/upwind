@@ -22,4 +22,11 @@ export interface GenerationSource extends Want {
    * then is, and a render at a miss says so (`answeredAtMiss`).
    */
   readonly onRenderLeft?: (() => void) | undefined;
+  /**
+   * Told where the entry's generation, kept past its expiry as its regeneration failed
+   * (`keptAnswer`), leads to no output of its own — a build's, whose payload and data the bundle
+   * holds — and the caller answers from the build instead: that answer is the kept
+   * generation's, and goes out marked so (`keptFromBuild`).
+   */
+  readonly onKeptFromBuild?: (() => void) | undefined;
 }
