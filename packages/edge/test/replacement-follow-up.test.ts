@@ -388,6 +388,55 @@ describe('the record that replaces one the edge does not serve, read for at the 
     await test.drain();
   });
 
+  it.each([
+    {
+      answered: 'the page the record it regenerated holds, kept by the Function',
+      status: 200,
+      body: '<html><body><p id="date">date 1</p></body></html>',
+      cache: 'STALE',
+    },
+    {
+      answered: "the Function's error, where it had no page to keep",
+      status: 500,
+      body: 'Internal Server Error',
+      cache: null,
+    },
+  ])(
+    'answers a foreground regeneration that failed with $answered, and asks again on the next request',
+    async ({ status, body, cache }) => {
+      const test = await fixture({ outcome: 'failed', publishedAt: LATER });
+
+      test.dispatchApp.mockImplementation(() => {
+        const headers = {
+          'content-type': 'text/html',
+          ...said('failed'),
+          ...(cache !== null && { 'x-nextjs-cache': cache }),
+        };
+        return Promise.resolve(new Response(body, { status, headers }));
+      });
+
+      const first = await test.open();
+
+      await expect(first.text()).resolves.toBe(body);
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      // As the Function answered it, its account of the regeneration kept from the visitor.
+      expect(first.status).toBe(status);
+      expect(first.headers.get('x-nextjs-cache')).toBe(cache);
+      expect(first.headers.get(OUTCOME_HEADER)).toBeNull();
+      // Not followed as a regeneration begun: the authority read once, for a record none published.
+      expect(test.currentRecord.mock.calls).toStrictEqual([[SCOPE, ENTRY_ID, 1]]);
+      expect(test.held()).not.toBe(2);
+
+      // The record still past its expiry: the next request has it regenerated again.
+      await expect(test.visit()).resolves.toBe(body);
+      expect(test.dispatchApp).toHaveBeenCalledTimes(2);
+
+      await test.drain();
+    },
+  );
+
   it('reads the authority behind a record invalidated with a window once a second, and serves what replaces it shell-first', async () => {
     const test = await fixture({ renderedAt: T0 });
 

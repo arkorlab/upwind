@@ -1,10 +1,16 @@
 import { type DeploymentBundle, type Prerender } from '@stayingupwind/core/bundle';
 import {
+  deriveEntry,
   MAX_TAGS_PER_ENTRY,
   policyFromCacheControl,
   type RouteEntryDescriptor,
 } from '@stayingupwind/core/cache';
-import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
+import {
+  CACHE_OUTCOME_HEADER,
+  CACHE_ROUTE_HEADER,
+  GENERATION_HEADER,
+  REGENERATE_HEADER,
+} from '@stayingupwind/core/paas';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { seedRouteFor } from '../../host/src/bundle/index.ts';
@@ -14,7 +20,11 @@ import { nowMs, withClock } from '../src/cache/clock.ts';
 import type { FetchLike } from '../src/cache/host.ts';
 import { regenerate } from '../src/cache/regenerate.ts';
 import { type CacheRuntime, createCacheRuntime } from '../src/cache/runtime.ts';
-import { type GenerationSource, serveFromGeneration } from '../src/generations.ts';
+import {
+  type GenerationSource,
+  handleForeground,
+  serveFromGeneration,
+} from '../src/generations.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
 import type { RoutedInput } from '../src/serve.ts';
 import type { Store } from '../src/store.ts';
@@ -153,6 +163,62 @@ async function serveRead(
   });
   await settle(pending);
   return body;
+}
+
+/**
+ * What an answer tells its visitor: its status, its body, its type, the header of the application's
+ * own a generation was stored with (`x-own`), how it marks where it came from, how caches may keep
+ * it, and what it says of the regeneration behind it.
+ */
+async function toldBy(answer: Response | undefined): Promise<Record<string, unknown>> {
+  return {
+    status: answer?.status,
+    body: await answer?.text(),
+    type: answer?.headers.get('content-type'),
+    own: answer?.headers.get('x-own'),
+    cache: answer?.headers.get('x-nextjs-cache'),
+    control: answer?.headers.get('cache-control'),
+    outcome: answer?.headers.get(CACHE_OUTCOME_HEADER),
+  };
+}
+
+/** The authority, but for turning every attempt away: another isolate holds the entry's lease. */
+function turningAway(authority: FakeAuthority): FetchLike {
+  return async (request) => {
+    if (request.method !== 'POST' || !new URL(request.url).pathname.endsWith('/attempts')) {
+      return authority.fetchImpl(request);
+    }
+    const { entry } = (await request.clone().json()) as { entry: RouteEntryDescriptor };
+    const { entryId } = await deriveEntry(SCOPE, entry);
+    return Response.json({
+      ok: true,
+      result: { kind: 'busy', entryId, attemptId: 'elsewhere', leaseExpiresAt: T0, current: null },
+    });
+  };
+}
+
+/**
+ * The edge's request for a regeneration in front of the visitor's (`foregroundDocument`), of the
+ * generation it found expired: `generationId`, or none where it found no record at all.
+ */
+function inFront(
+  runtime: CacheRuntime,
+  descriptor: RouteEntryDescriptor,
+  pending: Promise<unknown>[],
+  generationId?: string,
+): RoutedInput {
+  const headers = new Headers({
+    [REGENERATE_HEADER]: 'foreground',
+    [CACHE_ROUTE_HEADER]: descriptor.route,
+  });
+  if (generationId !== undefined) headers.set(GENERATION_HEADER, generationId);
+  const request = new Request(`${HOST}${descriptor.pathname}`, { headers });
+  return {
+    ...routed(runtime, descriptor.pathname, pending),
+    app: { entries: { [descriptor.route]: () => ({ handler }) } },
+    request,
+    initURL: request.url,
+  };
 }
 
 describe("a route handler's generation", () => {
@@ -398,13 +464,19 @@ describe('a generation no visitor may be answered with as written', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
-  it('does not keep a server error as the answer, and keeps rendering the entry', async () => {
+  it('does not keep a server error, answers with the generation it had, and regenerates it again', async () => {
     const authority = fakeAuthority(SCOPE);
     const runtime = runtimeFor(authority);
     const store = storeOf([{ pathname: FEED.route, kind: 'app-route' }]);
     await authority.record(
       FEED,
-      { cacheTimestamp: T0, policy: LIFETIME, status: 200, headers: {}, tags: [] },
+      {
+        cacheTimestamp: T0,
+        policy: LIFETIME,
+        status: 200,
+        headers: { 'content-type': 'application/json', 'x-own': 'kept' },
+        tags: [],
+      },
       new TextEncoder().encode('{"feed":true}'),
       'build',
     );
@@ -417,15 +489,37 @@ describe('a generation no visitor may be answered with as written', () => {
     const first = await serve(runtime, store, FEED_SOURCE, T0 + YEAR);
     const second = await serve(runtime, store, FEED_SOURCE, T0 + YEAR + SECOND);
 
-    expect(first?.status).toBe(500);
-    expect(second?.status).toBe(500);
+    // Past its expiry, and answered with all the same: the last generation the handler made, with
+    // the headers it was kept with, marked stale, and kept from shared caches.
+    const kept = {
+      status: 200,
+      body: '{"feed":true}',
+      type: 'application/json',
+      own: 'kept',
+      cache: 'STALE',
+      control: 'private, no-store',
+      outcome: 'failed',
+    };
+
+    await expect(toldBy(first)).resolves.toStrictEqual(kept);
+    await expect(toldBy(second)).resolves.toStrictEqual(kept);
     expect(authority.commits).toHaveLength(0);
+    // Each request tried again, and rendered it once: to publish, and never for the visitor too.
     expect(authority.failures.map((failure) => failure.outcome)).toStrictEqual([
       'failed',
       'failed',
     ]);
-    // Both requests rendered it, once to try to publish and once for the visitor.
-    expect(invokeNodeHandler).toHaveBeenCalledTimes(4);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+
+    // Once the handler answers again, the request that tries publishes what it rendered.
+    vi.mocked(invokeNodeHandler).mockImplementation(
+      answering('{"feed":"again"}', { headers: { 'cache-control': ISR } }),
+    );
+    const recovered = await serve(runtime, store, FEED_SOURCE, T0 + YEAR + 2 * SECOND);
+
+    await expect(recovered?.text()).resolves.toBe('{"feed":"again"}');
+    expect(recovered?.headers.get('x-nextjs-cache')).toBe('MISS');
+    expect(authority.commits).toHaveLength(1);
   });
 
   /**
@@ -802,4 +896,163 @@ describe('an entry whose record does not come in time', () => {
       expect(told).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('a regeneration that fails, of an entry that has a generation', () => {
+  const PAGE: RouteEntryDescriptor = { kind: 'app-page', route: '/kept', pathname: '/kept' };
+  const PAGE_SOURCE: GenerationSource = {
+    route: PAGE.route,
+    pathname: PAGE.pathname,
+    url: PAGE.pathname,
+    representation: 'html',
+    onMiss: 'render',
+  };
+  const FEED: RouteEntryDescriptor = { kind: 'app-route', route: '/feed', pathname: '/feed' };
+  /** A member of a Pages Router route the build left to the first request for it. */
+  const MEMBER_SOURCE: GenerationSource = {
+    route: '/post/[id]',
+    pathname: '/post/1',
+    url: '/post/1',
+    representation: 'html',
+    onMiss: 'render',
+  };
+  const PAGE_HTML = '<!DOCTYPE html><html><body><p id="now">0</p></body></html>';
+  const LIFETIME = policyFromCacheControl({ revalidate: false, expire: undefined });
+  /** When `revalidatePath` expired the page at once, as the host records it against its generation. */
+  const REVALIDATED_AT = T0 + SECOND;
+  /** What the page's render answers: Next.js's answer to a render that threw, nothing captured. */
+  const THREW = answering('Internal Server Error', {
+    status: 500,
+    headers: { 'content-type': 'text/plain; charset=utf-8' },
+  });
+  /** What a route handler or a Pages Router page answers: a 500 under the route's own lifetime. */
+  const FAILED = answering('upstream down', { status: 500, headers: { 'cache-control': ISR } });
+  /** The page as the build made it, kept, and told as a stale generation's answer is. */
+  const KEPT = {
+    status: 200,
+    body: PAGE_HTML,
+    type: 'text/html; charset=utf-8',
+    own: 'stored',
+    cache: 'STALE',
+    control: 'private, no-store',
+  };
+
+  afterEach(() => {
+    vi.mocked(invokeNodeHandler).mockReset();
+  });
+
+  /** The page's generation, the build's, as `revalidatePath` left it: expired from `REVALIDATED_AT`. */
+  async function revalidated(authority: FakeAuthority): Promise<void> {
+    await authority.record(
+      PAGE,
+      {
+        cacheTimestamp: T0,
+        policy: LIFETIME,
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'x-own': 'stored' },
+        tags: [],
+        invalidation: { revision: 2, staleAt: REVALIDATED_AT, hardExpireAt: REVALIDATED_AT },
+      },
+      new TextEncoder().encode(PAGE_HTML),
+      'build',
+    );
+  }
+
+  it('answers with the generation it had, publishes nothing, and regenerates on the next request', async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = storeOf([{ pathname: PAGE.route, kind: 'app-page' }]);
+    await revalidated(authority);
+    vi.mocked(invokeNodeHandler).mockImplementation(THREW);
+
+    const first = await serve(runtime, store, PAGE_SOURCE, REVALIDATED_AT + SECOND);
+    const second = await serve(runtime, store, PAGE_SOURCE, REVALIDATED_AT + 2 * SECOND);
+
+    await expect(toldBy(first)).resolves.toStrictEqual({ ...KEPT, outcome: 'failed' });
+    await expect(toldBy(second)).resolves.toStrictEqual({ ...KEPT, outcome: 'failed' });
+    expect(authority.commits).toHaveLength(0);
+    expect(authority.failures.map((failure) => failure.outcome)).toStrictEqual([
+      'failed',
+      'failed',
+    ]);
+    // Rendered once a request, to publish: never again for the visitor, nor as the request came.
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers with the generation it had where the regeneration is turned away and the visitor's render fails", async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = createCacheRuntime({
+      env: ENV,
+      now: nowMs,
+      fetchImpl: turningAway(authority),
+    });
+    const store = storeOf([{ pathname: PAGE.route, kind: 'app-page' }]);
+    await revalidated(authority);
+    vi.mocked(invokeNodeHandler).mockImplementation(THREW);
+
+    const answer = await serve(runtime!, store, PAGE_SOURCE, REVALIDATED_AT + SECOND);
+
+    await expect(toldBy(answer)).resolves.toStrictEqual({ ...KEPT, outcome: 'busy' });
+    expect(authority.failures).toHaveLength(0);
+    // The visitor's own render, then the request as it came: neither answered.
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a first render that fails to answer as before, with no generation to keep', async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = storeOf([{ pathname: MEMBER_SOURCE.route, kind: 'pages' }]);
+    vi.mocked(invokeNodeHandler).mockImplementation(FAILED);
+
+    const answer = await serve(runtime, store, MEMBER_SOURCE, T0);
+
+    expect(answer?.status).toBe(500);
+    await expect(answer?.text()).resolves.toBe('upstream down');
+    expect(authority.commits).toHaveLength(0);
+    expect(authority.failures.map((failure) => failure.outcome)).toStrictEqual(['failed']);
+  });
+
+  it("leaves the edge's regeneration in front to the usual path, which answers with the generation it had", async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = storeOf([{ pathname: PAGE.route, kind: 'app-page' }]);
+    await revalidated(authority);
+    vi.mocked(invokeNodeHandler).mockImplementation(THREW);
+    const pending: Promise<unknown>[] = [];
+    const input = inFront(runtime, PAGE, pending, 'generation-1');
+    const at = REVALIDATED_AT + SECOND;
+
+    const asked = await withClock(at, () => handleForeground(input, store));
+    // As `routeRequest` hands the request on to the usual path.
+    const usual = { ...input, ...asked.usual };
+    const answer = await withClock(at, () =>
+      serveFromGeneration(usual, store, PAGE_SOURCE, handler),
+    );
+    await settle(pending);
+
+    expect(asked.response).toBeUndefined();
+    expect(asked.outcome).toBe('failed');
+    expect(asked.usual).toStrictEqual({ regenerated: PAGE, regenerationFailed: true });
+    await expect(toldBy(answer)).resolves.toStrictEqual({ ...KEPT, outcome: null });
+    expect(authority.commits).toHaveLength(0);
+    // Rendered once, to publish: not again for the visitor, nor as the request came.
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers the edge's first regeneration in front that fails as before, with no generation to keep", async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = storeOf([{ pathname: FEED.route, kind: 'app-route' }]);
+    vi.mocked(invokeNodeHandler).mockImplementation(FAILED);
+    const pending: Promise<unknown>[] = [];
+    const input = inFront(runtime, FEED, pending);
+
+    const asked = await withClock(T0, () => handleForeground(input, store));
+    await settle(pending);
+
+    expect(asked.response?.status).toBe(500);
+    await expect(asked.response?.text()).resolves.toBe('upstream down');
+    expect(asked.usual).toStrictEqual({ regenerated: FEED });
+    expect(authority.commits).toHaveLength(0);
+  });
 });

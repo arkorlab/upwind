@@ -15,6 +15,7 @@ import {
   REGENERATE_HEADER,
   type RegenerateMode,
 } from '@stayingupwind/core/paas';
+import { releaseStream } from '@stayingupwind/core/util';
 
 import { afterBody } from './after-body.ts';
 import {
@@ -37,7 +38,16 @@ import { regenerate, type RegenerationOutcome } from './cache/regenerate.ts';
 import { offeredOncePublished, standingShared } from './delivery.ts';
 import { foundDynamic, rememberingDynamic } from './dynamic-misses.ts';
 import { nodeHandlerOf } from './entries.ts';
-import { answerFromGeneration, answerFromLater, renderRequest } from './generation-answers.ts';
+import {
+  answerFromGeneration,
+  answerFromLater,
+  failedInstead,
+  keepable,
+  keptAnswer,
+  keptOnFailure,
+  renderRequest,
+  type Wanted,
+} from './generation-answers.ts';
 import type { GenerationSource } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
 import {
@@ -252,14 +262,23 @@ export interface ForegroundAnswer {
   readonly response: Response | undefined;
   /** What to say of the regeneration when the usual path answers instead. */
   readonly outcome: string;
-  /** The entry a regeneration was begun of: the usual path, answering instead, begins no other. */
-  readonly regenerated: RouteEntryDescriptor | undefined;
+  /**
+   * What the usual path, answering instead, is told of the regeneration: the entry it was begun of,
+   * of which it begins no other; and whether it failed, of a generation the edge found expired, which
+   * then answers, kept (`RoutedInput.regenerationFailed`).
+   */
+  readonly usual: Pick<RoutedInput, 'regenerated' | 'regenerationFailed'>;
 }
 
 /**
  * No valid generation exists: render one now, answer the visitor from it, and publish it behind the
  * answer. A page that cannot be regenerated, or that is not one a cache may hold, is left to the
- * usual path.
+ * usual path — and so is one whose regeneration failed, of a generation the edge found expired: the
+ * usual path reads that generation and answers from it, kept (`keptAnswer`), as Next.js goes on
+ * serving the last page it generated when a revalidation fails. The page is not rendered again for
+ * the visitor first: the render that failed was the regeneration's, and another would fail as it
+ * did. So too where the regeneration was turned away and the visitor's own render failed. The
+ * request after it asks for a regeneration again, as the host's backoff of the failed one lets it.
  */
 export async function handleForeground(
   input: RoutedInput,
@@ -271,22 +290,31 @@ export async function handleForeground(
   // dynamic here lately, which the usual path renders as the request came (`foundDynamic`).
   const served = input.request.headers.get(GENERATION_HEADER);
   if (job === undefined || (served === null && foundDynamic(job.runtime, job.target.descriptor))) {
-    return { response: undefined, outcome: 'skipped', regenerated: job?.target.descriptor };
+    return {
+      response: undefined,
+      outcome: 'skipped',
+      usual: { regenerated: job?.target.descriptor },
+    };
   }
   const outcome = await runJob(job, 'expired', served);
+  const regenerated = job.target.descriptor;
+  const failed = { regenerated, regenerationFailed: true } as const;
   if (served === null) {
     holdFirstPublish(outcome);
+  } else if (outcome.kind === 'failed') {
+    return { response: undefined, outcome: outcome.kind, usual: failed };
   }
-  const data = await foregroundPagesData(input, store, job.target.descriptor, outcome);
-  return {
-    response: await answerFromJob(
-      job,
-      outcome,
-      data ?? documentWant(input, job.store, job.target.descriptor.route),
-    ),
-    outcome: outcome.kind,
-    regenerated: job.target.descriptor,
-  };
+  const data = await foregroundPagesData(input, store, regenerated, outcome);
+  const response = await answerFromJob(
+    job,
+    outcome,
+    data ?? documentWant(input, job.store, regenerated.route),
+  );
+  if (served !== null && response !== undefined && failedInstead(outcome.kind, response)) {
+    releaseStream(response.body, 'the generation it would have replaced answers instead');
+    return { response: undefined, outcome: outcome.kind, usual: failed };
+  }
+  return { response, outcome: outcome.kind, usual: { regenerated } };
 }
 
 export function outcomeOn(response: Response, outcome: string): Response {
@@ -483,21 +511,8 @@ export async function serveFromGeneration(
   if (lookup.kind === 'none') return answerMiss(job, source, want, once);
   if (lookup.kind === 'unavailable') return answerUnavailable(job, lookup, { source, want, once });
   const { pack, validity } = lookup.current;
-  if (validity === 'expired' && !once) {
-    return renderRequest(job, source.url);
-  }
-  if (validity === 'expired' && speculative(want)) {
-    return afterBody(await renderSpeculative(job, want, source, pack.header.invalidation), () => {
-      scheduleJob(job, 'expired', pack.header.generationId);
-    });
-  }
   if (validity === 'expired') {
-    const outcome = await runJob(job, 'expired', pack.header.generationId);
-    const later = laterOf(outcome);
-    if (later !== undefined) {
-      return answerFromLater(job, { kind: outcome.kind, generation: later }, source, want);
-    }
-    return (await answerFromJob(job, outcome, want)) ?? renderRequest(job, source.url);
+    return answerExpired(job, lookup.current, { source, want, once });
   }
   const answer = await answerFromStanding(job, lookup.current, source, want);
   // A stale one is regenerated once the answer has gone out in full, as it is behind a resume the
@@ -526,10 +541,52 @@ export async function serveFromGeneration(
  * What a request asks of an entry: where it reads it, what it wants of it, and whether it may
  * regenerate it.
  */
-interface Asked {
-  readonly source: GenerationSource;
-  readonly want: Want;
+interface Asked extends Wanted {
   readonly once: boolean;
+}
+
+/**
+ * An entry whose generation has expired: regenerated first and answered from the render; rendered
+ * for a prefetch and regenerated behind it (`renderSpeculative`); or rendered as the request came,
+ * where the regeneration in front of the request has been had already (`once`).
+ *
+ * Where the regeneration fails — its render threw, or answered a server error — the generation it
+ * would have replaced answers instead, kept (`keptAnswer`): the render that failed is the
+ * regeneration's, and one made again for the visitor would fail as it did. So too where it published
+ * nothing and what the visitor was answered with instead is a server error (`keptOnFailure`). Not a
+ * prefetch's, which no visitor waits on: the navigation after it asks again.
+ */
+async function answerExpired(
+  job: Job,
+  current: CurrentGeneration,
+  asked: Asked,
+): Promise<Response | undefined> {
+  const { source, want, once } = asked;
+  const { pack } = current;
+  if (!once) {
+    // The regeneration in front of the request failed (`handleForeground`): not a third render.
+    if (job.input.regenerationFailed === true && keepable(current)) {
+      return keptAnswer(job, current, asked, undefined);
+    }
+    const answer = await renderRequest(job, source.url);
+    return keptOnFailure(job, current, asked, { outcome: undefined, answer });
+  }
+  if (speculative(want)) {
+    return afterBody(await renderSpeculative(job, want, source, pack.header.invalidation), () => {
+      scheduleJob(job, 'expired', pack.header.generationId);
+    });
+  }
+  const outcome = await runJob(job, 'expired', pack.header.generationId);
+  const later = laterOf(outcome);
+  if (later !== undefined) {
+    return answerFromLater(job, { kind: outcome.kind, generation: later }, source, want);
+  }
+  if (outcome.kind === 'failed' && keepable(current)) {
+    return keptAnswer(job, current, asked, outcome.kind);
+  }
+  const answer =
+    (await answerFromJob(job, outcome, want)) ?? (await renderRequest(job, source.url));
+  return keptOnFailure(job, current, asked, { outcome: outcome.kind, answer });
 }
 
 /** What a miss of the entry comes to: `source.onMiss`, but the build's for an entry found dynamic. */
