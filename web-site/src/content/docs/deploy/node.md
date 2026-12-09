@@ -182,6 +182,8 @@ server {
 }
 ```
 
+Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy.
+
 A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`.
 
 ## Shutting down
