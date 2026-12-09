@@ -36,7 +36,7 @@ import { laterHeaderRules, layConfiguredOver } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
-import { markPassthrough } from './passthrough-response.ts';
+import { keptFromCaches, markPassthrough } from './passthrough-response.ts';
 import {
   anonymousRequest,
   badGatewayResponse,
@@ -707,7 +707,7 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
     layAfterMiddleware(headers, originResponse, input.middleware, input);
   }
   unsharedUnlessPublic(headers, anonymous(input));
-  if (input.privateDelivery === true) {
+  if (keptFromCaches(input.privateDelivery, originResponse)) {
     keptByNobody(headers);
   }
   headers.set(EDGE_DEBUG_HEADER, passthroughDebug(input, originResponse));

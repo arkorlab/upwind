@@ -10,6 +10,7 @@ import {
   CACHE_ROUTE_HEADER,
   CACHE_UPGRADE_HEADER,
   GENERATION_HEADER,
+  KEPT_GENERATION_HEADER,
   REGENERATE_HEADER,
 } from '@stayingupwind/core/paas';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
@@ -946,6 +947,21 @@ describe('an entry whose record does not come in time', () => {
   );
 });
 
+/** An answer under a rule's public lifetime, carrying the mark's header as `said`. */
+function saying(said: string): Response {
+  return new Response('page', {
+    headers: { 'cache-control': 'public, max-age=600', [KEPT_GENERATION_HEADER]: said },
+  });
+}
+
+/** What each answer says of who may keep it, and what it tells the edge of a kept generation. */
+function keptWordsOf(answers: readonly Response[]): (string | null)[][] {
+  return answers.map((answer) => {
+    const { headers } = answer;
+    return [headers.get('cache-control'), headers.get(KEPT_GENERATION_HEADER)];
+  });
+}
+
 describe('a regeneration that fails, of an entry that has a generation', () => {
   const PAGE: RouteEntryDescriptor = { kind: 'app-page', route: '/kept', pathname: '/kept' };
   const PAGE_SOURCE: GenerationSource = {
@@ -1182,15 +1198,32 @@ describe('a regeneration that fails, of an entry that has a generation', () => {
         return [
           answer.headers.get('cache-control'),
           answer.headers.get('cdn-cache-control'),
-          answer.headers.has('x-arkor-kept'),
+          answer.headers.get(KEPT_GENERATION_HEADER),
         ];
       }),
     ).toStrictEqual([
-      ['private, no-store', null, false],
-      ['private, no-store', null, false],
+      // The edge is told, to keep it so after the rules it lays itself; the native server's client
+      // sees nothing of it.
+      ['private, no-store', null, '1'],
+      ['private, no-store', null, null],
     ]);
     await expect(answers[1]?.text()).resolves.toBe(PAGE_HTML);
     expect(other.headers.get('cache-control')).toBe('public, max-age=600');
+  });
+
+  it('tells the edge of a page another Function kept, and takes any other word of the mark off', () => {
+    const request = new Request(`${HOST}${PAGE.pathname}`);
+
+    // Answered back through this Function by the one a request was routed to, which told the edge.
+    const told = delivered(request, saying('1'));
+    // A header of the mark's name an application set: no word of the runtime's, on either target.
+    const forged = [delivered(request, saying('forged')), native.delivered(request, saying('1'))];
+
+    expect(keptWordsOf([told])).toStrictEqual([['private, no-store', '1']]);
+    expect(keptWordsOf(forged)).toStrictEqual([
+      ['public, max-age=600', null],
+      ['public, max-age=600', null],
+    ]);
   });
 
   it("answers an upgraded member's failed regeneration from the member's own generation, not its class shell's", async () => {

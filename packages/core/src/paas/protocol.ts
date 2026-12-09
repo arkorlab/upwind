@@ -194,6 +194,17 @@ export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
  */
 export const CACHE_OUTCOME_HEADER = 'x-arkor-cache-outcome';
 /**
+ * On the Function's answer from a generation kept past its expiry, where the regeneration that was
+ * to replace it failed: the Function answers it `private, no-store`, and the edge keeps it so once
+ * it has laid everything else on it — the header rules it judged for a request it ran the
+ * middleware for (`HEADER_RULES_LEFT_HEADER`) among them — so that no cache holds the page past the
+ * regeneration that replaces it. `KEPT_GENERATION_VALUE` alone says so. An application that sets the
+ * header only keeps its own answer from caches; an edge from before it lays its rules as it did.
+ * Removed before anything reaches a client, as every header of the platform's is.
+ */
+export const KEPT_GENERATION_HEADER = 'x-arkor-kept';
+export const KEPT_GENERATION_VALUE = '1';
+/**
  * The tags a request invalidated at once — `updateTag`, or `revalidateTag` with no window — on its
  * response. An edge that holds what carries them would otherwise serve it on until it heard of the
  * invalidation the way it hears of any other, and Next.js has the next request read what the
