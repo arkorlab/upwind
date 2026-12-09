@@ -63,6 +63,6 @@ jobs:
           pnpm test
           pnpm build
           node tests/worker.mjs
-      - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes
-      - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes-single
-      - run: pnpm check:matrix --versions 16.5.0 --fixture next-rust-routes-webpack
+      - run: pnpm check:matrix --versions 16.5.0,16.5.1 --fixture next-rust-routes
+      - run: pnpm check:matrix --versions 16.5.0,16.5.1 --fixture next-rust-routes-single
+      - run: pnpm check:matrix --versions 16.5.0,16.5.1 --fixture next-rust-routes-webpack

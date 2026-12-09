@@ -24,7 +24,7 @@ Because the wrapper is a real Route Handler, everything in front of it is unchan
 
 - **Upwind from `main`.** The adapter has to be a build that includes `packages/adapter/src/rust-routes/`. See [Try it before the release](#try-it-before-the-release).
 - **The adapter loaded in development too.** `upwind dev` names the installed adapter for Next.js by itself. Under a plain `next dev`, `next.config` has to set `adapterPath`.
-- **Next.js 16.2 or later 16.x**, the range the adapter supports. The repository's tests build Rust routes with Next.js 16.5.0, with Turbopack and with Webpack.
+- **Next.js 16.2 or later 16.x**, the range the adapter supports. The repository's tests build Rust routes with Next.js 16.5.0 and 16.5.1, with Turbopack and with Webpack.
 - **Rust 1.85 or later** through rustup, with the `wasm32-unknown-unknown` target. The handler crate uses the Rust 2024 edition, which arrived in 1.85.
 - **The `wasm-bindgen` CLI, version 0.2.130.** Installing it with `cargo install --locked` needs Rust 1.88 or later. It must be the same version as the `wasm-bindgen` crate the handler links, which Upwind pins to `=0.2.130`.
 - **`cargo` and `wasm-bindgen` on `PATH`** of the process that runs `next dev` or `next build` — your shell, and your CI job. The adapter runs both by name; there is no setting that points elsewhere.

@@ -22,6 +22,15 @@ A reading is one of four:
 - **The environment.** The target's runtime cannot run the application, or no deployment can run it
   as it is written.
 
+## Next.js 16.5.1
+
+Not read yet. 16.5.1 (commit `22ab07987c4de8e903097dd651c3a8ee99816a2a`) is a patch release on
+16.5.0 and carries no security fix. Its test changes are the native Go suites alone:
+`test/e2e/app-dir/native-go-config`, `native-go-sdk-dev`, `native-proxy-go`,
+`native-proxy-go-security` and `native-route-go`, and `test/unit/native-proxy-go`, which follow the Go
+SDK's new module path, `nextjs.org/go`, and the Go diagnostics and Proxy packaging the release
+changes. Nothing has been read at 16.5.0 either, so the supported release stays at 16.4.5.
+
 ## Next.js 16.5.0
 
 Not read yet. 16.5.0 (commit `62f94d4a9a8fc30e79a6295413cfeba462ab75ac`) is the next minor, cut from

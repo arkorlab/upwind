@@ -95,7 +95,7 @@ What each minor release changes for Upwind. Everything here is in the 0.4.0 rele
 
 - **Agent files.** 16.5's `next dev` keeps a second managed block, telling an agent to follow the upgrade reminders Next.js prints. The next release of `upwind dev` calls `syncAgentUpgradeForDev` after `syncAgentRulesForDev`, as `next dev` does. 0.4.0 keeps only the rules block.
 - **Canaries.** The security floor for 16.5 canaries is `16.5.0-canary.14` in 0.4.0 and `16.5.0-canary.39` in the next release.
-- `main` builds and tests against 16.5.0.
+- `main` builds and tests against 16.5.1.
 
 ## What a build before 16.3 does not carry
 

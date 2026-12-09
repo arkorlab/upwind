@@ -46,8 +46,9 @@ type conditionNames struct {
 	Cookies []string `json:"conditionCookies"`
 }
 
-// The two templates are unchanged from vercel/next.js v16.5.0
-// (crates/next-api/src/templates), identical in rc.5 and rc.6. See templates/LICENSE.next.txt.
+// The two templates are unchanged from vercel/next.js v16.5.1
+// (crates/next-api/src/templates). v16.5.0, rc.5 and rc.6 differ only in the handler's comment,
+// which names the Go SDK by its old module path. See templates/LICENSE.next.txt.
 func readProxyTemplate(templates, name string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(templates, "go-routes", "templates", name+".go.tmpl"))
 	return string(data), err

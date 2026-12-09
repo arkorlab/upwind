@@ -64,7 +64,7 @@ Go Route Handlers and the Go Proxy are experimental features of **Next.js 16.5**
 | `app/language/[locale]/route.ts`  | Saves the language you switch to                                                                                                                                                                                  |
 | `tests/locale-routing.test.mjs`   | Node.js tests for the language routing                                                                                                                                                                            |
 | `next.config.mjs`                 | `experimental: { goRoutes: true }` and `turbopack: { root: import.meta.dirname }`. Names no adapter                                                                                                               |
-| `go.mod`                          | `replace next/go => ./node_modules/next/go`: the Go package Next.js ships, read from the install                                                                                                                  |
+| `go.mod`                          | `replace nextjs.org/go => ./node_modules/next/go`: the Go package Next.js ships, read from the install                                                                                                            |
 | `pnpm-workspace.yaml`             | `nodeLinker: hoisted`, so `node_modules/next/go` is at the path `go.mod` names on every platform                                                                                                                  |
 
 The handler's rules: the seed is trimmed and must be 1 to 64 Unicode code points. An empty or longer seed answers `400` with `{"error":"invalid_seed"}`. Every answer carries `Cache-Control: no-store`.
@@ -196,7 +196,7 @@ pnpm install
 pnpm exec next dev
 ```
 
-The site asks for `next` `^16.5.0` and installs Upwind 0.4.0 from npm, so until the next release both of its scripts meet a 0.4.0 problem: `pnpm dev` [stops at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040), and a local `pnpm build` stops with the [Next.js 16.5 patch error](/docs/resources/release-status#nextjs-165-and-the-040-adapter). The site reads no storage, so `pnpm exec next dev` serves it as it is; a production build of it runs on Vercel, which leaves the adapter out.
+The site asks for `next` `^16.5.1` and installs Upwind 0.4.0 from npm, so until the next release both of its scripts meet a 0.4.0 problem: `pnpm dev` [stops at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040), and a local `pnpm build` stops with the [Next.js 16.5 patch error](/docs/resources/release-status#nextjs-165-and-the-040-adapter). The site reads no storage, so `pnpm exec next dev` serves it as it is; a production build of it runs on Vercel, which leaves the adapter out.
 
 It deploys in two places from the same commit. Arkor builds `main` with root directory `web-site`, `pnpm install --frozen-lockfile` and `pnpm build`, and serves `.arkor/` — settings on Arkor's side, which the site's README records; nothing in the repository deploys it. Vercel builds it too, with its own `next build`; [Deploy on Vercel](/docs/deploy/vercel) explains how one config serves both.
 

@@ -19,6 +19,7 @@ import {
 import { externalOutputHolds } from './external-output.ts';
 import { conditionalGoProxyHolds, pathGoProxyHolds } from './go-proxy.ts';
 import { goRoutesHold, singleGoRoutesHold } from './go-routes.ts';
+import { importInstalledGoSdk } from './go-sdk.ts';
 import { instrumentationHolds } from './instrumentation.ts';
 import { largePrerenderHolds } from './large-prerender.ts';
 import { rustRoutesHold, singleRustRoutesHold } from './rust-routes.ts';
@@ -502,6 +503,9 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
       );
     }
     await run(process.execPath, [await npmCli(), 'install', '--no-audit', '--no-fund'], installDir);
+    // The Go Proxy fixtures import the SDK as 16.5.1 names it, and still build with the releases
+    // before it, which name it `next/go`.
+    await importInstalledGoSdk(app, installDir);
     if (fixture.name === 'next-websocket') {
       // Exercise the SDK's built package through its actual exports, without publishing it.
       const sdk = path.join(app, 'node_modules', '@stayingupwind', 'sdk');
@@ -532,7 +536,7 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     // implementation stays intact until the adapter has checked its browser requirements.
     if (
       fixture.name === 'next-minimal' &&
-      (version === '16.2.0' || version === '16.4.6' || version === '16.5.0')
+      (version === '16.2.0' || version === '16.4.6' || version === '16.5.0' || version === '16.5.1')
     ) {
       await run(process.execPath, ['check-browser-polyfills.mjs'], app);
     }
