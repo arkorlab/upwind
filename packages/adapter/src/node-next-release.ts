@@ -4,11 +4,12 @@ import path from 'node:path';
 
 /** A published Next.js release whose native sources the SDK qualifies, by their exact bytes. */
 export interface NativeNextRelease {
-  readonly version: '16.4.3' | '16.4.4' | '16.4.5' | '16.4.6';
+  readonly version: '16.4.3' | '16.4.4' | '16.4.5' | '16.4.6' | '16.5.0';
   /** The published `package.json`, by its exact bytes. */
   readonly packageJsonSha256: string;
   /**
-   * The reviewed sources that differ between the releases, as frozen `[path, sha256]` pairs. Every
+   * The reviewed sources that differ between the releases, as frozen `[path, sha256]` pairs: the
+   * factory template and the twelve runtimes, then the sources 16.5.0 changed (`LATER_PATHS`). Every
    * other reviewed source is the same published bytes in each (`node-manifest-framework.ts`).
    */
   readonly sources: readonly (readonly [string, string])[];
@@ -36,15 +37,45 @@ const PATHS = [
   `${RUNTIME}app-route-turbo.runtime.prod.js`,
   `${RUNTIME}app-route.runtime.prod.js`,
 ] as const;
+/**
+ * Sources 16.4.3 to 16.4.6 publish alike and 16.5.0 anew, in one order: two route templates, the
+ * manifest evaluator, the RouteKind enum, three route module sources and the Pages handler.
+ */
+const LATER_PATHS = [
+  'dist/build/templates/app-route.js',
+  'dist/build/templates/pages-api.js',
+  'dist/server/load-manifest.external.js',
+  'dist/server/route-kind.js',
+  'dist/server/route-modules/app-page/module.js',
+  'dist/server/route-modules/app-route/module.js',
+  'dist/server/route-modules/route-module.js',
+  'dist/server/route-modules/pages/pages-handler.js',
+] as const;
+/** The `LATER_PATHS` bytes every 16.4 release publishes. */
+const SOURCES_16_4 = [
+  '01ee442c7e37226e4721aff08f74f95808ac9c83a277c6c7878104bfe2efc985',
+  'a1943f62ef5d5a7c0093c560600484bd3029c047bd72e83803e36171dc6d8ac0',
+  '6e88909558245f1e1e95d97de869a9210f58995e4e19fdba62c25adf8e43d826',
+  '4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea',
+  '0d658c55994938d4ffe32bbddb4e6009513248e1659e90e248d33bf3a98e0eed',
+  '9f9ae9defd45e773888c948e844d7a401ca79ff5c09f14211c4abd9b725e3b1b',
+  '2f1de319c06e89b9adda0365a655e8fc6b23ec0fa424a0ea9d513b6d814a1865',
+  'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1',
+] as const;
 
 function defineRelease(
   version: NativeNextRelease['version'],
   packageJsonSha256: string,
   sources: readonly string[],
+  later: readonly string[] = SOURCES_16_4,
 ): NativeNextRelease {
-  if (sources.length !== PATHS.length) throw new TypeError(`Incomplete Next.js ${version} sources`);
+  if (sources.length !== PATHS.length || later.length !== LATER_PATHS.length)
+    throw new TypeError(`Incomplete Next.js ${version} sources`);
+  const hashes = [...sources, ...later];
   const pairs = Object.freeze(
-    PATHS.map((relative, index) => Object.freeze([relative, sources[index] ?? ''] as const)),
+    [...PATHS, ...LATER_PATHS].map((relative, index) =>
+      Object.freeze([relative, hashes[index] ?? ''] as const),
+    ),
   );
   const byPath: ReadonlyMap<string, string> = new Map(pairs);
   return Object.freeze({
@@ -55,9 +86,10 @@ function defineRelease(
   });
 }
 
-// Exact published next@16.4.3 to next@16.4.6 sources, from their integrity-verified registry
-// packages. 16.4.5 publishes the Pages runtimes as 16.4.4 does, and 16.4.6 publishes the page
-// template and the Pages runtimes as 16.4.5 does.
+// Exact published next@16.4.3 to next@16.4.6 and next@16.5.0 sources, from their
+// integrity-verified registry packages. 16.4.5 publishes the Pages runtimes as 16.4.4 does, and
+// 16.4.6 publishes the page template and the Pages runtimes as 16.4.5 does. 16.5.0 publishes every
+// one of them anew.
 export const NATIVE_NEXT_RELEASES: readonly NativeNextRelease[] = Object.freeze([
   defineRelease('16.4.3', 'b67bad7944d603b27dd2d2719b57203fd3b3e5c147b2efa6dea5ceb135274caf', [
     '0a6a5c726f95e2df2600b2fd6d71e37fd72f936f8f4dc5b94fa38d40fcd62a6b',
@@ -119,6 +151,35 @@ export const NATIVE_NEXT_RELEASES: readonly NativeNextRelease[] = Object.freeze(
     '4257dfbf9cc1ac8d7365fee2cb48af345173680d27cd3fff0df0986714bff836',
     '95d5e4846badadba5954f2a86745d657314014b16924415534df12617fb2e2d0',
   ]),
+  defineRelease(
+    '16.5.0',
+    '15c2efd5c7392e450a23b3a4648d90a81acf5d27a989eb1232759d8b1719f9e5',
+    [
+      'c66a5ed99109b1613495f5cddd57610c31df2d33df20faddd61106ae987111fe',
+      '4de6e4a027b51ba9d684747eb7ab65eb74225ac438cd3b22164b5e75377ccec4',
+      '638b55e9b9e6f95a73ca35a4befcb688839d4f474a95f8f666fbdaf5f299caf0',
+      '35506fd71bd34ee53a54592c23b92f5ce0a1c0d1c075c599ba0b96954d172451',
+      '7247ecdd09666a79900197eccf0b740985ed016cd8bc667d80b564c6c39982b9',
+      'e332e859f0632fe1784f5990127266abbb99842509ec1ad6c08501e772c934da',
+      '6eed82c96a6b377e56f68bf3bc12bbf8f046a5096396a11e415d71cc1af0d3e6',
+      '6f76795f1efd4bf7e066d3a1ec9385bec4195524069359e397635408bec2afd5',
+      'e50cf329aaeca33b9b970ef4bedfb6c7879f189c6ccd161740a9870614e019a5',
+      '6e0a21d75632b6c035711339a974f5f8ca6663b5de6becd7219ed9d5432c9795',
+      '9613f12904a20b86489ea73b011b4b40985b2a6c90353f39108169ab596c122f',
+      'bb28310e986afbb83eb95963d0959e6cfb37514839692b2d82e9d8f33015ac1c',
+      'cb11b7ae8e9f874f631ab721f0011fb9d79f00705dc85bf2e97b3f8c56e77368',
+    ],
+    [
+      '6d33d27a41c5984c2268e1f22d280415f25286529a8a3ee978b44ca759ae73e7',
+      '2f7ebf3a38e316737a2858e6f975ce5509ca9c89314b5b3ad45c3ff6d0e0bda6',
+      'a7071389606aca50db97afd855c3161581a7f88ede49c8a24c0cc0fd85c63437',
+      '6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7',
+      'fa2e00630daaf8a90edb9396b2a84ebb8d432f51fdb6ed7c791bda832601d9fe',
+      '2fd926a8718e82fa3757fa04e8dd943ab3def8bdd682f7521460809f4ed2ca5f',
+      '9abbc6fbbd7ca1071e3b1cf50b92ac5e385bc8616b7db10cd3f2feb971cf815c',
+      'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945',
+    ],
+  ),
 ]);
 
 /** The release a `package.json` is, by its exact bytes and the version it names. */
@@ -148,7 +209,7 @@ export function isForeignReleaseSource(
 
 /** Whether `relative` names a source whose reviewed bytes depend on the release. */
 export function isReleasePath(relative: string): boolean {
-  return (PATHS as readonly string[]).includes(relative);
+  return ([...PATHS, ...LATER_PATHS] as readonly string[]).includes(relative);
 }
 
 const RELEASE_AT = new Map<string, { readonly key: string; readonly release: NativeNextRelease }>();
@@ -184,4 +245,12 @@ export function nativeNextReleaseAt(root: string): NativeNextRelease | undefined
   );
   if (found !== undefined) RELEASE_AT.set(file, { key, release: found });
   return found;
+}
+
+/**
+ * The reviewed sha256 of the release-dependent `relative` in the release of the `next` package at
+ * `root`, or undefined where that is no supported release.
+ */
+export function nativeNextReleaseSourceAt(root: string, relative: string): string | undefined {
+  return nativeNextReleaseAt(root)?.source(relative);
 }
