@@ -118,6 +118,16 @@ describe('the query a redirect of next.config is sent on with', () => {
     );
   });
 
+  /** A key spelled with a literal leading `?` is that key, `?x`, not `x` (CodeRabbit). */
+  it('reads a key that starts with a literal question mark as it is spelled', () => {
+    expect(withQueryPassed('/new?fixed=1&?x=destination', '?normal=1&?x=request')).toBe(
+      '/new?fixed=1&?x=destination&normal=1',
+    );
+    expect(withQueryPassed('/new??x=destination', '??x=request&x=plain')).toBe(
+      '/new??x=destination&x=plain',
+    );
+  });
+
   it('leaves a destination that already has them, or a request with none, as it is', () => {
     expect(withQueryPassed('/target?a=1', '?a=1')).toBe('/target?a=1');
     expect(withQueryPassed('/target?a=1', '')).toBe('/target?a=1');

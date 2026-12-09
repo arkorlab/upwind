@@ -24,9 +24,13 @@ import type { ResolveRoutesResult } from '@next/routing';
 const REDIRECTION = 300;
 const CLIENT_ERROR = 400;
 
-/** The key of one `name=value` pair of a query, decoded as `URLSearchParams` decodes it. */
+/**
+ * The key of one `name=value` pair of a query, decoded as `URLSearchParams` decodes it. Behind an
+ * `&`, as `incoming.ts` reads one, so a key that starts with a literal `?` keeps it: the parser
+ * drops a leading `?` from the whole string it is given.
+ */
 function keyOf(pair: string): string | undefined {
-  return new URLSearchParams(pair).keys().next().value;
+  return new URLSearchParams(`&${pair}`).keys().next().value;
 }
 
 /**
@@ -45,7 +49,8 @@ export function withQueryPassed(location: string, search: string): string {
   const queryAt = beforeHash.indexOf('?');
   const target = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
   const own = queryAt === -1 ? '' : beforeHash.slice(queryAt + 1);
-  const set = new Set(new URLSearchParams(own).keys());
+  // Behind an `&` too: a destination's query may itself start with a literal `?` (`/new??x=1`).
+  const set = new Set(new URLSearchParams(`&${own}`).keys());
   const added = asked.split('&').filter((pair) => {
     const key = pair === '' ? undefined : keyOf(pair);
     return key !== undefined && !set.has(key);
