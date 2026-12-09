@@ -64,19 +64,19 @@ function redirectsWith(status: number | undefined): status is number {
 
 /**
  * What routing came to for a request routed at `url`, with the request's query passed through to a
- * redirect a rule answered with by its `Location` (`withQueryPassed`). Not where the middleware ran in
- * this routing (`middlewareRan`): the `Location` may then be the middleware's, which Next.js sends
- * where the middleware said. A rule's redirect never runs it (`claimedAhead`). Anything else routing
- * came to is as it was, and so is a request with no query, which is asked nothing more.
+ * redirect a rule answered with by its `Location` (`withQueryPassed`). Not where the middleware said
+ * where to send the client (`middlewareLocated`, `MiddlewareTrace.located`): the `Location` may then
+ * be the middleware's, which Next.js sends where the middleware said. Anything else routing came to
+ * is as it was, and so is a request with no query, which is asked nothing more.
  */
 export function withRequestQueryPassed(
   routed: ResolveRoutesResult,
   url: URL,
-  middlewareRan: boolean,
+  middlewareLocated: boolean,
 ): ResolveRoutesResult {
   const { status, resolvedHeaders } = routed;
   if (
-    middlewareRan ||
+    middlewareLocated ||
     url.search === '' ||
     !redirectsWith(status) ||
     routed.redirect !== undefined

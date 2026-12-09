@@ -6,7 +6,7 @@ import { REDIRECT_STATUSES, redirectAnswer } from '@stayingupwind/core/request';
 import { dataPagePathOf } from './data-locale.ts';
 import { middlewareHandler } from './entries.ts';
 import { edgeJudgesHeaderRules, hasBody } from './incoming.ts';
-import { claimedAhead, redirectsAhead } from './redirects-ahead.ts';
+import { claimedAhead, type RoutedWith } from './redirects-ahead.ts';
 import { withHeadersChanged } from './reframe.ts';
 import { type MiddlewareInvoker, routedHeaders } from './routing.ts';
 import type { HandleInput, RoutedInput } from './serve.ts';
@@ -180,6 +180,11 @@ export interface MiddlewareTrace {
    * rules' headers, and a host answering a file by the edge's rules reads it apart.
    */
   responseHeaders: Headers | undefined;
+  /**
+   * Whether the middleware said where to send the client: a redirect, or a `Location` among the
+   * headers it let the request on with. The `Location` routing then answers with may be its.
+   */
+  located: boolean;
 }
 
 /**
@@ -259,10 +264,8 @@ function keptOnLoopback(result: MiddlewareResult, url: URL): void {
   result.responseHeaders?.set(REWRITE_HEADER, relative.startsWith('//') ? own.href : relative);
 }
 
-/** Where routing routes the request it may invoke the middleware for (`middlewareInvoker`). */
-export interface RoutedAt {
-  /** The URL routing was handed, which tells the redirects it was handed (`redirectsAhead`). */
-  readonly routed: URL;
+/** What routing was handed for the request it may invoke the middleware for (`middlewareInvoker`). */
+export interface RoutedAt extends RoutedWith {
   /** A data request routed under the default locale it did not name (`localizedDataUrl`). */
   readonly localized?: LocalizedData | undefined;
 }
@@ -274,9 +277,9 @@ export interface RoutedAt {
  * them) but not the request headers a middleware overrode: those are read off the object the
  * middleware result was applied to, which the router hands in and never hands back.
  *
- * Not for a request a redirect ahead of the middleware claims (`claimedAhead`), which Next.js answers
- * before the middleware runs: the router is told the middleware decided nothing, and answers the
- * redirect it already holds. Asked only where the middleware's matchers cover the request, so a
+ * Not for a request routing answers with a redirect ahead of the middleware (`claimedAhead`), which
+ * Next.js answers before the middleware runs: the router is told the middleware decided nothing, and
+ * answers the redirect it holds. Asked only where the middleware's matchers cover the request, so a
  * request they do not cover is asked nothing more.
  */
 export function middlewareInvoker(
@@ -287,7 +290,7 @@ export function middlewareInvoker(
 ): MiddlewareInvoker {
   const { localized } = at;
   return async (ctx) => {
-    if (claimedAhead(store, redirectsAhead(store, at.routed), ctx.url, ctx.headers)) {
+    if (await claimedAhead(store, at, ctx.url, ctx.headers)) {
       return {};
     }
     trace.invoked = true;
@@ -333,6 +336,8 @@ export function middlewareInvoker(
     trace.requestHeaders = result.requestHeaders;
     trace.responseHeaders = result.responseHeaders;
     trace.rewrite = result.rewrite;
+    trace.located =
+      result.redirect !== undefined || result.responseHeaders?.has('location') === true;
     if (result.rewrite !== undefined && response.status !== HTTP_OK) {
       trace.status = response.status;
     }

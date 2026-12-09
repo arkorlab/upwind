@@ -57,6 +57,7 @@ export function untraced(): MiddlewareTrace {
     rewrite: undefined,
     status: undefined,
     responseHeaders: undefined,
+    located: false,
   };
 }
 
@@ -89,11 +90,12 @@ export async function routingOf(
     ...(routingI18nOf !== undefined && { i18n: routingI18nOf }),
     routes,
     invokeMiddleware: middlewareInvoker(input, store, asked.trace, {
-      routed: url,
+      url,
+      i18n: routingI18nOf,
       localized: url === asked.url ? undefined : { routed: url, asked: asked.url },
     }),
   });
-  return withRequestQueryPassed(keptToTheirHosts(routed, routes, url), url, asked.trace.invoked);
+  return withRequestQueryPassed(keptToTheirHosts(routed, routes, url), url, asked.trace.located);
 }
 
 /**

@@ -37,6 +37,7 @@ import {
 } from './rewritten-path.ts';
 import { appRouteParameters, routeQuery, spelledParameters } from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
+import { routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
@@ -71,32 +72,6 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
 
 export type RoutingTables = ResolveRoutesParams['routes'];
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
-
-/** The bundle's routes carry optional fields as `undefined`; the router wants them absent. */
-function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
-  return routes.map((route) => {
-    const out: RoutingRoute = { sourceRegex: route.sourceRegex };
-    if (route.destination !== undefined) out.destination = route.destination;
-    if (route.headers !== undefined) out.headers = route.headers;
-    if (route.has !== undefined) out.has = route.has.map((has) => routingHas(has));
-    if (route.missing !== undefined) out.missing = route.missing.map((has) => routingHas(has));
-    if (route.status !== undefined) out.status = route.status;
-    return out;
-  });
-}
-
-function routingHas(
-  has: NonNullable<Route['has']>[number],
-): NonNullable<RoutingRoute['has']>[number] {
-  if (has.type === 'host') {
-    return { type: 'host', value: has.value ?? '' };
-  }
-  return {
-    type: has.type,
-    key: has.key ?? '',
-    ...(has.value !== undefined && { value: has.value }),
-  };
-}
 
 type RoutingI18n = NonNullable<Parameters<typeof resolveRoutes>[0]['i18n']>;
 
