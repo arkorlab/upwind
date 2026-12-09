@@ -595,14 +595,36 @@ describe('the routing a host composes', () => {
   });
 
   /** And of a header it turns a request away for, which Next.js would never be handed either. */
-  it('serves a page to a visitor whose internal-looking header the host keeps as its own', async () => {
+  it('serves a page to a visitor whose internal header the host keeps as its own', async () => {
     const { response } = await routed(
-      navigation('/', { headers: { 'x-prerender-token': 'host-secret' } }),
+      navigation('/', { headers: { 'x-prerender-revalidate': 'host-secret' } }),
       {},
-      { host: hostKeeping({ cookies: [], headers: ['X-Prerender-Token'] }) },
+      { host: hostKeeping({ cookies: [], headers: ['X-Prerender-Revalidate'] }) },
     );
 
     expect(response.headers.get('x-arkor-edge')).toMatch(/^shell;/u);
+  });
+
+  /**
+   * Only Next.js's own `x-prerender-` headers are internal: one of the application's that begins
+   * the same way is a visitor's like any other, served the page and handed on to the Function that
+   * renders the rest of it. Next.js's own turns the request away, and never reaches the Function.
+   */
+  it.each([
+    { header: 'x-prerender-methods-value', edge: /^shell;/u, handed: 'read' },
+    {
+      header: 'x-prerender-revalidate',
+      edge: /^passthrough;reason=internal-header$/u,
+      handed: null,
+    },
+  ])('answers a visitor with $header', async ({ header, edge, handed }) => {
+    const { response, forwarded } = await routed(
+      navigation('/', { headers: { [header]: 'read' } }),
+      {},
+    );
+
+    expect(response.headers.get('x-arkor-edge')).toMatch(edge);
+    expect(forwarded.map((request) => request.headers.get(header))).toStrictEqual([handed]);
   });
 
   /**

@@ -164,7 +164,7 @@ const PLATFORMS_HEADERS = new Set([
   NEXT_RESUME_STATE_LENGTH_HEADER,
   ...INTERNAL_REQUEST_HEADERS.filter((name) => name !== 'host' && name !== 'x-real-ip'),
 ]);
-const PLATFORMS_PREFIXES = ['x-middleware-', 'x-prerender-'];
+const PLATFORMS_PREFIXES = ['x-middleware-'];
 
 /**
  * Whether a router's request carries a header only a platform sends (`PLATFORMS_HEADERS`) — but,
