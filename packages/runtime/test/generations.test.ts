@@ -20,12 +20,15 @@ import { nowMs, withClock } from '../src/cache/clock.ts';
 import type { FetchLike } from '../src/cache/host.ts';
 import { regenerate } from '../src/cache/regenerate.ts';
 import { type CacheRuntime, createCacheRuntime } from '../src/cache/runtime.ts';
+import { delivered } from '../src/delivery.ts';
 import {
   type GenerationSource,
   handleForeground,
   serveFromGeneration,
 } from '../src/generations.ts';
+import * as native from '../src/native/delivery.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
+import { withRoutingHeaders } from '../src/routing-headers.ts';
 import type { RoutedInput } from '../src/serve.ts';
 import type { Store } from '../src/store.ts';
 import { type FakeAuthority, fakeAuthority } from './authority.ts';
@@ -1079,6 +1082,48 @@ describe('a regeneration that fails, of an entry that has a generation', () => {
     expect(authority.commits).toHaveLength(0);
     // Rendered once, to publish: not again for the visitor, nor as the request came.
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the generation it answers with from every cache, whatever routing lays on it', async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = storeOf([{ pathname: PAGE.route, kind: 'app-page' }]);
+    await revalidated(authority);
+    vi.mocked(invokeNodeHandler).mockImplementation(THREW);
+    // A rule of `next.config` that lets every cache keep the route's answers for ten minutes.
+    const laid = new Headers({
+      'cache-control': 'public, max-age=600',
+      'cdn-cache-control': 'max-age=600',
+    });
+    const request = new Request(`${HOST}${PAGE.pathname}`);
+
+    const kept = await serve(runtime, store, PAGE_SOURCE, REVALIDATED_AT + SECOND);
+    const routedOver = withRoutingHeaders(kept!, laid);
+    // As each target delivers it: the edge passes the Function's answer on, the native server its own.
+    const answers = [delivered(request, routedOver.clone()), native.delivered(request, routedOver)];
+    // Any other answer of the route goes out as routing laid it, where a cache may keep it.
+    const other = native.delivered(
+      request,
+      withRoutingHeaders(
+        new Response('rendered', { headers: { 'cache-control': 'private, no-store' } }),
+        laid,
+      ),
+    );
+
+    expect(
+      answers.map((answer) => {
+        return [
+          answer.headers.get('cache-control'),
+          answer.headers.get('cdn-cache-control'),
+          answer.headers.has('x-arkor-kept'),
+        ];
+      }),
+    ).toStrictEqual([
+      ['private, no-store', null, false],
+      ['private, no-store', null, false],
+    ]);
+    await expect(answers[1]?.text()).resolves.toBe(PAGE_HTML);
+    expect(other.headers.get('cache-control')).toBe('public, max-age=600');
   });
 
   it("answers the edge's first regeneration in front that fails as before, with no generation to keep", async () => {

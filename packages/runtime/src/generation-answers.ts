@@ -1,3 +1,4 @@
+import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { answerWith, renderForVisitor, resumeRsc, type Want, withOutcome } from './answers.ts';
@@ -7,7 +8,9 @@ import { servable } from './cache/servable.ts';
 import { offeredFromGeneration } from './delivery.ts';
 import { outputOf } from './generation-outputs.ts';
 import type { GenerationSource } from './generation-source.ts';
+import { markKept } from './kept-mark.ts';
 import type { PartialFallbackJob as Job } from './partial-fallback.ts';
+import { withHeadersChanged } from './reframe.ts';
 import { type NextCacheState, resume } from './serve.ts';
 import { findShell, type Store } from './store.ts';
 
@@ -170,8 +173,9 @@ export function keepable(current: CurrentGeneration): boolean {
  *
  * Never offered as everyone's, as a host with no edge in front of it offers a generation's answer
  * (`offeredFromGeneration`): a page past its expiry is not one for a cache to keep for the requests
- * after, and it goes out as the visitor's, `private, no-store`. Said of with `outcome` where it is
- * given (`CACHE_OUTCOME_HEADER`). `undefined` where it leads to no output of its own — a build's
+ * after. It is marked so (`markKept`), and goes out `private, no-store` whatever routing lays on it
+ * after (`keptUnshared`, as it is delivered). Said of with `outcome` where it is given
+ * (`CACHE_OUTCOME_HEADER`). `undefined` where it leads to no output of its own — a build's
  * generation, whose outputs the build holds — which leaves the build's to answer, as for any record
  * read.
  */
@@ -182,9 +186,13 @@ export async function keptAnswer(
   outcome: string | undefined,
 ): Promise<Response | undefined> {
   const answered = await generationAnswer(job, current, wanted, { cache: 'STALE', offered: false });
-  return answered === undefined || outcome === undefined
-    ? answered
-    : withOutcome(answered, outcome);
+  return (
+    answered &&
+    withHeadersChanged(answered, (headers) => {
+      markKept(headers);
+      if (outcome !== undefined) headers.set(CACHE_OUTCOME_HEADER, outcome);
+    })
+  );
 }
 
 /**
