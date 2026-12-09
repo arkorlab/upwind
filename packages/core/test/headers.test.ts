@@ -127,9 +127,10 @@ describe('sanitizePassthroughHeaders', () => {
 
   it.each([
     'x-invocation-id',
-    'x-action-forwarded',
     'x-matched-path',
     'x-now-route-matches',
+    'x-prerender-revalidate',
+    'x-prerender-revalidate-if-generated',
     'x-next-revalidated-tags',
     'x-next-revalidate-tag-token',
     'x-next-cache-tags',
@@ -146,6 +147,49 @@ describe('sanitizePassthroughHeaders', () => {
     expect(passthrough.get('x-app-custom')).toBe('kept');
     expect(handedOnAsSent(name)).toBe(false);
   });
+
+  /**
+   * Next.js forwards a Server Action to the Function that holds it through the public origin, marked
+   * `x-action-forwarded: 1`; without the mark the receiving handler forwards it again and renders the
+   * page into the answer. The platform's own names on the same request are still taken off.
+   */
+  it('hands on the mark Next.js puts on a Server Action it forwards', () => {
+    const forwarded = new Headers({
+      'next-action': '7f00',
+      'x-action-forwarded': '1',
+      'x-matched-path': '/forged',
+      'x-invocation-id': 'forged',
+    });
+
+    const out = sanitizePassthroughHeaders(forwarded, ctx);
+
+    expect({
+      action: out.get('next-action'),
+      forwarded: out.get('x-action-forwarded'),
+      matched: out.get('x-matched-path'),
+      invocation: out.get('x-invocation-id'),
+    }).toStrictEqual({ action: '7f00', forwarded: '1', matched: null, invocation: null });
+    expect(handedOnAsSent('X-Action-Forwarded')).toBe(true);
+  });
+
+  /**
+   * Next.js reads only two `x-prerender-` request headers, its on-demand revalidation ones, taken
+   * off by name; an application's own header that begins the same way is the application's.
+   */
+  it.each(['x-prerender-methods-value', 'x-prerender-revalidate-later', 'x-prerender-'])(
+    'hands on the application header %s',
+    (name) => {
+      const incoming = new Headers({ [name]: 'read', 'x-prerender-revalidate': 'forged' });
+
+      const passthrough = sanitizePassthroughHeaders(incoming, ctx);
+      const continuation = sanitizeContinuationHeaders(incoming, ctx);
+
+      expect(passthrough.get(name)).toBe('read');
+      expect(continuation.get(name)).toBe('read');
+      expect(passthrough.has('x-prerender-revalidate')).toBe(false);
+      expect(handedOnAsSent(name)).toBe(true);
+    },
+  );
 });
 
 describe('filterShellResponseHeaders', () => {

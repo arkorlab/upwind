@@ -7,7 +7,8 @@ import { localizedDataUrl } from './data-locale.ts';
 import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
 import { edgeJudgesHeaderRules } from './incoming.ts';
-import { middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
+import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
+import { withRequestQueryPassed } from './redirect-query.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import {
@@ -56,12 +57,15 @@ export function untraced(): MiddlewareTrace {
     rewrite: undefined,
     status: undefined,
     responseHeaders: undefined,
+    located: false,
   };
 }
 
 /**
  * A request routed as Next.js's router routes it, by this deployment's tables, and never to a host a
- * rule does not name (`keptToTheirHosts`).
+ * rule does not name (`keptToTheirHosts`); a rule's redirect with the request's query passed through
+ * to it (`withRequestQueryPassed`). Where the middleware answered the request itself, its answer, under
+ * what routing collected ahead of it, is all routing comes to (`answeredItself`).
  */
 export async function routingOf(
   input: RoutedInput,
@@ -86,14 +90,16 @@ export async function routingOf(
     pathnames: pathnamesFor(store, url),
     ...(routingI18nOf !== undefined && { i18n: routingI18nOf }),
     routes,
-    invokeMiddleware: middlewareInvoker(
-      input,
-      store,
-      asked.trace,
-      url === asked.url ? undefined : { routed: url, asked: asked.url },
-    ),
+    invokeMiddleware: middlewareInvoker(input, store, asked.trace, {
+      url,
+      i18n: routingI18nOf,
+      localized: url === asked.url ? undefined : { routed: url, asked: asked.url },
+    }),
   });
-  return keptToTheirHosts(routed, routes, url);
+  if (asked.trace.response !== undefined) {
+    return answeredItself(asked.trace, routed);
+  }
+  return withRequestQueryPassed(keptToTheirHosts(routed, routes, url), url, asked.trace.located);
 }
 
 /**

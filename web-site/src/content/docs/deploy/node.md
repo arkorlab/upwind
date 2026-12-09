@@ -167,7 +167,7 @@ Without `--origin`, the server builds each request's URL from the request's own 
 upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
-With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-next-*`, `x-nextjs-*`, `x-invoke-*`, `x-prerender-*`, `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, `x-action-forwarded`, and hop-by-hop headers. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
+With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-next-*`, `x-nextjs-*`, `x-invoke-*`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
 server {
