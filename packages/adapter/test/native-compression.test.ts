@@ -233,6 +233,8 @@ describe('native response compression', () => {
   it('leaves a no-transform answer and an incompressible type as they are, not varying', async () => {
     for (const headers of [
       { 'cache-control': 'public, no-transform' },
+      // A directive's name is case-insensitive (RFC 9111 §5.2).
+      { 'cache-control': 'private, No-Transform' },
       { 'content-type': 'image/png' },
     ]) {
       const answer = await received(await serving(() => streamed(LARGE, headers)), {

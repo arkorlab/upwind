@@ -27,8 +27,12 @@ export type ResponseCoding = 'gzip' | 'deflate';
 /** The middleware's `threshold` default (1 KiB). */
 const THRESHOLD_BYTES = 1024;
 const HTTP_PARTIAL_CONTENT = 206;
-/** `compression`'s expression `no-transform` is read by (its lazy `\s*?` matches as `\s*` here). */
-const NO_TRANSFORM = /(?:^|,)\s*no-transform\s*(?:,|$)/u;
+/**
+ * `compression`'s expression `no-transform` is read by (its lazy `\s*?` matches as `\s*` here),
+ * matched in any case: a cache directive's name is case-insensitive (RFC 9111 §5.2), so an answer
+ * that says `No-Transform` to keep a secret out of a compressor is never compressed.
+ */
+const NO_TRANSFORM = /(?:^|,)\s*no-transform\s*(?:,|$)/iu;
 /** `compressible`'s: the media type of a `Content-Type`, without parameters. */
 const MEDIA_TYPE = /^\s*([^;\s]*)(?:;|\s|$)/u;
 /** `compressible`'s fallback for a type `mime-db` says nothing of. */
