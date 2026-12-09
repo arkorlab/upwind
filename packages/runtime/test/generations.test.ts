@@ -627,6 +627,48 @@ describe('a render no generation can hold', () => {
     expect((await answer?.arrayBuffer())?.byteLength).toBe(TOTAL);
   });
 
+  it('streams a render too large to keep in place of an expired generation, which it does not keep answering with', async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = storeOf([{ pathname: ROUTE, kind: 'pages' }]);
+    const descriptor: RouteEntryDescriptor = { kind: 'pages', route: ROUTE, pathname: PATHNAME };
+    await authority.record(
+      descriptor,
+      {
+        cacheTimestamp: T0,
+        policy: policyFromCacheControl({ revalidate: 5, expire: 3600 }),
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+        tags: [],
+      },
+      new TextEncoder().encode('kept'),
+      'runtime',
+    );
+    vi.mocked(invokeNodeHandler).mockImplementation(renderingPage);
+    const source: GenerationSource = {
+      route: ROUTE,
+      pathname: PATHNAME,
+      url: PATHNAME,
+      representation: 'html',
+      onMiss: 'render',
+    };
+    const pending: Promise<unknown>[] = [];
+
+    // Answered by the Function itself, and by the edge's regeneration in front of the request.
+    const answer = await serve(runtime, store, source, T0 + YEAR);
+    const asked = await withClock(T0 + YEAR + SECOND, () =>
+      handleForeground(inFront(runtime, descriptor, pending, 'generation-1'), store),
+    );
+    await settle(pending);
+
+    // The render answered: the visitor is sent theirs, whole, and not the generation it was to replace.
+    expect(answer?.headers.get('x-nextjs-cache')).toBeNull();
+    expect((await answer?.arrayBuffer())?.byteLength).toBe(TOTAL);
+    expect(asked.usual).toStrictEqual({ regenerated: descriptor });
+    expect((await asked.response?.arrayBuffer())?.byteLength).toBe(TOTAL);
+    expect(authority.commits).toHaveLength(0);
+  });
+
   /** A `HEAD` is told what a `GET` would be answered with, and is sent none of the render. */
   it('answers a HEAD with what the render says, and none of its body', async () => {
     const authority = fakeAuthority(SCOPE);

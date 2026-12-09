@@ -301,7 +301,7 @@ export async function handleForeground(
   const failed = { regenerated, regenerationFailed: true } as const;
   if (served === null) {
     holdFirstPublish(outcome);
-  } else if (outcome.kind === 'failed') {
+  } else if (outcome.kind === 'failed' && outcome.renderFailed === true) {
     return { response: undefined, outcome: outcome.kind, usual: failed };
   }
   const data = await foregroundPagesData(input, store, regenerated, outcome);
@@ -581,7 +581,7 @@ async function answerExpired(
   if (later !== undefined) {
     return answerFromLater(job, { kind: outcome.kind, generation: later }, source, want);
   }
-  if (outcome.kind === 'failed' && keepable(current)) {
+  if (outcome.kind === 'failed' && outcome.renderFailed === true && keepable(current)) {
     return keptAnswer(job, current, asked, outcome.kind);
   }
   const answer =
