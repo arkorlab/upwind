@@ -183,17 +183,21 @@ describe('overlapping rules read as the class of request that selects them', () 
 // Routing reads a request as forwarding hands it on (`routedReads`), without a hop's own headers or
 // the runtime's internal ones: no request carries one there, so a rule over one is fixed (greptile).
 describe('rules over a header forwarding takes off', () => {
-  it.each(['Connection', 'Keep-Alive', 'TE', 'X-Real-IP'])(
-    'leaves a rule over %s unasked, rather than unproved',
-    (key) => {
-      const rule = ruleFor({ type: 'header', key, value: '1' });
-      const result = requestsForRules(stackFor(rule), URL_OF_DOCUMENT, NAVIGATION_REQUEST_HEADERS, [
-        rule,
-      ]);
+  it.each([
+    'Connection',
+    'Keep-Alive',
+    'TE',
+    'X-Real-IP',
+    'X-Prerender-Revalidate',
+    'x-prerender-revalidate-if-generated',
+  ])('leaves a rule over %s unasked, rather than unproved', (key) => {
+    const rule = ruleFor({ type: 'header', key, value: '1' });
+    const result = requestsForRules(stackFor(rule), URL_OF_DOCUMENT, NAVIGATION_REQUEST_HEADERS, [
+      rule,
+    ]);
 
-      expect(result).toStrictEqual({ requests: [] });
-    },
-  );
+    expect(result).toStrictEqual({ requests: [] });
+  });
 
   it("leaves a file's rule over Connection unasked", () => {
     const rule: HeaderRule = {
@@ -217,13 +221,18 @@ describe('rules over a header forwarding takes off', () => {
     expect(result).toStrictEqual({ requests: [] });
   });
 
-  it('still asks for a rule over a header forwarding hands on', () => {
-    const rule = ruleFor({ type: 'header', key: 'x-feature', value: '1' });
-    const result = requestsForRules(stackFor(rule), URL_OF_DOCUMENT, NAVIGATION_REQUEST_HEADERS, [
-      rule,
-    ]);
+  // Next.js's mark on a Server Action it forwards through the public origin is handed on, as is an
+  // application's header that only begins as Next.js's on-demand revalidation ones do.
+  it.each(['x-feature', 'x-action-forwarded', 'x-prerender-methods-value'])(
+    'still asks for a rule over %s, a header forwarding hands on',
+    (key) => {
+      const rule = ruleFor({ type: 'header', key, value: '1' });
+      const result = requestsForRules(stackFor(rule), URL_OF_DOCUMENT, NAVIGATION_REQUEST_HEADERS, [
+        rule,
+      ]);
 
-    expect(result.unproved).toBeUndefined();
-    expect(result.requests.map((request) => request.headers['x-feature'])).toStrictEqual(['1']);
-  });
+      expect(result.unproved).toBeUndefined();
+      expect(result.requests.map((request) => request.headers[key])).toStrictEqual(['1']);
+    },
+  );
 });
