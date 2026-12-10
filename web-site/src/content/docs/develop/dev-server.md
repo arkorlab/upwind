@@ -343,7 +343,7 @@ Set these in the shell or the script, not in `.env`: storage and the AI bindings
 ## Node.js versions
 
 - **0.4.0** declares Node.js `>=24`. The next release declares `>=24.10`.
-- **Node.js 26 works.** Upwind's own development and CI run on Node.js 26.13.1, and its build tests run on both 24.22.3 and 26.13.1. Generated apps keep Node.js 24 support and its type definitions.
+- **Node.js 26 works.** Upwind's own development and CI run on Node.js 26.15.0, and its build tests run on both 24.22.3 and 26.15.0. Generated apps keep Node.js 24 support and its type definitions.
 - `upwind.config.ts` is loaded with Node.js's built-in type stripping, so it needs no loader on either version. See [Project configuration](/docs/develop/configuration#upwindconfigts).
 
 ## Troubleshooting
