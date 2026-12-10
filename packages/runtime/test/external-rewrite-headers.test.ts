@@ -18,12 +18,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppModule, NodeHandler, WebHandler } from '../src/app-module.ts';
 import { handleRequest } from '../src/handle.ts';
+import { invokeNodeHandler } from '../src/node-bridge.ts';
 import { getStore, type Store } from '../src/store.ts';
 
 /**
  * Routing's headers on another origin's answer to an external rewrite: only those the origin does
- * not name. Next.js's router sets what it collected on the response and then proxies, and the proxy
- * writes each header of the origin's answer over it (`router-server.ts`, `proxy-request.ts`).
+ * not name, as Next.js sends the origin's whatever its router collected
+ * (`withRoutingHeadersOverProxied`).
  */
 
 vi.mock(import('../src/store.ts'), async (importOriginal) => {
@@ -31,10 +32,10 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
   return { ...original, getStore: vi.fn() };
 });
 
-// The one route handler here hands back another origin's answer as it came.
+// The one route handler here hands back another origin's answer as it came, unless a test says.
 vi.mock(import('../src/node-bridge.ts'), () => {
   const relayed = (): Promise<Response> => fetch('https://upstream.test/page');
-  return { invokeNodeHandler: relayed };
+  return { invokeNodeHandler: vi.fn(relayed) };
 });
 
 const MIDDLEWARE = '/_middleware';
@@ -60,16 +61,17 @@ const MIDDLEWARES = {
 };
 
 /**
- * A build that rewrites `/external` to another origin, with a rule of its own on the match, and
- * whose route handler at `/api/relay` fetches that origin itself.
+ * A build whose header rule sets `rules` on every path, that rewrites `/external` to another origin,
+ * with a rule of its own on the match, and whose route handler at `/api/relay` fetches that origin
+ * itself.
  */
-function deployment(): Store {
+function deployment(rules: Readonly<Record<string, string>> = RULES): Store {
   return {
     manifest: {
       buildId: 'build',
       config: { basePath: '' },
       routing: {
-        beforeMiddleware: [{ sourceRegex: '^/.*$', headers: RULES }],
+        beforeMiddleware: [{ sourceRegex: '^/.*$', headers: rules }],
         middlewareMatchers: [{ sourceRegex: '^/.*$' }],
         beforeFiles: [
           {
@@ -283,4 +285,47 @@ describe('routing’s headers on an answer an external rewrite proxied', () => {
       });
     },
   );
+
+  /**
+   * A policy is no exception: the origin's stands over the application's, as under `next start`. An
+   * application that needs its own answers from a route handler.
+   */
+  describe('a security policy', () => {
+    const OWN = { 'content-security-policy': "default-src 'self'", 'x-frame-options': 'DENY' };
+    const ORIGINS = { 'content-security-policy': 'default-src *', 'x-frame-options': 'ALLOWALL' };
+
+    function policy(headers: Headers): Record<string, string | null> {
+      return Object.fromEntries(Object.keys(OWN).map((name) => [name, headers.get(name)]));
+    }
+
+    it.each([
+      ['a client', {}],
+      ['the edge that ran the middleware', FROM_THE_EDGE],
+    ])('is the origin’s where it names one, in answer to %s', async (_, request) => {
+      vi.mocked(getStore).mockReturnValue(deployment(OWN));
+
+      expect(policy(await answered(ORIGINS, request))).toStrictEqual(ORIGINS);
+    });
+
+    it('is the application’s where the origin names none', async () => {
+      vi.mocked(getStore).mockReturnValue(deployment(OWN));
+
+      expect(policy(await answered({}))).toStrictEqual(OWN);
+    });
+
+    it.each([
+      ['its own', {}, ORIGINS, ORIGINS],
+      ['a header rule’s over its own', OWN, ORIGINS, OWN],
+    ])('is %s on a route handler’s answer', async (_, rules, set, expected) => {
+      vi.mocked(getStore).mockReturnValue(deployment(rules));
+      vi.mocked(invokeNodeHandler).mockImplementationOnce(async () => {
+        const upstream = await fetch('https://upstream.test/page');
+        return new Response(upstream.body, { headers: set });
+      });
+
+      const headers = await answered({ 'content-security-policy': 'none' }, FROM_THE_EDGE, RELAY);
+
+      expect(policy(headers)).toStrictEqual(expected);
+    });
+  });
 });

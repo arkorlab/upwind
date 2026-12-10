@@ -921,6 +921,8 @@ describe('the headers routing collected, on another origin’s answer', () => {
     readonly by: (typeof PROXIES)[number];
     readonly upstream: Readonly<Record<string, string>>;
     readonly middleware?: Readonly<Record<string, string>>;
+    /** What a header rule of `next.config` sets, `RULES` unless one says. */
+    readonly rules?: Readonly<Record<string, string>>;
     /** What else the Function lays: a routing phase's after the middleware. */
     readonly later?: Readonly<Record<string, string>>;
   }
@@ -928,11 +930,10 @@ describe('the headers routing collected, on another origin’s answer', () => {
   /** The Function's answer to the rewrite, naming what it laid beside the origin's. */
   function functionAnswer(
     request: Request,
-    upstream: Proxied['upstream'],
-    later: Readonly<Record<string, string>>,
+    { upstream, rules = RULES, later = {} }: Proxied,
   ): Response {
     const judged = request.headers.get(HEADER_RULES_JUDGED_HEADER) === '1';
-    const collected = Object.entries({ ...(!judged && RULES), ...later });
+    const collected = Object.entries({ ...(!judged && rules), ...later });
     const laid = collected.filter(([name]) => upstream[name] === undefined);
     return new Response(new TextEncoder().encode('upstream'), {
       headers: {
@@ -947,7 +948,8 @@ describe('the headers routing collected, on another origin’s answer', () => {
     });
   }
 
-  async function proxied({ by, upstream, middleware, later = {} }: Proxied): Promise<Response> {
+  async function proxied(asked: Proxied): Promise<Response> {
+    const { by, upstream, middleware, rules = RULES } = asked;
     const direct = by === 'the edge';
     const decision = direct
       ? { 'x-middleware-rewrite': 'https://elsewhere.example/feed' }
@@ -955,10 +957,10 @@ describe('the headers routing collected, on another origin’s answer', () => {
     const headers = { ...decision, ...MIDDLEWARES, ...middleware };
     return throughMiddleware('/api/hello', {
       ...(by === 'the Function, the edge laying the rules' && { completeRouting: true }),
-      headerRules: [{ sourceRegex: EVERY_PATH, headers: RULES }],
+      headerRules: [{ sourceRegex: EVERY_PATH, headers: rules }],
       middleware: () => new Response(null, { headers }),
       origin: () => new Response(new TextEncoder().encode('upstream'), { headers: upstream }),
-      application: (request) => functionAnswer(request, upstream, later),
+      application: (request) => functionAnswer(request, asked),
     });
   }
 
@@ -1014,6 +1016,46 @@ describe('the headers routing collected, on another origin’s answer', () => {
     });
 
     expect(response.headers.get('x-both')).toBe(expected);
+  });
+
+  /**
+   * A policy is no exception: the origin's stands over a rule's and the middleware's, as under
+   * `next start`. An application that needs its own answers from a route handler.
+   */
+  describe('a security policy', () => {
+    const RULE = { 'content-security-policy': "default-src 'self'", 'x-frame-options': 'DENY' };
+    const MIDDLEWARE = { 'x-frame-options': 'SAMEORIGIN' };
+    const ORIGINS = { 'content-security-policy': 'default-src *', 'x-frame-options': 'ALLOWALL' };
+
+    function policy({ headers }: Response): Record<string, string | null> {
+      return Object.fromEntries(Object.keys(RULE).map((name) => [name, headers.get(name)]));
+    }
+
+    it.each(PROXIES)('is the origin’s where it names one, proxied by %s', async (by) => {
+      const asked = { by, upstream: ORIGINS, rules: RULE, middleware: MIDDLEWARE };
+
+      expect(policy(await proxied(asked))).toStrictEqual(ORIGINS);
+    });
+
+    it.each(PROXIES)('is the application’s where it names none, proxied by %s', async (by) => {
+      const asked = { by, upstream: {}, rules: RULE, middleware: MIDDLEWARE };
+
+      expect(policy(await proxied(asked))).toStrictEqual({ ...RULE, ...MIDDLEWARE });
+    });
+
+    it.each([
+      ['its own', {}, ORIGINS],
+      ['the middleware’s over its own', MIDDLEWARE, { ...ORIGINS, ...MIDDLEWARE }],
+    ])('is %s on a route handler’s answer', async (_, middleware, expected) => {
+      const headers = { 'x-middleware-next': '1', ...middleware };
+
+      const response = await throughMiddleware('/api/hello', {
+        middleware: () => new Response(null, { headers }),
+        application: () => new Response('page', { headers: ORIGINS }),
+      });
+
+      expect(policy(response)).toStrictEqual(expected);
+    });
   });
 
   /** Who may keep the answer is the edge's to decide, whatever either side names. */

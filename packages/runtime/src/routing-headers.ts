@@ -38,11 +38,14 @@ export function withRoutingHeaders(response: Response, added: Headers | undefine
 
 /**
  * Another origin's answer to an external rewrite, with routing's headers under its own: a header the
- * origin names is the origin's, and routing's goes out only where it names none. Next.js's router
- * sets what it collected on the response before it proxies, and the proxy writes each header of the
- * origin's answer over it (`router-server.ts`, `proxy-request.ts`), as the edge answers a rewrite it
- * proxies itself. Cookies accumulate, as on any answer. None of the origin's is the platform's: those
- * were taken off as it answered (`externalRewrite`), so what routing says to the edge stands.
+ * origin names is the origin's, and routing's goes out only where it names none, as the edge answers
+ * a rewrite it proxies itself. Next.js sends the origin's too, whatever its router collected. For a
+ * rewrite the middleware makes, the router sets what it collected on the response and the proxy
+ * writes the origin's over it (`router-server.ts`, `proxy-request.ts`). For one of `next.config` it
+ * hands the proxy nothing (`resHeaders: null`, `resolve-routes.ts`), so there a header the origin
+ * leaves unnamed is missing, where routing's goes out here. Cookies accumulate, as on any answer.
+ * None of the origin's is the platform's: those were taken off as it answered (`externalRewrite`),
+ * so what routing says to the edge stands.
  *
  * Where the edge ran the middleware and lays what it collected on the answer as well
  * (`MIDDLEWARE_DONE_HEADER`), the answer says it is proxied and what was laid on it here
@@ -68,6 +71,12 @@ export function withRoutingHeadersOverProxied(
 
 /** Lay on `headers` what of `added` they do not name, cookies beside their own, and say which. */
 function layUnder(headers: Headers, added: Headers): string[] {
+  // Security headers are no exception, on purpose: an origin's `Content-Security-Policy` or
+  // `X-Frame-Options` stands over the application's, as under `next start`. Under the application's
+  // policy, a page with one of its own would break here that works there; and a rewrite to an origin
+  // already serves that origin's HTML as the application's own. An application that needs its policy
+  // on such a page answers it from a route handler, over whose headers routing's win
+  // (`withRoutingHeaders`).
   const laid = [...added.keys()].filter((name) => name !== SET_COOKIE && !headers.has(name));
   for (const name of laid) {
     headers.set(name, added.get(name) ?? '');

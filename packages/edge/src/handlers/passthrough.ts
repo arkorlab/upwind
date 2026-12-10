@@ -522,8 +522,8 @@ function takeLaterRuleCookies(
  * the rules itself and says nothing, and none is laid twice — and the middleware's headers over
  * them, as Next.js's router collects the two ahead of the route. Fields the Function's later
  * routing phases set keep their precedence over both (`HEADER_RULES_AFTER_HEADER`), and so do the
- * ones another origin named on an answer the Function proxied (`standingOnProxied`): Next.js's proxy
- * writes them over whatever its router set.
+ * ones another origin named on an answer the Function proxied (`standingOnProxied`), as Next.js
+ * sends that origin's whatever its router collected.
  */
 function layAfterMiddleware(
   headers: Headers,

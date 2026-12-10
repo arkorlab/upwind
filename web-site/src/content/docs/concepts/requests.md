@@ -170,9 +170,40 @@ Next.js forwards an action to the page that has it, and fetches the RSC payload 
 `headers`, `redirects` and `rewrites` from `next.config` are in `routing` exactly as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
 
 - **Redirects** are answered with the status and `Location` Next.js gives them.
-- **Rewrites** within the app are followed; a rewrite to another origin is fetched from there.
+- **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
 - **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. From the next release, the edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
 - **A static export** follows no rewrites, as under Next.js.
+
+### Headers on an external rewrite :badge[Next release]{tone="next"}
+
+A rewrite to another origin sends that origin's answer from your app's own address. When the target and your app both name a header, the target's is sent. That includes security headers such as `Content-Security-Policy` and `X-Frame-Options`. A header from a `headers()` rule or from your `proxy.ts` is sent only where the target names none. Cookies from both sides are sent.
+
+The target's headers win under `next start` too, so an external page that works there with its own policy works the same here. `next start` sends less from your app, though. It drops your app's cookies where the target sets one. For a rewrite declared in `next.config`, it sends none of your app's headers or cookies at all.
+
+:::caution[Rewrite only to origins you trust]
+The target's HTML runs as part of your site, under whatever policy the target sends. Your own `Content-Security-Policy` does not limit a target that sends a weaker one.
+:::
+
+When such a page needs your own policy, fetch the target in a route handler instead, and set the headers on that answer:
+
+```ts title="app/partner/route.ts" {6-10}
+export async function GET() {
+  const target = await fetch('https://partner.example/');
+
+  return new Response(target.body, {
+    status: target.status,
+    headers: {
+      'Content-Type': target.headers.get('Content-Type') ?? 'application/octet-stream',
+      'Content-Security-Policy': "default-src 'self'",
+      'X-Frame-Options': 'DENY',
+    },
+  });
+}
+```
+
+Build a new `Response`, as here: returning what `fetch` gave you passes the target's headers on. The answer is now your app's own, so a `headers()` rule or a `proxy.ts` header of the same name replaces the one the handler set.
+
+The 0.4.0 runtime does the reverse on an external rewrite: your app's header replaces the target's.
 
 ## `basePath`, `trailingSlash` and `i18n`
 
@@ -208,7 +239,7 @@ Every header between the edge and a Function starts with `x-arkor-`. The runtime
 | `x-arkor-function`                                                                           | app → edge        | With `421`: the Function that holds the route                         |
 | `x-arkor-ip-country`                                                                         | edge → app        | The visitor's country, left for your app to read                      |
 
-The next release adds `x-arkor-capture` and the `x-arkor-header-rules-*` headers. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
+The next release adds `x-arkor-capture`, `x-arkor-proxied-answer` and the `x-arkor-header-rules-*` headers. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
 
 ## Related
 
