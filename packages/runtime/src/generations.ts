@@ -61,6 +61,7 @@ import {
   answerPartialMiss,
   type PartialFallbackJob as Job,
   partialUpgrade,
+  staticFallback,
   upgradePathname,
   withPartialFallbackUpgrade,
 } from './partial-fallback.ts';
@@ -447,6 +448,15 @@ async function answerFirstRender(
 }
 
 /**
+ * Whether the build's fallback answers a request the cache holds no record for, and the entry is
+ * completed behind it (`answerPartialMiss`): a partial fallback's member, or one of a static
+ * fallback that would otherwise be rendered first.
+ */
+function fallbackFirst(job: Job, source: GenerationSource, want: Want): boolean {
+  return partialUpgrade(job) || (missedBy(job, source) === 'render' && staticFallback(job, want));
+}
+
+/**
  * An entry the cache holds no record of, as the request's `onMiss` says: rendered now and kept,
  * and the visitor answered from that render; rendered behind the build's answer; or left to the
  * build. `undefined` leaves the build's answer to the caller — and so does an entry a regeneration
@@ -459,7 +469,7 @@ async function answerMiss(
   want: Want,
   once: boolean,
 ): Promise<Response | undefined> {
-  if (once && partialUpgrade(job)) {
+  if (once && fallbackFirst(job, source, want)) {
     return answerPartialMiss(job, source, want, (reason, base) => scheduleJob(job, reason, base));
   }
   const onMiss = missedBy(job, source);
@@ -662,11 +672,11 @@ function missedBy(job: Job, source: GenerationSource): GenerationSource['onMiss'
 }
 
 /**
- * A visitor whose record did not come in time: a partial fallback's member, as one whose entry has
- * no record is (`answerMiss`); otherwise from the render this isolate is publishing of the entry,
- * where it may answer at once (`answeringAtOnce`) — the page every request after the publish is
- * answered with — and only failing that from the build's own output, or a completed class render
- * for an RSC navigation (`renderCompletedRscForVisitor`). A regeneration lets go of the record it
+ * A visitor whose record did not come in time: a member its build's fallback answers first
+ * (`fallbackFirst`), as one whose entry has no record is (`answerMiss`); otherwise from the render
+ * this isolate is publishing of the entry, where it may answer at once (`answeringAtOnce`) — the
+ * page every request after the publish is answered with — and only failing that from the build's own
+ * output, or a completed class render for an RSC navigation (`renderCompletedRscForVisitor`). A regeneration lets go of the record it
  * replaces as its render is made, and the isolate's next request reads the host for it: answered
  * with the build's page where that read was late, a visitor was sent a page older than the one the
  * request before them was. An entry rendered at a miss is left to the caller's render as it was,
@@ -677,7 +687,7 @@ async function answerUnavailable(
   lookup: Extract<CurrentLookup, { readonly kind: 'unavailable' }>,
   { source, want, once }: Asked,
 ): Promise<Response | undefined> {
-  if (once && partialUpgrade(job)) {
+  if (once && fallbackFirst(job, source, want)) {
     return answerMiss({ ...job, pending: lookup.pending }, source, want, once);
   }
   // Asked as a request that found no record would ask: none came in time.

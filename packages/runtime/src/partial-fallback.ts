@@ -1,4 +1,10 @@
-import { partialFallbackUpgradeOf } from '@stayingupwind/core/bundle';
+import { partialFallbackUpgradeOf, type Prerender } from '@stayingupwind/core/bundle';
+import {
+  appPathFor,
+  implicitTagsFor,
+  parseCacheTagsHeader,
+  tagKindOf,
+} from '@stayingupwind/core/cache';
 
 import { afterFirstBytes } from './after-body.ts';
 import { answerFromRender, type Target, type Want, withOutcome } from './answers.ts';
@@ -9,6 +15,8 @@ import type { CacheRuntime } from './cache/runtime.ts';
 import { servable } from './cache/servable.ts';
 import { documentFromBuild, rscFromBuild } from './documents.ts';
 import type { GenerationSource } from './generation-source.ts';
+import { namesHtmlLimitedBot } from './incoming.ts';
+import { SEGMENT_PREFIX } from './representations.ts';
 import type { RoutedInput } from './serve.ts';
 import { findShell, generationPathname, type Store } from './store.ts';
 
@@ -52,6 +60,73 @@ export function partialUpgrade(job: PartialFallbackJob): boolean {
     shell?.partialFallback === true &&
     shell.pathname !== descriptor.pathname &&
     partialFallbackUpgradeOf(store.manifest, shell) !== undefined
+  );
+}
+
+const CACHE_TAGS_HEADER = 'x-next-cache-tags';
+
+/** The tags the build's own render of `prerender` recorded, as Next.js writes them on it. */
+function recordedTagsOf(prerender: Prerender): string[] {
+  const recorded = prerender.initialHeaders?.[CACHE_TAGS_HEADER];
+  return parseCacheTagsHeader(typeof recorded === 'string' ? recorded : recorded?.join(','));
+}
+
+/**
+ * Whether what the build wrote of `shell` is still what a render of it would write: it holds no
+ * value with a lifetime (`initialRevalidate: false`, no expiration) and none under a tag of the
+ * application's own, and this isolate knows of no invalidation of the route's tags or the member's
+ * — which a `revalidatePath` names, and which a cached value without a tag answers to.
+ *
+ * Asked of what the isolate holds, and of no host. An isolate that has not heard of such a
+ * `revalidatePath` yet answers with the build's bytes; the member's own render behind that answer
+ * reads its data through the tags brought up to date, and so does every answer after it here.
+ */
+function standsAsBuilt({ runtime, target }: PartialFallbackJob, shell: Prerender): boolean {
+  if (shell.initialRevalidate !== false || shell.initialExpiration !== undefined) return false;
+  const recorded = recordedTagsOf(shell);
+  if (recorded.some((tag) => tagKindOf(tag) !== 'next-implicit')) return false;
+  const { kind, route, pathname } = target.descriptor;
+  return (
+    runtime.tags.staleAtOf([...recorded, ...implicitTagsFor(appPathFor(kind, route), pathname)]) ===
+    0
+  );
+}
+
+/**
+ * Whether a member the build left to its first request is answered with the build's static fallback,
+ * and completed behind it: one that postponed nothing (`compute: 'static'`), so that the server has
+ * nothing more to write for any member of it, and what is left is for the browser — a client
+ * component that reads the route's parameters, say, which Next.js 16.5 has the document ask
+ * `/_full` for. Next.js answers a document or a static prefetch of such a member with the fallback
+ * at once and renders the member behind it (`FallbackMode.PRERENDER`, `app-page-runtime.ts`), and
+ * hands a deployment the fallback for that (`PRERENDER.fallback`). Rendered first instead, the
+ * member kept its first visitor waiting on a lease and a render, for bytes the bundle held.
+ *
+ * Only for what the fallback is an answer to: a document, or one of its segments. A navigation's
+ * payload it has none of. And not for an agent Next.js sends blocking metadata to, which runs no
+ * script to finish the page with, and which Next.js renders the member first for
+ * (`BLOCKING_STATIC_RENDER`); nor where the fallback may be out of date (`standsAsBuilt`).
+ *
+ * Nor a class nothing of which can be prerendered further (`routeType: 'shell'`): its one entry
+ * answers every member as it is (`queryCompletedShell`).
+ */
+export function staticFallback(job: PartialFallbackJob, want: Want): boolean {
+  const { input, store, target } = job;
+  const { config } = store.manifest;
+  const { descriptor } = target;
+  if (config.cacheComponents !== true || descriptor.kind !== 'app-page') return false;
+  const document = want.representation === 'html';
+  if (!document && !want.representation.startsWith(SEGMENT_PREFIX)) return false;
+  const shell = findShell(store, descriptor.route, descriptor.pathname);
+  return (
+    shell?.routeType === 'fallback' &&
+    shell.compute === 'static' &&
+    shell.renderingMode === 'PARTIALLY_STATIC' &&
+    shell.body !== undefined &&
+    shell.postponed === undefined &&
+    shell.pathname !== descriptor.pathname &&
+    standsAsBuilt(job, shell) &&
+    !(document && namesHtmlLimitedBot(input.request, config.htmlLimitedBots))
   );
 }
 
@@ -128,11 +203,11 @@ async function answerFromPublishing(
 }
 
 /**
- * A member of a partial fallback whose completed shell the cache holds no record of: answered from
- * the render of that shell this isolate is publishing, where there is one to answer from
- * (`answerFromPublishing`), and otherwise with the build's fallback, the upgrade begun behind it
- * (`withPartialFallbackUpgrade`) — save for a `HEAD`, which is sent the fallback's headers and
- * begins nothing.
+ * A member of a partial fallback whose completed shell the cache holds no record of, or one of a
+ * static fallback with no record of its own (`staticFallback`): answered from the render of that
+ * entry this isolate is publishing, where there is one to answer from (`answerFromPublishing`), and
+ * otherwise with the build's fallback, the upgrade begun behind it (`withPartialFallbackUpgrade`) —
+ * save for a `HEAD`, which is sent the fallback's headers and begins nothing.
  */
 export async function answerPartialMiss(
   job: PartialFallbackJob,

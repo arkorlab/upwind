@@ -25,7 +25,7 @@ import { getStore, type Store } from '../src/store.ts';
 
 vi.mock(import('../src/store.ts'), async (importOriginal) => {
   const original = await importOriginal();
-  return { ...original, getStore: vi.fn() };
+  return { ...original, getStore: vi.fn(), hasBundleBlob: () => true };
 });
 vi.mock(import('../src/cache/regenerate.ts'), () => ({ regenerate: vi.fn() }));
 vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
@@ -56,6 +56,8 @@ interface Built {
   readonly shell?: Partial<Prerender>;
   readonly payload?: Partial<Prerender>;
   readonly partialPrefetching?: boolean;
+  /** The prefetch segments the build wrote of the class, by the path each answers, and its bytes. */
+  readonly segments?: Readonly<Record<string, string>>;
 }
 const STATE = { sha256: 'build-state', byteLength: 5, contentType: 'text/plain; charset=utf-8' };
 /** The bundle's blobs by digest: the build's document, its payload and the state beside them. */
@@ -63,6 +65,8 @@ const BLOBS: Readonly<Record<string, string>> = {
   'build-html': 'BUILD',
   'build-rsc': 'BUILD-RSC',
   'build-state': 'STATE',
+  'build-tree': 'BUILD-TREE',
+  'build-full': 'BUILD-FULL',
 };
 /** A payload as Next.js writes one beside a dynamic route's fallback: unclassified, no body. */
 const UNBUILT_PAYLOAD = {
@@ -103,6 +107,25 @@ const ROOT_PARAMS: Built = {
 const PREFETCH_FALLBACK: Built = {
   shell: { ...ROOT_PARAMS.shell, partialFallback: true },
   payload: { ...UNBUILT_PAYLOAD, postponed: STATE },
+  partialPrefetching: true,
+};
+/**
+ * `full-segment-emission`'s static page, as Next.js 16.5.0 builds it: `slug` can be prerendered, and
+ * only a client component reads it, so nothing was postponed and the browser finishes the page from
+ * `/_full`. It holds no cached value, and no tag but the ones of its route.
+ */
+const STATIC_FALLBACK: Built = {
+  shell: {
+    routeType: 'fallback',
+    response: 'initial',
+    compute: 'static',
+    initialRevalidate: false,
+    initialHeaders: {
+      'x-next-cache-tags': `${IMPLICIT_TAG_PREFIX}/layout,${IMPLICIT_TAG_PREFIX}${PARTIAL}/page`,
+    },
+  },
+  payload: UNBUILT_PAYLOAD,
+  segments: { '/_tree': 'build-tree', '/_full': 'build-full' },
   partialPrefetching: true,
 };
 const HOST = 'https://app.test';
@@ -151,7 +174,12 @@ function scenario(
     .replace('[slug]', '(?<nxtPslug>[^/]+?)')}(?:/)?$`;
   const { pattern, query } = MEMBERS[route];
   const dynamic = { sourceRegex, destination: `${route}?${query}` };
-  const prerenders = [template, payload];
+  const segments = Object.entries(built.segments ?? {}).map(([segmentPath, sha256]) => {
+    const pathname = `${route}.segments${segmentPath}.segment.rsc`;
+    const body = { sha256, byteLength: 10, contentType: 'text/x-component' };
+    return { ...template, id: pathname, pathname, segmentPath, body };
+  });
+  const prerenders = [template, payload, ...segments];
   const store = {
     manifest: {
       buildId: 'build',
@@ -176,6 +204,9 @@ function scenario(
           header: 'rsc',
           prefetchHeader: 'next-router-prefetch',
           prefetchSegmentHeader: 'next-router-segment-prefetch',
+          prefetchSegmentSuffix: '.segment.rsc',
+          prefetchSegmentDirSuffix: '.segments',
+          varyHeader: 'rsc, next-router-segment-prefetch',
         },
       },
     },
@@ -201,6 +232,7 @@ function scenario(
     prerendersByPathname: new Map(prerenders.map((each) => [each.pathname, each])),
     renderedPages: new Set(),
     readBlob: (sha256: string) => encoder.encode(BLOBS[sha256] ?? ''),
+    tryReadBlob: (sha256: string) => encoder.encode(BLOBS[sha256] ?? ''),
   } as unknown as Store;
   vi.mocked(getStore).mockReturnValue(store);
   const readRecord = vi.fn<CacheHost['readRecord']>().mockResolvedValue(undefined);
@@ -326,6 +358,11 @@ async function remember(
     html,
     postponed: postponed === undefined ? undefined : encoder.encode(postponed),
   });
+}
+
+/** What a client's router, or a fallback's own script, asks for a segment of the page with. */
+function segment(path: string): Record<string, string> {
+  return { rsc: '1', 'next-router-segment-prefetch': path };
 }
 
 function accepted(text: string): ReturnType<typeof regenerate> {
@@ -670,4 +707,122 @@ describe('the classes Next.js 16.4.2 builds for three of its own fixtures', () =
       expect.objectContaining({ tags: [`${IMPLICIT_TAG_PREFIX}/page-params/1`] }),
     );
   });
+});
+
+describe("a member the build left to its first request, of full-segment-emission's static fallback", () => {
+  const member = '/static-for-some-params/hydrated';
+  const descriptor = { kind: 'app-page', route: PARTIAL, pathname: member } as const;
+
+  function built(change: Partial<Prerender> = {}) {
+    const { shell } = STATIC_FALLBACK;
+    return scenario(['nxtPslug'], PARTIAL, 'app-page', {
+      ...STATIC_FALLBACK,
+      shell: { ...shell, ...change },
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(invokeNodeHandler).mockResolvedValue(new Response('DYNAMIC'));
+    vi.mocked(regenerate).mockImplementation(() => accepted('RENDERED'));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    { name: 'its document', headers: {}, body: 'BUILD' },
+    { name: 'the whole page as one segment', headers: segment('/_full'), body: 'BUILD-FULL' },
+    { name: 'its route tree', headers: segment('/_tree'), body: 'BUILD-TREE' },
+  ])(
+    'is answered with the fallback for $name, and rendered behind it',
+    async ({ headers, body }) => {
+      const { runtime, ask } = built();
+
+      await expect(ask(member, headers)).resolves.toBe(body);
+      expect(vi.mocked(regenerate).mock.calls.map(([call]) => call.target)).toMatchObject([
+        { descriptor, isClass: false, reason: 'miss' },
+      ]);
+
+      // The render behind the fallback was published: the next visitor is answered from it.
+      await remember(runtime, PARTIAL, member, { text: 'MEMBER' });
+
+      await expect(ask(member)).resolves.toBe('MEMBER');
+      expect(regenerate).toHaveBeenCalledTimes(1);
+      expect(invokeNodeHandler).not.toHaveBeenCalled();
+    },
+  );
+
+  it('is answered with the fallback without partialPrefetching too', async () => {
+    const { ask } = scenario(['nxtPslug'], PARTIAL, 'app-page', {
+      ...STATIC_FALLBACK,
+      partialPrefetching: false,
+    });
+
+    await expect(ask(member)).resolves.toBe('BUILD');
+    expect(vi.mocked(regenerate).mock.calls.map(([call]) => call.target)).toMatchObject([
+      { descriptor, reason: 'miss' },
+    ]);
+  });
+
+  it('is answered with the fallback while its record is still on the way, and rendered once none came', async () => {
+    const { ask, readRecord } = built();
+    // Past the 200ms a visitor waits for a record, and well within the read's own lifetime.
+    readRecord.mockImplementation(() => {
+      return new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+    });
+
+    await expect(ask(member)).resolves.toBe('BUILD');
+    expect(vi.mocked(regenerate).mock.calls.map(([call]) => call.target)).toMatchObject([
+      { descriptor, reason: 'miss' },
+    ]);
+    expect(readRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it('is sent the headers of the fallback for a HEAD, and rendered for none', async () => {
+    const { ask } = built();
+
+    await expect(ask(member, {}, 'HEAD')).resolves.toBe('');
+    expect(regenerate).not.toHaveBeenCalled();
+    expect(invokeNodeHandler).not.toHaveBeenCalled();
+  });
+
+  it('is rendered first for an agent that is sent its metadata blocking', async () => {
+    const { ask } = built();
+
+    await expect(ask(member, { 'user-agent': 'Bingbot/2.0' })).resolves.toBe('RENDERED');
+  });
+
+  it("is rendered first for a navigation's payload, which the fallback has none of", async () => {
+    const { ask } = built();
+
+    await expect(ask(member, { rsc: '1' })).resolves.toBe('RSC:RENDERED');
+  });
+
+  it.each([
+    { name: 'a value with a lifetime', change: { initialRevalidate: 900 } },
+    { name: 'a value that expires', change: { initialExpiration: 3600 } },
+    {
+      name: "a value under the application's own tag",
+      change: { initialHeaders: { 'x-next-cache-tags': `${IMPLICIT_TAG_PREFIX}/layout,posts` } },
+    },
+  ])('is rendered first where the fallback holds $name', async ({ change }) => {
+    const { ask } = built(change);
+
+    await expect(ask(member)).resolves.toBe('RENDERED');
+  });
+
+  it.each([`${IMPLICIT_TAG_PREFIX}/layout`, `${IMPLICIT_TAG_PREFIX}${member}`])(
+    'is rendered first once this isolate knows %s was revalidated',
+    async (tag) => {
+      const { runtime, ask } = built();
+      runtime.tags.applyLocal([tag], { staleAt: NOW, hardExpireAt: null });
+
+      await expect(ask(member)).resolves.toBe('RENDERED');
+    },
+  );
 });
