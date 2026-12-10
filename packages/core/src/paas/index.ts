@@ -19,6 +19,7 @@ export {
   UPWIND_LOCAL_RESOURCES_ENV,
 } from './dev.ts';
 export {
+  layLinkAhead,
   MIDDLEWARE_SET_COOKIE_HEADER,
   middlewareApplies,
   mergeMiddlewareResponseHeaders,

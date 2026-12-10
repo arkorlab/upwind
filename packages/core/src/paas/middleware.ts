@@ -14,6 +14,7 @@ const REWRITE_HEADER = 'x-middleware-rewrite';
 const OVERRIDE_HEADERS_HEADER = 'x-middleware-override-headers';
 const REQUEST_HEADER_PREFIX = 'x-middleware-request-';
 const SET_COOKIE_HEADER = 'set-cookie';
+const LINK_HEADER = 'link';
 /**
  * The cookies a middleware set, as Next.js hands them to the render that follows it: the router puts
  * the header on the request it renders rather than on the response (`server/lib/router-utils/
@@ -288,7 +289,33 @@ export function middlewareApplies(
   return decoded !== undefined && matchesAny(matchers, decoded, url, headers);
 }
 
-/** The response headers a middleware asked to add, merged onto a response the edge composed. */
+/**
+ * A `Link` routing set — a middleware's, a `next.config` rule's — laid ahead of the one the answer
+ * carries, not in its place. Next.js's router sets what it collected on the response before the
+ * page renders (`server/lib/router-server.ts`), and the page then appends its own: the preloads
+ * React names (`onHeaders`, `server/app-render/app-render.tsx`), or a prerender's recorded ones
+ * (`res.appendHeader`, `build/templates/app-page-runtime.ts`). Both go out, routing's first: a
+ * Proxy's alternate-language links beside the font preloads of `next/font`. A list field (RFC 8288
+ * §3, RFC 9110 §5.3) is one header joined with a comma. An empty value adds nothing.
+ *
+ * Routing's own is one value: Next.js's router keeps a middleware's `Link` in place of a rule's.
+ * The edge lays a rule's on an answer before it merges the middleware's, and cannot tell the two
+ * apart there, so where both set one it sends both.
+ */
+export function layLinkAhead(target: Headers, value: string): void {
+  const own = target.get(LINK_HEADER);
+  if (own === null || own === '') {
+    target.set(LINK_HEADER, value);
+  } else if (value !== '') {
+    target.set(LINK_HEADER, `${value}, ${own}`);
+  }
+}
+
+/**
+ * The response headers a middleware asked to add, merged onto a response the edge composed: over
+ * its own, but for cookies, which go beside them, and a `Link`, which goes ahead of its own
+ * (`layLinkAhead`).
+ */
 export function mergeMiddlewareResponseHeaders(target: Headers, added: Headers): void {
   for (const [name, value] of added) {
     if (UNMERGEABLE_RESPONSE_HEADERS.has(name)) {
@@ -296,6 +323,8 @@ export function mergeMiddlewareResponseHeaders(target: Headers, added: Headers):
     }
     if (name === SET_COOKIE_HEADER) {
       target.append(name, value);
+    } else if (name === LINK_HEADER) {
+      layLinkAhead(target, value);
     } else {
       target.set(name, value);
     }

@@ -1,15 +1,18 @@
-import { HEADER_RULES_AFTER_COOKIE_COUNT_HEADER } from '@stayingupwind/core/paas';
+import { HEADER_RULES_AFTER_COOKIE_COUNT_HEADER, layLinkAhead } from '@stayingupwind/core/paas';
 
 import { withHeadersChanged } from './reframe.ts';
 
 const SET_COOKIE = 'set-cookie';
+const LINK = 'link';
 /** A count as the runtime writes it (`noteLaterHeaderRules`) and the edge reads it. */
 const COUNT = /^[1-9]\d*$/u;
 
 /**
  * The headers routing decided a response carries — `next.config` header rules, what the
  * middleware set — added to the response that was produced. Anything routing said wins over what
- * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`).
+ * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`),
+ * and routing's `Link` goes ahead of the handler's own preloads rather than in their place
+ * (`layLinkAhead`).
  */
 export function withRoutingHeaders(response: Response, added: Headers | undefined): Response {
   if (added === undefined) {
@@ -17,7 +20,9 @@ export function withRoutingHeaders(response: Response, added: Headers | undefine
   }
   return withHeadersChanged(response, (headers) => {
     for (const [name, value] of added) {
-      if (name !== SET_COOKIE) {
+      if (name === LINK) {
+        layLinkAhead(headers, value);
+      } else if (name !== SET_COOKIE) {
         headers.set(name, value);
       }
     }
