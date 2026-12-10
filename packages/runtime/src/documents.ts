@@ -18,6 +18,7 @@ import {
   type Withheld,
 } from './incoming.ts';
 import type { Resolved } from './outputs.ts';
+import { rscRepresentation } from './representations.ts';
 import {
   answeredAtMiss,
   bypassesPrerender,
@@ -141,8 +142,9 @@ export function blockingMetadataFirst(
  * A partially prerendered page rendered whole for this visitor: everything it has in one streamed
  * render, with the metadata blocking where Next.js takes them for a bot its list names, and streamed
  * where it does not. Its handler judges the agent by itself, and the two need not agree: the list is
- * not run here on every agent (`wantsBlockingMetadata`), and which of the long ones Next.js judges
- * depends on its version. Asked for nothing in particular, the handler renders the page whole for a
+ * not run here on every agent (`wantsBlockingMetadata`), and whom Next.js takes for a bot depends on
+ * its version: 16.2 only an agent its own lists name, whatever the application's says, and 16.5 none
+ * past 1024 characters. Asked for nothing in particular, the handler renders the page whole for a
  * bot alone, and for anyone else the shell, which it leaves to a platform to resume: a visitor taken
  * for a bot here and for none there was sent a page that never finished. An empty postponed state is
  * how it is asked for the whole of it whoever asks ("a resume request without postponed state, which
@@ -180,18 +182,20 @@ function asksForWhole(store: Store, request: Request, shell: Prerender | undefin
 /**
  * The same of a navigation's payload. A prefetch is answered with what is static of the page, and so
  * is every navigation to one whose navigations are (`ensureStatic`): neither is turned dynamic.
+ *
+ * Next.js 16.2 takes no empty state for a payload, and answers one with an error, as it answered
+ * none: its router then loads the document.
  */
 function asksForWholePayload(
   store: Store,
   request: Request,
   shell: Prerender | undefined,
 ): boolean {
-  const { prefetchHeader, prefetchSegmentHeader } = store.manifest.routing.rsc;
   return (
     asksForWhole(store, request, shell) &&
     shell?.ensureStatic !== 'navigation' &&
-    !request.headers.has(prefetchHeader) &&
-    !request.headers.has(prefetchSegmentHeader)
+    !request.headers.has(store.manifest.routing.rsc.prefetchHeader) &&
+    rscRepresentation(request, store) === 'rsc'
   );
 }
 

@@ -161,12 +161,15 @@ function agent(name: string, length: number): Record<string, string> {
   return { 'user-agent': `Mozilla/5.0 ${name} `.padEnd(length, 'x') };
 }
 
+/** 16.2 renders a page whole for an agent its own lists name, and for none an application's does. */
+const ownList: Judge = (userAgent) => before165(userAgent, undefined);
+
 const RELEASES = [
   { release: 'before 16.5', judge: before165 },
   { release: 'from 16.5', judge: from165 },
 ];
 
-describe.each(RELEASES)('a partially prerendered page, as Next.js $release judges', ({ judge }) => {
+describe('a partially prerendered page', () => {
   beforeEach(() => {
     vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
   });
@@ -176,69 +179,89 @@ describe.each(RELEASES)('a partially prerendered page, as Next.js $release judge
     vi.clearAllMocks();
   });
 
-  it.each([120, 512, 513, 600, 1024])(
-    'is the shell and the rest for a browser of %d characters',
-    async (length) => {
-      const browser = agent('Instagram', length);
+  describe.each(RELEASES)('as Next.js $release judges', ({ judge }) => {
+    it.each([120, 512, 513, 600, 1024])(
+      'is the shell and the rest for a browser of %d characters',
+      async (length) => {
+        const browser = agent('Instagram', length);
 
-      await expect(answered(judge, { list: 'MyBot' }, browser)).resolves.toBe(STREAMED);
-      await expect(answered(judge, { list: HTML_LIMITED_BOT_UA_RE_STRING }, browser)).resolves.toBe(
-        STREAMED,
-      );
-    },
-  );
+        await expect(answered(judge, { list: 'MyBot' }, browser)).resolves.toBe(STREAMED);
+        await expect(
+          answered(judge, { list: HTML_LIMITED_BOT_UA_RE_STRING }, browser),
+        ).resolves.toBe(STREAMED);
+      },
+    );
 
-  it.each([
-    { name: 'an agent longer than the list is run on', list: 'MyBot', length: 1025 },
-    { name: 'an agent of any length under a costly list', list: COSTLY, length: 120 },
-    { name: 'a long one under a costly list', list: COSTLY, length: 5000 },
-  ])('is whole for $name', async ({ list, length }) => {
-    await expect(answered(judge, { list }, agent('Instagram', length))).resolves.toBe(WHOLE);
-  });
+    it.each([
+      { name: 'an agent longer than the list is run on', list: 'MyBot', length: 1025 },
+      { name: 'an agent of any length under a costly list', list: COSTLY, length: 120 },
+      { name: 'a long one under a costly list', list: COSTLY, length: 5000 },
+    ])('is whole for $name', async ({ list, length }) => {
+      await expect(answered(judge, { list }, agent('Instagram', length))).resolves.toBe(WHOLE);
+    });
 
-  it.each([120, 513, 600, 1024])(
-    'is whole with its metadata first for a bot the list names, of %d characters',
-    async (length) => {
-      await expect(answered(judge, { list: 'MyBot' }, agent('mybot/2.1', length))).resolves.toBe(
-        BLOCKING,
-      );
+    it.each([120, 513, 600, 1024])(
+      'is whole with its metadata first for a bot the list names, of %d characters',
+      async (length) => {
+        await expect(answered(judge, { list: 'MyBot' }, agent('mybot/2.1', length))).resolves.toBe(
+          BLOCKING,
+        );
+        await expect(
+          answered(judge, { list: COSTLY }, agent('facebookexternalhit/v1', length)),
+        ).resolves.toBe(BLOCKING);
+      },
+    );
+
+    it('is whole under a list that is run on no agent', async () => {
+      await expect(answered(judge, { list: UNBOUNDED }, agent('Safari', 60))).resolves.toBe(WHOLE);
+    });
+
+    it('is whole for a bot of more than 1024 characters, its metadata as Next.js has it', async () => {
+      const whole = judge === from165 ? WHOLE : BLOCKING;
+      const named = agent('MyBot', 1100);
+
+      await expect(answered(judge, { list: 'MyBot' }, named)).resolves.toBe(whole);
+      await expect(answered(judge, { list: 'MyBot', shell: false }, named)).resolves.toBe(whole);
+      await expect(answered(judge, { list: 'MyBot' }, { ...named, rsc: '1' })).resolves.toBe(whole);
+    });
+
+    /** The condition on a Server Action's header, which the handler reads of a `POST` alone. */
+    it('is whole for a read that names a Server Action', async () => {
+      const read = { ...agent('Safari', 120), 'next-action': 'abc' };
+
+      await expect(answered(judge, { list: 'MyBot' }, read)).resolves.toBe(WHOLE);
+      await expect(answered(judge, { list: 'MyBot' }, { ...read, rsc: '1' })).resolves.toBe(WHOLE);
+      // An empty segment header names no segment: the request is for the payload whole.
       await expect(
-        answered(judge, { list: COSTLY }, agent('facebookexternalhit/v1', length)),
-      ).resolves.toBe(BLOCKING);
-    },
-  );
+        answered(judge, { list: 'MyBot' }, { ...read, rsc: '1', [RSC.prefetchSegmentHeader]: '' }),
+      ).resolves.toBe(WHOLE);
+    });
 
-  it('is whole under a list that is run on no agent', async () => {
-    await expect(answered(judge, { list: UNBOUNDED }, agent('Safari', 60))).resolves.toBe(WHOLE);
+    it('is asked for as it was for a prefetch and for a draft', async () => {
+      const prefetch = { ...agent('MyBot', 120), rsc: '1', 'next-router-prefetch': '1' };
+
+      await answered(judge, { list: 'MyBot' }, prefetch);
+
+      expect(lastAskedWith()).not.toHaveProperty('postponed');
+
+      const draft = { ...agent('Safari', 120), cookie: '__prerender_bypass=token' };
+      await answered(judge, { list: 'MyBot', draft: 'token' }, draft);
+
+      expect(lastAskedWith()).not.toHaveProperty('postponed');
+    });
   });
 
-  it('is whole for a bot of more than 1024 characters, its metadata as Next.js has it', async () => {
-    const whole = judge === from165 ? WHOLE : BLOCKING;
-    const named = agent('MyBot', 1100);
+  describe('as Next.js 16.2 takes an agent for a bot', () => {
+    it.each([120, 600, 1100])(
+      "is whole for a bot the application's list names, of %d characters",
+      async (length) => {
+        const named = agent('MyBot', length);
 
-    await expect(answered(judge, { list: 'MyBot' }, named)).resolves.toBe(whole);
-    await expect(answered(judge, { list: 'MyBot', shell: false }, named)).resolves.toBe(whole);
-    await expect(answered(judge, { list: 'MyBot' }, { ...named, rsc: '1' })).resolves.toBe(whole);
-  });
-
-  /** The condition on a Server Action's header, which the handler reads of a `POST` alone. */
-  it('is whole for a read that names a Server Action', async () => {
-    const read = { ...agent('Safari', 120), 'next-action': 'abc' };
-
-    await expect(answered(judge, { list: 'MyBot' }, read)).resolves.toBe(WHOLE);
-    await expect(answered(judge, { list: 'MyBot' }, { ...read, rsc: '1' })).resolves.toBe(WHOLE);
-  });
-
-  it('is asked for as it was for a prefetch and for a draft', async () => {
-    const prefetch = { ...agent('MyBot', 120), rsc: '1', 'next-router-prefetch': '1' };
-
-    await answered(judge, { list: 'MyBot' }, prefetch);
-
-    expect(lastAskedWith()).not.toHaveProperty('postponed');
-
-    const draft = { ...agent('Safari', 120), cookie: '__prerender_bypass=token' };
-    await answered(judge, { list: 'MyBot', draft: 'token' }, draft);
-
-    expect(lastAskedWith()).not.toHaveProperty('postponed');
+        await expect(answered(ownList, { list: 'MyBot' }, named)).resolves.toBe(WHOLE);
+        await expect(answered(ownList, { list: 'MyBot', shell: false }, named)).resolves.toBe(
+          WHOLE,
+        );
+      },
+    );
   });
 });
