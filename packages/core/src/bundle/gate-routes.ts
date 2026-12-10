@@ -279,9 +279,9 @@ export function gatedEitherWay(
 /**
  * Whether `route` is one of the image optimizer's own paths — the one `images.path` advertises, or
  * Next.js's own (`isImageOptimizerPath`) — by either spelling of one trailing slash: the edge
- * answers those paths as the optimizer's ahead of every route (`namesOptimizer`, in the manifest's
- * `gates.ts`), and so does the router (`routerPathnames`) — a gate declared for the route of that
- * name is never asked.
+ * answers a read of those paths as the optimizer's before it looks for a gate (`hostedFirst`), and
+ * the router resolves them as the optimizer's ahead of every route (`routerPathnames`) — a gate
+ * declared for the route of that name would be asked of no read, and hold a route nothing serves.
  */
 export function isOptimizerPath(build: BuildNames, route: string): boolean {
   const { images, basePath } = build.config;

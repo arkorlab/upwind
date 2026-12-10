@@ -8,6 +8,9 @@ import { isImageOptimizerPath } from './optimizer-path.ts';
  * answers as well (`isImageOptimizerPath`). Decided ahead of the general classification, as a
  * shipped file is, and only when the manifest carries an image configuration: a fronted origin's
  * `/_next/image` stays with its origin, which optimizes it itself.
+ *
+ * The one word on which requests of the optimizer's paths the edge answers itself: any other is
+ * handed on, once the gate of the route it may land on has passed it (`gateFor`).
  */
 
 export interface ImageRequestClass {

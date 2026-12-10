@@ -290,10 +290,8 @@ describe('the optimizer of a build whose next/image advertises a path of its own
 
   /**
    * Next.js finds its optimizer by either spelling of one trailing slash, whatever the method, and
-   * the edge exempts both spellings of both paths from every gate. Routed by one spelling alone, a
-   * `POST` to `/_next/image/` — which the edge leaves to the Function — went to the catch-all that
-   * matches it, a gated one's handler with no gate asked. The optimizer refuses a method other
-   * than a read itself (`imageFallback`).
+   * so does the Function, ahead of a catch-all that also matches it. The optimizer refuses a method
+   * other than a read itself (`imageFallback`).
    */
   it.each([
     ['POST', `${IMAGE_PATH}/`, 405],

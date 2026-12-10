@@ -1,7 +1,9 @@
 /**
  * Where a deployment answers the image optimizer: at the path `next/image` advertises
  * (`images.path`), and at Next.js's own, `/_next/image` under the base path, wherever the other is
- * — each by either spelling of one trailing slash, for any method.
+ * — each by either spelling of one trailing slash. The edge answers a read there itself
+ * (`classifyImageRequest`); a request of another method is handed to the Function as at any path,
+ * once the gate of the route it may land on has passed it (`gateFor`), and refused there.
  *
  * `images.path` changes only the URL `next/image` advertises. Next.js keeps serving its optimizer
  * at `/_next/image`, the base path taken off first (`getItem`, `server/lib/router-utils/
@@ -67,14 +69,10 @@ export interface OptimizerNamed {
 
 /**
  * The names the router resolves as the optimizer's: `images.path` and Next.js's own path, each by
- * both spellings of one trailing slash, as Next.js finds its own (above). None where the build has
- * no optimizer.
- *
- * Every spelling the edge exempts from a gate as the optimizer's (`namesOptimizer`, in the
- * manifest's `gates.ts`) is one of these, for any method: a spelling the router was not handed
- * went on to the dynamic routes, and a gated catch-all that matches it answered with no gate asked
- * — a `POST` to `/_next/image/`, which the edge leaves to the Function, under
- * `skipTrailingSlashRedirect`.
+ * both spellings of one trailing slash, as Next.js finds its own (above) — every path the edge
+ * answers a read at as the optimizer (`classifyImageRequest`), so a request of another method, which
+ * the edge leaves to the Function, is the optimizer's there too, and no dynamic route's that also
+ * matches it. None where the build has no optimizer.
  */
 export function imageOptimizerNames(config: OptimizerNamed): string[] {
   const { images } = config;

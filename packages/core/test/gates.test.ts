@@ -1310,10 +1310,12 @@ describe('the gate a request is asked of', () => {
 
   /**
    * The router routes a path in Next.js's namespace at the root that names nothing of the build as
-   * it does any other: a catch-all serves it, and its gate is asked. The image optimizer's own path
-   * is a name the router answers itself, ahead of every dynamic route.
+   * it does any other: a catch-all serves it, and its gate is asked. So is it at the image
+   * optimizer's paths, by either spelling of each: a read there is the edge's to answer, before any
+   * gate is looked for (`classifyImageRequest`), and what is left is the Function's, whose router
+   * finds the catch-all where its build did not know the spelling as the optimizer's.
    */
-  it('is a catch-all’s for a path in Next.js’s namespace it matches, but the optimizer’s', () => {
+  it('is a catch-all’s for a path in Next.js’s namespace it matches, the optimizer’s among them', () => {
     const all = '/[...all]';
     const bundle = bundleOf({
       gates: { [all]: 'checker' },
@@ -1330,55 +1332,29 @@ describe('the gate a request is asked of', () => {
         ],
       },
     });
-    const caught = manifestOf(bundle, { images: IMAGES });
+    const atBoth = { ...IMAGES, path: '/media/image' };
+    const asked = (images: typeof IMAGES, paths: readonly string[]) => {
+      const caught = manifestOf(bundle, { images });
+      return paths.map((path) => gateOf(caught, path));
+    };
+    const gate = { route: all, name: 'checker' };
 
-    expect(gateOf(caught, '/_next/missing.js')).toStrictEqual({ route: all, name: 'checker' });
-    expect(gateOf(caught, '/_next/image')).toBeUndefined();
-    // As `next/image` asks for it where the application keeps its pages behind the slash.
-    expect(gateOf(caught, '/_next/image/')).toBeUndefined();
+    expect(asked(IMAGES, ['/_next/missing.js', '/_next/image', '/_next/image/'])).toStrictEqual([
+      gate,
+      gate,
+      gate,
+    ]);
+    expect(
+      asked(atBoth, ['/media/image', '/media/image/', '/_next/image', '/_next/image/']),
+    ).toStrictEqual([gate, gate, gate, gate]);
   });
 
-  /**
-   * `images.path` changes only the URL `next/image` advertises: Next.js keeps answering
-   * `/_next/image` under the base path itself, ahead of every dynamic route, and the deployment
-   * answers both (`docs-route-selection`). A catch-all's gate is asked of neither.
-   */
-  it('is none at Next.js’s own optimizer path where images.path advertises another', () => {
-    const all = '/[...all]';
-    const bundle = bundleOf({
-      gates: { [all]: 'checker' },
-      entrypoints: [{ id: all, kind: 'app-page', pathname: all }],
-      prerenders: [],
-      routing: {
-        ...bundleOf().routing,
-        dynamicRoutes: [
-          {
-            source: all,
-            sourceRegex: '^/(?<nxtPall>.+?)(?:/)?$',
-            destination: '/[...all]?nxtPall=$nxtPall',
-          },
-        ],
-      },
-    });
-    const caught = manifestOf(bundle, { images: { ...IMAGES, path: '/media/image' } });
+  /** With no gated route that matches them, nobody's gate is asked at the optimizer's paths. */
+  it('is none at the optimizer’s paths where no gated route matches them', () => {
+    const gated = manifestOf(bundleOf({ gates: { '/private': 'checker' } }), { images: IMAGES });
 
-    expect(gateOf(caught, '/media/image')).toBeUndefined();
-    expect(gateOf(caught, '/_next/image')).toBeUndefined();
-    expect(gateOf(caught, '/_next/image/')).toBeUndefined();
-    expect(gateOf(caught, '/_next/images')).toStrictEqual({ route: all, name: 'checker' });
-  });
-
-  /**
-   * An optimizer at a path of its own choosing is answered there ahead of every route, a page of
-   * that name among them: the router serves its own path the optimizer's, whatever else is named so.
-   */
-  it('is none at the optimizer’s own path, where a gated page is named so as well', () => {
-    const gated = manifestOf(bundleOf({ gates: { '/private': 'checker' } }), {
-      images: { ...IMAGES, path: '/private' },
-    });
-
-    expect(gateOf(gated, '/private')).toBeUndefined();
-    expect(gateOf(gated, '/private/')).toBeUndefined();
+    expect(gateOf(gated, '/_next/image')).toBeUndefined();
+    expect(gateOf(gated, '/_next/image/')).toBeUndefined();
   });
 
   /**
@@ -1542,17 +1518,6 @@ describe('the gate a request for a page’s props is asked of', () => {
     ],
   ])('is none where a rule ahead of the filesystem %s', (_, reservedRoutes) => {
     expect(gateOf(withProps({ reservedRoutes }), today)).toBeUndefined();
-  });
-
-  /**
-   * The optimizer's own path is the optimizer's ahead of everything, a page's props named so among
-   * them: the edge answers it before it asks any rule or route, and no page's gate of it.
-   */
-  it('is none where the optimizer’s own path is the name of a page’s props', () => {
-    const optimized = withProps({ images: { ...IMAGES, path: today } });
-
-    expect(gateOf(optimized, today)).toBeUndefined();
-    expect(gateOf(optimized, `${today}/`)).toBeUndefined();
   });
 
   /** An App Router page has no props: a request at that name is no request of the page's. */

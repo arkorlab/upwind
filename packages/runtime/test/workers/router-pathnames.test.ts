@@ -187,10 +187,8 @@ describe('the pathnames the router resolves by name', () => {
   /**
    * Next.js finds its optimizer by either spelling of one trailing slash (`getItem` takes it off),
    * for any method, where no redirect puts it on or takes it off first
-   * (`skipTrailingSlashRedirect`); the edge exempts both spellings of both paths from every gate.
-   * Handed one spelling alone, the router sent the other to a catch-all that matches it: a `POST`
-   * to `/docs/_next/image/`, which the edge leaves to the Function, reached a gated catch-all's
-   * handler with no gate asked.
+   * (`skipTrailingSlashRedirect`). Handed one spelling alone, the router sent the other to a
+   * catch-all that matches it.
    */
   it.each([
     ['Next.js’s own path', '/docs/_next/image/'],
