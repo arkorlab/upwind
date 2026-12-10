@@ -268,19 +268,18 @@ function botsEntryOf(pattern: string): CompiledBotsEntry {
 }
 
 /**
- * Whether Next.js may send this visitor blocking metadata rather than stream it: a user agent the
- * application's `htmlLimitedBots` names, tested as Next.js tests it — case-insensitive, anywhere in
- * the value (`shouldServeStreamingMetadata`, `server/lib/streaming-metadata.ts`) — or one on
- * Next.js's own list when the build recorded no pattern, or an empty one, which Next.js reads as
- * none (`htmlLimitedBots || HTML_LIMITED_BOT_UA_RE_STRING`) rather than as naming everyone. That
- * list, recorded in either version's spelling (`isNextOwnList`), is read without being compiled.
+ * Whether the application's `htmlLimitedBots` names this visitor, whom Next.js sends blocking
+ * metadata rather than streams it: tested as Next.js tests it — case-insensitive, anywhere in the
+ * user agent (`shouldServeStreamingMetadata`, `server/lib/streaming-metadata.ts`) — or Next.js's own
+ * list when the build recorded no pattern, or an empty one, which Next.js reads as none
+ * (`htmlLimitedBots || HTML_LIMITED_BOT_UA_RE_STRING`) rather than as naming everyone. That list,
+ * recorded in either version's spelling (`isNextOwnList`), is read without being compiled.
  *
- * `false` is certain, and `true` is not: the list is not run on an agent longer than it is bounded
- * for (`CompiledBotsEntry.maxLength`: 1024 characters at the most, none under a pattern that
- * backtracks without bound), which may be one it names. So what such a visitor is sent must be
- * whole whether Next.js takes them for a bot or not (`renderWhole`).
+ * `undefined` where the list is not run on the agent: one longer than it is bounded for
+ * (`CompiledBotsEntry.maxLength`: 1024 characters at the most, none under a pattern that backtracks
+ * without bound), which may be one it names.
  */
-export function wantsBlockingMetadata(request: Request, pattern: string | undefined): boolean {
+export function namedByList(request: Request, pattern: string | undefined): boolean | undefined {
   const userAgent = request.headers.get(USER_AGENT_HEADER);
   if (userAgent === null || userAgent === '') {
     return false;
@@ -292,10 +291,17 @@ export function wantsBlockingMetadata(request: Request, pattern: string | undefi
   if (entry.invalid === true) {
     return false;
   }
-  if (userAgent.length > entry.maxLength) {
-    return true;
-  }
-  return entry.regex?.test(userAgent) ?? false;
+  return userAgent.length > entry.maxLength ? undefined : entry.regex?.test(userAgent);
+}
+
+/**
+ * Whether Next.js may send this visitor blocking metadata rather than stream it: one the
+ * application's list names (`namedByList`), or may name. `false` is certain, and `true` is not, as
+ * the list is not run on every agent. So what such a visitor is sent must be whole whether Next.js
+ * takes them for a bot or not (`renderWhole`).
+ */
+export function wantsBlockingMetadata(request: Request, pattern: string | undefined): boolean {
+  return namedByList(request, pattern) ?? true;
 }
 
 /**

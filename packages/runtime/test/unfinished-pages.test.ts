@@ -15,7 +15,8 @@ import { getStore, type Store } from '../src/store.ts';
  * capability for. Who is rendered the page whole is judged here and again by Next.js's handler,
  * which is stood in for with its own judge, of either release line: handed the shell's state, it
  * renders what the shell left out; handed an empty one, or asked by a bot, the page whole; and
- * otherwise the shell alone. No visitor may be left with that.
+ * otherwise the shell alone. No visitor may be left with that, nor a bot the list names with a page
+ * whose metadata is not in its head.
  */
 
 vi.mock(import('../src/store.ts'), async (importOriginal) => {
@@ -35,6 +36,7 @@ const HOST = 'https://app.test';
 const ROUTE = '/post';
 const SHELL = 'the shell, ';
 const STATE = 'what the shell left out';
+const FINISHED = 'a page the build finished';
 const RSC = {
   header: 'rsc',
   varyHeader: 'rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch',
@@ -45,6 +47,7 @@ const RSC = {
 };
 const encoder = new TextEncoder();
 const blobs = new Map([
+  ['finished', encoder.encode(FINISHED)],
   ['shell', encoder.encode(SHELL)],
   ['state', encoder.encode(STATE)],
 ]);
@@ -56,20 +59,45 @@ const STREAMED = 'the shell, and the rest';
 const WHOLE = 'the page whole';
 const BLOCKING = 'the page whole, its metadata first';
 const UNFINISHED = 'the shell alone';
+const PAYLOAD = 'the payload';
 
 /** A list whose cost no agent of a browser's length is affordable under, so it is run on none. */
 const COSTLY = 'facebook.*external.*hit.*v';
 /** One that backtracks without bound: it is run on no agent at all. */
 const UNBOUNDED = '(a+)+bot';
 
+/** The list's condition as `next build` writes it: wrapped, or verbatim before Next.js 16.4. */
+const wrapped = (list: string): string => `.*(?:${list}).*`;
+const SPELLINGS = [
+  { spelling: 'as 16.3 writes it', spelled: (list: string) => list },
+  { spelling: 'as 16.4 writes it', spelled: wrapped },
+];
+
 interface Deployment {
   readonly list: string;
-  /** Whether the build made a shell of the page, or left all of it to the first request. */
-  readonly shell?: false;
+  /** What the build made of the page: a shell, all of it, or nothing before its first request. */
+  readonly built?: 'finished' | 'nothing' | 'shell';
   readonly draft?: string;
+  readonly spelled?: (list: string) => string;
 }
 
-function deployment({ list, shell, draft }: Deployment): Store {
+const initialHeaders = { 'content-type': 'text/html; charset=utf-8' };
+
+/** What the build stored of the page, by what it made of it. */
+const STORED: Readonly<Record<NonNullable<Deployment['built']>, Partial<Prerender>>> = {
+  finished: {
+    body: { sha256: 'finished', byteLength: FINISHED.length, contentType: 'text/html' },
+    initialHeaders,
+  },
+  nothing: {},
+  shell: {
+    body: { sha256: 'shell', byteLength: SHELL.length, contentType: 'text/html' },
+    postponed: { sha256: 'state', byteLength: STATE.length, contentType: 'text/plain' },
+    initialHeaders,
+  },
+};
+
+function deployment({ list, built = 'shell', draft, spelled = wrapped }: Deployment): Store {
   const prerender: Prerender = {
     id: ROUTE,
     pathname: ROUTE,
@@ -79,13 +107,9 @@ function deployment({ list, shell, draft }: Deployment): Store {
     renderingMode: 'PARTIALLY_STATIC',
     bypassFor: [
       { type: 'header', key: 'next-action' },
-      { type: 'header', key: 'user-agent', value: `.*(?:${list}).*` },
+      { type: 'header', key: 'user-agent', value: spelled(list) },
     ],
-    ...(shell !== false && {
-      body: { sha256: 'shell', byteLength: SHELL.length, contentType: 'text/html' },
-      postponed: { sha256: 'state', byteLength: STATE.length, contentType: 'text/plain' },
-      initialHeaders: { 'content-type': 'text/html; charset=utf-8' },
-    }),
+    ...STORED[built],
   };
   return {
     manifest: {
@@ -123,6 +147,20 @@ function handlerOf(judge: Judge, list: string) {
   return ({ request, requestMeta }: InvokeInput): Promise<Response> => {
     const { postponed } = requestMeta;
     const streams = judge(request.headers.get('user-agent') ?? '', list);
+    const keep = requestMeta['onCacheEntryV2'] as
+      | ((entry: Readonly<Record<string, unknown>>) => unknown)
+      | undefined;
+    if (keep !== undefined) {
+      // A page the build made nothing of: the shell is rendered first, whoever asks.
+      keep({
+        value: { kind: 'APP_PAGE', html: { toUnchunkedString: () => SHELL }, postponed: STATE },
+        cacheControl: { revalidate: false },
+      });
+      return Promise.resolve(new Response(null));
+    }
+    if (postponed === STATE && request.headers.get('rsc') === '1') {
+      return Promise.resolve(new Response(PAYLOAD));
+    }
     if (postponed === STATE) {
       // Resumed for a bot, the tree is not the one the state was made for.
       return Promise.resolve(new Response(streams ? 'and the rest' : 'a tree of another shape'));
@@ -163,6 +201,16 @@ function agent(name: string, length: number): Record<string, string> {
 
 /** 16.2 renders a page whole for an agent its own lists name, and for none an application's does. */
 const ownList: Judge = (userAgent) => before165(userAgent, undefined);
+
+/** An agent for each alternative of Next.js's own list: the name it is, or one its pattern finds. */
+const LISTED = HTML_LIMITED_BOT_UA_RE_STRING.split('|').map((name) =>
+  name.replace(/\[\\w-\]\+?/u, 'Adsbot'),
+);
+
+const LISTS = [
+  { list: HTML_LIMITED_BOT_UA_RE_STRING, agents: LISTED },
+  { list: 'My(Fancy|Plain)Bot', agents: ['MyFancyBot', 'MyPlainBot'] },
+];
 
 const RELEASES = [
   { release: 'before 16.5', judge: before165 },
@@ -221,8 +269,80 @@ describe('a partially prerendered page', () => {
       const named = agent('MyBot', 1100);
 
       await expect(answered(judge, { list: 'MyBot' }, named)).resolves.toBe(whole);
-      await expect(answered(judge, { list: 'MyBot', shell: false }, named)).resolves.toBe(whole);
-      await expect(answered(judge, { list: 'MyBot' }, { ...named, rsc: '1' })).resolves.toBe(whole);
+      await expect(answered(judge, { list: 'MyBot', built: 'nothing' }, named)).resolves.toBe(
+        whole,
+      );
+    });
+
+    it.each(SPELLINGS)(
+      'is whole with its metadata first for every agent of the list in any case, $spelling',
+      async ({ spelled }) => {
+        for (const { list, agents } of LISTS) {
+          const named = agents.flatMap((name) => [name, name.toLowerCase(), name.toUpperCase()]);
+          for (const name of named) {
+            const headers = { 'user-agent': `Mozilla/5.0 (compatible; ${name}/2.0)` };
+            const ofPage = await answered(judge, { list, spelled }, headers);
+            const ofMember = await answered(judge, { list, spelled, built: 'nothing' }, headers);
+
+            expect({ name, ofPage, ofMember }).toStrictEqual({
+              name,
+              ofPage: BLOCKING,
+              ofMember: BLOCKING,
+            });
+          }
+        }
+      },
+    );
+
+    it.each(SPELLINGS)(
+      'is the shell and the rest for a browser where the build made nothing of it, $spelling',
+      async ({ spelled }) => {
+        for (const { list } of LISTS) {
+          const first = { list, spelled, built: 'nothing' } as const;
+
+          await expect(answered(judge, first, agent('Safari', 120))).resolves.toBe(STREAMED);
+          await expect(answered(judge, first, {})).resolves.toBe(STREAMED);
+        }
+      },
+    );
+
+    /**
+     * An agent the list is not run on is taken as the condition is written, where the build made
+     * nothing of the page: a browser is not rendered the page whole for the length of its name.
+     */
+    it('is the shell and the rest for an agent that cannot be judged, at its first request', async () => {
+      const first = { built: 'nothing' } as const;
+
+      await expect(
+        answered(judge, { ...first, list: 'MyBot' }, agent('Instagram', 1100)),
+      ).resolves.toBe(STREAMED);
+      await expect(answered(judge, { ...first, list: COSTLY }, agent('Safari', 120))).resolves.toBe(
+        STREAMED,
+      );
+    });
+
+    /** Its metadata is in the document, whoever asks: the condition is read there as written. */
+    it('is the stored document where the build finished it, but for a bot named in its case', async () => {
+      const finished = { list: 'MyBot', built: 'finished' } as const;
+
+      for (const name of ['mybot', 'Safari']) {
+        await expect(answered(judge, finished, agent(name, 120))).resolves.toBe(FINISHED);
+        await expect(answered(judge, finished, agent(name, 1100))).resolves.toBe(FINISHED);
+      }
+
+      expect(invokeNodeHandler).not.toHaveBeenCalled();
+      await expect(answered(judge, finished, agent('MyBot', 120))).resolves.toBe(BLOCKING);
+    });
+
+    /** It has no head to find the metadata in, and the router that asked reads all of it. */
+    it('is resumed as a payload for every agent', async () => {
+      for (const name of ['MyBot', 'mybot', 'Safari']) {
+        for (const length of [120, 1100]) {
+          const navigation = { ...agent(name, length), rsc: '1' };
+
+          await expect(answered(judge, { list: 'MyBot' }, navigation)).resolves.toBe(PAYLOAD);
+        }
+      }
     });
 
     /** The condition on a Server Action's header, which the handler reads of a `POST` alone. */
@@ -238,7 +358,12 @@ describe('a partially prerendered page', () => {
     });
 
     it('is asked for as it was for a prefetch and for a draft', async () => {
-      const prefetch = { ...agent('MyBot', 120), rsc: '1', 'next-router-prefetch': '1' };
+      const prefetch = {
+        ...agent('Safari', 120),
+        rsc: '1',
+        'next-router-prefetch': '1',
+        'next-action': 'abc',
+      };
 
       await answered(judge, { list: 'MyBot' }, prefetch);
 
@@ -258,7 +383,7 @@ describe('a partially prerendered page', () => {
         const named = agent('MyBot', length);
 
         await expect(answered(ownList, { list: 'MyBot' }, named)).resolves.toBe(WHOLE);
-        await expect(answered(ownList, { list: 'MyBot', shell: false }, named)).resolves.toBe(
+        await expect(answered(ownList, { list: 'MyBot', built: 'nothing' }, named)).resolves.toBe(
           WHOLE,
         );
       },

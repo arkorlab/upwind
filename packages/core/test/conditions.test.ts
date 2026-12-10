@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { RouteHas } from '../src/bundle/schema.ts';
 import { buildProjectManifest } from '../src/manifest/manifest.ts';
 import {
+  anyBypassHolds,
   bypassForHolds,
+  type ListReading,
   passesOnEveryAgent,
   wantsBlockingMetadata,
 } from '../src/request/blocking-metadata.ts';
@@ -238,6 +240,60 @@ function crawlerCondition(
     ...(delivery !== undefined && { cache: { entryId: 'e', kind: 'app-page', delivery } }),
   };
 }
+
+/** The edge and the Function read the same conditions, each with a judge of the list of its own. */
+describe('a prerender’s bypassFor, by whoever judges the list', () => {
+  const wrapped = `.*(?:${NEXT_LIST}).*`;
+
+  it.each([NEXT_LIST, wrapped])('asks them the condition written from the list: %.20s', (value) => {
+    const conditions = crawlerCondition(value).bypassFor ?? [];
+
+    for (const named of [true, false]) {
+      const names = vi.fn<ListReading['names']>(() => named);
+      const reading = { htmlLimitedBots: NEXT_LIST, names };
+
+      expect(anyBypassHolds(conditions, url, agent('Bingbot/2.0'), reading)).toBe(named);
+      expect(names).toHaveBeenCalledExactlyOnceWith(NEXT_LIST);
+    }
+  });
+
+  it('asks them the list the condition was written from where none is recorded', () => {
+    const names = vi.fn<ListReading['names']>(() => true);
+    const conditions = crawlerCondition('.*(?:MyBot).*').bypassFor ?? [];
+
+    expect(
+      anyBypassHolds(conditions, url, agent('mybot/1.0'), { htmlLimitedBots: undefined, names }),
+    ).toBe(true);
+    expect(names).toHaveBeenCalledExactlyOnceWith('MyBot');
+  });
+
+  it('runs the condition as it is written where they leave it to that', () => {
+    const conditions = crawlerCondition(wrapped).bypassFor ?? [];
+    const reading: ListReading = {
+      htmlLimitedBots: NEXT_LIST,
+      names: vi.fn<ListReading['names']>(),
+    };
+
+    expect(anyBypassHolds(conditions, url, agent('Bingbot/2.0'), reading)).toBe(true);
+    expect(anyBypassHolds(conditions, url, agent('bingbot/2.0'), reading)).toBe(false);
+  });
+
+  it('asks them no other condition, which is run by case', () => {
+    const names = vi.fn<ListReading['names']>(() => true);
+    const reading = { htmlLimitedBots: NEXT_LIST, names };
+    const conditions: RouteHas[] = [
+      ...bypassFor,
+      { type: 'header', key: 'user-agent', value: 'PreviewBot' },
+    ];
+
+    expect(anyBypassHolds(conditions, url, agent('PreviewBot/1.0'), reading)).toBe(true);
+    expect(anyBypassHolds(conditions, url, agent('previewbot/1.0'), reading)).toBe(false);
+    expect(anyBypassHolds(conditions, url, new Headers({ 'next-action': 'abc' }), reading)).toBe(
+      true,
+    );
+    expect(names).not.toHaveBeenCalled();
+  });
+});
 
 describe('a prerender’s bypassFor, as the edge judges it', () => {
   /**
