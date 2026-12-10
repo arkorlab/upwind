@@ -121,6 +121,13 @@ export function noteWithheld(input: RoutedInput, store: Store): RoutedInput {
  * the metadata. The visitor is judged again, as Next.js judges it (`namesHtmlLimitedBot`), so an
  * agent the edge took for one past its own bound, and Next.js takes for none, is answered as anyone
  * is.
+ *
+ * Before 16.3 Next.js does so for every crawler it knows as well, Googlebot among them
+ * (`Store.wholeForCrawlers`), and the edge passes each of them on (`crawlersStreamed`). A shell is
+ * never resumed for one there: it was made with a boundary the metadata was to be streamed into,
+ * the handler renders a crawler's without one (`serveStreamingMetadata`), and the page went out with
+ * no metadata at all. That holds as well of a member the build left to its first request, which is
+ * kept as a shell and resumed like any other.
  */
 export function blockingMetadataFirst(
   input: RoutedInput,
@@ -131,6 +138,12 @@ export function blockingMetadataFirst(
   if (config.htmlLimitedBotPrerenders === true) {
     return (
       input.metadataWithheld === true && namesHtmlLimitedBot(input.request, config.htmlLimitedBots)
+    );
+  }
+  if (store.wholeForCrawlers === true) {
+    return (
+      asksForWhole(store, input.request, shell) &&
+      (isCrawler(input.request) || wantsBlockingMetadata(input.request, config.htmlLimitedBots))
     );
   }
   return (
@@ -163,7 +176,7 @@ export function renderWhole(
 }
 
 /**
- * Whether a request turned away from the build's prerender is to be asked of the page whole
+ * Whether a request the build's prerender is not for is to be asked of the page whole
  * (`renderWhole`): where the build left part of the page to the request, or all of it. A condition
  * that turned it away says nothing of how Next.js's handler takes it: one written from
  * `htmlLimitedBots` holds for an agent of any length, where Next.js 16.5 takes one past 1024

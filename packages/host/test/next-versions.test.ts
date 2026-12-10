@@ -1,3 +1,4 @@
+import { rendersWholeForCrawlers } from '@stayingupwind/core/next';
 import { describe, expect, it } from 'vitest';
 
 // Not through `@stayingupwind/adapter`: it is a build-time package, and the Workers that gate on
@@ -110,4 +111,19 @@ describe('the Next.js versions a host admits', () => {
 
     expect(nextSupportOf(version)).toBe(nextSupportOf(release));
   });
+
+  /**
+   * The edge passes every crawler on for a version below full support (`crawlersStreamed`), and the
+   * Function renders the page whole for one by a rule of its own: the two have to be one rule.
+   */
+  it.each(PUBLISHED)(
+    'has the Function render %s whole for a crawler the edge passes on',
+    (version) => {
+      const support = nextSupportOf(version);
+
+      expect(rendersWholeForCrawlers(version) && support !== 'unsupported').toBe(
+        support === 'limited',
+      );
+    },
+  );
 });
