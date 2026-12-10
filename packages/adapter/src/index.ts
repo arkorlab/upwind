@@ -14,7 +14,6 @@ import {
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
-import { SECURITY_RELEASE_URL, securityFloorOf } from '@stayingupwind/core/next';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import {
@@ -31,6 +30,7 @@ import {
   renderInOneProcessForStorage,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
+import { type BeginPhase, reportWhatTravels, timePhases } from './build-report.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
@@ -50,7 +50,6 @@ import {
   checkedEdgeInstrumentationModules,
   edgeInstrumentationOf,
 } from './edge-instrumentation.ts';
-import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
 import { dependencyRecord } from './function-report.ts';
@@ -175,8 +174,10 @@ async function onBuildComplete(
   ctx: BuildContext,
   options: AdapterOptions,
   edgeHosts: readonly string[],
-  botPrerenders: boolean,
+  build: { readonly botPrerenders: boolean; readonly phase: BeginPhase },
 ): Promise<void> {
+  const { botPrerenders, phase } = build;
+  phase('setup');
   const exported = isStaticExport(ctx.config);
   if (!exported) {
     assertBuildPaths(ctx.projectDir, ctx.distDir, path.join(ctx.projectDir, OUT_DIR_NAME));
@@ -191,6 +192,7 @@ async function onBuildComplete(
   const blobs = new BlobStore(outDir);
   await blobs.init();
 
+  phase('server code');
   const bundler = await serverBundler(ctx.distDir, exported);
   // The Workflow SDK's flow route, when the project uses the SDK: built into a Function of its own,
   // and nowhere else (`workflow-function.ts`).
@@ -211,11 +213,14 @@ async function onBuildComplete(
   // has no route module in the Function, and the middleware Function has none either, so nothing
   // there would ever read one: shipping them would be bytes in a Function that never opens them.
   const manifests = exported ? [] : await collectManifests(ctx.projectDir, ctx.distDir, id);
+  phase('entrypoints');
   const collected = await collectWorkerEntrypoints(ctx, workflow.outputs, outDir, bundler);
   const { entrypoints, sourcePages, edgeEntries } = collected;
+  phase('Python Functions');
   // The project's Python Functions, which a host runs beside the app Functions: their routes are
   // no module of an app Function's, so they join the manifest's and nothing the Functions build.
   const python = await pythonBuildOf(ctx, { outDir, exported, blobs });
+  phase('page bodies');
   const { prerenders, ...pageBodies } = await collectPageBodies({
     outputs: ctx.outputs,
     blobs,
@@ -231,6 +236,7 @@ async function onBuildComplete(
     ),
     ensureStatic: await ensureStaticRoutes(ctx.distDir, ctx.config.basePath),
   });
+  phase('static files');
   // What came through the build's `runAfterProductionCompile`, for every part of this build that
   // looks for a chunk's map (`kept-maps.ts`).
   const keptMaps = carriesMaps(options.sourceMaps) ? await readKeptMaps(ctx.distDir) : undefined;
@@ -245,6 +251,7 @@ async function onBuildComplete(
     allFiles,
     ctx.config.basePath,
   );
+  phase('middleware placement');
   const middleware = middlewareOutput(ctx.outputs);
   const hasGoProxy = middleware?.runtime === 'go';
   const matchers = middlewareMatchers(middleware);
@@ -261,6 +268,7 @@ async function onBuildComplete(
     entries: [...edgeEntries, ...placement.app.edge],
   });
 
+  phase('runtime manifest');
   // The edge serves every file from storage; the Function carries only what it answers itself —
   // the error documents, and small files outside `_next/static` (robots.txt, `public/`) a
   // middleware may rewrite to. Anything larger stays with the edge alone: a Function has a size
@@ -333,11 +341,13 @@ async function onBuildComplete(
     workflowSdk: workflow.flow !== undefined,
     previewData: ctx.outputs.pages.length > 0 || ctx.outputs.pagesApi.length > 0,
   };
+  phase('app Functions');
   const functions = await appFunctionsOf(
     context,
     runtimeManifest,
     exported ? undefined : buildSplitBudget(options, projectConfig),
   );
+  phase('middleware, workflow and worker class Functions');
   // What the middleware's path reads and nothing more: the manifest's head alone
   // (`middlewareManifest`), and — in `buildMiddlewareFunction` — no build manifest, which only a
   // route module reads, and no cache, which nothing on that path reads or writes.
@@ -362,6 +372,7 @@ async function onBuildComplete(
     split: functions.built.length > 1,
     distDir: ctx.distDir,
   });
+  phase('writing the bundle');
   const sourceMaps = [
     ...clientMaps,
     ...functions.built.flatMap((each) => each.built.sourceMaps),
@@ -426,6 +437,7 @@ async function onBuildComplete(
   ) {
     // The modules of the Function the build weighed before it split, and of the Functions it laid
     // out with every page body before leaving the large ones out, are blobs nothing names.
+    phase('pruning blobs');
     await blobs.prune(new Set(bundleBlobs(bundle).keys()));
   }
   console.log(
@@ -457,52 +469,6 @@ function bundleFunctions(
     }),
     ...(python !== undefined && { python: python.spec }),
   };
-}
-
-/**
- * What a reader of the build is told once it is written, rather than in the middle of it.
- *
- * A page on the edge runtime renders with no postponed state, so nothing of it can be served ahead
- * of its render the way a Node.js page's shell is.
- *
- * And a build before 16.3 classifies none of its prerenders, which is a thing worth saying once:
- * what the platform makes of such a bundle is read off the outputs themselves
- * (`@stayingupwind/core/bundle`, `documentPrerenders`), and while that answers the same as the
- * classification wherever there is one to compare it with, there is no classification here to
- * compare it with.
- *
- * And a Next.js older than the newest release that carried security fixes (`SECURITY_FLOOR`, or
- * `SECURITY_CANARY_FLOOR` for a canary numbered past it; `@stayingupwind/core/next`) is said here
- * rather than refused, because the range this adapter
- * supports is a claim about what its rewrites still find and not a judgement about advisories. A
- * static export is the one build this says nothing to: it carries no Next.js server code for a fix
- * inside Next.js to be missing from.
- */
-function reportWhatTravels(
-  bundle: DeploymentBundle,
-  edgeEntries: readonly EdgeEntry[],
-  nextVersion: string,
-  exported: boolean,
-): void {
-  if (edgeEntries.length > 0) {
-    const ids = edgeEntries.map((entry) => entry.id).join(', ');
-    console.warn(
-      `@stayingupwind/adapter: on the deprecated edge runtime: ${ids}. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.`,
-    );
-  }
-  const unclassified =
-    bundle.prerenders.length > 0 && bundle.prerenders.every((one) => one.routeType === undefined);
-  if (unclassified) {
-    console.warn(
-      `@stayingupwind/adapter: Next.js ${nextVersion} does not classify its prerenders, which Next.js 16.3 is the first to do. This deployment's ${String(bundle.prerenders.length)} prerenders are read as their outputs describe them instead; \`/_next/static/immutable/*\` is off, since 16.2 does not offer it.`,
-    );
-  }
-  const floor = exported ? undefined : securityFloorOf(nextVersion);
-  if (floor !== undefined) {
-    console.warn(
-      `@stayingupwind/adapter: Next.js ${nextVersion} is older than ${floor.version}, the first ${floor.canary ? 'canary' : 'release'} with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: how it keys what \`use cache\` stores, and what its Edge adapter and Node response writer leave on an answer, travel into the Function, and nothing here stands in for them. Upgrade and build again — ${SECURITY_RELEASE_URL}`,
-    );
-  }
 }
 
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */
@@ -803,7 +769,10 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         await emitNativeDeployment(ctx, { ...options, botPrerenders });
         return;
       }
-      await onBuildComplete(ctx, options, edgeHosts, botPrerenders);
+      // How long each part of the build took, for a build that takes longer than it should.
+      await timePhases('onBuildComplete', (phase) =>
+        onBuildComplete(ctx, options, edgeHosts, { botPrerenders, phase }),
+      );
     },
   };
 }
