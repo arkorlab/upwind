@@ -5,6 +5,7 @@ import { runnableSourceRegexSchema, unsafeRoutePatternReason } from '../request/
 import * as z from '../schema/index.ts';
 import { forEachBlob } from './blob-references.ts';
 import { blobRefSchema } from './blob.ts';
+import { bypassConditionIssues } from './bypass-conditions.ts';
 import {
   documentRewriteHintSchema,
   rootRewriteHintSchema,
@@ -294,8 +295,11 @@ export const prerenderSchema = z.object({
    * route's handler — so the condition on `POST` that Next.js 16.5 writes for an adapter that
    * declares `supportsPrerenderMethodBypass` holds for none of them, and the adapter leaves it out
    * rather than add a condition type a reader from before it would refuse (`carriedBypassFor`).
+   *
+   * Their patterns are held to what the edge may run with the whole bundle in hand
+   * (`bypassConditionIssues`): which of them it runs at all, the bundle's config says.
    */
-  bypassFor: z.array(uploadedRouteHasSchema).optional(),
+  bypassFor: z.array(routeHasSchema).optional(),
   /** `false`: the route admits no parameters beyond the prerendered ones; recorded, not relied on. */
   parentFallbackMode: z.union([z.boolean(), z.null(), z.string()]).optional(),
   /** A partial fallback shell to be completed with its missing parameters in the background. */
@@ -676,6 +680,11 @@ export const deploymentBundleSchema = bundleSchema
   .superRefine((bundle, ctx) => {
     for (const message of splitIssues(bundle)) {
       ctx.addIssue({ code: 'custom', message });
+    }
+  })
+  .superRefine((bundle, ctx) => {
+    for (const { message, path } of bypassConditionIssues(bundle)) {
+      ctx.addIssue({ code: 'custom', message, path });
     }
   })
   .superRefine((bundle, ctx) => {
