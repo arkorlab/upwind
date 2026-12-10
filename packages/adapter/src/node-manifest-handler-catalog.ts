@@ -6,11 +6,13 @@ import { NEXT_16_4_4_HANDLER_REFERENCE } from './node-manifest-handler-reference
 import { NEXT_16_4_5_HANDLER_REFERENCE } from './node-manifest-handler-reference-16-4-5.ts';
 import { NEXT_16_4_6_HANDLER_REFERENCE } from './node-manifest-handler-reference-16-4-6.ts';
 import { NEXT_16_5_0_HANDLER_REFERENCE } from './node-manifest-handler-reference-16-5-0.ts';
+import { NEXT_16_5_1_HANDLER_REFERENCE } from './node-manifest-handler-reference-16-5-1.ts';
 import { NEXT_16_4_3_HANDLER_REFERENCE } from './node-manifest-handler-reference.ts';
 import { NEXT_16_4_4_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-4-4-reference.ts';
 import { NEXT_16_4_5_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-4-5-reference.ts';
 import { NEXT_16_4_6_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-4-6-reference.ts';
 import { NEXT_16_5_0_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-5-0-reference.ts';
+import { NEXT_16_5_1_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-16-5-1-reference.ts';
 import { NEXT_16_4_3_UNMINIFIED_HANDLER_REFERENCE } from './node-manifest-handler-unminified-reference.ts';
 import type { NativeNextRelease } from './node-next-release.ts';
 
@@ -72,6 +74,8 @@ const COMPILED_WITH: readonly (readonly [
   ['16.4.6', NEXT_16_4_6_UNMINIFIED_HANDLER_REFERENCE],
   ['16.5.0', NEXT_16_5_0_HANDLER_REFERENCE],
   ['16.5.0', NEXT_16_5_0_UNMINIFIED_HANDLER_REFERENCE],
+  ['16.5.1', NEXT_16_5_1_HANDLER_REFERENCE],
+  ['16.5.1', NEXT_16_5_1_UNMINIFIED_HANDLER_REFERENCE],
 ];
 
 /** Static, deeply frozen qualification boundary. Comparison DATA cannot populate this registry. */

@@ -90,10 +90,8 @@ refused. Each release has its own reviewed getHandler references (`node-manifest
 with and without server minification, and a reference applies only to the release it was compiled
 with, where that release's handler is the one it pins: 16.5.1 publishes 16.5.0's handler, but
 16.5.0's references never apply to it. A Function whose Pages routes Turbopack compiles with a
-release that no reference applies to is refused, by a message naming the release. 16.5.1 has none
-yet, so its Pages routes are refused until its references are reviewed; its App Router routes are
-not. Changed compiler or template shapes are refused until their source
-contracts are reviewed. A minified
+release that no reference applies to is refused, by a message naming the release. Changed compiler
+or template shapes are refused until their source contracts are reviewed. A minified
 CommonJS Pages factory can retain its original sloppy arrow function when its physical module
 mode and closed userland partition are proved alongside the protected template. This inspection
 does not insert a strict directive or change the shipped JavaScript. The adapter leaves the
@@ -188,9 +186,8 @@ refuse artifacts they cannot execute. These errors preserve the application's ru
 The dedicated Linux CI control compiles and executes a real N-API binary, creates the actual adapter
 artifact, starts its Node HTTP entry, and checks that independent Worker and Edge routes remain on
 Workers. A separate CI step verifies the pinned, unchanged native fixture of each supported Next.js
-release, 16.4.3 to 16.4.6, 16.5.0 and 16.5.1, from that release's own tree; 16.5.1's Pages fixture
-is refused until its getHandler references are reviewed. It builds the fixture with the actual
-adapter and invokes its emitted Node entry on loopback, including `/blog/second` with `fallback: true`. The unchanged App
+release, 16.4.3 to 16.4.6, 16.5.0 and 16.5.1, from that release's own tree. It builds the fixture
+with the actual adapter and invokes its emitted Node entry on loopback, including `/blog/second` with `fallback: true`. The unchanged App
 Router fixture `test/e2e/app-dir/turbopack-reports` is built and invoked the same way. Its pages are
 prerendered, so the control adds one page rendered for each request, and checks that a route left
 on Workers is refused by the Node entry. This checks the artifact and Node transport; hosted cache
