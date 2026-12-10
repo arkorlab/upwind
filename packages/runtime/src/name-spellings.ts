@@ -229,7 +229,7 @@ export function namesWithSpellings(store: Store): string[] {
   );
   const named = { entrypoints, prerenders: store.prerendersByPathname, files: store.staticFiles };
   // The image endpoints are the paths the configuration spells, a URL's spelling already; they are
-  // classified by that spelling alone (`imageOptimizerNames`), and an escape of one names nothing.
+  // classified by those spellings alone (`imageOptimizerNames`), and an escape of one names nothing.
   const { config } = store.manifest;
   const spelled = new Set<string>();
   for (const name of store.pathnames) {

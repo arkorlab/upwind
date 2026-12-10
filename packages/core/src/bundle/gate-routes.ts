@@ -324,7 +324,7 @@ interface Reader {
   readonly landingsOf: (pathname: string) => string[];
   /**
    * The image optimizer's own paths, which the router resolves as the optimizer's by those
-   * spellings alone (`imageOptimizerNames`): with a trailing slash each is a path like any other.
+   * spellings alone (`imageOptimizerNames`): each by either spelling of one trailing slash.
    */
   readonly optimizers: readonly string[];
 }

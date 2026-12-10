@@ -23,6 +23,11 @@ const SLUG_ROUTE = {
   destination: '/docs/[slug]?nxtPslug=$nxtPslug',
 };
 const NO_BLOB = { sha256: '0'.repeat(64), byteLength: 1, contentType: 'text/html' };
+/** A catch-all at the root, which matches any path the router is not handed by name. */
+const CATCH_ALL_ROUTE = {
+  sourceRegex: '^/(?<nxtPall>.+?)(?:/)?$',
+  destination: '/[...all]?nxtPall=$nxtPall',
+};
 
 function manifestOf(trailingSlash: boolean): Parameters<typeof routerPathnames>[0] {
   return {
@@ -168,14 +173,58 @@ describe('the pathnames the router resolves by name', () => {
     },
   );
 
-  it('offers Next.js’s own optimizer path once where images.path is left as it is', () => {
+  it('offers Next.js’s own optimizer path once by each spelling where images.path is left as it is', () => {
     const manifest = manifestOf(false);
     const config = { ...manifest.config, images: imagesAt('/docs/_next/image') };
     const { pathnames } = routerPathnames({ ...manifest, config });
 
     expect(pathnames.filter((pathname) => pathname.includes('/_next/image'))).toStrictEqual([
       '/docs/_next/image',
+      '/docs/_next/image/',
     ]);
+  });
+
+  /**
+   * Next.js finds its optimizer by either spelling of one trailing slash (`getItem` takes it off),
+   * for any method, where no redirect puts it on or takes it off first
+   * (`skipTrailingSlashRedirect`); the edge exempts both spellings of both paths from every gate.
+   * Handed one spelling alone, the router sent the other to a catch-all that matches it: a `POST`
+   * to `/docs/_next/image/`, which the edge leaves to the Function, reached a gated catch-all's
+   * handler with no gate asked.
+   */
+  it.each([
+    ['Next.js’s own path', '/docs/_next/image/'],
+    ['Next.js’s own path, without the slash', '/docs/_next/image'],
+    ['the path images.path advertises, behind a slash', '/media/image/'],
+  ])('resolves %s as the optimizer’s, not a catch-all’s', async (_label, path) => {
+    const manifest = manifestOf(false);
+    const config = {
+      ...manifest.config,
+      skipTrailingSlashRedirect: true,
+      images: imagesAt('/media/image'),
+    };
+    const { pathnames } = routerPathnames({ ...manifest, config });
+
+    const routed = await resolveRoutes({
+      url: new URL(`https://docs.example${path}?url=%2Fdocs%2Fa.png&w=64&q=75`),
+      buildId: 'b',
+      basePath: BASE_PATH,
+      requestBody: new ReadableStream(),
+      headers: new Headers(),
+      pathnames,
+      routes: {
+        beforeMiddleware: [],
+        beforeFiles: [],
+        afterFiles: [],
+        dynamicRoutes: [CATCH_ALL_ROUTE],
+        onMatch: [],
+        fallback: [],
+        shouldNormalizeNextData: true,
+      },
+      invokeMiddleware: () => Promise.resolve({}),
+    });
+
+    expect(routed.resolvedPathname).toBe(path);
   });
 });
 

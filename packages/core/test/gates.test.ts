@@ -817,19 +817,15 @@ describe('the gates a build’s rewrites may reach', () => {
    * The router resolves the optimizer's own path as the optimizer's where it resolves the names it
    * is handed before its dynamic routes — a request as it comes, one a rule ahead of the filesystem
    * rewrites — and, before 16.5, asked its dynamic routes first of what a rule after the filesystem
-   * rewrites: a catch-all served the optimizer's path there, which is still counted, and serves its
-   * path behind a trailing slash everywhere.
+   * rewrites: a catch-all served the optimizer's path there, which is still counted. It is handed
+   * the path behind a trailing slash as well, which Next.js finds its optimizer by too
+   * (`imageOptimizerNames`).
    */
   it.each([
     ['ahead of the filesystem', 'beforeFiles', '/_next/image?url=https://img.example/a.png', []],
     ['ahead of the filesystem, of a file', 'beforeFiles', '/_next/image?url=/robots.txt', []],
     ['after the filesystem', 'afterFiles', '/_next/image?url=https://img.example/a.png', [ALL]],
-    [
-      'behind a trailing slash',
-      'beforeFiles',
-      '/_next/image/?url=https://img.example/a.png',
-      [ALL],
-    ],
+    ['behind a trailing slash', 'beforeFiles', '/_next/image/?url=https://img.example/a.png', []],
   ] as const)(
     'reads a rewrite to the optimizer %s as the router lands it',
     (_, phase, destination, reached: readonly string[]) => {
