@@ -137,6 +137,64 @@ export function blockingMetadataFirst(
   );
 }
 
+/**
+ * A partially prerendered page rendered whole for this visitor: everything it has in one streamed
+ * render, with the metadata blocking where Next.js takes them for a bot its list names, and streamed
+ * where it does not. Its handler judges the agent by itself, and the two need not agree: the list is
+ * not run here on every agent (`wantsBlockingMetadata`), and which of the long ones Next.js judges
+ * depends on its version. Asked for nothing in particular, the handler renders the page whole for a
+ * bot alone, and for anyone else the shell, which it leaves to a platform to resume: a visitor taken
+ * for a bot here and for none there was sent a page that never finished. An empty postponed state is
+ * how it is asked for the whole of it whoever asks ("a resume request without postponed state, which
+ * should perform a full dynamic render", `app-page-runtime.ts`).
+ *
+ * Next.js's edge template renders every document whole, and takes no state.
+ */
+export function renderWhole(
+  input: RoutedInput,
+  entry: Entry,
+  url: string | undefined,
+): Promise<Response> {
+  return entry.kind === 'node'
+    ? resume({ input, handler: entry.handler, postponed: '', url })
+    : invokeEntry(input, entry, url);
+}
+
+/**
+ * Whether a request turned away from the build's prerender is to be asked of the page whole
+ * (`renderWhole`): where the build left part of the page to the request, or all of it. A condition
+ * that turned it away says nothing of how Next.js's handler takes it: one written from
+ * `htmlLimitedBots` holds for an agent of any length, where Next.js 16.5 takes one past 1024
+ * characters for no bot, and one on a header of a Server Action holds for a `GET` as well. A draft
+ * the handler knows by itself, and renders whole as it is.
+ */
+function asksForWhole(store: Store, request: Request, shell: Prerender | undefined): boolean {
+  return (
+    store.manifest.config.cacheComponents === true &&
+    shell?.renderingMode === 'PARTIALLY_STATIC' &&
+    (shell.postponed !== undefined || shell.body === undefined) &&
+    !isDraftRequest(store, request)
+  );
+}
+
+/**
+ * The same of a navigation's payload. A prefetch is answered with what is static of the page, and so
+ * is every navigation to one whose navigations are (`ensureStatic`): neither is turned dynamic.
+ */
+function asksForWholePayload(
+  store: Store,
+  request: Request,
+  shell: Prerender | undefined,
+): boolean {
+  const { prefetchHeader, prefetchSegmentHeader } = store.manifest.routing.rsc;
+  return (
+    asksForWhole(store, request, shell) &&
+    shell?.ensureStatic !== 'navigation' &&
+    !request.headers.has(prefetchHeader) &&
+    !request.headers.has(prefetchSegmentHeader)
+  );
+}
+
 export interface BuiltDocument {
   readonly entry: Entry;
   /** The status the document goes out with when the build did not set one. */
@@ -172,9 +230,11 @@ export async function documentFromBuild(
       (crawlerWantsWholePage(store, shell, resolved, input.request) ||
         withheld?.(shell.initialHeaders) === true))
   ) {
-    return invokeEntry(input, entry, resolved.url, {
-      onFailure: failureAnswer(store, entry, resolved.route),
-    });
+    return asksForWhole(store, input.request, shell)
+      ? renderWhole(input, entry, resolved.url)
+      : invokeEntry(input, entry, resolved.url, {
+          onFailure: failureAnswer(store, entry, resolved.route),
+        });
   }
   if (shell?.body === undefined) {
     // An unbuilt App Router member can still prerender a shell. Capture its postponed state and
@@ -351,7 +411,9 @@ export async function rscFromBuild(
   const { entry, resolved } = asked;
   const shell = findShell(store, resolved.route, resolved.pathname);
   if (bypassesPrerender(store, input.request, shell, resolved.url)) {
-    return invokeEntry(input, entry, resolved.url);
+    return asksForWholePayload(store, input.request, shell)
+      ? renderWhole(input, entry, resolved.url)
+      : invokeEntry(input, entry, resolved.url);
   }
   const built = await builtSegment(input, store, shell);
   if (built !== undefined) {
