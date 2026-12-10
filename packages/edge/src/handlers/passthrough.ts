@@ -5,7 +5,6 @@ import {
   HEADER_RULES_LEFT_HEADER,
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
-  mergeMiddlewareResponseHeaders,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
@@ -33,11 +32,12 @@ import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stripEdgeHeaders } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { laterHeaderRules, layConfiguredOver, linkLayingOn } from './configured-headers.ts';
+import { laterHeaderRules, layConfiguredOver } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
 import { keptFromCaches, markPassthrough } from './passthrough-response.ts';
+import { layMiddlewareOverProxied, standingOnProxied } from './proxied-answer.ts';
 import {
   anonymousRequest,
   badGatewayResponse,
@@ -45,7 +45,6 @@ import {
   mergeScopedMiddlewareHeaders,
   nominatedBy,
   safeDiagnosticField,
-  scopedMiddlewareHeaders,
 } from './responses.ts';
 import {
   type Dispatched,
@@ -522,7 +521,9 @@ function takeLaterRuleCookies(
  * the answer as it came, before the edge's protocol is taken off it — a runtime from before it lays
  * the rules itself and says nothing, and none is laid twice — and the middleware's headers over
  * them, as Next.js's router collects the two ahead of the route. Fields the Function's later
- * routing phases set keep their precedence over both (`HEADER_RULES_AFTER_HEADER`).
+ * routing phases set keep their precedence over both (`HEADER_RULES_AFTER_HEADER`), and so do the
+ * ones another origin named on an answer the Function proxied (`standingOnProxied`): Next.js's proxy
+ * writes them over whatever its router set.
  */
 function layAfterMiddleware(
   headers: Headers,
@@ -542,11 +543,12 @@ function layAfterMiddleware(
   const laterCookies = deferred
     ? takeLaterRuleCookies(headers, answer, judgedRules, later)
     : undefined;
+  const proxied = standingOnProxied(answer, headers, later);
   if (deferred) {
     layConfiguredOver(headers, judgedRules, answer, {
       forwarding: input.forwarding,
       request: input.request,
-      later,
+      standing: proxied ?? later,
     });
     // A missing path here means the configured Connection options removed it. Keep that
     // removal rather than restoring a value the forwarding rules rejected.
@@ -555,9 +557,11 @@ function layAfterMiddleware(
   // After the Worker's own, which may repeat the middleware's cookies as Next.js writes them back
   // (`splice/cookies.ts`): a browser keeps the last of a cookie set twice, and the middleware's is
   // the one it meant — a `Max-Age=0` that the copy before it lost, say.
-  const scoped = scopedMiddlewareHeaders(middleware.responseHeaders, scope, later);
-  const laying = scoped.has('link') ? linkLayingOn(answer) : 'ahead';
-  mergeMiddlewareResponseHeaders(headers, scoped, laying);
+  if (proxied === undefined) {
+    mergeScopedMiddlewareHeaders(headers, middleware.responseHeaders, scope, later);
+  } else {
+    layMiddlewareOverProxied(headers, middleware.responseHeaders, scope, proxied);
+  }
   if (laterCookies !== undefined) {
     for (const cookie of laterCookies) headers.append('set-cookie', cookie);
   }

@@ -1,7 +1,6 @@
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
-  layRoutingLink,
-  type LinkLaying,
+  layLinkAhead,
   MIDDLEWARE_DONE_HEADER,
 } from '@stayingupwind/core/paas';
 
@@ -15,27 +14,40 @@ const COUNT = /^[1-9]\d*$/u;
 
 /**
  * The headers routing decided a response carries — `next.config` header rules, what the
- * middleware set — added to the response that was produced. Anything routing said wins over what
+ * middleware set — added to a response the deployment made. Anything routing said wins over what
  * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`),
  * and routing's `Link` goes ahead of the handler's own preloads rather than in their place
- * (`layLinkAhead`).
+ * (`layLinkAhead`). Another origin's answer is laid the other way round
+ * (`withRoutingHeadersOverProxied`).
  */
 export function withRoutingHeaders(response: Response, added: Headers | undefined): Response {
   if (added === undefined) {
     return response;
   }
   return withHeadersChanged(response, (headers) => {
-    layRouting(headers, added, 'ahead');
+    for (const [name, value] of added) {
+      if (name === LINK) {
+        layLinkAhead(headers, value);
+      } else if (name !== SET_COOKIE) {
+        headers.set(name, value);
+      }
+    }
+    layCookiesOf(headers, added);
   });
 }
 
 /**
- * Another origin's answer to an external rewrite, with routing's headers laid on it as on any other
- * (`withRoutingHeaders`), but for a `Link`: routing's goes out only where the origin names none, as
- * Next.js's proxy writes the origin's over the router's (`LinkLaying`). Where the edge ran the
- * middleware and lays what it collected on the answer as well (`MIDDLEWARE_DONE_HEADER`), the answer
- * says it is proxied and what was laid on it here (`markProxied`): the edge could not tell a rule's
- * `Link` from the origin's own.
+ * Another origin's answer to an external rewrite, with routing's headers under its own: a header the
+ * origin names is the origin's, and routing's goes out only where it names none. Next.js's router
+ * sets what it collected on the response before it proxies, and the proxy writes each header of the
+ * origin's answer over it (`router-server.ts`, `proxy-request.ts`), as the edge answers a rewrite it
+ * proxies itself. Cookies accumulate, as on any answer. None of the origin's is the platform's: those
+ * were taken off as it answered (`externalRewrite`), so what routing says to the edge stands.
+ *
+ * Where the edge ran the middleware and lays what it collected on the answer as well
+ * (`MIDDLEWARE_DONE_HEADER`), the answer says it is proxied and what was laid on it here
+ * (`markProxied`): the edge could not tell a rule's from the origin's own, and the middleware's goes
+ * out in place of the one and not the other.
  */
 export function withRoutingHeadersOverProxied(
   request: Request,
@@ -46,27 +58,25 @@ export function withRoutingHeadersOverProxied(
   if (added === undefined && !told) {
     return response;
   }
-  const ownLink = (response.headers.get(LINK) ?? '') !== '';
-  const unnamed = ownLink ? [SET_COOKIE, LINK] : [SET_COOKIE];
-  const laid = [...(added?.keys() ?? [])].filter((name) => !unnamed.includes(name));
   return withHeadersChanged(response, (headers) => {
-    if (added !== undefined) {
-      layRouting(headers, added, 'under');
-    }
+    const laid = added === undefined ? [] : layUnder(headers, added);
     if (told) {
       markProxied(headers, laid);
     }
   });
 }
 
-function layRouting(headers: Headers, added: Headers, laying: LinkLaying): void {
-  for (const [name, value] of added) {
-    if (name === LINK) {
-      layRoutingLink(headers, value, laying);
-    } else if (name !== SET_COOKIE) {
-      headers.set(name, value);
-    }
+/** Lay on `headers` what of `added` they do not name, cookies beside their own, and say which. */
+function layUnder(headers: Headers, added: Headers): string[] {
+  const laid = [...added.keys()].filter((name) => name !== SET_COOKIE && !headers.has(name));
+  for (const name of laid) {
+    headers.set(name, added.get(name) ?? '');
   }
+  layCookiesOf(headers, added);
+  return laid;
+}
+
+function layCookiesOf(headers: Headers, added: Headers): void {
   const routed = added.getSetCookie();
   if (routed.length > 0) {
     layRoutingCookies(headers, routed, laterCookieCount(added, routed.length));

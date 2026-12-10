@@ -5,7 +5,11 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsValue,
 } from '@stayingupwind/core/paas';
-import { anyConditionHolds, NULL_BODY_STATUSES } from '@stayingupwind/core/request';
+import {
+  anyConditionHolds,
+  NULL_BODY_STATUSES,
+  PLATFORM_HEADER_PREFIX,
+} from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import type { NodeHandler } from './app-module.ts';
@@ -279,6 +283,11 @@ export function answeredAtMiss(response: Response): Response {
   return response.headers.has(NEXT_CACHE_HEADER) ? response : withCacheState(response, 'MISS');
 }
 
+/**
+ * Another origin's answer to a rewrite that leads there, as the origin gave it but for the headers
+ * under the prefix the platform keeps for its own (`PLATFORM_HEADER_PREFIX`): the runtime says what
+ * it has to say to the edge, and to itself, on the answer, and none of it is another origin's word.
+ */
 export async function externalRewrite(request: Request, target: URL): Promise<Response> {
   const headers = stripPlatformHeaders(request.headers);
   headers.delete('host');
@@ -297,7 +306,15 @@ export async function externalRewrite(request: Request, target: URL): Promise<Re
     // top-level catch reporting this app's own 500.
     return new Response('rewrite target unavailable', { status: HTTP_BAD_GATEWAY });
   }
-  return new Response(response.body, response);
+  const answer = new Response(response.body, response);
+  // The names chosen first: deleting from the iterator's own Headers would skip entries.
+  const platform = [...answer.headers.keys()].filter((name) =>
+    name.startsWith(PLATFORM_HEADER_PREFIX),
+  );
+  for (const name of platform) {
+    answer.headers.delete(name);
+  }
+  return answer;
 }
 
 /** A plain 404, for a request that names nothing the deployment has. */

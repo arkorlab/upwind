@@ -312,23 +312,13 @@ export function layLinkAhead(target: Headers, value: string): void {
 }
 
 /**
- * How a `Link` routing set meets the one already there:
+ * How a middleware's `Link` meets the one already there:
  * - `ahead` of it, on a page Next.js renders, which appends its own (`layLinkAhead`);
- * - `under` another origin's own, on its answer to an external rewrite: Next.js's proxy writes each
- *   header of that answer over what the router set (`res.setHeader`, in httpxy), so routing's goes
- *   out only where the origin names none;
- * - `over` routing's own, a middleware's in place of a rule's, as Next.js's router keeps one.
+ * - `over` it, where what is there is a rule's and no page's: Next.js's router keeps the
+ *   middleware's in place of a rule's, and nothing is rendered on another origin's answer to an
+ *   external rewrite to append one after it.
  */
-export type LinkLaying = 'ahead' | 'over' | 'under';
-
-/** Lay routing's `Link` on `target` as `laying` says. */
-export function layRoutingLink(target: Headers, value: string, laying: LinkLaying): void {
-  if (laying === 'ahead') {
-    layLinkAhead(target, value);
-  } else if (laying === 'over' || (target.get(LINK_HEADER) ?? '') === '') {
-    target.set(LINK_HEADER, value);
-  }
-}
+export type LinkLaying = 'ahead' | 'over';
 
 /**
  * The response headers a middleware asked to add, merged onto a response the edge composed: over
@@ -346,8 +336,8 @@ export function mergeMiddlewareResponseHeaders(
     }
     if (name === SET_COOKIE_HEADER) {
       target.append(name, value);
-    } else if (name === LINK_HEADER) {
-      layRoutingLink(target, value, laying);
+    } else if (name === LINK_HEADER && laying === 'ahead') {
+      layLinkAhead(target, value);
     } else {
       target.set(name, value);
     }
