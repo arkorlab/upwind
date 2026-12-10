@@ -1,6 +1,6 @@
 {
   "name": "@stayingupwind/cache",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "A deployment's runtime cache: the authority that keeps each deployment's scope, the gateways and the control entrypoint in front of it, and the client a deployment's Functions reach it with.",
   "license": "MIT OR Apache-2.0",

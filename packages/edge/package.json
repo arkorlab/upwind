@@ -1,6 +1,6 @@
 {
   "name": "@stayingupwind/edge",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "The edge in front of a deployment: shell-first documents and their continuation, the build's files and images, prefetch segments, middleware, the runtime cache's reads, and the pointer that names what is served.",
   "license": "MIT OR Apache-2.0",
