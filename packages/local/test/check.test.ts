@@ -7010,6 +7010,54 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
+    it('is the page its record held, where the regeneration the edge had made in the foreground failed', async () => {
+      const routes = [await routeOf('/', FRONT, { complete: true })];
+      regenerations.set('/', { entry: await entryOf('/', '/'), route: '/', member: false });
+      // What the Function answers where the render failed: the page the record held, kept, and
+      // marked stale; and where it had none to keep, its error.
+      const answered = (status: number, cache: Record<string, string>): Answer => {
+        return {
+          status,
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'private, no-store',
+            'x-arkor-edge': 'passthrough;reason=regenerate;m=0000;policy=default;scope=dpl_site',
+            ...cache,
+          },
+          body: `${FRONT}${REST}`,
+        };
+      };
+      answers.set('/', answered(200, { 'x-nextjs-cache': 'STALE' }));
+      const kept = await checkStack(stackOf(routes, {}));
+      answers.set('/', answered(500, {}));
+      const failed = await checkStack(stackOf(routes, {}));
+
+      expect(kept).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+      expect(failed.failures).toStrictEqual([{ path: '/', reason: 'answered 500' }]);
+    });
+
+    it('is the page its record held kept from every cache, under a rule that lets caches keep the route', async () => {
+      const routes = [await routeOf('/', FRONT, { complete: true })];
+      regenerations.set('/', { entry: await entryOf('/', '/'), route: '/', member: false });
+      const shared: HeaderRule = {
+        sourceRegex: '^/$',
+        headers: { 'cache-control': 'public, max-age=600' },
+      };
+      answers.set('/', {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          // As the edge keeps a page the Function kept, whatever the rule says.
+          'cache-control': 'private, no-store',
+          'x-nextjs-cache': 'STALE',
+          'x-arkor-edge': 'passthrough;reason=regenerate;m=0000;policy=default;scope=dpl_site',
+        },
+        body: `${FRONT}${REST}`,
+      });
+      const result = await checkStack(stackOf(routes, {}, { headerRules: [shared] }));
+
+      expect(result).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+    });
+
     it('is the not-found page a refresh found the page deleted with, where the edge regenerated it in the foreground', async () => {
       const routes = [await routeOf('/', FRONT, { complete: true })];
       regenerations.set('/', { entry: await entryOf('/', '/'), route: '/', member: false });

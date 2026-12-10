@@ -315,7 +315,7 @@ describe('version3 Pages fallback generation callers', () => {
       await expect(answer.response?.text()).resolves.toBe(DATA);
       expect(answer.response?.headers.get('content-type')).toBe('application/json; charset=utf-8');
       expect(answer.response?.headers.get('cache-control')).toBe('private, no-store');
-      expect(answer.regenerated?.pathname).toBe('/fallback-true/second');
+      expect(answer.usual.regenerated?.pathname).toBe('/fallback-true/second');
     },
   );
 

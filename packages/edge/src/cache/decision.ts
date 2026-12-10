@@ -11,10 +11,11 @@ import type { GenerationLoad } from './generation-loader.ts';
  * (`evaluateFreshness`), so no two of them serve different things.
  *
  * Served fresh or stale; a stale one regenerated behind the response. Expired, it is not served:
- * the deployment's Worker regenerates in the foreground and its render is the response — and the
- * record that render publishes is read for behind it at the authority as well as KV, since this
- * data center's KV may go on answering with the expired one for its 30-second cache and the new
- * one's propagation, and every request until then would be rendered again (`cache/document.ts`).
+ * the deployment's Worker regenerates in the foreground and its render is the response — or, where
+ * that render fails, the expired record's page, which the Worker answers kept — and the record
+ * that render publishes is read for behind it at the authority as well as KV, since this data
+ * center's KV may go on answering with the expired one for its 30-second cache and the new one's
+ * propagation, and every request until then would be rendered again (`cache/document.ts`).
  * Without a record, or with one that cannot be read, the build's own shell answers as it always
  * has: the build's generation is what the record would have said before anything regenerated, and
  * a record that is missing is most often one KV has not shown this region yet. A record this

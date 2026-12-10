@@ -177,6 +177,12 @@ export type RegenerationOutcome =
       readonly kind: 'failed';
       readonly render: CapturedRender | undefined;
       readonly error: string;
+      /**
+       * The render itself failed: it threw, or answered a server error (`RenderFailureError`). Not
+       * said of one that answered and could not be kept — larger than a generation holds — nor of
+       * an attempt that failed around its render: the visitor's own render may answer then.
+       */
+      readonly renderFailed?: true | undefined;
     };
 
 /** What the publish of a render came to, once the host has answered it. */
@@ -187,6 +193,17 @@ export type PublishOutcome =
 
 function detail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * A render that failed: one that threw — which the bridge answers with a server error — or that
+ * answered one. What an expired entry's generation is kept answering for (`renderFailed`).
+ */
+class RenderFailureError extends Error {
+  constructor(status: number, options?: ErrorOptions) {
+    super(`the render answered ${String(status)}`, options);
+    this.name = 'RenderFailureError';
+  }
 }
 
 /**
@@ -219,7 +236,7 @@ async function renderStatic(
   // A server error answered rather than kept is the render failing, as one kept is (`regenerate`):
   // not a page dynamic here, which answers what it renders, and not to be remembered as one.
   if (captured === undefined && answered !== undefined && answered >= HTTP_SERVER_ERROR) {
-    throw new Error(`the render answered ${answered}`);
+    throw new RenderFailureError(answered);
   }
   if (captured === undefined) return undefined;
   return staticPageRender(input, request, captured);
@@ -583,7 +600,7 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
       // answer until its lifetime ran out. Whatever generation the entry has keeps answering, as
       // Next.js keeps the entry it had when a revalidation fails, and the host's backoff
       // decides when to try again.
-      throw new Error(`the render answered ${captured.status}`);
+      throw new RenderFailureError(captured.status);
     }
   } catch (error) {
     stopHeartbeat();
@@ -591,6 +608,7 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
       kind: 'failed',
       render: captured,
       error: await giveUp(input, lease, { error, began, stage: failureStage }),
+      ...(error instanceof RenderFailureError && { renderFailed: true }),
     };
   }
   // What this isolate holds of the entry is the generation the render replaces. Let go of it with
