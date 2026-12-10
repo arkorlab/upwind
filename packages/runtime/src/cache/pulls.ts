@@ -136,6 +136,16 @@ async function scopeOf(
 }
 
 /**
+ * Whether this isolate's view of the tags is known to hold every invalidation of its scope: up to
+ * where `scope` says it stands, or of a scope that never had one. Not where nothing said.
+ */
+export function viewHoldsAll(runtime: CacheRuntime, scope: ScopeRevision | undefined): boolean {
+  return (
+    scope !== undefined && (scope.invalidatedAt === null || scope.revision <= runtime.tags.revision)
+  );
+}
+
+/**
  * Bring this isolate's view of the tags up to where the request's scope stands (`scopeOf`) before
  * anything the request answers is judged against it: another isolate's invalidation reaches this
  * one through its reads otherwise, which a host may cache for half a minute and more.
@@ -144,23 +154,55 @@ async function scopeOf(
  * (`RECENT_INVALIDATION_MS`). For a second at the most (`SCOPE_CATCH_UP_MS`), joining a pull that is
  * out (`catchUp`): past it the request goes on with the view as it stands, and the pull goes on
  * behind it for as long as the requests after it may join it.
+ *
+ * Answers where the scope stands, for what the request is answered from to be judged by once more
+ * (`viewBroughtUp`).
  */
 export async function catchUpWithScope(
   runtime: CacheRuntime,
   request: Request,
   waitUntil: (promise: Promise<unknown>) => void,
-): Promise<void> {
+): Promise<ScopeRevision | undefined> {
   const scope = await scopeOf(runtime, request);
   const invalidatedAt = scope?.invalidatedAt ?? null;
   if (
-    scope === undefined ||
-    invalidatedAt === null ||
-    scope.revision <= runtime.tags.revision ||
-    nowMs() - invalidatedAt > RECENT_INVALIDATION_MS
+    scope !== undefined &&
+    invalidatedAt !== null &&
+    !viewHoldsAll(runtime, scope) &&
+    nowMs() - invalidatedAt <= RECENT_INVALIDATION_MS
   ) {
-    return;
+    const caughtUp = catchUp(runtime, scope.revision, performance.now() + SCOPE_CATCH_UP_MS);
+    waitUntil(settledWithin(caughtUp, runtime.holdMs));
+    await settledWithin(caughtUp, SCOPE_CATCH_UP_MS);
   }
-  const caughtUp = catchUp(runtime, scope.revision, performance.now() + SCOPE_CATCH_UP_MS);
-  waitUntil(settledWithin(caughtUp, runtime.holdMs));
-  await settledWithin(caughtUp, SCOPE_CATCH_UP_MS);
+  return scope;
+}
+
+/**
+ * Whether this isolate's view of the tags holds what was invalidated in its scope, however long ago:
+ * for an answer out of the build, which no invalidation rewrites and no record speaks for. Nothing
+ * is asked where the view is known to hold them (`viewHoldsAll`). Where it is behind, or nothing
+ * said where the scope stands, it is brought up first, for as long as a request waits for that
+ * (`SCOPE_CATCH_UP_MS`); `false` where it did not come up in time.
+ */
+export async function viewBroughtUp(
+  runtime: CacheRuntime,
+  scope: ScopeRevision | undefined,
+  waitUntil: (promise: Promise<unknown>) => void,
+): Promise<boolean> {
+  if (viewHoldsAll(runtime, scope)) {
+    return true;
+  }
+  let current = false;
+  const broughtUp = (async () => {
+    if (scope === undefined) {
+      current = await runtime.tags.sync(runtime.host, nowMs());
+      return;
+    }
+    await catchUp(runtime, scope.revision, performance.now() + SCOPE_CATCH_UP_MS);
+    current = viewHoldsAll(runtime, scope);
+  })();
+  waitUntil(settledWithin(broughtUp, runtime.holdMs));
+  await settledWithin(broughtUp, SCOPE_CATCH_UP_MS);
+  return current;
 }

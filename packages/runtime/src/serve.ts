@@ -4,6 +4,7 @@ import {
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsValue,
+  type ScopeRevision,
 } from '@stayingupwind/core/paas';
 import { anyConditionHolds, NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
@@ -76,6 +77,11 @@ export interface RoutedInput extends HandleInput {
   readonly initURL: string;
   /** The context every render of the request runs in: its clock and its platform hooks. */
   readonly run: Run;
+  /**
+   * Where the scope's tags stood as the request came in (`catchUpWithScope`), where anything said:
+   * read before routing leaves the edge's headers out of the request.
+   */
+  readonly scope?: ScopeRevision | undefined;
   /** Parameters whose catch-all segment boundaries cannot be represented by a prefixed query. */
   readonly parameters?: RenderParameters | undefined;
   /**

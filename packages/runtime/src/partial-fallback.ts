@@ -11,6 +11,7 @@ import { answerFromRender, type Target, type Want, withOutcome } from './answers
 import { currentGenerationAfterResponse, type PendingRecordLookup } from './cache/current.ts';
 import type { AttemptReason } from './cache/host.ts';
 import { answeringAtOnce, publishingKeyOf } from './cache/publishing.ts';
+import { viewBroughtUp, viewHoldsAll } from './cache/pulls.ts';
 import type { CacheRuntime } from './cache/runtime.ts';
 import { servable } from './cache/servable.ts';
 import { documentFromBuild, rscFromBuild } from './documents.ts';
@@ -63,6 +64,12 @@ export function partialUpgrade(job: PartialFallbackJob): boolean {
   );
 }
 
+/**
+ * The view of the tags a static fallback is judged by: as the isolate holds it, where it is known to
+ * hold every invalidation, or brought up to that first, which may ask the host.
+ */
+export type FallbackView = 'as-held' | 'brought-up';
+
 const CACHE_TAGS_HEADER = 'x-next-cache-tags';
 
 /** The tags the build's own render of `prerender` recorded, as Next.js writes them on it. */
@@ -74,21 +81,32 @@ function recordedTagsOf(prerender: Prerender): string[] {
 /**
  * Whether what the build wrote of `shell` is still what a render of it would write: it holds no
  * value with a lifetime (`initialRevalidate: false`, no expiration) and none under a tag of the
- * application's own, and this isolate knows of no invalidation of the route's tags or the member's
- * — which a `revalidatePath` names, and which a cached value without a tag answers to.
+ * application's own, and none of the route's tags or the member's was invalidated — which a
+ * `revalidatePath` names, and which a cached value without a tag answers to.
  *
- * Asked of what the isolate holds, and of no host. An isolate that has not heard of such a
- * `revalidatePath` yet answers with the build's bytes; the member's own render behind that answer
- * reads its data through the tags brought up to date, and so does every answer after it here.
+ * Judged by a view of the tags that holds every such invalidation: the member has no record that
+ * would say it, and the build's bytes stay as they were. That asks nothing of the host where the
+ * view is known to be up to the scope's (`viewHoldsAll`); where it is not, it is the pull the
+ * member's render would have made in front of the answer (`viewBroughtUp`, `regenerate`). Without
+ * such a view the member is left to that render.
  */
-function standsAsBuilt({ runtime, target }: PartialFallbackJob, shell: Prerender): boolean {
+async function standsAsBuilt(
+  { runtime, target, input }: PartialFallbackJob,
+  shell: Prerender,
+  view: FallbackView,
+): Promise<boolean> {
   if (shell.initialRevalidate !== false || shell.initialExpiration !== undefined) return false;
   const recorded = recordedTagsOf(shell);
   if (recorded.some((tag) => tagKindOf(tag) !== 'next-implicit')) return false;
   const { kind, route, pathname } = target.descriptor;
+  const held =
+    view === 'as-held'
+      ? viewHoldsAll(runtime, input.scope)
+      : await viewBroughtUp(runtime, input.scope, input.waitUntil);
+  const tags = [...recorded, ...implicitTagsFor(appPathFor(kind, route), pathname)];
+  // A mark the view let go of is none it says nothing of (`TagState.holdsWhole`).
   return (
-    runtime.tags.staleAtOf([...recorded, ...implicitTagsFor(appPathFor(kind, route), pathname)]) ===
-    0
+    held && tags.every((tag) => runtime.tags.holdsWhole(tag)) && runtime.tags.staleAtOf(tags) === 0
   );
 }
 
@@ -110,7 +128,11 @@ function standsAsBuilt({ runtime, target }: PartialFallbackJob, shell: Prerender
  * Nor a class nothing of which can be prerendered further (`routeType: 'shell'`): its one entry
  * answers every member as it is (`queryCompletedShell`).
  */
-export function staticFallback(job: PartialFallbackJob, want: Want): boolean {
+export async function staticFallback(
+  job: PartialFallbackJob,
+  want: Want,
+  view: FallbackView,
+): Promise<boolean> {
   const { input, store, target } = job;
   const { config } = store.manifest;
   const { descriptor } = target;
@@ -125,8 +147,8 @@ export function staticFallback(job: PartialFallbackJob, want: Want): boolean {
     shell.body !== undefined &&
     shell.postponed === undefined &&
     shell.pathname !== descriptor.pathname &&
-    standsAsBuilt(job, shell) &&
-    !(document && namesHtmlLimitedBot(input.request, config.htmlLimitedBots))
+    !(document && namesHtmlLimitedBot(input.request, config.htmlLimitedBots)) &&
+    (await standsAsBuilt(job, shell, view))
   );
 }
 
@@ -208,6 +230,10 @@ async function answerFromPublishing(
  * entry this isolate is publishing, where there is one to answer from (`answerFromPublishing`), and
  * otherwise with the build's fallback, the upgrade begun behind it (`withPartialFallbackUpgrade`) —
  * save for a `HEAD`, which is sent the fallback's headers and begins nothing.
+ *
+ * The fallback is the entry's (`descriptor`), as it was found to have one by; the URL is the
+ * handler's, which keeps the path the visitor asked for where a rewrite led here, one the route's
+ * own pattern need not match (`handlerUrl`).
  */
 export async function answerPartialMiss(
   job: PartialFallbackJob,
@@ -221,8 +247,8 @@ export async function answerPartialMiss(
   }
   const { input, store, target } = job;
   const resolved = {
-    route: source.route,
-    pathname: new URL(source.url, input.request.url).pathname,
+    route: target.descriptor.route,
+    pathname: target.descriptor.pathname,
     url: source.url,
   };
   const entry = { kind: 'node' as const, handler: target.handler };

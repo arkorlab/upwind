@@ -7,13 +7,13 @@ import {
   policyFromBuild,
   policyFromCacheControl,
 } from '@stayingupwind/core/cache';
-import { CACHE_ROUTE_HEADER } from '@stayingupwind/core/paas';
+import { CACHE_ROUTE_HEADER, SCOPE_REVISION_HEADER } from '@stayingupwind/core/paas';
 import { TtlCache } from '@stayingupwind/core/util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppModule, NodeHandler } from '../src/app-module.ts';
 import { requestContextFor } from '../src/cache/context.ts';
-import type { CacheHost } from '../src/cache/host.ts';
+import type { CacheHost, TagDelta } from '../src/cache/host.ts';
 import { regenerate } from '../src/cache/regenerate.ts';
 import { platformRevalidate } from '../src/cache/revalidate.ts';
 import type { CacheRuntime } from '../src/cache/runtime.ts';
@@ -58,7 +58,11 @@ interface Built {
   readonly partialPrefetching?: boolean;
   /** The prefetch segments the build wrote of the class, by the path each answers, and its bytes. */
   readonly segments?: Readonly<Record<string, string>>;
+  /** Where the application rewrites `ALIAS` to: a pathname outside the class's own pattern. */
+  readonly rewrittenTo?: string;
 }
+/** A pathname no route of these has, which the application rewrites (`Built.rewrittenTo`). */
+const ALIAS = '/featured';
 const STATE = { sha256: 'build-state', byteLength: 5, contentType: 'text/plain; charset=utf-8' };
 /** The bundle's blobs by digest: the build's document, its payload and the state beside them. */
 const BLOBS: Readonly<Record<string, string>> = {
@@ -137,6 +141,9 @@ function frozen(): number {
   return NOW;
 }
 
+/** What the host says of a scope none of whose tags was ever invalidated. */
+const NOTHING_INVALIDATED: TagDelta = { tags: [], revision: 0, truncated: false };
+
 function unasked(): Promise<never> {
   return Promise.reject(new Error('not asked by a root fallback read'));
 }
@@ -195,7 +202,10 @@ function scenario(
       routing: {
         beforeMiddleware: [],
         middlewareMatchers: [],
-        beforeFiles: [],
+        beforeFiles:
+          built.rewrittenTo === undefined
+            ? []
+            : [{ sourceRegex: `^${ALIAS}$`, destination: built.rewrittenTo }],
         afterFiles: [],
         dynamicRoutes: [dynamic],
         onMatch: [],
@@ -236,6 +246,7 @@ function scenario(
   } as unknown as Store;
   vi.mocked(getStore).mockReturnValue(store);
   const readRecord = vi.fn<CacheHost['readRecord']>().mockResolvedValue(undefined);
+  const tagsDelta = vi.fn<CacheHost['tagsDelta']>().mockResolvedValue(NOTHING_INVALIDATED);
   const host: CacheHost = {
     startAttempt: unasked,
     uploadArtifact: unasked,
@@ -247,7 +258,7 @@ function scenario(
     getData: unasked,
     setData: unasked,
     getTags: unasked,
-    tagsDelta: unasked,
+    tagsDelta,
     invalidate: unasked,
   };
   const runtime: CacheRuntime = {
@@ -300,7 +311,7 @@ function scenario(
       waitUntil,
     });
   };
-  return { store, runtime, host, ask, context, tables, waitUntil, readRecord };
+  return { store, runtime, host, ask, context, tables, waitUntil, readRecord, tagsDelta };
 }
 
 /**
@@ -712,6 +723,8 @@ describe('the classes Next.js 16.4.2 builds for three of its own fixtures', () =
 describe("a member the build left to its first request, of full-segment-emission's static fallback", () => {
   const member = '/static-for-some-params/hydrated';
   const descriptor = { kind: 'app-page', route: PARTIAL, pathname: member } as const;
+  /** What the edge says of a scope none of whose tags was ever invalidated. */
+  const UNTOUCHED = { [SCOPE_REVISION_HEADER]: '0;-' };
 
   function built(change: Partial<Prerender> = {}) {
     const { shell } = STATIC_FALLBACK;
@@ -776,11 +789,24 @@ describe("a member the build left to its first request, of full-segment-emission
       });
     });
 
-    await expect(ask(member)).resolves.toBe('BUILD');
+    await expect(ask(member, UNTOUCHED)).resolves.toBe('BUILD');
     expect(vi.mocked(regenerate).mock.calls.map(([call]) => call.target)).toMatchObject([
       { descriptor, reason: 'miss' },
     ]);
     expect(readRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it("is left to the build's answer, the late host asked nothing more, where nothing says where the scope stands", async () => {
+    const { ask, readRecord, tagsDelta } = built();
+    readRecord.mockImplementation(() => {
+      return new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+    });
+
+    await expect(ask(member)).resolves.toBe('BUILD');
+    expect(tagsDelta).not.toHaveBeenCalled();
+    expect(regenerate).not.toHaveBeenCalled();
   });
 
   it('is sent the headers of the fallback for a HEAD, and rendered for none', async () => {
@@ -825,4 +851,102 @@ describe("a member the build left to its first request, of full-segment-emission
       await expect(ask(member)).resolves.toBe('RENDERED');
     },
   );
+
+  describe('of a scope whose invalidations this isolate may not have heard of', () => {
+    /** An invalidation long past: no request is held for it as it comes in (`catchUpWithScope`). */
+    const LONG_AGO = Date.now() - 86_400_000;
+    const REVISION = 7;
+    const BEHIND = { [SCOPE_REVISION_HEADER]: `${String(REVISION)};${String(LONG_AGO)}` };
+
+    function invalidated(value: string): TagDelta {
+      const tag = { kind: 'next-implicit' as const, value, staleAt: LONG_AGO, hardExpireAt: null };
+      return { tags: [{ ...tag, revision: REVISION }], revision: REVISION, truncated: false };
+    }
+
+    it.each([
+      { name: 'the edge says the scope has moved', headers: BEHIND },
+      { name: 'nothing says where the scope stands', headers: {} },
+    ])('is rendered first where its path was revalidated, when $name', async ({ headers }) => {
+      const { ask, tagsDelta } = built();
+      tagsDelta.mockResolvedValue(invalidated(`${IMPLICIT_TAG_PREFIX}${member}`));
+
+      await expect(ask(member, headers)).resolves.toBe('RENDERED');
+      expect(tagsDelta).toHaveBeenCalledTimes(1);
+    });
+
+    it('is answered with the fallback where what was revalidated is not its own', async () => {
+      const { ask, tagsDelta } = built();
+      tagsDelta.mockResolvedValue(invalidated(`${IMPLICIT_TAG_PREFIX}/elsewhere`));
+
+      await expect(ask(member, BEHIND)).resolves.toBe('BUILD');
+      // The view stands where the edge says the scope does: nothing is asked of the host again.
+      await expect(ask(`${member}-too`, BEHIND)).resolves.toBe('BUILD');
+      expect(tagsDelta).toHaveBeenCalledTimes(1);
+    });
+
+    it('is rendered first where the view let go of what it was told of its tags', async () => {
+      const { runtime, ask } = built();
+      vi.spyOn(runtime.tags, 'holdsWhole').mockReturnValue(false);
+
+      await expect(ask(member, UNTOUCHED)).resolves.toBe('RENDERED');
+    });
+
+    it('is answered with the fallback, the host not asked, where the edge says none was made', async () => {
+      const { ask, tagsDelta } = built();
+
+      await expect(ask(member, UNTOUCHED)).resolves.toBe('BUILD');
+      expect(tagsDelta).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { name: 'the edge says the scope has moved', headers: BEHIND },
+      { name: 'nothing says where the scope stands', headers: {} },
+    ])('is rendered first where the host cannot be asked, when $name', async ({ headers }) => {
+      const { ask, tagsDelta } = built();
+      tagsDelta.mockRejectedValue(new Error('out of reach'));
+
+      await expect(ask(member, headers)).resolves.toBe('RENDERED');
+    });
+  });
+});
+
+describe('an unbuilt member the application rewrites another path to', () => {
+  const member = '/static-for-some-params/hydrated';
+
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(invokeNodeHandler).mockResolvedValue(new Response('DYNAMIC'));
+    vi.mocked(regenerate).mockImplementation(() => accepted('RENDERED'));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    { name: 'the document', headers: {}, body: 'BUILD' },
+    { name: 'the whole page as one segment', headers: segment('/_full'), body: 'BUILD-FULL' },
+  ])('is answered with $name of its static fallback', async ({ headers, body }) => {
+    const { ask } = scenario(['nxtPslug'], PARTIAL, 'app-page', {
+      ...STATIC_FALLBACK,
+      rewrittenTo: member,
+    });
+
+    await expect(ask(ALIAS, headers)).resolves.toBe(body);
+    expect(vi.mocked(regenerate).mock.calls.map(([call]) => call.target)).toMatchObject([
+      { descriptor: { route: PARTIAL, pathname: member }, reason: 'miss' },
+    ]);
+    expect(invokeNodeHandler).not.toHaveBeenCalled();
+  });
+
+  it('is answered with its partial fallback, resumed for the path asked for', async () => {
+    const { ask } = scenario(['nxtPslug'], PARTIAL, 'app-page', {
+      ...PREFETCH_FALLBACK,
+      rewrittenTo: member,
+    });
+
+    await expect(ask(ALIAS)).resolves.toBe('BUILDDYNAMIC');
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
 });
