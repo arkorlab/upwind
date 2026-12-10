@@ -6,7 +6,7 @@ import type { AppModule, WebHandler } from '../src/app-module.ts';
 import { handleRequest } from '../src/handle.ts';
 import type { RoutedInput } from '../src/serve.ts';
 import { afterRouting, staticFileResponse } from '../src/static-file.ts';
-import { getStore, type Store } from '../src/store.ts';
+import { getStore, routerPathnames, type Store } from '../src/store.ts';
 
 /**
  * What a request's routing hands the file it lands on: what that routing came to, and nothing of
@@ -195,5 +195,67 @@ describe('an image’s source, asked for by the image’s own request', () => {
       { pathname: NOT_FOUND, status: 404 },
     ]);
     expect(vi.mocked(afterRouting).mock.calls.map(([input]) => input)).toContain(made[0]?.input);
+  });
+});
+
+/**
+ * A build whose `next/image` advertises a path of its own (`images.path`), with no middleware: the
+ * names its router is handed as the Worker reads them off the manifest (`routerPathnames`).
+ */
+function advertisingElsewhere(): Store {
+  const store = deployment();
+  const config = {
+    basePath: '',
+    trailingSlash: false,
+    skipTrailingSlashRedirect: false,
+    poweredByHeader: false,
+    images: { ...IMAGES, path: '/media/image' },
+  };
+  const routing = { ...store.manifest.routing, middlewareMatchers: [] };
+  return {
+    ...store,
+    manifest: { ...store.manifest, config, routing },
+    ...routerPathnames({
+      config,
+      entrypoints: [],
+      prerenders: [],
+      staticFiles: [...store.staticFiles.values()],
+    }),
+  };
+}
+
+describe('the optimizer of a build whose next/image advertises a path of its own', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(getStore).mockReturnValue(advertisingElsewhere());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  /**
+   * `images.path` changes only the URL `next/image` advertises: Next.js keeps answering
+   * `/_next/image` itself, and the deployment answers the advertised path as well. Routed to
+   * neither, `/_next/image` answered the not-found document (`docs-route-selection`).
+   */
+  it.each([
+    ['Next.js’s own path', IMAGE_PATH],
+    ['the path images.path advertises', '/media/image'],
+  ])('answers at %s with the source it names', async (_, path) => {
+    const response = await handleRequest({
+      app: { entries: {} },
+      edge: { entries: {} },
+      request: new Request(`https://app.test${path}?url=${encodeURIComponent(SOURCE)}&w=64&q=75`),
+      waitUntil: () => {
+        // Nothing is scheduled.
+      },
+    });
+    await response.body?.cancel();
+    const files = vi.mocked(staticFileResponse).mock.calls.map((call) => call[2].pathname);
+
+    expect(response.status).toBe(200);
+    expect(files).toStrictEqual([SOURCE]);
   });
 });

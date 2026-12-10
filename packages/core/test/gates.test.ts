@@ -457,6 +457,15 @@ describe('the gates a bundle carries', () => {
     ]);
   });
 
+  /** Next.js's own optimizer path is the optimizer's as well where `images.path` names another. */
+  it('refuses one of a page at Next.js’s own optimizer path, images.path naming another', () => {
+    const config = { ...bundleOf().config, images: { ...IMAGES, path: '/media/image' } };
+
+    expect(refusals(bundleOf({ gates: { '/_next/image': 'checker' }, config }))).toStrictEqual([
+      expect.stringMatching(/^gates names \/_next\/image, the image optimizer's path/u),
+    ]);
+  });
+
   /**
    * The edge runs a middleware itself only for the requests it serves as documents; one it hands
    * on runs it in the Function, where a rewrite onto a gated route reaches it with no gate asked.
@@ -769,6 +778,25 @@ describe('the gates a build’s rewrites may reach', () => {
       `gates names /private, which the rewrite of /thumb/:path* to ${destination} may have the image optimizer fetch as its source, with no gate asked`,
     ]);
   });
+
+  /**
+   * Next.js answers `/_next/image` itself wherever `images.path` advertises the optimizer, and so
+   * does the deployment: a rewrite there has the optimizer fetch its source all the same.
+   */
+  it.each([
+    ['a gated page it names', '/_next/image?url=/private&w=64&q=75'],
+    ['what its rule captured', '/_next/image?url=/$1&w=64&q=75'],
+  ])(
+    'refuses a gate a rewrite to Next.js’s own optimizer path has it fetch: %s',
+    (_, destination) => {
+      const bundle = optimizedBy(thumbnail(destination));
+      const config = { ...bundle.config, images: { ...IMAGES, path: '/media/image' } };
+
+      expect(refusals({ ...bundle, config })).toStrictEqual([
+        `gates names /private, which the rewrite of /thumb/:path* to ${destination} may have the image optimizer fetch as its source, with no gate asked`,
+      ]);
+    },
+  );
 
   /** One the optimizer fetches from another origin, or that no gated route serves, is taken. */
   it.each([
@@ -1312,6 +1340,36 @@ describe('the gate a request is asked of', () => {
     expect(gateOf(caught, '/_next/image')).toBeUndefined();
     // As `next/image` asks for it where the application keeps its pages behind the slash.
     expect(gateOf(caught, '/_next/image/')).toBeUndefined();
+  });
+
+  /**
+   * `images.path` changes only the URL `next/image` advertises: Next.js keeps answering
+   * `/_next/image` under the base path itself, ahead of every dynamic route, and the deployment
+   * answers both (`docs-route-selection`). A catch-all's gate is asked of neither.
+   */
+  it('is none at Next.js’s own optimizer path where images.path advertises another', () => {
+    const all = '/[...all]';
+    const bundle = bundleOf({
+      gates: { [all]: 'checker' },
+      entrypoints: [{ id: all, kind: 'app-page', pathname: all }],
+      prerenders: [],
+      routing: {
+        ...bundleOf().routing,
+        dynamicRoutes: [
+          {
+            source: all,
+            sourceRegex: '^/(?<nxtPall>.+?)(?:/)?$',
+            destination: '/[...all]?nxtPall=$nxtPall',
+          },
+        ],
+      },
+    });
+    const caught = manifestOf(bundle, { images: { ...IMAGES, path: '/media/image' } });
+
+    expect(gateOf(caught, '/media/image')).toBeUndefined();
+    expect(gateOf(caught, '/_next/image')).toBeUndefined();
+    expect(gateOf(caught, '/_next/image/')).toBeUndefined();
+    expect(gateOf(caught, '/_next/images')).toStrictEqual({ route: all, name: 'checker' });
   });
 
   /**

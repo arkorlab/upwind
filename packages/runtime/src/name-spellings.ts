@@ -1,4 +1,5 @@
 import { spelledPrefixOf, standsForClass } from '@stayingupwind/core/bundle';
+import { isImageOptimizerName } from '@stayingupwind/core/images';
 import { builtNameOf, type SpelledPrefix, spellsPrefixOf } from '@stayingupwind/core/manifest';
 
 import { redirects } from './rewritten-path.ts';
@@ -227,15 +228,15 @@ export function namesWithSpellings(store: Store): string[] {
     [...entrypoints, ...classes].filter((pathname) => isTemplate(pathname) && !pages.has(pathname)),
   );
   const named = { entrypoints, prerenders: store.prerendersByPathname, files: store.staticFiles };
-  // The image endpoint is the path the configuration spells, a URL's spelling already; it is
-  // classified by that spelling alone (`images/classify.ts`), and an escape of it names nothing.
-  const images = store.manifest.config.images?.path;
+  // The image endpoints are the paths the configuration spells, a URL's spelling already; they are
+  // classified by that spelling alone (`imageOptimizerNames`), and an escape of one names nothing.
+  const { config } = store.manifest;
   const spelled = new Set<string>();
   for (const name of store.pathnames) {
     // A file of `public/` is named as a URL spells it already (`/foo%20bar.txt`), and an escape of
     // that spelling (`/foo%2520bar.txt`) is the file's name escaped twice, which names no file.
     if (
-      name === images ||
+      isImageOptimizerName(config, name) ||
       templates.has(withoutTrailingSlash(name)) ||
       isEscapedFile(named, name)
     ) {

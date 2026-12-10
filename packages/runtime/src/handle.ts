@@ -1,5 +1,5 @@
 import { isPagesDataPathname } from '@stayingupwind/core/bundle';
-import type { ImagesConfig } from '@stayingupwind/core/images';
+import { type ImagesConfig, isImageOptimizerName } from '@stayingupwind/core/images';
 import { staticFileStatus } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_DONE_HEADER,
@@ -419,7 +419,8 @@ async function serveLanded(
   const { route, target } = landing.landed;
   const routed: Routed = {
     resolved: resolvedOf(store, route, target, landing.asked),
-    image: store.manifest.config.images?.path === route,
+    // At the path `images.path` advertises, or at Next.js's own (`imageOptimizerNames`).
+    image: isImageOptimizerName(store.manifest.config, route),
     headers: landing.headers,
     status: landing.status,
   };

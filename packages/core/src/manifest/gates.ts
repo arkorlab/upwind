@@ -1,4 +1,5 @@
 import { isPagesDataRequestPath, pageOfPagesData } from '../bundle/pages-data.ts';
+import { isImageOptimizerPath } from '../images/optimizer-path.ts';
 import { routerDataHeaders } from '../request/headers.ts';
 import {
   isReserved,
@@ -93,21 +94,15 @@ function namesOwnFile(manifest: ProjectManifest, pathname: string): boolean {
   );
 }
 
-/** A path without the one slash it may end in, the root's aside. */
-function withoutTrailingSlash(pathname: string): string {
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-}
-
 /**
- * Whether a pathname is the image optimizer's, by either spelling of one trailing slash, as the
- * edge answers it ahead of every route (`classifyImageRequest`): `next/image` asks for
- * `/_next/image/` where the application keeps its pages behind the slash.
+ * Whether a pathname is the image optimizer's — the one `images.path` advertises or Next.js's own
+ * — by either spelling of one trailing slash, as the edge answers it ahead of every route
+ * (`classifyImageRequest`): `next/image` asks for `/_next/image/` where the application keeps its
+ * pages behind the slash.
  */
 function namesOptimizer(manifest: ProjectManifest, pathname: string): boolean {
   const { images } = manifest;
-  return (
-    images !== undefined && withoutTrailingSlash(pathname) === withoutTrailingSlash(images.path)
-  );
+  return images !== undefined && isImageOptimizerPath(images, pathname);
 }
 
 /** What a pathname is answered as by name: a page, of whichever route, or a file. */
