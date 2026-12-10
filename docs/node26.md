@@ -2,14 +2,14 @@
 
 Development and ordinary CI select Node.js 26.15.0 (Lithium LTS). Public package engines and
 generated applications retain Node.js 24 support and the Node.js 24 type definitions. The build
-integration and native Function CI lanes run under both 24.22.3 and 26.15.0.
+integration and native Function CI lanes run under both 24.24.0 and 26.15.0.
 
 Corepack is installed separately on Node.js 26. Type stripping is built in, but the removed
 `--experimental-transform-types` option is supplied only when the runtime supports it.
 
 The fixed JWT, WebSocket and Next require-hook records name the exact producer Node version.
-The reviewed versions are 24.22.1, 24.22.3, 26.13.0, 26.13.1 and 26.15.0; the earlier ones remain
-supported for compatibility.
+The reviewed versions are 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1 and 26.15.0; the earlier ones
+remain supported for compatibility.
 Runtime initialization rejects a different version; unknown versions cannot select these profiles.
 The existing source hashes, loader ownership, optional dependency absence and realm checks remain
 mandatory. The version is selected before application evaluation, with no request-time I/O.
@@ -28,6 +28,13 @@ patch upgrade: [24.22.1 to 24.22.3](https://github.com/nodejs/node/compare/v24.2
 [26.13.1 to 26.15.0](https://github.com/nodejs/node/compare/v26.13.1...v26.15.0) the CommonJS
 loader and ESM translator are byte-identical; `lib/buffer.js` only puts a fast path in front of
 the UTF-8 byte length, and still exports no `SlowBuffer`.
+
+[24.22.3 to 24.24.0](https://github.com/nodejs/node/compare/v24.22.3...v24.24.0) brings three changes
+that Node.js 26 already had, so the guards already ran against them on the 26 lanes:
+`Module._load` keys its relative-resolve cache by parent directory and then request (its body is now
+identical to 26.15.0's), `Module._resolveFilename` skips package-map resolution for `#` imports (only
+active under `--experimental-package-map`, and the guards refuse any `execArgv`), and `Buffer` gains
+a static `stringLength`. The ESM translator differs only in a comment.
 
 The reviewed official [26.15.0 CommonJS loader](https://github.com/nodejs/node/blob/v26.15.0/lib/internal/modules/cjs/loader.js)
 still calls `module._compile(source, filename, loadedFormat)` for JavaScript source. The

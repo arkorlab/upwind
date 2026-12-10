@@ -403,7 +403,7 @@ function captureRealm(
   const versions = requiredObject(data(processObject, 'versions'));
   const nodeVersion = data(versions, 'node');
   if (!isGuardedNodeVersion(nodeVersion))
-    fail('requires Node 24.22.1, 24.22.3, 26.13.0, 26.13.1 or 26.15.0');
+    fail('requires Node 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1 or 26.15.0');
   const version = `v${nodeVersion}`;
   const environment = data(processObject, 'env');
   if (!object(environment)) fail('missing Node environment');

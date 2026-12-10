@@ -102,7 +102,7 @@ describe.skipIf(!ENABLED)('fixed Node JWT evaluation guard (dedicated Linux CI)'
   );
 
   it.each(
-    ['24.22.1', '24.22.3', '26.13.0', '26.13.1', '26.15.0'].filter(
+    ['24.22.1', '24.22.3', '24.24.0', '26.13.0', '26.13.1', '26.15.0'].filter(
       (version) => version !== process.versions.node,
     ),
   )('rejects a record produced on the different reviewed Node %s', async (other) => {

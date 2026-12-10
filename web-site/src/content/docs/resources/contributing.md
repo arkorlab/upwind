@@ -132,7 +132,7 @@ You only need `check:matrix` if you touched `packages/adapter/src/patches/`.
 
 ### Node.js 26
 
-Development and ordinary CI run on Node.js 26.15.0, while the published packages keep `engines` of Node.js 24 and generated apps keep Node.js 24's type definitions. The integration and native-Function CI lanes run on both 24.22.3 and 26.15.0. [`docs/node26.md`](https://github.com/arkorlab/upwind/blob/main/docs/node26.md) records what moving to Node.js 26 involved: Corepack installed separately, the Node.js versions reviewed for the fixed initialization profiles (24.22.1, 24.22.3, 26.13.0, 26.13.1 and 26.15.0), and the compatibility shims — such as for `buffer.SlowBuffer`, which Node.js 26 removed.
+Development and ordinary CI run on Node.js 26.15.0, while the published packages keep `engines` of Node.js 24 and generated apps keep Node.js 24's type definitions. The integration and native-Function CI lanes run on both 24.24.0 and 26.15.0. [`docs/node26.md`](https://github.com/arkorlab/upwind/blob/main/docs/node26.md) records what moving to Node.js 26 involved: Corepack installed separately, the Node.js versions reviewed for the fixed initialization profiles (24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1 and 26.15.0), and the compatibility shims — such as for `buffer.SlowBuffer`, which Node.js 26 removed.
 
 ### GitHub Actions dependencies
 

@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [24.22.3, 26.15.0]
+        node: [24.24.0, 26.15.0]
         next: ['16.4.3', '16.4.4', '16.4.5', '16.4.6', '16.5.0']
         include:
           - next: '16.4.3'
