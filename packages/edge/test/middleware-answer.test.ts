@@ -3,7 +3,6 @@ import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   PROXIED_ANSWER_HEADER,
-  PROXIED_LINK_OWN,
 } from '@stayingupwind/core/paas';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
@@ -830,18 +829,18 @@ describe('a Link routing collected, on another origin’s answer', () => {
   });
 
   /**
-   * A rewrite the Function proxies after the edge ran the middleware: the answer says whose the
-   * `Link` on it is (`PROXIED_ANSWER_HEADER`), the origin's own or one the Function laid for a rule.
+   * A rewrite the Function proxies after the edge ran the middleware: the answer names what the
+   * Function laid on it for a rule (`PROXIED_ANSWER_HEADER`), and any other `Link` is the origin's.
    */
   it.each([
     [
       'the origin’s own',
-      { link: UPSTREAM_LINK, [PROXIED_ANSWER_HEADER]: PROXIED_LINK_OWN },
+      { link: UPSTREAM_LINK, [PROXIED_ANSWER_HEADER]: '1,x-rule' },
       UPSTREAM_LINK,
     ],
     [
       'the middleware’s, over a rule’s the Function laid',
-      { link: RULE_LINK, [PROXIED_ANSWER_HEADER]: '1' },
+      { link: RULE_LINK, [PROXIED_ANSWER_HEADER]: '1,x-rule,link' },
       MIDDLEWARE_LINK,
     ],
     [
@@ -890,7 +889,7 @@ describe('a Link routing collected, on another origin’s answer', () => {
         return new Response('from the Function', {
           headers: {
             [HEADER_RULES_LEFT_HEADER]: request.headers.get(HEADER_RULES_JUDGED_HEADER) ?? '0',
-            [PROXIED_ANSWER_HEADER]: upstream === undefined ? '1' : PROXIED_LINK_OWN,
+            [PROXIED_ANSWER_HEADER]: '1',
             ...(upstream !== undefined && { link: upstream }),
           },
         });

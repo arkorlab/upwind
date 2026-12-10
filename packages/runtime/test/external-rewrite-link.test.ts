@@ -1,11 +1,7 @@
-import {
-  MIDDLEWARE_DONE_HEADER,
-  PROXIED_ANSWER_HEADER,
-  PROXIED_LINK_OWN,
-} from '@stayingupwind/core/paas';
+import { MIDDLEWARE_DONE_HEADER, PROXIED_ANSWER_HEADER } from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AppModule, WebHandler } from '../src/app-module.ts';
+import type { AppModule, NodeHandler, WebHandler } from '../src/app-module.ts';
 import { handleRequest } from '../src/handle.ts';
 import { getStore, type Store } from '../src/store.ts';
 
@@ -20,23 +16,22 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
   return { ...original, getStore: vi.fn() };
 });
 
-// Nothing here renders.
+// The one route handler here hands back another origin's answer as it came.
 vi.mock(import('../src/node-bridge.ts'), () => {
-  return {
-    invokeNodeHandler: () => {
-      throw new Error('unexpected Node render');
-    },
-  };
+  const relayed = (): Promise<Response> => fetch('https://upstream.test/page');
+  return { invokeNodeHandler: relayed };
 });
 
 const MIDDLEWARE = '/_middleware';
+const RELAY = '/api/relay';
 const RULE_LINK = '<https://site.example/>; rel="canonical"';
 const MIDDLEWARE_LINK = '<https://site.example/ru>; rel="canonical"';
 const UPSTREAM_LINK = '<https://upstream.example/page>; rel="canonical"';
 
 /**
- * A build that rewrites `/external` to another origin, a header rule of `next.config` and its
- * middleware both setting a `Link` on every path.
+ * A build that rewrites `/external` to another origin, and whose route handler at `/api/relay`
+ * fetches it itself. A header rule of `next.config` and its middleware both set a `Link` on every
+ * path.
  */
 function deployment(): Store {
   return {
@@ -53,9 +48,10 @@ function deployment(): Store {
         fallback: [],
         shouldNormalizeNextData: false,
       },
-      entrypoints: [],
+      entrypoints: [{ id: RELAY, kind: 'app-route', pathname: RELAY }],
     },
-    pathnames: [],
+    pathnames: [RELAY],
+    slashSpellings: new Map(),
     dynamicRoutes: [],
     staticFiles: new Map(),
     shellsByRoute: new Map(),
@@ -69,21 +65,27 @@ const middleware: WebHandler = () => {
     new Response(null, { headers: { 'x-middleware-next': '1', link: MIDDLEWARE_LINK } }),
   );
 };
-const app: AppModule = { entries: { [MIDDLEWARE]: () => ({ handler: middleware }) } };
+const relay: NodeHandler = () => Promise.resolve();
+const app: AppModule = {
+  entries: {
+    [MIDDLEWARE]: () => ({ handler: middleware }),
+    [RELAY]: () => ({ handler: relay }),
+  },
+};
+const FROM_THE_EDGE = { [MIDDLEWARE_DONE_HEADER]: '1' };
 
-/** `/external`, sent with `headers`, where the origin names `upstream` as its `Link`. */
+/** `pathname`, sent with `headers`, where the origin answers with `upstream`. */
 async function answered(
-  upstream: string | undefined,
+  upstream: Record<string, string>,
   headers: Record<string, string> = {},
+  pathname = '/external',
 ): Promise<{ link: string | null; proxied: string | null }> {
-  const origin = new Response('upstream', {
-    headers: upstream === undefined ? {} : { link: upstream },
-  });
+  const origin = new Response('upstream', { headers: upstream });
   vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(origin));
   const response = await handleRequest({
     app,
     edge: { entries: {} },
-    request: new Request('https://app.test/external', { headers }),
+    request: new Request(`https://app.test${pathname}`, { headers }),
     waitUntil: () => {
       // Nothing is scheduled.
     },
@@ -107,24 +109,46 @@ describe('routing’s Link on an answer an external rewrite proxied', () => {
   });
 
   it.each([
-    ['leaves the origin’s own', UPSTREAM_LINK, UPSTREAM_LINK],
-    ['is the middleware’s, not a rule’s, where the origin names none', undefined, MIDDLEWARE_LINK],
-    ['is the middleware’s where the origin’s is empty', '', MIDDLEWARE_LINK],
+    ['leaves the origin’s own', { link: UPSTREAM_LINK }, UPSTREAM_LINK],
+    ['is the middleware’s, not a rule’s, where the origin names none', {}, MIDDLEWARE_LINK],
+    ['is the middleware’s where the origin’s is empty', { link: '' }, MIDDLEWARE_LINK],
   ])('%s', async (_, upstream, link) => {
     await expect(answered(upstream)).resolves.toStrictEqual({ link, proxied: null });
   });
 
   /**
    * The edge that ran the middleware lays the middleware's on the answer after this, where a rule's
-   * may stand already: the answer says which of the two `Link`s it carries (`PROXIED_ANSWER_HEADER`).
+   * may stand already: the answer names what routing laid on it (`PROXIED_ANSWER_HEADER`).
    */
   it.each([
-    ['the origin’s own', UPSTREAM_LINK, UPSTREAM_LINK, PROXIED_LINK_OWN],
-    ['a rule’s, the origin naming none', undefined, RULE_LINK, '1'],
+    ['the origin’s own', { link: UPSTREAM_LINK }, UPSTREAM_LINK, '1'],
+    ['a rule’s, the origin naming none', {}, RULE_LINK, '1,link'],
+    ['a rule’s, the origin’s being empty', { link: '' }, RULE_LINK, '1,link'],
   ])('tells the edge that ran the middleware it is %s', async (_, upstream, link, proxied) => {
-    await expect(answered(upstream, { [MIDDLEWARE_DONE_HEADER]: '1' })).resolves.toStrictEqual({
-      link,
-      proxied,
-    });
+    await expect(answered(upstream, FROM_THE_EDGE)).resolves.toStrictEqual({ link, proxied });
   });
+
+  /** The word is the runtime's alone, whatever the origin says under its name. */
+  it.each(['1', '1,link', 'link'])('takes no such word from the origin: %s', async (said) => {
+    const upstream = { link: UPSTREAM_LINK, [PROXIED_ANSWER_HEADER]: said };
+
+    await expect(answered(upstream, FROM_THE_EDGE)).resolves.toStrictEqual({
+      link: UPSTREAM_LINK,
+      proxied: '1',
+    });
+    await expect(answered(upstream)).resolves.toStrictEqual({ link: UPSTREAM_LINK, proxied: null });
+  });
+
+  /** The application's own answer, whatever it was made of: not one a rewrite proxied. */
+  it.each(['1', '1,link', 'link'])(
+    'nor from one a route handler hands back as it came: %s',
+    async (said) => {
+      const upstream = { link: UPSTREAM_LINK, [PROXIED_ANSWER_HEADER]: said };
+
+      await expect(answered(upstream, FROM_THE_EDGE, RELAY)).resolves.toStrictEqual({
+        link: `${RULE_LINK}, ${UPSTREAM_LINK}`,
+        proxied: null,
+      });
+    },
+  );
 });

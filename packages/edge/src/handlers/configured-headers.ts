@@ -9,7 +9,6 @@ import {
   layRoutingLink,
   type LinkLaying,
   PROXIED_ANSWER_HEADER,
-  PROXIED_LINK_OWN,
 } from '@stayingupwind/core/paas';
 import {
   HOP_BY_HOP_HEADERS,
@@ -275,13 +274,15 @@ function removeNominatedFields(headers: Headers, nominated: ReadonlySet<string> 
 
 /**
  * How a `Link` the edge lays on a Function's answer meets the one on it: ahead of a page's own. On
- * another origin's answer, proxied for an external rewrite, the origin's own stands, and one the
- * Function laid there for a rule gives way (`PROXIED_ANSWER_HEADER`).
+ * another origin's answer, proxied for an external rewrite, the origin's own stands, and one a rule
+ * laid there gives way: the Function's, which the answer names (`PROXIED_ANSWER_HEADER`), or the
+ * edge's, laid since on a copy of the answer.
  */
 export function linkLayingOn(answer: Response): LinkLaying {
   const proxied = answer.headers.get(PROXIED_ANSWER_HEADER);
   if (proxied === null) return 'ahead';
-  return proxied === PROXIED_LINK_OWN ? 'under' : 'over';
+  const named = (answer.headers.get(LINK_HEADER) ?? '') !== '';
+  return named && !proxied.split(',').includes(LINK_HEADER) ? 'under' : 'over';
 }
 
 /**

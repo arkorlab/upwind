@@ -3,10 +3,9 @@ import {
   layRoutingLink,
   type LinkLaying,
   MIDDLEWARE_DONE_HEADER,
-  PROXIED_ANSWER_HEADER,
-  PROXIED_LINK_OWN,
 } from '@stayingupwind/core/paas';
 
+import { markProxied } from './proxied-mark.ts';
 import { withHeadersChanged } from './reframe.ts';
 
 const SET_COOKIE = 'set-cookie';
@@ -35,8 +34,8 @@ export function withRoutingHeaders(response: Response, added: Headers | undefine
  * (`withRoutingHeaders`), but for a `Link`: routing's goes out only where the origin names none, as
  * Next.js's proxy writes the origin's over the router's (`LinkLaying`). Where the edge ran the
  * middleware and lays what it collected on the answer as well (`MIDDLEWARE_DONE_HEADER`), the answer
- * says it is proxied and whose its `Link` is (`PROXIED_ANSWER_HEADER`): the edge could not tell a
- * rule's laid here from the origin's own.
+ * says it is proxied and what was laid on it here (`markProxied`): the edge could not tell a rule's
+ * `Link` from the origin's own.
  */
 export function withRoutingHeadersOverProxied(
   request: Request,
@@ -48,12 +47,14 @@ export function withRoutingHeadersOverProxied(
     return response;
   }
   const ownLink = (response.headers.get(LINK) ?? '') !== '';
+  const unnamed = ownLink ? [SET_COOKIE, LINK] : [SET_COOKIE];
+  const laid = [...(added?.keys() ?? [])].filter((name) => !unnamed.includes(name));
   return withHeadersChanged(response, (headers) => {
     if (added !== undefined) {
       layRouting(headers, added, 'under');
     }
     if (told) {
-      headers.set(PROXIED_ANSWER_HEADER, ownLink ? PROXIED_LINK_OWN : '1');
+      markProxied(headers, laid);
     }
   });
 }
