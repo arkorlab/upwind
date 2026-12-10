@@ -11,7 +11,6 @@ import {
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
   ORIGINAL_URL_HEADER,
-  PROXIED_ANSWER_HEADER,
 } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
@@ -34,7 +33,7 @@ import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stripEdgeHeaders } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { laterHeaderRules, layConfiguredOver } from './configured-headers.ts';
+import { laterHeaderRules, layConfiguredOver, linkLayingOn } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
@@ -556,10 +555,9 @@ function layAfterMiddleware(
   // After the Worker's own, which may repeat the middleware's cookies as Next.js writes them back
   // (`splice/cookies.ts`): a browser keeps the last of a cookie set twice, and the middleware's is
   // the one it meant — a `Max-Age=0` that the copy before it lost, say.
-  // A `Link` over the answer's own where the answer is another origin's (`PROXIED_ANSWER_HEADER`).
   const scoped = scopedMiddlewareHeaders(middleware.responseHeaders, scope, later);
-  const proxied = scoped.has('link') && answer.headers.get(PROXIED_ANSWER_HEADER) === '1';
-  mergeMiddlewareResponseHeaders(headers, scoped, proxied ? 'over' : 'ahead');
+  const laying = scoped.has('link') ? linkLayingOn(answer) : 'ahead';
+  mergeMiddlewareResponseHeaders(headers, scoped, laying);
   if (laterCookies !== undefined) {
     for (const cookie of laterCookies) headers.append('set-cookie', cookie);
   }

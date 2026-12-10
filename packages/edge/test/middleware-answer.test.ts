@@ -1,5 +1,10 @@
 import type { HeaderRule, ProjectManifest } from '@stayingupwind/core/manifest';
-import { HEADER_RULES_JUDGED_HEADER, PROXIED_ANSWER_HEADER } from '@stayingupwind/core/paas';
+import {
+  HEADER_RULES_JUDGED_HEADER,
+  HEADER_RULES_LEFT_HEADER,
+  PROXIED_ANSWER_HEADER,
+  PROXIED_LINK_OWN,
+} from '@stayingupwind/core/paas';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
@@ -789,11 +794,10 @@ describe('connection semantics across middleware consumers', () => {
 });
 
 /**
- * A `Link` routing collected, on an answer Next.js renders nothing of: another origin's, proxied
- * for an external rewrite. Next.js keeps the middleware's in place of a rule's (`resolve-routes.ts`)
- * and lays routing's ahead of a page's own preloads only because the page appends them; on another
- * origin's answer routing's is set as every other field is, and two origins' `Link`s joined would
- * give a crawler two canonicals.
+ * A `Link` routing collected, on another origin's answer, proxied for an external rewrite. Next.js
+ * keeps the middleware's in place of a rule's (`resolve-routes.ts`), and its proxy writes the
+ * origin's own over either (`proxy-request.ts`). Routing's goes ahead of a page's own preloads only
+ * because the page appends them.
  */
 describe('a Link routing collected, on another origin’s answer', () => {
   const RULE_LINK = '<https://site.example/>; rel="canonical"';
@@ -826,30 +830,74 @@ describe('a Link routing collected, on another origin’s answer', () => {
   });
 
   /**
-   * A rewrite the Function proxies after the edge ran the middleware: the answer says it is another
-   * origin's (`PROXIED_ANSWER_HEADER`), and the middleware's `Link` is set over its own — joined to a
-   * page's preloads only where the answer says nothing.
+   * A rewrite the Function proxies after the edge ran the middleware: the answer says whose the
+   * `Link` on it is (`PROXIED_ANSWER_HEADER`), the origin's own or one the Function laid for a rule.
    */
   it.each([
     [
-      'set over an answer that says it is proxied',
+      'the origin’s own',
+      { link: UPSTREAM_LINK, [PROXIED_ANSWER_HEADER]: PROXIED_LINK_OWN },
+      UPSTREAM_LINK,
+    ],
+    [
+      'the middleware’s, over a rule’s the Function laid',
+      { link: RULE_LINK, [PROXIED_ANSWER_HEADER]: '1' },
+      MIDDLEWARE_LINK,
+    ],
+    [
+      'the middleware’s, where the Function laid none',
       { [PROXIED_ANSWER_HEADER]: '1' },
       MIDDLEWARE_LINK,
     ],
-    ['laid ahead of a page’s own', {}, `${MIDDLEWARE_LINK}, ${UPSTREAM_LINK}`],
-  ])('is the middleware’s, %s', async (_, marker, expected) => {
+    [
+      'the middleware’s ahead of a page’s own, on an answer not proxied',
+      { link: UPSTREAM_LINK },
+      `${MIDDLEWARE_LINK}, ${UPSTREAM_LINK}`,
+    ],
+  ])('is %s', async (_, answer, expected) => {
     const response = await throughMiddleware('/api/hello', {
       middleware: () => {
         return new Response(null, {
           headers: { 'x-middleware-next': '1', link: MIDDLEWARE_LINK },
         });
       },
-      application: () =>
-        new Response('from the Function', { headers: { link: UPSTREAM_LINK, ...marker } }),
+      application: () => new Response('from the Function', { headers: answer }),
     });
 
     expect(response.headers.get('link')).toBe(expected);
     expect(response.headers.get(PROXIED_ANSWER_HEADER)).toBeNull();
+  });
+
+  /** The same where the Function left the rules to the edge (`HEADER_RULES_LEFT_HEADER`). */
+  it.each([
+    ['the origin’s own', UPSTREAM_LINK, MIDDLEWARE_LINK, UPSTREAM_LINK],
+    ['the origin’s own over a rule’s alone', UPSTREAM_LINK, undefined, UPSTREAM_LINK],
+    ['the middleware’s in place of a rule’s', undefined, MIDDLEWARE_LINK, MIDDLEWARE_LINK],
+    ['a rule’s, where nothing else names one', undefined, undefined, RULE_LINK],
+  ])('is %s, the edge laying the rules', async (_, upstream, middleware, expected) => {
+    const response = await throughMiddleware('/api/hello', {
+      completeRouting: true,
+      headerRules: [{ sourceRegex: EVERY_PATH, headers: { Link: RULE_LINK } }],
+      middleware: () => {
+        return new Response(null, {
+          headers: {
+            'x-middleware-next': '1',
+            ...(middleware !== undefined && { link: middleware }),
+          },
+        });
+      },
+      application: (request) => {
+        return new Response('from the Function', {
+          headers: {
+            [HEADER_RULES_LEFT_HEADER]: request.headers.get(HEADER_RULES_JUDGED_HEADER) ?? '0',
+            [PROXIED_ANSWER_HEADER]: upstream === undefined ? '1' : PROXIED_LINK_OWN,
+            ...(upstream !== undefined && { link: upstream }),
+          },
+        });
+      },
+    });
+
+    expect(response.headers.get('link')).toBe(expected);
   });
 });
 

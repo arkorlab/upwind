@@ -1,12 +1,8 @@
-import { mergeMiddlewareResponseHeaders, PROXIED_ANSWER_HEADER } from '@stayingupwind/core/paas';
 import { type ForwardingContext, HOP_BY_HOP_HEADERS } from '@stayingupwind/core/request';
 import { describe, expect, it } from 'vitest';
 
 import { layConfiguredOver } from '../src/handlers/configured-headers.ts';
-import {
-  mergeScopedMiddlewareHeaders,
-  scopedMiddlewareHeaders,
-} from '../src/handlers/responses.ts';
+import { mergeScopedMiddlewareHeaders } from '../src/handlers/responses.ts';
 
 const SCOPE: ForwardingContext = {
   previewDomain: 'example.test',
@@ -135,40 +131,5 @@ describe('a Link routing set, on an answer with preloads of its own', () => {
       `${ALTERNATE}, ${PRELOAD}`,
       'configured',
     ]);
-  });
-
-  /**
-   * Another origin's answer, proxied for an external rewrite (`PROXIED_ANSWER_HEADER`), has no
-   * preloads of a page's own: a rule's `Link` is set over its own, as the runtime sets one.
-   */
-  it('sets a rule the Function left to the edge over a proxied answer’s, as every other field', () => {
-    const answer = new Response('feed', {
-      headers: { link: PRELOAD, 'x-visible': 'base', [PROXIED_ANSWER_HEADER]: '1' },
-    });
-    const headers = new Headers(answer.headers);
-
-    layConfiguredOver(
-      headers,
-      { headers: { link: ALTERNATE, 'x-visible': 'configured' }, conditioned: false },
-      answer,
-      { forwarding: SCOPE, request: { method: 'GET' } },
-    );
-
-    expect([headers.get('link'), headers.get('x-visible')]).toStrictEqual([
-      ALTERNATE,
-      'configured',
-    ]);
-  });
-
-  it('sets the middleware’s over the answer’s where it is told to', () => {
-    const target = new Headers({ link: PRELOAD });
-
-    mergeMiddlewareResponseHeaders(
-      target,
-      scopedMiddlewareHeaders(new Headers({ link: ALTERNATE }), SCOPE),
-      'over',
-    );
-
-    expect(target.get('link')).toBe(ALTERNATE);
   });
 });

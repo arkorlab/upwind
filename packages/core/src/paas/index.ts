@@ -66,6 +66,7 @@ export {
   parseScopeRevision,
   PLATFORM_REQUEST_HEADERS,
   PROXIED_ANSWER_HEADER,
+  PROXIED_LINK_OWN,
   REGENERATE_HEADER,
   REGENERATE_MODES,
   type RegenerateMode,

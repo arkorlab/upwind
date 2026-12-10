@@ -9,6 +9,7 @@ import {
   layRoutingLink,
   type LinkLaying,
   PROXIED_ANSWER_HEADER,
+  PROXIED_LINK_OWN,
 } from '@stayingupwind/core/paas';
 import {
   HOP_BY_HOP_HEADERS,
@@ -273,19 +274,29 @@ function removeNominatedFields(headers: Headers, nominated: ReadonlySet<string> 
 }
 
 /**
+ * How a `Link` the edge lays on a Function's answer meets the one on it: ahead of a page's own. On
+ * another origin's answer, proxied for an external rewrite, the origin's own stands, and one the
+ * Function laid there for a rule gives way (`PROXIED_ANSWER_HEADER`).
+ */
+export function linkLayingOn(answer: Response): LinkLaying {
+  const proxied = answer.headers.get(PROXIED_ANSWER_HEADER);
+  if (proxied === null) return 'ahead';
+  return proxied === PROXIED_LINK_OWN ? 'under' : 'over';
+}
+
+/**
  * Set an already-filtered deferred field; cookies accumulate beside the answer's own, and a `Link`
- * goes ahead of the answer's own, or over it where `laying` says, as the runtime lays it
- * (`withRoutingHeaders`).
+ * meets it as the runtime would have laid it (`linkLayingOn`).
  */
 function layDeferredField(
   headers: Headers,
   [name, value]: readonly [string, string],
   scope: PassthroughResponseContext,
-  laying: LinkLaying,
+  answer: Response,
 ): void {
   if (name === LINK_HEADER) {
     try {
-      layRoutingLink(headers, value, laying);
+      layRoutingLink(headers, value, linkLayingOn(answer));
     } catch {
       // Not a header value, on this request: left off.
     }
@@ -334,13 +345,6 @@ export function layConfiguredOver(
     removeNominatedFields(headers, nominated);
   }
   const scope = context.forwarding;
-  // Another origin's answer, proxied for an external rewrite, takes a rule's `Link` in place of its
-  // own (`PROXIED_ANSWER_HEADER`); a page's takes it ahead of its preloads.
-  const laying: LinkLaying =
-    configured.headers[LINK_HEADER] !== undefined &&
-    answer.headers.get(PROXIED_ANSWER_HEADER) === '1'
-      ? 'over'
-      : 'ahead';
   for (const [name, value] of Object.entries(configured.headers)) {
     if (later?.has(name) === true) continue;
     const length =
@@ -357,7 +361,7 @@ export function layConfiguredOver(
     ) {
       continue;
     }
-    layDeferredField(headers, [name, value], scope, laying);
+    layDeferredField(headers, [name, value], scope, answer);
   }
 }
 

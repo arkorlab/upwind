@@ -4,6 +4,7 @@ import {
   type LinkLaying,
   MIDDLEWARE_DONE_HEADER,
   PROXIED_ANSWER_HEADER,
+  PROXIED_LINK_OWN,
 } from '@stayingupwind/core/paas';
 
 import { withHeadersChanged } from './reframe.ts';
@@ -30,12 +31,12 @@ export function withRoutingHeaders(response: Response, added: Headers | undefine
 }
 
 /**
- * Another origin's answer to an external rewrite, with routing's headers over its own: a `Link`
- * among them set in place of the answer's, as every other field is. Next.js renders nothing of
- * such an answer, so there is no preload of a page's own to lay routing's ahead of, and two
- * origins' `Link`s joined would give a crawler two canonicals. Where the edge ran the middleware
- * and lays what it collected on the answer as well (`MIDDLEWARE_DONE_HEADER`), the answer says it
- * is proxied (`PROXIED_ANSWER_HEADER`), for the edge to set a `Link` over it alike.
+ * Another origin's answer to an external rewrite, with routing's headers laid on it as on any other
+ * (`withRoutingHeaders`), but for a `Link`: routing's goes out only where the origin names none, as
+ * Next.js's proxy writes the origin's over the router's (`LinkLaying`). Where the edge ran the
+ * middleware and lays what it collected on the answer as well (`MIDDLEWARE_DONE_HEADER`), the answer
+ * says it is proxied and whose its `Link` is (`PROXIED_ANSWER_HEADER`): the edge could not tell a
+ * rule's laid here from the origin's own.
  */
 export function withRoutingHeadersOverProxied(
   request: Request,
@@ -46,12 +47,13 @@ export function withRoutingHeadersOverProxied(
   if (added === undefined && !told) {
     return response;
   }
+  const ownLink = (response.headers.get(LINK) ?? '') !== '';
   return withHeadersChanged(response, (headers) => {
     if (added !== undefined) {
-      layRouting(headers, added, 'over');
+      layRouting(headers, added, 'under');
     }
     if (told) {
-      headers.set(PROXIED_ANSWER_HEADER, '1');
+      headers.set(PROXIED_ANSWER_HEADER, ownLink ? PROXIED_LINK_OWN : '1');
     }
   });
 }

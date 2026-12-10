@@ -1,4 +1,8 @@
-import { MIDDLEWARE_DONE_HEADER, PROXIED_ANSWER_HEADER } from '@stayingupwind/core/paas';
+import {
+  MIDDLEWARE_DONE_HEADER,
+  PROXIED_ANSWER_HEADER,
+  PROXIED_LINK_OWN,
+} from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppModule, WebHandler } from '../src/app-module.ts';
@@ -6,10 +10,9 @@ import { handleRequest } from '../src/handle.ts';
 import { getStore, type Store } from '../src/store.ts';
 
 /**
- * Routing's `Link` on another origin's answer to an external rewrite: set over the answer's own, as
- * every other field routing collected is. Next.js lays a `Link` routing collected ahead of a
- * page's own preloads only because the page appends them after routing set it; of a proxied
- * answer it renders nothing, and two origins' `Link`s joined would give a crawler two canonicals.
+ * Routing's `Link` on another origin's answer to an external rewrite: only where the origin names
+ * none. Next.js's router sets what it collected on the response and then proxies, and the proxy
+ * writes each header of the origin's answer over it (`router-server.ts`, `proxy-request.ts`).
  */
 
 vi.mock(import('../src/store.ts'), async (importOriginal) => {
@@ -27,17 +30,21 @@ vi.mock(import('../src/node-bridge.ts'), () => {
 });
 
 const MIDDLEWARE = '/_middleware';
-const CANONICAL = '<https://site.example/ru>; rel="canonical"';
-const UPSTREAM_CANONICAL = '<https://upstream.example/page>; rel="canonical"';
+const RULE_LINK = '<https://site.example/>; rel="canonical"';
+const MIDDLEWARE_LINK = '<https://site.example/ru>; rel="canonical"';
+const UPSTREAM_LINK = '<https://upstream.example/page>; rel="canonical"';
 
-/** A build that rewrites `/external` to another origin, its middleware running for every path. */
+/**
+ * A build that rewrites `/external` to another origin, a header rule of `next.config` and its
+ * middleware both setting a `Link` on every path.
+ */
 function deployment(): Store {
   return {
     manifest: {
       buildId: 'build',
       config: { basePath: '' },
       routing: {
-        beforeMiddleware: [],
+        beforeMiddleware: [{ sourceRegex: '^/.*$', headers: { link: RULE_LINK } }],
         middlewareMatchers: [{ sourceRegex: '^/.*$' }],
         beforeFiles: [{ sourceRegex: '^/external$', destination: 'https://upstream.test/page' }],
         afterFiles: [],
@@ -57,18 +64,23 @@ function deployment(): Store {
   } as unknown as Store;
 }
 
-/** A middleware that lets the request on with a `Link` and another field of its own. */
 const middleware: WebHandler = () => {
   return Promise.resolve(
-    new Response(null, {
-      headers: { 'x-middleware-next': '1', link: CANONICAL, 'x-said': 'middleware' },
-    }),
+    new Response(null, { headers: { 'x-middleware-next': '1', link: MIDDLEWARE_LINK } }),
   );
 };
 const app: AppModule = { entries: { [MIDDLEWARE]: () => ({ handler: middleware }) } };
 
-function handle(headers: Record<string, string> = {}): Promise<Response> {
-  return handleRequest({
+/** `/external`, sent with `headers`, where the origin names `upstream` as its `Link`. */
+async function answered(
+  upstream: string | undefined,
+  headers: Record<string, string> = {},
+): Promise<{ link: string | null; proxied: string | null }> {
+  const origin = new Response('upstream', {
+    headers: upstream === undefined ? {} : { link: upstream },
+  });
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(origin));
+  const response = await handleRequest({
     app,
     edge: { entries: {} },
     request: new Request('https://app.test/external', { headers }),
@@ -76,16 +88,17 @@ function handle(headers: Record<string, string> = {}): Promise<Response> {
       // Nothing is scheduled.
     },
   });
+  await response.body?.cancel();
+  return {
+    link: response.headers.get('link'),
+    proxied: response.headers.get(PROXIED_ANSWER_HEADER),
+  };
 }
 
 describe('routing’s Link on an answer an external rewrite proxied', () => {
   beforeEach(() => {
     vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
     vi.mocked(getStore).mockReturnValue(deployment());
-    const upstream = new Response('upstream', {
-      headers: { link: UPSTREAM_CANONICAL, 'x-said': 'upstream' },
-    });
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(upstream));
   });
 
   afterEach(() => {
@@ -93,28 +106,25 @@ describe('routing’s Link on an answer an external rewrite proxied', () => {
     vi.clearAllMocks();
   });
 
-  it('is set over the answer’s own, as every other field routing collected is', async () => {
-    const response = await handle();
-    await response.body?.cancel();
-
-    expect({
-      link: response.headers.get('link'),
-      said: response.headers.get('x-said'),
-      proxied: response.headers.get(PROXIED_ANSWER_HEADER),
-    }).toStrictEqual({ link: CANONICAL, said: 'middleware', proxied: null });
+  it.each([
+    ['leaves the origin’s own', UPSTREAM_LINK, UPSTREAM_LINK],
+    ['is the middleware’s, not a rule’s, where the origin names none', undefined, MIDDLEWARE_LINK],
+    ['is the middleware’s where the origin’s is empty', '', MIDDLEWARE_LINK],
+  ])('%s', async (_, upstream, link) => {
+    await expect(answered(upstream)).resolves.toStrictEqual({ link, proxied: null });
   });
 
   /**
-   * The edge that ran the middleware lays what it collected on the answer as well, and is told the
-   * answer is another origin's, to set a `Link` over it alike (`PROXIED_ANSWER_HEADER`).
+   * The edge that ran the middleware lays the middleware's on the answer after this, where a rule's
+   * may stand already: the answer says which of the two `Link`s it carries (`PROXIED_ANSWER_HEADER`).
    */
-  it('says the answer is proxied where the edge ran the middleware', async () => {
-    const response = await handle({ [MIDDLEWARE_DONE_HEADER]: '1' });
-    await response.body?.cancel();
-
-    expect({
-      link: response.headers.get('link'),
-      proxied: response.headers.get(PROXIED_ANSWER_HEADER),
-    }).toStrictEqual({ link: UPSTREAM_CANONICAL, proxied: '1' });
+  it.each([
+    ['the origin’s own', UPSTREAM_LINK, UPSTREAM_LINK, PROXIED_LINK_OWN],
+    ['a rule’s, the origin naming none', undefined, RULE_LINK, '1'],
+  ])('tells the edge that ran the middleware it is %s', async (_, upstream, link, proxied) => {
+    await expect(answered(upstream, { [MIDDLEWARE_DONE_HEADER]: '1' })).resolves.toStrictEqual({
+      link,
+      proxied,
+    });
   });
 });

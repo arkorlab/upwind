@@ -57,12 +57,14 @@ export const HEADER_RULES_AFTER_HEADER = 'x-arkor-header-rules-after';
 export const HEADER_RULES_AFTER_COOKIE_COUNT_HEADER = 'x-arkor-header-rules-after-cookies';
 /**
  * On the answer to a request that carried `MIDDLEWARE_DONE_HEADER`: the answer is another origin's,
- * proxied for an external rewrite, of which Next.js renders nothing. What the edge lays on it — the
- * middleware's headers, the header rules it judged — sets a `Link` over the answer's as every other
- * field, where on a page it lays one ahead of the page's own preloads (`layLinkAhead`): two origins'
- * `Link`s joined would give a crawler two canonicals. Stripped before the answer reaches a client.
+ * proxied for an external rewrite, and whose the `Link` on it is. The edge lays the header rules it
+ * judged and the middleware's headers on it, and on a page would lay their `Link` ahead of the
+ * page's own (`LinkLaying`). Here the origin's own stands (`PROXIED_LINK_OWN`), as in Next.js; on
+ * `1` the origin named none, so one the answer carries is a rule's the Function laid, which the
+ * middleware's replaces. Stripped before the answer reaches a client.
  */
 export const PROXIED_ANSWER_HEADER = 'x-arkor-proxied-answer';
+export const PROXIED_LINK_OWN = 'own-link';
 /** Resume this prerender: render only what its postponed state left out. */
 export const RESUME_PRERENDER_HEADER = 'x-arkor-prerender';
 /** The same, escaped where a header cannot carry it as it is (`pathHeaders`). */
