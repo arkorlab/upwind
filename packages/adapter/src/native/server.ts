@@ -40,6 +40,8 @@ interface NativeManifest {
   readonly nextVersion: string;
   readonly generatedAt: string;
   readonly imageCacheBytes?: number;
+  /** `false` where `next.config` sets `compress: false` (`compress-field.ts`). */
+  readonly compress?: false;
 }
 
 function manifestOf(value: unknown): NativeManifest {
@@ -68,6 +70,8 @@ function manifestOf(value: unknown): NativeManifest {
       imageCacheBytes < 0)
   )
     throw new Error('invalid native manifest imageCacheBytes');
+  if (fields['compress'] !== undefined && fields['compress'] !== false)
+    throw new Error('invalid native manifest compress');
   for (const field of ['projectDir', 'distDir']) {
     const relative = String(fields[field]);
     const absolute = path.resolve(ROOT, relative);
@@ -140,6 +144,8 @@ async function main(): Promise<void> {
   const tasks = new TaskGroup(report);
   const requests = new TaskGroup(report);
   const env = { UPWIND_NODE_CACHE: cache.binding };
+  // Compressed as `next start` compresses, unless `next.config` sets `compress: false`.
+  const answering = { compress: manifest.compress !== false };
   const server = createServer((req, res) => {
     let request: Request;
     try {
@@ -158,6 +164,7 @@ async function main(): Promise<void> {
           req,
           res,
           await entry.fetch(request, env, { waitUntil: tasks.waitUntil }),
+          answering,
         );
       } catch (error) {
         if (request.signal.aborted) return;
