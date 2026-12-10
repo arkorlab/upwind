@@ -19,7 +19,7 @@ import {
 import { resolvePinnedNext } from './fixtures/pinned-next.ts';
 
 const PRIMARY_SHA = '4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea';
-/** next@16.5.0's, which adds `APP_ROUTE_GO`; the catalog's Next.js until a later one replaces it. */
+/** next@16.5.0's, which adds `APP_ROUTE_GO`, and next@16.5.1's, byte for byte. */
 const NEXT_16_5_SHA = '6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7';
 async function primaryInitializer(
   file = resolvePinnedNext('next/dist/server/route-kind.js'),
@@ -40,7 +40,7 @@ async function primaryInitializer(
 }
 const INITIALIZER = await primaryInitializer();
 const INITIALIZER_16_5 = await primaryInitializer(
-  createRequire(import.meta.url).resolve('next/dist/server/route-kind.js'),
+  createRequire(import.meta.url).resolve('next-16-5-0/dist/server/route-kind.js'),
   NEXT_16_5_SHA,
 );
 

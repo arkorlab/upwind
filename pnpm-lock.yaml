@@ -440,6 +440,9 @@ importers:
       next-16-5-0:
         specifier: npm:next@16.5.0
         version: next@16.5.0(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      next-16-5-1:
+        specifier: npm:next@16.5.1
+        version: next@16.5.1(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       pg:
         specifier: 'catalog:'
         version: 8.23.1

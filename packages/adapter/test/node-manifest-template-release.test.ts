@@ -15,12 +15,15 @@ import {
 } from '../src/node-manifest-template-release.ts';
 
 const require = createRequire(import.meta.url);
-/** 16.4.3, whose route templates and imports 16.4.4 to 16.4.6 publish alike, and 16.5.0. */
+/**
+ * 16.4.3, whose route templates and imports 16.4.4 to 16.4.6 publish alike, and 16.5.0, whose 16.5.1
+ * publishes alike.
+ */
 const ROOTS = {
   '16.4.3': path.dirname(require.resolve('next-16-4-3/package.json')),
   '16.4.6': path.dirname(require.resolve('next-16-4-6/package.json')),
-  // The catalog's Next.js, until a later release takes its place.
   '16.5.0': path.dirname(require.resolve('next-16-5-0/package.json')),
+  '16.5.1': path.dirname(require.resolve('next-16-5-1/package.json')),
 } as const;
 const TEMPLATES = ['dist/build/templates/app-route.js', 'dist/build/templates/pages-api.js'];
 const IMPORTS = ['dist/server/route-kind.js', 'dist/server/route-modules/pages/pages-handler.js'];
@@ -52,6 +55,7 @@ describe('route templates and their imports, by the release the package is', () 
       const newer = sha256(ROOTS['16.5.0'], relative);
 
       expect(sha256(ROOTS['16.4.6'], relative)).toBe(older);
+      expect(sha256(ROOTS['16.5.1'], relative)).toBe(newer);
       expect(newer).not.toBe(older);
       expect(reviewedNextSource(relative, ROOTS['16.5.0'], undefined)).not.toBe(older);
       expect(reviewedNextSource(relative, ROOTS['16.4.3'], undefined)).not.toBe(newer);
