@@ -7,7 +7,7 @@ export function nodeGuardVersion(): GuardedNodeVersion {
   const version = process.versions.node;
   if (!isGuardedNodeVersion(version))
     throw new AuditError(
-      'Fixed Next initialization requires Node 24.22.1, 24.22.3, 26.13.0 or 26.13.1',
+      'Fixed Next initialization requires Node 24.22.1, 24.22.3, 26.13.0, 26.13.1 or 26.15.0',
     );
   return version;
 }

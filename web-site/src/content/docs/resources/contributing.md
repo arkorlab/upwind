@@ -35,7 +35,7 @@ To work on the code you need:
 
 | Requirement    | Why                                                                                                                                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Node.js 26** | The repository names `26.13.1` (an LTS release). Development and ordinary CI run on it, while the published packages and generated apps keep supporting Node.js 24                                        |
+| **Node.js 26** | The repository names `26.15.0` (an LTS release). Development and ordinary CI run on it, while the published packages and generated apps keep supporting Node.js 24                                        |
 | **pnpm 12**    | You do not install it yourself: the root `package.json`'s `packageManager` names the exact version, and Corepack fetches it. On Node.js 26, Corepack is installed separately and enabled once per machine |
 | **Git**        | To clone and to send a pull request                                                                                                                                                                       |
 
@@ -44,7 +44,7 @@ Some checks need more: `pnpm check:matrix` downloads every Next.js version it bu
 :::prompt{title="Set up the Upwind repository and run its checks" description="An agent clones Upwind, installs it with the right toolchain, and runs the checks CI runs, reporting what passed."}
 Set up a development checkout of Upwind (https://github.com/arkorlab/upwind) and run the checks its CI runs.
 
-1. Check `node --version`. The repository uses Node.js 26 (it names 26.13.1). If this machine has an older major version, stop and tell me instead of installing Node.js.
+1. Check `node --version`. The repository uses Node.js 26 (it names 26.15.0). If this machine has an older major version, stop and tell me instead of installing Node.js.
 2. If `pnpm` is not available, run `npm install -g corepack@latest` and then `corepack enable`. Do not install pnpm any other way: the repository's `packageManager` field names the exact version Corepack fetches.
 3. Clone https://github.com/arkorlab/upwind.git (unless I point you to an existing checkout), `cd` into it, and run `pnpm install`.
 4. Run, in this order, stopping at the first failure: `pnpm build`, `pnpm typecheck`, `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`, `pnpm format`, `pnpm knip`, `pnpm check:patches`, `pnpm check:deploy-tests`, `pnpm check:durable-objects`, `pnpm check:cloudflare-workflows`, `pnpm check:ai`, `pnpm check:agent-rules`, `pnpm check:vocabulary`, then `pnpm test`.
@@ -132,7 +132,7 @@ You only need `check:matrix` if you touched `packages/adapter/src/patches/`.
 
 ### Node.js 26
 
-Development and ordinary CI run on Node.js 26.13.1, while the published packages keep `engines` of Node.js 24 and generated apps keep Node.js 24's type definitions. The integration and native-Function CI lanes run on both 24.22.3 and 26.13.1. [`docs/node26.md`](https://github.com/arkorlab/upwind/blob/main/docs/node26.md) records what moving to Node.js 26 involved: Corepack installed separately, the Node.js versions reviewed for the fixed initialization profiles (24.22.1, 24.22.3, 26.13.0 and 26.13.1), and the compatibility shims — such as for `buffer.SlowBuffer`, which Node.js 26 removed.
+Development and ordinary CI run on Node.js 26.15.0, while the published packages keep `engines` of Node.js 24 and generated apps keep Node.js 24's type definitions. The integration and native-Function CI lanes run on both 24.22.3 and 26.15.0. [`docs/node26.md`](https://github.com/arkorlab/upwind/blob/main/docs/node26.md) records what moving to Node.js 26 involved: Corepack installed separately, the Node.js versions reviewed for the fixed initialization profiles (24.22.1, 24.22.3, 26.13.0, 26.13.1 and 26.15.0), and the compatibility shims — such as for `buffer.SlowBuffer`, which Node.js 26 removed.
 
 ### GitHub Actions dependencies
 
