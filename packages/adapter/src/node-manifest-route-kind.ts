@@ -10,7 +10,10 @@ import {
   type Visit,
 } from './node-manifest-consumer-ast.ts';
 import { inspectExportBindings } from './node-manifest-export-probe.ts';
-import { reviewedRouteKindInitializer } from './node-manifest-route-kind-value.ts';
+import {
+  nodeManifestRouteKindMembers,
+  reviewedRouteKindInitializer,
+} from './node-manifest-route-kind-value.ts';
 import type { NodeManifestTurbopackGraphFactory } from './node-manifest-turbopack-graph.ts';
 import {
   defaultExportTarget,
@@ -19,7 +22,8 @@ import {
 } from './node-manifest-turbopack-values.ts';
 import { projectNodeManifestTurbopackFactory } from './node-manifest-turbopack.ts';
 
-// next@16.4.3 dist/server/route-kind.js, SHA256 4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea.
+// next@16.4.3 to 16.4.6 dist/server/route-kind.js, SHA256 4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea,
+// and next@16.5.0's, 6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7.
 export interface NodeManifestRouteKindProof {
   readonly kind: 'reviewed RouteKind member';
 }
@@ -27,6 +31,8 @@ export interface NodeManifestRouteKindInput {
   readonly owner: { readonly identity: symbol };
   readonly factory: NodeManifestTurbopackGraphFactory;
   readonly exportName: string;
+  /** The release's members in their declared order; 16.4's where none is given. */
+  readonly members?: readonly string[] | undefined;
 }
 interface StoredProof {
   readonly owner: NodeManifestRouteKindInput['owner'];
@@ -34,17 +40,11 @@ interface StoredProof {
   readonly projection: NodeManifestTurbopackGraphFactory['projection'];
   readonly original: NodeManifestTurbopackGraphFactory['projection']['original'];
   readonly exportName: string;
+  readonly members: readonly string[] | undefined;
   readonly fingerprint: string;
 }
 const PROOFS = new WeakMap<NodeManifestRouteKindProof, StoredProof>();
 const EXPORT_METHODS: ReadonlySet<string> = new Set(['n', 's', 'v']);
-const SCALAR_FIELDS: ReadonlySet<string> = new Set([
-  'APP_PAGE',
-  'APP_ROUTE',
-  'IMAGE',
-  'PAGES',
-  'PAGES_API',
-]);
 
 function parsed(code: string): Node | undefined {
   const value: unknown = parseAst(code);
@@ -234,7 +234,12 @@ function scalarField(member: Node): string | undefined {
   return identifier(property) ? property.name : undefined;
 }
 
-function scalarRead(visit: Visit, variable: Node, visits: ReadonlyMap<Node, Visit>): boolean {
+function scalarRead(
+  visit: Visit,
+  variable: Node,
+  visits: ReadonlyMap<Node, Visit>,
+  members: readonly string[],
+): boolean {
   const member = visit.parent;
   if (
     visit.key !== 'object' ||
@@ -244,13 +249,14 @@ function scalarRead(visit: Visit, variable: Node, visits: ReadonlyMap<Node, Visi
   )
     return false;
   const key = scalarField(member);
-  return key !== undefined && SCALAR_FIELDS.has(key) && !writeTarget(member, visits);
+  return key !== undefined && members.includes(key) && !writeTarget(member, visits);
 }
 
 function closedBinding(
   selected: Node & { readonly name: string },
   variable: Node,
   visits: ReadonlyMap<Node, Visit>,
+  members: readonly string[],
 ): boolean {
   const own = visits.get(selected);
   const scope = own === undefined ? undefined : bindingScope(own, selected.name);
@@ -265,7 +271,10 @@ function closedBinding(
       bindingScope(visit, node.name) !== scope
     )
       continue;
-    if ((reference(visit) && !scalarRead(visit, variable, visits)) || extraDeclaration(visit))
+    if (
+      (reference(visit) && !scalarRead(visit, variable, visits, members)) ||
+      extraDeclaration(visit)
+    )
       return false;
   }
   return true;
@@ -297,12 +306,13 @@ function reviewed(input: NodeManifestRouteKindInput): boolean {
   const visit = visits.get(selected);
   const variable = visit === undefined ? undefined : declaration(selected.name, visit.scopes)?.node;
   const initializer = variable?.['init'];
+  const members = input.members ?? nodeManifestRouteKindMembers(undefined);
   return (
     variable !== undefined &&
     isNode(initializer) &&
-    closedBinding(selected, variable, visits) &&
+    closedBinding(selected, variable, visits, members) &&
     isNode(factory['body']) &&
-    reviewedRouteKindInitializer(initializer, { body: factory['body'], visits })
+    reviewedRouteKindInitializer(initializer, { body: factory['body'], visits, members })
   );
 }
 
@@ -318,6 +328,7 @@ export function certifyNodeManifestRouteKind(
     projection: input.factory.projection,
     original: input.factory.projection.original,
     exportName: input.exportName,
+    members: input.members,
     fingerprint: JSON.stringify(input.factory),
   });
   return proof;
@@ -335,6 +346,7 @@ export function nodeManifestRouteKindMember(
     stored.projection !== input.factory.projection ||
     stored.original !== input.factory.projection.original ||
     stored.exportName !== input.exportName ||
+    stored.members !== input.members ||
     stored.fingerprint !== JSON.stringify(input.factory) ||
     !reviewed(input)
   )

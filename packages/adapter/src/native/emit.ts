@@ -35,6 +35,7 @@ import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from '../throwing-globals.ts';
 import { adapterRoot } from './adapter-root.ts';
+import { compressField } from './compress-field.ts';
 import { EDGE_ANSWER_SOURCE, EDGE_ANSWER_WRAPPER } from './edge-answer.ts';
 import {
   NATIVE_EDGE_WEB_GLOBALS,
@@ -44,24 +45,13 @@ import {
 import { imageEncoderFiles } from './encoder-files.ts';
 import { copyNativeFiles, nativeAssetSources, nativeTraceFiles } from './files.ts';
 import { nativeEdgeGraphPlugin } from './graph.ts';
-import { type ImageCacheField, imageCacheField } from './image-cache-field.ts';
+import { imageCacheField } from './image-cache-field.ts';
+import type { NativeDeploymentManifest } from './manifest.ts';
 import { NATIVE_RUNTIME_FIELDS } from './runtime-fields.ts';
 
 const MIDDLEWARE_ID = '/_middleware';
 const SERVER_FILE = 'server.mjs';
 const CACHE_WORKER_FILE = 'cache-worker.mjs';
-
-/** A separate format prevents an older Workers uploader from mistaking this for its bundle. */
-export interface NativeDeploymentManifest extends ImageCacheField {
-  readonly format: 'upwind-node';
-  readonly v: 1;
-  readonly deploymentId: string;
-  readonly buildId: string;
-  readonly nextVersion: string;
-  readonly generatedAt: string;
-  readonly projectDir: string;
-  readonly distDir: string;
-}
 
 async function filesUnder(directory: string): Promise<string[]> {
   if (!(await exists(directory))) return [];
@@ -500,6 +490,7 @@ export async function emitNativeDeployment(
     projectDir: layout.pathOf(ctx.projectDir),
     distDir: layout.pathOf(ctx.distDir),
     ...imageCacheField(ctx, images),
+    ...compressField(ctx.config),
   };
   // A static export still needs a real cwd, even though none of its route modules are loaded.
   await mkdir(path.join(outDir, manifest.projectDir), { recursive: true });

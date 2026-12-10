@@ -18,7 +18,42 @@ const INPUTS = new URL('../../../tools/native-pages-handler-profile/', import.me
 const DEFAULT_FIXTURE = '2527f3cdc79784d6a1fd003332682d651f2b1b3bce5859eb2731e4f71b7a12d4';
 const INTEGRITY = /(integrity: )sha512-[\w+/]+=*/u;
 /** The releases a run asks for by name. */
-const LATER = ['16.4.4', '16.4.5'] as const;
+const LATER = ['16.4.4', '16.4.5', '16.4.6', '16.5.0'] as const;
+/** The later releases with 16.4.3's dependencies, whose lock differs only in their integrities. */
+const SAME_DEPENDENCIES = ['16.4.4', '16.4.5', '16.4.6'] as const;
+/** The 16.4.x `getHandler` source, and 16.5.0's. */
+const HANDLER_16_4 = 'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1';
+const HANDLER_16_5 = 'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945';
+/**
+ * The lock entries 16.5.0 adds to 16.4.6's: its own packages, the image optimizer it depends on and
+ * its platform builds, and the newer `@swc/helpers` and `sharp`, with what `sharp` 0.35.6 needs.
+ */
+const ADDED_16_5 = [
+  /^(?:next|@next\/(?:env|swc-[\w-]+))@16\.5\.0$/u,
+  /^@next\/safe-image-optimization(?:-[\w-]+)?@0\.0\.5$/u,
+  /^@swc\/helpers@0\.5\.24$/u,
+  /^sharp@0\.35\.6$/u,
+  /^@img\/sharp-(?!libvips)[\w-]+@0\.35\.6$/u,
+  /^@img\/sharp-libvips-[\w-]+@1\.3\.5$/u,
+  /^semver@7\.8\.6$/u,
+];
+
+/** The package manager's own document of a lock, before the lock document. */
+function lockEnvironment(text: string): string {
+  return text.slice(0, text.indexOf('\n---\n'));
+}
+
+/** The entries of the lock document's `packages`, each by its key, as its exact lines. */
+function lockPackages(text: string): Map<string, string> {
+  const lock = text.slice(text.indexOf('\n---\n') + '\n---\n'.length);
+  const section = lock.slice(lock.indexOf('\npackages:\n'), lock.indexOf('\nsnapshots:\n'));
+  const entries = new Map<string, string>();
+  for (const block of section.split(/\n(?= {2}\S)/u).slice(1)) {
+    const key = (block.split('\n', 1)[0] ?? '').trim().replace(/:$/u, '').replaceAll('"', '');
+    entries.set(key, block);
+  }
+  return entries;
+}
 /** A lock entry of `next` or an `@next/*` package, and its release. */
 const RELEASE_ENTRY = /^ {2}"?(?:next|@next\/[\w-]+)@(\d+\.\d+\.\d+)[:"(]/u;
 /** Whether `owner` is the lock entry of `next` or an `@next/*` package at `version`. */
@@ -145,8 +180,16 @@ describe('fixed public Pages producer input selection without running the produc
       const later = pagesHandlerProfileInputs([`--next=${version}`]);
       const off = pagesHandlerProfileInputs([`--next=${version}`, '--server-minification=off']);
 
-      expect(original.next).toStrictEqual({ version: '16.4.3', swc: NEXT_RELEASES['16.4.3'].swc });
-      expect(later.next).toStrictEqual({ version, swc: NEXT_RELEASES[version].swc });
+      expect(original.next).toStrictEqual({
+        version: '16.4.3',
+        swc: NEXT_RELEASES['16.4.3'].swc,
+        source: HANDLER_16_4,
+      });
+      expect(later.next).toStrictEqual({
+        version,
+        swc: NEXT_RELEASES[version].swc,
+        source: version === '16.5.0' ? HANDLER_16_5 : HANDLER_16_4,
+      });
       expect(withoutRelease(later)).toStrictEqual(withoutRelease(original));
       expect(
         later.files
@@ -179,7 +222,7 @@ describe('fixed public Pages producer input selection without running the produc
   );
 
   it.each(
-    LATER.flatMap((version) =>
+    SAME_DEPENDENCIES.flatMap((version) =>
       ['package.json', 'pnpm-lock.yaml'].map((target) => [version, target]),
     ),
   )(
@@ -213,6 +256,36 @@ describe('fixed public Pages producer input selection without running the produc
     },
   );
 
+  it('holds the 16.5.0 manifest to 16.4.3’s but for the release', async () => {
+    const original = await readFile(new URL('fixture/package.json', INPUTS), 'utf8');
+    const later = await readFile(new URL('fixture-16.5.0/package.json', INPUTS), 'utf8');
+
+    expect(later).toBe(original.replaceAll('"16.4.3"', '"16.5.0"'));
+  });
+
+  it('locks 16.5.0 as 16.4.6 but for the entries of the packages the release adds or changes', async () => {
+    const previous = await readFile(new URL('fixture-16.4.6/pnpm-lock.yaml', INPUTS), 'utf8');
+    const later = await readFile(new URL('fixture-16.5.0/pnpm-lock.yaml', INPUTS), 'utf8');
+    const before = lockPackages(previous);
+    const after = lockPackages(later);
+    const added = [...after.keys()].filter((key) => before.get(key) !== after.get(key));
+    const removed = [...before.keys()].filter((key) => !after.has(key));
+
+    // The package manager's own lock document is the same; it pins pnpm, not the fixture.
+    expect(lockEnvironment(later)).toBe(lockEnvironment(previous));
+    expect(after.get('@next/swc-linux-x64-gnu@16.5.0')).toContain(NEXT_RELEASES['16.5.0'].swc);
+    expect(added.filter((key) => ADDED_16_5.every((pattern) => !pattern.test(key)))).toStrictEqual(
+      [],
+    );
+    expect(added).toContain('@next/safe-image-optimization@0.0.5');
+    expect(
+      removed.every((key) =>
+        /^(?:next|@next\/[\w-]+|@swc\/helpers|sharp|@img\/sharp-[\w-]+|semver)@/u.test(key),
+      ),
+    ).toBe(true);
+    expect(after.size).toBe(before.size + added.length - removed.length);
+  });
+
   it.each([
     [''],
     ['--server-minification=default'],
@@ -222,14 +295,17 @@ describe('fixed public Pages producer input selection without running the produc
     ['--server-minification=off', '--output=elsewhere'],
     ['--server-minification=off', '--next=16.4.4'],
     ['--next=16.4.3'],
-    ['--next=16.4.6'],
+    ['--next=16.4.7'],
     ['--next=16.4.4', '--next=16.4.4'],
     ['--next=16.4.5', '--next=16.4.4'],
+    ['--next=16.4.6', '--next=16.4.5'],
+    ['--next=16.5.0', '--next=16.4.6'],
+    ['--next=16.5.1'],
     ['/candidate/next.config.mjs'],
     ['--help'],
   ])('rejects an unknown or additional argument sequence %j', (...args) => {
     expect(() => pagesHandlerProfileInputs(args)).toThrow(
-      'Pass no arguments, or --next=16.4.4 or --next=16.4.5 and/or --server-minification=off in that order',
+      'Pass no arguments, or --next=16.4.4 or --next=16.4.5 or --next=16.4.6 or --next=16.5.0 and/or --server-minification=off in that order',
     );
   });
 
@@ -240,6 +316,10 @@ describe('fixed public Pages producer input selection without running the produc
     ['--next=16.4.4', '--server-minification=off'],
     ['--next=16.4.5'],
     ['--next=16.4.5', '--server-minification=off'],
+    ['--next=16.4.6'],
+    ['--next=16.4.6', '--server-minification=off'],
+    ['--next=16.5.0'],
+    ['--next=16.5.0', '--server-minification=off'],
   ])('freezes the selected input plan %j', (...args) => {
     const profile = pagesHandlerProfileInputs(args);
 

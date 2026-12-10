@@ -5,7 +5,7 @@ description: Run Next.js's experimental `proxy.go` — Proxy (middleware) writte
 status: next-release
 ---
 
-Next.js 16.5 lets the Proxy — what was once called middleware — be written in Go: a `proxy.go` beside `app`, a `Proxy(w, r)` function with Go's `net/http`, and the helpers of `next/go/proxy` to let a request through, rewrite it, or answer it. Upwind compiles it to WebAssembly, as it does [Go Route Handlers](/docs/develop/go), and gives it a Worker of its own, so that only the requests its matchers select pay for starting Go. This page is for anyone who wants Go deciding redirects, rewrites, headers and access before their Next.js app on Cloudflare routes a request, and covers what Upwind adds to [Next.js's `proxy.go` reference](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx).
+Next.js 16.5 lets the Proxy — what was once called middleware — be written in Go: a `proxy.go` beside `app`, a `Proxy(w, r)` function with Go's `net/http`, and the helpers of `nextjs.org/go/proxy` to let a request through, rewrite it, or answer it. Upwind compiles it to WebAssembly, as it does [Go Route Handlers](/docs/develop/go), and gives it a Worker of its own, so that only the requests its matchers select pay for starting Go. This page is for anyone who wants Go deciding redirects, rewrites, headers and access before their Next.js app on Cloudflare routes a request, and covers what Upwind adds to [Next.js's `proxy.go` reference](https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx).
 
 :::caution[Experimental, and not in the 0.4.0 release]
 Go Proxy is an experiment of Next.js's (`experimental.goRoutes`), and Upwind's support is experimental too; both may change in a minor release. It is on `main` and ships with the next Upwind release — the 0.4.0 adapter has no Go support. [Try it before the release](#try-it-before-the-release) says how to use it today.
@@ -26,16 +26,16 @@ Under `upwind dev` and `next dev`, Next.js runs `proxy.go` natively. In a build,
 ## Before you begin
 
 - **Upwind from `main`**, with the Workers target (the default). The `node` target refuses it: `Go Proxy requires the cloudflare target`.
-- **Next.js 16.5.0, 16.5.0-rc.6 or 16.5.0-rc.5** — exactly one of these. Any other version fails the build: `Go Proxy requires Next.js 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found <version>`.
+- **Next.js 16.5.1, 16.5.0, 16.5.0-rc.6 or 16.5.0-rc.5** — exactly one of these. Any other version fails the build: `Go Proxy requires Next.js 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found <version>`.
 - **Turbopack**, **`experimental.goRoutes: true`**, and **Go 1.24 or later** (on `PATH` or in `TURBOPACK_GO`), as for [Go Route Handlers](/docs/develop/go). Dependencies are downloaded before the build (`go mod download`); the build downloads nothing.
-- **A Go module.** `next/go/proxy` is imported from a module: run `go mod init example.com/app` where there is no `go.mod`. `next dev` and `next build` add the `next/go` requirement and a replacement pointing at the SDK inside the installed `next` package. Commit the updated `go.mod`.
+- **A Go module.** `nextjs.org/go/proxy` is imported from a module: run `go mod init example.com/app` where there is no `go.mod`. `next dev` and `next build` add the `nextjs.org/go` requirement and a replacement pointing at the SDK inside the installed `next` package. Commit the updated `go.mod`. Next.js 16.5.0 and earlier name the SDK `next/go`, so with them the import is `next/go/proxy` and the `go.mod` lines say `next/go`.
 - **An App Router app with no other Proxy.** Next.js refuses a Go Proxy beside Pages Router routes (`pages/` pages or API routes) or `i18n` configuration; custom `_app`, `_document` and `_error` are allowed. There is no `proxy.ts`, `proxy.js` or `middleware.ts`.
 - **Only Worker app Functions.** An app whose routes need a [native Node.js container](/docs/develop/runtimes) cannot have a Go Proxy.
 
 :::prompt{title="Add a Go Proxy" description="Paste into a coding agent at the root of a Next.js 16.5 App Router app that uses Upwind."}
 Add a Go Proxy (`proxy.go`) to this Next.js app, served by Upwind on Workers. It adds the response header `x-account-page: 1` to every page under `/account`.
 
-1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-proxy/entry.mjs` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is 0.4.0 or older and has no Go support); `node -p "require('next/package.json').version"` prints exactly `16.5.0`, `16.5.0-rc.6` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; there is no `proxy.ts`, `proxy.js`, `middleware.ts` or `middleware.js`, no `pages` directory, and no `i18n` in `next.config`; the build does not use `--webpack`.
+1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-proxy/entry.mjs` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is 0.4.0 or older and has no Go support); `node -p "require('next/package.json').version"` prints exactly `16.5.1`, `16.5.0`, `16.5.0-rc.6` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; there is no `proxy.ts`, `proxy.js`, `middleware.ts` or `middleware.js`, no `pages` directory, and no `i18n` in `next.config`; the build does not use `--webpack`.
 2. In `next.config`, add `goRoutes: true` inside `experimental`, keeping every other setting.
 3. If the project has no `go.mod`, run `go mod init` with a module path made from the package name in `package.json` (for example `example.com/my-app`), and make sure the `go` line says 1.21 or later.
 4. Create `proxy.go` next to the app directory — at the project root when it is `app/`, in `src/` when it is `src/app/` — with exactly:
@@ -45,7 +45,7 @@ Add a Go Proxy (`proxy.go`) to this Next.js app, served by Upwind on Workers. It
 
    import (
    	"net/http"
-   	"next/go/proxy"
+   	"nextjs.org/go/proxy"
    )
 
    var Config = proxy.Config{Matcher: []proxy.Matcher{{Source: "/account/:path*"}}}
@@ -56,9 +56,9 @@ Add a Go Proxy (`proxy.go`) to this Next.js app, served by Upwind on Workers. It
    }
    ```
 
-   If the project root already holds `.go` files of another package, create `src/proxy.go` instead, as Next.js advises.
+   On Next.js 16.5.0 or a release candidate, import `next/go/proxy` instead. If the project root already holds `.go` files of another package, create `src/proxy.go` instead, as Next.js advises.
 
-5. Start the project's dev script in the background and wait until it answers. `curl -sI` an existing page under `/account`, or `/account/x` if there is none (after the `basePath`, if one is set), and confirm `x-account-page: 1` is in the headers; `curl -sI` the home page and confirm it is not. Stop the dev server. Confirm `go.mod` now has a `next/go` requirement and replacement.
+5. Start the project's dev script in the background and wait until it answers. `curl -sI` an existing page under `/account`, or `/account/x` if there is none (after the `basePath`, if one is set), and confirm `x-account-page: 1` is in the headers; `curl -sI` the home page and confirm it is not. Stop the dev server. Confirm `go.mod` now has a `nextjs.org/go` requirement and replacement (`next/go` on 16.5.0 or a release candidate).
 6. Run the project's build script and confirm `.arkor/bundle.json` has `"middleware"` with `"runtime": "go"`.
 
 Do not change any page, route or component, and do not add matchers with `Has` or `Missing`. Report what you changed, the Next.js and Go versions, and the result of each check.
@@ -92,7 +92,7 @@ Do not change any page, route or component, and do not add matchers with `Has` o
 
    import (
    	"net/http"
-   	"next/go/proxy"
+   	"nextjs.org/go/proxy"
    )
 
    var Config = proxy.Config{Matcher: []proxy.Matcher{{Source: "/account/:path*"}}}
@@ -114,7 +114,7 @@ Do not change any page, route or component, and do not add matchers with `Has` o
    x-account-page: 1
    ```
 
-   The first `next dev` adds the `next/go` lines to `go.mod`. Commit them.
+   The first `next dev` adds the `nextjs.org/go` lines to `go.mod`. Commit them.
 
 5. Build and preview
 
@@ -201,7 +201,7 @@ The Proxy runs when any matcher selects the request. `Config` is read statically
 
 **Repeated query keys.** A condition with a `Value` tests a repeated key's _last_ value, as in `proxy.ts` — but Go's `r.URL.Query().Get` and JavaScript's `URLSearchParams.get` read the first. With `?resource=private&resource=public`, `Has: Key "resource", Value "private"` does not select the request, while `Get("resource")` returns `"private"`. Do not let a query condition decide whether authorization runs: match the path, and check every value inside the Proxy.
 
-**Case.** `/ACCOUNT/settings` matches `/account/:path*` on a Worker, as the Adapter API's router matches by default. Next.js 16.5.0's `next start` matches the path's case, so a Proxy that runs on Workers may not run there.
+**Case.** `/ACCOUNT/settings` matches `/account/:path*` on a Worker, as the Adapter API's router matches by default. Next.js 16.5.1's `next start` matches the path's case, so a Proxy that runs on Workers may not run there.
 
 ### Conditions on a Worker
 
@@ -260,7 +260,7 @@ A host deploys the guest — `goProxy` when present, else `middleware` — first
 
 ## Limits
 
-- **Next.js versions:** 16.5.0, 16.5.0-rc.6 and 16.5.0-rc.5 only. Upwind carries Next.js's Go wrapper for these releases.
+- **Next.js versions:** 16.5.1, 16.5.0, 16.5.0-rc.6 and 16.5.0-rc.5 only. Upwind carries Next.js's Go wrapper for these releases.
 - **Workers only.** Not on the `node` target, and not in an app whose routes need a native Node.js container: `Go Proxy requires Worker app Functions. A native Node Container cannot access the private Go Proxy service binding.`
 - **App Router only**, no `i18n`, one Proxy file, Turbopack only — Next.js's rules.
 - **No state between requests**, and nothing after the response: each request runs a fresh Go program, which ends when `Proxy` returns.
@@ -269,18 +269,19 @@ A host deploys the guest — `goProxy` when present, else `middleware` — first
 
 ## Troubleshooting
 
-| Symptom                                                                              | Cause and fix                                                                                                                            |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `Go Proxy requires Next.js 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found …`             | Pin `next` to one of those versions.                                                                                                     |
-| `Go Proxy requires the cloudflare target`                                            | The build uses the `node` target.                                                                                                        |
-| `Go Proxy requires Worker app Functions. …`                                          | A route needs a native Node.js container. Remove the native dependency from the app's routes, or use `proxy.ts`.                         |
-| `Go Proxy requires the reserved binding UPWIND_GO_PROXY`                             | Rename the secret, storage binding, Durable Object or Workflow called `UPWIND_GO_PROXY`.                                                 |
-| `condition Type must be a literal string` / `condition Key must be a literal string` | Write the condition's `Type` and `Key` as string literals in `proxy.go`.                                                                 |
-| `expected a static Config literal in proxy.go`                                       | Give `var Config` a `proxy.Config{…}` literal value.                                                                                     |
-| Go cannot find the package `next/go/proxy`                                           | There is no `go.mod`, or it lacks the `next/go` lines. Run `go mod init` where there is none; `next dev` or `next build` adds the lines. |
-| Visitors get `400 Bad Request` on some pages                                         | A matcher tests a header whose value has a comma (`Accept-Language`) or a repeated cookie. Read that header in the Proxy instead.        |
-| The Proxy runs for `/ACCOUNT` on Workers and not under `next start`                  | Matching is case-insensitive on Workers ([Matchers](#matchers)).                                                                         |
-| The Proxy works under `upwind dev` but not when deployed                             | Development runs native Go. Check `upwind preview` for state kept between requests, files outside `/tmp`, and folded headers.            |
+| Symptom                                                                              | Cause and fix                                                                                                                                  |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Go Proxy requires Next.js 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found …`     | Pin `next` to one of those versions.                                                                                                           |
+| `Go Proxy requires the cloudflare target`                                            | The build uses the `node` target.                                                                                                              |
+| `Go Proxy requires Worker app Functions. …`                                          | A route needs a native Node.js container. Remove the native dependency from the app's routes, or use `proxy.ts`.                               |
+| `Go Proxy requires the reserved binding UPWIND_GO_PROXY`                             | Rename the secret, storage binding, Durable Object or Workflow called `UPWIND_GO_PROXY`.                                                       |
+| `condition Type must be a literal string` / `condition Key must be a literal string` | Write the condition's `Type` and `Key` as string literals in `proxy.go`.                                                                       |
+| `expected a static Config literal in proxy.go`                                       | Give `var Config` a `proxy.Config{…}` literal value.                                                                                           |
+| Go cannot find the package `nextjs.org/go/proxy`                                     | There is no `go.mod`, or it lacks the `nextjs.org/go` lines. Run `go mod init` where there is none; `next dev` or `next build` adds the lines. |
+| ``Import `next/go/proxy` is no longer supported``                                    | The Proxy imports the SDK by its name before Next.js 16.5.1. Import `nextjs.org/go/proxy`.                                                     |
+| Visitors get `400 Bad Request` on some pages                                         | A matcher tests a header whose value has a comma (`Accept-Language`) or a repeated cookie. Read that header in the Proxy instead.              |
+| The Proxy runs for `/ACCOUNT` on Workers and not under `next start`                  | Matching is case-insensitive on Workers ([Matchers](#matchers)).                                                                               |
+| The Proxy works under `upwind dev` but not when deployed                             | Development runs native Go. Check `upwind preview` for state kept between requests, files outside `/tmp`, and folded headers.                  |
 
 ## A complete example
 
@@ -298,7 +299,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"next/go/proxy"
+	"nextjs.org/go/proxy"
 )
 
 // Read Accept-Language in Go. Browser language lists routinely contain commas.

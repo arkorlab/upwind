@@ -15,7 +15,7 @@ The existing source hashes, loader ownership, optional dependency absence and re
 mandatory. The version is selected before application evaluation, with no request-time I/O.
 
 Node 26 removed `buffer.SlowBuffer`, which the fixed JWT dependency of Next.js 16.4.3, jsonwebtoken,
-still reads; the fast-jwt of 16.4.4 and 16.4.5 does not.
+still reads; the fast-jwt of 16.4.4 to 16.5.0 does not.
 Trusted initialization installs a compatibility constructor before capturing the builtin realm.
 It delegates to `Buffer.allocUnsafeSlow`, with the constructor/prototype chains from Node 24's
 [official buffer implementation](https://github.com/nodejs/node/blob/v24.22.1/lib/buffer.js).
@@ -41,4 +41,5 @@ The real-Next native addon CI verifies the original fixture blobs before copying
 the copy's single `context->GetIsolate()` call uses `v8::Isolate::GetCurrent()` instead: V8 removed
 the Context method. Both Git blob identities and the exact substitution are logged, and build
 results name `node26-current-isolate-v1`. The Node 24 copy and the checked-out upstream inputs
-remain unchanged; this compatibility edit is never applied to application sources.
+remain unchanged; this compatibility edit is never applied to application sources. Next.js 16.5.0's
+fixture addon already reads `v8::Isolate::GetCurrent()`, so its copy is built unchanged.

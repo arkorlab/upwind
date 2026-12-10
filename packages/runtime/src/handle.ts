@@ -596,8 +596,9 @@ async function routeRequest(input: RoutedInput): Promise<Response> {
     // The regeneration answered nothing — a render dynamic here, a lease held elsewhere and a
     // render of the visitor's own that was dynamic too — and the usual path answers. That path
     // reads the same expired record and regenerated again from it: a second lease, and a second
-    // render that could say nothing the first did not.
-    const usual = { ...input, regenerated: foreground.regenerated };
+    // render that could say nothing the first did not. So too where it failed: the usual path reads
+    // the generation it would have replaced, as it reads any, and answers from it, kept.
+    const usual = { ...input, ...foreground.usual };
     return outcomeOn(await handleFull(usual, store), foreground.outcome);
   }
   const prerenderId =

@@ -92,7 +92,7 @@ arrangement below as well, where the prefix is reserved inside Next.js's own rou
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
-  ✓ Next.js 16.5.0 ready in 1127ms
+  ✓ Next.js 16.5.1 ready in 1127ms
 ```
 
 A deployment has an edge in front of it, and the platform's own paths are the edge's to serve. Under
@@ -182,7 +182,7 @@ is not working.
 $ curl -s localhost:3000/__upwind
 {
   "upwind": "0.5.0",
-  "next": "16.5.0",
+  "next": "16.5.1",
   "ready": true,
   "address": "http://localhost:3000",
   "prefix": "/__upwind",
@@ -284,7 +284,8 @@ Routing, middleware/proxy, PPR streaming, Server Actions, RSC, ISR and tag inval
 runtime. `/_next/image` resizes and re-encodes with `sharp`, as `next start` does: the build copies
 it, with its platform binding and `libvips`, from beside the project's `next` (of which it is an
 optional dependency) into the artifact. Without it, images are served as their sources are, and the
-server says so once. Transformations are not cached yet. Cloudflare storage, Durable Objects, Containers,
+server says so once. Transformations are not cached yet. Responses are gzip-compressed as `next start`
+compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,
 Cloudflare Workflows, hosted Workflow Worlds, route gates, host cron jobs, and edge CSP nonce handling
 are unavailable on this target and are rejected when declared. Project instrumentation remains
 available. This target does not connect a Cloudflare edge to a Node origin or coordinate caches

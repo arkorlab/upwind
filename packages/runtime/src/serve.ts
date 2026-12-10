@@ -87,6 +87,13 @@ export interface RoutedInput extends HandleInput {
    */
   readonly regenerated?: RouteEntryDescriptor | undefined;
   /**
+   * Whether that regeneration failed — its render threw or answered a server error, or it was turned
+   * away and the visitor's own render of the entry failed as well — of a generation the entry had:
+   * the usual path answers from that generation, kept, rather than render it a third time
+   * (`serveFromGeneration`).
+   */
+  readonly regenerationFailed?: true | undefined;
+  /**
    * Whether the edge withheld the document it would have served the request
    * (`METADATA_WITHHELD_HEADER`), read off the request as the edge handed it on, before routing
    * leaves the edge's headers out of it (`noteWithheld`).

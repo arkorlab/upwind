@@ -8,13 +8,23 @@ import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { firstExistingNativeBinary as firstExisting } from './native-local-build.ts';
 import { nodeGypPrebuild } from './native-prebuilds.ts';
 
-const FIXTURE_BINDINGS = 'fd4a2e414af0b19ae18ef43baed3eaa37a918db5';
+/**
+ * The `bindings` stand-in of Next.js's native-addon fixtures (`prerender-native-module`,
+ * `app-dir/turbopack-reports`), by Git blob. 16.5.0 changed only the text of its missing-binary
+ * error; both select from `build/Release` alone.
+ */
+const FIXTURE_BINDINGS: ReadonlySet<string> = new Set([
+  // As 16.5.0 publishes it.
+  'd8b0867382e70b5f2e9e6b279e1c403138f0e801',
+  // As 16.4.3 to 16.4.6 publish it.
+  'fd4a2e414af0b19ae18ef43baed3eaa37a918db5',
+]);
 const NODE_GYP_INDEX = '07eb14ffd8045c07d69a8acc15bb97b6ea3d1217';
 const NODE_GYP_RUNTIME = '76b96e107474cdd79394262b65ac286db36353e8';
 const MISSING_FILE = 'ENOENT';
 const BUILD_RELEASE = 'build/Release';
 const LOADER_BLOBS: Readonly<Record<string, readonly string[]>> = {
-  bindings: ['727413a19969f773d01a2d18f8f42d892cf8fabe', FIXTURE_BINDINGS],
+  bindings: ['727413a19969f773d01a2d18f8f42d892cf8fabe', ...FIXTURE_BINDINGS],
   'node-gyp-build': [NODE_GYP_RUNTIME, NODE_GYP_INDEX],
 };
 const KIB = 1024;
@@ -168,8 +178,9 @@ export async function nativeLoaderBinary(input: {
       throw new AuditError('native bindings requires one literal binary basename');
     const root = await realpath(await packageRoot(input.importer));
     const name = input.value.endsWith('.node') ? input.value : `${input.value}.node`;
-    const folders =
-      identity === FIXTURE_BINDINGS ? [BUILD_RELEASE] : ['build', 'build/Debug', BUILD_RELEASE];
+    const folders = FIXTURE_BINDINGS.has(identity)
+      ? [BUILD_RELEASE]
+      : ['build', 'build/Debug', BUILD_RELEASE];
     binary = await firstExisting(
       folders.map((folder) => path.join(root, folder, name)),
       owned,

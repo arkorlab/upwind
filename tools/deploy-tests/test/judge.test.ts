@@ -262,7 +262,46 @@ const NATIVE_REFUSED =
   'Error [AuditError]: Unproved Next.js Turbopack consumer graph uncertified duplicate module ' +
   'registration; refusing native publication';
 
-/** What each reviewed suite failed with at 16.4.3, cut short: the parts its symptom reads. */
+/** What Next.js 16.5.0's harness throws where a case asks for the deployment's runtime logs. */
+const LOGS_REFUSED =
+  'Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).';
+const GET_RUNTIME_LOGS =
+  '    at NextDeployInstance.getRuntimeLogs (/home/runner/work/upwind/upwind/nextjs/test/lib/next-modes/next-deploy.ts:1305:13)';
+
+/** The harness's refusal as a case's own failure, thrown in the case's own call at `frame`. */
+function logsRefusedAt(frame: string): string {
+  return [LOGS_REFUSED, GET_RUNTIME_LOGS, `    at getRuntimeLogs (${frame})`].join('\n');
+}
+
+/** A span capture's failure with these polls of the runtime logs, having captured `captured`. */
+function spansNotCaptured(polls: readonly string[], captured = '(none)'): string {
+  return [
+    "Error: The spans of trace(s) ce1fb0529769845b6a1b0066141bd3d2 weren't completely captured within 360000ms.",
+    'Missing expected spans: [Instrumentation.loadModule, Instrumentation.register]',
+    "Spans that haven't ended: []",
+    'Captured so far:',
+    captured,
+    'Polls:',
+    ...polls,
+    '    at diagnostic (/home/runner/work/upwind/upwind/nextjs/test/lib/otel-span-capture.ts:223:10)',
+    `    at Object.<anonymous> (${AT}/otel-middleware-trace/otel-middleware-trace.test.ts:240:21)`,
+  ].join('\n');
+}
+
+/** Every poll of a span capture refused, as each of `otel-middleware-trace`'s cases failed at 16.5.0. */
+const EVERY_POLL_REFUSED = spansNotCaptured(
+  [1, 2, 3].map((poll) => `poll ${String(poll)}: reading failed: ${LOGS_REFUSED}`),
+);
+
+/** A response `compression` asked gzipped for, which came uncompressed, thrown at `line`. */
+function notGzippedAt(line: number, column = 54): string {
+  return `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: "gzip"\nReceived: null\n    at Object.toBe (${AT_E2E}/compression/compression.test.ts:${String(line)}:${String(column)})`;
+}
+
+/**
+ * What each reviewed suite failed with where it was read, at 16.4.3 or, for a suite first read whole
+ * at 16.5.0, there: cut short, the parts its symptom reads.
+ */
 const RECORDED: Readonly<Record<string, readonly string[]>> = {
   'test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts': [
     `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: "HIT"\nReceived: null\n    at toBe (${AT}/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts:565:63)`,
@@ -307,6 +346,22 @@ const RECORDED: Readonly<Record<string, readonly string[]>> = {
   ],
   'test/e2e/cancel-request/stream-cancel.test.ts': [
     `Error: thrown: "Exceeded timeout of 2500 ms for a test.\nAdd a timeout value to this test to increase the timeout, if this is a long-running test. See https://jestjs.io/docs/api#testname-fn-timeout."\n    at it (${AT_E2E}/cancel-request/stream-cancel.test.ts:61:5)`,
+  ],
+  'test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts': [EVERY_POLL_REFUSED],
+  'test/e2e/app-dir/otel-span-end/otel-span-end.test.ts': [
+    logsRefusedAt(`${AT}/otel-span-end/otel-span-end.test.ts:25:42`),
+  ],
+  'test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts': [
+    logsRefusedAt(
+      `${AT}/on-request-error-render-scope/on-request-error-render-scope.test.ts:31:52`,
+    ),
+  ],
+  'test/e2e/compression/compression.test.ts': [
+    notGzippedAt(27),
+    notGzippedAt(37),
+    notGzippedAt(51, 56),
+    notGzippedAt(65),
+    notGzippedAt(76),
   ],
 };
 
@@ -781,6 +836,147 @@ function streamCancelVerdict(progressing: string, messages: string[] = []): Verd
   );
   return judge(ON_CLOUDFLARE, [STREAM_CANCEL], new Map([[STREAM_CANCEL, result]]), REVIEWED);
 }
+
+const RELEASE_16_5_0 = { version: '16.5.0', commit: '62f94d4a9a8fc30e79a6295413cfeba462ab75ac' };
+const OTEL_SUITE = 'test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts';
+const SPAN_END_SUITE = 'test/e2e/app-dir/otel-span-end/otel-span-end.test.ts';
+const SPAN_END_METRICS =
+  'partialPrefetching: true OpenTelemetry enabled: true allows span-end metrics while rendering and revalidating cached content';
+const COMPRESSION_SUITE = 'test/e2e/compression/compression.test.ts';
+
+/** Where 16.5.0 was read: each target under Node.js 24, the only lane run there. */
+const CLOUDFLARE_24: Omit<Measured, 'next'> = { target: 'cloudflare', node: '24' };
+const NODE_24: Omit<Measured, 'next'> = { target: 'node', node: '24' };
+
+/** One case of `suite` failed with `messages` at 16.5.0, judged where `where` says. */
+function judgedAt1650(
+  suite: string,
+  fullName: string,
+  messages: string[],
+  where: Omit<Measured, 'next'>,
+): Verdict {
+  const result = suiteOf([jestCase(fullName, 'failed', messages)], {}, suite);
+  return judge({ ...where, next: RELEASE_16_5_0 }, [suite], new Map([[suite, result]]), REVIEWED);
+}
+
+describe('the readings of 16.5.0', () => {
+  it('read compression on cloudflare alone, and only the header missing where recorded', () => {
+    const name = 'Compression should compress responses by default';
+
+    expect(
+      judgedAt1650(COMPRESSION_SUITE, name, [notGzippedAt(27)], CLOUDFLARE_24).cases.reviewed,
+    ).toMatchObject({ environment: 1 });
+    // On node, upwind start is to compress as next start does: nothing is read there.
+    expect(
+      judgedAt1650(COMPRESSION_SUITE, name, [notGzippedAt(27)], NODE_24).unexplained,
+    ).toStrictEqual([{ suite: COMPRESSION_SUITE, fullName: name, why: 'not reviewed' }]);
+
+    for (const message of [
+      notGzippedAt(30),
+      notGzippedAt(27).replace('"gzip"', '"br"'),
+      notGzippedAt(27).replace('Received: null', 'Received: "deflate"'),
+    ]) {
+      expect(
+        judgedAt1650(COMPRESSION_SUITE, name, [message], CLOUDFLARE_24).unexplained,
+      ).toHaveLength(1);
+    }
+  });
+
+  it('read a span capture only where every poll of the runtime logs was refused', () => {
+    const name =
+      'otel-middleware-trace - proxy (nodejs runtime) traces a page rendered after NextResponse.next()';
+    const refused = `poll 1: reading failed: ${LOGS_REFUSED}`;
+    const readFailed = 'poll 2: reading failed: Error: vercel logs exited with code 1';
+
+    for (const where of [CLOUDFLARE_24, NODE_24]) {
+      expect(judgedAt1650(OTEL_SUITE, name, [EVERY_POLL_REFUSED], where).unexplained).toStrictEqual(
+        [],
+      );
+    }
+    for (const message of [
+      spansNotCaptured([refused, 'poll 2: 1 span(s), 0 not ended, missing [Next.request]']),
+      spansNotCaptured([refused, readFailed]),
+      spansNotCaptured([refused], '[trace A] GET (Next.request) {http.target=/page}'),
+      spansNotCaptured([]),
+      spansNotCaptured([`poll 2: reading failed: ${LOGS_REFUSED}`]),
+      logsRefusedAt(`${AT}/otel-middleware-trace/otel-middleware-trace.test.ts:240:21`),
+    ]) {
+      expect(judgedAt1650(OTEL_SUITE, name, [message], NODE_24).unexplained).toHaveLength(1);
+    }
+  });
+
+  it('read a case’s own call for the runtime logs only where the harness refused it as recorded', () => {
+    const recorded = logsRefusedAt(`${AT}/otel-span-end/otel-span-end.test.ts:25:42`);
+
+    expect(
+      judgedAt1650(SPAN_END_SUITE, SPAN_END_METRICS, [recorded], CLOUDFLARE_24).unexplained,
+    ).toStrictEqual([]);
+
+    for (const message of [
+      recorded.replace(':1305:13', ':1306:13'),
+      recorded.replace('Vercel CLI', 'CLI'),
+      `${LOGS_REFUSED}\n    at elsewhere (/tmp/next-deploy.ts:1305:13)`,
+      EVERY_POLL_REFUSED,
+    ]) {
+      expect(
+        judgedAt1650(SPAN_END_SUITE, SPAN_END_METRICS, [message], NODE_24).unexplained,
+      ).toHaveLength(1);
+    }
+    // The clock's case without Partial Prefetching reads no logs, and is not read.
+    const clock =
+      'partialPrefetching: false OpenTelemetry enabled: true still validates application clock reads inside startActiveSpan';
+
+    expect(judgedAt1650(SPAN_END_SUITE, clock, [recorded], NODE_24).unexplained).toHaveLength(1);
+  });
+
+  it('read the image CDN on both targets under Node.js 24 alone', () => {
+    for (const { fullName, message } of SVG_FAILURES) {
+      expect(judgedAt1650(SVG_SUITE, fullName, [message], CLOUDFLARE_24).unexplained).toStrictEqual(
+        [],
+      );
+      expect(judgedAt1650(SVG_SUITE, fullName, [message], NODE_24).unexplained).toStrictEqual([]);
+      expect(
+        judgedAt1650(SVG_SUITE, fullName, [message], { target: 'cloudflare', node: '26' })
+          .unexplained,
+      ).toHaveLength(1);
+      expect(
+        judgedAt1650(SVG_SUITE, fullName, [message], { target: 'node' }).unexplained,
+      ).toHaveLength(1);
+    }
+  });
+
+  it('read none of 16.4.5’s other readings', () => {
+    const carried = new Set([
+      'an-html-404-for-a-subresource',
+      'expire-time',
+      'metadata-streaming-parallel-routes',
+      'prerender-encoding',
+      'segment-cache-metadata',
+      'svg-rejection-by-the-image-optimizer',
+      'x-vercel-cache',
+    ]);
+    const dropped = REVIEWED.filter(
+      ({ next, record: anchor }) => next.version === '16.4.5' && !carried.has(anchor),
+    );
+
+    expect(dropped).not.toHaveLength(0);
+
+    for (const entry of dropped) {
+      const targets = entry.targets ?? (['cloudflare', 'node'] as const);
+
+      for (const target of targets) {
+        for (const message of recordedFor(entry)) {
+          const { unexplained } = judgedAlone({ ...entry, next: RELEASE_16_5_0 }, target, message);
+
+          expect({ record: entry.record, unexplained: unexplained.length }).toStrictEqual({
+            record: entry.record,
+            unexplained: 1,
+          });
+        }
+      }
+    }
+  });
+});
 
 describe('a reading that needs another case to have passed beside it', () => {
   it('reads a stalled stream where the same route’s progressing stream passed', () => {

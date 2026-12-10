@@ -32,7 +32,10 @@ function source(code: string): { code: string; sha256: string } {
 const PRODUCTION = {
   '16.4.3': 'fixtures/node-runtime/production.txt',
   '16.4.4': 'fixtures/node-runtime-16.4.4/production.txt',
+  '16.5.0': 'fixtures/node-runtime-16.5.0/production.txt',
 } as const;
+/** The releases whose runtime installs a chunk's leading strict factory table. */
+const STRICT: ReadonlySet<string> = new Set(['16.4.3', '16.5.0']);
 async function input(
   options: {
     readonly asyncModules?: boolean;
@@ -73,7 +76,7 @@ function changed(
 
 describe('fixed producer-derived Turbopack Node runtime', () => {
   it.each(
-    (['16.4.3', '16.4.4'] as const).flatMap((release) => {
+    (['16.4.3', '16.4.4', '16.5.0'] as const).flatMap((release) => {
       return [
         { asyncModules: false },
         { asyncModules: true },
@@ -96,8 +99,30 @@ describe('fixed producer-derived Turbopack Node runtime', () => {
       options.asyncModules,
       true,
     ]);
-    // 16.4.4 reverted the strict module factory chunks, and its runtime installs no such table.
-    expect(proof.strictFactoryTables).toBe(options.release === '16.4.3');
+    // 16.4.4 reverted the strict module factory chunks, and its runtime installs no such table;
+    // 16.5.0 emits them again.
+    expect(proof.strictFactoryTables).toBe(STRICT.has(options.release));
+  });
+
+  it.each([
+    [
+      'module context factory',
+      'contextPrototype.f = moduleContextFactory',
+      'contextPrototype.f = asyncLoader',
+    ],
+    [
+      'chunk hook',
+      'const ensureChunk = globalThis.__turbopack_ensure_chunk__',
+      'const ensureChunk = globalThis.__turbopack_load_chunk__',
+    ],
+    ['strict table', 'installCompressedModuleFactories(strictFactories, 0, newModuleId)', 'void 0'],
+  ])('refuses 16.5.0’s runtime with a changed %s', async (_title, before, after) => {
+    const own = await input({ release: '16.5.0', asyncModules: true });
+    const candidate = changed(own, before, after);
+
+    expect(() => assertNodeManifestTurbopackRuntime(candidate)).toThrow(
+      'changed production context semantics',
+    );
   });
 
   it('accepts source formatting without allowing a changed runtime operation', async () => {

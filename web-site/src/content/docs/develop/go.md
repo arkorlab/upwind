@@ -24,16 +24,16 @@ After `proxy.ts` and rewrites, the selected handler receives the destination URL
 ## Before you begin
 
 - **Upwind from `main`**, with the Workers target (the default). The `node` target refuses a Go route: `Go Route Handlers require the cloudflare target`.
-- **Next.js 16.5.0** (also tested with 16.5.0-rc.5), building with **Turbopack**. Next.js does not support Go routes under Webpack.
+- **Next.js 16.5.1** (also tested with 16.5.0 and 16.5.0-rc.5), building with **Turbopack**. Next.js does not support Go routes under Webpack.
 - **`experimental.goRoutes: true`** in `next.config`.
 - **Go 1.24 or later** on `PATH`, or its executable named in `TURBOPACK_GO`. Next.js needs it for `next dev` and `next build`, and the adapter uses the same one. The standard toolchain's `js/wasm` port is used; TinyGo is not.
 - **Dependencies downloaded before the build.** The adapter compiles with the module proxy off and nothing downloaded (see [What the build sets](#what-the-build-sets)), so run `go mod download` first — locally, and as a CI step before the build.
-- **A `go.mod` only when you need one**: to import another module, or one of Next.js's Go SDK packages such as `next/go/proxy` (`go 1.21` or newer in it). A route with no `go.mod` in its directory or any directory above it, up to the Turbopack root, is compiled in a module of its own at the language version of the installed toolchain.
+- **A `go.mod` only when you need one**: to import another module, or one of Next.js's Go SDK packages such as `nextjs.org/go/proxy` (`go 1.21` or newer in it). Next.js 16.5.0 and earlier name the SDK `next/go`. A route with no `go.mod` in its directory or any directory above it, up to the Turbopack root, is compiled in a module of its own at the language version of the installed toolchain.
 
 :::prompt{title="Add a Go Route Handler" description="Paste into a coding agent at the root of a Next.js 16.5 app that uses Upwind."}
 Add a Go Route Handler to this Next.js app, served by Upwind on Workers.
 
-1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-route-modules.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is 0.4.0 or older, which has no Go support, and has to come from a build of Upwind's `main` branch); `node -p "require('next/package.json').version"` prints `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
+1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-route-modules.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is 0.4.0 or older, which has no Go support, and has to come from a build of Upwind's `main` branch); `node -p "require('next/package.json').version"` prints `16.5.1`, `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
 2. In `next.config`, add `goRoutes: true` inside `experimental`, keeping every other setting (an existing `adapterPath` especially).
 3. Create `app/api/hello/[name]/route.go` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly:
 
@@ -138,7 +138,7 @@ Go's own file selection applies: build constraints and `_test.go` files are hono
 
 ## The handler API
 
-The API is Next.js's, and [its reference](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx) has examples for cookies, headers, redirects, query parameters, streaming, bodies, forms, CORS and webhooks. What follows is what holds on a Worker.
+The API is Next.js's, and [its reference](https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx) has examples for cookies, headers, redirects, query parameters, streaming, bodies, forms, CORS and webhooks. What follows is what holds on a Worker.
 
 ### Methods
 
@@ -238,7 +238,7 @@ The compile runs with a fixed environment, so that a build machine's Go settings
 
 `TURBOPACK_GO` chooses the `go` executable, as it does for Next.js; a relative path (one with a `/`) is resolved against the project directory, and a bare command name is looked up on `PATH`.
 
-As in Next.js, Go workspaces, vendoring, versioned module replacements, directory replacements outside the Turbopack root and symlinked sources are not supported. A directory replacement inside the root, such as the `next/go` one, is.
+As in Next.js, Go workspaces, vendoring, versioned module replacements, directory replacements outside the Turbopack root and symlinked sources are not supported. A directory replacement inside the root, such as the `nextjs.org/go` one, is.
 
 ### In the bundle
 
@@ -284,12 +284,12 @@ module github.com/arkorlab/upwind/examples/next-go
 
 go 1.24
 
-require next/go v0.0.0
+require nextjs.org/go v0.0.0
 
-replace next/go => ./node_modules/next/go
+replace nextjs.org/go => ./node_modules/next/go
 ```
 
-The example has a module because its [Go Proxy](/docs/develop/go-proxy) imports `next/go/proxy`; a route alone needs none. `next dev` and `next build` write the two `next/go` lines themselves into a `go.mod` they find, pointing at the SDK inside the installed `next` package, and refresh them when that moves. Commit them.
+The example has a module because its [Go Proxy](/docs/develop/go-proxy) imports `nextjs.org/go/proxy`; a route alone needs none. `next dev` and `next build` write the two `nextjs.org/go` lines themselves into a `go.mod` they find, pointing at the SDK inside the installed `next` package, and refresh them when that moves. Commit them. These are Next.js 16.5.1's lines: 16.5.0 and its release candidates name the SDK `next/go`, so the two lines they write say `next/go` instead.
 
 ```go title="app/api/identicon/route.go"
 package identicon
