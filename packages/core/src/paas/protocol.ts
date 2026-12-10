@@ -55,6 +55,14 @@ export const HEADER_RULES_AFTER_HEADER = 'x-arkor-header-rules-after';
  * are not copied into the protocol; the runtime owns even a zero count. Stripped before delivery.
  */
 export const HEADER_RULES_AFTER_COOKIE_COUNT_HEADER = 'x-arkor-header-rules-after-cookies';
+/**
+ * On the answer to a request that carried `MIDDLEWARE_DONE_HEADER`: the answer is another origin's,
+ * proxied for an external rewrite, of which Next.js renders nothing. What the edge lays on it — the
+ * middleware's headers, the header rules it judged — sets a `Link` over the answer's as every other
+ * field, where on a page it lays one ahead of the page's own preloads (`layLinkAhead`): two origins'
+ * `Link`s joined would give a crawler two canonicals. Stripped before the answer reaches a client.
+ */
+export const PROXIED_ANSWER_HEADER = 'x-arkor-proxied-answer';
 /** Resume this prerender: render only what its postponed state left out. */
 export const RESUME_PRERENDER_HEADER = 'x-arkor-prerender';
 /** The same, escaped where a header cannot carry it as it is (`pathHeaders`). */

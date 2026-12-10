@@ -1,5 +1,5 @@
 import type { HeaderRule, ProjectManifest } from '@stayingupwind/core/manifest';
-import { HEADER_RULES_JUDGED_HEADER } from '@stayingupwind/core/paas';
+import { HEADER_RULES_JUDGED_HEADER, PROXIED_ANSWER_HEADER } from '@stayingupwind/core/paas';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
@@ -785,6 +785,71 @@ describe('connection semantics across middleware consumers', () => {
 
     expect(response.status).toBe(304);
     expect(response.headers.get('etag')).toBe('"kept"');
+  });
+});
+
+/**
+ * A `Link` routing collected, on an answer Next.js renders nothing of: another origin's, proxied
+ * for an external rewrite. Next.js keeps the middleware's in place of a rule's (`resolve-routes.ts`)
+ * and lays routing's ahead of a page's own preloads only because the page appends them; on another
+ * origin's answer routing's is set as every other field is, and two origins' `Link`s joined would
+ * give a crawler two canonicals.
+ */
+describe('a Link routing collected, on another origin’s answer', () => {
+  const RULE_LINK = '<https://site.example/>; rel="canonical"';
+  const MIDDLEWARE_LINK = '<https://site.example/ru>; rel="canonical"';
+  const UPSTREAM_LINK = '<https://elsewhere.example/feed>; rel="canonical"';
+
+  it.each([
+    [
+      'the middleware’s in place of a rule’s, where the origin sets none',
+      undefined,
+      MIDDLEWARE_LINK,
+    ],
+    ['the origin’s own, where it sets one', UPSTREAM_LINK, UPSTREAM_LINK],
+  ])('is %s on a rewrite the middleware sends there', async (_, upstream, expected) => {
+    const response = await throughMiddleware('/', {
+      headerRules: [{ sourceRegex: EVERY_PATH, headers: { Link: RULE_LINK } }],
+      middleware: () => {
+        return new Response(null, {
+          headers: {
+            'x-middleware-rewrite': 'https://elsewhere.example/feed',
+            link: MIDDLEWARE_LINK,
+          },
+        });
+      },
+      origin: () =>
+        new Response('feed', { headers: upstream === undefined ? {} : { link: upstream } }),
+    });
+
+    expect(response.headers.get('link')).toBe(expected);
+  });
+
+  /**
+   * A rewrite the Function proxies after the edge ran the middleware: the answer says it is another
+   * origin's (`PROXIED_ANSWER_HEADER`), and the middleware's `Link` is set over its own — joined to a
+   * page's preloads only where the answer says nothing.
+   */
+  it.each([
+    [
+      'set over an answer that says it is proxied',
+      { [PROXIED_ANSWER_HEADER]: '1' },
+      MIDDLEWARE_LINK,
+    ],
+    ['laid ahead of a page’s own', {}, `${MIDDLEWARE_LINK}, ${UPSTREAM_LINK}`],
+  ])('is the middleware’s, %s', async (_, marker, expected) => {
+    const response = await throughMiddleware('/api/hello', {
+      middleware: () => {
+        return new Response(null, {
+          headers: { 'x-middleware-next': '1', link: MIDDLEWARE_LINK },
+        });
+      },
+      application: () =>
+        new Response('from the Function', { headers: { link: UPSTREAM_LINK, ...marker } }),
+    });
+
+    expect(response.headers.get('link')).toBe(expected);
+    expect(response.headers.get(PROXIED_ANSWER_HEADER)).toBeNull();
   });
 });
 

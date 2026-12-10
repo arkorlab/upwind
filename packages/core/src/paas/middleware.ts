@@ -312,11 +312,31 @@ export function layLinkAhead(target: Headers, value: string): void {
 }
 
 /**
+ * How routing's `Link` meets the one the answer carries: laid ahead of it, on a page Next.js
+ * renders (`layLinkAhead`), or set over it, as every other field is, on another origin's answer an
+ * external rewrite proxied, of which Next.js renders nothing.
+ */
+export type LinkLaying = 'ahead' | 'over';
+
+/** Lay routing's `Link` on `target` as `laying` says. */
+export function layRoutingLink(target: Headers, value: string, laying: LinkLaying): void {
+  if (laying === 'over') {
+    target.set(LINK_HEADER, value);
+  } else {
+    layLinkAhead(target, value);
+  }
+}
+
+/**
  * The response headers a middleware asked to add, merged onto a response the edge composed: over
  * its own, but for cookies, which go beside them, and a `Link`, which goes ahead of its own
- * (`layLinkAhead`).
+ * (`layLinkAhead`) unless `laying` says it is set over it.
  */
-export function mergeMiddlewareResponseHeaders(target: Headers, added: Headers): void {
+export function mergeMiddlewareResponseHeaders(
+  target: Headers,
+  added: Headers,
+  laying: LinkLaying = 'ahead',
+): void {
   for (const [name, value] of added) {
     if (UNMERGEABLE_RESPONSE_HEADERS.has(name)) {
       continue;
@@ -324,7 +344,7 @@ export function mergeMiddlewareResponseHeaders(target: Headers, added: Headers):
     if (name === SET_COOKIE_HEADER) {
       target.append(name, value);
     } else if (name === LINK_HEADER) {
-      layLinkAhead(target, value);
+      layRoutingLink(target, value, laying);
     } else {
       target.set(name, value);
     }

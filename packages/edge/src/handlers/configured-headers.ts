@@ -4,7 +4,12 @@ import type {
   StaticFileAssetPrefix,
   StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import { HEADER_RULES_AFTER_HEADER, layLinkAhead } from '@stayingupwind/core/paas';
+import {
+  HEADER_RULES_AFTER_HEADER,
+  layRoutingLink,
+  type LinkLaying,
+  PROXIED_ANSWER_HEADER,
+} from '@stayingupwind/core/paas';
 import {
   HOP_BY_HOP_HEADERS,
   PASSTHROUGH_RESPONSE_HEADER_DENYLIST,
@@ -269,17 +274,18 @@ function removeNominatedFields(headers: Headers, nominated: ReadonlySet<string> 
 
 /**
  * Set an already-filtered deferred field; cookies accumulate beside the answer's own, and a `Link`
- * goes ahead of the answer's own, as the runtime lays it (`withRoutingHeaders`).
+ * goes ahead of the answer's own, or over it where `laying` says, as the runtime lays it
+ * (`withRoutingHeaders`).
  */
 function layDeferredField(
   headers: Headers,
-  name: string,
-  value: string,
+  [name, value]: readonly [string, string],
   scope: PassthroughResponseContext,
+  laying: LinkLaying,
 ): void {
   if (name === LINK_HEADER) {
     try {
-      layLinkAhead(headers, value);
+      layRoutingLink(headers, value, laying);
     } catch {
       // Not a header value, on this request: left off.
     }
@@ -328,6 +334,13 @@ export function layConfiguredOver(
     removeNominatedFields(headers, nominated);
   }
   const scope = context.forwarding;
+  // Another origin's answer, proxied for an external rewrite, takes a rule's `Link` in place of its
+  // own (`PROXIED_ANSWER_HEADER`); a page's takes it ahead of its preloads.
+  const laying: LinkLaying =
+    configured.headers[LINK_HEADER] !== undefined &&
+    answer.headers.get(PROXIED_ANSWER_HEADER) === '1'
+      ? 'over'
+      : 'ahead';
   for (const [name, value] of Object.entries(configured.headers)) {
     if (later?.has(name) === true) continue;
     const length =
@@ -344,7 +357,7 @@ export function layConfiguredOver(
     ) {
       continue;
     }
-    layDeferredField(headers, name, value, scope);
+    layDeferredField(headers, [name, value], scope, laying);
   }
 }
 

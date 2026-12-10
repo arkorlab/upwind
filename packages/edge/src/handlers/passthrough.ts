@@ -5,11 +5,13 @@ import {
   HEADER_RULES_LEFT_HEADER,
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
+  mergeMiddlewareResponseHeaders,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
   ORIGINAL_URL_HEADER,
+  PROXIED_ANSWER_HEADER,
 } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
@@ -44,6 +46,7 @@ import {
   mergeScopedMiddlewareHeaders,
   nominatedBy,
   safeDiagnosticField,
+  scopedMiddlewareHeaders,
 } from './responses.ts';
 import {
   type Dispatched,
@@ -553,7 +556,10 @@ function layAfterMiddleware(
   // After the Worker's own, which may repeat the middleware's cookies as Next.js writes them back
   // (`splice/cookies.ts`): a browser keeps the last of a cookie set twice, and the middleware's is
   // the one it meant — a `Max-Age=0` that the copy before it lost, say.
-  mergeScopedMiddlewareHeaders(headers, middleware.responseHeaders, scope, later);
+  // A `Link` over the answer's own where the answer is another origin's (`PROXIED_ANSWER_HEADER`).
+  const scoped = scopedMiddlewareHeaders(middleware.responseHeaders, scope, later);
+  const proxied = scoped.has('link') && answer.headers.get(PROXIED_ANSWER_HEADER) === '1';
+  mergeMiddlewareResponseHeaders(headers, scoped, proxied ? 'over' : 'ahead');
   if (laterCookies !== undefined) {
     for (const cookie of laterCookies) headers.append('set-cookie', cookie);
   }
