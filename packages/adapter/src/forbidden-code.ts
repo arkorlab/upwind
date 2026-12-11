@@ -16,25 +16,39 @@ export const FORBIDDEN_IN_APP: readonly (readonly [RegExp, string])[] = [
 ];
 
 /**
+ * The string `node` reads a property by, as `vm['runInNewContext']` and `Reflect.get(vm, name)` do: a
+ * name, however it is spelled.
+ */
+function keyReadBy(node: Node): Node | undefined {
+  if (node.type === 'MemberExpression') {
+    return node.computed ? node.property : undefined;
+  }
+  if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') {
+    return undefined;
+  }
+  const { object } = node.callee;
+  return object.type === 'Identifier' && object.name === 'Reflect' ? node.arguments[1] : undefined;
+}
+
+/**
  * Whether one of `positions` in the source `program` was parsed from is in a name the code spells,
- * rather than in a string, a template's text, a regular expression or a comment. Only what is around
- * a position is walked, which is a path down the tree for each.
+ * rather than in a string that is only a value, a template's text, a regular expression or a comment.
+ * Only what is around a position is walked, which is a path down the tree for each.
  */
 function nameAt(program: Node, positions: readonly number[]): boolean {
+  const around = ({ start, end }: Node): boolean =>
+    positions.some((position) => start <= position && position < end);
   const pending: Node[] = [program];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    const { start, end } = node;
-    if (positions.every((position) => position < start || end <= position)) {
-      continue;
-    }
-    if (node.type === 'Identifier') {
+    const key = keyReadBy(node);
+    if (node.type === 'Identifier' || (key !== undefined && around(key))) {
       return true;
     }
-    for (const [key, value] of Object.entries(node)) {
+    for (const [field, value] of Object.entries(node)) {
       // A parent link, when the parser adds one, would lead back up.
-      if (key !== 'parent') {
+      if (field !== 'parent') {
         const values: unknown[] = Array.isArray(value) ? value : [value];
-        pending.push(...values.filter((child) => isNode(child)));
+        pending.push(...values.filter((child) => isNode(child)).filter((child) => around(child)));
       }
     }
   }

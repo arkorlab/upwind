@@ -97,6 +97,14 @@ describe('what the audit refuses in a bundled app', () => {
       // Text before it in the same module, whose characters are not one byte each.
       "exports.text = '日本語 🚀 runInNewContext'; exports.run = () => process.getBuiltinModule('vm').runInNewContext('1');\n",
     ],
+    [
+      'a method of vm named by a string',
+      "exports.run = () => process.getBuiltinModule('vm')['runInNewContext']('1');\n",
+    ],
+    [
+      'a method of vm read by reflection',
+      "exports.run = () => Reflect.get(process.getBuiltinModule('vm'), 'runInNewContext')('1');\n",
+    ],
   ])('refuses %s, beside a page that says the same', async (_title, source) => {
     const { audit } = await audited(`exports.page = require('./page.cjs');\n${source}`);
 
