@@ -215,6 +215,7 @@ and naming that file in `NEXT_ADAPTER_PATH` when it runs the app's `next build`.
 | `unshippedPrerenderBodies`                          | Leave large prerendered bodies out of the Function                                                                           | Next release |
 | `target`                                            | Build for Workers (default) or a native Node.js server                                                                       | Next release |
 | `cloudflareWorkflows`, `edgeInstrumentationModules` | Cloudflare Workflows classes; instrumentation for the edge runtime                                                           | Next release |
+| `classInstrumentationModules`                       | Modules of the host's own whose `register` runs in every Durable Object and Workflow Worker, before the class                | Next release |
 
 The [adapter reference](/docs/reference/adapter) documents each option. The [protocol reference](/docs/reference/protocol) lists every header between an edge and a Function. [Other hosts](/docs/deploy/other-hosts) is the guide for building a host.
 

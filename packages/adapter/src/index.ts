@@ -17,12 +17,7 @@ import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
 import { SECURITY_RELEASE_URL, securityFloorOf } from '@stayingupwind/core/next';
 import type { AdapterOutput, NextAdapter } from 'next';
 
-import {
-  type AppFunctions,
-  appFunctionsOf,
-  type FunctionsContext,
-  reportSplit,
-} from './app-functions.ts';
+import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
@@ -32,8 +27,10 @@ import {
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
+import { bundleFunctions } from './bundle-functions.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
+import { checkedHostModules } from './class-instrumentation.ts';
 import {
   type BuildContext,
   bundleRouting,
@@ -54,7 +51,7 @@ import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
 import { dependencyRecord } from './function-report.ts';
-import { type BuiltFunction, middlewareManifest } from './function.ts';
+import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
 import {
   buildPlacedMiddleware,
@@ -70,12 +67,7 @@ import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
-import {
-  type PythonBuild,
-  pythonBuildOf,
-  refusePythonOnNode,
-  withPythonRoutes,
-} from './python-build.ts';
+import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { serverBundler } from './server-bundler.ts';
@@ -437,29 +429,6 @@ async function onBuildComplete(
 }
 
 /**
- * The bundle's Functions: the first app Function, the middleware's, the rest of a split, and what
- * answers the Python Functions' routes.
- */
-function bundleFunctions(
-  built: AppFunctions<unknown>['built'],
-  middleware: BuiltFunction | undefined,
-  python: PythonBuild | undefined,
-): DeploymentBundle['functions'] {
-  const [first, ...rest] = built;
-  if (first === undefined) {
-    throw new Error('@stayingupwind/adapter: the build made no app Function');
-  }
-  return {
-    app: first.built.spec,
-    ...(middleware !== undefined && { middleware: middleware.spec }),
-    ...(rest.length > 0 && {
-      split: Object.fromEntries(rest.map((each) => [each.name, each.built.spec])),
-    }),
-    ...(python !== undefined && { python: python.spec }),
-  };
-}
-
-/**
  * What a reader of the build is told once it is written, rather than in the middle of it.
  *
  * A page on the edge runtime renders with no postponed state, so nothing of it can be served ahead
@@ -617,6 +586,24 @@ export interface AdapterOptions {
    */
   readonly edgeInstrumentationModules?: readonly string[] | undefined;
   /**
+   * Modules of the host's own, as absolute paths, evaluated in every class Worker — each
+   * `durableObjects` and `cloudflareWorkflows` registration's — before the class module is.
+   *
+   * A class Worker carries the class's code alone, with no instrumentation hook of Next.js's to
+   * compose with, so this is a contract of its own (`class-instrumentation.ts`): a module may export
+   * `register(info)`, which is called synchronously, once per isolate, as the Worker's modules are
+   * evaluated and before the class is defined, with `{ kind, name, env }` — `'durable-object'` or
+   * `'cloudflare-workflow'`, the registration's name, and the Worker's `env` as `cloudflare:workers`
+   * exports it. Nothing else is passed; a module that needs more imports `cloudflare:workers` itself,
+   * which the class bundle leaves to workerd. A `register` that throws is logged and the class is
+   * defined as it would have been; a module that throws as it is evaluated is not caught.
+   *
+   * Explicitly opted into: `instrumentationModules` are Node.js hooks of Next.js's, and are never
+   * bundled into a class Worker. Left out or empty, every class Worker is byte for byte what it was.
+   */
+  // eslint-disable-next-line unicorn/no-keyword-prefix -- The option's public name, as `className` is a registration's.
+  readonly classInstrumentationModules?: readonly string[] | undefined;
+  /**
    * A module of the host's own, as source, run in the browser before React hydrates.
    *
    * Written into the build's own directory and named in `instrumentationClientInject`, which
@@ -736,6 +723,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
   checkSplitOptions(options.functions?.split);
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
+  // Refused here, before any build runs, rather than once the class Workers are bundled.
+  checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
   // What `getCapabilities` answered, for `onBuildComplete` to hold the build's outputs to.
   const capabilities = declaredCapabilities();
   return {
