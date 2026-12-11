@@ -361,9 +361,9 @@ A page the build finished is served from storage to every visitor on every versi
 
 The limits:
 
-- **512 characters.** The edge tests a list of your own against a user agent up to 512 characters long, and takes a longer one for a bot, leaving it to the Function, which tests it as Next.js does. Next.js's own list is tested at any length.
-- **1024 characters.** From 16.5, Next.js takes a longer user agent for no bot at all, and so does the Function.
-- **4096 bytes.** On 16.5, a list longer than 4096 bytes in UTF-8 keeps the 16.3–16.4 behaviour, as does one the edge cannot run itself: one that does not compile, or whose cost the length of a user agent does not bound. Under a list the edge cannot run, the edge passes every visitor that names a user agent on to the Function, which tests the list as Next.js does: it renders the page whole for a bot the list names, and serves anyone else the stored shell and the rest.
+- **512 characters.** The edge tests a list of your own against a user agent up to 512 characters long, and takes a longer one for a bot, leaving it to the Function. Next.js's own list is tested at any length.
+- **1024 characters.** The Function tests a list of your own against a user agent up to 1024 characters long. From 16.5, Next.js takes a longer one for no bot at all, and so does the Function. Before 16.5 the Function renders the page whole for a longer one, and Next.js decides by your list whether its metadata comes first.
+- **4096 bytes.** On 16.5, a list longer than 4096 bytes in UTF-8 keeps the 16.3–16.4 behaviour, as does one the edge cannot run itself: one that does not compile, or whose cost the length of a user agent does not bound. Under a list the edge cannot run, the edge passes every visitor that names a user agent on to the Function, which tests the list as Next.js does: it renders the page whole for a bot the list names, and serves anyone else the stored shell and the rest. Where the Function cannot test a user agent either — one past 1024 characters, or under a list too costly to run on it, which `upwind start` alone accepts — the page is rendered whole for that visitor.
 
 **You can see which pages this applies to.** A document whose shell went out without its metadata carries `x-next-prelude-metadata: 0` on the response, as Next.js answers with it; the metadata it is missing is streamed after the shell to every other visitor.
 

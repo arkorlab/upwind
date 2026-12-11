@@ -68,13 +68,13 @@ describe('a visitor Next.js sends blocking metadata to', () => {
     expect(wantsBlockingMetadata(asked('MyBot'), '(')).toBe(false);
   });
 
-  it('sends blocking metadata when a custom pattern sees a user-agent longer than 512 characters', () => {
-    const within = asked(`${'x'.repeat(500)}MyBot`);
-    const browserWithin = asked(`${'x'.repeat(490)}Chrome/129`);
-    const botPast = asked(`${'x'.repeat(512)}MyBot`);
-    const browserPast = asked(`${'x'.repeat(512)}Chrome/129`);
-    const defaultBotPast = asked(`${'x'.repeat(600)}Twitterbot/1.0`);
-    const defaultBrowserPast = asked(`${'x'.repeat(600)}Chrome/129`);
+  it('is told by a custom pattern up to 1024 characters, and may be anyone past them', () => {
+    const within = asked(`${'x'.repeat(1019)}MyBot`);
+    const browserWithin = asked(`${'x'.repeat(1014)}Chrome/129`);
+    const botPast = asked(`${'x'.repeat(1024)}MyBot`);
+    const browserPast = asked(`${'x'.repeat(1024)}Chrome/129`);
+    const defaultBotPast = asked(`${'x'.repeat(1100)}Twitterbot/1.0`);
+    const defaultBrowserPast = asked(`${'x'.repeat(1100)}Chrome/129`);
 
     expect(wantsBlockingMetadata(within, 'MyBot')).toBe(true);
     expect(wantsBlockingMetadata(browserWithin, 'MyBot')).toBe(false);
@@ -155,7 +155,7 @@ describe('a visitor Next.js 16.5 renders whole, where its stored document is wit
     const bot512 = asked(`${'x'.repeat(600)} MyBot`);
     const past1024 = asked(`${'x'.repeat(1030)} MyBot`);
 
-    expect(wantsBlockingMetadata(past512, 'MyBot')).toBe(true);
+    expect(wantsBlockingMetadata(past512, 'MyBot')).toBe(false);
     expect(namesHtmlLimitedBot(past512, 'MyBot')).toBe(false);
     expect(namesHtmlLimitedBot(bot512, 'MyBot')).toBe(true);
     expect(wantsBlockingMetadata(past1024, 'MyBot')).toBe(true);
