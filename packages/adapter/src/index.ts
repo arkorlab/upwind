@@ -551,12 +551,13 @@ export interface AdapterOptions {
    * build lays its app Functions out with every body in them, as if the option were unset — and
    * a build within the size limit (`MAX_FUNCTION_BYTES`) is then exactly that build: the same
    * modules, the same runtime, no body left to the reader. Only when one of them is past the limit
-   * are they laid out again from the same `next build` output, with the range applied as the
-   * default `'always'` applies it to every build, and audited again: a build that is still past
-   * the limit fails as it would have without the option. The build log says how many bodies, and
-   * how many bytes, were left out. A split (`functions.split`) that brings every Function under
-   * the limit leaves the bodies where they are. The host module is required here as well, since
-   * which builds will need its reader is only known once each has been weighed.
+   * are they laid out again from the same `next build` output, without the largest bodies in the
+   * range: as many as it takes for every Function to fit, and the rest of the range is shipped. They
+   * are audited again, and a build that the whole range does not bring under the limit fails as it
+   * would have without the option. The build log says how many bodies, and how many bytes, were left
+   * out. A split (`functions.split`) that brings every Function under the limit leaves the bodies
+   * where they are. The host module is required here as well, since which builds will need its reader
+   * is only known once each has been weighed.
    */
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies | undefined;
   /**

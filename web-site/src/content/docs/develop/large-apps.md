@@ -45,10 +45,10 @@ Size matters below the limit too. Every byte of code is compiled when an isolate
 
 Two parties have a say. The **host** offers the split and sets the budgets. The **project** can turn it off or tighten it.
 
-| Host                                                                    | Budgets                                | Your app                                                                       |
-| ----------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
-| `upwind build` (0.4.0 and next release), `upwind deploy` (next release) | None                                   | Always one `app` Function for JavaScript routes. Over 64 MiB, the build fails. |
-| A host that sets `createAdapter({ functions: { split } })`              | `maxMiB` (at most 64) and `maxCodeMiB` | Split when past either budget, on the host's terms and yours.                  |
+| Host                                                                    | Budgets                                | Your app                                                                                                                                                                      |
+| ----------------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind build` (0.4.0 and next release), `upwind deploy` (next release) | None                                   | Always one `app` Function for JavaScript routes. Over 64 MiB, the build fails, in the next release only if [leaving large pages out](#large-prerendered-pages) is not enough. |
+| A host that sets `createAdapter({ functions: { split } })`              | `maxMiB` (at most 64) and `maxCodeMiB` | Split when past either budget, on the host's terms and yours.                                                                                                                 |
 
 In the next release, `upwind build` also places [Rust](/docs/develop/rust) and [Go](/docs/develop/go) Route Handlers in Functions of their own, apart from your JavaScript routes. That separation is by language, not by size, and needs no budgets.
 
@@ -137,17 +137,18 @@ A Function handed a request for a route it does not hold answers `421 Misdirecte
 Prerendered pages travel inside the Function that answers them, so a site with large generated pages can grow a Function past 64 MiB with little code. In the next release, a build run by `upwind build` or `upwind deploy` handles that case without a split:
 
 - The build lays the Functions out with every page body in them first. **A build within 64 MiB is exactly that build.**
-- Only when an app Function would be over the limit does it lay them out again, leaving each **completed** page body between **1 MiB and 32 MiB** (HTML and whole RSC payloads of App Router pages on the Node.js runtime) out of the Function. The runtime cache reads those from the bundle's storage when a Function has to answer one. The build log says how many bodies and bytes were left out.
-- Small bodies, Partial Prerendering shells, error pages, Pages Router and edge-runtime outputs always stay in the Function.
-- A build still over the limit fails as it would have.
+- Only when an app Function would be over the limit does it lay them out again, without its largest **completed** page bodies (HTML and whole RSC payloads of App Router pages on the Node.js runtime). It leaves out **the largest first, and only as many as it takes** for every Function to fit. The build log says how many bodies and bytes were left out.
+- When a Function has to answer with a body that was left out, it reads the body from the bundle's storage, one read per answer. A `HEAD` request reads nothing.
+- Only bodies from **16 KiB to 32 MiB** can be left out. Smaller bodies, Partial Prerendering shells, error pages, Pages Router and edge-runtime outputs always stay in the Function.
+- A build that would still be over the limit without all of those bodies fails as it would have.
 
 `UPWIND_UNSHIPPED_PRERENDER_BODIES` changes this for one build:
 
-| Value            | Effect                                                                   |
-| ---------------- | ------------------------------------------------------------------------ |
-| `auto` (default) | Leave bodies out only of a build that would otherwise be over the limit. |
-| `large`          | Leave every body in the range out of every build.                        |
-| `none`           | Ship every body. A build over the limit fails.                           |
+| Value            | Effect                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `auto` (default) | Leave the largest bodies out, as many as it takes, only of a build that would otherwise be over the limit. |
+| `large`          | Leave every body from 1 MiB to 32 MiB out of every build.                                                  |
+| `none`           | Ship every body. A build over the limit fails.                                                             |
 
 ```sh
 UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
