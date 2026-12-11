@@ -558,6 +558,11 @@ export interface AdapterOptions {
    * out. A split (`functions.split`) that brings every Function under the limit leaves the bodies
    * where they are. The host module is required here as well, since which builds will need its reader
    * is only known once each has been weighed.
+   *
+   * A host that takes a Function only at less than that limit names its own in `limitBytes`, and
+   * bodies are left out until every Function fits that instead. It never fails a build the size
+   * limit does not: where the range is not enough for it, the Functions are built without what
+   * helps, and the host judges them. `functions.split.maxMiB` may not be more than it.
    */
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies | undefined;
   /**
@@ -721,8 +726,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       '@stayingupwind/adapter: the node target uses its persistent local cache; remove cacheHostModule or select the cloudflare target',
     );
   }
-  checkSplitOptions(options.functions?.split);
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
+  checkSplitOptions(options.functions?.split, options.unshippedPrerenderBodies?.limitBytes);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
   // Refused here, before any build runs, rather than once the class Workers are bundled.
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
