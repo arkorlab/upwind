@@ -1,0 +1,134 @@
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { rolldown, type OutputChunk } from 'rolldown';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { auditFunction, functionDependencies } from '../src/dependencies.ts';
+import { dynamicLoadsInChunk } from '../src/dynamic-loads.ts';
+import { FORBIDDEN_IN_APP, forbiddenInChunks } from '../src/forbidden-code.ts';
+import { externalsPlugin } from '../src/patches/rolldown.ts';
+
+/** What a page of a documentation site compiles to: prose, its source, and an example of each kind. */
+const PAGE = [
+  '// A comment: require("vm").runInNewContext(code)',
+  'exports.title = "日本語の見出し 🚀";',
+  String.raw`exports.prose = "Search for require(\"vm\"), require('node:vm') and runInNewContext.";`,
+  'exports.hooks = `Not here: require("require-in-the-middle"), require("import-in-the-middle")`;',
+  // eslint-disable-next-line no-template-curly-in-string -- The page's own template, as compiled.
+  'exports.loader = (name) => `${name}: require(path.resolve(RUNTIME_ROOT, chunkPath))`;',
+  String.raw`exports.pattern = /runInNewContext|require\("vm"\)/u;`,
+  '',
+].join('\n');
+
+describe('what the audit refuses in a bundled app', () => {
+  let directory: string;
+
+  beforeEach(async () => {
+    const temporary = await mkdtemp(path.join(tmpdir(), 'upwind-forbidden-code-'));
+    directory = await realpath(temporary);
+    await writeFile(path.join(directory, 'package.json'), '{"name":"fixture","version":"1.0.0"}\n');
+    await writeFile(path.join(directory, 'page.cjs'), PAGE);
+  });
+
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  /** The chunk of `source`, written as the app's is, and the audit of it with its own record. */
+  async function audited(source: string, file = 'entry.cjs') {
+    const entry = path.join(directory, file);
+    await writeFile(entry, source);
+    const externals = new Set<string>();
+    await using build = await rolldown({
+      input: entry,
+      platform: 'node',
+      external: ['require-in-the-middle'],
+      plugins: [externalsPlugin((specifier) => externals.add(specifier))],
+      onLog() {
+        // The packages left unresolved above are the point of a test, not something to report.
+      },
+    });
+    const { output } = await build.generate({
+      format: 'cjs',
+      minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
+      comments: { legal: false },
+    });
+    const chunk = output.find((item): item is OutputChunk => item.type === 'chunk');
+    if (chunk === undefined) throw new Error('The fixture produced no chunk');
+    const record = functionDependencies(
+      directory,
+      path.join(directory, '.next'),
+      {
+        inputs: [],
+        externals: [...externals],
+        patches: [],
+        stubs: [],
+        wasmModules: [],
+        dynamicLoads: dynamicLoadsInChunk(chunk),
+        forbidden: forbiddenInChunks([chunk]),
+      },
+      { modules: [], size: { bytes: chunk.code.length, gzipBytes: 0 } },
+    );
+    return {
+      code: chunk.code,
+      record,
+      audit: () => {
+        auditFunction('app', { app: chunk.code }, record);
+      },
+    };
+  }
+
+  it('lets a page say what the audit looks for', async () => {
+    const { audit, code, record } = await audited("module.exports = require('./page.cjs');\n");
+
+    // Every one of them is in the bundle, and none of them in its code.
+    expect(FORBIDDEN_IN_APP.filter(([pattern]) => !pattern.test(code))).toStrictEqual([]);
+    expect(record.forbidden).toBeUndefined();
+    expect(audit).not.toThrow();
+  });
+
+  it.each([
+    ['a require of vm', "module.exports = () => require('vm').compileFunction('1');\n"],
+    ['a require of node:vm', "module.exports = () => require('node:vm').compileFunction('1');\n"],
+    [
+      'vm reached without a require',
+      // Text before it in the same module, whose characters are not one byte each.
+      "exports.text = '日本語 🚀 runInNewContext'; exports.run = () => process.getBuiltinModule('vm').runInNewContext('1');\n",
+    ],
+  ])('refuses %s, beside a page that says the same', async (_title, source) => {
+    const { audit } = await audited(`exports.page = require('./page.cjs');\n${source}`);
+
+    expect(audit).toThrow('a use of node:vm survived bundling');
+  });
+
+  it('refuses an import of node:vm, which the bundler writes outside every module', async () => {
+    const { audit, record } = await audited(
+      "import { compileFunction } from 'node:vm';\nexport const run = () => compileFunction('1');\n",
+      'entry.mjs',
+    );
+
+    expect(record.forbidden).toBeUndefined();
+    expect(audit).toThrow('a use of node:vm survived bundling');
+  });
+
+  it('refuses a module-loader hook', async () => {
+    const { audit } = await audited("module.exports = () => require('require-in-the-middle');\n");
+
+    expect(audit).toThrow('a module-loader hook survived bundling');
+  });
+
+  it('refuses a chunk loader that resolves paths', async () => {
+    const { audit } = await audited(
+      [
+        "const path = require('node:path');",
+        'const RUNTIME_ROOT = globalThis.root;',
+        'module.exports = (chunkPath) => path.resolve(RUNTIME_ROOT, chunkPath);',
+        '',
+      ].join('\n'),
+    );
+
+    expect(audit).toThrow('a chunk loader that resolves paths survived bundling');
+  });
+});

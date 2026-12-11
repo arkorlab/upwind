@@ -26,6 +26,8 @@ export function nodeProofDependencies(
       dynamicLoads: Object.entries(chunk.modules).flatMap(([file, module]) =>
         module.code === null || compilerModules.has(file) ? [] : dynamicLoadsOf(file, module.code),
       ),
+      // What a Worker's Function may not match, which the Node target is not audited for.
+      forbidden: [],
     },
     { modules: [], size: { bytes: Buffer.byteLength(chunk.code), gzipBytes: 0 } },
   );

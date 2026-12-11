@@ -28,6 +28,7 @@ import {
   functionDependencies,
 } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
+import { forbiddenInChunks } from './forbidden-code.ts';
 import { functionSize } from './function-size.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from './function.ts';
 import { nodeBuiltinRequires } from './node-requires.ts';
@@ -279,6 +280,7 @@ export async function bundleWorkerClass(
       dynamicLoads: dynamicLoadsInChunk(chunk).map((load) =>
         isSourceFile(load.file) ? { ...load, file: named(load.file) } : load,
       ),
+      forbidden: forbiddenInChunks([chunk]),
     },
     ...(chunk.map !== null && { map: { path: `${outFile}.map`, source: chunk.map.toString() } }),
   };

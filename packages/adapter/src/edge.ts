@@ -11,6 +11,7 @@ import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { edgeProcessPlugin } from './edge-process.ts';
+import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
 import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts';
@@ -380,6 +381,7 @@ export async function bundleEdge(
         entry.wasm.map((asset) => `${asset.filePath} -> ${asset.global}`),
       ),
       dynamicLoads: dynamicLoadsInChunk(chunk),
+      forbidden: forbiddenInChunks([chunk]),
     },
   };
 }
