@@ -479,8 +479,11 @@ describe('images the native target keeps', () => {
     await kept(newer, image);
 
     // A server started again on the same directory: the older image is read before anything is
-    // written, then a third is kept, which leaves room for two.
+    // written, then a third is kept, which leaves room for two. The read is dated by the process's
+    // clock and the write by the file system's, and on Windows the first can be a tick of some 16 ms
+    // behind the second: read at once, the older image can look read before the newer was written.
     configureImageCache({ directory, maxBytes: 2400 });
+    await sleep(50);
 
     await expect(hitOf(older)).resolves.toBeDefined();
 
