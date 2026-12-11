@@ -1,4 +1,4 @@
-import type { Node } from '@oxc-project/types';
+import type { CallExpression, Node } from '@oxc-project/types';
 import type { OutputChunk } from 'rolldown';
 import { parseAst } from 'rolldown/parseAst';
 
@@ -15,19 +15,32 @@ export const FORBIDDEN_IN_APP: readonly (readonly [RegExp, string])[] = [
   [/path\.resolve\(RUNTIME_ROOT,\s*chunkPath\)/u, 'a chunk loader that resolves paths'],
 ];
 
+/** Whether `node` is `Reflect.get(…)`, which reads the property its second argument names. */
+function readsByReflection(node: Node): node is CallExpression {
+  return (
+    node.type === 'CallExpression' &&
+    node.callee.type === 'MemberExpression' &&
+    node.callee.object.type === 'Identifier' &&
+    node.callee.object.name === 'Reflect' &&
+    node.callee.property.type === 'Identifier' &&
+    node.callee.property.name === 'get'
+  );
+}
+
 /**
- * The string `node` reads a property by, as `vm['runInNewContext']` and `Reflect.get(vm, name)` do: a
- * name, however it is spelled.
+ * The string `node` reads a property by, as `vm['runInNewContext']` and `Reflect.get(vm, '…')` do: a
+ * name, however it is spelled. A key worked out from strings is not one of them.
  */
 function keyReadBy(node: Node): Node | undefined {
-  if (node.type === 'MemberExpression') {
-    return node.computed ? node.property : undefined;
+  let key: Node | undefined;
+  if (node.type === 'MemberExpression' && node.computed) {
+    key = node.property;
+  } else if (readsByReflection(node)) {
+    key = node.arguments[1];
   }
-  if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') {
-    return undefined;
-  }
-  const { object } = node.callee;
-  return object.type === 'Identifier' && object.name === 'Reflect' ? node.arguments[1] : undefined;
+  const isString =
+    key?.type === 'Literal' || (key?.type === 'TemplateLiteral' && key.expressions.length === 0);
+  return isString ? key : undefined;
 }
 
 /**

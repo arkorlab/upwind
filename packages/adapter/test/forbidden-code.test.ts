@@ -19,6 +19,8 @@ const PAGE = [
   // eslint-disable-next-line no-template-curly-in-string -- The page's own template, as compiled.
   'exports.loader = (name) => `${name}: require(path.resolve(RUNTIME_ROOT, chunkPath))`;',
   String.raw`exports.pattern = /runInNewContext|require\("vm"\)/u;`,
+  "exports.heading = (topic) => ({ vm: 1 })[topic === 'runInNewContext' ? 'vm' : 'other'];",
+  "exports.message = (Message) => Reflect.construct(Message, ['runInNewContext']);",
   '',
 ].join('\n');
 
