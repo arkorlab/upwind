@@ -23,6 +23,11 @@ const SLUG_ROUTE = {
   destination: '/docs/[slug]?nxtPslug=$nxtPslug',
 };
 const NO_BLOB = { sha256: '0'.repeat(64), byteLength: 1, contentType: 'text/html' };
+/** A catch-all at the root, which matches any path the router is not handed by name. */
+const CATCH_ALL_ROUTE = {
+  sourceRegex: '^/(?<nxtPall>.+?)(?:/)?$',
+  destination: '/[...all]?nxtPall=$nxtPall',
+};
 
 function manifestOf(trailingSlash: boolean): Parameters<typeof routerPathnames>[0] {
   return {
@@ -124,7 +129,123 @@ describe('the pathnames the router resolves by name', () => {
 
     expect(route === undefined ? undefined : (slashSpellings.get(route) ?? route)).toBe(page);
   });
+
+  /**
+   * `images.path` changes only the URL `next/image` advertises: Next.js keeps answering
+   * `/_next/image` under the base path as a file of its own, spelled as its configuration spells it
+   * by default — behind the slash of `trailingSlash` — and the deployment answers the advertised
+   * path as well. Offered the advertised path alone, `/docs/_next/image` answered 404
+   * (`docs-route-selection`).
+   */
+  it.each([
+    ['as it comes', false, '/docs/_next/image'],
+    ['behind the slash the application keeps its pages behind', true, '/docs/_next/image/'],
+  ])(
+    'resolves Next.js’s own optimizer path, images.path advertising another, %s',
+    async (_label, trailingSlash, path) => {
+      const manifest = manifestOf(trailingSlash);
+      const config = { ...manifest.config, images: imagesAt('/media/image') };
+      const { pathnames } = routerPathnames({ ...manifest, config });
+
+      expect(pathnames).toContain('/media/image');
+      expect(pathnames).toContain(path);
+
+      const routed = await resolveRoutes({
+        url: new URL(`https://docs.example${path}?url=%2Fdocs%2Fa.png&w=64&q=75`),
+        buildId: 'b',
+        basePath: BASE_PATH,
+        requestBody: new ReadableStream(),
+        headers: new Headers(),
+        pathnames,
+        routes: {
+          beforeMiddleware: [],
+          beforeFiles: [],
+          afterFiles: [],
+          dynamicRoutes: [SLUG_ROUTE],
+          onMatch: [],
+          fallback: [],
+          shouldNormalizeNextData: true,
+        },
+        invokeMiddleware: () => Promise.resolve({}),
+      });
+
+      expect(routed.resolvedPathname).toBe(path);
+    },
+  );
+
+  it('offers Next.js’s own optimizer path once by each spelling where images.path is left as it is', () => {
+    const manifest = manifestOf(false);
+    const config = { ...manifest.config, images: imagesAt('/docs/_next/image') };
+    const { pathnames } = routerPathnames({ ...manifest, config });
+
+    expect(pathnames.filter((pathname) => pathname.includes('/_next/image'))).toStrictEqual([
+      '/docs/_next/image',
+      '/docs/_next/image/',
+    ]);
+  });
+
+  /**
+   * Next.js finds its optimizer by either spelling of one trailing slash (`getItem` takes it off),
+   * for any method, where no redirect puts it on or takes it off first
+   * (`skipTrailingSlashRedirect`). Handed one spelling alone, the router sent the other to a
+   * catch-all that matches it.
+   */
+  it.each([
+    ['Next.js’s own path', '/docs/_next/image/'],
+    ['Next.js’s own path, without the slash', '/docs/_next/image'],
+    ['the path images.path advertises, behind a slash', '/media/image/'],
+  ])('resolves %s as the optimizer’s, not a catch-all’s', async (_label, path) => {
+    const manifest = manifestOf(false);
+    const config = {
+      ...manifest.config,
+      skipTrailingSlashRedirect: true,
+      images: imagesAt('/media/image'),
+    };
+    const { pathnames } = routerPathnames({ ...manifest, config });
+
+    const routed = await resolveRoutes({
+      url: new URL(`https://docs.example${path}?url=%2Fdocs%2Fa.png&w=64&q=75`),
+      buildId: 'b',
+      basePath: BASE_PATH,
+      requestBody: new ReadableStream(),
+      headers: new Headers(),
+      pathnames,
+      routes: {
+        beforeMiddleware: [],
+        beforeFiles: [],
+        afterFiles: [],
+        dynamicRoutes: [CATCH_ALL_ROUTE],
+        onMatch: [],
+        fallback: [],
+        shouldNormalizeNextData: true,
+      },
+      invokeMiddleware: () => Promise.resolve({}),
+    });
+
+    expect(routed.resolvedPathname).toBe(path);
+  });
 });
+
+/** An optimizer `next/image` asks at `path`, for an application under the base path. */
+function imagesAt(path: string): ImagesConfig {
+  return {
+    path,
+    basePath: BASE_PATH,
+    sizes: [64],
+    qualities: [75],
+    formats: ['image/webp'],
+    minimumCacheTTL: 60,
+    maximumRedirects: 2,
+    maximumResponseBody: 4096,
+    remotePatterns: [],
+    domains: [],
+    localPatterns: [],
+    dangerouslyAllowLocalIP: false,
+    dangerouslyAllowSVG: false,
+    contentSecurityPolicy: "script-src 'none'; frame-src 'none'; sandbox;",
+    contentDispositionType: 'attachment',
+  };
+}
 
 /**
  * A store as the Worker builds one from its manifest, as much of it as a route is looked up in: its

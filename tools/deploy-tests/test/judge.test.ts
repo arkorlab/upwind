@@ -299,6 +299,31 @@ function notGzippedAt(line: number, column = 54): string {
 }
 
 /**
+ * An Edge probe of `inject-instrumentation` given `injected` with the Node.js runtime's entries ahead
+ * of its own, as `instrumentation` said, thrown at `line`.
+ */
+function registeredTwiceAt(line: number, instrumentation = 'inject'): string {
+  return [
+    'Error: expect(received).toEqual(expected) // deep equality',
+    '',
+    '- Expected  - 0',
+    '+ Received  + 2',
+    '',
+    '  Object {',
+    '    "injected": Array [',
+    '      "first",',
+    '      "second",',
+    '+     "first",',
+    '+     "second",',
+    '    ],',
+    `    "instrumentation": "${instrumentation}",`,
+    '  }',
+    `    at Object.toEqual (${AT}/inject-instrumentation/inject-instrumentation.test.ts:${String(line)}:67)`,
+    '    at processTicksAndRejections (node:internal/process/task_queues:104:5)',
+  ].join('\n');
+}
+
+/**
  * What each reviewed suite failed with where it was read, at 16.4.3 or, for a suite first read whole
  * at 16.5.0, there: cut short, the parts its symptom reads.
  */
@@ -355,6 +380,11 @@ const RECORDED: Readonly<Record<string, readonly string[]>> = {
     logsRefusedAt(
       `${AT}/on-request-error-render-scope/on-request-error-render-scope.test.ts:31:52`,
     ),
+  ],
+  'test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts': [
+    registeredTwiceAt(117),
+    registeredTwiceAt(146, 'user'),
+    registeredTwiceAt(177, 'user'),
   ],
   'test/e2e/compression/compression.test.ts': [
     notGzippedAt(27),
@@ -843,6 +873,7 @@ const SPAN_END_SUITE = 'test/e2e/app-dir/otel-span-end/otel-span-end.test.ts';
 const SPAN_END_METRICS =
   'partialPrefetching: true OpenTelemetry enabled: true allows span-end metrics while rendering and revalidating cached content';
 const COMPRESSION_SUITE = 'test/e2e/compression/compression.test.ts';
+const INJECT_SUITE = 'test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts';
 
 /** Where 16.5.0 was read: each target under Node.js 24, the only lane run there. */
 const CLOUDFLARE_24: Omit<Measured, 'next'> = { target: 'cloudflare', node: '24' };
@@ -880,6 +911,32 @@ describe('the readings of 16.5.0', () => {
         judgedAt1650(COMPRESSION_SUITE, name, [message], CLOUDFLARE_24).unexplained,
       ).toHaveLength(1);
     }
+  });
+
+  it('read the Edge probe only where it received the Node.js registrations ahead of its own', () => {
+    const name =
+      'inject-instrumentation a project instrumentation file chains after the inject runs the injected registers, then the project register';
+    const recorded = registeredTwiceAt(146, 'user');
+
+    for (const where of [CLOUDFLARE_24, NODE_24]) {
+      expect(judgedAt1650(INJECT_SUITE, name, [recorded], where).cases.reviewed).toMatchObject({
+        vercel: 1,
+      });
+    }
+    for (const message of [
+      registeredTwiceAt(144, 'user'),
+      recorded.replace('+ Received  + 2', '+ Received  + 3'),
+      recorded.replace('+     "second",\n    ],', '+     "second",\n+     "first",\n    ],'),
+      recorded.replace('+     "first",\n+     "second",', '+     "second",\n+     "first",'),
+      recorded.replace('inject-instrumentation.test.ts:146', 'probe.test.ts:146'),
+    ]) {
+      expect(judgedAt1650(INJECT_SUITE, name, [message], NODE_24).unexplained).toHaveLength(1);
+    }
+    // The Node.js probe's cases are not read.
+    const node =
+      'inject-instrumentation instrumentationInject without a project file runs every injected register in Node.js, in order';
+
+    expect(judgedAt1650(INJECT_SUITE, node, [recorded], NODE_24).unexplained).toHaveLength(1);
   });
 
   it('read a span capture only where every poll of the runtime logs was refused', () => {
