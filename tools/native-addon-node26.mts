@@ -18,7 +18,7 @@ function blob(source: Buffer): string {
 }
 
 export async function prepareNode26Addon(directory: string, version: string): Promise<void> {
-  if (version !== '26.13.0' && version !== '26.13.1') return;
+  if (version !== '26.13.0' && version !== '26.13.1' && version !== '26.15.0') return;
   const file = path.join(directory, 'native-addon/addon.cc');
   const original = await readFile(file);
   if (blob(original) === CURRENT) return;
