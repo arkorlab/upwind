@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppModule, NodeHandler } from '../src/app-module.ts';
 import type { BundleBlobReader } from '../src/bundle-blobs.ts';
 import { requestContextFor } from '../src/cache/context.ts';
+import { HeldTags } from '../src/cache/held-tags.ts';
 import type { CacheHost, TagDelta } from '../src/cache/host.ts';
 import { regenerate } from '../src/cache/regenerate.ts';
 import { platformRevalidate } from '../src/cache/revalidate.ts';
@@ -402,24 +403,26 @@ function segment(path: string): Record<string, string> {
   return { rsc: '1', 'next-router-segment-prefetch': path };
 }
 
-function accepted(
-  text: string,
-  segments: Readonly<Record<string, string>> = {},
-): ReturnType<typeof regenerate> {
+/** What a render captured, of the page and of the segments named. */
+function rendered(text: string, segments: Readonly<Record<string, string>> = {}) {
+  return {
+    html: encoder.encode(text),
+    rscData: encoder.encode(`RSC:${text}`),
+    postponed: undefined,
+    segments: new Map(
+      Object.entries(segments).map(([path, bytes]) => [path, encoder.encode(bytes)]),
+    ),
+    headers: {},
+    status: 200,
+    cacheControl: { revalidate: 60, expire: undefined },
+    data: undefined,
+  };
+}
+
+function accepted(...render: Parameters<typeof rendered>): ReturnType<typeof regenerate> {
   return Promise.resolve({
     kind: 'accepted',
-    render: {
-      html: encoder.encode(text),
-      rscData: encoder.encode(`RSC:${text}`),
-      postponed: undefined,
-      segments: new Map(
-        Object.entries(segments).map(([path, bytes]) => [path, encoder.encode(bytes)]),
-      ),
-      headers: {},
-      status: 200,
-      cacheControl: { revalidate: 60, expire: undefined },
-      data: undefined,
-    },
+    render: rendered(...render),
     published: Promise.resolve({ kind: 'published', generationId: 'new' }),
   });
 }
@@ -814,24 +817,28 @@ describe("a member the build left to its first request, of full-segment-emission
     ]);
   });
 
-  it('is answered with the fallback while its record is still on the way, and rendered once none came', async () => {
-    const { ask, readRecord } = built();
-    // Past the 200ms a visitor waits for a record, and well within the read's own lifetime.
-    readRecord.mockImplementation(() => {
-      return new Promise((resolve) => {
-        setTimeout(resolve, 300);
-      });
+  it('is answered from its own render, the host asked nothing, while this isolate publishes one', async () => {
+    const { runtime, ask, tagsDelta } = built();
+    const { entryId } = await deriveEntry(SCOPE, descriptor);
+    runtime.publishing.set(entryId, {
+      render: rendered('PUBLISHING'),
+      attemptId: 'attempt',
+      tags: [],
+      observedTagRevision: 0,
+      observedLosses: runtime.tags.losses.count,
+      held: new HeldTags(),
+      observedAt: NOW,
+      published: Promise.resolve({ kind: 'published' }),
     });
 
-    await expect(ask(member, UNTOUCHED)).resolves.toBe('BUILD');
-    expect(vi.mocked(regenerate).mock.calls.map(([call]) => call.target)).toMatchObject([
-      { descriptor, reason: 'miss' },
-    ]);
-    expect(readRecord).toHaveBeenCalledTimes(1);
+    // What `regenerate` answers the request from, which stands in for that render here.
+    await expect(ask(member)).resolves.toBe('RENDERED');
+    expect(tagsDelta).not.toHaveBeenCalled();
   });
 
-  it("is left to the build's answer, the late host asked nothing more, where nothing says where the scope stands", async () => {
+  it("is left to the build's answer where its record is late, the host asked nothing more", async () => {
     const { ask, readRecord, tagsDelta } = built();
+    // Past the 200ms a visitor waits for a record, and well within the read's own lifetime.
     readRecord.mockImplementation(() => {
       return new Promise((resolve) => {
         setTimeout(resolve, 300);
@@ -943,6 +950,7 @@ describe("a member the build left to its first request, of full-segment-emission
 
     it.each([
       { name: 'the edge says the scope has moved', headers: BEHIND },
+      { name: 'the edge has yet to hear of it', headers: UNTOUCHED },
       { name: 'nothing says where the scope stands', headers: {} },
     ])('is rendered first where its path was revalidated, when $name', async ({ headers }) => {
       const { ask, tagsDelta } = built();
@@ -975,8 +983,6 @@ describe("a member the build left to its first request, of full-segment-emission
       tagsDelta.mockResolvedValue(invalidated(`${IMPLICIT_TAG_PREFIX}/elsewhere`));
 
       await expect(ask(member, BEHIND)).resolves.toBe('BUILD');
-      // The view stands where the edge says the scope does: nothing is asked of the host again.
-      await expect(ask(`${member}-too`, BEHIND)).resolves.toBe('BUILD');
       expect(tagsDelta).toHaveBeenCalledTimes(1);
     });
 
@@ -987,21 +993,15 @@ describe("a member the build left to its first request, of full-segment-emission
       await expect(ask(member, UNTOUCHED)).resolves.toBe('RENDERED');
     });
 
-    it('is answered with the fallback, the host not asked, where the edge says none was made', async () => {
-      const { ask, tagsDelta } = built();
-
-      await expect(ask(member, UNTOUCHED)).resolves.toBe('BUILD');
-      expect(tagsDelta).not.toHaveBeenCalled();
-    });
-
     it.each([
-      { name: 'the edge says the scope has moved', headers: BEHIND },
-      { name: 'nothing says where the scope stands', headers: {} },
-    ])('is rendered first where the host cannot be asked, when $name', async ({ headers }) => {
-      const { ask, tagsDelta } = built();
-      tagsDelta.mockRejectedValue(new Error('out of reach'));
+      { name: 'cannot be asked', tags: () => Promise.reject(new Error('out of reach')) },
+      { name: 'does not answer in time', tags: unanswered },
+    ])('is rendered first where the host $name', async ({ tags }) => {
+      const { answer, tagsDelta } = built();
+      tagsDelta.mockImplementation(tags);
+      const response = await answer(member, UNTOUCHED);
 
-      await expect(ask(member, headers)).resolves.toBe('RENDERED');
+      await expect(response.text()).resolves.toBe('RENDERED');
     });
   });
 });

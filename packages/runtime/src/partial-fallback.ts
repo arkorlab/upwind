@@ -11,7 +11,7 @@ import { answerFromRender, type Target, type Want, withOutcome } from './answers
 import { currentGenerationAfterResponse, type PendingRecordLookup } from './cache/current.ts';
 import type { AttemptReason } from './cache/host.ts';
 import { answeringAtOnce, publishingKeyOf } from './cache/publishing.ts';
-import { viewBroughtUp, viewHoldsAll } from './cache/pulls.ts';
+import { pulledAfresh } from './cache/pulls.ts';
 import type { CacheRuntime } from './cache/runtime.ts';
 import { servable } from './cache/servable.ts';
 import { documentFromBuild, rscFromBuild, segmentFromBuild } from './documents.ts';
@@ -64,12 +64,6 @@ export function partialUpgrade(job: PartialFallbackJob): boolean {
   );
 }
 
-/**
- * The view of the tags a static fallback is judged by: as the isolate holds it, where it is known to
- * hold every invalidation, or brought up to that first, which may ask the host.
- */
-export type FallbackView = 'as-held' | 'brought-up';
-
 const CACHE_TAGS_HEADER = 'x-next-cache-tags';
 
 /** The tags the build's own render of `prerender` recorded, as Next.js writes them on it. */
@@ -85,15 +79,14 @@ function recordedTagsOf(prerender: Prerender): string[] {
  * `revalidatePath` names, and which a cached value without a tag answers to.
  *
  * Judged by a view of the tags that holds every such invalidation: the member has no record that
- * would say it, and the build's bytes stay as they were. That asks nothing of the host where the
- * view is known to be up to the scope's (`viewHoldsAll`), nor where it holds one of these already;
- * where neither is so, it is the pull the member's render would have made in front of the answer
- * (`viewBroughtUp`, `regenerate`). Without such a view the member is left to that render.
+ * would say it, and the build's bytes stay as they were. It is the pull the member's render would
+ * have made in front of the answer (`pulledAfresh`, `regenerate`), and none is made where the view
+ * holds one of these invalidations already, or where the request was held for the tags in vain as it
+ * came in. Without such a view the member is left to that render.
  */
 async function standsAsBuilt(
   { runtime, target, input }: PartialFallbackJob,
   shell: Prerender,
-  view: FallbackView,
 ): Promise<boolean> {
   if (shell.initialRevalidate !== false || shell.initialExpiration !== undefined) return false;
   const recorded = recordedTagsOf(shell);
@@ -103,12 +96,17 @@ async function standsAsBuilt(
   // A mark the view let go of is none it says nothing of (`TagState.holdsWhole`).
   const untouched = (): boolean =>
     tags.every((tag) => runtime.tags.holdsWhole(tag)) && runtime.tags.staleAtOf(tags) === 0;
-  if (!untouched()) return false;
-  const held =
-    view === 'as-held'
-      ? viewHoldsAll(runtime, input.scope)
-      : await viewBroughtUp(runtime, input.scope, input.waitUntil);
-  return held && untouched();
+  if (input.tagsLate === true || !untouched()) return false;
+  return (await pulledAfresh(runtime, input.waitUntil)) && untouched();
+}
+
+/**
+ * Whether this isolate is publishing a render of the entry that may answer at once
+ * (`answeringAtOnce`): the request's own regeneration is answered with it, the host asked nothing.
+ */
+async function publishingAtOnce({ runtime, target }: PartialFallbackJob): Promise<boolean> {
+  const entryId = await publishingKeyOf(runtime, target.descriptor);
+  return answeringAtOnce(runtime, 'miss', entryId) !== undefined;
 }
 
 /**
@@ -124,7 +122,8 @@ async function standsAsBuilt(
  * Only for what the fallback is an answer to: a document, or one of its segments. A navigation's
  * payload it has none of. And not for an agent Next.js sends blocking metadata to, which runs no
  * script to finish the page with, and which Next.js renders the member first for
- * (`BLOCKING_STATIC_RENDER`); nor where the fallback may be out of date (`standsAsBuilt`).
+ * (`BLOCKING_STATIC_RENDER`); nor where the fallback may be out of date (`standsAsBuilt`), or the
+ * member's own page is at hand already (`publishingAtOnce`).
  *
  * Nor a class nothing of which can be prerendered further (`routeType: 'shell'`): its one entry
  * answers every member as it is (`queryCompletedShell`). Nor one whose members share an entry that
@@ -133,11 +132,7 @@ async function standsAsBuilt(
  * Next.js renders such a class first itself unless the route's `paramMatching` says otherwise
  * (`calculateFallbackMode`, `build/static-paths/app.ts`).
  */
-export async function staticFallback(
-  job: PartialFallbackJob,
-  want: Want,
-  view: FallbackView,
-): Promise<boolean> {
+export async function staticFallback(job: PartialFallbackJob, want: Want): Promise<boolean> {
   const { input, store, target } = job;
   const { config } = store.manifest;
   const { descriptor } = target;
@@ -154,7 +149,8 @@ export async function staticFallback(
     shell.pathname !== descriptor.pathname &&
     !isClassShell(descriptor.pathname, descriptor.route) &&
     !(document && namesHtmlLimitedBot(input.request, config.htmlLimitedBots)) &&
-    (await standsAsBuilt(job, shell, view))
+    !(await publishingAtOnce(job)) &&
+    (await standsAsBuilt(job, shell))
   );
 }
 

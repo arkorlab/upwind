@@ -59,7 +59,6 @@ import {
 } from './pages-fallback.ts';
 import {
   answerPartialMiss,
-  type FallbackView,
   type PartialFallbackJob as Job,
   partialUpgrade,
   staticFallback,
@@ -449,28 +448,11 @@ async function answerFirstRender(
 }
 
 /**
- * The build's fallback, for a request the cache holds no record for, with the entry completed behind
- * it (`answerPartialMiss`): a partial fallback's member, or one of a static fallback that would
- * otherwise be rendered first, as `view` lets that one be judged. `undefined` for any other, and
- * where the fallback has nothing to answer with.
- */
-async function answerFallbackFirst(
-  job: Job,
-  { source, want, once }: Asked,
-  view: FallbackView,
-): Promise<Response | undefined> {
-  const first =
-    once &&
-    (partialUpgrade(job) ||
-      (missedBy(job, source) === 'render' && (await staticFallback(job, want, view))));
-  if (!first) return undefined;
-  return answerPartialMiss(job, source, want, (reason, base) => scheduleJob(job, reason, base));
-}
-
-/**
  * An entry the cache holds no record of, as the request's `onMiss` says: rendered now and kept,
  * and the visitor answered from that render; rendered behind the build's answer; or left to the
- * build. `undefined` leaves the build's answer to the caller — and so does an entry a regeneration
+ * build. A partial fallback's member, and one of a static fallback that would be rendered now, are
+ * answered with the build's fallback and completed behind it instead (`answerPartialMiss`).
+ * `undefined` leaves the build's answer to the caller — and so does an entry a regeneration
  * of this request has already had (`once`), or one found dynamic here at a miss lately, which the
  * caller renders as the request came (`foundDynamic`).
  */
@@ -480,9 +462,12 @@ async function answerMiss(
   want: Want,
   once: boolean,
 ): Promise<Response | undefined> {
-  const fallback = await answerFallbackFirst(job, { source, want, once }, 'brought-up');
-  if (fallback !== undefined) return fallback;
   const onMiss = missedBy(job, source);
+  if (once && (partialUpgrade(job) || (onMiss === 'render' && (await staticFallback(job, want))))) {
+    const schedule = (reason: AttemptReason, base: string | null) => scheduleJob(job, reason, base);
+    const fallback = await answerPartialMiss(job, source, want, schedule);
+    if (fallback !== undefined) return fallback;
+  }
   if (once && onMiss === 'behind' && source.pagesFallback === true) {
     return loadingFallbackResponse(job, source, () => {
       scheduleJob(job, 'miss', null);
@@ -682,26 +667,24 @@ function missedBy(job: Job, source: GenerationSource): GenerationSource['onMiss'
 }
 
 /**
- * A visitor whose record did not come in time: a member its build's fallback answers first, as one
- * whose entry has no record is (`answerFallbackFirst`); otherwise from the render this isolate is
- * publishing of the entry, where it may answer at once (`answeringAtOnce`) — the page every request
- * after the publish is answered with — and only failing that from the build's own output, or a
- * completed class render for an RSC navigation (`renderCompletedRscForVisitor`). A regeneration lets
- * go of the record it replaces as its render is made, and the isolate's next request reads the host
- * for it: answered with the build's page where that read was late, a visitor was sent a page older
- * than the one the request before them was. An entry rendered at a miss is left to the caller's
- * render as it was, and the caller is told (`onRenderLeft`): that render is the request's own, as at
- * a miss.
+ * A visitor whose record did not come in time: a partial fallback's member, as one whose entry has
+ * no record is (`answerMiss`); otherwise from the render this isolate is publishing of the entry,
+ * where it may answer at once (`answeringAtOnce`) — the page every request after the publish is
+ * answered with — and only failing that from the build's own output, or a completed class render
+ * for an RSC navigation (`renderCompletedRscForVisitor`). A regeneration lets go of the record it
+ * replaces as its render is made, and the isolate's next request reads the host for it: answered
+ * with the build's page where that read was late, a visitor was sent a page older than the one the
+ * request before them was. An entry rendered at a miss is left to the caller's render as it was,
+ * and the caller is told (`onRenderLeft`): that render is the request's own, as at a miss.
  */
 async function answerUnavailable(
   job: Job,
   lookup: Extract<CurrentLookup, { readonly kind: 'unavailable' }>,
-  asked: Asked,
+  { source, want, once }: Asked,
 ): Promise<Response | undefined> {
-  const { source, want, once } = asked;
-  // The host is late already: it is not asked for the tags in front of this visitor as well.
-  const fallback = await answerFallbackFirst({ ...job, pending: lookup.pending }, asked, 'as-held');
-  if (fallback !== undefined) return fallback;
+  if (once && partialUpgrade(job)) {
+    return answerMiss({ ...job, pending: lookup.pending }, source, want, once);
+  }
   // Asked as a request that found no record would ask: none came in time.
   const publishing = answeringAtOnce(job.runtime, 'miss', lookup.entryId)?.render;
   const answered =
