@@ -1,10 +1,10 @@
 ---
 title: Logs and errors
 sidebar: Logs and errors
-description: Where your app's logs go in development, preview and deployment, what the runtime itself logs, `instrumentation.ts`, source maps, Workers Logs, and the SDK's `setLogContext` and `captureException`.
+description: Where your app's logs go in development, preview and deployment, what the runtime itself logs, `instrumentation.ts`, source maps, Workers Logs, and the SDK's `setLogContext`, `captureException` and `setErrorFilter`.
 ---
 
-An Upwind app logs the way a Next.js app logs: `console.log` in server code, Next.js's own request log in development, and `instrumentation.ts` for anything you want to hook into every request. What changes is where those lines end up once the app runs as Cloudflare Functions, and what the runtime around your app adds. This page covers each stage, the errors the runtime reports itself, and the SDK helpers for tying logs to your users.
+An Upwind app logs the way a Next.js app logs: `console.log` in server code, Next.js's own request log in development, and `instrumentation.ts` for anything you want to hook into every request. What changes is where those lines end up once the app runs as Cloudflare Functions, and what the runtime around your app adds. This page covers each stage, the errors the runtime reports itself, the SDK helpers for tying logs to your users, and the ones for reporting the errors your app catches to a host's error reporter.
 
 ## Before you begin
 
@@ -155,9 +155,9 @@ function setLogContext(context: Readonly<Record<string, string>>): boolean;
 
 The record is a JSON log line with `"message":"upwind.custom-context.v1"`, following Cloudflare's structured logging, so you can search Workers Logs by it. A host that understands the marker can attach the map to the invocation's other log lines, including ones written before the call. Middleware and the app run in separate Functions, so each is a separate invocation.
 
-## Report caught browser exceptions :badge[Next release]{tone="next"}
+## Report caught exceptions :badge[Next release]{tone="next"}
 
-`captureException` from `@stayingupwind/sdk/errors` hands an error your browser code caught to the host's error reporter:
+`captureException` from `@stayingupwind/sdk/errors` hands an error your code caught, in the browser or on the server, to the host's error reporter, with tags to file it under:
 
 ```tsx title="app/settings/save-button.tsx"
 'use client';
@@ -171,7 +171,7 @@ export function SaveButton({ save }: { save: () => Promise<void> }) {
         try {
           await save();
         } catch (error) {
-          captureException(error);
+          captureException(error, { tags: { area: 'settings', action: 'save' } });
           alert('Could not save. Try again.');
         }
       }}
@@ -183,13 +183,59 @@ export function SaveButton({ save }: { save: () => Promise<void> }) {
 ```
 
 ```ts
-function captureException(error: unknown): void;
+type ErrorTags = Readonly<Record<string, string>>;
+interface CaptureContext {
+  readonly tags?: ErrorTags | undefined;
+}
+function captureException(error: unknown, context?: CaptureContext): void;
 ```
 
-- **It forwards the value as is** to a reporter the host installs on `globalThis` at `Symbol.for('@stayingupwind/errors/captureException/v1')`, read at the moment of the call.
-- **Without a reporter it does nothing.** That includes `upwind dev` and a deployment made by `upwind deploy`, which installs none. The host decides delivery and sampling.
+- **It forwards the value as is**, with the context as you gave it, to a reporter the host installs on `globalThis` at `Symbol.for('@stayingupwind/errors/captureException/v1')`, read at the moment of the call.
+- **In the browser and on the server**, wherever the host installs a reporter. Without one it does nothing. That includes `upwind dev` and a deployment made by `upwind deploy`, which install none. The host decides delivery.
+- **Tags are labels, not data.** At most 16; each key 1–32 characters of `A-Z a-z 0-9 _ . : -`; each value a string of at most 200 characters. The host leaves out a tag outside those limits whole, never shortened, and reports the exception all the same. Never put a secret, anything a visitor typed, a URL with its query, or a value unique to one request (a request or session ID) in a tag. A tag set in the browser is sent from the visitor's browser, so that visitor can read it.
 - **It never throws.** A failure inside the reporter is caught, so your own error handling stays in control.
 - **It is safe to import during server rendering.**
+- **Not from `onRequestError`.** A host that reports a server's errors already reports the ones Next.js passes to your `onRequestError`; calling `captureException` there reports each twice.
+
+### Leave out expected errors
+
+`setErrorFilter` tells the host which errors not to report. Call it once in each runtime whose errors it judges: in `instrumentation-client.ts` for the browser, and in `register()` in `instrumentation.ts` for the server.
+
+```ts title="instrumentation-client.ts"
+import { setErrorFilter } from '@stayingupwind/sdk/errors';
+
+// A fetch aborted because the visitor left the page is not a failure.
+setErrorFilter((error) => !(error instanceof DOMException && error.name === 'AbortError'));
+```
+
+```ts title="instrumentation.ts"
+import { setErrorFilter } from '@stayingupwind/sdk/errors';
+
+import { isExpected } from '@/lib/errors';
+
+export function register() {
+  // What the app reports itself is always reported; what the host observed, by the app's own rule.
+  setErrorFilter((error, { handled }) => handled || !isExpected(error));
+}
+```
+
+```ts
+interface ErrorReportHint {
+  readonly handled: boolean;
+}
+type ErrorFilter = (
+  error: unknown,
+  hint: ErrorReportHint,
+) => boolean | undefined | PromiseLike<boolean | undefined>;
+function setErrorFilter(filter: ErrorFilter | undefined): void;
+```
+
+- **Asked before every report** the host makes in that runtime: a browser's uncaught errors and unhandled rejections, a server's request errors, and values passed to `captureException`. `handled` is `true` for the last, `false` for what the host observed itself.
+- **Only `false` leaves an error out**, returned or resolved. `true`, `undefined`, a throw or a rejection reports it, so a filter that fails reports everything rather than nothing.
+- **It may answer with a promise.** The host holds no response while it waits.
+- **It should only read the error.** It can be asked inside a render.
+- **One filter per runtime.** A later call replaces it; `undefined`, or anything else that is not a function, removes it.
+- **Without a reporter nothing asks it.** It is kept on `globalThis` at `Symbol.for('@stayingupwind/errors/filter/v1')`, where the host's reporter reads it each time it is about to report. Importing the module reads and writes nothing, and `setErrorFilter` never throws.
 
 ## Source maps
 

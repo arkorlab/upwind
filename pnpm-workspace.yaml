@@ -36,9 +36,9 @@ catalog:
   postgres: 3.4.9
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
-  ws: 8.23.0
+  ws: 8.23.1
   socket.io: 4.8.4
-  engine.io: 6.6.11
+  engine.io: 6.6.13
   # What `@stayingupwind/auth` wraps. A peer dependency there, so a project brings its own copy and
   # this pin is what the repository builds and typechecks against — the same arrangement as `next`.
   better-auth: 1.7.23
@@ -117,12 +117,13 @@ strictPeerDependencies: true
 # pinned; these dependencies do not run on a deployed Function's request path.
 # Zod v4's bounded collection validation is patched for CVE-2023-54404 in 4.6.6.
 overrides:
-  # GHSA-g3hv-75wg-m249: these lint consumers use the maintained matcher API.
-  'eslint>minimatch': 11.0.8
-  '@eslint/config-array>minimatch': 11.0.8
-  '@typescript-eslint/typescript-estree>minimatch': 11.0.8
-  'eslint-plugin-import-x>minimatch': 11.0.8
-  'eslint-plugin-sonarjs>minimatch': 11.0.8
+  # GHSA-g3hv-75wg-m249: these lint consumers use the maintained matcher API. 11.0.10 for
+  # GHSA-3924-r96c-gp9w as well.
+  'eslint>minimatch': 11.0.10
+  '@eslint/config-array>minimatch': 11.0.10
+  '@typescript-eslint/typescript-estree>minimatch': 11.0.10
+  'eslint-plugin-import-x>minimatch': 11.0.10
+  'eslint-plugin-sonarjs>minimatch': 11.0.10
   # API 1.10 splits the facade from its global state, so Turbopack's embedded copies escape
   # the adapter's whole-module deduplication. Keep one API initializer per Function.
   '@opentelemetry/api': 1.9.1
@@ -131,6 +132,15 @@ overrides:
   'sharp@>=0.35.0 <0.35.5': 0.35.5
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
   'zod@>=4.0.0 <4.6.6': 4.6.7
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f: Windows command and argument
+  # injection, through eslint and the tools that spawn with it. 7.1.2 is the first to fix all three.
+  'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
+  # GHSA-37g9-w4hg-h9qr: Miniflare pins `ws` 8.21.0 exactly, and its unbounded pong replies are a
+  # memory-exhaustion DoS. The catalog's own pin covers only the packages that name it directly.
+  'ws@>=8.0.0 <8.23.1': 8.23.1
+  # GHSA-v775-f652-7rv6 and GHSA-c8pq-854x-25q2: Engine.IO's two DoS advisories, reached through
+  # `socket.io`, which the SDK's suites run.
+  'engine.io@<6.6.13': 6.6.13
 
 # pnpm runs an implicit install before every `pnpm run` by default, and that install takes no lock
 # (pnpm/pnpm#14551), so a second checkout running a script at the same time races it over

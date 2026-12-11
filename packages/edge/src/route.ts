@@ -310,24 +310,21 @@ function routeWithinBudget(input: GateObservedRoutingInput): Promise<Response> {
   if (state.function !== undefined) {
     return passthrough(FUNCTION_PROBE);
   }
-  // An upgrade cannot be answered with a file, image or shell. Route gates still run below.
-  const hosted = isWebSocketUpgrade(request)
-    ? undefined
-    : hostedFirst({
-        request,
-        url,
-        app: state.app,
-        manifest: state.manifest,
-        edge: (manifest) => edgeContextFor(input, manifest, forwarding),
-        policyReady: (manifest) => {
-          return 'policyReady' in input
-            ? afterDeferredPolicy(input, (ready) =>
-                Promise.resolve(edgeContextFor(ready, manifest, forwarding)),
-              )
-            : edgeContextFor(input, manifest, forwarding);
-        },
-        passthrough,
-      });
+  const hosted = hostedFirst({
+    request,
+    url,
+    app: state.app,
+    manifest: state.manifest,
+    edge: (manifest) => edgeContextFor(input, manifest, forwarding),
+    policyReady: (manifest) => {
+      return 'policyReady' in input
+        ? afterDeferredPolicy(input, (ready) =>
+            Promise.resolve(edgeContextFor(ready, manifest, forwarding)),
+          )
+        : edgeContextFor(input, manifest, forwarding);
+    },
+    passthrough,
+  });
   if (hosted !== undefined) {
     return hosted;
   }

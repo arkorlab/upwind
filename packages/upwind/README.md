@@ -88,7 +88,7 @@ pnpm upwind dev
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.4.0 dev
+  upwind 0.5.0 dev
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
@@ -181,7 +181,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.4.0",
+  "upwind": "0.5.0",
   "next": "16.5.1",
   "ready": true,
   "address": "http://localhost:3000",

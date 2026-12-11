@@ -1,5 +1,5 @@
 import { isPagesDataPathname } from '@stayingupwind/core/bundle';
-import type { ImagesConfig } from '@stayingupwind/core/images';
+import { type ImagesConfig, isImageOptimizerName } from '@stayingupwind/core/images';
 import { staticFileStatus } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_DONE_HEADER,
@@ -25,11 +25,11 @@ import {
   notFound,
   noteWithheld,
   postponedOf,
+  renderWhole,
   afterRouting,
   staticFileResponse,
 } from './documents.ts';
 import { deferredEntryFor, entryFor, hasEntry } from './entries.ts';
-import { failureAnswer } from './error-pages.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
 import {
   handleDetached,
@@ -99,7 +99,6 @@ import {
   HTTP_OK,
   initUrlOf,
   INVALIDATIONS_RECORDED_WITHIN_MS,
-  invokeEntry,
   resume,
   type RoutedInput,
   withInvalidatedTags,
@@ -184,7 +183,8 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   // A partially prerendered page streams its metadata after the shell. Next.js bypasses the shell
   // for a visitor it sends blocking metadata to and renders the page whole
   // (`shouldForceDynamicPPRRender`, in the page's handler), so the handler is asked for it
-  // (`blockingMetadataFirst`). Not where the build left that bypass out of its routes
+  // (`blockingMetadataFirst`), and for the whole of it whether it takes the visitor for one or not
+  // (`renderWhole`). Not where the build left that bypass out of its routes
   // (`htmlLimitedBotPrerenders`, Next.js 16.5): such a visitor is served the stored document like
   // anyone else, and the page is rendered whole for it only where the document went out without its
   // metadata (`withheldOf`), or where the edge says it withheld one (`noteWithheld`) — the list
@@ -192,9 +192,7 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   // of it knows: an edge, or a host, from before the field passes every such visitor on, and it is
   // answered here.
   if (blockingMetadataFirst(input, store, shell)) {
-    return invokeEntry(input, entry, resolved.url, {
-      onFailure: failureAnswer(store, entry, resolved.route),
-    });
+    return renderWhole(input, entry, resolved.url);
   }
   const withheld = withheldOf(input, store);
   // Nothing kept the render; `documentFromBuild` answers a crawler with one all the same.
@@ -417,7 +415,8 @@ async function serveLanded(
   const { route, target } = landing.landed;
   const routed: Routed = {
     resolved: resolvedOf(store, route, target, landing.asked),
-    image: store.manifest.config.images?.path === route,
+    // At the path `images.path` advertises, or at Next.js's own (`imageOptimizerNames`).
+    image: isImageOptimizerName(store.manifest.config, route),
     headers: landing.headers,
     status: landing.status,
   };

@@ -5,7 +5,12 @@
  */
 
 import { IMAGE_CDN_16_5_0 } from './reviewed-images.ts';
-import { headerMissing, runtimeLogsRefused, spansNeverRead } from './symptoms.ts';
+import {
+  headerMissing,
+  registrationsAddedUp,
+  runtimeLogsRefused,
+  spansNeverRead,
+} from './symptoms.ts';
 
 /** The release they hold for. */
 export const NEXT_16_5_0 = {
@@ -35,8 +40,8 @@ const SPAN_END_CLOCK = 'still validates application clock reads inside startActi
 
 /**
  * What 16.5.0 adds: its new deploy gates, the runtime logs its harness reads with Vercel's CLI alone,
- * and compression, which Cloudflare leaves to its edge. They name no Node.js: none of their causes
- * depends on it.
+ * the instrumentation both runtimes register in one global, and compression, which Cloudflare leaves
+ * to its edge. They name no Node.js: none of their causes depends on it.
  */
 const ADDED = [
   {
@@ -82,6 +87,18 @@ const ADDED = [
       ],
       'test/e2e/app-dir/on-request-error-render-scope/on-request-error-render-scope.test.ts':
         EVERY_CASE,
+    },
+  },
+  {
+    reading: 'vercel',
+    record: 'instrumentation-in-one-global',
+    symptom: registrationsAddedUp('inject-instrumentation.test.ts', ['117', '146', '177']),
+    cases: {
+      'test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts': [
+        'inject-instrumentation instrumentationInject without a project file runs every injected register in the Edge runtime, in order',
+        'inject-instrumentation a project instrumentation file chains after the inject runs the injected registers, then the project register',
+        'inject-instrumentation a project instrumentation file with a compound page extension chains instrumentation.page.ts after the inject',
+      ],
     },
   },
   {
