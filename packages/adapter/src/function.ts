@@ -14,7 +14,7 @@ import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
 import { appEntrySource } from './app-entry.ts';
-import { type BlobStore, contentTypeFor } from './blobs.ts';
+import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildPaths } from './build-paths.ts';
 import {
   auditTracedFiles,
@@ -83,7 +83,6 @@ export const FUNCTION_COMPATIBILITY_FLAGS: readonly WorkerCompatibilityFlag[] = 
 
 const RUNTIME_MODULE = 'index.mjs';
 const RUNTIME_MANIFEST_MODULE = 'runtime.json';
-const BLOB_MODULE_PREFIX = 'blobs/';
 
 export interface EntryModule {
   /** Key the runtime asks for (`/[locale]`, `/api/auth/[...all]`, `/_middleware`). */
@@ -177,11 +176,6 @@ export function middlewareManifest<T extends Readonly<Record<keyof ManifestHead,
   manifest: T,
 ): Pick<T, keyof ManifestHead> {
   return manifestHead(manifest);
-}
-
-/** Module name a blob is shipped under; the runtime reads it back at `/bundle/blobs/<sha256>`. */
-function blobModuleName(sha256: string): string {
-  return `${BLOB_MODULE_PREFIX}${sha256}`;
 }
 
 function runtimeEntry(): string {

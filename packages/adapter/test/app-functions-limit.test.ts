@@ -345,9 +345,9 @@ describe('split app Functions with large page bodies left to the limit', () => {
     expect(fallback).not.toHaveBeenCalled();
   });
 
-  it('lays a split with a Function past the limit out again, without its large bodies', async () => {
+  it('lays a split with a Function past the limit out again, without as many bodies as it takes', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
-    // What the range leaves out, all of it on `/big`; and what it does not, on either route.
+    // What the range may leave out, all of it on `/big`; and what it does not, on either route.
     const large = ['2', '3', '4'].map((digit) => shippedBlob(digit, 25 * MIB, '/big'));
     const onA = shippedBlob('1', 40 * MIB, '/a');
     const onBig = shippedBlob('5', 20 * MIB, '/big');
@@ -366,23 +366,28 @@ describe('split app Functions with large page bodies left to the limit', () => {
       { name: 'app', blobs: digests([onA, onBig, ...large]), reader: false, deferred: true },
       { name: 'app', blobs: [onA.sha256], reader: false, deferred: true },
       { name: 'app-2', blobs: digests([onBig, ...large]), reader: false, deferred: true },
-      { name: 'app', blobs: digests([onA, onBig]), reader: true, deferred: true },
+      {
+        name: 'app',
+        blobs: digests([onA, onBig, ...large.slice(2)]),
+        reader: true,
+        deferred: true,
+      },
       { name: 'app', blobs: [onA.sha256], reader: true, deferred: false },
-      { name: 'app-2', blobs: [onBig.sha256], reader: true, deferred: false },
+      { name: 'app-2', blobs: digests([onBig, ...large.slice(2)]), reader: true, deferred: false },
     ]);
     expect(weights()).toStrictEqual([
       ['app', 136 * MIB],
       ['app', 41 * MIB],
       ['app-2', 96 * MIB],
-      ['app', 61 * MIB],
+      ['app', 86 * MIB],
       ['app', 41 * MIB],
-      ['app-2', 21 * MIB],
+      ['app-2', 46 * MIB],
     ]);
     expect(sizes(functions)).toStrictEqual([
       ['app', 41 * MIB],
-      ['app-2', 21 * MIB],
+      ['app-2', 46 * MIB],
     ]);
-    expect(functions.bodiesLeftOut).toStrictEqual({ count: 3, bytes: 75 * MIB });
+    expect(functions.bodiesLeftOut).toStrictEqual({ count: 2, bytes: 50 * MIB });
     expect(functions.plan).toMatchObject({
       functions: [
         { name: 'app', routes: ['/a'] },
@@ -392,6 +397,44 @@ describe('split app Functions with large page bodies left to the limit', () => {
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('the app-2 server bundle is 96.0 MiB, over the 64.0 MiB limit.'),
     );
+
+    log.mockRestore();
+  });
+
+  it('leaves a body two Functions carry out of the one past the limit, where the other keeps it', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
+    // The range leaves `shared` out for `/big` alone, and `small` too, which need not go.
+    const shared: ShippedBlob = { ...shippedBlob('1', 30 * MIB), routes: ['/a', '/big'] };
+    const onA = shippedBlob('2', 15 * MIB, '/a');
+    const onBig = shippedBlob('3', 40 * MIB, '/big');
+    const small = shippedBlob('4', 2 * MIB, '/big');
+    const functions = await appFunctionsOf(
+      functionsContext({
+        routes: [page('/a'), page('/big')],
+        shipped: [shared, onA, onBig, small],
+        requireBundleBlobReader: false,
+        shippedOverLimit: () => Promise.resolve([{ ...shared, routes: ['/a'] }, onA, onBig]),
+      }),
+      {
+        ...MANIFEST,
+        entrypoints: ['/a', '/big'].map((id) => ({ id, pathname: id, kind: 'app-page' as const })),
+      },
+      BUDGET,
+    );
+
+    expect(builds().map(({ name, blobs }) => [name, blobs])).toStrictEqual([
+      ['app', digests([shared, onA, onBig, small])],
+      ['app', digests([shared, onA])],
+      ['app-2', digests([shared, onBig, small])],
+      ['app', digests([shared, onA, onBig, small])],
+      ['app', digests([shared, onA])],
+      ['app-2', digests([onBig, small])],
+    ]);
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 46 * MIB],
+      ['app-2', 43 * MIB],
+    ]);
+    expect(functions.bodiesLeftOut).toStrictEqual({ count: 1, bytes: 30 * MIB });
 
     log.mockRestore();
   });

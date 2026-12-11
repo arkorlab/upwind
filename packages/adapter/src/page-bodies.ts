@@ -10,11 +10,12 @@ export interface UnshippedPrerenderBodies {
   readonly minBytes: number;
   readonly maxBytes: number;
   /**
-   * Which builds the range applies to. `'always'`, the default, leaves those bodies out of every
-   * build. `'over-limit'` leaves them out only of a build whose app Functions would otherwise be past
-   * the size limit (`MAX_FUNCTION_BYTES`): the build lays the Functions out with every body in them,
-   * exactly as it would without the option, and lays them out again with the range applied only
-   * when one of them is past the limit (`withinTheLimit`).
+   * Which builds the range applies to. `'always'`, the default, leaves all of those bodies out of
+   * every build. `'over-limit'` leaves them out only of a build whose app Functions would otherwise be
+   * past the size limit (`MAX_FUNCTION_BYTES`), and no more of them than it takes: the build lays the
+   * Functions out with every body in them, exactly as it would without the option, and only when one
+   * of them is past the limit lays them out again without the largest bodies in the range, as many
+   * as bring every Function within it (`withinTheLimit`).
    */
   readonly when?: 'always' | 'over-limit' | undefined;
 }

@@ -513,18 +513,22 @@ small bodies, reusable or postponed shells, error pages, Pages Router and edge-r
 stay shipped. The bundle still records and uploads every immutable blob, and a body shared with
 an output that needs it stays in that output's Function.
 
-`when: 'over-limit'` in the same option leaves those bodies out only of a build that could not be
-uploaded with them: `unshippedPrerenderBodies: { minBytes, maxBytes, when: 'over-limit' }`. The
-build lays its app Functions out with every body in them first, as if the option were unset, and a
-build within the 64 MiB limit is then exactly that build — the same modules, the same runtime, and
-no body left to the host's reader. Only when an app Function of that layout is over the limit does
-the build lay them out again, from the same `next build` output and with the range applied as the
-default `when: 'always'` applies it to every build, and audit them again: a build that is still over
-the limit fails as it would have without the option, and one with no body in the range fails without
-being laid out again. The build log says when this happened, and how many bodies and bytes were left
-out. A split (`functions.split`) that brings every Function within the limit leaves the bodies where
-they are. The host module requirement below applies to either setting, since which builds will need
-the reader is only known once each has been weighed.
+`when: 'over-limit'` in the same option leaves bodies out only of a build that could not be uploaded
+with them, and no more than it takes:
+`unshippedPrerenderBodies: { minBytes, maxBytes, when: 'over-limit' }`. The build lays its app
+Functions out with every body in them first, as if the option were unset, and a build within the
+64 MiB limit is then exactly that build — the same modules, the same runtime, and no body left to
+the host's reader. Only when an app Function of that layout is over the limit does the build lay them
+out again, from the same `next build` output, without the largest bodies in the range: as many as
+bring every Function within the limit, worked out from what the first layout weighed. A body is taken
+only if a Function still too large would be lighter without it, so the rest of the range is shipped
+as before. The second layout is audited again, and a build that the whole range does not bring within
+the limit fails as it would have without the option. Where the first layout already shows that, it
+fails without a second one; a split build is laid out again all the same, since its routes are
+divided anew once its bodies are out. The build log says when this happened, and how many bodies and
+bytes were left out. A split (`functions.split`) that brings every Function within the limit leaves
+the bodies where they are. The host module requirement below applies to either setting, since which
+builds will need the reader is only known once each has been weighed.
 
 This option requires a nonempty `cacheHostModule` path whose module exports
 `createBundleBlobReader`. A missing or blank module path is rejected when the adapter is created,
@@ -540,13 +544,15 @@ length; it does not render a replacement. HEAD and bodyless statuses read no bod
 Function size, while the latency and memory cost of that fallback depend on the host.
 
 A build that `upwind build` or `upwind deploy` runs names upwind's own cache host, whose module
-exports that reader, and so the default export applies `when: 'over-limit'` with the range above to
-it unless told otherwise: a build within the limit is the build it was, and one that could not be
-uploaded with its large page bodies is uploaded without them. `UPWIND_UNSHIPPED_PRERENDER_BODIES`
-says otherwise: `large` leaves the range out of every build, `none` ships every body, and `auto` is
-the default spelled out. A cache host named through `UPWIND_CACHE_HOST_MODULE` that exports no
-reader is built with `none`. A project that names the adapter in its `next.config` configures it
-there, and none of this applies to it.
+exports that reader, and so the default export applies `when: 'over-limit'` to it, with a range of
+16 KiB to 32 MiB, unless told otherwise: a build within the limit is the build it was, and one that
+could not be uploaded with all of its page bodies is uploaded without the largest of them. The range
+starts that low because a body left out costs one read of the host's storage per answer whatever its
+size, and a site can be over the limit on pages of some tens of KiB alone.
+`UPWIND_UNSHIPPED_PRERENDER_BODIES` says otherwise: `large` leaves every body of 1 to 32 MiB out of
+every build, `none` ships every body, and `auto` is the default spelled out. A cache host named
+through `UPWIND_CACHE_HOST_MODULE` that exports no reader is built with `none`. A project that names
+the adapter in its `next.config` configures it there, and none of this applies to it.
 
 The middleware Function answers one request, which runs the middleware and hands back its response,
 and carries what that path reads: its runtime manifest keeps the configuration and the `next.config`

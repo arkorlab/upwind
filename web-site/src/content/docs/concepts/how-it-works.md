@@ -115,7 +115,7 @@ Each patch looks for an exact piece of Next.js's code, and fails the build when 
 The adapter fails the build when a Function would fail later:
 
 - **Code it cannot run.** A `require("vm")` or `runInNewContext`, a Node.js built-in outside the list the runtime provides under `nodejs_compat`, a module the bundler cannot resolve, or an unguarded dynamic `require` of something the bundle left out. A dynamic load inside a `try` whose `catch` handles the failure is allowed and listed as `guardedRequires`.
-- **A Function that is too large.** More than 64 MiB uncompressed fails the build and names the largest modules. The gzip size is reported in `dependencies.json` for information.
+- **A Function that is too large.** More than 64 MiB uncompressed fails the build and names the largest modules. In the next release, a build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages) of the Function. The gzip size is reported in `dependencies.json` for information.
 - **Files that clash.** A file your app reads at run time under a name the Function already uses for a module of its own, such as `runtime.json`.
 - **Output outside the project.** A `distDir` outside the project directory, which no module name in the Function could reach (a static export excepted).
 
