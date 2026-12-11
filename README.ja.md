@@ -126,7 +126,7 @@ pnpm dev
 ```
 
 ```console
-  upwind 0.4.0 dev
+  upwind 0.5.0 dev
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
@@ -694,7 +694,7 @@ Issue での報告や質問、プルリクエストを歓迎します。途中�
 | **午後いっぱい** | エラーメッセージの改善、コードが防ぐ具体的な問題を説明するコメント、ドキュメントの修正など、小さなプルリクエストを歓迎します。                                                                                |
 | **継続的に**     | アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば教えてください。                                                                                                                         |
 
-Node 26（このリポジトリーでは 26.13.1）が必要です。Corepack が、リポジトリーで指定したバージョンの pnpm を取得します。
+Node 26（このリポジトリーでは 26.15.0）が必要です。Corepack が、リポジトリーで指定したバージョンの pnpm を取得します。
 
 ```bash
 npm install -g corepack@latest

@@ -26,6 +26,12 @@ export function inOrder(...parts: readonly string[]): Symptom {
   };
 }
 
+/** Whether a failure was thrown, by the first frame of its stack, at one of `lines` of `file`. */
+function thrownAt(message: string, file: string, lines: readonly string[]): boolean {
+  const frame = message.split('\n').find((line) => line.trimStart().startsWith('at '));
+  return frame !== undefined && lines.some((line) => frame.includes(`${file}:${line}:`));
+}
+
 /** What `x-vercel-cache` is expected to say, where a reading names no other value. */
 const CACHE_STATES: readonly string[] = ['HIT', 'MISS', 'PRERENDER'];
 
@@ -39,13 +45,35 @@ export function headerMissing(
   values: readonly string[] = CACHE_STATES,
 ): Symptom {
   return (message) => {
-    const thrownAt = message.split('\n').find((line) => line.trimStart().startsWith('at '));
     return (
       values.some((value) => message.includes(`Expected: "${value}"\nReceived: null\n`)) &&
-      thrownAt !== undefined &&
-      lines.some((line) => thrownAt.includes(`${file}:${line}:`))
+      thrownAt(message, file, lines)
     );
   };
+}
+
+/**
+ * What an Edge probe of `inject-instrumentation` received where the Node.js runtime's registrations
+ * share its global: the two entries expected, then the same two again, and no other change, thrown
+ * at one of `lines` of `file`.
+ */
+export function registrationsAddedUp(file: string, lines: readonly string[]): Symptom {
+  const diff = [
+    'Error: expect(received).toEqual(expected) // deep equality',
+    '',
+    '- Expected  - 0',
+    '+ Received  + 2',
+    '',
+    '  Object {',
+    '    "injected": Array [',
+    '      "first",',
+    '      "second",',
+    '+     "first",',
+    '+     "second",',
+    '    ],',
+    '',
+  ].join('\n');
+  return (message) => message.startsWith(diff) && thrownAt(message, file, lines);
 }
 
 /**

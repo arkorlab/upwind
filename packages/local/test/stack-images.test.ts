@@ -47,8 +47,8 @@ async function blobOf(blobs: string, bytes: Buffer, contentType: string): Promis
   return { sha256, byteLength: bytes.byteLength, contentType };
 }
 
-/** A build of one Function and one PNG, `/pixel.png`, with `next/image` configured. */
-async function writeBundle(dir: string): Promise<string> {
+/** A build of one Function and one PNG, `/pixel.png`, with `next/image` configured as `images`. */
+async function writeBundle(dir: string, images: ImagesConfig = IMAGES): Promise<string> {
   const blobs = path.join(dir, '.arkor/blobs');
   const bundleDir = path.dirname(blobs);
   await mkdir(blobs, { recursive: true });
@@ -66,7 +66,7 @@ async function writeBundle(dir: string): Promise<string> {
       trailingSlash: false,
       skipTrailingSlashRedirect: false,
       poweredByHeader: false,
-      images: IMAGES,
+      images,
     },
     routing: {
       beforeMiddleware: [],
@@ -105,10 +105,13 @@ async function writeBundle(dir: string): Promise<string> {
   return bundleDir;
 }
 
-/** What `/_next/image` answers for the PNG, asked by a browser that takes WebP. */
-async function optimized(stack: LocalStack): Promise<{ status: number; type: string | null }> {
+/** What the optimizer at `at` answers for the PNG, asked by a browser that takes WebP. */
+async function optimized(
+  stack: LocalStack,
+  at = '/_next/image',
+): Promise<{ status: number; type: string | null }> {
   const url = new URL(
-    `/_next/image?url=${encodeURIComponent('/pixel.png')}&w=${String(WIDTH)}&q=75`,
+    `${at}?url=${encodeURIComponent('/pixel.png')}&w=${String(WIDTH)}&q=75`,
     stack.url,
   );
   const response = await fetch(url, { headers: { accept: 'image/webp,image/*,*/*;q=0.8' } });
@@ -117,22 +120,38 @@ async function optimized(stack: LocalStack): Promise<{ status: number; type: str
 }
 
 describe("a stack's edge and its Images binding", () => {
-  const state: { dir?: string; transforming?: LocalStack; asItIs?: LocalStack } = {};
+  const state: {
+    dir?: string;
+    transforming?: LocalStack;
+    asItIs?: LocalStack;
+    advertising?: LocalStack;
+  } = {};
 
   beforeAll(async () => {
     const scripts = await bundleStackScripts();
     state.dir = await mkdtemp(path.join(tmpdir(), 'upwind-local-images-'));
     const bundleDir = await writeBundle(state.dir);
-    const [transforming, asItIs] = await Promise.all([
+    // `next/image` advertising a path of its own (`images.path`).
+    const advertisingDir = await writeBundle(path.join(state.dir, 'advertising'), {
+      ...IMAGES,
+      path: '/media/image',
+    });
+    const [transforming, asItIs, advertising] = await Promise.all([
       startStack({ bundleDir, scripts, images: true }),
       startStack({ bundleDir, scripts }),
+      startStack({ bundleDir: advertisingDir, scripts }),
     ]);
     state.transforming = transforming;
     state.asItIs = asItIs;
+    state.advertising = advertising;
   }, START_MS);
 
   afterAll(async () => {
-    await Promise.all([state.transforming?.dispose(), state.asItIs?.dispose()]);
+    await Promise.all([
+      state.transforming?.dispose(),
+      state.asItIs?.dispose(),
+      state.advertising?.dispose(),
+    ]);
     if (state.dir !== undefined) {
       await rm(state.dir, { recursive: true, force: true });
     }
@@ -154,4 +173,22 @@ describe("a stack's edge and its Images binding", () => {
 
     await expect(optimized(asItIs)).resolves.toStrictEqual({ status: 200, type: 'image/png' });
   });
+
+  /**
+   * `images.path` changes only the URL `next/image` advertises: Next.js keeps answering
+   * `/_next/image` itself, and the stack's edge answers both. Answered at the advertised path
+   * alone, `/_next/image` went to the Function (`docs-route-selection`).
+   */
+  it.each(['/_next/image', '/media/image'])(
+    'answers an image at %s where images.path advertises a path of its own',
+    async (at) => {
+      const { advertising } = state;
+      assert(advertising !== undefined, 'the stack started');
+
+      await expect(optimized(advertising, at)).resolves.toStrictEqual({
+        status: 200,
+        type: 'image/png',
+      });
+    },
+  );
 });
