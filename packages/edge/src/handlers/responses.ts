@@ -187,6 +187,19 @@ export function mergeScopedMiddlewareHeaders(
   scope: PassthroughResponseContext,
   excluded?: ReadonlySet<string>,
 ): void {
+  mergeMiddlewareResponseHeaders(target, scopedMiddlewareHeaders(added, scope, excluded));
+}
+
+/**
+ * What of a middleware's headers is merged onto an answer, scoped as `mergeScopedMiddlewareHeaders`
+ * scopes it: for a caller that lays the middleware's `Link` otherwise than ahead of the answer's own
+ * (`LinkLaying`, `mergeMiddlewareResponseHeaders`).
+ */
+export function scopedMiddlewareHeaders(
+  added: Headers,
+  scope: PassthroughResponseContext,
+  excluded?: ReadonlySet<string>,
+): Headers {
   const nominated = excluded?.has(CONNECTION_HEADER) === true ? undefined : nominatedBy(added);
   const scoped = new Headers();
   for (const [name, value] of added) {
@@ -203,7 +216,7 @@ export function mergeScopedMiddlewareHeaders(
       name === SET_COOKIE_HEADER ? rewriteSetCookieForPreview(value, scope) : value,
     );
   }
-  mergeMiddlewareResponseHeaders(target, scoped);
+  return scoped;
 }
 
 /**

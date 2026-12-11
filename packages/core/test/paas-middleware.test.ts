@@ -318,4 +318,50 @@ describe('mergeMiddlewareResponseHeaders', () => {
     expect(target.get('content-type')).toBe('text/html');
     expect(target.has('cache-control')).toBe(false);
   });
+
+  /**
+   * Next.js's router sets the middleware's `Link` before the page renders, and the page appends its
+   * own preloads after it (`router-server.ts`, `app-page-runtime.ts`): both go out, the
+   * middleware's first (`proxy-link-header-cache-revalidation`).
+   */
+  it('puts the middleware’s Link ahead of the answer’s own, not in its place', () => {
+    const alternate =
+      '</ru>; rel="alternate"; hreflang="ru", </en>; rel="alternate"; hreflang="en"';
+    const preload = '</_next/static/media/font.woff2>; rel=preload; as="font"; crossorigin=""';
+    const target = new Headers({ link: preload, 'x-robots-tag': 'all' });
+
+    mergeMiddlewareResponseHeaders(
+      target,
+      new Headers({ link: alternate, 'x-robots-tag': 'noindex' }),
+    );
+
+    expect(target.get('link')).toBe(`${alternate}, ${preload}`);
+    expect(target.get('x-robots-tag')).toBe('noindex');
+  });
+
+  it.each([
+    ['an answer with none', undefined, '</a>; rel=preload', '</a>; rel=preload'],
+    ['an empty one of the answer', '', '</a>; rel=preload', '</a>; rel=preload'],
+    ['an empty one of the middleware', '</b>; rel=preload', '', '</b>; rel=preload'],
+  ])('lays a Link over %s as the one that says something', (_, own, added, expected) => {
+    const target = new Headers(own === undefined ? {} : { link: own });
+
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: added }));
+
+    expect(target.get('link')).toBe(expected);
+  });
+
+  /** On another origin's answer an external rewrite proxied, where nothing is joined (`LinkLaying`). */
+  it.each([
+    ['over the one there', 'over', '</b>; rel=canonical', '</a>; rel=canonical'],
+    ['under the one there', 'under', '</b>; rel=canonical', '</b>; rel=canonical'],
+    ['under none', 'under', undefined, '</a>; rel=canonical'],
+    ['under an empty one', 'under', '', '</a>; rel=canonical'],
+  ] as const)('lays a Link %s', (_, laying, own, expected) => {
+    const target = new Headers(own === undefined ? {} : { link: own });
+
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: '</a>; rel=canonical' }), laying);
+
+    expect(target.get('link')).toBe(expected);
+  });
 });

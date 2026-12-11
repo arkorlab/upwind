@@ -5,6 +5,7 @@ import {
   HEADER_RULES_LEFT_HEADER,
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
+  mergeMiddlewareResponseHeaders,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
@@ -32,7 +33,7 @@ import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stripEdgeHeaders } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { laterHeaderRules, layConfiguredOver } from './configured-headers.ts';
+import { laterHeaderRules, layConfiguredOver, linkLayingOn } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
@@ -44,6 +45,7 @@ import {
   mergeScopedMiddlewareHeaders,
   nominatedBy,
   safeDiagnosticField,
+  scopedMiddlewareHeaders,
 } from './responses.ts';
 import {
   type Dispatched,
@@ -553,7 +555,9 @@ function layAfterMiddleware(
   // After the Worker's own, which may repeat the middleware's cookies as Next.js writes them back
   // (`splice/cookies.ts`): a browser keeps the last of a cookie set twice, and the middleware's is
   // the one it meant — a `Max-Age=0` that the copy before it lost, say.
-  mergeScopedMiddlewareHeaders(headers, middleware.responseHeaders, scope, later);
+  const scoped = scopedMiddlewareHeaders(middleware.responseHeaders, scope, later);
+  const laying = scoped.has('link') ? linkLayingOn(answer) : 'ahead';
+  mergeMiddlewareResponseHeaders(headers, scoped, laying);
   if (laterCookies !== undefined) {
     for (const cookie of laterCookies) headers.append('set-cookie', cookie);
   }
