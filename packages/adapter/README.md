@@ -494,12 +494,13 @@ to a function made there whose body is plain, and what the chain calls past that
 unless such a `catch` further on takes what it throws) — the `.wasm` the bundler resolved itself, each with the global the Function publishes it under — and the Function's
 modules, with what they weigh together before and after gzip. The audit (`auditFunction`), which
 each of a Function's bundles goes through, fails the build on a `require("vm")` or
-`runInNewContext` that survived, a built-in outside the list, a module the bundler could not
-resolve, or a use of the loader outside Next.js's own that the code does not guard; a guarded one
-fails in the Function into its own `catch`, as it does under Node.js with the module not installed
-— which is how `@protobufjs/inquire` loads `protobufjs`'s optional modules, and how TypeScript
-loads a compiler plugin. `auditFunctionSize` fails the build on a server bundle over the
-64 MiB limit, so that the build says so rather than the upload. That limit applies to the uncompressed bundle.
+`runInNewContext` that survived in its code — not in its text, so a page may say either — a built-in
+outside the list, a module the bundler could not resolve, or a use of the loader outside Next.js's
+own that the code does not guard; a guarded one fails in the Function into its own `catch`, as it
+does under Node.js with the module not installed — which is how `@protobufjs/inquire` loads
+`protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. `auditFunctionSize`
+fails the build on a server bundle over the 64 MiB limit, so that the build says so rather than the
+upload. That limit applies to the uncompressed bundle.
 
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
 gzipped figure in the record is informational. A server bundle

@@ -31,6 +31,7 @@ import {
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { bundleEdge, type EdgeEntry } from './edge.ts';
+import { forbiddenInChunks } from './forbidden-code.ts';
 import { functionSize } from './function-size.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import type { KeptMaps } from './kept-maps.ts';
@@ -237,6 +238,7 @@ async function bundleApp(
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
       dynamicLoads: dynamicLoadsInChunk(chunk),
+      forbidden: forbiddenInChunks([chunk]),
     },
     linked: sinks.linked,
     native: await native.retained(chunk),
