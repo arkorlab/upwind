@@ -4,7 +4,7 @@ sidebar: Overview
 description: What `@stayingupwind/sdk` gives an app — a D1 database, a KV namespace and an R2 bucket with nothing to configure — how it finds them locally and when deployed, and every subpath it exports.
 ---
 
-Upwind gives a Next.js app its own storage without a line of configuration: a D1 database, a KV namespace and an R2 bucket. `upwind dev` and `upwind build` run them on your machine, on the same runtime a deployment uses, and keep their data in `.upwind/`. A deployed Function publishes the storage its host attached. Your code reads both the same way, through `@stayingupwind/sdk`. This page explains how that works, what the SDK reads, and which part of it is in the release you can install today. Each kind of storage and each service has a page of its own.
+Upwind gives a Next.js app its own storage without a line of configuration: a D1 database, a KV namespace and an R2 bucket. `upwind dev` and `upwind build` run them on your machine, on the same runtime a deployment uses, and keep their data in `.upwind/`. A deployed Function publishes the storage its host attached. Your code reads both the same way, through `@stayingupwind/sdk`. This page explains how that works, what the SDK reads, and every subpath it exports. Each kind of storage and each service has a page of its own.
 
 ```tsx title="app/page.tsx"
 import db from '@stayingupwind/sdk/db';
@@ -29,7 +29,7 @@ There is no configuration file, no client to construct and no credentials anywhe
 ## Before you begin
 
 - **An app wired to Upwind.** Its `dev` script runs `upwind dev` and its `build` script runs `upwind build`. A plain `next dev` or `next build` publishes no storage. See [Quick start](/docs/get-started/quick-start) or [Add Upwind to an existing app](/docs/get-started/existing-app).
-- **Node.js 24 or later**, as for the rest of Upwind (24.10 or later from the next release).
+- **Node.js 24.10 or later**, as for the rest of Upwind.
 - **No account.** Local storage needs no Cloudflare account, no token and no network.
 
 Install the SDK in the app:
@@ -41,7 +41,7 @@ Install it at the same version as `upwind`. The SDK refuses to read storage publ
 :::prompt{title="Add Upwind storage to this app" description="Paste into a coding agent in an app that already runs `upwind dev`. It installs the SDK, adds a temporary route that reads and writes all three stores, checks it, and removes it."}
 Add Upwind's built-in storage to this Next.js app and prove it works.
 
-1. Check that `package.json` has `"dev": "upwind dev"` (or the 0.4.0 workaround, `"dev": "node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev"`) and `"build": "upwind build"`, and note the installed version of `upwind`. If the scripts are different, stop and tell me.
+1. Check that `package.json` has `"dev": "upwind dev"` and `"build": "upwind build"`, and note the installed version of `upwind`. If the scripts are different, stop and tell me.
 2. Install `@stayingupwind/sdk` as a dependency, at the same version as `upwind`, with the package manager this project already uses.
 3. Create a temporary `app/storage-check/route.ts` with a `GET` handler that:
    - calls `await connection()` from `next/server` first, so it runs at request time;
@@ -91,7 +91,7 @@ if (orders === undefined) {
 
 - **No name is matched and no name is special.** The count is the whole rule. That is what lets one rule serve a project that was handed a database without asking and a project that declared a single database of its own, under a name of its choosing.
 - **A named lookup never falls back.** `d1('ORDERS')` answers `undefined` when nothing is published under `ORDERS`, or when `ORDERS` is published as another kind of storage. It never quietly answers with some other database.
-- **The same rule applies to every default export**: `kv`, `blob`, `durableObject`, `ai` and, from the next release, `workflow`.
+- **The same rule applies to every default export**: `kv`, `blob`, `durableObject`, `ai` and `workflow`.
 
 | You have published                                      | `import db from '@stayingupwind/sdk/db'`         | `d1('NAME')`                           |
 | ------------------------------------------------------- | ------------------------------------------------ | -------------------------------------- |
@@ -162,15 +162,15 @@ export async function GET() {
 
 `type` is a plain string, because a newer publisher may publish a kind this SDK has never heard of. The kinds there are today:
 
-| `type`                     | What it is                        | Read it with                                                                      |
-| -------------------------- | --------------------------------- | --------------------------------------------------------------------------------- |
-| `d1`                       | A D1 database                     | `d1(name)`, `@stayingupwind/sdk/db`                                               |
-| `kv_namespace`             | A KV namespace                    | `kv(name)`, `@stayingupwind/sdk/kv`                                               |
-| `r2_bucket`                | An R2 bucket                      | `blob(name)`, `@stayingupwind/sdk/blob`                                           |
-| `durable_object_namespace` | A Durable Object namespace        | `durableObject(name)`, `@stayingupwind/sdk/durable-object`                        |
-| `ai`                       | A Workers AI inference capability | `ai(name)`, `@stayingupwind/sdk/ai`                                               |
-| `workflow`                 | A Cloudflare Workflow             | `workflow(name)`, `@stayingupwind/sdk/workflow` :badge[Next release]{tone="next"} |
-| `service`                  | A private service                 | `service(name)`, `@stayingupwind/sdk/service` :badge[Next release]{tone="next"}   |
+| `type`                     | What it is                        | Read it with                                               |
+| -------------------------- | --------------------------------- | ---------------------------------------------------------- |
+| `d1`                       | A D1 database                     | `d1(name)`, `@stayingupwind/sdk/db`                        |
+| `kv_namespace`             | A KV namespace                    | `kv(name)`, `@stayingupwind/sdk/kv`                        |
+| `r2_bucket`                | An R2 bucket                      | `blob(name)`, `@stayingupwind/sdk/blob`                    |
+| `durable_object_namespace` | A Durable Object namespace        | `durableObject(name)`, `@stayingupwind/sdk/durable-object` |
+| `ai`                       | A Workers AI inference capability | `ai(name)`, `@stayingupwind/sdk/ai`                        |
+| `workflow`                 | A Cloudflare Workflow             | `workflow(name)`, `@stayingupwind/sdk/workflow`            |
+| `service`                  | A private service                 | `service(name)`, `@stayingupwind/sdk/service`              |
 
 ## Types
 
@@ -251,8 +251,8 @@ export default async function Post({ params }: { params: Promise<{ slug: string 
 - **Pages are prerendered in one process.** A directory of storage belongs to one runtime at a time, so `upwind build` asks the adapter to render in one process (`experimental.cpus = 1`), and the build says so: `this build has the project's local storage in it, so its pages are rendered in one process`. A large app notices. If you set `experimental.cpus` yourself, your value stands, and a page that reads storage while it prerenders then fails in every process but one.
 - **A plain `next build` publishes nothing.** It still writes the same `.arkor/` bundle when `next.config` names the adapter. What it cannot do is prerender a page that reads storage, and the SDK says exactly that when it happens.
 - **On Vercel** (`VERCEL` is set), `upwind build` names no adapter and publishes no storage.
-- **The native Node.js target** (`upwind build --target=node`) :badge[Next release]{tone="next"} starts no local Cloudflare storage.
-- **`upwind deploy`'s own build** :badge[Next release]{tone="next"} publishes no storage while pages prerender, on purpose: a deployment's pages are never rendered from a development database.
+- **The native Node.js target** (`upwind build --target=node`) starts no local Cloudflare storage.
+- **`upwind deploy`'s own build** publishes no storage while pages prerender, on purpose: a deployment's pages are never rendered from a development database.
 
 :::caution[Prerendered pages are built from your local data]
 What `upwind build` prerenders is read from `.upwind/` on the machine that builds. If you deploy that bundle with a host that does not rebuild, its static pages show your development rows. When pages must show the deployed database's data, read it at request time: call `await connection()` from `next/server` before the first query, and put the component under `<Suspense>` so the rest of the page can still be prerendered.
@@ -280,7 +280,7 @@ export async function Orders() {
 
 Route Handlers that serve `POST`, and Server Actions, already run at request time.
 
-## Storage on deploy :badge[Next release]{tone="next"}
+## Storage on deploy
 
 `upwind deploy` gives an app only the storage its configuration names. Name each store in `deploy.storage`, in `upwind.config.ts` (or `upwind.jsonc`, `upwind.json`) beside `next.config`:
 
@@ -312,24 +312,21 @@ export default {
 
 ## Every subpath
 
-`@stayingupwind/sdk` is published on npm at **0.4.0**. Five of its subpaths are only on `main` and arrive with the next release; until then, importing them from the installed package fails to resolve.
+| Import                              | What it is                                                                                                                                                                                            | Page                                             |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `@stayingupwind/sdk`                | Every lookup by name — `d1`, `kv`, `blob`, `durableObject`, `ai`, `service`, `workflow` — and `published()`, plus the `AiInference`, `Published`, `PublishedResource` and `CloudflareWorkflow…` types | [Reference](/docs/reference/sdk)                 |
+| `@stayingupwind/sdk/db`             | The one D1 database (default), and `d1(name)`                                                                                                                                                         | [Database (D1)](/docs/storage/database)          |
+| `@stayingupwind/sdk/kv`             | The one KV namespace (default), and `kv(name)`                                                                                                                                                        | [Key-value (KV)](/docs/storage/kv)               |
+| `@stayingupwind/sdk/blob`           | The one R2 bucket (default), and `blob(name)`                                                                                                                                                         | [Object storage (R2)](/docs/storage/blob)        |
+| `@stayingupwind/sdk/ai`             | The one Workers AI binding (default), `ai(name)`, and the `AiInference` type                                                                                                                          | [Workers AI](/docs/storage/ai)                   |
+| `@stayingupwind/sdk/durable-object` | The one Durable Object namespace (default), and `durableObject(name)`                                                                                                                                 | [Durable Objects](/docs/storage/durable-objects) |
+| `@stayingupwind/sdk/workflow`       | The one Cloudflare Workflow (default), `workflow(name)`, and its types                                                                                                                                | [Workflows](/docs/storage/workflows)             |
+| `@stayingupwind/sdk/service`        | `service(name)`: a private service binding                                                                                                                                                            | [Private services](/docs/storage/services)       |
+| `@stayingupwind/sdk/logs`           | `setLogContext()`: your own identifiers on an invocation's runtime logs                                                                                                                               | [Observability](/docs/develop/observability)     |
+| `@stayingupwind/sdk/errors`         | `captureException()`: a caught browser exception sent to the host's reporter                                                                                                                          | [Observability](/docs/develop/observability)     |
+| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket()`: an existing Node.js WebSocket server in a Route Handler                                                                                                                      | [WebSockets](/docs/develop/websockets)           |
 
-| Import                              | What it is                                                                                                                                              | Release                           | Page                                                                             |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- |
-| `@stayingupwind/sdk`                | Every lookup by name — `d1`, `kv`, `blob`, `durableObject`, `ai` — and `published()`, plus the `AiInference`, `Published` and `PublishedResource` types | 0.4.0                             | [Reference](/docs/reference/sdk)                                                 |
-| `@stayingupwind/sdk`                | `service`, `workflow`, and the `CloudflareWorkflow…` types                                                                                              | :badge[Next release]{tone="next"} | [Private services](/docs/storage/services), [Workflows](/docs/storage/workflows) |
-| `@stayingupwind/sdk/db`             | The one D1 database (default), and `d1(name)`                                                                                                           | 0.4.0                             | [Database (D1)](/docs/storage/database)                                          |
-| `@stayingupwind/sdk/kv`             | The one KV namespace (default), and `kv(name)`                                                                                                          | 0.4.0                             | [Key-value (KV)](/docs/storage/kv)                                               |
-| `@stayingupwind/sdk/blob`           | The one R2 bucket (default), and `blob(name)`                                                                                                           | 0.4.0                             | [Object storage (R2)](/docs/storage/blob)                                        |
-| `@stayingupwind/sdk/ai`             | The one Workers AI binding (default), `ai(name)`, and the `AiInference` type                                                                            | 0.4.0                             | [Workers AI](/docs/storage/ai)                                                   |
-| `@stayingupwind/sdk/durable-object` | The one Durable Object namespace (default), and `durableObject(name)`                                                                                   | 0.4.0                             | [Durable Objects](/docs/storage/durable-objects)                                 |
-| `@stayingupwind/sdk/workflow`       | The one Cloudflare Workflow (default), `workflow(name)`, and its types                                                                                  | :badge[Next release]{tone="next"} | [Workflows](/docs/storage/workflows)                                             |
-| `@stayingupwind/sdk/service`        | `service(name)`: a private service binding                                                                                                              | :badge[Next release]{tone="next"} | [Private services](/docs/storage/services)                                       |
-| `@stayingupwind/sdk/logs`           | `setLogContext()`: your own identifiers on an invocation's runtime logs                                                                                 | :badge[Next release]{tone="next"} | [Observability](/docs/develop/observability)                                     |
-| `@stayingupwind/sdk/errors`         | `captureException()`: a caught browser exception sent to the host's reporter                                                                            | :badge[Next release]{tone="next"} | [Observability](/docs/develop/observability)                                     |
-| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket()`: an existing Node.js WebSocket server in a Route Handler                                                                        | :badge[Next release]{tone="next"} | [WebSockets](/docs/develop/websockets)                                           |
-
-Every entry point is side-effect free: importing one makes no request, starts no storage and adds no request-time lookup to a host. [Release status](/docs/resources/release-status) says how to try what is on `main` before it is released.
+Every entry point is side-effect free: importing one makes no request, starts no storage and adds no request-time lookup to a host.
 
 ## Troubleshooting
 

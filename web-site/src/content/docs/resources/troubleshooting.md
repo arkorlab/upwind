@@ -11,7 +11,7 @@ Three things answer most questions before you look anything up:
 
 - **Which package printed it.** Every message starts with its source: `create-upwind:`, `upwind:` (the CLI), or `@stayingupwind/adapter:` (the adapter, during `next build`). An error from `@stayingupwind/sdk` starts with the accessor you used, such as `` `db` ``, or with `@stayingupwind/sdk`. Anything else is Next.js, Node.js, or your own code.
 - **Which version you run.** Check `upwind --version`, and that `upwind`, `@stayingupwind/adapter` and any other `@stayingupwind/*` packages in the project are the same version. Mixed versions cause failures no single message can name. [Release status](/docs/resources/release-status) says what each version has.
-- **Whether the feature is released.** A page marked :badge[Next release]{tone="next"} describes `main`, not npm's 0.4.0. Following it on 0.4.0 fails with "unknown command", an unknown option, or an import that does not resolve.
+- **Whether your version has the feature.** This documentation describes the npm release, 0.5.0; a page marked :badge[Next release]{tone="next"} describes `main`, which is ahead of it. Following a page on an older version fails with "unknown command", an unknown option, or an import that does not resolve. [What changed from 0.4.0](/docs/resources/release-status#what-changed-from-040) lists what a 0.4.0 project lacks.
 
 :::prompt{title="Diagnose an Upwind error in this project" description="An agent reproduces the failure, finds the message on this page, applies the documented fix and verifies it."}
 This Next.js project uses Upwind, and something fails. Find the cause and fix it.
@@ -79,9 +79,9 @@ This is not an error. After the install, `create-upwind` asks the project's Next
 upwind: upwind: failed to bridge Next cache module file:///home/you/app/node_modules/@stayingupwind/adapter/dist/index.js: resource-cache-bridge: Next revalidateTag provider was not found
 ```
 
-**Cause.** A bug in `upwind` 0.4.0, in every project: the dev server's module hook takes the adapter's own bundle for one of Next.js's cache modules. It is fixed on `main`.
+**Cause.** A bug in `upwind` 0.4.0, in every project: the dev server's module hook takes the adapter's own bundle for one of Next.js's cache modules. 0.5.0 fixes it.
 
-**Fix.** Until the next release, start `upwind dev` with the adapter already loaded. Set the `dev` script to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev`. [`upwind dev` stops at start in 0.4.0](/docs/resources/release-status#upwind-dev-stops-at-start-in-040) explains it in full.
+**Fix.** Upgrade every Upwind package to 0.5.0. If the project's `dev` script was changed to work around this — `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` — set it back to `upwind dev`. See [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
 
 ### Next.js is not installed
 
@@ -107,12 +107,12 @@ upwind: Unknown option '--turbopack'. To specify a positional argument starting 
 
 Other argument errors:
 
-| Message                                                                           | Fix                                                                                                                |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| ``upwind: a port has to be a whole number from 0 to 65535, and `<value>` is not`` | Pass a number to `--port`, or fix `PORT` in the environment, which is read when `--port` is not given              |
-| `upwind: Option '-p, --port <value>' argument missing`                            | Give `--port` a value                                                                                              |
-| ``upwind: `upwind dev` takes at most one directory, and was given <n>``           | Pass one directory. Any stray word on the command line counts as a directory                                       |
-| ``upwind: unknown command `<name>`; the commands are `dev` and `build` ``         | On 0.4.0 there are two commands. The others are in the next release — see [below](#commands-from-the-next-release) |
+| Message                                                                                                                                       | Fix                                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``upwind: a port has to be a whole number from 0 to 65535, and `<value>` is not``                                                             | Pass a number to `--port`, or fix `PORT` in the environment, which is read when `--port` is not given                                               |
+| `upwind: Option '-p, --port <value>' argument missing`                                                                                        | Give `--port` a value                                                                                                                               |
+| ``upwind: `upwind dev` takes at most one directory, and was given <n>``                                                                       | Pass one directory. Any stray word on the command line counts as a directory                                                                        |
+| ``upwind: unknown command `<name>`; the commands are `dev`, `build`, `start`, `preview`, `deploy`, `deployments`, `rollback` and `destroy` `` | Use one of the eight. On 0.4.0 the message names only `dev` and `build`, the two commands that release has — see [below](#preview-deploy-and-start) |
 
 ### The port moves
 
@@ -152,17 +152,17 @@ upwind: cannot watch <path>, so changes to the watched config or class sources w
 upwind: upwind: this Next.js devtools restart module has an unsupported exit contract
 ```
 
-**Cause.** `upwind dev` hooks a few internal modules of Next.js — here, how the dev overlay's "restart server" button ends the process — and this Next.js version changed one. The dev server stops as Next.js starts, and the exit code is `1`. The next release adds two more checks of the same kind, whose messages read `this Next.js router has an unsupported middleware rewrite contract` and `this Next.js <module> has an unsupported WebSocket contract`.
+**Cause.** `upwind dev` hooks a few internal modules of Next.js — here, how the dev overlay's "restart server" button ends the process — and this Next.js version changed one. The dev server stops as Next.js starts, and the exit code is `1`. Two more checks of the same kind read `this Next.js router has an unsupported middleware rewrite contract` and `this Next.js <module> has an unsupported WebSocket contract`.
 
 **Fix.** The Next.js version is newer or older than what this Upwind release knows. Use a Next.js the release supports (`>=16.2.0 <17`), and upgrade Upwind when a new Next.js minor version comes out. [Report it](https://github.com/arkorlab/upwind/issues/new) if it happens on a supported version.
 
 ### Security warning on start
 
 ```text nocopy
-upwind: Next.js 16.4.0 is older than 16.4.1, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/nextjs-security-update-october-14-2026
+upwind: Next.js 16.4.4 is older than 16.4.5, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/november-2026-security-release
 ```
 
-**Cause.** The installed Next.js predates the newest security release Upwind knows of. In 0.4.0 that is 16.4.1; the next release knows of 16.4.5. The versions above are an example.
+**Cause.** The installed Next.js predates the newest security release Upwind knows of, 16.4.5. The installed version above is an example.
 
 **Fix.** Upgrade `next`. The server runs either way; the warning repeats until you do.
 
@@ -306,17 +306,20 @@ The general forms are:
 
 **Cause.** Where Next.js's Adapter API is not enough, the adapter rewrites parts of Next.js's own output, and it insists on finding exactly what it rewrites. This Next.js is shaped differently from every release the adapter knows: a release newer than the adapter, a canary, or a version outside the supported range.
 
-**The most common case is Next.js 16.5 with Upwind 0.4.0** — the `load-manifest` message above. The 0.4.0 adapter cannot build 16.5, although its peer range lets npm install it. A project made by `create-upwind` 0.4.0 gets 16.5 too, because it asks for `^16.4.2`.
+**The most common case is Next.js 16.5 with Upwind 0.4.0** — the `load-manifest` message above. The 0.4.0 adapter cannot build 16.5, although its peer range lets npm install it, and a project made by `create-upwind` 0.4.0 gets 16.5, because it asks for `^16.4.2`.
 
-**Fix.** On 0.4.0, pin `next` to a 16.4 release in `package.json` — `"next": "16.4.5"` — and install again; the next release builds 16.5. See [Release status](/docs/resources/release-status#nextjs-165-and-the-040-adapter). Otherwise, use a Next.js in `>=16.2.0 <17`. If yours is in range and the adapter is the newest release, [open an issue](https://github.com/arkorlab/upwind/issues/new) with the Next.js version.
+**Fix.** On 0.4.0, upgrade every Upwind package to 0.5.0, which builds 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040). Otherwise, use a Next.js in `>=16.2.0 <17`. If yours is in range and the adapter is the newest release, [open an issue](https://github.com/arkorlab/upwind/issues/new) with the Next.js version.
 
 ### Webpack
 
 ```text nocopy
-@stayingupwind/adapter: only Turbopack builds are supported (no server runtime chunk found)
+@stayingupwind/adapter: no supported Turbopack or Webpack server runtime found
+@stayingupwind/adapter: found both Turbopack and Webpack server runtimes; clean the build output
 ```
 
-**Cause.** On 0.4.0, a `next build --webpack` with server-rendered routes. **Fix.** Build with Turbopack, Next.js 16's default. A static export builds with either. Webpack server builds are experimental in the next release; see [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+**Cause.** The first: the build output has neither bundler's server runtime where the adapter looks for it, which happens with a Next.js the adapter does not know. The second: `.next/` holds the output of a Turbopack build and a webpack build at once. **Fix.** For the first, use a Next.js in the supported range. For the second, delete `.next/` and build again. Webpack builds of server-rendered routes are experimental; see [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+
+On 0.4.0, a `next build --webpack` with server-rendered routes fails with `only Turbopack builds are supported (no server runtime chunk found)`: build with Turbopack, or upgrade to 0.5.0.
 
 ### The Function would not run
 
@@ -427,17 +430,15 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 | `node:vm.<name> cannot run on workerd, which evaluates no code at run time; the Workflow SDK's workflows run on its QuickJS engine (WORKFLOW_VM=quickjs)` | Something reached `node:vm` in a Function. Under the Workflow SDK, its QuickJS engine is the one that runs on Workers                                                                                  |
 | A page or route answers `500` in the deployment but not under `upwind dev`                                                                                | Read the Function's logs on your host. Code that relies on a writable disk, a long-lived process, or native modules works in development and not in a Function. See [Runtimes](/docs/develop/runtimes) |
 
-## Commands from the next release :badge[Next release]{tone="next"}
+## Preview, deploy and start
 
-On 0.4.0, every one of these fails before it starts:
+On 0.4.0, `upwind preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start` fail before they start, because that release has none of them:
 
 ```text nocopy
 upwind: unknown command `deploy`; the commands are `dev` and `build`
 ```
 
-**Cause.** `upwind preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start` are on `main`, not in 0.4.0. **Fix.** Wait for the next release, or [try `main`](/docs/resources/release-status#try-main-before-the-release). On `main`, the unknown-command message lists all eight commands.
-
-Messages these commands print on `main`:
+Upgrade every Upwind package to 0.5.0. Messages these commands print:
 
 | Message                                                                                                                   | Cause and fix                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -73,7 +73,7 @@ export class Counter extends DurableObject<Env> {
 
 - **It is bundled on its own**, apart from every Next.js Function, into a small Worker of its own. Nothing of Next.js is in it, and nothing of it is in your app's Functions.
 - **Storage is SQLite.** Every namespace is created with SQLite storage: `this.ctx.storage.sql`, and the key-value methods `this.ctx.storage.get` and `put`, both work.
-- **What it may import.** Anything your project can bundle, `cloudflare:*` modules, and Node.js built-ins (the class runs with `nodejs_compat`; a `require()` of a built-in becomes an import of it). An imported `.wasm` file travels with it as a compiled WebAssembly module. The bare specifier `server-only` is an empty module in the class's bundle, as in Next.js's server bundles; that is in the next release.
+- **What it may import.** Anything your project can bundle, `cloudflare:*` modules, and Node.js built-ins (the class runs with `nodejs_compat`; a `require()` of a built-in becomes an import of it). An imported `.wasm` file travels with it as a compiled WebAssembly module. The bare specifier `server-only` is an empty module in the class's bundle, as in Next.js's server bundles.
 - **Its `env`** is what the host binds. Locally, it is the same storage your app sees — `env.UPWIND_D1`, `env.UPWIND_KV`, `env.UPWIND_R2`, the other registered namespaces, and any local Workers AI binding — so an object and a route read the same rows.
 - **Never import it as a value from Next.js code.** Use `import type`, as above. A value import would pull a module that imports `cloudflare:workers` into your app's bundle.
 
@@ -95,7 +95,7 @@ A registration names one class:
 | `module`             | Relative to the project directory, at most 1024 characters: no leading `/`, no `\`, no `:`, no `.` or `..` segment, no empty segment. It must resolve to a file inside the project, symbolic links followed. | The module that exports the class.                                                                                             |
 | `className`          | `^[A-Za-z_$][\w$]*$`, at most 128 characters, not `default`.                                                                                                                                                 | The named export. Default exports are not accepted.                                                                            |
 | `definitionRevision` | Optional positive integer.                                                                                                                                                                                   | A host's own revision of the definition, copied into the build unchanged. It changes nothing about the class or the namespace. |
-| `container`          | Optional.                                                                                                                                                                                                    | A Container the object runs. See [Containers](/docs/storage/containers). In the next release.                                  |
+| `container`          | Optional.                                                                                                                                                                                                    | A Container the object runs. See [Containers](/docs/storage/containers).                                                       |
 
 A project has at most 10 registrations.
 
@@ -110,10 +110,6 @@ UPWIND_DURABLE_OBJECTS='[{"name":"COUNTERS","module":"src/objects/counter.ts","c
 - **Both commands read it.** `upwind dev` and `upwind build` run each class locally; `upwind build` (and any `next build` with the adapter) also builds each class into the deployment bundle.
 - **Put it in the command's environment, not in `.env`.** Local storage starts before Next.js loads `.env` files.
 - **Changing it needs a restart** of `upwind dev`. Editing a class, or anything it imports, restarts the dev server by itself.
-
-:::caution[`upwind build` 0.4.0 does not run local Durable Objects]
-In 0.4.0, `upwind build` builds each class into the bundle but cannot run them while pages prerender: it prints `upwind: could not prepare a local Durable Object; other local resources remain available:` and `upwind: failed to bridge Next cache module …: resource-cache-bridge: Next revalidateTag provider was not found`, and `durableObject()` answers `undefined` there. It is the bug behind [`upwind dev` stopping at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040), fixed on `main`, and the same preload works around it: put `NODE_OPTIONS='--import @stayingupwind/adapter'` in the build's environment beside `UPWIND_DURABLE_OBJECTS`.
-:::
 
 ### For a host
 
@@ -205,14 +201,14 @@ Route Handlers answering `POST` and Server Actions already run at request time.
 
 ## Where they run
 
-| Where                                                          | Durable Objects                                                                                                                                                              |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev` and `upwind build`                                | Run locally, from `UPWIND_DURABLE_OBJECTS`.                                                                                                                                  |
-| A host that registers them                                     | Run by the host, from its registrations. Placement, isolation, retention, updates and removal are the host's: read its documentation for deploys and rollbacks.              |
-| `upwind preview` :badge[Next release]{tone="next"}             | Refused: `<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`.                                                                       |
-| `upwind deploy` :badge[Next release]{tone="next"}              | Refused: `the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`. Build without `UPWIND_DURABLE_OBJECTS` to deploy the rest. |
-| `upwind build --target=node` :badge[Next release]{tone="next"} | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                              |
-| Vercel                                                         | Not available.                                                                                                                                                               |
+| Where                           | Durable Objects                                                                                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev` and `upwind build` | Run locally, from `UPWIND_DURABLE_OBJECTS`.                                                                                                                                  |
+| A host that registers them      | Run by the host, from its registrations. Placement, isolation, retention, updates and removal are the host's: read its documentation for deploys and rollbacks.              |
+| `upwind preview`                | Refused: `<deployment> has Durable Objects of its own (COUNTERS), and a local stack runs none for it`.                                                                       |
+| `upwind deploy`                 | Refused: `the build has Durable Objects of its own (COUNTERS), which a self-hosted deployment does not bind yet`. Build without `UPWIND_DURABLE_OBJECTS` to deploy the rest. |
+| `upwind build --target=node`    | Refused: `@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`.                                              |
+| Vercel                          | Not available.                                                                                                                                                               |
 
 ## Limits
 
@@ -244,7 +240,7 @@ Everything else — requests per object, storage per object, CPU time — is Clo
 ## Related
 
 ::::cards
-:::card{title="Containers" href="/docs/storage/containers" badge="Next release"}
+:::card{title="Containers" href="/docs/storage/containers"}
 Run a container image behind a Durable Object.
 :::
 

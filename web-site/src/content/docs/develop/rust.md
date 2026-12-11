@@ -2,14 +2,9 @@
 title: Rust Route Handlers
 sidebar: Rust Route Handlers
 description: Write an App Router Route Handler in Rust — `app/**/route.rs` — compiled to WebAssembly by the adapter and run on Cloudflare Workers.
-status: next-release
 ---
 
 A Rust Route Handler is an App Router Route Handler written in Rust: a `route.rs` where you would put a `route.ts`. The adapter compiles it with Cargo and `wasm-bindgen` while Next.js loads its configuration, hands Next.js a small JavaScript wrapper in its place, and the deployment runs the compiled WebAssembly in a Worker. This page is for anyone who wants a CPU-heavy or Rust-native piece of an app — parsing, image or document generation, cryptography, a crate you already trust — behind a URL of the same Next.js app.
-
-:::note[Not in the 0.4.0 release]
-Rust Route Handlers are on `main` and ship with the next release. The 0.4.0 adapter knows nothing of `route.rs`, and Next.js does not route a `.rs` file by itself, so under 0.4.0 the file is ignored and its URL answers `404`. [Try it before the release](#try-it-before-the-release) says how to use it from a checkout today.
-:::
 
 ## How it works
 
@@ -22,8 +17,7 @@ Because the wrapper is a real Route Handler, everything in front of it is unchan
 
 ## Before you begin
 
-- **Upwind from `main`.** The adapter has to be a build that includes `packages/adapter/src/rust-routes/`. See [Try it before the release](#try-it-before-the-release).
-- **The adapter loaded in development too.** `upwind dev` names the installed adapter for Next.js by itself. Under a plain `next dev`, `next.config` has to set `adapterPath`.
+- **The adapter loaded in development as well as in the build.** `upwind dev` names the installed adapter for Next.js by itself. Under a plain `next dev`, `next.config` has to set `adapterPath`.
 - **Next.js 16.2 or later 16.x**, the range the adapter supports. The repository's tests build Rust routes with Next.js 16.5.0 and 16.5.1, with Turbopack and with Webpack.
 - **Rust 1.85 or later** through rustup, with the `wasm32-unknown-unknown` target. The handler crate uses the Rust 2024 edition, which arrived in 1.85.
 - **The `wasm-bindgen` CLI, version 0.2.130.** Installing it with `cargo install --locked` needs Rust 1.88 or later. It must be the same version as the `wasm-bindgen` crate the handler links, which Upwind pins to `=0.2.130`.
@@ -39,7 +33,7 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 :::prompt{title="Add a Rust Route Handler" description="Paste into a coding agent at the root of a Next.js app that uses Upwind."}
 Add a Rust Route Handler to this Next.js app, served by Upwind.
 
-1. Check that the adapter this app builds with supports Rust routes: the file `src/rust-routes/compiler.ts` must exist in it — in `node_modules/@stayingupwind/adapter/`, or in the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into. If it does not, stop and tell me: Rust Route Handlers are not in the 0.4.0 release, and the adapter has to come from a build of Upwind's `main` branch.
+1. Check that the adapter this app builds with supports Rust routes: the file `src/rust-routes/compiler.ts` must exist in it — in `node_modules/@stayingupwind/adapter/`, or in the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into. If it does not, stop and tell me: the adapter is too old to have Rust support.
 2. Check the toolchain and stop with what is missing if any check fails: `rustc --version` prints 1.85 or later; `rustup target list --installed` lists `wasm32-unknown-unknown` (add it with `rustup target add wasm32-unknown-unknown`); `wasm-bindgen --version` prints 0.2.130 (install it with `cargo install --locked --version 0.2.130 wasm-bindgen-cli`, which needs Rust 1.88 or later).
 3. Create `app/api/hello/[name]/route.rs` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly this content, and no `Cargo.toml` beside it:
 
@@ -330,7 +324,7 @@ When the adapter replaces or removes a `route.upwind-rust.js`, it keeps the prev
 | wasm-bindgen reports a schema or version mismatch                        | The CLI and the `wasm-bindgen` crate differ. Install CLI 0.2.130 and pin the crate to `=0.2.130`.                              |
 | `Cargo input links kept changing during compilation`                     | A symlink among Cargo's inputs kept changing target during the build. Stop whatever rewrites it and build again.               |
 | `Rust sources kept changing during failed builds …`                      | See [Local development](#local-development): a failing build writes into its own inputs.                                       |
-| The URL answers `404`                                                    | The adapter in use has no Rust support (0.4.0), the file is in a private folder, or it is not named `route.rs`.                |
+| The URL answers `404`                                                    | No adapter with Rust support is in use, the file is in a private folder, or it is not named `route.rs`.                        |
 
 ## A complete example
 
@@ -460,23 +454,10 @@ x-rust-arch: wasm32
 
 Ordinary `#[cfg(test)]` unit tests in `route.rs` run on the host with `cargo test --manifest-path app/api/palette/Cargo.toml`; they never reach the Wasm build, which compiles only the library.
 
-## Try it before the release
-
-Until the next release, use the adapter from a checkout of the repository, as the examples do:
-
-```sh
-git clone https://github.com/arkorlab/upwind.git
-cd upwind
-pnpm install --frozen-lockfile
-pnpm --filter @stayingupwind/adapter build
-```
-
-Then point your app's `next.config` at the built adapter — `adapterPath: '/path/to/upwind/packages/adapter/dist/index.js'` — or set `NEXT_ADAPTER_PATH` to that file for one command, and run `next dev` and `next build`. The variable counts only where `next.config` sets no `adapterPath` of its own or lets the variable win (`adapterPath: process.env.NEXT_ADAPTER_PATH || …`); a project made by `create-upwind` names its installed adapter there, which outranks the variable. The quickest way to see a Rust route work end to end is the example itself: `cd examples/next-rust && pnpm install --frozen-lockfile && pnpm dev`. [Contributing](/docs/resources/contributing) has the rest of the development setup.
-
 ## Related
 
 ::::cards
-:::card{title="Go Route Handlers" href="/docs/develop/go" badge="Next release"}
+:::card{title="Go Route Handlers" href="/docs/develop/go"}
 The same idea for Go: `route.go`, compiled for `js/wasm` and run in a Worker of its own.
 :::
 

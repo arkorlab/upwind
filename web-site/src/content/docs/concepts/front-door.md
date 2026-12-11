@@ -40,13 +40,13 @@ What changes is only what surrounds Next.js:
 Every request that is not for `/__upwind` waits for Next.js to be ready. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`, rather than left hanging.
 
 ```console nocopy
-  upwind 0.4.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  upwind 0.5.0 dev
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 47ms
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.1 ready in 1127ms
 ```
 
 The two lines between come from Next.js as it loads `next.config`.
@@ -74,10 +74,10 @@ Every answer is JSON, pretty-printed, with these headers:
 ```console
 $ curl -s http://localhost:3000/__upwind
 {
-  "upwind": "0.4.0",
-  "next": "16.4.5",
+  "upwind": "0.5.0",
+  "next": "16.5.1",
   "ready": true,
-  "address": "http://localhost:3000",
+  "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/my-app",
   "adapter": "/home/you/my-app/node_modules/@stayingupwind/adapter/dist/index.js",
@@ -149,12 +149,7 @@ These rules apply only to `/__upwind`. Your app is Next.js's to answer, under wh
 
 ### Who can reach the port
 
-| Release                                        | `upwind dev` listens on, by default | The banner shows        |
-| ---------------------------------------------- | ----------------------------------- | ----------------------- |
-| 0.4.0                                          | Every interface, as `next dev` does | `http://localhost:3000` |
-| Next release :badge[Next release]{tone="next"} | `127.0.0.1` only                    | `http://127.0.0.1:3000` |
-
-On 0.4.0, anyone who can reach your machine's port 3000 can reach `/__upwind` through an IP address, which is a trusted name. Pass `-H localhost` (or `-H 127.0.0.1`) to keep the server to this machine. `-H 0.0.0.0` opens it to the network on either release.
+By default `upwind dev` listens on `127.0.0.1` only, not on every interface as `next dev` does, so nothing but this machine can reach the port, and the banner shows `http://127.0.0.1:3000`. `-H 0.0.0.0` opens it to the network, and then anyone who can reach your machine's port 3000 can reach `/__upwind` through an IP address, which is a trusted name.
 
 ## Which paths are `/__upwind`
 
@@ -219,7 +214,7 @@ In each case the front door still answers `/__upwind` first. What is lost is onl
 | Has a user name or password   | `… cannot carry credentials: "…"`                                                     |
 | An IPv6 address               | `… cannot be an IPv6 address, because Next.js cannot compile one into a rewrite: "…"` |
 
-## `/__upwind` on a deployment :badge[Next release]{tone="next"}
+## `/__upwind` on a deployment
 
 A deployed app has no front door, but the prefix is still the platform's. The edge that `upwind deploy` puts on your account answers one path itself, `/__upwind/deployment`, before the deployment is asked. A deploy uses it to check that a new edge version serves the deployment it was uploaded for, before giving it any traffic:
 
@@ -236,10 +231,7 @@ It is answered with `cache-control: no-store`. Every other request goes on to th
 
 ## WebSocket upgrades
 
-The front door never answers a WebSocket. Every upgrade goes to Next.js's own upgrade listener on the same server.
-
-- **In 0.4.0**, that listener is what Hot Module Replacement and the error overlay speak over, and nothing else.
-- **In the next release** :badge[Next release]{tone="next"}, upgrades that are not Next.js's own HMR then run through your app's routing — `proxy.ts`, rewrites, headers, cookies — to a WebSocket Route Handler. Accepted connections close when the dev server stops or restarts. See [WebSockets](/docs/develop/websockets).
+The front door never answers a WebSocket. Every upgrade goes to Next.js's own upgrade listener on the same server, which is what Hot Module Replacement and the error overlay speak over. Upgrades that are not Next.js's own HMR then run through your app's routing — `proxy.ts`, rewrites, headers, cookies — to a WebSocket Route Handler. Accepted connections close when the dev server stops or restarts. See [WebSockets](/docs/develop/websockets).
 
 ## Restarts
 
@@ -255,13 +247,13 @@ A `next.config` that no longer loads ends the run instead of restarting it.
 
 ## Ports, host names and flags
 
-| Flag                              | Default                                             | What it does                                                                                                                                                                |
-| --------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[directory]`                     | `.`                                                 | The project to run                                                                                                                                                          |
-| `-p`, `--port <port>`             | `$PORT`, else `3000`                                | The port. Digits only, `0` to `65535`. If it is in use, the next port is tried, up to 10 times: `upwind: port 3000 is in use, trying 3001 instead`                          |
-| `-H`, `--hostname <host>`         | Every interface (0.4.0); `127.0.0.1` (next release) | The address to bind. `[::1]`, as copied from a browser, is accepted                                                                                                         |
-| `--remote-ai`                     | Off                                                 | Use real Workers AI on your Cloudflare account, with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Without it there is no local AI: a call gives a clear opt-in error |
-| `-v`, `--version`, `-h`, `--help` | —                                                   | Print the version, or the usage                                                                                                                                             |
+| Flag                              | Default              | What it does                                                                                                                                                                |
+| --------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[directory]`                     | `.`                  | The project to run                                                                                                                                                          |
+| `-p`, `--port <port>`             | `$PORT`, else `3000` | The port. Digits only, `0` to `65535`. If it is in use, the next port is tried, up to 10 times: `upwind: port 3000 is in use, trying 3001 instead`                          |
+| `-H`, `--hostname <host>`         | `127.0.0.1`          | The address to bind. `[::1]`, as copied from a browser, is accepted                                                                                                         |
+| `--remote-ai`                     | Off                  | Use real Workers AI on your Cloudflare account, with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Without it there is no local AI: a call gives a clear opt-in error |
+| `-v`, `--version`, `-h`, `--help` | —                    | Print the version, or the usage                                                                                                                                             |
 
 `next dev`'s other flags — `--experimental-https`, `--inspect`, `--turbopack`, `--webpack` — are refused, not quietly ignored. The [CLI reference](/docs/reference/cli) lists every command and flag.
 
@@ -293,7 +285,7 @@ Where the front door fits among the adapter, the runtime and the edge.
 Every command and flag of `upwind`.
 :::
 
-:::card{title="WebSockets" href="/docs/develop/websockets" badge="Next release"}
+:::card{title="WebSockets" href="/docs/develop/websockets"}
 WebSocket Route Handlers in development and on Workers.
 :::
 ::::

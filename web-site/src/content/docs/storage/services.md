@@ -1,7 +1,6 @@
 ---
 title: Private services
 sidebar: Private services
-status: next-release
 description: Call a private service your host publishes to the app — `service(name)` from `@stayingupwind/sdk/service`, a native `Fetcher` reached without the public Internet.
 ---
 
@@ -27,12 +26,10 @@ export async function GET(request: Request) {
 }
 ```
 
-This is in the next release: the published `@stayingupwind/sdk` 0.4.0 has neither `service()` nor the `@stayingupwind/sdk/service` subpath. To try it now, build the packages from the repository as described in [Contributing](/docs/resources/contributing).
-
 ## Before you begin
 
 - **A host that publishes services**, and the binding name it publishes each under. Which services exist, who may call them, and which version answers are the host's to decide; read its documentation.
-- **`@stayingupwind/sdk`** from a build that has `service()`:
+- **`@stayingupwind/sdk`**, from the same release as `upwind`:
 
   ::pm{type="install" pkg="@stayingupwind/sdk"}
 
@@ -42,7 +39,7 @@ This is in the next release: the published `@stayingupwind/sdk` 0.4.0 has neithe
 :::prompt{title="Call a private service" description="Paste into a coding agent in an Upwind app that has sign-in and whose host publishes a service. It adds a Route Handler that answers only signed-in users, asks the service for that user's data only, and degrades cleanly where the service is not published."}
 Add a Route Handler to this Upwind app that calls a private service the host publishes as `ORDERS` (replace with the binding name I give you if different). The binding lets the app call the service; it does not say who is asking, so the route must.
 
-1. Confirm `@stayingupwind/sdk` is installed and that `@stayingupwind/sdk/service` resolves; stop and tell me if it does not (it is not in the 0.4.0 release). Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first.
+1. Confirm `@stayingupwind/sdk` is installed and that `@stayingupwind/sdk/service` resolves; stop and tell me if it does not. Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first.
 2. Create `app/api/orders/route.ts` with a `GET` that, in this order: answers 401 when `await auth.api.getSession({ headers: request.headers })` is `null`; calls `service('ORDERS')` from `@stayingupwind/sdk/service` and, when it is `undefined`, answers 503 with a JSON body `{ "error": "orders service unavailable" }`; then builds `new URL('/orders', request.url)`, sets its `customer` search parameter to `session.user.id` (change the name to the one the service expects, and ask me if you cannot tell), calls `orders.fetch(url.href)`, and returns its response as it is, cast `as unknown as Response` (Cloudflare's `Response` type is not the DOM's that `next build` checks a Route Handler against).
 3. Pass none of the visitor's query string or headers through to the service. Keep the URL passed to `fetch` fully qualified, and send no credentials of your own to the service.
 4. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, and fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables). Then fetch `http://localhost:3000/api/orders` without signing in and confirm it answers 401. Stop the server.
@@ -156,7 +153,7 @@ A host publishes a service the way it publishes storage: an entry `{ type: 'serv
 | You see                                           | Why                                                                                                                         | Fix                                                                        |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `service('ORDERS')` is `undefined`                | Nothing is published under that name here: local development, `upwind deploy`, a typo, or a host that has not published it. | Check the name with your host, and keep a fallback for where it is absent. |
-| `Cannot find module '@stayingupwind/sdk/service'` | The installed SDK is 0.4.0.                                                                                                 | Build the packages from the repository, or wait for the next release.      |
+| `Cannot find module '@stayingupwind/sdk/service'` | The installed SDK is 0.4.0 or older, which has no `service()`.                                                              | Upgrade it, with `upwind` and the adapter, to the same current version.    |
 | `TypeError` about an invalid URL from `fetch`     | A relative URL was passed.                                                                                                  | Pass an absolute URL, such as `new URL('/path', request.url).href`.        |
 | `invalid Node service URL`                        | A non-HTTP URL in a Node.js Container Function.                                                                             | Use an `http:` or `https:` URL.                                            |
 

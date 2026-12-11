@@ -9,7 +9,6 @@ An Upwind app logs the way a Next.js app logs: `console.log` in server code, Nex
 ## Before you begin
 
 - Decide where you need to read logs: on your machine (`upwind dev`, `upwind preview`) or from a deployment (the Cloudflare dashboard).
-- Know your release. `deploy.logs`, `upwind preview`, `@stayingupwind/sdk/logs` and `@stayingupwind/sdk/errors` are in the next release. In 0.4.0, the release on npm, logs are what Next.js prints under `upwind dev` and `upwind build`.
 
 :::prompt{title="Report every server error with request context" description="Paste into a coding agent in your Upwind project. It adds an instrumentation.ts onRequestError hook that logs one structured line per error, and checks it in development."}
 Add server-side error logging to this Next.js app that works in Upwind's Cloudflare Functions.
@@ -33,17 +32,15 @@ Do not change other routes, `next.config.*` or dependencies. Report the final co
 | `upwind deploy` (Cloudflare) | Each Function's Worker logs          | —                                 | The Function's and the edge's Worker logs       |
 | `upwind start` (Node.js)     | The server's stdout and stderr       | —                                 | The server's stdout and stderr                  |
 
-`upwind preview`, `upwind deploy` and `upwind start` are in the next release.
-
 ### In development
 
 `upwind dev` runs your project's own Next.js in the same process, so everything `next dev` prints is printed: the compile messages, the request log, your `console.*` output, and errors with their stacks, mapped to your source by Next.js. The error overlay in the browser shows the same errors. Upwind's own lines start with `upwind:`. See [The dev server](/docs/develop/dev-server).
 
-### In a preview :badge[Next release]{tone="next"}
+### In a preview
 
 `upwind preview` runs the built Functions, the edge and the runtime cache under Miniflare, and prints what every Worker logs to the terminal, your Functions' `console.*` included. Use it to see what a deployment will log, from the bundle that will be deployed. Errors are not mapped to your source: the stacks point into the bundled code. See [Preview](/docs/deploy/preview).
 
-### In a deployment :badge[Next release]{tone="next"}
+### In a deployment
 
 On Cloudflare, each Function is a Worker named `<project>-<deployment>-app` (and `-app-2`… in a split build, `-mw` for the middleware). The edge is `<project>-edge`. Their logs are Cloudflare's:
 
@@ -52,7 +49,7 @@ On Cloudflare, each Function is a Worker named `<project>-<deployment>-app` (and
 
 What a cron job was answered is in the edge's logs. [Deploy to Cloudflare](/docs/deploy/cloudflare) has the full list of Workers a deploy makes.
 
-### Turn on Workers Logs :badge[Next release]{tone="next"}
+### Turn on Workers Logs
 
 ```jsonc title="upwind.jsonc"
 {
@@ -70,12 +67,11 @@ Most failures are Next.js's to report: an error thrown while rendering or in a R
 
 A failure **before Next.js answers** — while the Function routes the request, reads the cache or prepares the render — is the runtime's own. It is logged with `console.error` and answered `500` with `content-type: text/plain; charset=utf-8`:
 
-| Release      | Logged                                                | Response body                                                                                                                                                 |
-| ------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.4.0        | `next-runtime: request failed` and the error          | `Internal Server Error: <message>`, the error's message cut to 200 characters with control characters replaced, or `Internal Server Error` when there is none |
-| Next release | `next-runtime: request failed (<uuid>)` and the error | `Internal Server Error (<uuid>)`                                                                                                                              |
+| Logged                                                | Response body                    |
+| ----------------------------------------------------- | -------------------------------- |
+| `next-runtime: request failed (<uuid>)` and the error | `Internal Server Error (<uuid>)` |
 
-In the next release the body carries only a reference, and the log line carries the same UUID. Search the Function's logs for the UUID a user reports to find the error and its stack.
+The body carries only a reference, and the log line carries the same UUID. Search the Function's logs for the UUID a user reports to find the error and its stack.
 
 The runtime also writes warnings as one JSON object per line, for log search:
 
@@ -118,11 +114,11 @@ export const onRequestError: Instrumentation.onRequestError = (error, request, c
 - **It is weighed with every Function.** What the hook imports is in each of them. A large SDK imported here grows them all; see [Large applications](/docs/develop/large-apps).
 - **No loader hooks.** SDKs that auto-instrument Node.js by patching its module loader (`require-in-the-middle`, `import-in-the-middle`) fail the build: `a module-loader hook survived bundling`. Use the SDK's manual or edge setup.
 - **Sentry's Next.js SDK** finds `Symbol.for('__SENTRY_SAFE_RANDOM_ID_WRAPPER__')` on the global, answered per request, so its reads of the clock and random values run outside a prerender. See [Runtimes](/docs/develop/runtimes#what-libraries-find-on-the-global).
-- **On the Node.js target** (next release), the project's instrumentation is preserved.
+- **On the Node.js target**, the project's instrumentation is preserved.
 
 A host can add hooks of its own beside yours with `createAdapter({ instrumentationModules })`. Its `register` and `onRequestError` run first, inside a `try`, and yours run after. The [adapter reference](/docs/reference/adapter) covers host options.
 
-## Attach your own IDs to logs :badge[Next release]{tone="next"}
+## Attach your own IDs to logs
 
 `setLogContext` from `@stayingupwind/sdk/logs` tags an invocation's logs with identifiers your app already knows, such as a user and a tenant:
 
@@ -155,7 +151,7 @@ function setLogContext(context: Readonly<Record<string, string>>): boolean;
 
 The record is a JSON log line with `"message":"upwind.custom-context.v1"`, following Cloudflare's structured logging, so you can search Workers Logs by it. A host that understands the marker can attach the map to the invocation's other log lines, including ones written before the call. Middleware and the app run in separate Functions, so each is a separate invocation.
 
-## Report caught browser exceptions :badge[Next release]{tone="next"}
+## Report caught browser exceptions
 
 `captureException` from `@stayingupwind/sdk/errors` hands an error your browser code caught to the host's error reporter:
 
@@ -195,7 +191,7 @@ function captureException(error: unknown): void;
 
 Stacks in a deployment's logs point into the bundled code (`app.cjs` and the like), not your source files.
 
-The adapter can carry the deployment's source maps for a host that maps stacks back, with the `sourceMaps` option of `createAdapter` (in 0.4.0 and the next release):
+The adapter can carry the deployment's source maps for a host that maps stacks back, with the `sourceMaps` option of `createAdapter`:
 
 | Value             | Effect                                                                                                                                                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -240,7 +236,7 @@ What a Function provides, and the build-time audits.
 What `upwind dev` prints and serves.
 :::
 
-:::card{title="Preview" href="/docs/deploy/preview" badge="Next release"}
+:::card{title="Preview" href="/docs/deploy/preview"}
 Run the built Functions locally and watch their logs.
 :::
 

@@ -8,14 +8,10 @@ description: Run your app with `upwind dev` — the project's own `next dev` beh
 
 ::diagram{name="development" alt="upwind dev holds the port; it answers /__upwind and /__upwind/health itself and hands every other request, and WebSocket upgrades, to the project's Next.js dev server running in the same process."}
 
-:::caution[`upwind dev` 0.4.0 needs the adapter loaded first]
-The release on npm, 0.4.0, stops at start with `failed to bridge Next cache module …`. Until the next release, set the `dev` script to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev`. That is the same `upwind dev`, with every option on this page, with the adapter loaded before the front door installs its hook. [Release status](/docs/resources/release-status#upwind-dev-stops-at-start-in-040) has the details.
-:::
-
 ## Before you begin
 
-- **Node.js 24 or later.** The published `upwind` 0.4.0 declares `node >=24`. The next release raises this to `>=24.10`.
-- **Next.js installed in the project.** `upwind dev` carries no copy of Next.js. It runs the `next` your project depends on (16.2 or later 16.x), and refuses to start without one. To _build_ with 0.4.0, stay on Next.js 16.4.x or earlier: see [Next.js and Node.js versions](/docs/develop/runtimes#nextjs-and-nodejs-versions).
+- **Node.js 24.10 or later.** `upwind` declares `node >=24.10`.
+- **Next.js installed in the project.** `upwind dev` carries no copy of Next.js. It runs the `next` your project depends on (16.2 or later 16.x), and refuses to start without one.
 - **`@stayingupwind/adapter` installed in the project** (recommended). Without it the server still runs, but nothing reserves `/__upwind` inside Next.js's own router, and local Durable Objects cannot run. See [The prefix is reserved twice](#the-prefix-is-reserved-twice).
 - **A `dev` script that runs `upwind dev`.** A project from `create-upwind` already has one. To add Upwind to an existing app, see [Add Upwind to an existing app](/docs/get-started/existing-app).
 
@@ -39,9 +35,9 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.4.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  upwind 0.5.0 dev
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 84ms
@@ -88,12 +84,7 @@ The port is decided in this order: `--port`, then the `PORT` environment variabl
 
 ### Hostname
 
-| Release           | Without `--hostname`                                                                                                             |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 0.4.0 (published) | Binds every interface, as Node.js does when no host is given.                                                                    |
-| Next release      | Binds `127.0.0.1` only, and the banner shows `http://127.0.0.1:3000`. Pass `-H 0.0.0.0` to reach the server from another device. |
-
-With 0.4.0, the dev server on a shared network is reachable from other machines unless you pass `-H 127.0.0.1`. The banner shows `localhost` for a wildcard address (`0.0.0.0`, `::`) and for no address.
+Without `--hostname`, the server binds `127.0.0.1` only, so nothing else on the network can reach it. Pass `-H 0.0.0.0` to reach the server from another device. The banner shows the address the server binds, and `localhost` for a wildcard address (`0.0.0.0`, `::`).
 
 ### Flags that are refused
 
@@ -117,7 +108,7 @@ What Next.js's own parent process does, `upwind dev` does too:
 
 - **It prints the banner.**
 - **It restarts the server when asked.** A restart has to be a new process, because what it throws away is everything the old one loaded. So `upwind dev` is two processes: a supervisor that you started, and a child that serves. When the child leaves with exit code `77` (Next.js's own `RESTART_EXIT_CODE`), the supervisor starts a new child on the same port and prints `upwind: <reason>; restarting...`.
-- **It keeps `AGENTS.md`** the way `next dev` keeps it (and, before Next.js 16.4, a `CLAUDE.md` beside it), with the project's own Next.js writing the agent-rules block. In 0.4.0 it writes the block only when it finds an AI coding agent running the server and the block is missing or stale, and `agentRules: false` in `next.config` stops it writing; it does not take a block out. In the next release it calls the same agent-rules and (from Next.js 16.5) upgrade-instructions functions `next dev` calls, so the blocks are written at the moments that release decides, and `agentRules: false` and `experimental.agentUpgrade: false` take them out, as they do under `next dev`. Neither release writes the agent-feedback block `next dev` 16.4 and later also keeps (`experimental.agentFeedback`).
+- **It keeps `AGENTS.md`** the way `next dev` keeps it (and, before Next.js 16.4, a `CLAUDE.md` beside it), with the project's own Next.js writing the agent-rules block. It calls the same agent-rules and (from Next.js 16.5) upgrade-instructions functions `next dev` calls, so the blocks are written at the moments the project's Next.js decides, and `agentRules: false` and `experimental.agentUpgrade: false` take them out, as they do under `next dev`. It does not write the agent-feedback block `next dev` 16.4 and later also keeps (`experimental.agentFeedback`).
 
 ### What restarts the server
 
@@ -144,9 +135,9 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.4.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  upwind 0.5.0 dev
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 84ms
@@ -173,10 +164,10 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.4.0",
+  "upwind": "0.5.0",
   "next": "16.4.5",
   "ready": true,
-  "address": "http://localhost:3000",
+  "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
@@ -232,17 +223,17 @@ Under a plain `next dev`, nothing is reserved.
 
 Everything is kept in `.upwind/`, in the project directory. It is local data: no build or deployment reads it, and it belongs in `.gitignore` (a `create-upwind` app already has it there).
 
-| Path                  | What it holds                                                                                            |
-| --------------------- | -------------------------------------------------------------------------------------------------------- |
-| `.upwind/d1/`         | The local D1 database.                                                                                   |
-| `.upwind/kv/`         | The local KV namespace.                                                                                  |
-| `.upwind/r2/`         | The local R2 bucket.                                                                                     |
-| `.upwind/do/`         | Local Durable Object storage (SQLite), when the project registers classes.                               |
-| `.upwind/workflows/`  | Local Cloudflare Workflow state :badge[Next release]{tone="next"}                                        |
-| `.upwind/owners/`     | One empty file per running process that holds the storage, named by its PID.                             |
-| `.upwind/auth/secret` | The local signing key for [authentication](/docs/storage/auth), readable by your user only.              |
-| `.upwind/node-cache/` | The cache of `upwind start` on the [Node.js target](/docs/deploy/node) :badge[Next release]{tone="next"} |
-| `.upwind/deploy/`     | A file `upwind build` writes for the runtime cache :badge[Next release]{tone="next"}                     |
+| Path                  | What it holds                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `.upwind/d1/`         | The local D1 database.                                                                      |
+| `.upwind/kv/`         | The local KV namespace.                                                                     |
+| `.upwind/r2/`         | The local R2 bucket.                                                                        |
+| `.upwind/do/`         | Local Durable Object storage (SQLite), when the project registers classes.                  |
+| `.upwind/workflows/`  | Local Cloudflare Workflow state.                                                            |
+| `.upwind/owners/`     | One empty file per running process that holds the storage, named by its PID.                |
+| `.upwind/auth/secret` | The local signing key for [authentication](/docs/storage/auth), readable by your user only. |
+| `.upwind/node-cache/` | The cache of `upwind start` on the [Node.js target](/docs/deploy/node).                     |
+| `.upwind/deploy/`     | A file `upwind build` writes for the runtime cache.                                         |
 
 Miniflare names each storage directory after its own plugin, and may create others beside these.
 
@@ -289,9 +280,9 @@ pnpm dev
 
 Set the variable in your shell, not in `.env`: local storage starts before Next.js reads `.env` files. [Durable Objects](/docs/storage/durable-objects) has the class and request-handler code.
 
-### Local Workflows and Containers :badge[Next release]{tone="next"}
+### Local Workflows and Containers
 
-The next release also runs these locally, from the same kind of registration:
+`upwind dev` also runs these locally, from the same kind of registration:
 
 - **Cloudflare Workflows.** `UPWIND_CLOUDFLARE_WORKFLOWS='[{"name":"JOBS","module":"src/jobs.ts","className":"Job"}]'`. The class extends `WorkflowEntrypoint` from `cloudflare:workers`. Steps, sleeps, retries, event waits and instance controls run locally, and state is kept in `.upwind/`. No account is needed. See [Workflows](/docs/storage/workflows).
 - **Containers.** A Durable Object registration can carry a `container` (a Dockerfile or an image). It needs a running Docker-compatible engine; images are built or pulled for `linux/amd64`. Editing the Dockerfile or `.dockerignore` restarts the server. See [Containers](/docs/storage/containers).
@@ -313,9 +304,9 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm dev --remote-ai
 
 The credentials are taken out of the environment your app sees. That is a reduction, not a boundary: code running as the same user can still read a process's original environment from the operating system. Use a token limited to what Workers AI needs, and pass it only to an app whose code and dependencies you trust. Without the credentials, the server warns `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available`. If the connection fails, or does not start within 15 seconds, it warns `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`. [Workers AI](/docs/storage/ai) has the details.
 
-## WebSockets :badge[Next release]{tone="next"}
+## WebSockets
 
-In the next release, `upwind dev` serves [WebSocket Route Handlers](/docs/develop/websockets) with the same `WebSocketPair` and `101` response a deployment uses. Next.js handles its own HMR socket and origin checks first. Accepted connections close when the server stops or restarts.
+`upwind dev` serves [WebSocket Route Handlers](/docs/develop/websockets) with the same `WebSocketPair` and `101` response a deployment uses. Next.js handles its own HMR socket and origin checks first. Accepted connections close when the server stops or restarts.
 
 To keep a plain `next dev` instead, preload the development bridge:
 
@@ -335,14 +326,14 @@ The variables `upwind dev` itself reads:
 | `UPWIND_DURABLE_OBJECTS`                        | [Local Durable Objects](#local-durable-objects). |
 | `UPWIND_AI_BINDINGS`                            | [Workers AI](#workers-ai) binding names.         |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | `--remote-ai` only.                              |
-| `UPWIND_CLOUDFLARE_WORKFLOWS`                   | Local Workflows. Next release.                   |
+| `UPWIND_CLOUDFLARE_WORKFLOWS`                   | Local Workflows.                                 |
 | `NEXT_ADAPTER_PATH`                             | Left alone when set: an adapter you name wins.   |
 
 Set these in the shell or the script, not in `.env`: storage and the AI bindings are set up before Next.js reads `.env` files.
 
 ## Node.js versions
 
-- **0.4.0** declares Node.js `>=24`. The next release declares `>=24.10`.
+- **`upwind` declares Node.js `>=24.10`.**
 - **Node.js 26 works.** Upwind's own development and CI run on Node.js 26.13.1, and its build tests run on both 24.22.3 and 26.13.1. Generated apps keep Node.js 24 support and its type definitions.
 - `upwind.config.ts` is loaded with Node.js's built-in type stripping, so it needs no loader on either version. See [Project configuration](/docs/develop/configuration#upwindconfigts).
 
@@ -361,7 +352,7 @@ Look for a storage warning above the banner. Another dev server or a build may h
 :::
 
 :::details[Another device cannot reach the server]
-In the next release the default bind is `127.0.0.1`. Pass `-H 0.0.0.0`. `/__upwind` still answers only for IP addresses, `localhost` names and the hostname you passed.
+The default bind is `127.0.0.1`. Pass `-H 0.0.0.0`. `/__upwind` still answers only for IP addresses, `localhost` names and the hostname you passed.
 :::
 
 :::details[`upwind: cannot watch <dir>, so changes to the watched config or class sources will not restart this server`]

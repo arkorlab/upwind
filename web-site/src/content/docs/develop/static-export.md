@@ -41,7 +41,7 @@ export default config;
 
 `next build` writes `out/` as it always does for an export, then hands the adapter that directory and nothing else. The adapter writes `.arkor/`, as for any build.
 
-Static exports build with either bundler. In 0.4.0, a static export is the one kind of build that may use webpack (`next build --webpack`), because it carries no built server code.
+Static exports build with either bundler.
 
 ## What the bundle contains
 
@@ -119,15 +119,13 @@ Everything Next.js refuses in a static export stays refused; see Next.js's guide
 
 A static export is deployed like any bundle:
 
-| Where                                                     | How                                                                                                                                                      |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cloudflare, with Upwind :badge[Next release]{tone="next"} | `upwind deploy`. The edge serves the files from storage; the Function answers misses and redirects. See [Deploy to Cloudflare](/docs/deploy/cloudflare). |
-| A local preview :badge[Next release]{tone="next"}         | `upwind preview`, after `upwind build`. See [Preview](/docs/deploy/preview).                                                                             |
-| A Node.js server :badge[Next release]{tone="next"}        | `upwind build --target=node` builds exported apps too; `upwind start` serves them. See [Deploy on Node.js](/docs/deploy/node).                           |
-| Another host that reads `.arkor/`                         | Upload the bundle as for any app. See [Other hosts](/docs/deploy/other-hosts).                                                                           |
-| Any static file host                                      | Upload `out/` itself. This is Next.js's own output and needs no Upwind, but then nothing answers redirects or normalizes trailing slashes.               |
-
-In 0.4.0, `upwind build` writes the bundle and the CLI deploys nothing; use a host that reads `.arkor/`, or serve `out/`.
+| Where                             | How                                                                                                                                                      |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare, with Upwind           | `upwind deploy`. The edge serves the files from storage; the Function answers misses and redirects. See [Deploy to Cloudflare](/docs/deploy/cloudflare). |
+| A local preview                   | `upwind preview`, after `upwind build`. See [Preview](/docs/deploy/preview).                                                                             |
+| A Node.js server                  | `upwind build --target=node` builds exported apps too; `upwind start` serves them. See [Deploy on Node.js](/docs/deploy/node).                           |
+| Another host that reads `.arkor/` | Upload the bundle as for any app. See [Other hosts](/docs/deploy/other-hosts).                                                                           |
+| Any static file host              | Upload `out/` itself. This is Next.js's own output and needs no Upwind, but then nothing answers redirects or normalizes trailing slashes.               |
 
 ## Troubleshooting
 
@@ -158,7 +156,7 @@ How the edge decides what is cached and for how long.
 What Upwind serves, static and dynamic.
 :::
 
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 Put the export on your own account.
 :::
 ::::

@@ -7,18 +7,17 @@ This guide creates a new Next.js 16 app with Upwind already wired in, runs it lo
 
 ## Before you begin
 
-- **Node.js 24 or later.** Check with `node --version`. The 0.4.0 packages declare `node >=24`; the next release of `upwind` raises that to 24.10, so 24.10 or later saves you an upgrade.
+- **Node.js 24.10 or later.** Check with `node --version`. `upwind` declares `node >=24.10`.
 - **A package manager.** The commands below use pnpm; every command has an npm, Yarn and Bun form in the tabs. Pick one once and every tab on this site follows it.
 - **No account.** Creating, running and building an app calls no service and needs no credentials.
 
 :::prompt{title="Create an Upwind app and check it works" description="Paste into a coding agent in the folder where the new app should go."}
-Create a new Next.js app wired to Upwind 0.4.0 and check that it works.
+Create a new Next.js app wired to Upwind 0.5.0 and check that it works.
 
-1. Run `pnpm create upwind my-app` (use `npm create upwind@latest my-app`, `yarn create upwind my-app` or `bun create upwind my-app` if this machine uses another package manager). Node.js must be 24 or later; stop and tell me if it is not.
-2. In `my-app`, apply the two fixes 0.4.0 needs: pin `next` to exactly `16.4.5` (the 0.4.0 adapter cannot build Next.js 16.5) with the package manager's exact-version flag, then check that `package.json` says `"next": "16.4.5"` with no `^` (pnpm 10 keeps the `^` of a dependency already listed; remove it by hand if so), and change the `dev` script in `package.json` to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` (0.4.0's `upwind dev` otherwise stops at start). If `upwind --version` already prints a version newer than 0.4.0, skip this step.
-3. Start the dev server with the `dev` script in the background, wait until `http://localhost:3000/__upwind/health` answers 200, then fetch `http://localhost:3000/` and confirm it answers 200. Stop the dev server.
-4. Run the `build` script and confirm that `.arkor/bundle.json` exists.
-5. Summarise what was created, which versions of `next`, `upwind` and `@stayingupwind/adapter` were installed, and anything the build warned about.
+1. Run `pnpm create upwind my-app` (use `npm create upwind@latest my-app`, `yarn create upwind my-app` or `bun create upwind my-app` if this machine uses another package manager). Node.js must be 24.10 or later; stop and tell me if it is not.
+2. Start the dev server with the `dev` script in the background, wait until `http://localhost:3000/__upwind/health` answers 200, then fetch `http://localhost:3000/` and confirm it answers 200. Stop the dev server.
+3. Run the `build` script and confirm that `.arkor/bundle.json` exists.
+4. Summarise what was created, which versions of `next`, `upwind` and `@stayingupwind/adapter` were installed, and anything the build warned about.
 :::
 
 ## Create and run an app
@@ -30,52 +29,29 @@ Create a new Next.js app wired to Upwind 0.4.0 and check that it works.
 
    `create-upwind` asks one question at most — where to put the app — and you have answered it with `my-app`. It writes the app, installs its dependencies with the package manager you ran it with, and makes a first git commit — unless the directory is already inside a git repository, or git has no identity to commit with, in which case it makes none and says "Created my-app." instead of "Created my-app with a first commit.".
 
-2. Apply the two 0.4.0 fixes
-
-   Run these in `my-app` (`cd my-app`). The release you install today, 0.4.0, needs two changes before it runs. Both are fixed on `main`, and [Release status](/docs/resources/release-status) explains each; skip this step once `upwind --version` prints a newer version.
-
-   Pin Next.js to 16.4. `create-upwind` 0.4.0 asks for `^16.4.2`, which now installs Next.js 16.5, and the 0.4.0 adapter cannot build 16.5:
-
-   ::pm{type="install" pkg="next@16.4.5" exact}
-
-   Check that `package.json` now says `"next": "16.4.5"`. pnpm 10 keeps the `^` of a dependency that is already listed, and writes `"^16.4.5"`: the lockfile still installs 16.4.5, but `pnpm update`, or an install without the lockfile, would bring 16.5 back. If you see the `^`, delete it by hand.
-
-   Then load the adapter before the dev server starts. In `my-app/package.json`, change the `dev` script:
-
-   ```json title="package.json"
-   {
-     "scripts": {
-       "dev": "node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev",
-       "build": "upwind build"
-     }
-   }
-   ```
-
-   It is still `upwind dev`; without the change, 0.4.0 stops at start with `failed to bridge Next cache module`.
-
-3. Start the dev server
+2. Start the dev server
 
    ```sh
    pnpm dev
    ```
 
    ```console nocopy
-     upwind 0.4.0 dev
-     - Local:     http://localhost:3000
-     - Internal:  http://localhost:3000/__upwind
+     upwind 0.5.0 dev
+     - Local:     http://127.0.0.1:3000
+     - Internal:  http://127.0.0.1:3000/__upwind
 
      Applying modifyConfig from upwind
    ✓ Running next.config.ts took 30ms
-     ✓ Next.js 16.4.5 ready in 1188ms
+     ✓ Next.js 16.5.1 ready in 1188ms
    ```
 
    `pnpm dev` runs `upwind dev`, which starts **your project's own Next.js dev server** — the same Turbopack, Fast Refresh and error overlay — behind a thin front door on the same port. "Applying modifyConfig from upwind" is Next.js loading the adapter that `next.config.ts` names.
 
-4. Open the app
+3. Open the app
 
    Open [http://localhost:3000](http://localhost:3000) and edit `app/page.tsx`. The page updates as you save, exactly as it does under `next dev`.
 
-5. Look behind the front door
+4. Look behind the front door
 
    Open [http://localhost:3000/\_\_upwind](http://localhost:3000/__upwind). Upwind answers this path itself, never your app, so it responds even while the app compiles or fails to compile. It shows the versions in use, the address, the project directory and the adapter it resolved.
 
@@ -95,7 +71,7 @@ pnpm build
 ```
 
 ```console nocopy
-▲ Next.js 16.4.5 (Turbopack)
+▲ Next.js 16.5.1 (Turbopack)
   Applying modifyConfig from upwind
   …
   Running onBuildComplete from upwind
@@ -115,7 +91,7 @@ pnpm build
 That directory is the whole deployment: it is what a host uploads and serves. [Build output](/docs/concepts/build-output) explains each part.
 
 :::tip[A plain `next build` writes the same bundle]
-The new app's `next.config.ts` sets `adapterPath`, so a `next build` started by anything that has never heard of Upwind — a CI step, a script — writes `.arkor/` too. `upwind build` sets the same adapter in the environment, so it needs nothing from that file. From the next release, `upwind build` also names Upwind's runtime cache, which only matters once the bundle is served by `upwind preview` or `upwind deploy`.
+The new app's `next.config.ts` sets `adapterPath`, so a `next build` started by anything that has never heard of Upwind — a CI step, a script — writes `.arkor/` too. `upwind build` sets the same adapter in the environment, so it needs nothing from that file. `upwind build` also names Upwind's runtime cache, which only matters once the bundle is served by `upwind preview` or `upwind deploy`.
 :::
 
 ## What the app contains
@@ -131,14 +107,14 @@ my-app
 │   ├── layout.tsx
 │   └── page.tsx
 ├── next.config.ts     # sets adapterPath
-├── package.json       # "dev": "upwind dev", "build": "upwind build"
+├── package.json       # "dev": "upwind dev", "build": "upwind build", "preview": "upwind preview"
 ├── postcss.config.mjs
 ├── tsconfig.json
 └── README.md
 ```
 
-- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.4.2` for `next` in 0.4.0, which is why step 2 pins it.
-- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.4.0`), so what scaffolds the project and what runs it start out as the same release.
+- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.1` for `next` in 0.5.0.
+- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.5.0`), so what scaffolds the project and what runs it start out as the same release.
 - There is no ESLint, no `src/` directory and no component library.
 - There is no `start` script, on purpose: a Cloudflare deployment needs no server of yours. See [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script)
 
@@ -164,11 +140,11 @@ What the adapter does inside `next build`, and what serves the bundle afterwards
 A database, a key-value store and object storage, with nothing to configure.
 :::
 
-:::card{title="Preview the build" href="/docs/deploy/preview" badge="Next release"}
+:::card{title="Preview the build" href="/docs/deploy/preview"}
 Serve `.arkor/` on your machine the way it is deployed: an edge in front, the cache behind.
 :::
 
-:::card{title="Deploy" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy" href="/docs/deploy/cloudflare"}
 Put the app on your own Cloudflare account with `upwind deploy`.
 :::
 ::::

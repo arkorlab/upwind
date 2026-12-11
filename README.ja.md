@@ -45,10 +45,7 @@ Next.js を Vercel にデプロイすると、何もしなくても動きます�
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.4.0** で、使えるコマンドは `upwind dev` と `upwind build` です。`upwind preview`、`deploy`、`deployments`、`rollback`、`destroy`、`start` と、以下で紹介する機能のいくつかは `main` にあり、次のリリースで公開されます。どれが該当するかは[ドキュメント](https://www.stayingupwind.com/ja/docs/resources/release-status)に機能ごとに記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
-
-> [!WARNING]
-> **0.4.0 には既知の問題が 2 つあります（どちらも `main` で修正済み）。** いま作成したプロジェクトには Next.js 16.5 がインストールされますが、0.4.0 のアダプターは 16.5 をビルドできません。`next` を `16.4.5` に固定してください。また、0.4.0 の `upwind dev` は起動直後に `failed to bridge Next cache module` で停止します。`dev` スクリプトを `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` にしてください。詳しくは[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)を参照してください。
+> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.5.0** で、`upwind dev`、`build`、`preview`、`deploy`、`deployments`、`rollback`、`destroy`、`start` の 8 つのコマンドがすべて使えます。各リリースの内容と 1.0 までのバージョンの扱いは、[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)に記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## 仕組み
 
@@ -59,9 +56,9 @@ Upwind は、Next.js 公式の Adapter API に沿ったオープンソースの�
 - **`pnpm create upwind`** は、Tailwind 4 を導入し、Upwind のコマンドを設定した Next.js 16 アプリを作成します。依存パッケージのインストールと最初のコミットまで行います。テンプレートは 1 種類で、入力が必要なのは作成先だけです。
 - **`upwind dev`** は、プロジェクトの Next.js の開発サーバーを Upwind の背後で動かします。Turbopack、HMR、エラーオーバーレイはそのまま使えます。
 - **`upwind build`** は、アダプターを組み込んで通常の `next build` を実行し、`.arkor/` に `bundle.json`、内容のハッシュで識別するプリレンダー済みの出力と静的ファイルの blob、アプリを配信する Function を書き出します。Function は `app` と、`proxy.ts` または `middleware.ts` があれば `middleware` です。
-- **`upwind preview`**（次のリリース）は、ビルドをデプロイ先と同じ構成（前段にエッジ、背後にランタイムキャッシュ）でローカルに配信します。ビルドもデプロイも行いません。
-- **`upwind deploy`**（次のリリース）は、アプリをビルドし、[自分が管理する Cloudflare アカウント](#cloudflare-にデプロイする)にデプロイします。
-- **`upwind start`**（次のリリース）は、`--target=node` でビルドしたアプリを[通常の Node.js サーバー](#nodejs-で動かす)として配信します。
+- **`upwind preview`** は、ビルドをデプロイ先と同じ構成（前段にエッジ、背後にランタイムキャッシュ）でローカルに配信します。ビルドもデプロイも行いません。
+- **`upwind deploy`** は、アプリをビルドし、[自分が管理する Cloudflare アカウント](#cloudflare-にデプロイする)にデプロイします。
+- **`upwind start`** は、`--target=node` でビルドしたアプリを[通常の Node.js サーバー](#nodejs-で動かす)として配信します。
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
@@ -127,8 +124,8 @@ pnpm dev
 
 ```console
   upwind 0.5.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
   ✓ Next.js 16.5.1 ready in 1127ms
 ```
@@ -139,7 +136,7 @@ pnpm dev
 pnpm build   # upwind build: アダプターを指定して next build を実行し、バンドルを生成
 ```
 
-エッジとランタイムキャッシュを組み合わせた、デプロイ先と同じ構成でバンドルをローカル実行するには、次のコマンドを使います（次のリリースから。`upwind preview` と `preview` スクリプトは `main` にあり、0.4.0 には含まれません）。
+エッジとランタイムキャッシュを組み合わせた、デプロイ先と同じ構成でバンドルをローカル実行するには、次のコマンドを使います。
 
 ```bash
 pnpm preview   # upwind preview: ビルド済みのバンドルを http://localhost:3000 で配信（再ビルドはしない）
@@ -225,7 +222,7 @@ Webpack を使うには、上の例のように `adapterPath` を設定し、`pn
 
 ## デプロイ
 
-ビルドの成果物は `.arkor/` という 1 つのディレクトリーです。Upwind で Cloudflare にデプロイするほか、Node.js サーバーとしてビルドすることも、ディレクトリーをホストに渡すこともできます。前の 2 つは次のリリースで使えるようになります。手順・設定・フラグの詳細は[ドキュメント](https://www.stayingupwind.com/ja/docs/deploy/cloudflare)にあります。
+ビルドの成果物は `.arkor/` という 1 つのディレクトリーです。Upwind で Cloudflare にデプロイするほか、Node.js サーバーとしてビルドすることも、ディレクトリーをホストに渡すこともできます。手順・設定・フラグの詳細は[ドキュメント](https://www.stayingupwind.com/ja/docs/deploy/cloudflare)にあります。
 
 ### Cloudflare にデプロイする
 
@@ -671,7 +668,7 @@ Upwind の開発サーバーは、`/__upwind` へのリクエストを次の 4 �
 - `cache-control: no-store` を返します。
 - リクエストに含まれるホスト名がすべて、IP アドレス、`localhost`、`*.localhost`、または `--hostname` で指定した名前のいずれかに該当する場合にのみ応答します。そのため、ページが DNS リバインディングで同一オリジンを装っても、ディスク上のプロジェクトの場所を読み取ることはできません。
 
-ただし 0.4.0 では、`next dev` と同様に、既定ですべてのネットワークインターフェースで待ち受けます。このポートに接続できるユーザーは、`projectDir` を含むレスポンスを読み取れます。アクセスをこのマシンに限定するには、`-H localhost` を指定してください。次のリリースからは、`--hostname` を指定しない限り `127.0.0.1` で待ち受けます。
+`upwind dev` は、`--hostname` を指定しない限り `127.0.0.1` で待ち受けるので、接続できるのはこのマシンだけです。ほかのインターフェースで待ち受けさせると、このポートに接続できるユーザーは、`projectDir` を含むレスポンスを読み取れます。
 
 </details>
 

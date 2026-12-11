@@ -24,7 +24,7 @@ Do not change code, dependencies or configuration: this is a report only.
 
 ## The Workers runtime
 
-Every Function the adapter builds — `app`, `middleware`, and in a split build `app-2` and on — is uploaded with the same settings, in both 0.4.0 and the next release:
+Every Function the adapter builds — `app`, `middleware`, and in a split build `app-2` and on — is uploaded with the same settings:
 
 | Setting                        | Value        | Why                                                                                                                                                                                                                                                                                    |
 | ------------------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,7 +32,7 @@ Every Function the adapter builds — `app`, `middleware`, and in a split build 
 | `nodejs_compat`                | on           | Node.js built-ins (`node:buffer`, `node:crypto`, `node:stream`, `node:async_hooks`…) and `process`.                                                                                                                                                                                    |
 | `global_fetch_strictly_public` | on           | A `fetch()` to your own hostname goes out the front door and reaches your app, as it does from `next start`. Without it, Next.js's own requests to itself (a Server Action forwarded to its page, the RSC payload after a redirect) would go to the zone's origin and fail with `522`. |
 
-The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. In the next release, a Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
+The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. A Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
 
 ### What the runtime provides
 
@@ -79,9 +79,9 @@ export default function Terms() {
 - **Code files never travel as data** (`.js`, `.ts`, `.mjs`, `.wasm`, `.node`, `.map` and the like). Neither do files inside packages, nor files `next build` wrote.
 - **A file that clashes with a module name** fails the build: `@stayingupwind/adapter: the application reads X, which the app Function carries a module of its own under; rename the file`.
 
-### Type declarations a Function carries :badge[Next release]{tone="next"}
+### Type declarations a Function carries
 
-Some server code runs TypeScript while it answers: Twoslash, a documentation renderer, a playground. It needs `.d.ts` files at request time. In the next release, declarations you trace with `outputFileTracingIncludes` travel too, with the traced `package.json` of each package, under the name TypeScript looks for them by from `/bundle`:
+Some server code runs TypeScript while it answers: Twoslash, a documentation renderer, a playground. It needs `.d.ts` files at request time. Declarations you trace with `outputFileTracingIncludes` travel too, with the traced `package.json` of each package, under the name TypeScript looks for them by from `/bundle`:
 
 ```ts title="next.config.ts"
 const config: NextConfig = {
@@ -97,8 +97,6 @@ const config: NextConfig = {
 - **pnpm's links are followed.** A package pnpm keeps in its store and links into `node_modules` is held at `node_modules/<name>`, and its dependencies where TypeScript's upward walk finds them.
 - **Only what the trace lists is held.** Nothing is added that the trace did not name.
 - **Not handled, by decision:** npm installs keep packages under their own path (so a nested app's own `node_modules` is not reached from `/bundle`); npm aliases and links out of the repository; a held package that imports `typescript` itself; `/// <reference types>`, which resolves from the project's type roots; relative references out of a relocated package (`../shared/types.d.ts`). The [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) lists all fifteen cases.
-
-In 0.4.0, a file inside a package does not travel, declarations included.
 
 ## The edge runtime
 
@@ -117,7 +115,7 @@ What follows from Next.js's own edge templates:
 - **Not with `cacheComponents`.** Next.js refuses the `runtime` segment config when `cacheComponents` is on.
 - **`proxy.ts` and `middleware.ts` are the same handler.** Only where the code lives differs.
 
-In the next release, a read of a Node.js value off `process` in edge code (`process.version`, `process.platform`) returns `undefined`, as under Next.js's own edge sandbox, so code that branches on `process.version` takes its edge path. A computed read (`process['version']`) still sees the Function's values.
+A read of a Node.js value off `process` in edge code (`process.version`, `process.platform`) returns `undefined`, as under Next.js's own edge sandbox, so code that branches on `process.version` takes its edge path. A computed read (`process['version']`) still sees the Function's values.
 
 Prefer the default Node.js runtime for new routes. It runs on the same Worker, and gets shells, ISR and caching.
 
@@ -154,12 +152,9 @@ Do not ship `.wasm` bytes as data and call `WebAssembly.compile()` on them: Work
 
 A native package that only build tooling uses (a CSS compiler, an image optimizer at build time) runs in the Node.js build process and needs nothing from Workers. A native package **retained in server code** is different: Workers cannot load a `.node` addon.
 
-| Release      | What happens                                                                                                                                                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.4.0        | No fallback. Keep native addons out of code that runs at request time, or use the package's WebAssembly or pure-JavaScript build.                                                                                                 |
-| Next release | The adapter recognizes a retained native load and builds the app Function as a **Node Container** artifact instead of a Worker. Independent routes stay on Workers, and static files and prerenders are still served by the edge. |
+The adapter recognizes a retained native load and builds the app Function as a **Node Container** artifact instead of a Worker. Independent routes stay on Workers, and static files and prerenders are still served by the edge.
 
-In the next release, a Node Container artifact needs a host that runs Containers, and the `upwind` CLI cannot deploy one yet:
+A Node Container artifact needs a host that runs Containers, and the `upwind` CLI cannot deploy one yet:
 
 - `upwind deploy` refuses it: `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
 - `upwind preview` refuses it: `app requires a native Node Container, which this local stack does not run`.
@@ -167,20 +162,20 @@ In the next release, a Node Container artifact needs a host that runs Containers
 
 The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.5 and to the exact Node.js versions 24.22.1, 24.22.3, 26.13.0 and 26.13.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
 
-**For an app that depends on native addons today, use the Node.js target** (next release): `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
+**For an app that depends on native addons today, use the Node.js target**: `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
 
 ## Which route needs what
 
-| Your route uses                              | Runs on                                                                                                      |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Ordinary Node.js-runtime server code         | Workers.                                                                                                     |
-| `export const runtime = 'edge'`              | Workers, in `edge.cjs`, rendered in full.                                                                    |
-| WebAssembly                                  | Workers.                                                                                                     |
-| A WebSocket upgrade                          | Workers. Next release; see [WebSockets](/docs/develop/websockets).                                           |
-| Rust or Go Route Handlers                    | Workers, in Functions of their own. Next release; see [Rust](/docs/develop/rust) and [Go](/docs/develop/go). |
-| A Cloudflare Container from a Durable Object | Workers, reaching the container through the SDK. Next release; see [Containers](/docs/storage/containers).   |
-| A native `.node` addon at request time       | The Node.js target, or a Container-capable host (next release).                                              |
-| `node:vm`, `eval`, `new Function`            | Nowhere on Workers. Rewrite, or use the Node.js target.                                                      |
+| Your route uses                              | Runs on                                                                                        |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Ordinary Node.js-runtime server code         | Workers.                                                                                       |
+| `export const runtime = 'edge'`              | Workers, in `edge.cjs`, rendered in full.                                                      |
+| WebAssembly                                  | Workers.                                                                                       |
+| A WebSocket upgrade                          | Workers. See [WebSockets](/docs/develop/websockets).                                           |
+| Rust or Go Route Handlers                    | Workers, in Functions of their own. See [Rust](/docs/develop/rust) and [Go](/docs/develop/go). |
+| A Cloudflare Container from a Durable Object | Workers, reaching the container through the SDK. See [Containers](/docs/storage/containers).   |
+| A native `.node` addon at request time       | The Node.js target, or a Container-capable host.                                               |
+| `node:vm`, `eval`, `new Function`            | Nowhere on Workers. Rewrite, or use the Node.js target.                                        |
 
 ## The build-time audits
 
@@ -245,19 +240,18 @@ try {
 
 ## Bundlers
 
-|                        | 0.4.0              | Next release                                               |
-| ---------------------- | ------------------ | ---------------------------------------------------------- |
-| `upwind dev`           | Turbopack          | Turbopack                                                  |
-| `upwind build`         | Turbopack          | Turbopack                                                  |
-| `next build --webpack` | Static export only | Also Node.js-runtime SSR and PPR on Workers (experimental) |
+|                        | Bundler                                                                             |
+| ---------------------- | ----------------------------------------------------------------------------------- |
+| `upwind dev`           | Turbopack                                                                           |
+| `upwind build`         | Turbopack                                                                           |
+| `next build --webpack` | Webpack: a static export, and Node.js-runtime SSR and PPR on Workers (experimental) |
 
-`upwind build` refuses `--webpack`. To build with webpack in the next release, keep `adapterPath` in `next.config` and run `next build --webpack` directly.
+`upwind build` refuses `--webpack`. To build with webpack, keep `adapterPath` in `next.config` and run `next build --webpack` directly.
 
 ## Next.js and Node.js versions
 
 - **Next.js 16.2 or later 16.x** (`>=16.2.0 <17`). 16.2 is where the Adapter API became stable. [Next.js support](/docs/concepts/nextjs-support) lists what is served.
-- **With 0.4.0, Next.js 16.2 to 16.4.** The 0.4.0 adapter's peer range admits 16.5, but it cannot build it: `next build` stops with `@stayingupwind/adapter: load-manifest could not patch …/next/dist/server/load-manifest.external.js: expected the manifest evaluation 1 time(s), found 0; this Next.js version is not supported`. `create-upwind` 0.4.0 writes `"next": "^16.4.2"`, which now installs 16.5, so pin `next` to `16.4.5` ([how](/docs/resources/release-status#nextjs-165-and-the-040-adapter)). The next release builds 16.5.
-- **Node.js 24 or later for the build** (0.4.0 declares `>=24`; the next release's CLI declares `>=24.10`). Node.js 26 works. The Function does not run your machine's Node.js: it runs `workerd`.
+- **Node.js 24 or later for the build** (the adapter declares `>=24`; the `upwind` CLI declares `>=24.10`). Node.js 26 works. The Function does not run your machine's Node.js: it runs `workerd`.
 
 ## Related
 
@@ -270,7 +264,7 @@ What to do when a Function grows past the limit.
 The Functions, `bundle.json` and `dependencies.json`.
 :::
 
-:::card{title="Deploy on Node.js" href="/docs/deploy/node" badge="Next release"}
+:::card{title="Deploy on Node.js" href="/docs/deploy/node"}
 A plain Node.js server, for native addons and `vm`.
 :::
 

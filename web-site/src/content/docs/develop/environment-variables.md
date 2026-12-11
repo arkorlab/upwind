@@ -18,21 +18,18 @@ The full list of variables Upwind itself reads is in the [environment variables 
 | `upwind deploy` (Cloudflare) | Not read for Functions | Only the names `deploy.secrets` lists | The secrets the deploy uploaded.                                                       |
 | `upwind start` (Node.js)     | Not read               | Inherited, plus each `--env-file`     | The server's environment.                                                              |
 
-`upwind preview`, `upwind deploy` and `upwind start` are in the next release. In 0.4.0, the release on npm, `upwind dev` and `upwind build` are the whole CLI.
-
 ## Before you begin
 
 - Know which variables your server code reads at **request time** and which it reads only at **build time**. The difference decides where each one has to be set.
 - Keep secrets out of variables named `NEXT_PUBLIC_*`. Next.js writes those into the JavaScript it sends to browsers.
 
-:::prompt{title="Give a deployed app its runtime secrets" description="Paste into a coding agent in your Upwind project. It lists the server-side variables the app reads and declares them for `upwind deploy`. Needs the next release of Upwind."}
+:::prompt{title="Give a deployed app its runtime secrets" description="Paste into a coding agent in your Upwind project. It lists the server-side variables the app reads and declares them for `upwind deploy`."}
 Make sure every environment variable this Next.js app reads at request time reaches its deployed Cloudflare Functions.
 
-1. Check the installed `upwind` version with the package manager this project uses. `deploy.secrets` needs a release newer than 0.4.0; if only 0.4.0 is installed, stop and tell me.
-2. Search server code (Route Handlers, Server Components, Server Actions, `proxy.ts`/`middleware.ts`, `lib/` modules they import, and the auth config) for `process.env.NAME` and `process.env['NAME']`. Ignore `NEXT_PUBLIC_*`, `NODE_ENV` and `NEXT_RUNTIME`.
-3. Find the project's Upwind config file: the first that exists of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` beside `next.config.*`. If none exists, create `upwind.jsonc`. Add each name from step 2 to `deploy.secrets` (keep any names already there). Never add a name starting with `CLOUDFLARE_` or `CF_`.
-4. Add every name to `.env.example` with an empty value, creating the file if needed. Do not write any real value anywhere.
-5. Run `upwind deploy --dry-run` with the package manager's exec command, and confirm it does not report `deploy.secrets names …, which neither the environment nor an --env-file sets`. If it does, list the missing names for me instead of inventing values.
+1. Search server code (Route Handlers, Server Components, Server Actions, `proxy.ts`/`middleware.ts`, `lib/` modules they import, and the auth config) for `process.env.NAME` and `process.env['NAME']`. Ignore `NEXT_PUBLIC_*`, `NODE_ENV` and `NEXT_RUNTIME`.
+2. Find the project's Upwind config file: the first that exists of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` beside `next.config.*`. If none exists, create `upwind.jsonc`. Add each name from step 1 to `deploy.secrets` (keep any names already there). Never add a name starting with `CLOUDFLARE_` or `CF_`.
+3. Add every name to `.env.example` with an empty value, creating the file if needed. Do not write any real value anywhere.
+4. Run `upwind deploy --dry-run` with the package manager's exec command, and confirm it does not report `deploy.secrets names …, which neither the environment nor an --env-file sets`. If it does, list the missing names for me instead of inventing values.
 
 Do not deploy. Do not change application code, `next.config.*` or `.env*` files other than `.env.example`. Report the names you added and where each one is read.
 :::
@@ -55,7 +52,7 @@ What `upwind dev` does to the environment on top of that:
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | With `--remote-ai`, taken out of the environment before your app runs, and used only to connect Workers AI.                                                                         |
 
 :::note[Storage settings belong in the shell]
-`upwind dev` starts local storage before Next.js reads `.env` files. So the variables that configure local resources — `UPWIND_DURABLE_OBJECTS`, `UPWIND_AI_BINDINGS`, and in the next release `UPWIND_CLOUDFLARE_WORKFLOWS` — have to be set in the shell or in the `dev` script, not in `.env`.
+`upwind dev` starts local storage before Next.js reads `.env` files. So the variables that configure local resources — `UPWIND_DURABLE_OBJECTS`, `UPWIND_AI_BINDINGS` and `UPWIND_CLOUDFLARE_WORKFLOWS` — have to be set in the shell or in the `dev` script, not in `.env`.
 :::
 
 Storage is not an environment variable. The D1 database, KV namespace and R2 bucket that `upwind dev` runs are objects, published to your code through `@stayingupwind/sdk` (`import db from '@stayingupwind/sdk/db'`), not through `process.env`. See [Storage](/docs/storage/overview).
@@ -80,7 +77,7 @@ What `upwind build` adds to the `next build` child:
 | `UPWIND_PROJECT_DIR`       | The project directory                  | With the above.                                                                                                                                                                                                                                                                             |
 | `NODE_OPTIONS`             | Yours, then `--import <storage entry>` | With the above. Appended to, never replaced, so your `--max-old-space-size` stays.                                                                                                                                                                                                          |
 | `UPWIND_AUTH_SECRET`       | The local auth key                     | Only with an auth config. A build that has a real `AUTH_SECRET` never reads it.                                                                                                                                                                                                             |
-| `UPWIND_CACHE_HOST_MODULE` | A file under `.upwind/deploy/`         | Next release. Names the runtime cache for every Function.                                                                                                                                                                                                                                   |
+| `UPWIND_CACHE_HOST_MODULE` | A file under `.upwind/deploy/`         | Names the runtime cache for every Function.                                                                                                                                                                                                                                                 |
 
 Two variables change what the build does:
 
@@ -101,7 +98,7 @@ So, at request time:
 
 An edge-runtime route (`export const runtime = 'edge'`) also gets the constants Next.js recorded for it at build time — such as the build id and the Server Actions encryption key — assigned onto `process.env` when the route first loads, over any binding of the same name.
 
-## Secrets on Cloudflare :badge[Next release]{tone="next"}
+## Secrets on Cloudflare
 
 `upwind deploy` gives every Function of a deployment the same secrets, read afresh on every deploy. Each deployment's Functions are new Workers, so nothing set on an earlier one carries over. There are two sources:
 
@@ -154,13 +151,13 @@ The Cloudflare credentials themselves (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOU
 Secrets belong to a deployment. Changing a secret's value in your CI does nothing to the live site until you run `upwind deploy` again.
 :::
 
-## In a preview :badge[Next release]{tone="next"}
+## In a preview
 
 `upwind preview` reads secrets exactly as a deploy does: the names `deploy.secrets` lists, from the environment, plus each `--env-file`, refused where a deploy would refuse them. The preview's Functions get those secrets **and nothing else** of your machine's environment. No `.env` file is read for them.
 
 So a preview tells you, before you deploy, whether a variable your app reads at request time is missing. When `.env` files are newer than the build, the preview says the build is stale and names them.
 
-## On the Node.js target :badge[Next release]{tone="next"}
+## On the Node.js target
 
 `upwind start` serves the `--target=node` build as an ordinary Node.js process:
 
@@ -228,7 +225,7 @@ Every variable Upwind reads or sets, in one table.
 Where `deploy.secrets` and the other settings go.
 :::
 
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 Run `upwind deploy` with your secrets.
 :::
 

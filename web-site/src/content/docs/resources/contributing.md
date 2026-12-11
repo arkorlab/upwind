@@ -254,7 +254,7 @@ To see a page as it will look, run the site with Next.js's own dev server:
 pnpm exec next dev
 ```
 
-The site's `pnpm dev` is `upwind dev` from npm, which in 0.4.0 [stops at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040); the site reads no storage, so `next dev` serves it as it is. Open `http://localhost:3000/docs/<slug>`. A page recompiles the moment you save it. `/docs/<slug>.md` shows its Markdown copy — the text agents, `/llms.txt` and `/llms-full.txt` get — and `/ja/docs/<slug>` shows it with Japanese navigation; the body text is the same English.
+The site's `pnpm dev` is `upwind dev` from npm; the site reads no storage, so `next dev` serves it as it is too. Open `http://localhost:3000/docs/<slug>`. A page recompiles the moment you save it. `/docs/<slug>.md` shows its Markdown copy — the text agents, `/llms.txt` and `/llms-full.txt` get — and `/ja/docs/<slug>` shows it with Japanese navigation; the body text is the same English.
 
 `pnpm format`, from the repository root, also checks the formatting of the site's files; `pnpm format:write` fixes it.
 

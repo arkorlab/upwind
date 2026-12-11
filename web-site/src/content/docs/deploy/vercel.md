@@ -9,7 +9,6 @@ An Upwind project is a Next.js project, so Vercel can deploy it as it deploys an
 ## Before you begin
 
 - **An Upwind project on Vercel**, with Vercel's Next.js framework preset.
-- **`upwind` 0.4.0 or later.** The behaviour on this page is in the 0.4.0 release.
 - **Know what you use from Upwind.** Upwind's storage, Durable Objects and other Cloudflare features are not on Vercel. See [What a Vercel deployment does not have](#what-a-vercel-deployment-does-not-have) before you rely on one.
 
 ## What `upwind build` does on Vercel
@@ -95,15 +94,15 @@ With `NEXT_ADAPTER_PATH` set to anything non-empty, `upwind build` behaves as it
 
 The conditional `next.config` is all the code needs to deploy to both. Each platform then reads its own configuration:
 
-|               | On Vercel                                                                               | With Upwind (Cloudflare, or another host)                                                                                                                                                                                                                     |
-| ------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Build         | `upwind build` → plain `next build`                                                     | `upwind build` → Upwind bundle in `.arkor/`                                                                                                                                                                                                                   |
-| Deploy        | Vercel                                                                                  | [`upwind deploy`](/docs/deploy/cloudflare) :badge[Next release]{tone="next"}, or [another host](/docs/deploy/other-hosts)                                                                                                                                     |
-| Cron jobs     | `crons` in `vercel.json`                                                                | `crons` in `upwind.config.ts`, `upwind.jsonc` or `upwind.json` — or in `vercel.json` when none of those exists                                                                                                                                                |
-| Cron requests | `GET` of the path, with `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set | With `upwind deploy` :badge[Next release]{tone="next"}: a `GET` of the path, sent as Vercel sends it, with the same `Authorization` header when `CRON_SECRET` is among the deploy's secrets — so one route serves both. Another host sends them as it chooses |
-| Storage       | Not published                                                                           | Bound to every Function                                                                                                                                                                                                                                       |
+|               | On Vercel                                                                               | With Upwind (Cloudflare, or another host)                                                                                                                                                                                   |
+| ------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build         | `upwind build` → plain `next build`                                                     | `upwind build` → Upwind bundle in `.arkor/`                                                                                                                                                                                 |
+| Deploy        | Vercel                                                                                  | [`upwind deploy`](/docs/deploy/cloudflare), or [another host](/docs/deploy/other-hosts)                                                                                                                                     |
+| Cron jobs     | `crons` in `vercel.json`                                                                | `crons` in `upwind.config.ts`, `upwind.jsonc` or `upwind.json` — or in `vercel.json` when none of those exists                                                                                                              |
+| Cron requests | `GET` of the path, with `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set | With `upwind deploy`: a `GET` of the path, sent as Vercel sends it, with the same `Authorization` header when `CRON_SECRET` is among the deploy's secrets — so one route serves both. Another host sends them as it chooses |
+| Storage       | Not published                                                                           | Bound to every Function                                                                                                                                                                                                     |
 
-`upwind deploy` :badge[Next release]{tone="next"} always names the adapter, whatever `VERCEL` says — it builds a deployment of its own.
+`upwind deploy` always names the adapter, whatever `VERCEL` says — it builds a deployment of its own.
 
 ### Cron jobs in both
 
@@ -130,7 +129,7 @@ Both read the schedule in UTC, in the same five-field dialect. See [Scheduled wo
 
 On Vercel, no Upwind adapter runs and no Upwind runtime serves your app. Everything that comes from them is absent:
 
-- **Storage.** `db`, `kv`, `blob`, `ai` and `durableObject` from `@stayingupwind/sdk` find nothing to reach, and throw — for example: `` `db` found no storage published in this run, so there is no D1 database to reach: … ``. The lookups by name, such as `d1('DB')` and `kv('SESSIONS')`, answer `undefined` instead. They work in `upwind dev` on your machine (on 0.4.0, with the dev script in [`upwind dev` stops at start in 0.4.0](/docs/resources/release-status#upwind-dev-stops-at-start-in-040)), which makes this easy to miss. See [Storage](/docs/storage/overview).
+- **Storage.** `db`, `kv`, `blob`, `ai` and `durableObject` from `@stayingupwind/sdk` find nothing to reach, and throw — for example: `` `db` found no storage published in this run, so there is no D1 database to reach: … ``. The lookups by name, such as `d1('DB')` and `kv('SESSIONS')`, answer `undefined` instead. They work in `upwind dev` on your machine, which makes this easy to miss. See [Storage](/docs/storage/overview).
 - **Auth's defaults.** `@stayingupwind/auth` stores users in "the one D1 database your deployment published" by default, and there is none on Vercel: set `database` to one Vercel's functions can reach. A production run with no signing key answers 500 and names the variable to set, so set `AUTH_SECRET` in Vercel's environment variables. See [Auth](/docs/storage/auth).
 - **Cloudflare features.** [Durable Objects](/docs/storage/durable-objects), [Containers](/docs/storage/containers), [Workers AI](/docs/storage/ai), Cloudflare [Workflows](/docs/storage/workflows) and [service bindings](/docs/storage/services).
 - **Upwind's serving layer.** The edge, the runtime cache, [route gates](/docs/develop/route-gates), [Go](/docs/develop/go) route handlers and the [Go proxy](/docs/develop/go-proxy). Vercel's own routing and caching serve the app instead.
@@ -151,7 +150,7 @@ Your Next.js code — pages, route handlers, Server Actions, `proxy.ts`, ISR —
 ## Related
 
 ::::cards
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 The same repository, on your own Cloudflare account.
 :::
 

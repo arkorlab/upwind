@@ -65,7 +65,7 @@ export UPWIND_AI_BINDINGS='["INFERENCE"]'
 pnpm dev
 ```
 
-- **Names** match `^[A-Za-z_$][\w$]{0,63}$`, do not start with `arkor_` in any case, are unique, and are not the name of a registered Durable Object (or, from the next release, Cloudflare Workflow). A bad declaration publishes no AI and keeps everything else: `upwind: could not declare local AI bindings (TypeError: UPWIND_AI_BINDINGS contains an invalid or duplicate name: <name>)`, or `… must be a JSON array of binding names` when it is not an array of strings.
+- **Names** match `^[A-Za-z_$][\w$]{0,63}$`, do not start with `arkor_` in any case, are unique, and are not the name of a registered Durable Object or Cloudflare Workflow. A bad declaration publishes no AI and keeps everything else: `upwind: could not declare local AI bindings (TypeError: UPWIND_AI_BINDINGS contains an invalid or duplicate name: <name>)`, or `… must be a JSON array of binding names` when it is not an array of strings.
 - **Put it in the environment of the command**, not in `.env`: `upwind dev` reads it when it starts, before Next.js loads `.env` files.
 - **`upwind dev` and `upwind build` both read it**, so code that imports the default export finds exactly one AI binding in both.
 - **Declaring connects nothing.** No login, no model call and no catalogue lookup happens at startup.
@@ -321,7 +321,7 @@ Importing the SDK in a test is safe: the default export resolves nothing until `
 
 ## Deploy
 
-A host that offers Workers AI publishes the binding under a name in each Function, and the SDK reads it as it reads local storage. Calls are then billed to the host's account, so a deployed route needs the sign-in and the limit in [Limit who can run a model](#limit-who-can-run-a-model). `upwind deploy`, which is in the next release, binds no AI binding, so the default export throws in a deployment it made: AI on your own Cloudflare account through `upwind deploy` is not available yet. The native Node.js target has no AI binding.
+A host that offers Workers AI publishes the binding under a name in each Function, and the SDK reads it as it reads local storage. Calls are then billed to the host's account, so a deployed route needs the sign-in and the limit in [Limit who can run a model](#limit-who-can-run-a-model). `upwind deploy` binds no AI binding, so the default export throws in a deployment it made: AI on your own Cloudflare account through `upwind deploy` is not available yet. The native Node.js target has no AI binding.
 
 ## Troubleshooting
 

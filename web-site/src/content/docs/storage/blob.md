@@ -360,7 +360,7 @@ To spread the parts over several requests — a browser sending one part per req
 - **A plain `next dev`, `next build` or test runner has no bucket.** The default export throws there: `` `blob` found no storage published in this run, so there is no R2 bucket to reach: … ``.
 - **No S3 API, no signed URLs.** The binding cannot presign a URL. Upload and download through your own routes.
 
-## Deploy :badge[Next release]{tone="next"}
+## Deploy
 
 `upwind deploy` binds a bucket only when your configuration names one:
 

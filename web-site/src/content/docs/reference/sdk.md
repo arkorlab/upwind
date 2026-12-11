@@ -1,6 +1,6 @@
 ---
 title: SDK reference
-description: Every export of `@stayingupwind/sdk` and its subpaths — signatures, parameter and return types, the errors each throws, and which are in the 0.4.0 release.
+description: Every export of `@stayingupwind/sdk` and its subpaths — signatures, parameter and return types, and the errors each throws.
 sidebar: SDK
 ---
 
@@ -10,21 +10,21 @@ sidebar: SDK
 
 ## Subpaths
 
-| Import path                         | What it exports                                                    | Release      |
-| ----------------------------------- | ------------------------------------------------------------------ | ------------ |
-| `@stayingupwind/sdk`                | Lookups by name, `published()`, and the types                      | 0.4.0        |
-| `@stayingupwind/sdk/db`             | The only D1 database (default), `d1`                               | 0.4.0        |
-| `@stayingupwind/sdk/kv`             | The only KV namespace (default), `kv`                              | 0.4.0        |
-| `@stayingupwind/sdk/blob`           | The only R2 bucket (default), `blob`                               | 0.4.0        |
-| `@stayingupwind/sdk/durable-object` | The only Durable Object namespace (default), `durableObject`       | 0.4.0        |
-| `@stayingupwind/sdk/ai`             | The only AI inference capability (default), `ai`, `AiInference`    | 0.4.0        |
-| `@stayingupwind/sdk/workflow`       | The only Cloudflare Workflow (default), `workflow`, Workflow types | Next release |
-| `@stayingupwind/sdk/service`        | `service`                                                          | Next release |
-| `@stayingupwind/sdk/logs`           | `setLogContext`, `LogContext`                                      | Next release |
-| `@stayingupwind/sdk/errors`         | `captureException`                                                 | Next release |
-| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                      | Next release |
+| Import path                         | What it exports                                                    |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `@stayingupwind/sdk`                | Lookups by name, `published()`, and the types                      |
+| `@stayingupwind/sdk/db`             | The only D1 database (default), `d1`                               |
+| `@stayingupwind/sdk/kv`             | The only KV namespace (default), `kv`                              |
+| `@stayingupwind/sdk/blob`           | The only R2 bucket (default), `blob`                               |
+| `@stayingupwind/sdk/durable-object` | The only Durable Object namespace (default), `durableObject`       |
+| `@stayingupwind/sdk/ai`             | The only AI inference capability (default), `ai`, `AiInference`    |
+| `@stayingupwind/sdk/workflow`       | The only Cloudflare Workflow (default), `workflow`, Workflow types |
+| `@stayingupwind/sdk/service`        | `service`                                                          |
+| `@stayingupwind/sdk/logs`           | `setLogContext`, `LogContext`                                      |
+| `@stayingupwind/sdk/errors`         | `captureException`                                                 |
+| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                      |
 
-Every subpath ships compiled JavaScript with type declarations. The package depends on `@cloudflare/workers-types` for the binding types and imports them rather than assuming them as globals, so no `tsconfig` change is needed. They are Cloudflare's types, not the DOM's: a `Response`, `Headers` or `ReadableStream` a binding returns needs a cast (`as unknown as Response`, for example) before a Route Handler returns it or a DOM `Response` takes it, or `next build` fails its type check; at run time they are the same objects. To name the types in your own code, see [Types](/docs/storage/overview#types). On `main` it also depends on `@types/node`, and it has an optional peer dependency on `ws >=8.22.0 <9`, which only `/websocket` uses.
+Every subpath ships compiled JavaScript with type declarations. The package depends on `@cloudflare/workers-types` for the binding types and imports them rather than assuming them as globals, so no `tsconfig` change is needed. They are Cloudflare's types, not the DOM's: a `Response`, `Headers` or `ReadableStream` a binding returns needs a cast (`as unknown as Response`, for example) before a Route Handler returns it or a DOM `Response` takes it, or `next build` fails its type check; at run time they are the same objects. To name the types in your own code, see [Types](/docs/storage/overview#types). It also depends on `@types/node`, and it has an optional peer dependency on `ws >=8.22.0 <9`, which only `/websocket` uses. Source: [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts).
 
 ## Where bindings come from
 
@@ -50,15 +50,15 @@ interface Published {
 }
 ```
 
-| `type`                     | Binding                  | Release      |
-| -------------------------- | ------------------------ | ------------ |
-| `d1`                       | `D1Database`             | 0.4.0        |
-| `kv_namespace`             | `KVNamespace`            | 0.4.0        |
-| `r2_bucket`                | `R2Bucket`               | 0.4.0        |
-| `durable_object_namespace` | `DurableObjectNamespace` | 0.4.0        |
-| `ai`                       | an inference capability  | 0.4.0        |
-| `workflow`                 | a Workflow bridge        | Next release |
-| `service`                  | `Fetcher`                | Next release |
+| `type`                     | Binding                  |
+| -------------------------- | ------------------------ |
+| `d1`                       | `D1Database`             |
+| `kv_namespace`             | `KVNamespace`            |
+| `r2_bucket`                | `R2Bucket`               |
+| `durable_object_namespace` | `DurableObjectNamespace` |
+| `ai`                       | an inference capability  |
+| `workflow`                 | a Workflow bridge        |
+| `service`                  | `Fetcher`                |
 
 ## Errors
 
@@ -91,14 +91,14 @@ The "unreadable" case also reports `a version 1 with no resources`, `a version 1
 
 Each of these subpaths default-exports **the only binding of its kind**, whatever its name. No name is special and none is matched.
 
-| Import                                                      | Type                     | Kind                       | Release      |
-| ----------------------------------------------------------- | ------------------------ | -------------------------- | ------------ |
-| `import db from '@stayingupwind/sdk/db'`                    | `D1Database`             | `d1`                       | 0.4.0        |
-| `import kv from '@stayingupwind/sdk/kv'`                    | `KVNamespace`            | `kv_namespace`             | 0.4.0        |
-| `import blob from '@stayingupwind/sdk/blob'`                | `R2Bucket`               | `r2_bucket`                | 0.4.0        |
-| `import namespace from '@stayingupwind/sdk/durable-object'` | `DurableObjectNamespace` | `durable_object_namespace` | 0.4.0        |
-| `import ai from '@stayingupwind/sdk/ai'`                    | `AiInference`            | `ai`                       | 0.4.0        |
-| `import workflow from '@stayingupwind/sdk/workflow'`        | `CloudflareWorkflow`     | `workflow`                 | Next release |
+| Import                                                      | Type                     | Kind                       |
+| ----------------------------------------------------------- | ------------------------ | -------------------------- |
+| `import db from '@stayingupwind/sdk/db'`                    | `D1Database`             | `d1`                       |
+| `import kv from '@stayingupwind/sdk/kv'`                    | `KVNamespace`            | `kv_namespace`             |
+| `import blob from '@stayingupwind/sdk/blob'`                | `R2Bucket`               | `r2_bucket`                |
+| `import namespace from '@stayingupwind/sdk/durable-object'` | `DurableObjectNamespace` | `durable_object_namespace` |
+| `import ai from '@stayingupwind/sdk/ai'`                    | `AiInference`            | `ai`                       |
+| `import workflow from '@stayingupwind/sdk/workflow'`        | `CloudflareWorkflow`     | `workflow`                 |
 
 **They are lazy.** Importing one resolves nothing; a module is evaluated before any storage exists. The binding is found on first use. For `db`, `kv`, `blob` and the Durable Object namespace, that is the first property read or `in` check. For `ai`, it is the first `run()`. For `workflow`, it is the first method call. That is also when the errors above are thrown.
 
@@ -117,15 +117,15 @@ export default async function Orders() {
 
 Each subpath also re-exports the lookup of its kind, and the root exports all of them. A lookup returns `undefined` for a name that is not published, a name published as another kind, or when nothing is published at all. It throws only when what was published cannot be read.
 
-| Signature                                                                                                                          | Returns                                 | Release      |
-| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------ |
-| `d1(name: string): D1Database \| undefined`                                                                                        | Cloudflare's `D1Database`               | 0.4.0        |
-| `kv(name: string): KVNamespace \| undefined`                                                                                       | Cloudflare's `KVNamespace`              | 0.4.0        |
-| `blob(name: string): R2Bucket \| undefined`                                                                                        | Cloudflare's `R2Bucket`                 | 0.4.0        |
-| `durableObject<T extends Rpc.DurableObjectBranded \| undefined = undefined>(name: string): DurableObjectNamespace<T> \| undefined` | a native namespace, typed by your class | 0.4.0        |
-| `ai(name: string): AiInference \| undefined`                                                                                       | an inference capability                 | 0.4.0        |
-| `workflow<Params = unknown>(name: string): CloudflareWorkflow<Params> \| undefined`                                                | a Workflow handle                       | Next release |
-| `service(name: string): Fetcher \| undefined`                                                                                      | Cloudflare's `Fetcher`                  | Next release |
+| Signature                                                                                                                          | Returns                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `d1(name: string): D1Database \| undefined`                                                                                        | Cloudflare's `D1Database`               |
+| `kv(name: string): KVNamespace \| undefined`                                                                                       | Cloudflare's `KVNamespace`              |
+| `blob(name: string): R2Bucket \| undefined`                                                                                        | Cloudflare's `R2Bucket`                 |
+| `durableObject<T extends Rpc.DurableObjectBranded \| undefined = undefined>(name: string): DurableObjectNamespace<T> \| undefined` | a native namespace, typed by your class |
+| `ai(name: string): AiInference \| undefined`                                                                                       | an inference capability                 |
+| `workflow<Params = unknown>(name: string): CloudflareWorkflow<Params> \| undefined`                                                | a Workflow handle                       |
+| `service(name: string): Fetcher \| undefined`                                                                                      | Cloudflare's `Fetcher`                  |
 
 A name matches only an entry the published map holds itself, never one inherited through its prototype.
 
@@ -153,12 +153,12 @@ Use type-only imports of Durable Object classes from Next.js code, so their Work
 function published(): Published | undefined;
 ```
 
-Returns everything published, or `undefined` when nothing is. It throws the _unreadable_ error when the value is of a version or shape the SDK does not read. In 0.4.0 and on `main`, the version is `1`.
+Returns everything published, or `undefined` when nothing is. It throws the _unreadable_ error when the value is of a version or shape the SDK does not read. The version is `1`.
 
-| Type                | Definition                                                                                      | Release |
-| ------------------- | ----------------------------------------------------------------------------------------------- | ------- |
-| `Published`         | `{ readonly version: number; readonly resources: Readonly<Record<string, PublishedResource>> }` | 0.4.0   |
-| `PublishedResource` | `{ readonly type: string; readonly binding: unknown }`                                          | 0.4.0   |
+| Type                | Definition                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `Published`         | `{ readonly version: number; readonly resources: Readonly<Record<string, PublishedResource>> }` |
+| `PublishedResource` | `{ readonly type: string; readonly binding: unknown }`                                          |
 
 ```ts
 import { published } from '@stayingupwind/sdk';
@@ -195,7 +195,7 @@ import ai from '@stayingupwind/sdk/ai';
 const answer = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { prompt: 'Say hello' });
 ```
 
-## Cloudflare Workflows :badge[Next release]{tone="next"}
+## Cloudflare Workflows
 
 `@stayingupwind/sdk/workflow` default-exports the only Workflow, and exports `workflow(name)`. Each is a handle over a bridge the host publishes. See [Workflows](/docs/storage/workflows).
 
@@ -232,7 +232,7 @@ const instance = await workflow.create({ params: { orderId: '42' } });
 console.log(instance.id, await instance.status());
 ```
 
-## Private services :badge[Next release]{tone="next"}
+## Private services
 
 ```ts
 import { service } from '@stayingupwind/sdk/service';
@@ -264,7 +264,7 @@ export async function GET(request: Request) {
 
 A binding authorizes your app, not the visitor: check who is asking before you call the service. See [Check who is asking](/docs/storage/services#check-who-is-asking).
 
-## Log context :badge[Next release]{tone="next"}
+## Log context
 
 ```ts
 import { setLogContext, type LogContext } from '@stayingupwind/sdk/logs';
@@ -284,7 +284,7 @@ Attaches your own identifiers (a user ID, a tenant ID) to the current invocation
 
 The record is `{ message: 'upwind.custom-context.v1', __upwindLogContext: 1, context }`. A host that understands it attaches the map to the invocation's logs. Call it once per invocation, with the complete map. In Next.js, call it inside `after()` with values you captured earlier. Pass identifiers, not cookies or credentials.
 
-## Caught exceptions :badge[Next release]{tone="next"}
+## Caught exceptions
 
 ```ts
 import { captureException } from '@stayingupwind/sdk/errors';
@@ -294,7 +294,7 @@ function captureException(error: unknown): void;
 
 Hands a caught error to the browser host's reporter, if one is installed as a function at `globalThis[Symbol.for('@stayingupwind/errors/captureException/v1')]`. It reads the reporter at call time, so a reporter installed later still works. It never throws: a missing reporter is a no-op, and a reporter that throws is ignored. It is safe to import during server rendering.
 
-## WebSockets in Route Handlers :badge[Next release]{tone="next"}
+## WebSockets in Route Handlers
 
 ```ts
 import { handleNodeWebSocket, type NodeWebSocketUpgrade } from '@stayingupwind/sdk/websocket';
@@ -340,17 +340,6 @@ export function GET(request: Request) {
   );
 }
 ```
-
-## Release summary
-
-| Export                                                                                                  | 0.4.0 | Next release |
-| ------------------------------------------------------------------------------------------------------- | ----- | ------------ |
-| `d1`, `kv`, `blob`, `durableObject`, `ai`, `published`, `Published`, `PublishedResource`, `AiInference` | yes   | yes          |
-| Default exports of `/db`, `/kv`, `/blob`, `/durable-object`, `/ai`                                      | yes   | yes          |
-| `workflow`, `service`, the `CloudflareWorkflow*` types                                                  | —     | yes          |
-| `/workflow`, `/service`, `/logs`, `/errors`, `/websocket`                                               | —     | yes          |
-
-The lookups' behaviour is the same in both releases. Source: [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts).
 
 ## Related
 

@@ -2,17 +2,9 @@
 title: Deploy to Cloudflare
 description: Put your app on a Cloudflare account of your own with `upwind deploy` — the token it needs, the `deploy` settings, what it makes on the account, how a new deployment goes live, secrets, custom domains and every error.
 sidebar: Cloudflare
-status: next-release
 ---
 
 `upwind deploy` builds your project and deploys it to a Cloudflare account you own: an edge Worker in front, the runtime cache behind it, and each deployment's Functions as Workers of their own. The edge is switched to a new deployment only after that deployment answers as itself and passes your checks, so a broken build never takes the traffic. This page is for anyone shipping an Upwind app to their own Cloudflare account, from a laptop or from CI.
-
-:::note[Not in 0.4.0]
-`upwind deploy`, `deployments`, `rollback` and `destroy` are on `main` and not in the npm release (0.4.0). On 0.4.0, `upwind deploy` answers ``unknown command `deploy`; the commands are `dev` and `build` ``. What you can do today:
-
-- Build with `upwind build` and take `.arkor/` to a host that serves it. See [Other hosts](/docs/deploy/other-hosts).
-- Try `upwind deploy` before the release by building Upwind from source (see [Contributing](/docs/resources/contributing)) and using the `upwind` CLI and `@stayingupwind/adapter` **from the same checkout**: a deploy reads your `deploy` settings through your project's adapter, and refuses an adapter of another version or one that predates the `deploy` section.
-:::
 
 ## Before you begin
 
@@ -48,7 +40,7 @@ This is a reduction, not a boundary: code running as the same user can still rea
 :::prompt{title="Deploy this app to Cloudflare for the first time" description="Paste into a coding agent in your project, with CLOUDFLARE_API_TOKEN already set in its environment."}
 Deploy this Upwind app to my Cloudflare account with `upwind deploy`.
 
-1. Check the tools. Run `upwind --help` with this project's package manager (`pnpm exec upwind --help`, `npx upwind --help`, `yarn upwind --help` or `bunx upwind --help`). If the usage does not list `upwind deploy`, stop and tell me: the installed `upwind` is 0.4.0, which has no deploy command. Check that `upwind` and `@stayingupwind/adapter` in package.json are the same version.
+1. Check the tools. Check that `upwind` and `@stayingupwind/adapter` in package.json are the same version.
 2. Check the credentials without printing them: confirm `CLOUDFLARE_API_TOKEN` is set (for example `test -n "$CLOUDFLARE_API_TOKEN" && echo set`). If it is not, stop and ask me to set it. Never write the token, or any secret value, into a file.
 3. Open `upwind.config.ts` (create it at the project root if it does not exist, as `export default { … };`) and add a `deploy` section with `name` set to a name for the project on the account: 2 to 24 lowercase letters, digits and single hyphens, starting with a letter. If the project already has `upwind.jsonc` or `upwind.json`, edit that file instead — only the first of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` is read. Keep any `crons` or other keys that are already there.
 4. If the app signs users in, or declares cron jobs, ask me which secrets it needs (for example `AUTH_SECRET`, `CRON_SECRET`), add their names to `deploy.secrets`, and ask me to set their values in the environment.
@@ -450,13 +442,13 @@ Every message starts with `upwind:`. Problems found before the account is read a
 
 | Message                                                                                                                              | What to do                                                                                                                                                                                                                                                       |
 | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ``unknown command `deploy`; the commands are `dev` and `build` ``                                                                    | You have Upwind 0.4.0. See the note at the top of this page.                                                                                                                                                                                                     |
+| ``unknown command `deploy`; the commands are `dev` and `build` ``                                                                    | The installed `upwind` predates `upwind deploy`. Update `upwind` and `@stayingupwind/adapter` together, to the same version.                                                                                                                                     |
 | `a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`                                                           | Set `CLOUDFLARE_API_TOKEN` in the environment of the run.                                                                                                                                                                                                        |
 | `the API token reaches no account; give it access to the one to deploy to`                                                           | Edit the token's account resources in Cloudflare.                                                                                                                                                                                                                |
 | `the API token reaches N accounts; name one in CLOUDFLARE_ACCOUNT_ID`                                                                | Set `CLOUDFLARE_ACCOUNT_ID`.                                                                                                                                                                                                                                     |
 | ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in …``                                      | Set `deploy.name`.                                                                                                                                                                                                                                               |
 | `@stayingupwind/adapter is not installed in <dir>, and a deployment is built with it — install it`                                   | Add `@stayingupwind/adapter` as a dev dependency.                                                                                                                                                                                                                |
-| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages`                 | Your adapter is older than your CLI (for example 0.4.0 from npm beside a CLI built from source). Use both from the same release or checkout.                                                                                                                     |
+| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages`                 | Your adapter is older than your CLI. Use both from the same release or checkout.                                                                                                                                                                                 |
 | `@stayingupwind/adapter <v> is installed in <dir>, and this is upwind <v> — install the same version of both`                        | Install the same version of `upwind` and `@stayingupwind/adapter`.                                                                                                                                                                                               |
 | `the build finished, and .arkor/bundle.json is …, not <deployment>'s: the project's next.config has to name @stayingupwind/adapter…` | Set `adapterPath` in `next.config` (see [Configuration](/docs/develop/configuration)).                                                                                                                                                                           |
 | ``--prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first``                    | Run `upwind deploy --build-only` first, or deploy without `--prebuilt`. A plain `upwind build` is not a deploy's build.                                                                                                                                          |
@@ -482,11 +474,11 @@ Every message starts with `upwind:`. Problems found before the account is read a
 ## Related
 
 ::::cards
-:::card{title="Preview a build" href="/docs/deploy/preview" badge="Next release"}
+:::card{title="Preview a build" href="/docs/deploy/preview"}
 Serve `.arkor/` locally the way a deployment serves it, and run the deploy's checks in CI.
 :::
 
-:::card{title="Deployments and rollback" href="/docs/deploy/deployments" badge="Next release"}
+:::card{title="Deployments and rollback" href="/docs/deploy/deployments"}
 List deployments, roll back, and delete everything a deploy made.
 :::
 

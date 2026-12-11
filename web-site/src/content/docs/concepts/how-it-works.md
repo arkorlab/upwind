@@ -11,22 +11,18 @@ Upwind is two things: an **adapter** that runs inside your own `next build` and 
 
 Every part is a package in the [Upwind repository](https://github.com/arkorlab/upwind). An app installs two of them; the rest are either bundled into what the build writes or used by the `upwind` CLI.
 
-| Package                                                   | What it is                                                                                                            | Where it runs                               | On npm                                                         |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------- |
-| `upwind`                                                  | The CLI: `upwind dev`, `upwind build`, and in the next release `preview`, `deploy`, `start` and deployment management | Your machine, your CI                       | Yes                                                            |
-| `create-upwind`                                           | `pnpm create upwind`, and the app it writes                                                                           | Once, when you start                        | Yes                                                            |
-| `@stayingupwind/adapter`                                  | Runs inside `next build`, writes `.arkor/`, and builds the Functions                                                  | Inside `next build`                         | Yes                                                            |
-| `@stayingupwind/runtime`                                  | The code every Function runs. The adapter bundles it into each Function; you never install it yourself                | Inside a Function                           | Yes                                                            |
-| `@stayingupwind/core`                                     | The contract: the bundle schema, request classification, the cache's terms, the edge ↔ Function protocol              | Imported by all of the above                | Yes                                                            |
-| `@stayingupwind/sdk`                                      | What your code reads its storage through: D1, KV, R2, Workers AI, Durable Objects                                     | Your app's code                             | Yes                                                            |
-| `@stayingupwind/auth`                                     | Better Auth with nothing to configure                                                                                 | Your app's code                             | Yes                                                            |
-| `@stayingupwind/edge`, `cache`, `host`, `deploy`, `local` | Upwind's own edge, runtime cache, the contracts they share, the deploy assembly, and the one-machine stack            | Inside `upwind preview` and `upwind deploy` | No — private workspace packages, bundled into the `upwind` CLI |
+| Package                                                   | What it is                                                                                                 | Where it runs                               | On npm                                                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------- |
+| `upwind`                                                  | The CLI: `upwind dev`, `upwind build`, `preview`, `deploy`, `start` and deployment management              | Your machine, your CI                       | Yes                                                            |
+| `create-upwind`                                           | `pnpm create upwind`, and the app it writes                                                                | Once, when you start                        | Yes                                                            |
+| `@stayingupwind/adapter`                                  | Runs inside `next build`, writes `.arkor/`, and builds the Functions                                       | Inside `next build`                         | Yes                                                            |
+| `@stayingupwind/runtime`                                  | The code every Function runs. The adapter bundles it into each Function; you never install it yourself     | Inside a Function                           | Yes                                                            |
+| `@stayingupwind/core`                                     | The contract: the bundle schema, request classification, the cache's terms, the edge ↔ Function protocol   | Imported by all of the above                | Yes                                                            |
+| `@stayingupwind/sdk`                                      | What your code reads its storage through: D1, KV, R2, Workers AI, Durable Objects                          | Your app's code                             | Yes                                                            |
+| `@stayingupwind/auth`                                     | Better Auth with nothing to configure                                                                      | Your app's code                             | Yes                                                            |
+| `@stayingupwind/edge`, `cache`, `host`, `deploy`, `local` | Upwind's own edge, runtime cache, the contracts they share, the deploy assembly, and the one-machine stack | Inside `upwind preview` and `upwind deploy` | No — private workspace packages, bundled into the `upwind` CLI |
 
 Your app depends on `upwind` and `@stayingupwind/adapter` as dev dependencies, plus `@stayingupwind/sdk` once it reads storage and `@stayingupwind/auth` once it signs anyone in. All packages share one version number. [Packages](/docs/reference/packages) lists every entry point.
-
-:::note[What 0.4.0 serves, and what the next release adds]
-In the 0.4.0 release, Upwind **builds** the bundle; serving it is a host's job. `upwind preview` (the bundle served on your machine as deployed), `upwind deploy` (to your own Cloudflare account) and `upwind start` (a plain Node.js server) are in the repository and arrive with the next release. See [Release status](/docs/resources/release-status).
-:::
 
 ## The Adapter API
 
@@ -155,7 +151,7 @@ The edge is what a request reaches first. It reads the bundle's routing tables a
 - **`/_next/image`** is optimized at the edge, within the `images` configuration the bundle carries.
 - **Everything else** goes to the `app` Function, with `x-arkor-*` headers that tell it what the edge already did.
 
-Upwind's own edge is `@stayingupwind/edge`. It is not published on its own: it is what `upwind preview` and `upwind deploy` run, from the next release. A host can write its own edge instead; the bundle schema and the `x-arkor-*` [protocol](/docs/reference/protocol) are what it has to honour.
+Upwind's own edge is `@stayingupwind/edge`. It is not published on its own: it is what `upwind preview` and `upwind deploy` run. A host can write its own edge instead; the bundle schema and the `x-arkor-*` [protocol](/docs/reference/protocol) are what it has to honour.
 
 ## Storage
 
@@ -166,13 +162,13 @@ There are two kinds of storage, and they are not the same thing:
 
 Where that data lives depends on where the app runs:
 
-| Where                                              | Storage                                                                                                                            |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev`                                       | Local, under `.upwind/`, through Miniflare                                                                                         |
-| `upwind build`                                     | The same `.upwind/` storage, so a page can read it while it prerenders (for example, `generateStaticParams` reading slugs from D1) |
-| `upwind preview` :badge[Next release]{tone="next"} | Fresh, empty stores of the preview's own, named by `deploy.storage`; gone when it stops                                            |
-| `upwind deploy` :badge[Next release]{tone="next"}  | The D1 databases, KV namespaces and R2 buckets `deploy.storage` names on your Cloudflare account                                   |
-| A plain `next dev` or `next build`                 | None is bound; the SDK throws when used                                                                                            |
+| Where                              | Storage                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev`                       | Local, under `.upwind/`, through Miniflare                                                                                         |
+| `upwind build`                     | The same `.upwind/` storage, so a page can read it while it prerenders (for example, `generateStaticParams` reading slugs from D1) |
+| `upwind preview`                   | Fresh, empty stores of the preview's own, named by `deploy.storage`; gone when it stops                                            |
+| `upwind deploy`                    | The D1 databases, KV namespaces and R2 buckets `deploy.storage` names on your Cloudflare account                                   |
+| A plain `next dev` or `next build` | None is bound; the SDK throws when used                                                                                            |
 
 ## The runtime cache
 
@@ -201,35 +197,34 @@ export default createAdapter({
 
 and naming that file in `NEXT_ADAPTER_PATH` when it runs the app's `next build`.
 
-| `createAdapter` option                              | What the host gives                                                                                                          | Released     |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `cacheHostModule`                                   | The module the runtime reads and writes the cache through                                                                    | 0.4.0        |
-| `workflowWorldModule`                               | The World the Workflow SDK keeps its runs in                                                                                 | 0.4.0        |
-| `durableObjects`                                    | Durable Object classes the host registers, each built as a Function                                                          | 0.4.0        |
-| `functions.split`                                   | Permission, and budgets, to split a large app across Functions                                                               | 0.4.0        |
-| `instrumentationModules`                            | Modules of the host's own whose `register` and `onRequestError` run first, beside the app's `instrumentation.ts`             | 0.4.0        |
-| `clientInstrumentationSource`                       | Source run in the browser before React hydrates                                                                              | 0.4.0        |
-| `hostConfigFiles`                                   | Further file names a project's configuration is read from, after `upwind.*` and before `vercel.json`                         | 0.4.0        |
-| `sourceMaps`                                        | Carry source maps as blobs nothing serves (`true` or `'project'`)                                                            | 0.4.0        |
-| `unshippedOutputs`                                  | Ship no bytes of prefetch segments in the Function (`'prefetch-segments'`), for a host that serves them from its own storage | 0.4.0        |
-| `unshippedPrerenderBodies`                          | Leave large prerendered bodies out of the Function                                                                           | Next release |
-| `target`                                            | Build for Workers (default) or a native Node.js server                                                                       | Next release |
-| `cloudflareWorkflows`, `edgeInstrumentationModules` | Cloudflare Workflows classes; instrumentation for the edge runtime                                                           | Next release |
+| `createAdapter` option                              | What the host gives                                                                                                          |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `cacheHostModule`                                   | The module the runtime reads and writes the cache through                                                                    |
+| `workflowWorldModule`                               | The World the Workflow SDK keeps its runs in                                                                                 |
+| `durableObjects`                                    | Durable Object classes the host registers, each built as a Function                                                          |
+| `functions.split`                                   | Permission, and budgets, to split a large app across Functions                                                               |
+| `instrumentationModules`                            | Modules of the host's own whose `register` and `onRequestError` run first, beside the app's `instrumentation.ts`             |
+| `clientInstrumentationSource`                       | Source run in the browser before React hydrates                                                                              |
+| `hostConfigFiles`                                   | Further file names a project's configuration is read from, after `upwind.*` and before `vercel.json`                         |
+| `sourceMaps`                                        | Carry source maps as blobs nothing serves (`true` or `'project'`)                                                            |
+| `unshippedOutputs`                                  | Ship no bytes of prefetch segments in the Function (`'prefetch-segments'`), for a host that serves them from its own storage |
+| `unshippedPrerenderBodies`                          | Leave large prerendered bodies out of the Function                                                                           |
+| `target`                                            | Build for Workers (default) or a native Node.js server                                                                       |
+| `cloudflareWorkflows`, `edgeInstrumentationModules` | Cloudflare Workflows classes; instrumentation for the edge runtime                                                           |
 
 The [adapter reference](/docs/reference/adapter) documents each option. The [protocol reference](/docs/reference/protocol) lists every header between an edge and a Function. [Other hosts](/docs/deploy/other-hosts) is the guide for building a host.
 
 ## How the commands map onto this
 
-| Command                                      | What it runs                                                                      | What it writes or serves                                                              | Released     |
-| -------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------ |
-| `upwind dev`                                 | Your project's own Next.js dev server, in the same process, behind the front door | Your app at `http://localhost:3000`, plus `/__upwind`; local storage under `.upwind/` | 0.4.0        |
-| `upwind build`                               | Your project's own `next build`, with the adapter named and local storage bound   | `.next/` and `.arkor/`                                                                | 0.4.0        |
-| `upwind build` naming the runtime cache      | The same, with Upwind's cache host given to the adapter                           | Functions that keep a cache wherever one is bound                                     | Next release |
-| `upwind preview`                             | Upwind's edge, runtime cache and your Functions under one Miniflare               | `.arkor/` served at `http://localhost:3000`, as deployed                              | Next release |
-| `upwind deploy`                              | `upwind build` with a deployment id, then an upload to your Cloudflare account    | An edge Worker, Function Workers, the cache, KV and R2                                | Next release |
-| `upwind build --target=node`, `upwind start` | A build for a native Node.js server, and that server                              | `.arkor/node/`                                                                        | Next release |
-| `next build` (with `adapterPath` set)        | The same build without Upwind's CLI around it                                     | `.arkor/`, without a runtime cache host and without local storage bound               | —            |
-| `next dev`                                   | Next.js on its own                                                                | Your app, without the front door or `/__upwind`                                       | —            |
+| Command                                      | What it runs                                                                                                              | What it writes or serves                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `upwind dev`                                 | Your project's own Next.js dev server, in the same process, behind the front door                                         | Your app at `http://localhost:3000`, plus `/__upwind`; local storage under `.upwind/` |
+| `upwind build`                               | Your project's own `next build`, with the adapter named, local storage bound and Upwind's cache host given to the adapter | `.next/` and `.arkor/`, with Functions that keep a cache wherever one is bound        |
+| `upwind preview`                             | Upwind's edge, runtime cache and your Functions under one Miniflare                                                       | `.arkor/` served at `http://localhost:3000`, as deployed                              |
+| `upwind deploy`                              | `upwind build` with a deployment id, then an upload to your Cloudflare account                                            | An edge Worker, Function Workers, the cache, KV and R2                                |
+| `upwind build --target=node`, `upwind start` | A build for a native Node.js server, and that server                                                                      | `.arkor/node/`                                                                        |
+| `next build` (with `adapterPath` set)        | The same build without Upwind's CLI around it                                                                             | `.arkor/`, without a runtime cache host and without local storage bound               |
+| `next dev`                                   | Next.js on its own                                                                                                        | Your app, without the front door or `/__upwind`                                       |
 
 `upwind dev` and `upwind build` carry no copy of Next.js. They use the `next` your project depends on, and refuse to start without one.
 

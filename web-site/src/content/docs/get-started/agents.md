@@ -45,7 +45,7 @@ Before Next.js 16.4, Next.js wrote two files: `AGENTS.md`, and a `CLAUDE.md` bes
 **`create-upwind` writes it** when it makes a project, the way `create-next-app` does:
 
 1. It writes the text its own release was built against.
-2. After installing dependencies, it asks the Next.js the install brought to write its own block over it, before the first commit. A project made after a Next.js release that words the block differently is committed with that release's wording, so the first `next dev` finds nothing to change. On the next release of `create-upwind`, the installed Next.js 16.5 also writes the upgrade block at this point.
+2. After installing dependencies, it asks the Next.js the install brought to write its own block over it, before the first commit. A project made after a Next.js release that words the block differently is committed with that release's wording, so the first `next dev` finds nothing to change. From 16.5, the installed Next.js also writes the upgrade block at this point.
 3. Where the install left no Next.js it can read — a Yarn Plug'n'Play project keeps its packages zipped — it keeps its own copy and says so:
 
    ```text nocopy
@@ -60,24 +60,16 @@ Before Next.js 16.4, Next.js wrote two files: `AGENTS.md`, and a `CLAUDE.md` bes
 
 ::pm{type="create" pkg="upwind" args="my-app --no-agents-md"}
 
-**`upwind dev` keeps it current**, because `next dev` keeps it in a part of its startup that a custom server — which is how `upwind dev` runs Next.js — does not go through. `upwind dev` does none of the writing itself: it has your project's own Next.js do it, so the file ends up as that release's `next dev` would leave it. What happens depends on the Upwind release:
+**`upwind dev` keeps it current**, because `next dev` keeps it in a part of its startup that a custom server — which is how `upwind dev` runs Next.js — does not go through. `upwind dev` does none of the writing itself: it has your project's own Next.js do it, so the file ends up as that release's `next dev` would leave it. What happens depends on the Next.js release:
 
-| Next.js | `upwind dev` 0.4.0 (npm)                                                                                | `upwind dev`, next release                                                                                                                                               |
-| ------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 16.2    | Nothing: the feature arrived in Next.js 16.3                                                            | Nothing                                                                                                                                                                  |
-| 16.3    | When a coding agent runs the server and the rules block is missing or out of date, has Next.js write it | The same                                                                                                                                                                 |
-| 16.4    | The same                                                                                                | Calls the same function `next dev` calls: writes the rules block when an agent runs the server, and **removes it** when `agentRules` is `false`                          |
-| 16.5    | The same: the rules block only, when an agent runs the server                                           | Calls the same two functions `next dev` calls, in the same order: the rules block **on every run**, then the upgrade block unless `experimental.agentUpgrade` is `false` |
+| Next.js | `upwind dev`                                                                                                                                                             |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 16.2    | Nothing: the feature arrived in Next.js 16.3                                                                                                                             |
+| 16.3    | When a coding agent runs the server and the rules block is missing or out of date, has Next.js write it                                                                  |
+| 16.4    | Calls the same function `next dev` calls: writes the rules block when an agent runs the server, and **removes it** when `agentRules` is `false`                          |
+| 16.5    | Calls the same two functions `next dev` calls, in the same order: the rules block **on every run**, then the upgrade block unless `experimental.agentUpgrade` is `false` |
 
-Whether a coding agent is running the server is Next.js's own detection, not Upwind's. When `upwind dev` has the file changed, it prints a line under the banner. In 0.4.0:
-
-```text nocopy
-  ✓ AGENTS.md written for the coding agent running this (`agentRules: false` in next.config turns it off)
-```
-
-On Next.js 16.3, which writes `CLAUDE.md` as well, the line names both files: `AGENTS.md and CLAUDE.md written for …`.
-
-In the next release, it prints one line for each block it writes or removes, as `next dev` does, though in its own words (`next dev` says `Generated AGENTS.md for AI agents. …`):
+Whether a coding agent is running the server is Next.js's own detection, not Upwind's. When `upwind dev` has the file changed, it prints a line under the banner for each block it writes or removes, as `next dev` does, though in its own words (`next dev` says `Generated AGENTS.md for AI agents. …`):
 
 ```text nocopy
   ✓ AGENTS.md written for AI coding agents (`agentRules: false` in next.config turns it off)
@@ -86,16 +78,18 @@ In the next release, it prints one line for each block it writes or removes, as 
   ✓ Upgrade instructions removed from AGENTS.md (`experimental.agentUpgrade` is `false` in next.config)
 ```
 
+On Next.js 16.3, which writes `CLAUDE.md` as well, the line names both files: `AGENTS.md and CLAUDE.md written for …`.
+
 Keeping the file is never a reason for the dev server to fail: a read-only checkout, a Next.js that has moved these functions, a config that will not load — each is passed over in silence, and the server starts.
 
 ### Turn it off
 
 `--no-agents-md` only affects the scaffold: the first `upwind dev` an agent runs writes the file anyway, wherever `next dev` would, because that is what your Next.js does about a missing block. The switches that last are Next.js's own, in `next.config`, and `upwind dev` and `next dev` both obey them:
 
-| Setting                                 | Turns off                                  | Obeyed by                                                 |
-| --------------------------------------- | ------------------------------------------ | --------------------------------------------------------- |
-| `agentRules: false`                     | The agent-rules block                      | `next dev` (16.3 and later), `upwind dev` 0.4.0 and later |
-| `experimental: { agentUpgrade: false }` | The upgrade block (Next.js 16.5 and later) | `next dev` 16.5, and `upwind dev` from the next release   |
+| Setting                                 | Turns off                                  | Obeyed by                                     |
+| --------------------------------------- | ------------------------------------------ | --------------------------------------------- |
+| `agentRules: false`                     | The agent-rules block                      | `next dev` (16.3 and later), and `upwind dev` |
+| `experimental: { agentUpgrade: false }` | The upgrade block (Next.js 16.5 and later) | `next dev` 16.5, and `upwind dev`             |
 
 ```ts title="next.config.ts" {7-8}
 import { createRequire } from 'node:module';
@@ -141,15 +135,15 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 
 ### Read `/__upwind`
 
-`/__upwind` says what the run is: the Upwind and Next.js versions, whether Next.js is ready, the address, the project directory, the adapter it resolved (or `null`), when it started and how long Next.js took to be ready. An agent can read the address from here rather than assume one. Under 0.4.0 it is `http://localhost:<port>` unless `--hostname` names something else; from the next release, `upwind dev` listens on `127.0.0.1` by default and the address says `http://127.0.0.1:<port>`.
+`/__upwind` says what the run is: the Upwind and Next.js versions, whether Next.js is ready, the address, the project directory, the adapter it resolved (or `null`), when it started and how long Next.js took to be ready. An agent can read the address from here rather than assume one. `upwind dev` listens on `127.0.0.1` by default, and the address says `http://127.0.0.1:<port>` unless `--hostname` names something else.
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.4.0",
-  "next": "16.4.5",
+  "upwind": "0.5.0",
+  "next": "16.5.1",
   "ready": true,
-  "address": "http://localhost:3000",
+  "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
@@ -244,7 +238,7 @@ Add a section named "Upwind" to AGENTS.md at the project root, after any existin
 - Check https://www.stayingupwind.com/docs/resources/release-status.md before using a command, flag or SDK entry point: features marked "Next release" are not in the npm release this project installed. Compare with the `upwind` version in package.json.
 - Run the dev server with the project's `dev` script (`upwind dev`), not `next dev`. Wait for `http://localhost:<port>/__upwind/health` to answer 200 before sending requests; `/__upwind` reports the address, versions and project directory. Run only one dev server per project, and stop it before running the build script.
 - Do not edit `.arkor/` (build output) or `.upwind/` (local storage data); delete `.upwind/` only when asked to reset local data.
-- Keep `upwind` and `@stayingupwind/adapter` (and `@stayingupwind/sdk`, `@stayingupwind/auth` if present) at the same version. With Upwind 0.4.0, keep `next` on 16.4: the 0.4.0 adapter cannot build Next.js 16.5.
+- Keep `upwind` and `@stayingupwind/adapter` (and `@stayingupwind/sdk`, `@stayingupwind/auth` if present) at the same version.
 
 Do not change any other file. Show me the section you added.
 :::
@@ -253,15 +247,15 @@ Do not change any other file. Show me the section you added.
 
 An agent does better work on an Upwind app when the prompt names the few things that differ from plain Next.js. A few that are worth saying, and why:
 
-| Say                                                                                            | Why                                                                                                                                                          |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| "Use the `dev` and `build` scripts; do not run `next dev` or `next build` directly."           | Under a plain `next dev` there is no `/__upwind` and no local storage, and the SDK throws when it reads storage.                                             |
-| "Wait for `/__upwind/health`, then test."                                                      | It answers while the app compiles, and is `200` only once Next.js is ready.                                                                                  |
-| "Read storage with `@stayingupwind/sdk`; do not add a database client or a `wrangler` config." | The SDK reads the D1, KV and R2 the dev server and the deployment publish, with nothing to configure. [Storage](/docs/storage/overview)                      |
-| "Do not change `adapterPath` in `next.config`."                                                | It is what makes every build — including a host's — write the deployment bundle.                                                                             |
-| "Run the build and report every line starting with `upwind:` or `@stayingupwind/adapter:`."    | The adapter fails a build that would not run once deployed, and warns about what it serves differently. Those lines are the useful part of the output.       |
-| "Check the release status page before using a command or SDK import."                          | `upwind preview`, `upwind deploy`, `--target=node` and several SDK entry points are only on `main`. An agent that read the repository's README may not know. |
-| "Do not edit `.arkor/` or `.upwind/`."                                                         | One is rebuilt by every build; the other is your local data.                                                                                                 |
+| Say                                                                                            | Why                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| "Use the `dev` and `build` scripts; do not run `next dev` or `next build` directly."           | Under a plain `next dev` there is no `/__upwind` and no local storage, and the SDK throws when it reads storage.                                       |
+| "Wait for `/__upwind/health`, then test."                                                      | It answers while the app compiles, and is `200` only once Next.js is ready.                                                                            |
+| "Read storage with `@stayingupwind/sdk`; do not add a database client or a `wrangler` config." | The SDK reads the D1, KV and R2 the dev server and the deployment publish, with nothing to configure. [Storage](/docs/storage/overview)                |
+| "Do not change `adapterPath` in `next.config`."                                                | It is what makes every build — including a host's — write the deployment bundle.                                                                       |
+| "Run the build and report every line starting with `upwind:` or `@stayingupwind/adapter:`."    | The adapter fails a build that would not run once deployed, and warns about what it serves differently. Those lines are the useful part of the output. |
+| "Check the release status page before using a command or SDK import."                          | A feature marked "Next release" is in the repository but not yet in the npm release. An agent that read the repository's README may not know.          |
+| "Do not edit `.arkor/` or `.upwind/`."                                                         | One is rebuilt by every build; the other is your local data.                                                                                           |
 
 A prompt to start a working session with, which carries all of the above:
 
@@ -269,7 +263,7 @@ A prompt to start a working session with, which carries all of the above:
 This is a Next.js app that uses Upwind. Before you start the task I give you next:
 
 1. Read AGENTS.md, and the Next.js docs it points to in node_modules/next/dist/docs/ for anything you change.
-2. Read https://www.stayingupwind.com/llms.txt and fetch the Markdown of any Upwind page relevant to the task. Check https://www.stayingupwind.com/docs/resources/release-status.md, and do not use a command, flag or SDK entry point marked "Next release" unless the installed `upwind` version has it. With `upwind` 0.4.0, do not upgrade `next` to 16.5: the 0.4.0 adapter cannot build it.
+2. Read https://www.stayingupwind.com/llms.txt and fetch the Markdown of any Upwind page relevant to the task. Check https://www.stayingupwind.com/docs/resources/release-status.md, and do not use a command, flag or SDK entry point marked "Next release" unless the installed `upwind` version has it.
 3. Run the app with the project's `dev` script (it runs `upwind dev`), with the package manager the lockfile belongs to. Wait until `/__upwind/health` on the dev server's port answers 200 before testing. Run one dev server at a time, and stop it before you build.
 4. Read and write storage only through `@stayingupwind/sdk` (`@stayingupwind/sdk/db`, `/kv`, `/blob`). Do not add a database client, a wrangler config or Cloudflare credentials.
 5. Do not change `adapterPath` in next.config, the `dev` and `build` scripts, `.arkor/`, `.upwind/`, or the Next.js blocks in AGENTS.md.
