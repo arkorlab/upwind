@@ -19,7 +19,7 @@
     "@stayingupwind/adapter": "^0.5.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/hast": "^3.0.5",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "github-slugger": "^2.0.0",
