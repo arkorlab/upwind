@@ -6,7 +6,7 @@ import { NEXT_INTERNAL_REQUEST_HEADERS } from '@stayingupwind/core/request';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Every `x-next-` header a supported Next.js names in its server is one the platform takes off a
+ * Every `x-next-` header a supported Next.js names in its published code is one the platform takes off a
  * client's request (`NEXT_INTERNAL_REQUEST_HEADERS`, or `x-next-internal-` by prefix): what a release
  * adds there must be added to that list, or a client could send it as the server's own.
  */
@@ -16,10 +16,18 @@ const RELEASES = ['next', 'next-16-4-3', 'next-16-4-6', 'next-16-5-0', 'next-16-
 const NAMED = /["'`](x-next-[a-z0-9-]+)["'`]/gu;
 const INTERNAL_PREFIX = 'x-next-internal-';
 
+/**
+ * What of `dist` is Next.js's own code: everything but the ESM copy of the same modules and the
+ * packages it vendors, save the server runtimes `next start` loads (`compiled/next-server`).
+ */
 function sources(directory: string): string[] {
   return readdirSync(directory).flatMap((name) => {
     const file = path.join(directory, name);
-    if (statSync(file).isDirectory()) return name === 'compiled' ? [] : sources(file);
+    if (statSync(file).isDirectory()) {
+      if (name === 'esm') return [];
+      if (name === 'compiled') return sources(path.join(file, 'next-server'));
+      return sources(file);
+    }
     return name.endsWith('.js') ? [file] : [];
   });
 }
@@ -27,7 +35,7 @@ function sources(directory: string): string[] {
 function named(release: string): Set<string> {
   const root = path.dirname(require.resolve(`${release}/package.json`));
   const names = new Set<string>();
-  const files = ['server', 'lib'].flatMap((part) => sources(path.join(root, 'dist', part)));
+  const files = sources(path.join(root, 'dist'));
   for (const file of files) {
     const matches = readFileSync(file, 'utf8').matchAll(NAMED);
     for (const [, name = ''] of matches) names.add(name);
