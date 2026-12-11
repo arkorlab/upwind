@@ -1,4 +1,4 @@
-import type { FunctionModule, Prerender } from '@stayingupwind/core/bundle';
+import { type FunctionModule, MAX_APP_FUNCTIONS, type Prerender } from '@stayingupwind/core/bundle';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import { blobModuleName } from './blobs.ts';
@@ -262,6 +262,12 @@ function refuse(tooLarge: Weighed, left: readonly ShippedBlob[]): void {
  * left out, a build whose Functions stay the ones weighed is refused now. One whose routes are
  * placed by weight (`replans`) is laid out without any of the range all the same: the routes that
  * shared that Function may then be placed in two.
+ *
+ * So is one placed by weight in as many Functions as a bundle may have. A plan that would come to
+ * more puts routes together past the budgets until it does not (`planFunctions`), and which ones
+ * depends on what each weighs: without a few bodies it may put others together than the first did,
+ * past the limit, and what the first weighed does not say. Short of that many, routes share a
+ * Function only within the budgets, and with less in them they still do.
  */
 export async function withinTheLimit<T extends LaidOut>(
   layouts: PageBodyLayouts,
@@ -289,7 +295,8 @@ export async function withinTheLimit<T extends LaidOut>(
   if (tooLarge !== undefined && (!replans || bodies.length === 0)) {
     refuse(tooLarge, needed);
   }
-  const left = tooLarge === undefined ? needed : bodies;
+  const mayCrowd = replans && first.built.length >= MAX_APP_FUNCTIONS;
+  const left = tooLarge === undefined && !mayCrowd ? needed : bodies;
   const { leftOut, said } = tally(left);
   console.log(
     `@stayingupwind/adapter: with every page body in it, the ${past.name} server bundle is ${past.over}. Building the app Functions again with ${said} left in bundle storage, the largest first, as unshippedPrerenderBodies allows past the limit (when: 'over-limit'): a Function that answers one of those pages itself reads its body through the host's createBundleBlobReader.`,

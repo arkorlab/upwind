@@ -2,7 +2,11 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import type { Entrypoint, FunctionModule } from '@stayingupwind/core/bundle';
+import {
+  type Entrypoint,
+  type FunctionModule,
+  MAX_APP_FUNCTIONS,
+} from '@stayingupwind/core/bundle';
 import { AdapterOutputType } from 'next/dist/shared/lib/constants.js';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
@@ -550,6 +554,24 @@ describe('app Functions laid out within the size limit', () => {
       expect.stringContaining('3 completed page bodies (12.0 MiB) left in bundle storage'),
     );
   });
+
+  // As many Functions as a bundle may have is where routes may be put together past the budgets.
+  it.each([
+    { count: MAX_APP_FUNCTIONS - 1, replans: true, left: 1 },
+    { count: MAX_APP_FUNCTIONS, replans: true, left: 2 },
+    { count: MAX_APP_FUNCTIONS, replans: false, left: 1 },
+  ])(
+    'leaves $left of 2 bodies out of $count Functions (replans: $replans)',
+    async ({ count, replans, left }) => {
+      const layout = appFunctions([...Array.from({ length: count - 1 }, () => MIB), 61 * MIB]);
+      const laidOut = await withinTheLimit(leftToTheLimit([SMALL]), { ...layout, replans });
+
+      // 65.5 MiB with every body, and 63.5 MiB without the first of the two large ones.
+      expect(laidOut.built).toHaveLength(count);
+      expect(laidOut.bodiesLeftOut).toStrictEqual({ count: left, bytes: left * 2 * MIB });
+      expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true, false]);
+    },
+  );
 
   it.each([false, true])(
     'refuses a build with nothing to leave out without laying it out again (replans: %s)',

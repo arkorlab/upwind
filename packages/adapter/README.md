@@ -524,11 +524,12 @@ bring every Function within the limit, worked out from what the first layout wei
 only if a Function still too large would be lighter without it, so the rest of the range is shipped
 as before. The second layout is audited again, and a build that the whole range does not bring within
 the limit fails as it would have without the option. Where the first layout already shows that, it
-fails without a second one; a split build is laid out again all the same, since its routes are
-divided anew once its bodies are out. The build log says when this happened, and how many bodies and
-bytes were left out. A split (`functions.split`) that brings every Function within the limit leaves
-the bodies where they are. The host module requirement below applies to either setting, since which
-builds will need the reader is only known once each has been weighed.
+fails without a second one. A split build is laid out again all the same, without any of the range,
+since its routes are divided anew once its bodies are out; so is one split into as many Functions as
+a bundle may have. The build log says when this happened, and how many bodies and bytes were left
+out. A split (`functions.split`) that brings every Function within the limit leaves the bodies where
+they are. The host module requirement below applies to either setting, since which builds will need
+the reader is only known once each has been weighed.
 
 This option requires a nonempty `cacheHostModule` path whose module exports
 `createBundleBlobReader`. A missing or blank module path is rejected when the adapter is created,
