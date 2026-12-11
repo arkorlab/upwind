@@ -326,7 +326,8 @@ export type LinkLaying = 'ahead' | 'over';
 
 /**
  * The response headers a middleware asked to add, merged onto a response the edge composed: over
- * its own, but for cookies, which go beside them, and a `Link`, laid as `laying` says (`LinkLaying`).
+ * its own, but for cookies, which go beside them, and a `Link`, laid as `laying` says (`LinkLaying`)
+ * where it is not empty.
  */
 export function mergeMiddlewareResponseHeaders(
   target: Headers,
@@ -339,8 +340,11 @@ export function mergeMiddlewareResponseHeaders(
     }
     if (name === SET_COOKIE_HEADER) {
       target.append(name, value);
-    } else if (name === LINK_HEADER && laying === 'ahead') {
-      layLinkAhead(target, value);
+    } else if (name === LINK_HEADER) {
+      // An empty one replaces nothing either: Next.js's router skips a middleware's empty header
+      // (`if (value)`, `resolve-routes.ts`), and a rule's stands.
+      if (laying === 'ahead') layLinkAhead(target, value);
+      else if (value !== '') target.set(name, value);
     } else {
       target.set(name, value);
     }

@@ -377,14 +377,18 @@ export function replayedDocumentHeaders(
  * rule naming one that a build the edge does not route folded into what it recorded
  * (`foldedHeaderRules`), where the two cannot be told apart. Which routes such a rule was folded
  * into is not judged here: any one of them takes the page's too, as every `Link` did before the
- * page's went out beside the middleware's. Of a middleware that names none, nothing is looked at.
+ * page's went out beside the middleware's. Of a middleware that names none, or an empty one, which
+ * Next.js's router skips, nothing is looked at.
  */
 export function documentLinkLaying(
   manifest: ProjectManifest,
   rules: Readonly<Record<string, string>>,
   middleware: { readonly kind: string; readonly responseHeaders?: Headers } | undefined,
 ): LinkLaying {
-  if (middleware?.kind !== 'continue' || middleware.responseHeaders?.has(LINK_HEADER) !== true) {
+  if (
+    middleware?.kind !== 'continue' ||
+    (middleware.responseHeaders?.get(LINK_HEADER) ?? '') === ''
+  ) {
     return 'ahead';
   }
   // Judged, a rule's names are lower case (`headerRulesFor`); folded, as the application wrote them.

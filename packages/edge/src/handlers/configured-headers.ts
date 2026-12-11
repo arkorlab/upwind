@@ -344,13 +344,13 @@ export function takeLaterRuleCookies(
  * What stands over the rules the edge lays on the Function's answer: what a later routing phase set
  * (`later`), and a rule's `Link` where the middleware names one, as Next.js's router keeps the
  * middleware's in place of a rule's (`resolve-routes.ts`). Laid ahead of the page's own, a rule's
- * would go out beside the middleware's.
+ * would go out beside the middleware's. An empty one the router skips, and the rule's stands.
  */
 export function standingOverRules(
   later: Set<string> | undefined,
   middleware: Headers,
 ): ReadonlySet<string> | undefined {
-  if (!middleware.has(LINK_HEADER)) return later;
+  if ((middleware.get(LINK_HEADER) ?? '') === '') return later;
   const standing = new Set(later);
   standing.add(LINK_HEADER);
   return standing;

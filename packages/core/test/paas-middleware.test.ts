@@ -361,4 +361,13 @@ describe('mergeMiddlewareResponseHeaders', () => {
 
     expect(target.get('link')).toBe('</a>; rel=canonical');
   });
+
+  /** Next.js's router skips a middleware's empty header (`if (value)`, `resolve-routes.ts`). */
+  it('leaves a rule’s Link where the middleware’s is empty', () => {
+    const target = new Headers({ link: '</b>; rel=canonical' });
+
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: '' }), 'over');
+
+    expect(target.get('link')).toBe('</b>; rel=canonical');
+  });
 });

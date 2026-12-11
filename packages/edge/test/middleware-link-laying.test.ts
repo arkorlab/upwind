@@ -316,4 +316,20 @@ describe('a rule’s Link where the middleware names none', () => {
 
     expect(response.headers.get('link')).toBe(`${RULE}, ${PAGE}`);
   });
+
+  /** Next.js's router skips a middleware's empty header (`if (value)`, `resolve-routes.ts`). */
+  it.each(['payload', 'file', 'image', 'unreachable function'] as const)(
+    'stands where the middleware’s is empty, on a %s',
+    async (kind) => {
+      const response = await served({ kind, rule: RULE, middleware: '' });
+
+      expect(response.headers.get('link')).toBe(RULE);
+    },
+  );
+
+  it('stands ahead of the page’s own where the middleware’s is empty, on the Function’s answer', async () => {
+    const response = await served({ kind: 'function', rule: RULE, middleware: '', page: PAGE });
+
+    expect(response.headers.get('link')).toBe(`${RULE}, ${PAGE}`);
+  });
 });
