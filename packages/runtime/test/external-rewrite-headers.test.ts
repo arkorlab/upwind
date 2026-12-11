@@ -194,6 +194,31 @@ describe('routing’s headers on an answer an external rewrite proxied', () => {
     ]);
   });
 
+  it('stay behind where their own `Connection` names them, whatever the origin’s does', async () => {
+    const rules = { ...RULES, connection: 'Content-Type, X-Rule, not a name' };
+    vi.mocked(getStore).mockReturnValue(deployment(rules));
+
+    for (const upstream of [{}, { connection: 'keep-alive' }, { 'x-rule': 'upstream' }]) {
+      expect(fields(await answered(upstream))).toStrictEqual({
+        ...upstream,
+        link: MIDDLEWARE_LINK,
+        'x-robots-tag': 'none',
+        'cache-control': 'public, max-age=600',
+        'x-middleware': 'middleware',
+        'x-later': 'later',
+      });
+    }
+  });
+
+  it('leave their cookies behind with `Connection`, and the origin’s alone', async () => {
+    const rules = { ...RULES, connection: 'Set-Cookie' };
+    vi.mocked(getStore).mockReturnValue(deployment(rules));
+
+    const headers = await answered({ 'set-cookie': 'upstream=1; Path=/' });
+
+    expect(headers.getSetCookie()).toStrictEqual(['upstream=1; Path=/']);
+  });
+
   /**
    * The edge that ran the middleware lays the middleware's on the answer after this, where a rule's
    * may stand already: the answer names what routing laid on it (`PROXIED_ANSWER_HEADER`).

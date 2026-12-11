@@ -9,6 +9,7 @@ import { withHeadersChanged } from './reframe.ts';
 
 const SET_COOKIE = 'set-cookie';
 const LINK = 'link';
+const CONNECTION = 'connection';
 /** A count as the runtime writes it (`noteLaterHeaderRules`) and the edge reads it. */
 const COUNT = /^[1-9]\d*$/u;
 
@@ -77,12 +78,39 @@ function layUnder(headers: Headers, added: Headers): string[] {
   // already serves that origin's HTML as the application's own. An application that needs its policy
   // on such a page answers it from a route handler, over whose headers routing's win
   // (`withRoutingHeaders`).
-  const laid = [...added.keys()].filter((name) => name !== SET_COOKIE && !headers.has(name));
+  const oneHop = keptToOneHop(added);
+  const laid = [...added.keys()].filter(
+    (name) => name !== SET_COOKIE && !oneHop.has(name) && !headers.has(name),
+  );
   for (const name of laid) {
     headers.set(name, added.get(name) ?? '');
   }
-  layCookiesOf(headers, added);
+  if (!oneHop.has(SET_COOKIE)) {
+    layCookiesOf(headers, added);
+  }
   return laid;
+}
+
+/**
+ * The fields of routing's that its own `Connection` keeps to one hop, that field among them, and
+ * with its cookies their count. They are left out here, as the edge leaves them out of an answer it
+ * proxies itself: the answer goes on with the origin's `Connection`, which says nothing of
+ * routing's fields, as routing's says nothing of the origin's.
+ */
+function keptToOneHop(added: Headers): ReadonlySet<string> {
+  const names = new Set<string>();
+  const connection = added.get(CONNECTION);
+  if (connection === null) {
+    return names;
+  }
+  names.add(CONNECTION);
+  for (const option of connection.split(',')) {
+    names.add(option.trim().toLowerCase());
+  }
+  if (names.has(SET_COOKIE)) {
+    names.add(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER);
+  }
+  return names;
 }
 
 function layCookiesOf(headers: Headers, added: Headers): void {
