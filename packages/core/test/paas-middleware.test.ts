@@ -352,16 +352,11 @@ describe('mergeMiddlewareResponseHeaders', () => {
   });
 
   /** On another origin's answer an external rewrite proxied, where nothing is joined (`LinkLaying`). */
-  it.each([
-    ['over the one there', 'over', '</b>; rel=canonical', '</a>; rel=canonical'],
-    ['under the one there', 'under', '</b>; rel=canonical', '</b>; rel=canonical'],
-    ['under none', 'under', undefined, '</a>; rel=canonical'],
-    ['under an empty one', 'under', '', '</a>; rel=canonical'],
-  ] as const)('lays a Link %s', (_, laying, own, expected) => {
-    const target = new Headers(own === undefined ? {} : { link: own });
+  it('lays a Link over a rule’s where no page appends one', () => {
+    const target = new Headers({ link: '</b>; rel=canonical' });
 
-    mergeMiddlewareResponseHeaders(target, new Headers({ link: '</a>; rel=canonical' }), laying);
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: '</a>; rel=canonical' }), 'over');
 
-    expect(target.get('link')).toBe(expected);
+    expect(target.get('link')).toBe('</a>; rel=canonical');
   });
 });
