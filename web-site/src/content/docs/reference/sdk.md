@@ -4,7 +4,7 @@ description: Every export of `@stayingupwind/sdk` and its subpaths — signature
 sidebar: SDK
 ---
 
-`@stayingupwind/sdk` is how your app's code reaches the storage and services its deployment published: D1 databases, KV namespaces, R2 buckets, Durable Object namespaces, Workers AI, Cloudflare Workflows and private services. It also attaches your own identifiers to runtime logs, reports caught browser exceptions, and bridges Node.js WebSocket libraries into Route Handlers. This page lists every export of every subpath. For task guides, start at [Storage overview](/docs/storage/overview).
+`@stayingupwind/sdk` is how your app's code reaches the storage and services its deployment published: D1 databases, KV namespaces, R2 buckets, Durable Object namespaces, Workers AI, Cloudflare Workflows and private services. It also attaches your own identifiers to runtime logs, hands caught exceptions to a host's error reporter, and bridges Node.js WebSocket libraries into Route Handlers. This page lists every export of every subpath. For task guides, start at [Storage overview](/docs/storage/overview).
 
 ::pm{type="install" pkg="@stayingupwind/sdk"}
 
@@ -21,7 +21,7 @@ sidebar: SDK
 | `@stayingupwind/sdk/workflow`       | The only Cloudflare Workflow (default), `workflow`, Workflow types | Next release |
 | `@stayingupwind/sdk/service`        | `service`                                                          | Next release |
 | `@stayingupwind/sdk/logs`           | `setLogContext`, `LogContext`                                      | Next release |
-| `@stayingupwind/sdk/errors`         | `captureException`                                                 | Next release |
+| `@stayingupwind/sdk/errors`         | `captureException`, `setErrorFilter`, their types                  | Next release |
 | `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                      | Next release |
 
 Every subpath ships compiled JavaScript with type declarations. The package depends on `@cloudflare/workers-types` for the binding types and imports them rather than assuming them as globals, so no `tsconfig` change is needed. They are Cloudflare's types, not the DOM's: a `Response`, `Headers` or `ReadableStream` a binding returns needs a cast (`as unknown as Response`, for example) before a Route Handler returns it or a DOM `Response` takes it, or `next build` fails its type check; at run time they are the same objects. To name the types in your own code, see [Types](/docs/storage/overview#types). On `main` it also depends on `@types/node`, and it has an optional peer dependency on `ws >=8.22.0 <9`, which only `/websocket` uses.
@@ -287,12 +287,49 @@ The record is `{ message: 'upwind.custom-context.v1', __upwindLogContext: 1, con
 ## Caught exceptions :badge[Next release]{tone="next"}
 
 ```ts
-import { captureException } from '@stayingupwind/sdk/errors';
+import {
+  captureException,
+  setErrorFilter,
+  type CaptureContext,
+  type ErrorFilter,
+  type ErrorReportHint,
+  type ErrorTags,
+} from '@stayingupwind/sdk/errors';
 
-function captureException(error: unknown): void;
+type ErrorTags = Readonly<Record<string, string>>;
+interface CaptureContext {
+  readonly tags?: ErrorTags | undefined;
+}
+interface ErrorReportHint {
+  readonly handled: boolean;
+}
+type ErrorFilter = (
+  error: unknown,
+  hint: ErrorReportHint,
+) => boolean | undefined | PromiseLike<boolean | undefined>;
+function captureException(error: unknown, context?: CaptureContext): void;
+function setErrorFilter(filter: ErrorFilter | undefined): void;
 ```
 
-Hands a caught error to the browser host's reporter, if one is installed as a function at `globalThis[Symbol.for('@stayingupwind/errors/captureException/v1')]`. It reads the reporter at call time, so a reporter installed later still works. It never throws: a missing reporter is a no-op, and a reporter that throws is ignored. It is safe to import during server rendering.
+`captureException` hands a caught error to the host's reporter, in the browser or on the server, if one is installed as a function at `globalThis[Symbol.for('@stayingupwind/errors/captureException/v1')]`. It reads the reporter at call time, so a reporter installed later still works. It calls `report(error)` when there is no context and `report(error, context)` when there is one, with the context as given: the SDK never reads or checks it; the host's reporter does. It never throws: a missing reporter is a no-op, and a reporter that throws is ignored. It is safe to import during server rendering. `upwind dev` and a deployment made by `upwind deploy` install no reporter. See [Observability](/docs/develop/observability#report-caught-exceptions).
+
+| Tag limit          | Value                                                                  |
+| ------------------ | ---------------------------------------------------------------------- |
+| Tags               | at most 16                                                             |
+| Key                | 1–32 characters of `A-Z a-z 0-9 _ . : -`                               |
+| Value              | a string of at most 200 characters                                     |
+| Outside the limits | that tag is left out whole, never shortened; the exception is reported |
+
+Tags are labels, not data: no secret, nothing a visitor typed, no URL with its query, no value unique to one request. A tag set in the browser can be read by that visitor. Do not call `captureException` from your own `onRequestError`: a host that reports a server's errors already reports those.
+
+`setErrorFilter` keeps one filter per runtime at `globalThis[Symbol.for('@stayingupwind/errors/filter/v1')]`. A later call replaces it; `undefined`, or anything else that is not a function, removes it. It never throws, and importing the module reads and writes nothing. The host's reporter reads the filter before every report it makes in that runtime — a browser's uncaught errors and unhandled rejections, a server's request errors, and values passed to `captureException` — and calls `filter(error, { handled })`, with `handled` `true` for a value passed to `captureException`.
+
+| The filter's answer                                      | The error is |
+| -------------------------------------------------------- | ------------ |
+| `false`, returned or resolved                            | not reported |
+| anything else: `true`, `undefined`, a throw, a rejection | reported     |
+
+A filter may answer with a promise; the host holds no response while it waits. It can be asked inside a render, so it should only read the error. Without a reporter nothing asks it.
 
 ## WebSockets in Route Handlers :badge[Next release]{tone="next"}
 
