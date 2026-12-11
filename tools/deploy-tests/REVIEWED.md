@@ -22,57 +22,76 @@ A reading is one of four:
 - **The environment.** The target's runtime cannot run the application, or no deployment can run it
   as it is written.
 
-## Next.js 16.5.1
+## Next.js 16.5.1 and 16.5.0
 
-Not read yet. 16.5.1 (commit `22ab07987c4de8e903097dd651c3a8ee99816a2a`) is a patch release on
-16.5.0 and carries no security fix. Its test changes are the native Go suites alone:
-`test/e2e/app-dir/native-go-config`, `native-go-sdk-dev`, `native-proxy-go`,
-`native-proxy-go-security` and `native-route-go`, and `test/unit/native-proxy-go`, which follow the Go
-SDK's new module path, `nextjs.org/go`, and the Go diagnostics and Proxy packaging the release
-changes. 16.5.0 is read (below); its readings are not applied to 16.5.1 until a 16.5.1 run is read, and the supported release stays at 16.4.5.
+One record holds both releases. 16.5.1 (commit `22ab07987c4de8e903097dd651c3a8ee99816a2a`) is a
+patch release on 16.5.0 and carries no security fix. Its test changes are the native Go suites alone
+(`test/e2e/app-dir/native-go-config`, `native-go-sdk-dev`, `native-proxy-go`,
+`native-proxy-go-security` and `native-route-go`, and `test/unit/native-proxy-go`), and of what Next.js
+serves it changes only its native Go routes. No suite read here differs between the two.
 
-## Next.js 16.5.0
+Read at 16.5.1 from both targets: the whole manifest under Node.js 24 at adapter commit `0a0832ad`,
+runs [48827780527](https://github.com/arkorlab/upwind/actions/runs/48827780527) on `node` and
+[48827785317](https://github.com/arkorlab/upwind/actions/runs/48827785317) on `cloudflare`; the whole
+manifest under Node.js 26 at `9db9adb8`, runs
+[48840616511](https://github.com/arkorlab/upwind/actions/runs/48840616511) and
+[48840642097](https://github.com/arkorlab/upwind/actions/runs/48840642097); and what Next.js skips in
+deploy mode, under both, at `9db9adb8`, runs
+[48840629773](https://github.com/arkorlab/upwind/actions/runs/48840629773) and
+[48840651811](https://github.com/arkorlab/upwind/actions/runs/48840651811). Read at 16.5.0 (commit
+`62f94d4a9a8fc30e79a6295413cfeba462ab75ac`) from the whole manifest under Node.js 24 at `9c822900`:
+runs [48249978161](https://github.com/arkorlab/upwind/actions/runs/48249978161) and
+[48249982945](https://github.com/arkorlab/upwind/actions/runs/48249982945). What was read under Node.js
+26 and in what Next.js skips is held for 16.5.0 from the sources. Every failure of those six runs is a
+case read here, save one: [`rsc-basic`](#not-read-at-1651).
 
-Read at commit `62f94d4a9a8fc30e79a6295413cfeba462ab75ac`, from both targets run over the whole
-manifest under Node.js 24 at adapter commit `9c822900`: runs
-[48249978161](https://github.com/arkorlab/upwind/actions/runs/48249978161) on `node` and
-[48249982945](https://github.com/arkorlab/upwind/actions/runs/48249982945) on `cloudflare`. 16.5.0
-is the next minor, cut from the canary line rather than from 16.4.6, and its test tree differs from
-16.4.6's in 352 `test/e2e` test files, 81 of them new. The harness changed with it: fixtures install
-with `pnpm i`, and upstream adds a `vercel` gate condition beside `deploy`.
+16.5.0 is the minor after 16.4, cut from the canary line rather than from 16.4.6. Its test tree differs
+from 16.4.6's in 352 `test/e2e` test files, 81 of them new. The harness changed with it: fixtures
+install with `pnpm i`, and upstream adds a `vercel` gate condition beside `deploy`.
 
-Read again as they are written, with the targets and Node.js versions each names: the readings of
-16.4.5 whose suites 16.5.0 leaves byte for byte as 16.4.5 has them, and whose cases failed in both
-runs as recorded. They are the deploy gates of [`prerender-encoding`](#prerender-encoding) (2
-cases), [`metadata-streaming-parallel-routes`](#metadata-streaming-parallel-routes) (2),
-[`segment-cache-metadata`](#segment-cache-metadata) (1) and [`expire-time`](#expire-time) (1),
-[`x-vercel-cache`](#x-vercel-cache) (50 and 3 cases, at the lines recorded) and
-[an HTML 404 for a subresource](#an-html-404-for-a-subresource) (2).
+Read again as they are written, with the targets and Node.js versions each names, from 16.4.5:
+
+- The deploy gates of [`prerender-encoding`](#prerender-encoding) (2 cases),
+  [`metadata-streaming-parallel-routes`](#metadata-streaming-parallel-routes) (2),
+  [`segment-cache-metadata`](#segment-cache-metadata) (1) and [`expire-time`](#expire-time) (1).
+- [`x-vercel-cache`](#x-vercel-cache) (50 and 3 cases, at the lines recorded),
+  [an HTML 404 for a subresource](#an-html-404-for-a-subresource) (2) and
+  [`SlowBuffer` on Node.js 26](#slowbuffer-on-nodejs-26) (2). Their suites are 16.4.5's byte for byte.
+- [Native addons on `cloudflare`](#native-addons-on-cloudflare) (3 and 1), now under both Node.js
+  versions: see [below](#native-addons-at-165).
+- What Next.js skips in deploy mode: [a manifest's `crossOrigin`](#a-manifests-crossorigin) (2),
+  [the `_rsc` redirect outside minimal mode](#the-_rsc-redirect-outside-minimal-mode) (1),
+  [App Router pages under `i18n`](#app-router-pages-under-i18n) (4 and 5) and
+  [a disconnect on `cloudflare`](#a-disconnect-on-cloudflare) (10). Where 16.5 changes these suites,
+  it changes other cases, or how they import `isNextDeploy`, and not the cases read; each failed at
+  the assertion recorded.
+- [A fetch keyed by its tags](#a-fetch-keyed-by-its-tags) (2) and
+  [a cache handler of the application's own](#a-cache-handler-of-the-applications-own) (1), at lines
+  169 and 191 of `app-static.test.ts`, where 16.5 moves the same assertions.
+- [Google's tag manager](#googles-tag-manager) (1 in each of two suites).
+
 [SVG rejection by the image optimizer](#svg-rejection-by-the-image-optimizer) failed at the same
-assertions and positions on both targets, and is read on both at 16.5.0, still under Node.js 24
-alone.
+assertions and positions on both targets under both Node.js versions, and is read so at 16.5.
 
 Not read again:
 
 - [Build-log indentation](#build-log-indentation) and [Vercel's build directory](#vercels-build-directory):
-  16.5.0 puts their cases under `@force-gate !deploy || vercel`, and both runs skipped them.
+  16.5 puts their cases under `@force-gate !deploy || vercel`, and every run skipped them.
 - [Instrumentation registered per Function](#instrumentation-registered-per-function):
   `otel-middleware-trace` now reads its spans from the runtime logs, and fails as
   [below](#runtime-logs-read-with-vercels-cli).
 - [`next-dist-client-esm-import`](#next-dist-client-esm-import), [`app-client-cache`](#app-client-cache),
   [`router-autoscroll`](#router-autoscroll) and [`vary-params-base-dynamic`](#vary-params-base-dynamic):
-  every case passed on both targets.
-- [Native addons on `cloudflare`](#native-addons-on-cloudflare): at 16.5.0 the build refuses both
-  suites' Function ("the app Function would not run"), before the stack is asked for a Container.
-  16.5.0's native path is a change of its own, still open.
-- The readings for Node.js 26 and for what Next.js skips in deploy mode: neither was run at 16.5.0.
+  every case passed everywhere.
+- [Native addons on Node.js 26](#native-addons-on-nodejs-26): the fixture's addon calls
+  `v8::Isolate::GetCurrent` from 16.5 and builds under Node.js 26.
 
-The readings new at 16.5.0, below, name no Node.js: they were read under Node.js 24, and none of
-their causes depends on it.
+The readings new at 16.5, below, name no Node.js: none of their causes depends on it, and each held
+under both.
 
-The supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) stays at 16.4.5 until the
-failures [not read](#not-read-at-1650) are fixed, and Node.js 26 and what Next.js skips in deploy
-mode are run at 16.5.0 and read.
+The supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) is 16.5.1 from here. The
+copies of what Next.js skips in deploy mode are taken from it (`src/population.ts`): six of their
+suites' directories are as 16.4.5 had them, and of the other six only two change what is copied.
 
 ### `proxy-normalization-config`
 
@@ -121,21 +140,58 @@ only that diff, thrown at lines 117, 146 and 177.
 expects the response gzipped. In production Cloudflare compresses at its edge, in front of the
 Worker; the local stack serves the Worker with no such edge, and `content-encoding` is missing at
 each case's first assertion of it (lines 27, 37, 51, 65 and 76). The judge reads only that header
-missing at those lines. Read so by a decision of 2026-12-09, for `cloudflare` alone: on `node` the
-cases are not read, since `upwind start` is to compress as `next start` does.
+missing at those lines. Read so by a decision of 2026-12-09, for `cloudflare` alone: on `node`,
+`upwind start` compresses as `next start` does (#616), and the cases pass.
 
-### Not read at 16.5.0
+### Prefetches under a wildcard bot list
 
-These also failed in both runs, and a failure of any of them fails its shard:
+`metadata-streaming-cache-components-wildcard-bots` (1 of its cases), on both targets: "reuses cached
+segment prefetches when every user agent requires blocking metadata". With `htmlLimitedBots: /.*/`,
+`next start` takes every agent for a bot (`shouldForceDynamicPPRRender`, `app-page-runtime.ts`) and
+answers each segment prefetch with a whole dynamic render, kept by no cache, so the click that follows
+needs no request. A deployment here answers the prefetch from the segments the build wrote, with
+`x-nextjs-postponed: 2`, as the case requires of Vercel, and the click fetches the dynamic part, which
+the case allows on Vercel alone. Measured on `next start` 16.5.0: a browser's prefetch got 3916 bytes,
+`no-store`, with the dynamic content in it; a request with no agent got the 234-byte static segment.
+The judge reads only that request, a payload of `/dynamic-metadata/partial` holding the suspended
+component, refused at line 80.
 
-- `full-segment-emission` (4 of its cases), `metadata-streaming-cache-components-wildcard-bots`
-  (1), `docs-route-selection`'s `images.path` case (1) and `proxy-link-header-cache-revalidation`
-  (1), on both targets.
-- `revalidation-sync-io` (2 of 3), on both targets: to be fixed in this adapter.
-- `compression` (5), on `node`: see [above](#compression-at-cloudflares-edge).
-- On `cloudflare`: `metadata-streaming-cache-components-custom-bots` (1, a bot pattern too long for
-  the deployment's matcher), and `prerender-native-module` (3) and `turbopack-reports` (1), refused at
-  build.
+### Google's tag manager
+
+"renders GTM" of `third-parties/basic` (App Router) and of `third-parties/index` (Pages Router, which
+the deploy manifest excludes), 1 each. The case renders `GoogleTagManager` for the container `GTM-XYZ`,
+loads Google's own `https://www.googletagmanager.com/gtm.js?id=GTM-XYZ`, and waits for it to register
+`window.google_tag_manager["GTM-XYZ"]`. Google now answers that URL with a 404 HTML page, which the
+browser does not run as a script, so the wait runs out (`basic.test.ts` line 44, `index.test.ts` line
+41). Upstream's own CI failed the same way, and stubs Google's scripts in its tests since
+vercel/next.js#103124 (`847bdddef3`, 2026-12-09); `gtag/js?id=GA-XYZ`, which "renders GA" loads, still
+answers 200. The judge reads only that wait, and only where the same suite's "renders GA" passed: it
+renders its scripts the same way and waits for Google's other script, so a page whose scripts were
+never rendered or loaded fails it too.
+
+The suites are the same at 16.4.5 and 16.4.6, where the reading holds too: a pull request's run at
+16.4.5 failed the App Router case the same way (run
+[48826538743](https://github.com/arkorlab/upwind/actions/runs/48826538743), `node` under Node.js 24).
+
+### Native addons at 16.5
+
+`prerender-native-module` (3 of 3) and `turbopack-reports` (1 of 1), on `cloudflare`. At 16.5.0 the
+build refused both suites' Function, before the stack was asked for a Container. #582 and #622 qualify
+16.5.0 and 16.5.1 on the native Node path, and both suites now fail under either Node.js as
+[recorded at 16.4.3](#native-addons-on-cloudflare): built, and refused by the local stack, which runs no
+Container. On `node` both pass, under either Node.js.
+
+### Not read at 16.5.1
+
+`rsc-basic` (1 case, "should render server components correctly"), in what Next.js skips in deploy
+mode, on both targets under both Node.js versions. A failure of it fails its shard. The page renders
+the request header `x-next-test-client`, which the case sends, and the page received none
+(`header:null`). The adapter takes every request header that begins `x-next-` off a client's request
+before the application sees it (`INTERNAL_REQUEST_HEADER_PREFIXES`, `packages/core/src/request/constants.ts`,
+since #496), so an application's own header of that prefix never reaches it. `next start` takes off only
+the names Next.js reads itself (`INTERNAL_HEADERS`, `server/lib/server-ipc/utils.ts`), and passes this
+one on. A defect of this adapter, the same in kind as the `x-prerender-` prefix fixed for 16.5.0's
+`prerender-methods`.
 
 ## Next.js 16.4.6
 
@@ -144,7 +200,7 @@ Read again at commit `54b876b6b161b0ecda19562eb264bec637e60d6d`: every reading o
 create-next-app's prompts, `no-double-tailwind-execution`, and the compression suite, which moves from
 `test/development` to `test/e2e` with new route handler cases, so deploy mode runs it for the first
 time. None of them has a reading. These readings are read from the sources alone, and the supported
-release (`NIGHTLY_NEXTJS_REF`) stays at 16.4.5 for now: the compression suite asks every deployment
+release (`NIGHTLY_NEXTJS_REF`) stayed at 16.4.5 then: the compression suite asks every deployment
 for gzip, which the runner's targets leave to the edge they do not have, so a run at 16.4.6 is to be
 read before a night's run or a pull request's is held to it.
 
@@ -154,7 +210,8 @@ Read again at commit `4e5335a00314be7fbb2aace5e9be56a88e64e5a8`: every reading o
 16.4.5 as it is written. Of the suites read, 16.4.5 changes only
 `partial-fallback-shell-upgrade`'s, by one case added after the lines its reading records
 ([x-vercel-cache](#x-vercel-cache)), and the judge holds every case to the failure recorded. These
-readings are read from the sources alone: a night's run at 16.4.5 is the first to judge against them.
+readings are read from the sources alone: a night's run at 16.4.5 is the first to judge against them. [Google's
+tag manager](#googles-tag-manager), read at 16.5.1, holds at 16.4.5 and 16.4.6 as well.
 
 ### SVG rejection by the image optimizer
 

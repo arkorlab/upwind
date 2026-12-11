@@ -237,7 +237,8 @@ an adapter made to answer otherwise than one Vercel's own builder made, and read
 are testing: with it set, they expect the adapter's answers; without it, the builder's.
 
 `.github/workflows/deploy-tests.yaml` is the same thing on a runner, dispatched by hand, and run by
-every push to a pull request: `node` over the whole manifest against the supported release, 64 jobs,
+every push to a pull request: `node` over the whole manifest against the supported release (16.5.1,
+`NIGHTLY_NEXTJS_REF`), 64 jobs,
 with no credentials, so a pull request from a fork runs it too. A newer push to the same pull request
 cancels the run before it; other pull requests' runs, the nightly runs and dispatches are left alone. Its `tests`
 input takes upstream paths, or `all` for everything the manifest allows; `shards` cuts `all` into that

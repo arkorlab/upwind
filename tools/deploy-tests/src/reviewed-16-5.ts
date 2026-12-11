@@ -1,33 +1,51 @@
 /**
- * The readings of Next.js 16.5.0 (`REVIEWED.md`), read from both targets under Node.js 24 in runs
- * 48249978161 (`node`) and 48249982945 (`cloudflare`): those of 16.4.5 it reads again, and those it
- * adds. `reviewed.ts` holds them beside the readings of every other release.
+ * The readings of Next.js 16.5.0 and 16.5.1 (`REVIEWED.md`): those of 16.4.5 read again, and those
+ * 16.5 adds. One record holds both releases, since 16.5.1 changes no suite read here and none of what
+ * Next.js serves but its native Go routes. `reviewed.ts` holds them beside every other release's.
+ *
+ * Read from both targets: at 16.5.1 over the whole manifest under Node.js 24 (runs 48827780527 and
+ * 48827785317) and 26 (48840616511 and 48840642097), and over what Next.js skips in deploy mode under
+ * both (48840629773 and 48840651811); at 16.5.0 over the whole manifest under Node.js 24 (48249978161
+ * and 48249982945).
  */
 
-import { IMAGE_CDN_16_5_0 } from './reviewed-images.ts';
+import { FETCHED_AGAIN_16_5 } from './reviewed-app-static.ts';
+import { IMAGE_CDN_16_5 } from './reviewed-images.ts';
 import {
   headerMissing,
+  inOrder,
   registrationsAddedUp,
   runtimeLogsRefused,
   spansNeverRead,
 } from './symptoms.ts';
 
-/** The release they hold for. */
+/** The releases they hold for. */
 export const NEXT_16_5_0 = {
   version: '16.5.0',
   commit: '62f94d4a9a8fc30e79a6295413cfeba462ab75ac',
 };
+export const NEXT_16_5_1 = {
+  version: '16.5.1',
+  commit: '22ab07987c4de8e903097dd651c3a8ee99816a2a',
+};
 
 /**
- * The records of 16.4.5 read again at 16.5.0: 16.5.0 leaves each one's suites byte for byte as 16.4.5
- * has them, and both targets failed their cases as recorded.
+ * The records of 16.4.5 read again: their cases failed as recorded wherever each names, at the lines
+ * recorded. 16.5 leaves the cases read as 16.4.5 has them, if not the whole of each suite.
  */
 const CARRIED_OVER: ReadonlySet<string> = new Set([
+  'a-disconnect-on-cloudflare',
+  'a-manifests-crossorigin',
   'an-html-404-for-a-subresource',
+  'app-router-pages-under-i18n',
   'expire-time',
+  'googles-tag-manager',
   'metadata-streaming-parallel-routes',
+  'native-addons-on-cloudflare',
   'prerender-encoding',
   'segment-cache-metadata',
+  'slowbuffer-on-nodejs-26',
+  'the-_rsc-redirect-outside-minimal-mode',
   'x-vercel-cache',
 ]);
 
@@ -39,9 +57,10 @@ const SPAN_END_METRICS = 'allows span-end metrics while rendering and revalidati
 const SPAN_END_CLOCK = 'still validates application clock reads inside startActiveSpan';
 
 /**
- * What 16.5.0 adds: its new deploy gates, the runtime logs its harness reads with Vercel's CLI alone,
- * the instrumentation both runtimes register in one global, and compression, which Cloudflare leaves
- * to its edge. They name no Node.js: none of their causes depends on it.
+ * What 16.5 adds: its new deploy gates, the runtime logs its harness reads with Vercel's CLI alone, the
+ * instrumentation both runtimes register in one global, compression, which Cloudflare leaves to its
+ * edge, and the request a wildcard bot list leaves to the click. They name no Node.js: none of their
+ * causes depends on it.
  */
 const ADDED = [
   {
@@ -108,21 +127,37 @@ const ADDED = [
     symptom: headerMissing('compression.test.ts', ['27', '37', '51', '65', '76'], ['gzip']),
     cases: { 'test/e2e/compression/compression.test.ts': EVERY_CASE },
   },
+  {
+    reading: 'upstream',
+    record: 'prefetches-under-a-wildcard-bot-list',
+    symptom: inOrder(
+      'Expected no network requests to be initiated.\n\nURL: ',
+      '/dynamic-metadata/partial?_rsc=',
+      '"content-type":"text/x-component"',
+      '\n\nResponse:\n',
+      '"children":"suspended component"',
+      'metadata-streaming-cache-components-wildcard-bots.test.ts:80:',
+    ),
+    cases: {
+      'test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-wildcard-bots.test.ts':
+        [
+          'metadata streaming with Cache Components and a wildcard bot list reuses cached segment prefetches when every user agent requires blocking metadata',
+        ],
+    },
+  },
+  // 16.4.5's readings of a URL fetched again with more tags, at the lines 16.5 asks on.
+  ...FETCHED_AGAIN_16_5,
 ] as const;
 
-/** A reading 16.5.0 holds to beside those of 16.4.5. */
-type OfItsOwn = (typeof IMAGE_CDN_16_5_0)[number] | (typeof ADDED)[number];
+/** A reading 16.5 holds to beside those of 16.4.5. */
+type OfItsOwn = (typeof IMAGE_CDN_16_5)[number] | (typeof ADDED)[number];
 
 /**
- * The readings of 16.5.0: those of 16.4.5 (`at1645`) whose suites it leaves as they were, its image
- * CDN reading, now on both targets, and what it adds.
+ * The readings of 16.5: those of 16.4.5 (`at1645`) read again, its image CDN readings, now on both
+ * targets, and what it adds.
  */
-export function readingsAt1650<Group extends { readonly record: string }>(
+export function readingsAt165<Group extends { readonly record: string }>(
   at1645: readonly Group[],
 ): readonly (Group | OfItsOwn)[] {
-  return [
-    ...at1645.filter(({ record }) => CARRIED_OVER.has(record)),
-    ...IMAGE_CDN_16_5_0,
-    ...ADDED,
-  ];
+  return [...at1645.filter(({ record }) => CARRIED_OVER.has(record)), ...IMAGE_CDN_16_5, ...ADDED];
 }
