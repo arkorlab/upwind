@@ -651,11 +651,11 @@ export async function handleRequest(given: HandleInput): Promise<Response> {
     clock: handled.clock,
     invalidated: handled.invalidated,
   });
-  const input: RoutedInput = { ...handled, initURL: initUrlOf(handled.request), run: context.run };
   return context.run(async () => {
-    if (handled.cache !== undefined) {
-      await catchUpWithScope(handled.cache, handled.request, handled.waitUntil);
-    }
+    const { cache, request, waitUntil } = handled;
+    const caughtUp = cache === undefined || (await catchUpWithScope(cache, request, waitUntil));
+    const initURL = initUrlOf(request);
+    const input: RoutedInput = { ...handled, initURL, run: context.run, tagsLate: !caughtUp };
     // Not answered before the host has recorded what the request invalidated — its headers neither,
     // nor a failure's (`onceRecorded`).
     const routed = withoutPlacementHeaders(await onceRecorded(context, routeRequest(input)));

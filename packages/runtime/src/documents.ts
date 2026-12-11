@@ -1,7 +1,7 @@
 import type { BlobRef, Prerender } from '@stayingupwind/core/bundle';
 import { METADATA_WITHHELD_HEADER } from '@stayingupwind/core/paas';
 import { NO_STORE_CACHE_CONTROL, SEGMENT_TREE_PATH } from '@stayingupwind/core/request';
-import { releaseStream } from '@stayingupwind/core/util';
+import { releaseStream, withDeadline } from '@stayingupwind/core/util';
 
 import { renderDocumentForVisitor } from './answers.ts';
 import { builtPageResponse } from './built-page.ts';
@@ -363,6 +363,35 @@ async function builtSegment(
   // other blob is answered with here. Copying would be a copy per prefetch of a file the store is
   // holding on purpose; only the host's bytes are copied, and only where they come from.
   return new Response(bytes, { status: HTTP_OK, headers });
+}
+
+/**
+ * How long a segment left out of the Function is waited for where a render can answer instead
+ * (`segmentFromBuild`). A host's own limit is for a read nothing stands in for.
+ */
+const SEGMENT_READ_MS = 1000;
+
+/**
+ * The segment asked for as the build wrote it, where its bytes can be had in time, and nothing in
+ * the place of the 404 a miss of it is (`builtSegment`): for a caller that has the member's own
+ * render to answer from otherwise.
+ */
+export async function segmentFromBuild(
+  input: RoutedInput,
+  store: Store,
+  resolved: Resolved,
+): Promise<Response | undefined> {
+  const shell = findShell(store, resolved.route, resolved.pathname);
+  try {
+    const built = await withDeadline(
+      builtSegment(input, store, shell),
+      SEGMENT_READ_MS,
+      'a segment of the build',
+    );
+    return built?.ok === true ? built : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

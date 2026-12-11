@@ -76,6 +76,11 @@ export interface RoutedInput extends HandleInput {
   readonly initURL: string;
   /** The context every render of the request runs in: its clock and its platform hooks. */
   readonly run: Run;
+  /**
+   * The request was held for its scope's latest invalidation as it came in, and this isolate's view
+   * of the tags is behind that still (`catchUpWithScope`): nothing holds it for the tags again.
+   */
+  readonly tagsLate?: boolean | undefined;
   /** Parameters whose catch-all segment boundaries cannot be represented by a prefixed query. */
   readonly parameters?: RenderParameters | undefined;
   /**
