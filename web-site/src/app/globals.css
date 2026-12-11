@@ -123,11 +123,6 @@
   --tracking-headline: -0.055em;
   --tracking-copy: -0.011em;
 
-  /*
-   * No font is loaded. A web font would be a request on the critical path and a file in the bundle,
-   * and the Japanese side of this site would need a second one an order of magnitude larger — so the
-   * stack is the platform's own, with the Japanese faces named after the Latin ones.
-   */
   --font-sans:
     system-ui, -apple-system, 'Segoe UI', Roboto, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
   --font-mono:
