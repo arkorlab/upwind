@@ -277,7 +277,10 @@ function segmentHeaders(input: SegmentInput, rendering: Rendering, source: strin
   const headers = new Headers();
   applicationHeaders(input, headers);
   if (input.middleware !== undefined) {
-    mergeScopedMiddlewareHeaders(headers, input.middleware.responseHeaders, edge.forwarding);
+    const { responseHeaders } = input.middleware;
+    // In place of a rule's `Link`, as Next.js's router keeps the middleware's (`resolve-routes.ts`):
+    // a part carries none of its page's to lay it ahead of (`applicationHeaders`).
+    mergeScopedMiddlewareHeaders(headers, responseHeaders, edge.forwarding, 'over');
   }
   if (input.kind !== 'data' || !headers.has(CONTENT_TYPE)) {
     headers.set(CONTENT_TYPE, input.segment.artifact.contentType);
@@ -343,7 +346,9 @@ function storageFailure(input: SegmentInput, reason: string): Response {
     return own;
   }
   if (input.middleware !== undefined) {
-    mergeScopedMiddlewareHeaders(headers, input.middleware.responseHeaders, input.edge.forwarding);
+    const { responseHeaders } = input.middleware;
+    // As on the part itself (`segmentHeaders`).
+    mergeScopedMiddlewareHeaders(headers, responseHeaders, input.edge.forwarding, 'over');
   }
   headers.delete(CONTENT_ENCODING);
   headers.delete(CONTENT_LENGTH);

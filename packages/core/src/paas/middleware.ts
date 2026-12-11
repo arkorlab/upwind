@@ -298,9 +298,9 @@ export function middlewareApplies(
  * Proxy's alternate-language links beside the font preloads of `next/font`. A list field (RFC 8288
  * §3, RFC 9110 §5.3) is one header joined with a comma. An empty value adds nothing.
  *
- * Routing's own is one value: Next.js's router keeps a middleware's `Link` in place of a rule's.
- * The edge lays a rule's on an answer before it merges the middleware's, and cannot tell the two
- * apart there, so where both set one it sends both.
+ * Routing's own is one value: Next.js's router keeps a middleware's `Link` in place of a rule's
+ * (`resolve-routes.ts`), so a caller that lays both says which `Link` on the answer is the page's
+ * (`LinkLaying`).
  */
 export function layLinkAhead(target: Headers, value: string): void {
   const own = target.get(LINK_HEADER);
@@ -312,23 +312,26 @@ export function layLinkAhead(target: Headers, value: string): void {
 }
 
 /**
- * How a middleware's `Link` meets the one already there:
- * - `ahead` of it, on a page Next.js renders, which appends its own (`layLinkAhead`);
- * - `over` it, where what is there is a rule's and no page's: Next.js's router keeps the
- *   middleware's in place of a rule's, and nothing is rendered on another origin's answer to an
- *   external rewrite to append one after it.
+ * How a middleware's `Link` meets the one already on an answer, which each caller says of the answer
+ * it composes:
+ * - `ahead` of it, where that one is a page's own, which Next.js appends after what its router
+ *   collected (`layLinkAhead`);
+ * - `over` it, where that one is a rule's, which Next.js's router replaces with the middleware's
+ *   (`resolve-routes.ts`), or where the answer carries none appended after routing's: a file, an
+ *   image, a part of a page (which carries none of its page's), another origin's answer to an
+ *   external rewrite, or a route handler's answer, whose own `Link` Next.js sends only where
+ *   routing set none (`sendResponse`).
  */
 export type LinkLaying = 'ahead' | 'over';
 
 /**
  * The response headers a middleware asked to add, merged onto a response the edge composed: over
- * its own, but for cookies, which go beside them, and a `Link`, which goes ahead of its own unless
- * `laying` says otherwise (`LinkLaying`).
+ * its own, but for cookies, which go beside them, and a `Link`, laid as `laying` says (`LinkLaying`).
  */
 export function mergeMiddlewareResponseHeaders(
   target: Headers,
   added: Headers,
-  laying: LinkLaying = 'ahead',
+  laying: LinkLaying,
 ): void {
   for (const [name, value] of added) {
     if (UNMERGEABLE_RESPONSE_HEADERS.has(name)) {

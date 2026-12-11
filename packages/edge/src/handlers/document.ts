@@ -40,7 +40,9 @@ import {
 import {
   ACCEPT_ENCODING_HEADER,
   documentCacheControl,
+  type DocumentHeaderInput,
   documentHeaders,
+  documentLinkLaying,
   documentNonce,
   foldedAsSet,
   foldedHeadersOf,
@@ -379,6 +381,7 @@ interface Composition {
   readonly complete: boolean;
   /** `null` for a `HEAD`, answered with the headers the `GET` would carry and nothing else. */
   readonly body: ReadableStream<Uint8Array> | null;
+  readonly linkLaying: DocumentHeaderInput['linkLaying'];
 }
 
 /**
@@ -416,6 +419,7 @@ function composedResponse(input: DocumentInput, composition: Composition): Respo
     nonce: composition.nonce,
     hosted: documentMarker(input, composition.complete),
     middleware: input.middleware?.kind === 'continue' ? input.middleware : undefined,
+    linkLaying: composition.linkLaying,
     nextCache: nextCacheOf(input, composition.complete),
     cacheControl: documentCacheControl(
       {
@@ -609,6 +613,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
   }
   const delegated = delegateSandboxedDocument(input, complete, headers, shellLookup);
   if (delegated !== undefined) return delegated;
+  const linkLaying = documentLinkLaying(manifest, rules.headers, input.middleware);
   // Ahead of the resume, which renders with it (`documentNonce`).
   const nonce = documentNonce(input, headers);
   const encoding = negotiateContentEncoding(clientAcceptEncoding(input.request), CONTENT_ENCODINGS);
@@ -684,6 +689,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
       headers,
       nonce,
       recorded: [recorded, rules.headers],
+      linkLaying,
       delivery,
       complete,
       body: head
@@ -706,6 +712,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
       headers,
       nonce,
       recorded: [recorded, rules.headers],
+      linkLaying,
       delivery,
       complete: false,
       body: null,
@@ -740,6 +747,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
     headers,
     nonce,
     recorded: [recorded, rules.headers],
+    linkLaying,
     delivery,
     complete: false,
     body: documentBody(

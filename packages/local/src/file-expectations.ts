@@ -185,7 +185,8 @@ export function expectationOf(
   const own = middleware?.kind === 'continue' ? middleware.responseHeaders.get('etag') : null;
   const status = file.status ?? HTTP_OK;
   if (middleware?.kind === 'continue') {
-    mergeScopedMiddlewareHeaders(laid, middleware.responseHeaders, scope);
+    // In place of a rule's `Link`, as the edge lays it on a file (`applicationHeaders`).
+    mergeScopedMiddlewareHeaders(laid, middleware.responseHeaders, scope, 'over');
   }
   appendRouterVary(laid, routed, middleware);
   return {

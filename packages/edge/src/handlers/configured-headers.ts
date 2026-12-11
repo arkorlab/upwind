@@ -4,7 +4,12 @@ import type {
   StaticFileAssetPrefix,
   StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import { HEADER_RULES_AFTER_HEADER, layLinkAhead } from '@stayingupwind/core/paas';
+import {
+  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  HEADER_RULES_AFTER_HEADER,
+  layLinkAhead,
+  type LinkLaying,
+} from '@stayingupwind/core/paas';
 import {
   HOP_BY_HOP_HEADERS,
   PASSTHROUGH_RESPONSE_HEADER_DENYLIST,
@@ -296,6 +301,75 @@ function layDeferredField(
   } catch {
     // Not a header value, on this request: left off.
   }
+}
+
+/**
+ * Take only the Function's final routing-cookie block off the already-forwarded answer. Earlier
+ * rules still follow handler cookies, then middleware, then these later rules: none loses a
+ * distinct cookie, and the last same-name cookie keeps its phase's precedence. Legacy or invalid
+ * counts keep the old non-destructive merge. Never restore a cookie forwarding or Connection
+ * removed, nor let an earlier Connection's nominations be undone by reattaching this block.
+ */
+export function takeLaterRuleCookies(
+  headers: Headers,
+  answer: Response,
+  configured: ConfiguredHeaders,
+  later: Set<string> | undefined,
+): readonly string[] | undefined {
+  const cookie = 'set-cookie';
+  if (later?.has(cookie) !== true) return undefined;
+  const laterConnection = later.has('connection');
+  if (laterConnection && nominatedBy(answer.headers)?.has(cookie) === true) {
+    // This is the final Connection's exclusion, not a cookie field's replacement policy.
+    return undefined;
+  }
+  later.delete(cookie);
+  const connection = laterConnection ? undefined : configured.headers['connection'];
+  if (nominatedBy(answer.headers, connection)?.has(cookie) === true) return undefined;
+  const value = answer.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER);
+  if (value === null || !/^[1-9]\d*$/u.test(value)) return undefined;
+  const count = Number(value);
+  const cookies = headers.getSetCookie();
+  if (!Number.isSafeInteger(count) || count > cookies.length) return undefined;
+  const firstLater = cookies.length - count;
+  headers.delete(cookie);
+  for (let index = 0; index < firstLater; index += 1) {
+    const earlier = cookies[index];
+    if (earlier !== undefined) headers.append(cookie, earlier);
+  }
+  return cookies.slice(firstLater);
+}
+
+/**
+ * What stands over the rules the edge lays on the Function's answer: what a later routing phase set
+ * (`later`), and a rule's `Link` where the middleware names one, as Next.js's router keeps the
+ * middleware's in place of a rule's (`resolve-routes.ts`). Laid ahead of the page's own, a rule's
+ * would go out beside the middleware's.
+ */
+export function standingOverRules(
+  later: Set<string> | undefined,
+  middleware: Headers,
+): ReadonlySet<string> | undefined {
+  if (!middleware.has(LINK_HEADER)) return later;
+  const standing = new Set(later);
+  standing.add(LINK_HEADER);
+  return standing;
+}
+
+/**
+ * How the middleware's `Link` meets the Function's answer (`LinkLaying`): ahead of the `Link` the
+ * page appended to it, which is all it carries where the Function left the rules to the edge, or
+ * where they name none. In its place where a runtime from before that laid the rules itself, as it
+ * laid every routing header — over the page's — and one the edge judged names a `Link`: that one
+ * is on the answer, and Next.js's router keeps the middleware's in place of it.
+ */
+export function functionAnswerLinkLaying(
+  deferred: boolean,
+  judgedRules: ConfiguredHeaders | undefined,
+): LinkLaying {
+  return !deferred && judgedRules !== undefined && Object.hasOwn(judgedRules.headers, LINK_HEADER)
+    ? 'over'
+    : 'ahead';
 }
 
 /**

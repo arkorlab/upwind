@@ -96,7 +96,8 @@ function laidOn(
   }
   layStoredConfiguredOver(laid, judged.configured, judged.scope, leftBehind);
   if (judged.decided?.kind === 'continue') {
-    mergeScopedMiddlewareHeaders(laid, judged.decided.responseHeaders, judged.scope);
+    // In place of a rule's `Link`, as the edge lays it on a part (`segmentHeaders`).
+    mergeScopedMiddlewareHeaders(laid, judged.decided.responseHeaders, judged.scope, 'over');
   }
   return laid;
 }
