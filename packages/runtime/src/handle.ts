@@ -183,7 +183,8 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   // A partially prerendered page streams its metadata after the shell. Next.js bypasses the shell
   // for a visitor it sends blocking metadata to and renders the page whole
   // (`shouldForceDynamicPPRRender`, in the page's handler), so the handler is asked for it
-  // (`blockingMetadataFirst`), and for the whole of it whether it takes the visitor for one or not
+  // (`blockingMetadataFirst`, which takes every crawler for such a visitor before Next.js 16.3),
+  // and for the whole of it whether it takes the visitor for one or not
   // (`renderWhole`). Not where the build left that bypass out of its routes
   // (`htmlLimitedBotPrerenders`, Next.js 16.5): such a visitor is served the stored document like
   // anyone else, and the page is rendered whole for it only where the document went out without its
