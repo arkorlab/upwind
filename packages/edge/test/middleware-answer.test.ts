@@ -1004,6 +1004,28 @@ describe('the headers routing collected, on another origin’s answer', () => {
     expect(response.headers.getSetCookie()).toStrictEqual(['origin=1; Path=/', 'mw=1; Path=/']);
   });
 
+  /** A rule's `Connection` keeps the rule's own fields to one hop, and none of the origin's. */
+  it.each(['the edge', 'the Function, the edge laying the rules'] as const)(
+    'leave the origin’s fields and cookies a rule’s `Connection` names, proxied by %s',
+    async (by) => {
+      const rules = { ...RULES, connection: 'Set-Cookie, X-Rule, X-Origin' };
+      const upstream = { 'x-origin': 'origin', 'set-cookie': 'origin=1; Path=/' };
+
+      const { headers } = await proxied({ by, upstream, rules });
+
+      expect(headers.get('x-origin')).toBe('origin');
+      expect(headers.getSetCookie()).toStrictEqual(['origin=1; Path=/']);
+      expect(headers.get('x-rule')).toBeNull();
+      expect(headers.get('x-both')).toBe('middleware');
+    },
+  );
+
+  it.each(PROXIES)('take no name for the mark’s own value, proxied by %s', async (by) => {
+    const { headers } = await proxied({ by, upstream: { 1: 'origin' }, middleware: { 1: 'mw' } });
+
+    expect(headers.get('1')).toBe('origin');
+  });
+
   /** A phase that runs after the middleware has the last word of routing's, and the origin over it. */
   it.each([
     ['stands over the middleware’s', {}, 'later'],

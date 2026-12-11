@@ -21,7 +21,8 @@ export function standingOnProxied(
 ): ReadonlySet<string> | undefined {
   const said = answer.headers.get(PROXIED_ANSWER_HEADER);
   if (said === null) return undefined;
-  const laid = new Set([SET_COOKIE_HEADER, ...said.split(',')]);
+  // The first is the header's own value (`PROXIED_ANSWER_VALUE`), and names nothing.
+  const laid = new Set([SET_COOKIE_HEADER, ...said.split(',').slice(1)]);
   const standing = new Set(later);
   for (const name of headers.keys()) {
     if (!laid.has(name)) standing.add(name);

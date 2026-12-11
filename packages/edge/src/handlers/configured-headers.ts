@@ -257,6 +257,8 @@ interface ConfiguredAnswerContext {
   readonly forwarding: PassthroughResponseContext;
   readonly request: Pick<Request, 'method'>;
   readonly standing?: ReadonlySet<string> | undefined;
+  /** Whether the answer is another origin's, which a Function proxied for an external rewrite. */
+  readonly proxied?: boolean | undefined;
 }
 
 /** Remove actual field names, never malformed Connection options, from a stable list. */
@@ -307,7 +309,9 @@ function layDeferredField(
  * configured length is kept under the same status policy as an ordinary forwarded answer. A
  * field that stands over these rules (`context.standing`) keeps its value: one routing set later,
  * or another origin's own on its answer to an external rewrite (`standingOnProxied`). A later
- * Connection replaces the earlier Connection before its nominations are considered.
+ * Connection replaces the earlier Connection before its nominations are considered. On another
+ * origin's answer (`context.proxied`) the rules' options exclude only the rules' own fields: what
+ * is on it already, its cookies among them, is the origin's or a later phase's.
  *
  * The Function leaves off only the rules that set headers. Its redirects ahead of the middleware
  * stay, each with its `Location`, so none is laid here: on any other answer — a path a redirect
@@ -325,7 +329,7 @@ export function layConfiguredOver(
   const connection =
     standing?.has(CONNECTION_HEADER) === true ? undefined : configured.headers[CONNECTION_HEADER];
   const nominated = nominatedBy(answer.headers, connection);
-  if (connection !== undefined) {
+  if (connection !== undefined && context.proxied !== true) {
     removeNominatedFields(headers, nominated);
   }
   const scope = context.forwarding;

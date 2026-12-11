@@ -549,6 +549,7 @@ function layAfterMiddleware(
       forwarding: input.forwarding,
       request: input.request,
       standing: proxied ?? later,
+      proxied: proxied !== undefined,
     });
     // A missing path here means the configured Connection options removed it. Keep that
     // removal rather than restoring a value the forwarding rules rejected.
