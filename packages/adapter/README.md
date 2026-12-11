@@ -532,6 +532,15 @@ out. A split (`functions.split`) that brings every Function within the limit lea
 they are. The host module requirement below applies to either setting, since which builds will need
 the reader is only known once each has been weighed.
 
+A host that takes a Function only at less than 64 MiB names its own limit beside it, in bytes:
+`unshippedPrerenderBodies: { minBytes, maxBytes, when: 'over-limit', limitBytes: 60 * 1024 * 1024 }`.
+Which builds are past the limit, and how far bodies are left out of them, is then decided by that
+size, and the build log names it. It is a positive integer of at most 64 MiB, the limit where it is
+absent, and is refused without `when: 'over-limit'`, whose question it answers. A split's budget
+(`functions.split.maxMiB`) may not be past it either. The size audit stays at 64 MiB, so the host's
+limit fails no build of its own: an app Function that is past it even with the range left out is
+built without the bodies that help, with a warning, for the host to take or refuse.
+
 This option requires a nonempty `cacheHostModule` path whose module exports
 `createBundleBlobReader`. A missing or blank module path is rejected when the adapter is created,
 before a build writes output. The build requires a named runtime ESM export, including named or

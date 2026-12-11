@@ -103,7 +103,10 @@ function builtFunction(
 /** A build with no route of its own to bundle: only the blobs decide what its Function weighs. */
 function functionsContext(
   layout: Partial<
-    Pick<FunctionsContext, 'routes' | 'shipped' | 'requireBundleBlobReader' | 'shippedOverLimit'>
+    Pick<
+      FunctionsContext,
+      'routes' | 'shipped' | 'requireBundleBlobReader' | 'shippedOverLimit' | 'limitBytes'
+    >
   >,
 ): FunctionsContext {
   return {
@@ -238,6 +241,32 @@ describe('app Functions with large page bodies left to the limit', () => {
     expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('left in bundle storage'));
 
     log.mockRestore();
+  });
+
+  it("builds the Function again for a host's own limit, and leaves its size to the host", async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    vi.mocked(buildFunction).mockImplementation(weighedWith(58 * MIB));
+    const functions = await appFunctionsOf(
+      functionsContext({
+        requireBundleBlobReader: false,
+        shippedOverLimit: () => Promise.resolve([SMALL]),
+        limitBytes: 60 * MIB,
+      }),
+      MANIFEST,
+      undefined,
+    );
+
+    // 62.5 MiB, which the platform takes, so the second is weighed as the first is.
+    expect(builds().map(({ blobs, deferred }) => [blobs.length, deferred])).toStrictEqual([
+      [3, true],
+      [1, true],
+    ]);
+    expect(functions.bodiesLeftOut).toStrictEqual({ count: 2, bytes: 4 * MIB });
+    expect(warn).not.toHaveBeenCalled();
+
+    log.mockRestore();
+    warn.mockRestore();
   });
 
   it('weighs a build that cannot be split, rather than refusing it, before leaving bodies out', async () => {

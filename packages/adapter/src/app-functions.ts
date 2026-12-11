@@ -128,6 +128,8 @@ export interface FunctionsContext {
    * carries a prerendered body, so only the app Functions are ever laid out again.
    */
   readonly shippedOverLimit?: (() => Promise<readonly ShippedBlob[]>) | undefined;
+  /** The size that limit is, where the host takes less than the platform does (`PageBodyLayouts`). */
+  readonly limitBytes?: number | undefined;
   readonly staticBlobs: readonly { readonly sha256: string; readonly bytes: Uint8Array }[];
   /** What the entries read through `node:fs`, for the Function holding every route and the middleware's. */
   readonly files: {
@@ -413,7 +415,8 @@ export interface AppFunctions<
   readonly plan: Record<string, unknown> | undefined;
   /**
    * The page bodies left out of them because, with every body in, a Function was past the size
-   * limit (`withinTheLimit`). The Functions of that first layout are then blobs nothing names.
+   * limit (`withinTheLimit`). The Functions of the layout not uploaded are then blobs nothing names,
+   * the second one's where it is the first that is kept and none was left out.
    */
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
 }

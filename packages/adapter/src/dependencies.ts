@@ -217,11 +217,12 @@ function mib(bytes: number): string {
 /**
  * Whether a Function is over the limit, said as the message will say it; `undefined` when under.
  * Also what a build that may still leave its large page bodies out asks of the Functions it weighed
- * (`withinTheLimit`), so that it lays them out again exactly where this audit would refuse them.
+ * (`withinTheLimit`), so that it lays them out again exactly where this audit would refuse them, or
+ * where a host that takes less (`limitBytes`) would.
  */
-export function overLimit(size: FunctionSize): string | undefined {
-  if (size.bytes > MAX_FUNCTION_BYTES) {
-    return `${mib(size.bytes)}, over the ${mib(MAX_FUNCTION_BYTES)} limit`;
+export function overLimit(size: FunctionSize, limitBytes = MAX_FUNCTION_BYTES): string | undefined {
+  if (size.bytes > limitBytes) {
+    return `${mib(size.bytes)}, over the ${mib(limitBytes)} limit`;
   }
   return undefined;
 }

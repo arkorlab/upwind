@@ -5,6 +5,8 @@ import {
   type Prerender,
 } from '@stayingupwind/core/bundle';
 
+import { MAX_FUNCTION_BYTES } from './dependencies.ts';
+
 /** Inclusive sizes of completed page bodies the host elects to keep outside the Function. */
 export interface UnshippedPrerenderBodies {
   readonly minBytes: number;
@@ -18,6 +20,16 @@ export interface UnshippedPrerenderBodies {
    * as bring every Function within it (`withinTheLimit`).
    */
   readonly when?: 'always' | 'over-limit' | undefined;
+  /**
+   * With `when: 'over-limit'`, the most an app Function may weigh for the host to take it, in bytes:
+   * for a host that takes less than the platform does (`MAX_FUNCTION_BYTES`, where this is absent).
+   * The size of a Function, where the two above are of a body in it.
+   *
+   * It decides which builds are past the limit, and how far bodies are left out of one. It refuses
+   * none: a Function it finds too large still is built, whatever could be left out of it left out,
+   * and the host is what takes it or not. The size audit stays at `MAX_FUNCTION_BYTES`.
+   */
+  readonly limitBytes?: number | undefined;
 }
 
 /**
@@ -42,6 +54,29 @@ export function checkPageBodyRange(range: UnshippedPrerenderBodies | undefined):
   if (range !== undefined && !WHEN.has(range.when)) {
     throw new Error(
       `@stayingupwind/adapter: unshippedPrerenderBodies.when must be 'always' or 'over-limit', got ${JSON.stringify(range.when)}`,
+    );
+  }
+  checkHostLimit(range);
+}
+
+/**
+ * The host's own limit, where it names one. Not without `when: 'over-limit'`: the default leaves the
+ * whole range out of every build and asks no size, so a host that names one has forgotten the
+ * setting it belongs to.
+ */
+function checkHostLimit(range: UnshippedPrerenderBodies | undefined): void {
+  if (range?.limitBytes === undefined) {
+    return;
+  }
+  const { limitBytes, when } = range;
+  if (!Number.isSafeInteger(limitBytes) || limitBytes < 1 || limitBytes > MAX_FUNCTION_BYTES) {
+    throw new Error(
+      `@stayingupwind/adapter: unshippedPrerenderBodies.limitBytes must be a positive integer of at most ${String(MAX_FUNCTION_BYTES)}, got ${String(limitBytes)}`,
+    );
+  }
+  if (when !== 'over-limit') {
+    throw new Error(
+      "@stayingupwind/adapter: unshippedPrerenderBodies.limitBytes requires when: 'over-limit'",
     );
   }
 }
