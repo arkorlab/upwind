@@ -1,6 +1,6 @@
 /**
  * CI copy only: the fixed upstream addon of 16.4.3 to 16.4.6 predates Node 26's V8 API removal.
- * 16.5.0's reads the current isolate itself, and is built as it is.
+ * 16.5.0's, which 16.5.1 publishes too, reads the current isolate itself, and is built as it is.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
