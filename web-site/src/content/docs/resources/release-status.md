@@ -139,19 +139,19 @@ The options are the same in both: `--skip-install`, `--no-git`, `--no-agents-md`
 
 ### Storage and the SDK
 
-| Feature                                                            | 0.4.0                                            | Next release                                                                          |
-| ------------------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| D1, KV and R2 through `@stayingupwind/sdk` (`/db`, `/kv`, `/blob`) | Yes, local under `upwind dev` and `upwind build` | Yes                                                                                   |
-| Workers AI (`@stayingupwind/sdk/ai`, `--remote-ai`)                | Yes                                              | Yes                                                                                   |
-| Durable Objects (`@stayingupwind/sdk/durable-object`)              | Yes, local                                       | Yes, and Durable Objects backed by a container                                        |
-| Containers                                                         | No                                               | Yes, run locally with Docker — [Containers](/docs/storage/containers)                 |
-| The Workflow SDK (`"use workflow"`)                                | Yes, with a World the host names                 | Yes                                                                                   |
-| Cloudflare Workflows (`@stayingupwind/sdk/workflow`)               | No                                               | Yes, also locally — [Workflows](/docs/storage/workflows)                              |
-| Service bindings (`@stayingupwind/sdk/service`)                    | No                                               | Yes — [Services](/docs/storage/services)                                              |
-| `@stayingupwind/sdk/logs`, `@stayingupwind/sdk/errors`             | No                                               | `setLogContext` and `captureException` — [Observability](/docs/develop/observability) |
-| `@stayingupwind/sdk/websocket`                                     | No                                               | `handleNodeWebSocket`, with `ws` as an optional peer (`>=8.22.0 <9`)                  |
-| Cron jobs declared beside `next.config`                            | Yes: validated and recorded in the bundle        | Yes, and fired by `upwind preview --crons` and by `upwind deploy`'s deployments       |
-| `@stayingupwind/auth`                                              | Yes                                              | Yes                                                                                   |
+| Feature                                                            | 0.4.0                                            | Next release                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| D1, KV and R2 through `@stayingupwind/sdk` (`/db`, `/kv`, `/blob`) | Yes, local under `upwind dev` and `upwind build` | Yes                                                                                                     |
+| Workers AI (`@stayingupwind/sdk/ai`, `--remote-ai`)                | Yes                                              | Yes                                                                                                     |
+| Durable Objects (`@stayingupwind/sdk/durable-object`)              | Yes, local                                       | Yes, and Durable Objects backed by a container                                                          |
+| Containers                                                         | No                                               | Yes, run locally with Docker — [Containers](/docs/storage/containers)                                   |
+| The Workflow SDK (`"use workflow"`)                                | Yes, with a World the host names                 | Yes                                                                                                     |
+| Cloudflare Workflows (`@stayingupwind/sdk/workflow`)               | No                                               | Yes, also locally — [Workflows](/docs/storage/workflows)                                                |
+| Service bindings (`@stayingupwind/sdk/service`)                    | No                                               | Yes — [Services](/docs/storage/services)                                                                |
+| `@stayingupwind/sdk/logs`, `@stayingupwind/sdk/errors`             | No                                               | `setLogContext`, `captureException` and `setErrorFilter` — [Observability](/docs/develop/observability) |
+| `@stayingupwind/sdk/websocket`                                     | No                                               | `handleNodeWebSocket`, with `ws` as an optional peer (`>=8.22.0 <9`)                                    |
+| Cron jobs declared beside `next.config`                            | Yes: validated and recorded in the bundle        | Yes, and fired by `upwind preview --crons` and by `upwind deploy`'s deployments                         |
+| `@stayingupwind/auth`                                              | Yes                                              | Yes                                                                                                     |
 
 The SDK's entry points in 0.4.0 are `@stayingupwind/sdk`, `/db`, `/kv`, `/blob`, `/ai` and `/durable-object`. An import of any other path fails to resolve until the next release.
 
@@ -249,7 +249,7 @@ A host that builds bundles with its own adapter, or serves them, also sees these
 | Feature                                   | 0.4.0                                                                                                                                                                                       | Next release                                                                                                                                                                                                                                        |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bundle versions                           | `1` to `6`                                                                                                                                                                                  | Also `7`/`8` (containers), `9`/`10` (Cloudflare Workflows), `11`/`12` (native Functions), `13`/`14` (Go Proxy)                                                                                                                                      |
-| `createAdapter` options                   | `durableObjects`, `cacheHostModule`, `unshippedOutputs`, `hostConfigFiles`, `instrumentationModules`, `clientInstrumentationSource`, `workflowWorldModule`, `sourceMaps`, `functions.split` | Also `target`, `cloudflareWorkflows`, `edgeInstrumentationModules`, `unshippedPrerenderBodies` and `functions.splitRouting`                                                                                                                         |
+| `createAdapter` options                   | `durableObjects`, `cacheHostModule`, `unshippedOutputs`, `hostConfigFiles`, `instrumentationModules`, `clientInstrumentationSource`, `workflowWorldModule`, `sourceMaps`, `functions.split` | Also `target`, `cloudflareWorkflows`, `edgeInstrumentationModules`, `classInstrumentationModules`, `unshippedPrerenderBodies` and `functions.splitRouting`                                                                                          |
 | `@stayingupwind/runtime` entry points     | `./bundle-blobs`, `./cache-host`, `./function`                                                                                                                                              | Also `./native`, `./node-bindings`, `./node-container`, `./node-environment`, `./node-rewrite-fetch`, `./node-http-bridge` and `./node-resources`                                                                                                   |
 | A prerender's `bypassFor` on Next.js 16.5 | Not built: 0.4.0 cannot build 16.5                                                                                                                                                          | The adapter declares `supportsPrerenderMethodBypass`, and leaves out the `POST` condition Next.js then writes on an App Router page's prerender in place of the `next-action` header and multipart conditions. No new condition type reaches a host |
 
@@ -342,7 +342,7 @@ This runs code that has not been released. Use it on a copy of your app or a bra
 :::
 
 :::steps
-1. **Set up the repository** as [Contributing](/docs/resources/contributing) describes: Node.js 26 (the repository names `26.13.1`), and pnpm through Corepack.
+1. **Set up the repository** as [Contributing](/docs/resources/contributing) describes: Node.js 26 (the repository names `26.15.0`), and pnpm through Corepack.
 
    ```sh
    npm install -g corepack@latest
@@ -391,7 +391,7 @@ What this does not give you: the SDK and auth your app imports are still the one
 :::prompt{title="Run this app against Upwind's main branch" description="An agent builds a checkout of Upwind and runs this app's dev server and build with it, without changing the app's dependencies."}
 I want to try this Next.js app against the unreleased `main` branch of Upwind (https://github.com/arkorlab/upwind), without changing the app's dependencies.
 
-1. Clone https://github.com/arkorlab/upwind.git into a directory outside this project. It needs Node.js 26 (the repository names 26.13.1) and pnpm through Corepack: run `npm install -g corepack@latest` and `corepack enable` if `pnpm` is not available, then `pnpm install` and `pnpm build` in the checkout. Stop and tell me if the Node.js version on this machine is older than 24.10.
+1. Clone https://github.com/arkorlab/upwind.git into a directory outside this project. It needs Node.js 26 (the repository names 26.15.0) and pnpm through Corepack: run `npm install -g corepack@latest` and `corepack enable` if `pnpm` is not available, then `pnpm install` and `pnpm build` in the checkout. Stop and tell me if the Node.js version on this machine is older than 24.10.
 2. In this project's next.config, if `adapterPath` names `@stayingupwind/adapter` directly, change it to `process.env.NEXT_ADAPTER_PATH || <what it was>` so the environment can name a different adapter. Change nothing else in the project.
 3. From this project's directory, run `NEXT_ADAPTER_PATH=<checkout>/packages/adapter/dist/index.js node <checkout>/packages/upwind/dist/cli.js dev`. Wait until `http://localhost:3000/__upwind/health` answers 200 (or the port the output names), fetch `/__upwind`, and request the home page. Then stop the server.
 4. Run the build the same way, with `build` instead of `dev`, and confirm `.arkor/bundle.json` was written.

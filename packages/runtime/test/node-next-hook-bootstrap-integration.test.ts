@@ -157,7 +157,7 @@ if(ioCalls!==0||tickCalls!==0)throw new Error('application IO hook ran during pr
 
 describe.skipIf(!ENABLED)('fixed Next require-hook bootstrap (dedicated Linux CI)', () => {
   it.each(
-    ['24.22.1', '24.22.3', '26.13.0', '26.13.1'].filter(
+    ['24.22.1', '24.22.3', '24.24.0', '26.13.0', '26.13.1', '26.15.0'].filter(
       (version) => version !== process.versions.node,
     ),
   )('rejects a hook record produced on the different reviewed Node %s', async (other) => {

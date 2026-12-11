@@ -126,7 +126,7 @@ pnpm dev
 ```
 
 ```console
-  upwind 0.4.0 dev
+  upwind 0.5.0 dev
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
@@ -697,7 +697,7 @@ Issues, questions and pull requests are all welcome — rough ones included. [CO
 | **An afternoon** | Send a small pull request: a clearer error message, a comment that names the failure it exists for, a doc fix                                                                                            |
 | **Ongoing**      | Tell us what your Next.js app does that Upwind does not serve yet                                                                                                                                        |
 
-You need Node 26 — the repository names 26.13.1 — and pnpm, which Corepack fetches at the version the repository pins.
+You need Node 26 — the repository names 26.15.0 — and pnpm, which Corepack fetches at the version the repository pins.
 
 ```bash
 npm install -g corepack@latest

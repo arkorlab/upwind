@@ -75,7 +75,7 @@ The main entry ships JavaScript only, in 0.4.0 and on `main`. A TypeScript modul
 | `buildCloudflareWorkflowFunctions({ projectDir, outDir, declarations, sourceMaps?, … })` | function        | Writes Workflow Functions' blobs under `outDir/blobs` and returns `functions`, `declarations`, `sourceMaps` and `dependencies`, with no Next.js build | Next release |
 | `BundledCloudflareWorkflow`                                                              | type            | One bundled Workflow class                                                                                                                            | Next release |
 
-The `options` of both bundle helpers are `{ outDir?, sourceMaps?, mode?: 'development' | 'production', onSourceFile?(file) }`. The adapter's `name`, as Next.js prints it, is `upwind`.
+The `options` of both bundle helpers are `{ outDir?, sourceMaps?, mode?: 'development' | 'production', onSourceFile?(file) }`, and, from the next release, `hostModules?`: the same absolute paths as `classInstrumentationModules`, which `buildCloudflareWorkflowFunctions` also takes. The adapter's `name`, as Next.js prints it, is `upwind`.
 
 ## The default export
 
@@ -112,6 +112,7 @@ Every option is optional. With none, the bundle has no cache: every cache read i
 | `hostConfigFiles`             | `string[]`                                                                | `[]`                                       | 0.4.0        | Extra configuration file names, read after `upwind.*` and before `vercel.json`.                                            |
 | `instrumentationModules`      | `string[]` (absolute paths)                                               | `[]`                                       | 0.4.0        | Host instrumentation hooks, run before the project's in both Functions.                                                    |
 | `edgeInstrumentationModules`  | `string[]` (absolute paths)                                               | `[]`                                       | Next release | Edge-safe host hooks for edge-runtime code. Not inherited from `instrumentationModules`.                                   |
+| `classInstrumentationModules` | `string[]` (absolute paths)                                               | `[]`                                       | Next release | Host modules evaluated before the class in every Durable Object and Workflow Worker. [Details](#instrumentation).          |
 | `clientInstrumentationSource` | `string` (source text)                                                    | none                                       | 0.4.0        | A browser module run before React hydrates. Production builds only. Needs Next.js 16.3.                                    |
 | `workflowWorldModule`         | `string` (absolute path)                                                  | none                                       | 0.4.0        | Exports `createWorld()`, the World the Workflow SDK keeps its runs in.                                                     |
 | `sourceMaps`                  | `boolean \| 'project'`                                                    | `false`                                    | 0.4.0        | Carry source maps as blobs nothing serves. `'project'` keeps each Function's map to the project's own files.               |
@@ -135,6 +136,7 @@ These are thrown by `createAdapter` itself, before any build output is written.
 | `@stayingupwind/adapter: unshippedPrerenderBodies.when must be 'always' or 'over-limit', got <value>`                             | Another `when`                            | Next release |
 | `@stayingupwind/adapter: unshippedPrerenderBodies requires a nonempty cacheHostModule exporting createBundleBlobReader`           | No `cacheHostModule`                      | Next release |
 | `@stayingupwind/adapter: edgeInstrumentationModules must be absolute module paths`                                                | A relative path                           | Next release |
+| `@stayingupwind/adapter: classInstrumentationModules must be absolute module paths`                                               | A relative path                           | Next release |
 
 ### target
 
@@ -151,11 +153,20 @@ These are thrown by `createAdapter` itself, before any build output is written.
 
 ### Instrumentation
 
-| Option                        | Where it runs                                      | Order and isolation                                                                                                                                                                                                                                                                         |
-| ----------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `instrumentationModules`      | Both Functions, Node.js runtime                    | The host's `register` and `onRequestError` run first, inside a `try`; then the project's `instrumentation` file.                                                                                                                                                                            |
-| `edgeInstrumentationModules`  | Edge-runtime code, with the `edge-light` condition | Host hooks first; a host failure is logged and isolated. Must bundle into one module; extra emitted assets are refused.                                                                                                                                                                     |
-| `clientInstrumentationSource` | The browser, before hydration                      | Written under `.arkor/` and appended to Next.js's `instrumentationClientInject` (16.3+). On 16.2 the build throws: ``@stayingupwind/adapter: this Next.js has no `instrumentationClientInject`, which arrived in 16.3; a host that needs `clientInstrumentationSource` needs that release`` |
+| Option                        | Where it runs                                       | Order and isolation                                                                                                                                                                                                                                                                         |
+| ----------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `instrumentationModules`      | Both Functions, Node.js runtime                     | The host's `register` and `onRequestError` run first, inside a `try`; then the project's `instrumentation` file.                                                                                                                                                                            |
+| `edgeInstrumentationModules`  | Edge-runtime code, with the `edge-light` condition  | Host hooks first; a host failure is logged and isolated. Must bundle into one module; extra emitted assets are refused.                                                                                                                                                                     |
+| `classInstrumentationModules` | Every Durable Object and Cloudflare Workflow Worker | Evaluated in order before the class module; each `register(info)` is then called synchronously, once per isolate. A `register` that throws is logged and the class is still defined. Not inherited from `instrumentationModules`.                                                           |
+| `clientInstrumentationSource` | The browser, before hydration                       | Written under `.arkor/` and appended to Next.js's `instrumentationClientInject` (16.3+). On 16.2 the build throws: ``@stayingupwind/adapter: this Next.js has no `instrumentationClientInject`, which arrived in 16.3; a host that needs `clientInstrumentationSource` needs that release`` |
+
+A class Worker carries the class's code alone, so `classInstrumentationModules` is a contract of its own rather than a Next.js hook. A module may export:
+
+```ts
+export function register(info: { kind: string; name: string; env: unknown }): void;
+```
+
+`kind` is `'durable-object'` or `'cloudflare-workflow'`, `name` is the registration's `name`, and `env` is the Worker's environment as `cloudflare:workers` exports it — the bindings the class's own `env` holds. Nothing else is passed; a module that needs more imports `cloudflare:workers` itself. `register` runs as the Worker's modules are evaluated, after every host module has been evaluated and before the class module's top level, outside any request: a Worker can do no I/O there, so a host keeps what it is handed for later. A returned promise is not awaited, and a module that throws while it is evaluated is not caught. The modules are bundled, recorded in `dependencies.json` and audited as the class's own files are. Left out or empty, every class Worker is byte for byte what it was.
 
 ### sourceMaps
 

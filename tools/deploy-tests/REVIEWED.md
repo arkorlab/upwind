@@ -106,6 +106,15 @@ which polls the logs for six minutes and keeps each failed read: the judge reads
 caught nothing, every poll of which failed with that error. `otel-span-end`'s other 2 cases, the
 clock's without Partial Prefetching, read no logs, and pass.
 
+### Instrumentation in one global
+
+`inject-instrumentation` (3 of its cases), on both targets: the Edge probe, its middleware, receives
+the injected registrations twice, the Node.js runtime's ahead of its own. One server answers
+middleware and routes in one global, so both runtimes' hooks add up; `next start` and Vercel give
+Edge a global of its own (as with
+[Instrumentation registered per Function](#instrumentation-registered-per-function)). The judge reads
+only that diff, thrown at lines 117, 146 and 177.
+
 ### Compression at Cloudflare's edge
 
 `compression` (5 of 5), on `cloudflare`. Each case asks for `accept-encoding: gzip` over raw HTTP and
@@ -119,9 +128,9 @@ cases are not read, since `upwind start` is to compress as `next start` does.
 
 These also failed in both runs, and a failure of any of them fails its shard:
 
-- `full-segment-emission` (4 of its cases), `inject-instrumentation` (3),
-  `metadata-streaming-cache-components-wildcard-bots` (1), `docs-route-selection`'s `images.path`
-  case (1) and `proxy-link-header-cache-revalidation` (1), on both targets.
+- `full-segment-emission` (4 of its cases), `metadata-streaming-cache-components-wildcard-bots`
+  (1), `docs-route-selection`'s `images.path` case (1) and `proxy-link-header-cache-revalidation`
+  (1), on both targets.
 - `revalidation-sync-io` (2 of 3), on both targets: to be fixed in this adapter.
 - `compression` (5), on `node`: see [above](#compression-at-cloudflares-edge).
 - On `cloudflare`: `metadata-streaming-cache-components-custom-bots` (1, a bot pattern too long for

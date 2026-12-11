@@ -165,7 +165,7 @@ In the next release, a Node Container artifact needs a host that runs Containers
 - `upwind preview` refuses it: `app requires a native Node Container, which this local stack does not run`.
 - A native addon in `proxy.ts` or `middleware.ts` fails the build: `Native Node.js addons are unsupported in the middleware Function; automatic Container placement is limited to app Functions`.
 
-The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.5 and to the exact Node.js versions 24.22.1, 24.22.3, 26.13.0 and 26.13.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
+The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.5 and to the exact Node.js versions 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1 and 26.15.0 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
 
 **For an app that depends on native addons today, use the Node.js target** (next release): `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
 

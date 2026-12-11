@@ -18,6 +18,7 @@ import { compareCodeUnits } from '@stayingupwind/core/util';
 import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { type BlobStore } from './blobs.ts';
+import { checkedHostModules, hostPrelude } from './class-instrumentation.ts';
 import { jsLiteral } from './codegen.ts';
 import {
   auditFunction,
@@ -71,7 +72,29 @@ export interface BundleOptions {
   readonly mode?: 'development' | 'production';
   /** Called before reading each source dependency, for local restart detection. */
   readonly onSourceFile?: (file: string) => void;
+  /**
+   * Modules of the host's own, as absolute paths, evaluated in each class Worker before the class
+   * module: each one's `register`, where it exports one, is handed the class's kind, its name and the
+   * Worker's `env` (`class-instrumentation.ts`). None, or an empty list, builds the class alone.
+   */
+  readonly hostModules?: readonly string[] | undefined;
 }
+
+/** A kind of class a host registers, as `bundleWorkerClass` is told of it. */
+export interface WorkerClassKind {
+  /** What a message calls it. */
+  readonly description: string;
+  /** The name the Function exports the class under. */
+  readonly exportName: string;
+  /** What the build's record names its Functions under, and a host's `register` is told. */
+  readonly label: string;
+}
+
+const DURABLE_OBJECT_KIND: WorkerClassKind = {
+  description: 'Durable Object',
+  exportName: DURABLE_OBJECT_EXPORT,
+  label: 'durable-object',
+};
 
 /** The class module's real path, and the project directory's, which the module is checked to be in. */
 async function sourcePath(
@@ -145,16 +168,17 @@ function entryPlugin(id: string, source: string, read: Set<string>): Plugin {
   };
 }
 
-/** One class module, bundled by Rolldown into one ES module of the class code alone. */
+/**
+ * One class module, bundled by Rolldown into one ES module of the class code alone — and, ahead of
+ * it, the host's modules where it named any (`hostModules`).
+ */
 export async function bundleWorkerClass(
   projectDir: string,
   declaration: DurableObjectDeclaration,
   options: BundleOptions,
-  kind: {
-    readonly description: string;
-    readonly exportName: string;
-  },
+  kind: WorkerClassKind,
 ): Promise<BundledDurableObject> {
+  const hosts = checkedHostModules(options.hostModules, 'hostModules');
   const { root, module } = await sourcePath(projectDir, declaration, kind.description);
   const description = kind.description;
   const named = (file: string): string => projectNamed(projectDir, root, file);
@@ -168,6 +192,9 @@ export async function bundleWorkerClass(
         };
   const nodeEnv = jsLiteral(options.mode ?? 'production');
   const entryId = `${ENTRY_PREFIX}${declaration.name}`;
+  const prelude = hostPrelude(entryId, hosts, { kind: kind.label, name: declaration.name });
+  // The host's prelude goes first, so that it has run before anything of the class has.
+  const entrySource = `${prelude?.statement ?? ''}export { ${declaration.className} as ${kind.exportName} } from ${jsLiteral(module)};\nexport default {};`;
   const read = new Set<string>();
   const wasm = objectWasm(beforeRead);
   const unresolved: string[] = [];
@@ -188,14 +215,12 @@ export async function bundleWorkerClass(
     external: [/^cloudflare:/u],
     plugins: [
       globalObjectPlugin(),
-      entryPlugin(
-        entryId,
-        `export { ${declaration.className} as ${kind.exportName} } from ${jsLiteral(module)};\nexport default {};`,
-        read,
-      ),
+      entryPlugin(entryId, entrySource, read),
+      ...(prelude === undefined ? [] : [prelude.plugin]),
       serverOnlyPlugin(),
-      // After the three above, so that what they answer for — the global object injected into
-      // every module, the entry, `server-only` — is never watched as a file of the project's.
+      // After those above, so that what they answer for — the global object injected into every
+      // module, the entry and the host's prelude, `server-only` — is never watched as a file of
+      // the project's.
       ...(beforeRead === undefined ? [] : [watchBuildSources(beforeRead)]),
       nodeBuiltinRequires(),
       wasm.plugin,
@@ -233,10 +258,15 @@ export async function bundleWorkerClass(
     ...sourcemapOutput(carriesMaps(options.sourceMaps)),
   });
   // Read once the bundle is generated: Rolldown reads the modules then, and not before.
-  if (unresolved.length > 0)
+  if (unresolved.length > 0) {
+    const importer =
+      hosts.length === 0
+        ? `the ${description} module ${declaration.module}`
+        : `the ${description} module ${declaration.module}, or a host module ahead of it,`;
     throw new Error(
-      `@stayingupwind/adapter: ${declaration.name}: the ${description} module ${declaration.module} imports what cannot be resolved\n${unresolved.join('\n')}`,
+      `@stayingupwind/adapter: ${declaration.name}: ${importer} imports what cannot be resolved\n${unresolved.join('\n')}`,
     );
+  }
   const chunk = output.find((item): item is OutputChunk => item.type === 'chunk');
   if (chunk === undefined)
     throw new Error(
@@ -292,12 +322,9 @@ export async function bundleDurableObjects(
 ): Promise<BundledDurableObject[]> {
   const checked = durableObjectDeclarationsSchema.parse(declarations);
   return Promise.all(
-    checked.map(async (declaration) => {
-      return bundleWorkerClass(projectDir, declaration, options, {
-        description: 'Durable Object',
-        exportName: DURABLE_OBJECT_EXPORT,
-      });
-    }),
+    checked.map(async (declaration) =>
+      bundleWorkerClass(projectDir, declaration, options, DURABLE_OBJECT_KIND),
+    ),
   );
 }
 
@@ -308,6 +335,7 @@ export async function buildDurableObjectFunctions(input: {
   readonly declarations: readonly DurableObjectDeclaration[];
   readonly sourceMaps?: SourceMapsOption;
   readonly distDir?: string;
+  readonly hostModules?: readonly string[] | undefined;
 }): Promise<{
   functions: Readonly<Record<string, WorkerFunctionSpec>>;
   sourceMaps: SourceMapRef[];
@@ -317,7 +345,7 @@ export async function buildDurableObjectFunctions(input: {
     input,
     await bundleDurableObjects(input.projectDir, input.declarations, input),
     {
-      label: 'durable-object',
+      label: DURABLE_OBJECT_KIND.label,
       moduleName: OBJECT_MODULE,
     },
   );
@@ -411,6 +439,7 @@ export async function durableObjectParts(input: {
   readonly split: boolean;
   readonly sourceMaps?: SourceMapsOption;
   readonly distDir?: string;
+  readonly hostModules?: readonly string[] | undefined;
 }): Promise<{
   bundle: {
     v?:

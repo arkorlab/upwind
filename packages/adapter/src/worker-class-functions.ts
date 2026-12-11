@@ -27,6 +27,8 @@ export async function workerClassParts(input: {
     split: input.split,
     distDir: input.distDir,
     sourceMaps: input.options.sourceMaps,
+    // Evaluated in every class Worker before its class: the host's, and only when it named them.
+    hostModules: input.options.classInstrumentationModules,
   };
   const objects = await durableObjectParts({
     ...shared,
