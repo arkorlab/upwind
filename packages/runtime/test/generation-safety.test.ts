@@ -60,7 +60,8 @@ function storeFor(prerender: Prerender = shell, kind = 'app-page'): stores.Store
   return {
     manifest: {
       buildId: 'build-id',
-      config: { basePath: '' },
+      // An empty list is Next.js's own: a condition on any other agent is run as it is written.
+      config: { basePath: '', htmlLimitedBots: '' },
       bypassToken: 'valid-draft-token',
       entrypoints: [{ pathname: ROUTE, kind }],
       routing: { rsc: { prefetchSegmentHeader: 'next-router-segment-prefetch' } },

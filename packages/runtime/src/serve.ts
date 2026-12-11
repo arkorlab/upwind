@@ -6,7 +6,7 @@ import {
   invalidatedTagsValue,
 } from '@stayingupwind/core/paas';
 import {
-  anyConditionHolds,
+  anyBypassHolds,
   NULL_BODY_STATUSES,
   PLATFORM_HEADER_PREFIX,
 } from '@stayingupwind/core/request';
@@ -20,7 +20,7 @@ import { isDraftRequest } from './draft.ts';
 import { invokeEdgeHandler } from './edge-invoke.ts';
 import type { Entry, EntryTables } from './entries.ts';
 import { NEVER_STORED, render404 } from './error-pages.ts';
-import { stripPlatformHeaders } from './incoming.ts';
+import { isRscRequest, namedByList, stripPlatformHeaders } from './incoming.ts';
 import { keptItsLength } from './kept-length.ts';
 import { type FailureAnswer, invokeNodeHandler, type Run } from './node-bridge.ts';
 import { withHeadersChanged } from './reframe.ts';
@@ -171,17 +171,37 @@ export function baseRequestMeta(input: RoutedInput): Record<string, unknown> {
   };
 }
 
-/** A valid draft or a matching build condition must be rendered for the request. */
+/**
+ * A valid draft or a matching build condition must be rendered for the request.
+ *
+ * The condition `next build` writes from `htmlLimitedBots` is judged as the list is, in any case
+ * (`anyBypassHolds`). It is not asked of a payload, which a client's router reads, and no reader of
+ * HTML alone. The condition decides as it is written, by case, of an agent the list is not run on,
+ * and of a page the build finished: the metadata is in that document whoever is sent it, so a bot
+ * the condition misses there is not worth a render.
+ */
 export function bypassesPrerender(
   store: Store,
   request: Request,
   prerender?: Prerender,
   url = request.url,
 ): boolean {
-  return (
-    isDraftRequest(store, request) ||
-    anyConditionHolds(prerender?.bypassFor ?? [], new URL(url, request.url), request.headers)
-  );
+  if (isDraftRequest(store, request)) {
+    return true;
+  }
+  if (prerender?.bypassFor === undefined) {
+    return false;
+  }
+  const finished = prerender.body !== undefined && prerender.postponed === undefined;
+  return anyBypassHolds(prerender.bypassFor, new URL(url, request.url), request.headers, {
+    htmlLimitedBots: store.manifest.config.htmlLimitedBots,
+    names: (list) => {
+      if (isRscRequest(request)) {
+        return false;
+      }
+      return finished ? undefined : namedByList(request, list);
+    },
+  });
 }
 
 /** How a Node.js render is answered beside what it sends (`InvokeInput`). */
