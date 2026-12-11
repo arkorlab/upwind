@@ -14,12 +14,12 @@ import { answeringAtOnce, publishingKeyOf } from './cache/publishing.ts';
 import { viewBroughtUp, viewHoldsAll } from './cache/pulls.ts';
 import type { CacheRuntime } from './cache/runtime.ts';
 import { servable } from './cache/servable.ts';
-import { documentFromBuild, rscFromBuild } from './documents.ts';
+import { documentFromBuild, rscFromBuild, segmentFromBuild } from './documents.ts';
 import type { GenerationSource } from './generation-source.ts';
 import { namesHtmlLimitedBot } from './incoming.ts';
 import { SEGMENT_PREFIX } from './representations.ts';
 import type { RoutedInput } from './serve.ts';
-import { findShell, generationPathname, type Store } from './store.ts';
+import { findShell, generationPathname, isClassShell, type Store } from './store.ts';
 
 export interface PartialFallbackJob {
   readonly input: RoutedInput;
@@ -86,9 +86,9 @@ function recordedTagsOf(prerender: Prerender): string[] {
  *
  * Judged by a view of the tags that holds every such invalidation: the member has no record that
  * would say it, and the build's bytes stay as they were. That asks nothing of the host where the
- * view is known to be up to the scope's (`viewHoldsAll`); where it is not, it is the pull the
- * member's render would have made in front of the answer (`viewBroughtUp`, `regenerate`). Without
- * such a view the member is left to that render.
+ * view is known to be up to the scope's (`viewHoldsAll`), nor where it holds one of these already;
+ * where neither is so, it is the pull the member's render would have made in front of the answer
+ * (`viewBroughtUp`, `regenerate`). Without such a view the member is left to that render.
  */
 async function standsAsBuilt(
   { runtime, target, input }: PartialFallbackJob,
@@ -99,15 +99,16 @@ async function standsAsBuilt(
   const recorded = recordedTagsOf(shell);
   if (recorded.some((tag) => tagKindOf(tag) !== 'next-implicit')) return false;
   const { kind, route, pathname } = target.descriptor;
+  const tags = [...recorded, ...implicitTagsFor(appPathFor(kind, route), pathname)];
+  // A mark the view let go of is none it says nothing of (`TagState.holdsWhole`).
+  const untouched = (): boolean =>
+    tags.every((tag) => runtime.tags.holdsWhole(tag)) && runtime.tags.staleAtOf(tags) === 0;
+  if (!untouched()) return false;
   const held =
     view === 'as-held'
       ? viewHoldsAll(runtime, input.scope)
       : await viewBroughtUp(runtime, input.scope, input.waitUntil);
-  const tags = [...recorded, ...implicitTagsFor(appPathFor(kind, route), pathname)];
-  // A mark the view let go of is none it says nothing of (`TagState.holdsWhole`).
-  return (
-    held && tags.every((tag) => runtime.tags.holdsWhole(tag)) && runtime.tags.staleAtOf(tags) === 0
-  );
+  return held && untouched();
 }
 
 /**
@@ -126,7 +127,11 @@ async function standsAsBuilt(
  * (`BLOCKING_STATIC_RENDER`); nor where the fallback may be out of date (`standsAsBuilt`).
  *
  * Nor a class nothing of which can be prerendered further (`routeType: 'shell'`): its one entry
- * answers every member as it is (`queryCompletedShell`).
+ * answers every member as it is (`queryCompletedShell`). Nor one whose members share an entry that
+ * leaves some of their parameters open (`isClassShell`), as they do under an open root parameter
+ * alone (`build-complete.ts`): a `revalidatePath` of one of them names no tag of that entry, and
+ * Next.js renders such a class first itself unless the route's `paramMatching` says otherwise
+ * (`calculateFallbackMode`, `build/static-paths/app.ts`).
  */
 export async function staticFallback(
   job: PartialFallbackJob,
@@ -147,6 +152,7 @@ export async function staticFallback(
     shell.body !== undefined &&
     shell.postponed === undefined &&
     shell.pathname !== descriptor.pathname &&
+    !isClassShell(descriptor.pathname, descriptor.route) &&
     !(document && namesHtmlLimitedBot(input.request, config.htmlLimitedBots)) &&
     (await standsAsBuilt(job, shell, view))
   );
@@ -234,13 +240,16 @@ async function answerFromPublishing(
  * The fallback is the entry's (`descriptor`), as it was found to have one by; the URL is the
  * handler's, which keeps the path the visitor asked for where a rewrite led here, one the route's
  * own pattern need not match (`handlerUrl`).
+ *
+ * `undefined` for a static fallback's segment whose bytes could not be had (`segmentFromBuild`),
+ * with nothing begun: the member's render writes one, and is left to answer.
  */
 export async function answerPartialMiss(
   job: PartialFallbackJob,
   source: GenerationSource,
   want: Want,
   schedule: Schedule,
-): Promise<Response> {
+): Promise<Response | undefined> {
   const publishing = await answerFromPublishing(job, want);
   if (publishing !== undefined) {
     return publishing;
@@ -252,10 +261,16 @@ export async function answerPartialMiss(
     url: source.url,
   };
   const entry = { kind: 'node' as const, handler: target.handler };
-  const response = await (source.representation === 'html'
-    ? documentFromBuild(input, store, resolved, { entry, status: 200, withheld: source.withheld })
-    : rscFromBuild(input, store, { entry, resolved }));
-  return input.request.method === 'HEAD'
+  let response: Response | undefined;
+  if (source.representation === 'html') {
+    const how = { entry, status: 200, withheld: source.withheld };
+    response = await documentFromBuild(input, store, resolved, how);
+  } else if (partialUpgrade(job)) {
+    response = await rscFromBuild(input, store, { entry, resolved });
+  } else {
+    response = await segmentFromBuild(input, store, resolved);
+  }
+  return response === undefined || input.request.method === 'HEAD'
     ? response
     : withPartialFallbackUpgrade(job, response, schedule);
 }

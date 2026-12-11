@@ -111,6 +111,11 @@ const RECENT_INVALIDATION_MINUTES = 10;
  */
 const RECENT_INVALIDATION_MS = RECENT_INVALIDATION_MINUTES * MS_PER_MINUTE;
 
+/** Whether the scope's latest invalidation is one a request is held for as it comes in. */
+function invalidatedRecently({ invalidatedAt }: ScopeRevision): boolean {
+  return invalidatedAt !== null && nowMs() - invalidatedAt <= RECENT_INVALIDATION_MS;
+}
+
 /**
  * Where the request's scope stands: as the request says (`SCOPE_REVISION_HEADER`), or, where it
  * says nothing, as the host knows it nearby (`CacheHost.scopeRevision`), for a moment at the most.
@@ -164,13 +169,7 @@ export async function catchUpWithScope(
   waitUntil: (promise: Promise<unknown>) => void,
 ): Promise<ScopeRevision | undefined> {
   const scope = await scopeOf(runtime, request);
-  const invalidatedAt = scope?.invalidatedAt ?? null;
-  if (
-    scope !== undefined &&
-    invalidatedAt !== null &&
-    !viewHoldsAll(runtime, scope) &&
-    nowMs() - invalidatedAt <= RECENT_INVALIDATION_MS
-  ) {
+  if (scope !== undefined && !viewHoldsAll(runtime, scope) && invalidatedRecently(scope)) {
     const caughtUp = catchUp(runtime, scope.revision, performance.now() + SCOPE_CATCH_UP_MS);
     waitUntil(settledWithin(caughtUp, runtime.holdMs));
     await settledWithin(caughtUp, SCOPE_CATCH_UP_MS);
@@ -181,9 +180,14 @@ export async function catchUpWithScope(
 /**
  * Whether this isolate's view of the tags holds what was invalidated in its scope, however long ago:
  * for an answer out of the build, which no invalidation rewrites and no record speaks for. Nothing
- * is asked where the view is known to hold them (`viewHoldsAll`). Where it is behind, or nothing
- * said where the scope stands, it is brought up first, for as long as a request waits for that
- * (`SCOPE_CATCH_UP_MS`); `false` where it did not come up in time.
+ * is asked where the view is known to hold them (`viewHoldsAll`). Where it is behind, it is brought
+ * up first, for as long as a request waits for that (`SCOPE_CATCH_UP_MS`). So it is where nothing
+ * said where the scope stands, by a pull of the request's own whatever the hold says, as a
+ * regeneration makes one: the hold says when the view was brought up, not that nothing was
+ * invalidated since. `false` where it did not come up in time.
+ *
+ * And where it is behind a recent invalidation still: the request was held for that one as it came
+ * in (`catchUpWithScope`), and is not held for it twice.
  */
 export async function viewBroughtUp(
   runtime: CacheRuntime,
@@ -193,10 +197,13 @@ export async function viewBroughtUp(
   if (viewHoldsAll(runtime, scope)) {
     return true;
   }
+  if (scope !== undefined && invalidatedRecently(scope)) {
+    return false;
+  }
   let current = false;
   const broughtUp = (async () => {
     if (scope === undefined) {
-      current = await runtime.tags.sync(runtime.host, nowMs());
+      current = await runtime.tags.sync(runtime.host, nowMs(), { force: true });
       return;
     }
     await catchUp(runtime, scope.revision, performance.now() + SCOPE_CATCH_UP_MS);

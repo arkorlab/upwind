@@ -12,6 +12,7 @@ import { TtlCache } from '@stayingupwind/core/util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppModule, NodeHandler } from '../src/app-module.ts';
+import type { BundleBlobReader } from '../src/bundle-blobs.ts';
 import { requestContextFor } from '../src/cache/context.ts';
 import type { CacheHost, TagDelta } from '../src/cache/host.ts';
 import { regenerate } from '../src/cache/regenerate.ts';
@@ -58,6 +59,8 @@ interface Built {
   readonly partialPrefetching?: boolean;
   /** The prefetch segments the build wrote of the class, by the path each answers, and its bytes. */
   readonly segments?: Readonly<Record<string, string>>;
+  /** The host's reader of those bytes, for a build that left them out of the Function. */
+  readonly unshipped?: BundleBlobReader;
   /** Where the application rewrites `ALIAS` to: a pathname outside the class's own pattern. */
   readonly rewrittenTo?: string;
 }
@@ -146,6 +149,10 @@ const NOTHING_INVALIDATED: TagDelta = { tags: [], revision: 0, truncated: false 
 
 function unasked(): Promise<never> {
   return Promise.reject(new Error('not asked by a root fallback read'));
+}
+
+function unanswered(): Promise<never> {
+  return Promise.race([]);
 }
 
 /** Only the cache host and the Next.js bridge are replaced; routing and generation reads run. */
@@ -242,7 +249,8 @@ function scenario(
     prerendersByPathname: new Map(prerenders.map((each) => [each.pathname, each])),
     renderedPages: new Set(),
     readBlob: (sha256: string) => encoder.encode(BLOBS[sha256] ?? ''),
-    tryReadBlob: (sha256: string) => encoder.encode(BLOBS[sha256] ?? ''),
+    tryReadBlob: (sha256: string) =>
+      built.unshipped === undefined ? encoder.encode(BLOBS[sha256] ?? '') : undefined,
   } as unknown as Store;
   vi.mocked(getStore).mockReturnValue(store);
   const readRecord = vi.fn<CacheHost['readRecord']>().mockResolvedValue(undefined);
@@ -286,14 +294,18 @@ function scenario(
   const waitUntil = (work: Promise<unknown>) => {
     pending.push(work);
   };
-  const ask = async (path: string, headers: Record<string, string> = {}, method = 'GET') => {
-    const response = await handleRequest({
+  const answer = (path: string, headers: Record<string, string> = {}, method = 'GET') => {
+    return handleRequest({
       ...tables,
       request: new Request(`${HOST}${path}`, { headers, method }),
       cache: runtime,
+      blobs: built.unshipped,
       waitUntil,
       clock: NOW,
     });
+  };
+  /** The body of `response`, once everything it left behind it is done. */
+  const finish = async (response: Response) => {
     const body = await response.text();
     // What a response's end begins can begin more: a partial fallback's upgrade is one.
     while (pending.length > 0) {
@@ -301,6 +313,8 @@ function scenario(
     }
     return body;
   };
+  const ask = async (path: string, headers: Record<string, string> = {}, method = 'GET') =>
+    finish(await answer(path, headers, method));
   const context = (path: string, headers: Record<string, string> = {}) => {
     return requestContextFor({
       tables,
@@ -311,7 +325,19 @@ function scenario(
       waitUntil,
     });
   };
-  return { store, runtime, host, ask, context, tables, waitUntil, readRecord, tagsDelta };
+  return {
+    store,
+    runtime,
+    host,
+    answer,
+    finish,
+    ask,
+    context,
+    tables,
+    waitUntil,
+    readRecord,
+    tagsDelta,
+  };
 }
 
 /**
@@ -376,14 +402,19 @@ function segment(path: string): Record<string, string> {
   return { rsc: '1', 'next-router-segment-prefetch': path };
 }
 
-function accepted(text: string): ReturnType<typeof regenerate> {
+function accepted(
+  text: string,
+  segments: Readonly<Record<string, string>> = {},
+): ReturnType<typeof regenerate> {
   return Promise.resolve({
     kind: 'accepted',
     render: {
       html: encoder.encode(text),
       rscData: encoder.encode(`RSC:${text}`),
       postponed: undefined,
-      segments: new Map(),
+      segments: new Map(
+        Object.entries(segments).map(([path, bytes]) => [path, encoder.encode(bytes)]),
+      ),
       headers: {},
       status: 200,
       cacheControl: { revalidate: 60, expire: undefined },
@@ -726,11 +757,12 @@ describe("a member the build left to its first request, of full-segment-emission
   /** What the edge says of a scope none of whose tags was ever invalidated. */
   const UNTOUCHED = { [SCOPE_REVISION_HEADER]: '0;-' };
 
-  function built(change: Partial<Prerender> = {}) {
+  function built(change: Partial<Prerender> = {}, unshipped?: BundleBlobReader) {
     const { shell } = STATIC_FALLBACK;
     return scenario(['nxtPslug'], PARTIAL, 'app-page', {
       ...STATIC_FALLBACK,
       shell: { ...shell, ...change },
+      ...(unshipped !== undefined && { unshipped }),
     });
   }
 
@@ -752,9 +784,11 @@ describe("a member the build left to its first request, of full-segment-emission
   ])(
     'is answered with the fallback for $name, and rendered behind it',
     async ({ headers, body }) => {
-      const { runtime, ask } = built();
+      const { runtime, answer, ask, finish } = built();
+      const response = await answer(member, headers);
 
-      await expect(ask(member, headers)).resolves.toBe(body);
+      expect(regenerate).not.toHaveBeenCalled();
+      await expect(finish(response)).resolves.toBe(body);
       expect(vi.mocked(regenerate).mock.calls.map(([call]) => call.target)).toMatchObject([
         { descriptor, isClass: false, reason: 'miss' },
       ]);
@@ -845,12 +879,56 @@ describe("a member the build left to its first request, of full-segment-emission
   it.each([`${IMPLICIT_TAG_PREFIX}/layout`, `${IMPLICIT_TAG_PREFIX}${member}`])(
     'is rendered first once this isolate knows %s was revalidated',
     async (tag) => {
-      const { runtime, ask } = built();
+      const { runtime, ask, tagsDelta } = built();
       runtime.tags.applyLocal([tag], { staleAt: NOW, hardExpireAt: null });
 
       await expect(ask(member)).resolves.toBe('RENDERED');
+      // The render asks the host for the tags itself: nothing is asked in front of it.
+      expect(tagsDelta).not.toHaveBeenCalled();
     },
   );
+
+  it('is rendered first where its entry is shared with members whose tags are not its own', async () => {
+    const { runtime, ask } = scenario(['nxtPlang'], SUBSET, 'app-page', STATIC_FALLBACK);
+    const tag = `${IMPLICIT_TAG_PREFIX}/it/posts/1`;
+    runtime.tags.applyLocal([tag], { staleAt: NOW, hardExpireAt: null });
+
+    await expect(ask('/it/posts/1')).resolves.toBe('RENDERED');
+    expect(vi.mocked(regenerate).mock.calls.map(([call]) => call.target)).toMatchObject([
+      { descriptor: { route: SUBSET, pathname: '/it/posts/[id]' }, reason: 'miss' },
+    ]);
+  });
+
+  describe('whose segments the build left out of the Function', () => {
+    beforeEach(() => {
+      vi.mocked(regenerate).mockImplementation(() =>
+        accepted('RENDERED', { '/_full': 'RENDERED-FULL' }),
+      );
+    });
+
+    it('is answered with the bytes the host kept, and rendered behind them', async () => {
+      const { answer, finish } = built({}, (sha256) =>
+        Promise.resolve(encoder.encode(BLOBS[sha256])),
+      );
+      const response = await answer(member, segment('/_full'));
+
+      expect(regenerate).not.toHaveBeenCalled();
+      await expect(finish(response)).resolves.toBe('BUILD-FULL');
+      expect(regenerate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { name: 'has none of them', reader: () => Promise.resolve(undefined) },
+      { name: 'does not answer in time', reader: unanswered },
+    ])('is rendered first where the host $name', async ({ reader }) => {
+      const { answer, finish } = built({}, reader);
+      const response = await answer(member, segment('/_full'));
+
+      expect(response.status).toBe(200);
+      await expect(finish(response)).resolves.toBe('RENDERED-FULL');
+      expect(regenerate).toHaveBeenCalledTimes(1);
+    });
+  });
 
   describe('of a scope whose invalidations this isolate may not have heard of', () => {
     /** An invalidation long past: no request is held for it as it comes in (`catchUpWithScope`). */
@@ -872,6 +950,24 @@ describe("a member the build left to its first request, of full-segment-emission
 
       await expect(ask(member, headers)).resolves.toBe('RENDERED');
       expect(tagsDelta).toHaveBeenCalledTimes(1);
+    });
+
+    it('is rendered first where its path was revalidated since the view was last brought up', async () => {
+      const { runtime, host, ask, tagsDelta } = built();
+      await runtime.tags.sync(host, NOW);
+      tagsDelta.mockResolvedValue(invalidated(`${IMPLICIT_TAG_PREFIX}${member}`));
+
+      await expect(ask(member)).resolves.toBe('RENDERED');
+      expect(tagsDelta).toHaveBeenCalledTimes(2);
+    });
+
+    it('is rendered first, the host asked no more, where a recent invalidation was waited for in vain', async () => {
+      const { ask, tagsDelta } = built();
+      const recent = { [SCOPE_REVISION_HEADER]: `${String(REVISION)};${String(NOW - 1000)}` };
+
+      await expect(ask(member, recent)).resolves.toBe('RENDERED');
+      // Both as the request came in (`catchUpWithScope`): the host had yet to hear of it.
+      expect(tagsDelta).toHaveBeenCalledTimes(2);
     });
 
     it('is answered with the fallback where what was revalidated is not its own', async () => {
