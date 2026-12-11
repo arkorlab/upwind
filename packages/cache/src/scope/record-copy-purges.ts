@@ -17,6 +17,7 @@ export interface RecordCopyOwner {
 export type RecordCopyPurger = (
   scopeId: string,
   records: readonly RecordCopyRevision[],
+  organizationId: string,
 ) => Promise<void>;
 
 const BATCH = 100;
@@ -104,8 +105,14 @@ export async function deliverRecordCopyPurges(
       )
       .toArray();
     if (copies.length === 0) return 'done';
+    const { organization_id: organizationId } = sql
+      .exec<{ organization_id: string }>(
+        'SELECT organization_id FROM scope WHERE scope_id = ?',
+        deps.scopeId,
+      )
+      .one();
     await deps.continueSoon(PURGE_WATCHDOG_MS);
-    await purge(deps.scopeId, copies);
+    await purge(deps.scopeId, copies, organizationId);
     sql.exec(
       `DELETE FROM record_copy_interests WHERE (entry_id,revision) IN
      (SELECT json_extract(value,'$.entryId'),json_extract(value,'$.revision') FROM json_each(?))

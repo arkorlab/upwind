@@ -572,8 +572,11 @@ async function noted(
   kv: Promise<KvAnswer>,
 ): Promise<KvAnswer> {
   const answer = await kv;
-  const { kvAnswered } = edge.runtime.memory;
-  if (answer.kind !== 'failed' && kvAnswered.get(recordKey) === undefined) {
+  const { memory } = edge.runtime;
+  const { kvAnswered } = memory;
+  if (answer.kind === 'none' && tieredRevisionOf(memory, recordKey) !== undefined) {
+    kvAnswered.delete(recordKey);
+  } else if (answer.kind !== 'failed' && kvAnswered.get(recordKey) === undefined) {
     kvAnswered.set(recordKey, true);
   }
   return answer;

@@ -72,7 +72,7 @@ describe('a scope whose host records history', () => {
       await scope.alarm();
 
       expect(purge).toHaveBeenCalledTimes(2);
-      expect(purge).toHaveBeenLastCalledWith(scopeId, [{ entryId, revision: 3 }]);
+      expect(purge).toHaveBeenLastCalledWith(scopeId, [{ entryId, revision: 3 }], 'owner');
       expect(
         state.storage.sql.exec('SELECT revision FROM record_copy_interests').toArray(),
       ).toStrictEqual([]);

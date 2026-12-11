@@ -26,6 +26,7 @@ import {
   deliveryFor,
   documentBody,
   type Layering,
+  readDocumentShell,
   type ServedGeneration,
   spliceShell,
 } from './document-delivery.ts';
@@ -130,8 +131,6 @@ export interface DocumentInput {
 const OK_STATUS = 200;
 /** Every document can go out in either; what differs is whether the shell was compressed ahead. */
 const CONTENT_ENCODINGS: ReadonlySet<ShellEncoding> = new Set<ShellEncoding>(['br', 'gzip']);
-/** The source a generation's bytes are reported under, so a reader can tell them from a shell's. */
-const GENERATION_SOURCE_PREFIX = 'gen-';
 
 function middlewareMarker(middleware: DocumentInput['middleware']): string {
   if (middleware?.kind === 'continue') {
@@ -348,18 +347,6 @@ function middlewareCookiesOf(input: DocumentInput): MiddlewareCookies {
         requestPathname: new URL(input.request.url).pathname,
       }
     : {};
-}
-
-/** The record's bytes as a shell read: no lookup beyond the one that read the record. */
-function generationShell(generation: ServedGeneration): Promise<ShellLoadResult> {
-  return Promise.resolve({
-    kind: 'ok',
-    read: {
-      bytes: generation.pack.html,
-      source: `${GENERATION_SOURCE_PREFIX}${generation.source}`,
-      latencyMs: generation.lookupMs,
-    },
-  });
 }
 
 /**
@@ -604,10 +591,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
   // read. What that puts in front of a shell already in memory is the resume's construction, which
   // is synchronous — a request and its headers — and waits on nothing.
   const lookupStart = input.edge.runtime.now();
-  const shellLookup =
-    generation === undefined
-      ? (input.shellRead ?? loadShell(entry.shell, resolved.shell, input.edge))
-      : generationShell(generation);
+  const shellLookup = readDocumentShell(input);
   // Judge rules on the original request (`documentRules`), and reuse the prepared headers at
   // composition. Middleware replaces this policy when it supplies one; no later decoration changes
   // sandbox flags. Decide before dispatching a resume, which cannot serve a whole document.

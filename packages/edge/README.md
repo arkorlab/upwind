@@ -32,7 +32,10 @@ Hosts can supply `EdgeHost.tieredRecordCopies` alongside `recordCopies` for depl
 public route and a regional miss before allowing a shared copy to compete with KV. It verifies the
 copy's bytes, freshness, and current published revision. A ready prediction or regional hit serves
 directly. When a prediction falls through to ordinary KV, the shared lookup can use the remaining
-capacity once the prediction and local reads finish. A delivered document from ordinary KV can
+capacity once the prediction and local reads finish. If KV fails before a shared copy is ready,
+the existing regional and application fallbacks take over immediately after the local check.
+An unhinted KV miss can recover a previously verified shared revision within the original read budget.
+A delivered document from ordinary KV can
 populate the shared cache in the background after pending reads and copy confirmations finish.
 
 `./standalone/worker` is the edge as a Worker of its own, for a host with no deployment service of

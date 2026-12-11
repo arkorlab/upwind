@@ -73,13 +73,14 @@ function currentCopy(
  */
 export function waitForKnownTier(edge: EdgeContext, read: Read, answer: KvAnswer): boolean {
   if (
-    answer.kind !== 'bytes' ||
+    answer.kind === 'failed' ||
     edge.documentRecordHint?.candidate !== undefined ||
     read.options.prefetch !== undefined
   )
     return false;
   const floor = tieredRevisionOf(edge.runtime.memory, read.recordKey);
   if (floor === undefined) return false;
+  if (answer.kind === 'none') return true;
   const decoded = decodeGenerationPack(new Uint8Array(answer.bytes));
   return decoded.kind === 'ok' && decoded.pack.header.revision < floor;
 }

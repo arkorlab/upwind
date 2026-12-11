@@ -398,6 +398,34 @@ describe('tiered document records', () => {
     expect(edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
   });
 
+  it('retries a known tier after a regional KV miss, even when the first proof is unavailable', async () => {
+    const test = await tierFixture();
+    const { memory } = test.edge.runtime;
+    rememberTieredRevision(memory, RECORD_KEY, 3, test.edge.runtime.now);
+    holdKv().get.mockResolvedValue(null);
+
+    test.currentPublishedRevision.mockResolvedValueOnce(undefined);
+
+    const visit = async () => {
+      const edge = { ...test.edge, ctx: createExecutionContext() };
+      const pending = startRecordRead(edge, KEY, test.settings, undefined);
+      pending.tiered!.selected('/', new AbortController().signal, undefined);
+      const load = await pending.load;
+      await waitOnExecutionContext(edge.ctx);
+      return load;
+    };
+
+    await expect(visit()).resolves.toMatchObject({ kind: 'none' });
+    expect(memory.kvAnswered.has(RECORD_KEY)).toBe(false);
+    await expect(visit()).resolves.toMatchObject({
+      kind: 'generation',
+      source: 'tiered-cache',
+      pack: { header: { revision: 3 } },
+    });
+    expect(memory.kvAnswered.has(RECORD_KEY)).toBe(false);
+    expect(test.currentPublishedRevision).toHaveBeenCalledTimes(2);
+  });
+
   it('lets a tier answer alongside ordinary KV when the selected hint lags behind its last hit', async () => {
     const test = await tierFixture();
     const kv = holdKv();

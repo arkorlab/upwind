@@ -237,7 +237,7 @@ describe('the projection acknowledgment boundary', () => {
 
       const retried = await deliverRecordCopyPurges(deps, purge);
       const drained = await deliverRecordCopyPurges(deps, purge);
-      const expected = [scopeId, [{ entryId, revision: 3 }]];
+      const expected = [scopeId, [{ entryId, revision: 3 }], 'owner'];
 
       expect({ retried, drained, deliveries: purge.mock.calls }).toStrictEqual({
         retried: 'done',
