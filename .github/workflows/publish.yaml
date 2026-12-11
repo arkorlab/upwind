@@ -230,7 +230,10 @@ jobs:
   build:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # What `ci.yaml` spreads over three lint and eight test jobs runs here in sequence: the lint
+    # partitions alone take about ten minutes and the suites about as long again, on top of the
+    # install, build and type-check. Twenty minutes no longer held it.
+    timeout-minutes: 60
     # Everything that runs this repository's code and its dependencies' — the install, the build,
     # every check, the packing — runs here, and this job holds no `id-token`: whatever a dependency
     # was made to do, it cannot publish anything, and the tarballs it leaves are checked by the job
@@ -286,7 +289,21 @@ jobs:
       # pull request does is a release that can publish what a pull request would have stopped.
       - run: pnpm build
       - run: pnpm typecheck
-      - run: pnpm lint
+      # In `ci.yaml`'s three partitions, and not as one `pnpm lint`: type-aware linting of the whole
+      # tree in one process outgrew an 8 GB heap, and the 0.5.0 release died here of it, ten minutes
+      # in, with nothing published. The two prefixes and the complementary scan cover every target.
+      - run: pnpm exec eslint packages/adapter packages/runtime --max-warnings 0
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: pnpm exec eslint packages/cache packages/local --max-warnings 0
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: >-
+          pnpm lint
+          --ignore-pattern 'packages/adapter/**'
+          --ignore-pattern 'packages/runtime/**'
+          --ignore-pattern 'packages/cache/**'
+          --ignore-pattern 'packages/local/**'
         env:
           NODE_OPTIONS: --max-old-space-size=8192
       - run: pnpm format
