@@ -34,7 +34,7 @@ function read(value: unknown) {
 }
 
 describe('fixed Next require-hook bootstrap DATA', () => {
-  it.each(['24.22.1', '24.22.3', '26.13.0', '26.13.1'])(
+  it.each(['24.22.1', '24.22.3', '24.24.0', '26.13.0', '26.13.1', '26.15.0'])(
     'accepts the reviewed Node %s record',
     (version) => {
       const own = input();
