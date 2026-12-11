@@ -1,31 +1,76 @@
-import { HEADER_RULES_AFTER_COOKIE_COUNT_HEADER } from '@stayingupwind/core/paas';
+import {
+  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  layRoutingLink,
+  type LinkLaying,
+  MIDDLEWARE_DONE_HEADER,
+} from '@stayingupwind/core/paas';
 
+import { markProxied } from './proxied-mark.ts';
 import { withHeadersChanged } from './reframe.ts';
 
 const SET_COOKIE = 'set-cookie';
+const LINK = 'link';
 /** A count as the runtime writes it (`noteLaterHeaderRules`) and the edge reads it. */
 const COUNT = /^[1-9]\d*$/u;
 
 /**
  * The headers routing decided a response carries — `next.config` header rules, what the
  * middleware set — added to the response that was produced. Anything routing said wins over what
- * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`).
+ * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`),
+ * and routing's `Link` goes ahead of the handler's own preloads rather than in their place
+ * (`layLinkAhead`).
  */
 export function withRoutingHeaders(response: Response, added: Headers | undefined): Response {
   if (added === undefined) {
     return response;
   }
   return withHeadersChanged(response, (headers) => {
-    for (const [name, value] of added) {
-      if (name !== SET_COOKIE) {
-        headers.set(name, value);
-      }
+    layRouting(headers, added, 'ahead');
+  });
+}
+
+/**
+ * Another origin's answer to an external rewrite, with routing's headers laid on it as on any other
+ * (`withRoutingHeaders`), but for a `Link`: routing's goes out only where the origin names none, as
+ * Next.js's proxy writes the origin's over the router's (`LinkLaying`). Where the edge ran the
+ * middleware and lays what it collected on the answer as well (`MIDDLEWARE_DONE_HEADER`), the answer
+ * says it is proxied and what was laid on it here (`markProxied`): the edge could not tell a rule's
+ * `Link` from the origin's own.
+ */
+export function withRoutingHeadersOverProxied(
+  request: Request,
+  response: Response,
+  added: Headers | undefined,
+): Response {
+  const told = request.headers.get(MIDDLEWARE_DONE_HEADER) === '1';
+  if (added === undefined && !told) {
+    return response;
+  }
+  const ownLink = (response.headers.get(LINK) ?? '') !== '';
+  const unnamed = ownLink ? [SET_COOKIE, LINK] : [SET_COOKIE];
+  const laid = [...(added?.keys() ?? [])].filter((name) => !unnamed.includes(name));
+  return withHeadersChanged(response, (headers) => {
+    if (added !== undefined) {
+      layRouting(headers, added, 'under');
     }
-    const routed = added.getSetCookie();
-    if (routed.length > 0) {
-      layRoutingCookies(headers, routed, laterCookieCount(added, routed.length));
+    if (told) {
+      markProxied(headers, laid);
     }
   });
+}
+
+function layRouting(headers: Headers, added: Headers, laying: LinkLaying): void {
+  for (const [name, value] of added) {
+    if (name === LINK) {
+      layRoutingLink(headers, value, laying);
+    } else if (name !== SET_COOKIE) {
+      headers.set(name, value);
+    }
+  }
+  const routed = added.getSetCookie();
+  if (routed.length > 0) {
+    layRoutingCookies(headers, routed, laterCookieCount(added, routed.length));
+  }
 }
 
 /**

@@ -76,7 +76,7 @@ import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
 import { resumeParametersOf, resumeUrlOf } from './route-parameters.ts';
-import { withRoutingHeaders } from './routing-headers.ts';
+import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
 import {
   askedOf,
   landedRoute,
@@ -380,10 +380,8 @@ async function routeAndServe(
     askedHeaders: requestHeaders,
   };
   if (routed.externalRewrite !== undefined) {
-    return withRoutingHeaders(
-      await externalRewrite(forwarded.request, routed.externalRewrite),
-      routed.resolvedHeaders,
-    );
+    const proxied = await externalRewrite(forwarded.request, routed.externalRewrite);
+    return withRoutingHeadersOverProxied(request, proxied, routed.resolvedHeaders);
   }
   if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
     return unrouted(routed, forwarded, store, trace.rewrite ?? url);
@@ -654,11 +652,11 @@ export async function handleRequest(given: HandleInput): Promise<Response> {
     clock: handled.clock,
     invalidated: handled.invalidated,
   });
-  const input: RoutedInput = { ...handled, initURL: initUrlOf(handled.request), run: context.run };
   return context.run(async () => {
-    if (handled.cache !== undefined) {
-      await catchUpWithScope(handled.cache, handled.request, handled.waitUntil);
-    }
+    const { cache, request, waitUntil } = handled;
+    const caughtUp = cache === undefined || (await catchUpWithScope(cache, request, waitUntil));
+    const initURL = initUrlOf(request);
+    const input: RoutedInput = { ...handled, initURL, run: context.run, tagsLate: !caughtUp };
     // Not answered before the host has recorded what the request invalidated — its headers neither,
     // nor a failure's (`onceRecorded`).
     const routed = withoutPlacementHeaders(await onceRecorded(context, routeRequest(input)));

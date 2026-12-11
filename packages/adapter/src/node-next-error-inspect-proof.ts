@@ -13,11 +13,12 @@ const HELPER = '_interop_require_wildcard';
  * The published bytes of `error-inspect.js` that hand Node's Module and process namespaces to SWC's
  * wildcard interop helper, by the release that publishes them. From 16.5.0 (vercel/next.js#93364)
  * the file asks `module.getSourceMapsSupport()`, or else `NODE_OPTIONS` and `execArgv`, whether to
- * patch error inspection; it reads nothing else of either namespace. 16.4.3 to 16.4.6 import neither
- * there and need no proof.
+ * patch error inspection; it reads nothing else of either namespace. 16.5.1 publishes 16.5.0's
+ * bytes. 16.4.3 to 16.4.6 import neither there and need no proof.
  */
 const REVIEWED: readonly (readonly [release: string, sha256: string])[] = [
   ['16.5.0', '3f3135f682062b38d0be4066dd85f1f7734588db6bd775019222e30a097ff3e4'],
+  ['16.5.1', '3f3135f682062b38d0be4066dd85f1f7734588db6bd775019222e30a097ff3e4'],
 ];
 /** What the reviewed file hands its helper, in source order: these, once each, and nothing else. */
 const NAMESPACES = ['module', 'process'] as const;

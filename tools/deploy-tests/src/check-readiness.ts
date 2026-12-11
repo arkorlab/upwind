@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { type AddressInfo, createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { accepting } from './local-server.ts';
+import { accepting, servedBeside } from './local-server.ts';
 
 /** How long anything the readiness check sent would take to arrive, were it to send any. */
 const ARRIVAL_MS = 300;
@@ -54,4 +54,29 @@ export async function readinessScenario(
     refused = true;
   }
   holds('and gives up on a port nothing takes', refused);
+  await besideScenario(holds);
+}
+
+/**
+ * A port two processes share, one on each loopback address, is one `localhost` may reach either on:
+ * a browser server of the suites' harness answered for an application (`servedBeside`).
+ */
+async function besideScenario(holds: (message: string, condition: boolean) => void): Promise<void> {
+  const other = createServer();
+  other.listen(0, '::1');
+  try {
+    await once(other, 'listening');
+  } catch {
+    // A machine without the IPv6 loopback: `localhost` is the one address there.
+    return;
+  }
+  const port = String((other.address() as AddressInfo).port);
+  const beside = await servedBeside(`http://127.0.0.1:${port}`);
+  await new Promise<void>((resolve) => {
+    other.close(() => {
+      resolve();
+    });
+  });
+  holds('a port another process serves on [::1] is not one for a local server', beside);
+  holds('and is one once nothing does', !(await servedBeside(`http://127.0.0.1:${port}`)));
 }

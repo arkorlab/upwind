@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { FunctionModule } from '@stayingupwind/core/bundle';
 
 import type { DynamicLoad } from './dynamic-loads.ts';
+import { FORBIDDEN_IN_APP } from './forbidden-code.ts';
 import type { AppliedPatch } from './patches/index.ts';
 
 /**
@@ -75,6 +76,11 @@ export interface BundleDependencies {
    */
   readonly guardedRequires?: readonly string[];
   /**
+   * The patterns of `FORBIDDEN_IN_APP` a module's code matches (`forbiddenInChunks`), which refuse the
+   * Function; absent where there are none.
+   */
+  readonly forbidden?: readonly string[];
+  /**
    * The `.wasm` this bundle imported as WebAssembly, each with the global the Function publishes it
    * under. Only what the bundler resolved itself; what Turbopack's own loader asks for is in
    * `patches` instead, as the `wasm-loader` patch's table.
@@ -128,6 +134,8 @@ export interface BundleTrace {
   readonly compiledWasmModules?: readonly CompiledWasmModule[];
   /** `require` and `import()` calls the bundler could not follow, where each module makes them. */
   readonly dynamicLoads: readonly DynamicLoad[];
+  /** The patterns a Worker's Function may not match, matched by the code of a module bundled. */
+  readonly forbidden: readonly string[];
 }
 
 const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
@@ -264,6 +272,7 @@ export function bundleDependencies(
     }),
     dynamicRequires: trace.dynamicLoads.map((load) => describeLoad(projectDir, load)),
     ...(guarded.length > 0 && { guardedRequires: guarded }),
+    ...(trace.forbidden.length > 0 && { forbidden: trace.forbidden }),
     wasmModules: [...new Set(trace.wasmModules)]
       .map((entry) => {
         const [file, global = ''] = entry.split(' -> ', 2);
@@ -472,13 +481,17 @@ function isAllowedDynamicLoad(load: string, output: string): boolean {
   );
 }
 
-/** What must not survive in a bundled app: each is a Function that fails to start or to serve. */
-const FORBIDDEN_IN_APP: readonly (readonly [RegExp, string])[] = [
-  [/require\(["'`](?:node:)?vm["'`]\)/u, 'a use of node:vm'],
-  [/runInNewContext/u, 'a use of node:vm'],
-  [/require\(["'`](?:require|import)-in-the-middle/u, 'a module-loader hook'],
-  [/path\.resolve\(RUNTIME_ROOT,\s*chunkPath\)/u, 'a chunk loader that resolves paths'],
-];
+/**
+ * Whether the code of `bundle`, whose source matches `pattern`, is what matches it: a module's, or the
+ * require of a module left to the Function's own resolver, which the bundler may write outside every
+ * module. What is left is text — a page that says `runInNewContext`, in prose or in an example.
+ */
+function isForbiddenCode(pattern: RegExp, bundle: BundleDependencies): boolean {
+  return (
+    bundle.forbidden?.includes(String(pattern)) === true ||
+    bundle.externals.some((specifier) => pattern.test(`require("${specifier}")`))
+  );
+}
 
 export class AuditError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -541,14 +554,10 @@ function problemsIn(
   output: string,
   mode: AuditMode = 'worker',
 ): string[] {
-  const native = mode !== 'worker';
-  const problems: string[] = [];
-  const forbidden = native ? [] : FORBIDDEN_IN_APP;
-  for (const [pattern, what] of forbidden) {
-    if (pattern.test(source)) {
-      problems.push(`${what} survived bundling (${String(pattern)})`);
-    }
-  }
+  const forbidden = mode === 'worker' ? FORBIDDEN_IN_APP : [];
+  const problems = forbidden
+    .filter(([pattern]) => pattern.test(source) && isForbiddenCode(pattern, bundle))
+    .map(([pattern, what]) => `${what} survived bundling (${String(pattern)})`);
   for (const external of bundle.externals) {
     if (!isAllowedTargetExternal(external, mode)) {
       problems.push(

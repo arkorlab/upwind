@@ -347,6 +347,8 @@ The general forms are:
 
 **Cause.** The adapter holds each Function's bundle to 64 MiB, uncompressed — the Worker size limit Cloudflare documents. The message names the five largest modules. The sizes above are an example.
 
+In the next release, a build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages), and fails only if that is not enough. It does not with `UPWIND_UNSHIPPED_PRERENDER_BODIES=none`.
+
 **Fix.** Look at the named modules: a large dependency imported on the server by mistake, data files bundled in, or a library that has a lighter entry point. If the app is simply large, [split it into several Functions](/docs/develop/large-apps) with `functions.split`, on a host that offers it.
 
 ### Configuration file errors

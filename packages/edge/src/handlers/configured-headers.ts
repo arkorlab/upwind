@@ -4,7 +4,12 @@ import type {
   StaticFileAssetPrefix,
   StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import { HEADER_RULES_AFTER_HEADER } from '@stayingupwind/core/paas';
+import {
+  HEADER_RULES_AFTER_HEADER,
+  layRoutingLink,
+  type LinkLaying,
+  PROXIED_ANSWER_HEADER,
+} from '@stayingupwind/core/paas';
 import {
   HOP_BY_HOP_HEADERS,
   PASSTHROUGH_RESPONSE_HEADER_DENYLIST,
@@ -16,6 +21,7 @@ import {
 import { nominatedBy, statusAllowsLength } from './responses.ts';
 
 const SET_COOKIE_HEADER = 'set-cookie';
+const LINK_HEADER = 'link';
 const CONNECTION_HEADER = 'connection';
 const CONTENT_LENGTH_HEADER = 'content-length';
 /** What follows the asset prefix in the path a file of the build's `_next` is asked for by. */
@@ -266,13 +272,37 @@ function removeNominatedFields(headers: Headers, nominated: ReadonlySet<string> 
   }
 }
 
-/** Set an already-filtered deferred field; cookies accumulate beside the answer's own. */
+/**
+ * How a `Link` the edge lays on a Function's answer meets the one on it: ahead of a page's own. On
+ * another origin's answer, proxied for an external rewrite, the origin's own stands, and one a rule
+ * laid there gives way: the Function's, which the answer names (`PROXIED_ANSWER_HEADER`), or the
+ * edge's, laid since on a copy of the answer.
+ */
+export function linkLayingOn(answer: Response): LinkLaying {
+  const proxied = answer.headers.get(PROXIED_ANSWER_HEADER);
+  if (proxied === null) return 'ahead';
+  const named = (answer.headers.get(LINK_HEADER) ?? '') !== '';
+  return named && !proxied.split(',').includes(LINK_HEADER) ? 'under' : 'over';
+}
+
+/**
+ * Set an already-filtered deferred field; cookies accumulate beside the answer's own, and a `Link`
+ * meets it as the runtime would have laid it (`linkLayingOn`).
+ */
 function layDeferredField(
   headers: Headers,
-  name: string,
-  value: string,
+  [name, value]: readonly [string, string],
   scope: PassthroughResponseContext,
+  answer: Response,
 ): void {
+  if (name === LINK_HEADER) {
+    try {
+      layRoutingLink(headers, value, linkLayingOn(answer));
+    } catch {
+      // Not a header value, on this request: left off.
+    }
+    return;
+  }
   if (name !== SET_COOKIE_HEADER) {
     setConfigured(headers, name, value, scope);
     return;
@@ -332,7 +362,7 @@ export function layConfiguredOver(
     ) {
       continue;
     }
-    layDeferredField(headers, name, value, scope);
+    layDeferredField(headers, [name, value], scope, answer);
   }
 }
 

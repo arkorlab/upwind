@@ -8,6 +8,7 @@ import {
   requestHeaderRulesFor,
 } from '@stayingupwind/core/manifest';
 import {
+  mergeMiddlewareResponseHeaders,
   MIDDLEWARE_ONLY_HEADER,
   middlewareApplies,
   type MiddlewareResult,
@@ -47,6 +48,7 @@ import {
   middlewareProtocolHeader,
   nominatedBy,
   readMiddlewareAnswer,
+  scopedMiddlewareHeaders,
 } from './responses.ts';
 import { readsCredentials, readsForwarding } from './routing-headers.ts';
 
@@ -605,10 +607,16 @@ function layRouted(
       // Not a header, on this request: left off.
     }
   }
-  // What routing collected before the proxy: the rules', and the middleware's over them.
+  // What routing collected before the proxy: the rules', and the middleware's over them — a `Link`
+  // too, as Next.js's router keeps the middleware's in place of a rule's: of another origin's
+  // answer it renders nothing to lay one ahead of.
   const routed = new Headers();
   mergeScopedMiddlewareHeaders(routed, rules, edge.forwarding);
-  mergeScopedMiddlewareHeaders(routed, rewrite.responseHeaders, edge.forwarding);
+  mergeMiddlewareResponseHeaders(
+    routed,
+    scopedMiddlewareHeaders(rewrite.responseHeaders, edge.forwarding),
+    'over',
+  );
   for (const cookie of routed.getSetCookie()) {
     headers.append(SET_COOKIE_HEADER, cookie);
   }

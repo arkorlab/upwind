@@ -1,26 +1,44 @@
-import type { Prerender } from '@stayingupwind/core/bundle';
+import { type FunctionModule, MAX_APP_FUNCTIONS, type Prerender } from '@stayingupwind/core/bundle';
+import { compareCodeUnits } from '@stayingupwind/core/util';
 
+import { blobModuleName } from './blobs.ts';
 import { collectPrerenders, type PrerenderCollection, type ShippedBlob } from './collect.ts';
-import { auditFunctionSize, type FunctionUpload, overLimit } from './dependencies.ts';
+import {
+  auditFunctionSize,
+  type FunctionUpload,
+  MAX_FUNCTION_BYTES,
+  overLimit,
+} from './dependencies.ts';
 import { checkPageBodyRange } from './page-bodies.ts';
 
 /**
  * Which prerendered bodies a build's app Functions carry, as the host's `unshippedPrerenderBodies`
  * says: every one, without it; every one but those in its range, by default (`when: 'always'`); or
- * every one unless that takes an app Function past the size limit, and then every one but those in
- * its range (`when: 'over-limit'`).
+ * every one unless that takes an app Function past the size limit, and then every one but the
+ * largest in its range, as many as it takes for the Functions to fit (`when: 'over-limit'`).
  *
  * The last is a build laid out twice at most, from the one `next build`. First as if the host had
  * not set the option, which is what a build within the limit then is, byte for byte: the same
  * bundle, the same modules, the same runtime, and no page body left to the host's reader for a
  * request to wait on. Only when a Function of that layout is past the limit are they laid out
- * again, with the range applied as `'always'` would apply it, and what that layout weighs is
- * audited as any build's is: a build still past the limit fails as it would have without the
- * option.
+ * again, without the bodies that what the first weighed says have to go: the largest first, until
+ * every Function fits (`untilTheyFit`). A page whose body is left out waits on the host's storage
+ * wherever a Function answers it, so none is that the build could be uploaded with. What the second
+ * layout weighs is audited as any build's is; and where the first already says that leaving the
+ * whole range out would not do, the same audit refuses the build without a second.
  */
 
 const KIB = 1024;
 const MIB = KIB * KIB;
+
+/**
+ * How far short of the limit a Function is brought, for what the second layout adds to it: the
+ * host's reader, linked by name (`generatedModulesPlugin`), and a manifest that may place a split's
+ * routes in other Functions than the first did. Either is next to nothing — a runtime whose host
+ * exports the reader links it already — and it costs one body more at most.
+ */
+const MARGIN_KIB = 64;
+const MARGIN_BYTES = MARGIN_KIB * KIB;
 
 function mib(bytes: number): string {
   return `${(bytes / MIB).toFixed(1)} MiB`;
@@ -39,8 +57,9 @@ export interface PageBodyLayout {
 /** The layout a build starts from, and what it falls back to past the limit, where it may. */
 export interface PageBodyLayouts extends PageBodyLayout {
   /**
-   * What the app Functions carry with the host's range applied, for a range left to the limit
-   * (`when: 'over-limit'`): collected only once a layout is past it, which most builds never are.
+   * What the app Functions carry with every body of the host's range left out, for a range left to
+   * the limit (`when: 'over-limit'`): collected only once a layout is past it, which most builds
+   * never are. The least a build may ship, of which it leaves out only what it has to.
    */
   readonly shippedOverLimit?: (() => Promise<readonly ShippedBlob[]>) | undefined;
   /**
@@ -100,89 +119,191 @@ interface LaidOut {
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
 }
 
-/** The first Function of a layout past the limit, in the order they were built: the audit's order. */
-function firstOverLimit(
-  laidOut: LaidOut,
-): { readonly name: string; readonly upload: FunctionUpload; readonly over: string } | undefined {
-  for (const { name, built } of laidOut.built) {
+/** How `withinTheLimit` has the app Functions laid out, and how it reads a layout it weighed. */
+export interface FunctionLayout<T extends LaidOut> {
+  /**
+   * The app Functions carrying what `layout` ships. `weighOnly` has it leave every Function's size
+   * to `withinTheLimit` rather than refuse the first past the limit, since that Function is what
+   * decides whether to lay them out again.
+   */
+  readonly layOut: (layout: PageBodyLayout, weighOnly: boolean) => Promise<T>;
+  /** Whether the Function of `laidOut` by that name carries `blob`, shipped for its `routes`. */
+  readonly carries: (laidOut: T, name: string, blob: ShippedBlob) => boolean;
+  /**
+   * Whether the routes are placed by what they weigh (`functions.split`): leaving bodies out may
+   * then place them in other Functions than the ones weighed, rather than only make those lighter.
+   */
+  readonly replans: boolean;
+}
+
+/** An app Function of the first layout, and what it comes to as bodies are left out of it. */
+interface Weighed {
+  readonly name: string;
+  /** What it was made as: its size, and that size as the audit says it where it is past the limit. */
+  readonly size: FunctionUpload['size'];
+  readonly over: string | undefined;
+  /** The modules left in it, by name, and what they weigh. */
+  readonly modules: Map<string, FunctionModule>;
+  bytes: number;
+}
+
+/** The Functions of a layout the limit applies to, in the order they were built: the audit's. */
+function weighedFunctions(laidOut: LaidOut): Weighed[] {
+  return laidOut.built.flatMap(({ name, built }): Weighed[] => {
     // The archive has its own Node artifact limit; Worker module limits cannot weigh it.
-    if (built.spec.runtime === 'node-container') continue;
-    const over = overLimit(built.dependencies.size);
-    if (over !== undefined) {
-      return { name, upload: { modules: built.spec.modules, size: built.dependencies.size }, over };
-    }
-  }
-  return undefined;
+    if (built.spec.runtime === 'node-container') return [];
+    const modules = new Map(built.spec.modules.map((module) => [module.name, module]));
+    const { size } = built.dependencies;
+    return [{ name, size, over: overLimit(size), modules, bytes: size.bytes }];
+  });
 }
 
 /**
- * What one layout carries that another leaves out for a route, each blob once. A blob is read by the
- * Functions holding a route that names it (`carriesBlob`), and two routes can name the same bytes,
- * of which the range may leave out one and not the other: the blob is still shipped, and a Function
- * of a split build that holds only the route left out carries it no more. So too where the first
- * layout was one Function: its plan may have set aside a budget no Function could meet, the
- * smallest of its routes past it (`planFunctions`), and split the routes once the body is left out.
- * Where one Function still holds both routes, the second layout weighs the same, and its audit
- * refuses it, one layout later. Not a body with the bytes of a file every Function carries anyway
- * (`everywhere`), which no layout leaves out of any.
+ * The bodies that may be left out, the largest first, each blob once: those one layout carries that
+ * the range leaves out for a route. A blob is read by the Functions holding a route that names it
+ * (`carriesBlob`), and two routes can name the same bytes, of which the range may leave out one and
+ * not the other: the blob is then still shipped, and a Function of a split build that holds only
+ * the route left out carries it no more. Not a body with the bytes of a file every Function carries
+ * anyway (`everywhere`), which no layout leaves out of any.
+ *
+ * Two of one size are taken in the order of their digests, so that the same build leaves out the
+ * same bodies whatever order Next.js names its outputs in.
  */
-function leftOut(
+function eligible(
   carried: readonly ShippedBlob[],
-  kept: readonly ShippedBlob[],
+  least: ReadonlyMap<string, ShippedBlob>,
   everywhere: ReadonlySet<string>,
-): BodiesLeftOut {
-  const still = new Map(kept.map((blob) => [blob.sha256, new Set(blob.routes)]));
-  const left = carried.filter((blob) => {
-    if (everywhere.has(blob.sha256)) {
-      return false;
+): ShippedBlob[] {
+  return carried
+    .filter((blob) => {
+      if (everywhere.has(blob.sha256)) {
+        return false;
+      }
+      const still = least.get(blob.sha256);
+      return still === undefined || blob.routes.some((route) => !still.routes.includes(route));
+    })
+    .toSorted(
+      (a, b) => b.bytes.byteLength - a.bytes.byteLength || compareCodeUnits(a.sha256, b.sha256),
+    );
+}
+
+/**
+ * As many of `bodies` as it takes, in the order given, to bring every Function within the limit and
+ * its margin, each taken off what the Functions it is left out of weigh. A body is passed over where
+ * every Function it would be left out of fits already: one that only another Function of a split
+ * carries, or one that the Function too large keeps for another of its routes (`keeps`). Where they
+ * are not enough, every one that helps is taken, and the Functions weigh what they would without.
+ */
+function untilTheyFit(
+  functions: readonly Weighed[],
+  bodies: readonly ShippedBlob[],
+  keeps: (name: string, blob: ShippedBlob) => boolean,
+): ShippedBlob[] {
+  const left: ShippedBlob[] = [];
+  for (const blob of bodies) {
+    const module = blobModuleName(blob.sha256);
+    const lighter = functions.filter((each) => each.modules.has(module) && !keeps(each.name, blob));
+    if (lighter.some((each) => each.bytes > MAX_FUNCTION_BYTES - MARGIN_BYTES)) {
+      left.push(blob);
+      for (const each of lighter) {
+        each.modules.delete(module);
+        each.bytes -= blob.bytes.byteLength;
+      }
     }
-    const routes = still.get(blob.sha256);
-    return routes === undefined || blob.routes.some((route) => !routes.has(route));
+  }
+  return left;
+}
+
+/** What is shipped with the bodies of `left` left out: each still for the routes it is kept for. */
+function shippedWithout(
+  carried: readonly ShippedBlob[],
+  left: readonly ShippedBlob[],
+  least: ReadonlyMap<string, ShippedBlob>,
+): ShippedBlob[] {
+  const out = new Set(left.map((blob) => blob.sha256));
+  return carried.flatMap((blob) => {
+    const kept = out.has(blob.sha256) ? least.get(blob.sha256) : blob;
+    return kept === undefined ? [] : [kept];
   });
+}
+
+/** How many bodies were left out, and how the build log says it. */
+function tally(left: readonly ShippedBlob[]): { leftOut: BodiesLeftOut; said: string } {
+  const count = left.length;
+  const bytes = left.reduce((total, blob) => total + blob.bytes.byteLength, 0);
   return {
-    count: left.length,
-    bytes: left.reduce((total, blob) => total + blob.bytes.byteLength, 0),
+    leftOut: { count, bytes },
+    said: `${String(count)} completed page ${count === 1 ? 'body' : 'bodies'} (${mib(bytes)})`,
   };
 }
 
 /**
- * The app Functions `layOut` makes of the layout a build starts from — or, where the host left its
- * range to the limit and a Function of that layout is past it, of the range applied.
+ * Fails the build over a Function that leaving bodies out does not bring under the limit, by the
+ * audit the first layout left to `withinTheLimit`: of the Function as it would be without them,
+ * whose largest modules are then what there is to make smaller.
+ */
+function refuse(tooLarge: Weighed, left: readonly ShippedBlob[]): void {
+  const { name, size, over, modules, bytes } = tooLarge;
+  if (over !== undefined && left.length > 0) {
+    console.log(
+      `@stayingupwind/adapter: with every page body in it, the ${name} server bundle is ${over}. Leaving ${tally(left).said} in bundle storage, all that unshippedPrerenderBodies allows past the limit (when: 'over-limit'), does not bring it under.`,
+    );
+  }
+  auditFunctionSize(name, { modules: [...modules.values()], size: { ...size, bytes } });
+}
+
+/**
+ * The app Functions of the layout a build starts from — or, where the host left its range to the
+ * limit and a Function of that layout is past it, of the one that leaves out the largest bodies of
+ * the range until every Function fits.
  *
- * `weighOnly` has `layOut` leave every Function's size to this function rather than refuse the
- * first past the limit, since that Function is what decides whether to lay them out again. The
- * layout made then is not weighed here: it is what the build uploads, and `layOut` holds it to the
- * limit as it would any build's, so a build the range does not bring under it fails as it always
- * has, with the audit's own message about the Function it made.
+ * The second layout is not weighed here: it is what the build uploads, and `layOut` holds it to the
+ * limit as it would any build's. Where a Function would be past the limit even with the whole range
+ * left out, a build whose Functions stay the ones weighed is refused now. One whose routes are
+ * placed by weight (`replans`) is laid out without any of the range all the same: the routes that
+ * shared that Function may then be placed in two.
+ *
+ * So is one placed by weight in as many Functions as a bundle may have. A plan that would come to
+ * more puts routes together past the budgets until it does not (`planFunctions`), and which ones
+ * depends on what each weighs: without a few bodies it may put others together than the first did,
+ * past the limit, and what the first weighed does not say. Short of that many, routes share a
+ * Function only within the budgets, and with less in them they still do.
  */
 export async function withinTheLimit<T extends LaidOut>(
   layouts: PageBodyLayouts,
-  layOut: (layout: PageBodyLayout, weighOnly: boolean) => Promise<T>,
+  { layOut, carries, replans }: FunctionLayout<T>,
 ): Promise<T> {
   const fallback = layouts.shippedOverLimit;
   if (fallback === undefined) {
     return layOut(layouts, false);
   }
   const first = await layOut(layouts, true);
-  const past = firstOverLimit(first);
-  if (past === undefined) {
+  const functions = weighedFunctions(first);
+  const past = functions.find((each) => each.over !== undefined);
+  if (past?.over === undefined) {
     return first;
   }
-  const shipped = await fallback();
+  const withoutAny = await fallback();
+  const least = new Map(withoutAny.map((blob) => [blob.sha256, blob]));
   const everywhere = new Set(layouts.staticBlobs?.map((blob) => blob.sha256));
-  const left = leftOut(layouts.shipped, shipped, everywhere);
-  if (left.count === 0) {
-    // Nothing in it is a body the host could serve instead, for any route, so a second layout would
-    // weigh the same: the Function is refused now, by the audit the first layout left to this
-    // function.
-    auditFunctionSize(past.name, past.upload);
+  const bodies = eligible(layouts.shipped, least, everywhere);
+  const needed = untilTheyFit(functions, bodies, (name, blob) => {
+    const kept = least.get(blob.sha256);
+    return kept !== undefined && carries(first, name, kept);
+  });
+  const tooLarge = functions.find((each) => each.bytes > MAX_FUNCTION_BYTES);
+  if (tooLarge !== undefined && (!replans || bodies.length === 0)) {
+    refuse(tooLarge, needed);
   }
-  const bodies = left.count === 1 ? 'body' : 'bodies';
+  const mayCrowd = replans && first.built.length >= MAX_APP_FUNCTIONS;
+  const left = tooLarge === undefined && !mayCrowd ? needed : bodies;
+  const { leftOut, said } = tally(left);
   console.log(
-    `@stayingupwind/adapter: with every page body in it, the ${past.name} server bundle is ${past.over}. Building the app Functions again with ${String(left.count)} completed page ${bodies} (${mib(left.bytes)}) left in bundle storage, as unshippedPrerenderBodies allows past the limit (when: 'over-limit'): a Function that answers one of those pages itself reads its body through the host's createBundleBlobReader.`,
+    `@stayingupwind/adapter: with every page body in it, the ${past.name} server bundle is ${past.over}. Building the app Functions again with ${said} left in bundle storage, the largest first, as unshippedPrerenderBodies allows past the limit (when: 'over-limit'): a Function that answers one of those pages itself reads its body through the host's createBundleBlobReader.`,
   );
-  return {
-    ...(await layOut({ shipped, requireBundleBlobReader: true }, false)),
-    bodiesLeftOut: left,
+  const second = {
+    shipped: shippedWithout(layouts.shipped, left, least),
+    requireBundleBlobReader: true,
   };
+  return { ...(await layOut(second, false)), bodiesLeftOut: leftOut };
 }

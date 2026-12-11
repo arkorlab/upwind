@@ -19,6 +19,9 @@ export {
   UPWIND_LOCAL_RESOURCES_ENV,
 } from './dev.ts';
 export {
+  layLinkAhead,
+  layRoutingLink,
+  type LinkLaying,
   MIDDLEWARE_SET_COOKIE_HEADER,
   middlewareApplies,
   mergeMiddlewareResponseHeaders,
@@ -62,6 +65,8 @@ export {
   pathHeaders,
   parseScopeRevision,
   PLATFORM_REQUEST_HEADERS,
+  PROXIED_ANSWER_HEADER,
+  PROXIED_ANSWER_VALUE,
   REGENERATE_HEADER,
   REGENERATE_MODES,
   type RegenerateMode,

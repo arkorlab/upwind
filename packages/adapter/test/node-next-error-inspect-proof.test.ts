@@ -17,8 +17,8 @@ const require = createRequire(import.meta.url);
 const RELATIVE = 'dist/server/node-environment-extensions/error-inspect.js';
 const ROOTS = {
   '16.4.6': path.dirname(require.resolve('next-16-4-6/package.json')),
-  // The catalog's Next.js, until a later release takes its place.
   '16.5.0': path.dirname(require.resolve('next-16-5-0/package.json')),
+  '16.5.1': path.dirname(require.resolve('next-16-5-1/package.json')),
 } as const;
 const REVIEWED = '3f3135f682062b38d0be4066dd85f1f7734588db6bd775019222e30a097ff3e4';
 const ESCAPE = 'an unproved Node Module namespace escape';
@@ -88,14 +88,18 @@ function refusal(file: string, code: string, proof?: NodeNextErrorInspectProof) 
 describe("error inspection in Next.js 16.5.0, which reads Node's namespaces through SWC interop", () => {
   const file = fileOf('16.5.0');
 
-  it('reads the reviewed bytes of the installed release', () => {
-    const metadata: unknown = JSON.parse(
-      readFileSync(path.join(ROOTS['16.5.0'], 'package.json'), 'utf8'),
-    );
+  it.each(['16.5.0', '16.5.1'] as const)(
+    'reads the reviewed bytes in the installed %s',
+    (release) => {
+      const metadata: unknown = JSON.parse(
+        readFileSync(path.join(ROOTS[release], 'package.json'), 'utf8'),
+      );
 
-    expect(metadata).toMatchObject({ name: 'next', version: '16.5.0' });
-    expect(digest(file)).toBe(REVIEWED);
-  });
+      // 16.5.1 publishes 16.5.0's file, so the same proof covers both.
+      expect(metadata).toMatchObject({ name: 'next', version: release });
+      expect(digest(fileOf(release))).toBe(REVIEWED);
+    },
+  );
 
   it('refuses the rendered file without the proof, and proves it with the proof', async () => {
     const code = await rendered(file);

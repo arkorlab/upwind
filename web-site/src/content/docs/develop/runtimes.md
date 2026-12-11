@@ -226,6 +226,8 @@ These must not survive bundling, because each one is a Function that fails to st
 | `require("vm")`, `require("node:vm")`, `runInNewContext` | `a use of node:vm survived bundling`     |
 | `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
 
+Only code counts. A page that names one of these in its text or in an example builds. 0.5.0 and earlier refuse it.
+
 Loader hooks usually come from an APM or tracing SDK's Node.js auto-instrumentation. Use its manual or edge-compatible setup in `instrumentation.ts` instead; see [Logs and errors](/docs/develop/observability).
 
 ### Loads the bundler could not follow
