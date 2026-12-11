@@ -31,6 +31,7 @@ import {
 } from './document-delivery.ts';
 import {
   delegateCorruptDocument,
+  delegateDeferredMetadata,
   delegateSandboxedDocument,
   delegateSupersededDocument,
   headToApplication,
@@ -611,6 +612,10 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
   // composition. Middleware replaces this policy when it supplies one; no later decoration changes
   // sandbox flags. Decide before dispatching a resume, which cannot serve a whole document.
   const recorded = recordedHeaders(input);
+  // A visitor the list names, of a document that went out without its metadata, is the Worker's
+  // whole (`delegateDeferredMetadata`): decided of headers in hand, before anything is dispatched.
+  const deferred = delegateDeferredMetadata(input, shellLookup);
+  if (deferred !== undefined) return deferred;
   const rules = documentRules(input);
   let headers: Headers;
   try {

@@ -459,9 +459,15 @@ function followInFront(
 
 /**
  * A record past its expiry, regenerated in the foreground for a `GET`: the response is the render
- * the regeneration writes. A `HEAD` is the application's instead, as a `HEAD` of a document a
+ * the regeneration writes — or, where that render fails, the page this record holds, which the
+ * Function answers kept and marked stale, as Next.js keeps the last page it generated when a
+ * revalidation fails; its answer says the regeneration was not accepted, so nothing follows it as
+ * one begun (`followInFront`), and the request after it, finding this record still, has it
+ * regenerated again. A `HEAD` is the application's instead, as a `HEAD` of a document a
  * resume completes is (`head-expired`): the whole page rendered and published for its headers
- * alone, by every `HEAD` of the route until a `GET` had it regenerated.
+ * alone, by every `HEAD` of the route until a `GET` had it regenerated. Nothing is told beside it of
+ * the record's metadata (`METADATA_WITHHELD_HEADER`), as nothing is beside the `GET`: the Function
+ * judges the render that replaces the record (`answerFromRender`), and the record it keeps.
  */
 function regenerateInFront(
   input: CachedDocumentInput,

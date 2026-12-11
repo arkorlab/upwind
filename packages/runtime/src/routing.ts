@@ -25,6 +25,7 @@ import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from
 import { escapedNameOf, namesWithSpellings, prerenderedName } from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
+import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
 import { withHeadersChanged, withStatus } from './reframe.ts';
 import { renderQuery, withRouteParameters } from './render-query.ts';
 import {
@@ -36,6 +37,7 @@ import {
 } from './rewritten-path.ts';
 import { appRouteParameters, routeQuery, spelledParameters } from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
+import { routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
@@ -70,32 +72,6 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
 
 export type RoutingTables = ResolveRoutesParams['routes'];
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
-
-/** The bundle's routes carry optional fields as `undefined`; the router wants them absent. */
-function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
-  return routes.map((route) => {
-    const out: RoutingRoute = { sourceRegex: route.sourceRegex };
-    if (route.destination !== undefined) out.destination = route.destination;
-    if (route.headers !== undefined) out.headers = route.headers;
-    if (route.has !== undefined) out.has = route.has.map((has) => routingHas(has));
-    if (route.missing !== undefined) out.missing = route.missing.map((has) => routingHas(has));
-    if (route.status !== undefined) out.status = route.status;
-    return out;
-  });
-}
-
-function routingHas(
-  has: NonNullable<Route['has']>[number],
-): NonNullable<RoutingRoute['has']>[number] {
-  if (has.type === 'host') {
-    return { type: 'host', value: has.value ?? '' };
-  }
-  return {
-    type: has.type,
-    key: has.key ?? '',
-    ...(has.value !== undefined && { value: has.value }),
-  };
-}
 
 type RoutingI18n = NonNullable<Parameters<typeof resolveRoutes>[0]['i18n']>;
 
@@ -150,16 +126,6 @@ export function routedHeaders(request: Request, url: URL, basePath: string): Hea
 }
 
 /**
- * Whether a rule is a redirect `next build` writes itself: one that gives a path the trailing slash
- * the application keeps, or takes away the one it does not. Its routes manifest marks them
- * `internal`, and the routing it hands an adapter marks them `priority` — as it does a header rule
- * of its own (`Service-Worker-Allowed`), which is not one of them and stays where it is.
- */
-function isInternal(route: Route): boolean {
-  return route.priority === true && route.status !== undefined;
-}
-
-/**
  * Whether a rule ahead of the middleware only sets headers: one that neither answers nor rewrites,
  * as core reads the same list (`beforeFilesPhases`). Every rule of `next.config`'s `headers` is one,
  * and so is a header rule `next build` writes itself.
@@ -193,8 +159,9 @@ function marked(routes: readonly Route[], table: number): RoutingRoute[] {
  * Without the header rules ahead of the middleware either, where the edge judged them itself
  * (`skipHeaderRules`, `edgeJudgesHeaderRules`): Next.js judges them on the request as the client
  * sent it, and this one comes as the middleware the edge ran left it. The redirects ahead of the
- * middleware stay: the edge runs the middleware for a path one of them claims as well, and where the
- * middleware leaves the path as it was, the redirect is the one Next.js makes there.
+ * middleware stay: where the edge ran the middleware for a path one of them claims, and the
+ * middleware left the path as it was, the redirect is the one Next.js makes there. Where routing runs
+ * the middleware itself, it does not run it for a request one of them claims (`claimedAhead`).
  */
 export function routingTables(
   store: Store,
@@ -203,9 +170,7 @@ export function routingTables(
   skipHeaderRules: boolean,
 ): RoutingTables {
   const { routing, config } = store.manifest;
-  const internalLeftOut =
-    (config.i18n !== null && config.i18n !== undefined) ||
-    isPagesDataRequestPath(config.basePath, url.pathname);
+  const internalLeftOut = ownRulesLeftOut(config, url);
   const ahead =
     internalLeftOut || skipHeaderRules
       ? routing.beforeMiddleware.filter((route) => {

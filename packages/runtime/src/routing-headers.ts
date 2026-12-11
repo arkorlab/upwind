@@ -1,15 +1,25 @@
-import { HEADER_RULES_AFTER_COOKIE_COUNT_HEADER } from '@stayingupwind/core/paas';
+import {
+  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  layLinkAhead,
+  MIDDLEWARE_DONE_HEADER,
+} from '@stayingupwind/core/paas';
 
+import { markProxied } from './proxied-mark.ts';
 import { withHeadersChanged } from './reframe.ts';
 
 const SET_COOKIE = 'set-cookie';
+const LINK = 'link';
+const CONNECTION = 'connection';
 /** A count as the runtime writes it (`noteLaterHeaderRules`) and the edge reads it. */
 const COUNT = /^[1-9]\d*$/u;
 
 /**
  * The headers routing decided a response carries — `next.config` header rules, what the
- * middleware set — added to the response that was produced. Anything routing said wins over what
- * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`).
+ * middleware set — added to a response the deployment made. Anything routing said wins over what
+ * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`),
+ * and routing's `Link` goes ahead of the handler's own preloads rather than in their place
+ * (`layLinkAhead`). Another origin's answer is laid the other way round
+ * (`withRoutingHeadersOverProxied`).
  */
 export function withRoutingHeaders(response: Response, added: Headers | undefined): Response {
   if (added === undefined) {
@@ -17,15 +27,97 @@ export function withRoutingHeaders(response: Response, added: Headers | undefine
   }
   return withHeadersChanged(response, (headers) => {
     for (const [name, value] of added) {
-      if (name !== SET_COOKIE) {
+      if (name === LINK) {
+        layLinkAhead(headers, value);
+      } else if (name !== SET_COOKIE) {
         headers.set(name, value);
       }
     }
-    const routed = added.getSetCookie();
-    if (routed.length > 0) {
-      layRoutingCookies(headers, routed, laterCookieCount(added, routed.length));
+    layCookiesOf(headers, added);
+  });
+}
+
+/**
+ * Another origin's answer to an external rewrite, with routing's headers under its own: a header the
+ * origin names is the origin's, and routing's goes out only where it names none, as the edge answers
+ * a rewrite it proxies itself. Next.js sends the origin's too, whatever its router collected. For a
+ * rewrite the middleware makes, the router sets what it collected on the response and the proxy
+ * writes the origin's over it (`router-server.ts`, `proxy-request.ts`). For one of `next.config` it
+ * hands the proxy nothing (`resHeaders: null`, `resolve-routes.ts`), so there a header the origin
+ * leaves unnamed is missing, where routing's goes out here. Cookies accumulate, as on any answer.
+ * None of the origin's is the platform's: those were taken off as it answered (`externalRewrite`),
+ * so what routing says to the edge stands.
+ *
+ * Where the edge ran the middleware and lays what it collected on the answer as well
+ * (`MIDDLEWARE_DONE_HEADER`), the answer says it is proxied and what was laid on it here
+ * (`markProxied`): the edge could not tell a rule's from the origin's own, and the middleware's goes
+ * out in place of the one and not the other.
+ */
+export function withRoutingHeadersOverProxied(
+  request: Request,
+  response: Response,
+  added: Headers | undefined,
+): Response {
+  const told = request.headers.get(MIDDLEWARE_DONE_HEADER) === '1';
+  if (added === undefined && !told) {
+    return response;
+  }
+  return withHeadersChanged(response, (headers) => {
+    const laid = added === undefined ? [] : layUnder(headers, added);
+    if (told) {
+      markProxied(headers, laid);
     }
   });
+}
+
+/** Lay on `headers` what of `added` they do not name, cookies beside their own, and say which. */
+function layUnder(headers: Headers, added: Headers): string[] {
+  // Security headers are no exception, on purpose: an origin's `Content-Security-Policy` or
+  // `X-Frame-Options` stands over the application's, as under `next start`. Under the application's
+  // policy, a page with one of its own would break here that works there; and a rewrite to an origin
+  // already serves that origin's HTML as the application's own. An application that needs its policy
+  // on such a page answers it from a route handler, over whose headers routing's win
+  // (`withRoutingHeaders`).
+  const oneHop = keptToOneHop(added);
+  const laid = [...added.keys()].filter(
+    (name) => name !== SET_COOKIE && !oneHop.has(name) && !headers.has(name),
+  );
+  for (const name of laid) {
+    headers.set(name, added.get(name) ?? '');
+  }
+  if (!oneHop.has(SET_COOKIE)) {
+    layCookiesOf(headers, added);
+  }
+  return laid;
+}
+
+/**
+ * The fields of routing's that its own `Connection` keeps to one hop, that field among them, and
+ * with its cookies their count. They are left out here, as the edge leaves them out of an answer it
+ * proxies itself: the answer goes on with the origin's `Connection`, which says nothing of
+ * routing's fields, as routing's says nothing of the origin's.
+ */
+function keptToOneHop(added: Headers): ReadonlySet<string> {
+  const names = new Set<string>();
+  const connection = added.get(CONNECTION);
+  if (connection === null) {
+    return names;
+  }
+  names.add(CONNECTION);
+  for (const option of connection.split(',')) {
+    names.add(option.trim().toLowerCase());
+  }
+  if (names.has(SET_COOKIE)) {
+    names.add(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER);
+  }
+  return names;
+}
+
+function layCookiesOf(headers: Headers, added: Headers): void {
+  const routed = added.getSetCookie();
+  if (routed.length > 0) {
+    layRoutingCookies(headers, routed, laterCookieCount(added, routed.length));
+  }
 }
 
 /**

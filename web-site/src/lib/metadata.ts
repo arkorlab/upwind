@@ -25,6 +25,10 @@ export interface PageMetadataInput {
   readonly description: string;
   readonly siteName: string;
   readonly imageAlt: string;
+  /** The page's path without a locale prefix: `/` for the landing page, `/docs/…` for a doc. */
+  readonly path?: string;
+  /** `article` for a documentation page; the landing page is the `website`. */
+  readonly type?: 'website' | 'article';
 }
 
 /** The Open Graph image is `app/[locale]/opengraph-image.tsx`; English is served on the bare path. */
@@ -33,10 +37,10 @@ function ogImagePath(locale: Locale): string {
 }
 
 export function buildPageMetadata(input: PageMetadataInput): Metadata {
-  // The site is one page, so the path is `/` — the one `routes.ts` defaults to. A second page would
-  // pass its own through here and through `localeAlternates` with it; nothing else would change.
-  const canonical = localePath(input.locale);
-  const alternates = localeAlternates();
+  // The landing page passes no path and is `/`; a documentation page passes its own.
+  const path = input.path ?? '/';
+  const canonical = localePath(input.locale, path);
+  const alternates = localeAlternates(path);
   const images = [
     {
       url: ogImagePath(input.locale),
@@ -53,7 +57,7 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
       languages: { en: alternates.en, ja: alternates.ja, 'x-default': alternates.en },
     },
     openGraph: {
-      type: 'website',
+      type: input.type ?? 'website',
       siteName: input.siteName,
       title: input.title,
       description: input.description,

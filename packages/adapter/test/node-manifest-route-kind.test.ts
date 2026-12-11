@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 
 import { parseAst } from 'rolldown/parseAst';
 import { assert, describe, expect, it } from 'vitest';
 
 import { isNode, listOf } from '../src/lexical-scope.ts';
+import { nodeManifestRouteKindMembers } from '../src/node-manifest-route-kind-value.ts';
 import {
   certifyNodeManifestRouteKind,
   nodeManifestRouteKindMember,
@@ -17,9 +19,14 @@ import {
 import { resolvePinnedNext } from './fixtures/pinned-next.ts';
 
 const PRIMARY_SHA = '4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea';
-async function primaryInitializer(): Promise<string> {
-  const primary = await readFile(resolvePinnedNext('next/dist/server/route-kind.js'), 'utf8');
-  if (createHash('sha256').update(primary).digest('hex') !== PRIMARY_SHA)
+/** next@16.5.0's, which adds `APP_ROUTE_GO`, and next@16.5.1's, byte for byte. */
+const NEXT_16_5_SHA = '6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7';
+async function primaryInitializer(
+  file = resolvePinnedNext('next/dist/server/route-kind.js'),
+  sha256 = PRIMARY_SHA,
+): Promise<string> {
+  const primary = await readFile(file, 'utf8');
+  if (createHash('sha256').update(primary).digest('hex') !== sha256)
     throw new Error('Expected fixed published RouteKind source');
   const parsed: unknown = parseAst(primary);
   assert(isNode(parsed));
@@ -32,6 +39,10 @@ async function primaryInitializer(): Promise<string> {
   return primary.slice(variable['init'].start, variable['init'].end);
 }
 const INITIALIZER = await primaryInitializer();
+const INITIALIZER_16_5 = await primaryInitializer(
+  createRequire(import.meta.url).resolve('next-16-5-0/dist/server/route-kind.js'),
+  NEXT_16_5_SHA,
+);
 
 function fixture(
   options: {
@@ -406,5 +417,55 @@ describe('selected pinned RouteKind template member', () => {
     };
 
     expect(() => certifyNodeManifestRouteKind(input)).toThrow('source byte identity');
+  });
+});
+
+describe('the RouteKind enum of the release the package is', () => {
+  const members16 = nodeManifestRouteKindMembers(PRIMARY_SHA);
+  const members165 = nodeManifestRouteKindMembers(NEXT_16_5_SHA);
+
+  it('reads 16.5.0’s six members, with Go Route Handlers before IMAGE', () => {
+    expect(members16).toStrictEqual(['PAGES', 'PAGES_API', 'APP_PAGE', 'APP_ROUTE', 'IMAGE']);
+    expect(members165).toStrictEqual([
+      'PAGES',
+      'PAGES_API',
+      'APP_PAGE',
+      'APP_ROUTE',
+      'APP_ROUTE_GO',
+      'IMAGE',
+    ]);
+    expect(nodeManifestRouteKindMembers(undefined)).toBe(members16);
+    expect(nodeManifestRouteKindMembers('f'.repeat(64))).toBe(members16);
+  });
+
+  it.each([
+    ['16.4', INITIALIZER, members16],
+    ['16.5.0', INITIALIZER_16_5, members165],
+  ] as const)('binds the %s enum to its own members', (_release, initializer, members) => {
+    const input = { ...fixture({ initializer }), members };
+    const proof = certifyNodeManifestRouteKind(input);
+    assert(proof !== undefined);
+
+    expect(nodeManifestRouteKindMember(proof, input)).toBe('RouteKind');
+    expect(nodeManifestRouteKindMember(proof, { ...input, members: [...members] })).toBeUndefined();
+  });
+
+  it.each([
+    ['16.5.0 enum read as 16.4', INITIALIZER_16_5, members16],
+    ['16.5.0 enum with no release', INITIALIZER_16_5, undefined],
+    ['16.4 enum read as 16.5.0', INITIALIZER, members165],
+  ] as const)('refuses a %s', (_title, initializer, members) => {
+    const input = { ...fixture({ initializer }), members };
+
+    expect(certifyNodeManifestRouteKind(input)).toBeUndefined();
+  });
+
+  it('lets a 16.5.0 template read APP_ROUTE_GO, which 16.4 has not', () => {
+    const extra = 'consume(Enum.APP_ROUTE_GO);';
+    const newer = { ...fixture({ initializer: INITIALIZER_16_5, extra }), members: members165 };
+    const older = { ...fixture({ initializer: INITIALIZER, extra }), members: members16 };
+
+    expect(certifyNodeManifestRouteKind(newer)).toBeDefined();
+    expect(certifyNodeManifestRouteKind(older)).toBeUndefined();
   });
 });

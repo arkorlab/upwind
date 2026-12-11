@@ -5,6 +5,7 @@ import {
   BYPASS_QUERY_PREFIXES,
   bypassForHolds,
   dataRequestHeaders,
+  defersMetadata,
   DEPLOYMENT_ID_QUERY,
   DEPLOYMENT_ID_REQUEST_HEADER,
   hasBypassCookie,
@@ -32,6 +33,7 @@ import {
   unrunFailure,
   type Verdict,
   edgeReads,
+  failureStatus,
 } from './answers.ts';
 import {
   bypassedVerdict,
@@ -97,7 +99,9 @@ const HANDED_ON_PAST_MIDDLEWARE =
 const UNPROVED = /^passthrough;reason=route-not-proved(?:;|$)/u;
 /** Document handoffs that require a captured middleware decision before judging their reason. */
 export const DOCUMENT_HANDOFFS =
-  /^passthrough;reason=(?:route-not-proved|bypass-for|rewrite-status|middleware-request-kind)(?:;|$)/u;
+  /^passthrough;reason=(?:route-not-proved|bypass-for|rewrite-status|middleware-request-kind|bot)(?:;|$)/u;
+/** What the edge says of a document it handed on whole for an agent `htmlLimitedBots` names. */
+const BOT = 'bot';
 /** What the edge says of a navigation the middleware made a request for Flight. */
 const MIDDLEWARE_REQUEST_KIND = 'middleware-request-kind';
 /** What the edge says of a request it hands on as the middleware failed, before the cause. */
@@ -160,7 +164,7 @@ const PLATFORMS_HEADERS = new Set([
   NEXT_RESUME_STATE_LENGTH_HEADER,
   ...INTERNAL_REQUEST_HEADERS.filter((name) => name !== 'host' && name !== 'x-real-ip'),
 ]);
-const PLATFORMS_PREFIXES = ['x-middleware-', 'x-prerender-'];
+const PLATFORMS_PREFIXES = ['x-middleware-'];
 
 /**
  * Whether a router's request carries a header only a platform sends (`PLATFORMS_HEADERS`) — but,
@@ -408,7 +412,8 @@ function unheldHandoffFailure(stack: CheckedStack, part: Part, read: HandedOn): 
  * Why a part handed on for Next.js to render itself (`bypass-for`) should not have been: its route's
  * `bypassFor` holds not for the request as the middleware left it — on the route it left it on — nor
  * does a draft mode's cookie stand (`bypassed` in the edge); nor, for a member of a class, is its
- * agent sent blocking metadata (`serveMemberWithoutShell`).
+ * agent sent blocking metadata (`serveMemberWithoutShell`), but where the build leaves such agents
+ * to the stored document.
  */
 function bypassHandoffFailure(
   stack: CheckedStack,
@@ -425,7 +430,12 @@ function bypassHandoffFailure(
     decided?.kind === 'continue'
       ? decided.requestHeaders.get('user-agent')
       : (read.asked['user-agent'] ?? null);
-  const blocking = route.pathname.includes('[') && wantsBlockingMetadata(agent, stack.manifest);
+  // Where the build leaves the list's agents to the stored document (`htmlLimitedBotPrerenders`),
+  // none is handed on for it here: the member's record decides, and the reason is `bot`.
+  const blocking =
+    stack.manifest.htmlLimitedBotPrerenders !== true &&
+    route.pathname.includes('[') &&
+    wantsBlockingMetadata(agent, stack.manifest);
   return blocking || bypassedFor(stack, { ...part, route }, read)
     ? undefined
     : "for its route's bypassFor, which holds not for the request, nor does a draft mode's cookie stand";
@@ -496,10 +506,60 @@ export function documentHandedOnVerdict(
     case MIDDLEWARE_REQUEST_KIND: {
       return flightAskedVerdict(sent, decided);
     }
+    case BOT: {
+      return botHandedOnVerdict(stack, sent, { answer, decided });
+    }
     default: {
       return undefined;
     }
   }
+}
+
+/**
+ * A document the edge handed on whole for an agent `htmlLimitedBots` names, as it went out without
+ * its metadata (`delegateDeferredMetadata` in the edge), on a build that leaves those agents to the
+ * stored document (`htmlLimitedBotPrerenders`). Judged of the route the request landed on, with the
+ * agent it reached that route with: the middleware's where it ran, which may have rewritten a
+ * request for a route whose shell holds its metadata onto one whose shell does not
+ * (`sentBlockingMetadata`, which reads the route asked for, then took it for an ordinary visitor's).
+ * A server error is a failure whatever the reason (`failureStatus`), as a Pages handoff's is (Devin).
+ */
+function botHandedOnVerdict(
+  stack: CheckedStack,
+  sent: SentRequest,
+  read: { readonly answer: Reading; readonly decided: KeptMiddlewareResult | undefined },
+): Verdict | undefined {
+  const { manifest } = stack;
+  const { answer, decided } = read;
+  if (manifest.htmlLimitedBotPrerenders !== true) {
+    return undefined;
+  }
+  const unhealthy = failureStatus(answer);
+  if (unhealthy !== undefined) {
+    return failed(unhealthy);
+  }
+  if (decided?.kind !== 'continue') {
+    const covered = middlewareCovers(stack, sent.url, sent.headers);
+    const unrun = unrunFailure(decided, covered, 'handed it on for an HTML-limited bot');
+    if (unrun !== undefined) {
+      return failed(unrun);
+    }
+  }
+  const landed = decided?.kind === 'continue' ? landingOf(stack, decided.url, decided) : sent.route;
+  const agent =
+    decided?.kind === 'continue'
+      ? decided.requestHeaders.get('user-agent')
+      : (sent.headers['user-agent'] ?? null);
+  if (
+    landed === undefined ||
+    !defersMetadata(landed.headers) ||
+    !wantsBlockingMetadata(agent, manifest)
+  ) {
+    return undefined;
+  }
+  return skipped(
+    `handed on whole for an agent htmlLimitedBots names, as the route ${landed.pathname}'s shell went out without its metadata`,
+  );
 }
 
 /**

@@ -1,0 +1,410 @@
+---
+title: Add Upwind to an existing app
+sidebar: Existing app
+description: Install the CLI and the adapter, point two scripts and one line of `next.config` at them, and check that `next build` writes the deployment bundle — without changing a page.
+---
+
+This guide adds Upwind to a Next.js app you already have: two dev dependencies, two scripts, one line of `next.config` and two lines of `.gitignore`. No page, route or component changes. When you are done, `upwind dev` serves your app behind the front door, and every build — `upwind build`, or a plain `next build` from CI — writes the deployment bundle `.arkor/`. To start from nothing instead, see the [Quick start](/docs/get-started/quick-start).
+
+## Before you begin
+
+Check these first. Each one is a reason the steps below can fail.
+
+| Requirement                     | Why                                                                                                                                                                                                                                                                                                                                                                            | Check with                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| **Node.js 24 or later**         | The 0.4.0 packages declare `engines: { node: ">=24" }`. The CLI on `main` declares `>=24.10`, so the next release asks for 24.10.                                                                                                                                                                                                                                              | `node --version`                                 |
+| **Next.js 16.2 to 16.4**        | The published `upwind` and `@stayingupwind/adapter` declare `peerDependencies: { "next": ">=16.2.0 <17" }`, but **the 0.4.0 adapter cannot build Next.js 16.5**: the build stops with a patch error. 16.2 is where Next.js's Adapter API became stable; earlier versions only have an experimental hook of a different shape. Next.js 16.5 is supported from the next release. | `npm ls next`, or `next` in `package.json`       |
+| **`next` installed in the app** | Upwind carries no copy of Next.js. `upwind dev` and `upwind build` resolve `next` from the app's own directory, and refuse to start without it.                                                                                                                                                                                                                                | `node -p "require.resolve('next/package.json')"` |
+| **A Turbopack build** (0.4.0)   | The 0.4.0 adapter builds what Turbopack writes. A static export (`output: 'export'`) is taken from either bundler. See [Webpack](#webpack).                                                                                                                                                                                                                                    | No `--webpack` in your `build` script            |
+| **No account**                  | Installing, running and building call no service and need no credentials.                                                                                                                                                                                                                                                                                                      | —                                                |
+
+App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve.
+
+:::note[Next.js versions with known security fixes]
+Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.4.1 for the 0.4.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
+:::
+
+:::prompt{title="Add Upwind to this Next.js app" description="Paste into a coding agent working in the app's directory. It installs Upwind, wires the scripts and next.config, and checks that the bundle is written."}
+Add Upwind (the Next.js deployment adapter) to the Next.js app in this directory. Do not change any page, route, component or style: Upwind needs none of them changed.
+
+1. Check the project. `next` must be a dependency of this app and the installed version must be 16.2.x, 16.3.x or 16.4.x (the Upwind 0.4.0 adapter cannot build Next.js 16.5); Node.js must be 24 or later. If either is not true, stop and tell me.
+2. With the package manager this project already uses (look at the lockfile), install `upwind` and `@stayingupwind/adapter` as dev dependencies, at the same version as each other.
+3. In package.json, set the `dev` script to `upwind dev` and the `build` script to `upwind build`. If the installed `upwind` is 0.4.0, write the `dev` script as `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` instead: that is the same `upwind dev`, with the adapter loaded first, which 0.4.0 needs to start. If the old scripts passed `-p`/`--port` or `-H`/`--hostname`, keep those flags on `upwind dev`. Drop `--turbopack` (Turbopack is already the default). If they pass any other flag (`--webpack`, `--experimental-https`, `--inspect`, `--debug`, `--profile`, `--no-lint`), stop and tell me instead of dropping it. Leave every other script alone.
+4. In the Next.js config file, add `adapterPath`:
+   - next.config.ts or next.config.mjs: `import { createRequire } from 'node:module';` and `adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter')`.
+   - CommonJS next.config.js: `adapterPath: require.resolve('@stayingupwind/adapter')`.
+   - If the app also deploys to Vercel (a vercel.json, a .vercel directory, or the README says so), set it only when `process.env.VERCEL` is unset or empty.
+     Keep every existing option exactly as it is.
+5. Add `.arkor/` and `.upwind/` to .gitignore if they are not there.
+6. Start the dev script in the background, wait until `http://localhost:3000/__upwind/health` answers 200 (use the port the script uses), fetch `/__upwind` and check that its `adapter` field is not null, then fetch `/` and confirm the app answers as before. Stop the dev server.
+7. Run the build script and confirm that `.arkor/bundle.json` exists.
+
+Report which files you changed, the versions you installed, and every line the build printed that starts with `upwind:` or `@stayingupwind/adapter:`. A warning that NEXT_DEPLOYMENT_ID is not set is expected for a local build.
+:::
+
+## Add Upwind
+
+:::::steps
+1. Install the CLI and the adapter
+
+   ::pm{type="install" pkg="upwind @stayingupwind/adapter" dev}
+
+   `upwind` is the command you run; `@stayingupwind/adapter` is what runs inside `next build` and writes the bundle. Both are dev dependencies: nothing of either is imported by your app, and the adapter bundles what a deployment needs into the Functions it builds.
+
+   Keep the two at the **same version**. Every Upwind package is released together at one version, and a mismatched pair is the usual cause of the errors in [Troubleshooting](/docs/resources/troubleshooting). Upgrade them together, too.
+
+2. Point the scripts at Upwind
+
+   ```json title="package.json" {3-4}
+   {
+     "scripts": {
+       "dev": "upwind dev",
+       "build": "upwind build"
+     }
+   }
+   ```
+
+   :::caution[On 0.4.0, write the `dev` script this way]
+   `upwind dev` 0.4.0 stops at start with `failed to bridge Next cache module` unless the adapter is loaded first ([why](/docs/resources/release-status#upwind-dev-stops-at-start-in-040)). Until the next release, the `dev` script is `upwind dev` started through Node.js with the adapter preloaded — the same command, the same flags:
+
+   ```json title="package.json"
+   "dev": "node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev"
+   ```
+   :::
+   - **`upwind dev`** runs your project's own Next.js dev server behind the front door. It takes `-p, --port` and `-H, --hostname` as `next dev` does, a directory, and `--remote-ai` for [Workers AI](/docs/storage/ai). Every other `next dev` flag — `--turbopack`, `--webpack`, `--experimental-https`, `--inspect` — is refused with an error rather than quietly ignored. Turbopack is Next.js 16's default anyway, so `next dev --turbopack` becomes plain `upwind dev`.
+   - **`upwind build`** runs your project's own `next build` with the adapter named. It takes a directory and nothing else: `next build`'s own flags (`--debug`, `--profile`, `--no-lint`, `--webpack`) are refused, not forwarded. A build that needs one runs `next build` itself — with `adapterPath` set in step 3, that build writes the same bundle.
+   - **Leave your other scripts alone.** Upwind needs no `start` script; [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script) explains, and says what to add for a Node.js server in the next release.
+
+   | Before                          | After                                                                         |
+   | ------------------------------- | ----------------------------------------------------------------------------- |
+   | `next dev`                      | `upwind dev`                                                                  |
+   | `next dev --turbopack`          | `upwind dev`                                                                  |
+   | `next dev -p 4000`              | `upwind dev -p 4000`                                                          |
+   | `next dev -H 0.0.0.0`           | `upwind dev -H 0.0.0.0`                                                       |
+   | `next dev --experimental-https` | Keep `next dev` for HTTPS work; `upwind dev` has no HTTPS                     |
+   | `next build`                    | `upwind build`                                                                |
+   | `next build --webpack`          | Keep `next build --webpack`, with `adapterPath` set — see [Webpack](#webpack) |
+   | `next build --debug`            | Keep `next build --debug`, with `adapterPath` set                             |
+
+3. Name the adapter in `next.config`
+
+   This step is optional for `upwind build`, which names the adapter itself, and **recommended** anyway: with `adapterPath` set, a plain `next build` — from CI, a script, a host, anything that has never heard of Upwind — writes the same bundle.
+
+   ::::tabs{sync="next-config"}
+   :::tab[next.config.ts]
+   ```ts title="next.config.ts" {1,6}
+   import { createRequire } from 'node:module';
+
+   import type { NextConfig } from 'next';
+
+   const config: NextConfig = {
+     adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),
+   };
+
+   export default config;
+   ```
+   :::
+
+   :::tab[next.config.mjs]
+   ```js title="next.config.mjs" {1,5}
+   import { createRequire } from 'node:module';
+
+   /** @type {import('next').NextConfig} */
+   const config = {
+     adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),
+   };
+
+   export default config;
+   ```
+   :::
+
+   :::tab[next.config.js (CommonJS)]
+   ```js title="next.config.js" {3}
+   /** @type {import('next').NextConfig} */
+   const config = {
+     adapterPath: require.resolve('@stayingupwind/adapter'),
+   };
+
+   module.exports = config;
+   ```
+   :::
+   ::::
+
+   Add the line to the config object you already have; nothing else in it changes. [Why `createRequire`](#why-createrequire-and-not-the-package-name) explains why the path is resolved and not written as the package name.
+
+4. Ignore what Upwind writes
+
+   ```gitignore title=".gitignore"
+   # the deployment bundle a build writes
+   /.arkor/
+
+   # this machine's own copy of the project's storage, which `upwind dev` and `upwind build` bind
+   /.upwind/
+   ```
+
+   `.arkor/` is rewritten by every build. `.upwind/` holds your local D1, KV and R2 data and a development auth secret; no deployment reads it. Neither belongs in git.
+
+5. Run the dev server
+
+   ::pm{type="run" script="dev"}
+
+   ```console nocopy
+     upwind 0.4.0 dev
+     - Local:     http://localhost:3000
+     - Internal:  http://localhost:3000/__upwind
+
+     Applying modifyConfig from upwind
+   ✓ Running next.config.ts took 30ms
+     ✓ Next.js 16.4.5 ready in 1188ms
+   ```
+
+   Your app is at the same address as before. [Check that it works](#check-that-it-works) shows what to look at.
+
+6. Build
+
+   ::pm{type="run" script="build"}
+
+   Alongside the usual `.next/`, the build writes `.arkor/`. If it fails, see [If the build fails](#if-the-build-fails).
+:::::
+
+## Check that it works
+
+### The dev server
+
+`/__upwind/health` answers `200` once Next.js is ready, and `503` while it starts — which makes it the thing to wait on in a script or a CI job:
+
+```sh
+until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
+```
+
+`/__upwind` describes the run. Look at `adapter`: it is the path of the adapter `upwind dev` resolved from your project, and `null` when none was found.
+
+```console
+$ curl -s localhost:3000/__upwind
+{
+  "upwind": "0.4.0",
+  "next": "16.4.5",
+  "ready": true,
+  "address": "http://localhost:3000",
+  "prefix": "/__upwind",
+  "projectDir": "/home/you/app",
+  "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
+  "startedAt": "2026-09-26T08:22:21.884Z",
+  "readyInMs": 1127,
+  "endpoints": [
+    "/__upwind",
+    "/__upwind/health"
+  ]
+}
+```
+
+When the adapter is not installed, the dev server still serves your app and still answers `/__upwind`, and prints:
+
+```text nocopy
+upwind: @stayingupwind/adapter is not installed in this project, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first
+```
+
+That is plain `upwind dev`. The 0.4.0 `dev` script above preloads the adapter with `node --import`, so without the adapter it does not start at all: Node.js stops with `ERR_MODULE_NOT_FOUND` for `@stayingupwind/adapter`.
+
+### The build
+
+```console
+$ ls .arkor
+blobs  bundle.json  dependencies.json
+```
+
+- `bundle.json` is the deployment's manifest. Its `functions` name an `app` Function, and a `middleware` one when the app has `proxy.ts` or `middleware.ts`.
+- `dependencies.json` records what each Function bundles and imports, for review.
+- `blobs/` holds every static file, prerender and Function's code, each named by the SHA-256 of its content.
+
+[Build output](/docs/concepts/build-output) explains every field. A local build also prints this, which is expected:
+
+```text nocopy
+@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.
+```
+
+A host sets `NEXT_DEPLOYMENT_ID` for the builds it deploys. Set it yourself only to a deployment id of the shape the adapter generates — `dpl_` followed by 21 Base58 characters, like the one in the warning. Anything else, `dpl_test` included, fails the build with `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`.
+
+## Configure `next.config`
+
+### Why `createRequire` and not the package name
+
+`next build` loads the adapter **by path**, and resolves that path from Next.js's own module rather than from your config file. A bare package name, `adapterPath: '@stayingupwind/adapter'`, is therefore looked for beside Next.js — and under a package manager with a strict `node_modules`, pnpm's default, it is not there. Resolving it in your config names the copy **your project** installed.
+
+`createRequire(import.meta.url)` resolves from the config file's own location, however Next.js reads that file:
+
+- read as an ES module, `import.meta.url` is the config file itself;
+- read the way Next.js reads a `next.config.ts` by default — transpiled to CommonJS — it becomes the file URL of the compiled config, which is in the same directory.
+
+Both resolve from the project. Basing the path on the current working directory instead (`path.resolve('node_modules/…')`) would be wrong for a `next build ./apps/web` run from anywhere else. In a CommonJS `next.config.js`, `require.resolve` already resolves from the file, so it needs nothing more.
+
+### Which adapter wins
+
+Three things can name an adapter. Next.js reads them in this order, and the first one that names something wins:
+
+| Source                                 | Set by                                       | Notes                                                                                                                                                                                                                                                                              |
+| -------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `adapterPath` in `next.config`         | You                                          | Outranks the environment, on every platform — including Vercel.                                                                                                                                                                                                                    |
+| `NEXT_ADAPTER_PATH` in the environment | `upwind dev`, `upwind build`, a host, or you | `upwind dev` and `upwind build` set it to the adapter resolved from your project, unless the environment already names one. A `.env` file cannot set it for `upwind build`: the build passes the variable explicitly, and Next.js leaves a variable the process already has alone. |
+| Nothing                                | —                                            | A plain `next build` with neither writes no bundle.                                                                                                                                                                                                                                |
+
+Without `adapterPath`, `upwind build` still names the adapter and writes the bundle — and refuses to run at all when the adapter is not installed, rather than finishing a build that produced no bundle:
+
+```text nocopy
+upwind: @stayingupwind/adapter is not installed in /home/you/app, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant
+```
+
+### Let a host name its own adapter
+
+A host that builds your app may name an adapter of its own through `NEXT_ADAPTER_PATH`. Because `adapterPath` in `next.config` outranks the environment, an unconditional line would override it. To leave that choice to the build, name the installed adapter only when the environment names none — the way this documentation site's own `next.config.ts` does:
+
+```ts title="next.config.ts" {5-6,9-11}
+import { createRequire } from 'node:module';
+
+import type { NextConfig } from 'next';
+
+const namedAdapter = process.env.NEXT_ADAPTER_PATH;
+const environmentNamesAdapter = namedAdapter !== undefined && namedAdapter !== '';
+
+const config: NextConfig = {
+  ...(environmentNamesAdapter
+    ? {}
+    : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+};
+
+export default config;
+```
+
+### Deploy on Vercel too
+
+An adapter named in a build takes the deployment over, and on Vercel the deployment is Vercel's: `next build` writes a bundle under `.arkor/` that Vercel does not read, and — measured on Next.js 16.3 — stops writing the file traces Vercel's own build writes (`next-server.js.nft.json` and `next-minimal-server.js.nft.json` are missing from `.next/` when an adapter is named). Vercel sets `VERCEL` on every build it runs, so a project that deploys to both names the adapter only when `VERCEL` is unset:
+
+```ts title="next.config.ts" {5,8-10}
+import { createRequire } from 'node:module';
+
+import type { NextConfig } from 'next';
+
+const onVercel = process.env.VERCEL !== undefined && process.env.VERCEL !== '';
+
+const config: NextConfig = {
+  ...(onVercel
+    ? {}
+    : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+};
+
+export default config;
+```
+
+`upwind build` does its half by itself: with `VERCEL` set and `NEXT_ADAPTER_PATH` not, it names no adapter, publishes no storage, runs your project's own `next build`, and says so:
+
+```text nocopy
+upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.
+```
+
+That is why the condition in `next.config` matters: a config that names an adapter outranks the nothing `upwind build` says there. With the conditional form, one `build` script serves both platforms. A job that runs on Vercel to produce a bundle rather than a Vercel deployment sets `NEXT_ADAPTER_PATH` and gets one. [Deploy on Vercel](/docs/deploy/vercel) has the rest.
+
+## Monorepos and pnpm
+
+Upwind resolves everything from the **app's directory**, not from the repository root or from wherever `upwind` itself is installed: the `next` that runs, the adapter it names, and `@stayingupwind/sdk`. In a workspace:
+
+- **Install `upwind` and `@stayingupwind/adapter` in the app's own `package.json`**, beside its `next`, so that the adapter resolves from the app and is checked against the app's own Next.js as its peer.
+- **Use `createRequire(import.meta.url).resolve(…)` in `next.config`**, for the reason [above](#why-createrequire-and-not-the-package-name): `next build` resolves a bare name from Next.js's own module, which under pnpm is in the store and cannot see your app's dependencies.
+- **Run the scripts from the app's directory**, as `pnpm --filter web dev` does — or pass the directory: `upwind dev apps/web`, `upwind build apps/web`. Each command takes one directory, resolved to an absolute path, and uses it as the project for everything.
+- **Storage during a build.** `upwind build` publishes the project's local storage to the pages it prerenders only when the app can reach `@stayingupwind/sdk`. It looks for the SDK from the app's directory, and — because pnpm does not hoist — also in any `node_modules/.pnpm` store from the app's directory upward, so a workspace package that depends on the SDK counts. A project that reads storage is prerendered by one build worker rather than several; see [Storage](/docs/storage/overview).
+- **One storage owner at a time.** A directory of local storage belongs to one process: a dev server and a build of the **same app** cannot run at once, and neither can two dev servers of it. Different apps of the workspace each have their own `.upwind/`.
+
+## Webpack
+
+Upwind develops with Turbopack: `upwind dev` leaves the bundler to Next.js 16's default, which is Turbopack, and refuses `--webpack`.
+
+For the production build, what works depends on the release:
+
+| Build                                 | 0.4.0 (npm)                                                                                 | Next release                                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `next build` (Turbopack)              | Supported                                                                                   | Supported                                                                                 |
+| `next build --webpack`, static export | Supported: a static export carries no built server code, so it is taken from either bundler | Supported                                                                                 |
+| `next build --webpack`, SSR and PPR   | **Refused** by the adapter                                                                  | Experimental, on Cloudflare Workers, for pages on Next.js's default Node.js route runtime |
+
+On 0.4.0, a webpack build of an app with server-rendered routes fails once the adapter looks for Turbopack's server runtime:
+
+```text nocopy
+@stayingupwind/adapter: only Turbopack builds are supported (no server runtime chunk found)
+```
+
+`upwind build` passes no flags to `next build`, so a webpack build is always run directly, with `adapterPath` set in `next.config`:
+
+::pm{type="exec" cmd="next build --webpack"}
+
+In the next release, if you customize webpack's server `output.chunkFilename`, keep it a relative `.js` path under Next.js's `server/chunks` directory with no `.` or `..` segments, such as `lazy/[name].js`. The adapter refuses any other name, because the Worker looks chunks up by their traced file names.
+
+## If the build fails
+
+The build fails **on purpose** when the bundle would not run once deployed: the adapter audits every Function and refuses what it knows would break, before anything is uploaded. Each message starts with `upwind:` or `@stayingupwind/adapter:` and names the cause. The ones a first build meets most:
+
+| The message says                                                                 | What to do                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``no `next` is installed in …``                                                  | Install `next` in the app itself, or pass the app's directory to the command.                                                                                                                                                         |
+| `@stayingupwind/adapter is not installed in …`                                   | Install the adapter as a dev dependency of the app.                                                                                                                                                                                   |
+| `only Turbopack builds are supported (no server runtime chunk found)`            | The build ran with webpack — see [Webpack](#webpack).                                                                                                                                                                                 |
+| `… could not patch …: …; this Next.js version is not supported`                  | Your Next.js is newer than the adapter knows. On 0.4.0, this is what Next.js 16.5 gives: pin `next` to a 16.4 release, such as `"next": "16.4.5"`, until the next release. Otherwise, use a release in `>=16.2.0 <17`, and report it. |
+| `the app Function would not run:` followed by a list                             | An import the runtime does not provide, a `node:vm` call, or a load the bundler could not follow.                                                                                                                                     |
+| `the app server bundle is … MiB, over the 64.0 MiB limit`                        | The Function is too large to upload.                                                                                                                                                                                                  |
+| `@stayingupwind/adapter: upwind.config.ts: …` (or `vercel.json`, `upwind.json`…) | A cron schedule or config value the build cannot honour.                                                                                                                                                                              |
+
+[Troubleshooting](/docs/resources/troubleshooting) has every message with its cause and fix. If yours is not there, or a page builds and is served differently from `next start`, [open an issue](https://github.com/arkorlab/upwind/issues/new) with your Next.js version, your `next.config` and the full message.
+
+## Remove Upwind
+
+Upwind writes nothing into your source except the lines you added, so removing it is the same diff in reverse.
+
+::::steps
+1. Restore the scripts
+
+   Set `dev` back to `next dev` and `build` back to `next build`, with the flags you had.
+
+2. Remove `adapterPath`
+
+   Delete the `adapterPath` line from `next.config`, and the `createRequire` import if nothing else uses it. Without it, `next build` writes `.next/` alone.
+
+3. Uninstall the packages
+
+   Remove `upwind` and `@stayingupwind/adapter` from `devDependencies`, and `@stayingupwind/sdk` and `@stayingupwind/auth` if you added them, then install again with your package manager.
+
+4. Delete the local directories
+
+   ```sh
+   rm -rf .arkor .upwind
+   ```
+
+   :::danger
+   `.upwind/` holds your **local** database, key-value and object data, and the local development auth secret. Deleting it deletes that data for good. No deployment reads it, so a deployed app's data is not affected.
+   :::
+::::
+
+What remains for you to replace is only what you chose to build on Upwind:
+
+- **Code that imports `@stayingupwind/sdk`** — `db`, `kv`, `blob` and their named forms — needs another way to reach its database and storage.
+- **Code that uses `@stayingupwind/auth`**, and the route it mounts at `/__upwind/auth`. `upwind dev` and `upwind build` write that route into your `app` directory as a generated file; once the auth config is gone, delete the file if it is still there.
+- **`crons` in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`.** A `vercel.json` that declares `crons` keeps working on Vercel as it is.
+
+You can then also remove `.arkor/` and `.upwind/` from `.gitignore`.
+
+## Related
+
+::::cards
+:::card{title="The dev server" href="/docs/develop/dev-server"}
+Everything `upwind dev` does, every flag, and what it does differently from `next dev`.
+:::
+
+:::card{title="Build output" href="/docs/concepts/build-output"}
+What is in `.arkor/`, file by file.
+:::
+
+:::card{title="Configuration" href="/docs/develop/configuration"}
+`upwind.config.ts`: cron jobs, Function splitting, and what else a project declares.
+:::
+
+:::card{title="Troubleshooting" href="/docs/resources/troubleshooting"}
+Every error message, with its cause and the fix.
+:::
+::::

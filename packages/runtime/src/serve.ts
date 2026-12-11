@@ -5,7 +5,11 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsValue,
 } from '@stayingupwind/core/paas';
-import { anyConditionHolds, NULL_BODY_STATUSES } from '@stayingupwind/core/request';
+import {
+  anyConditionHolds,
+  NULL_BODY_STATUSES,
+  PLATFORM_HEADER_PREFIX,
+} from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import type { NodeHandler } from './app-module.ts';
@@ -76,6 +80,11 @@ export interface RoutedInput extends HandleInput {
   readonly initURL: string;
   /** The context every render of the request runs in: its clock and its platform hooks. */
   readonly run: Run;
+  /**
+   * The request was held for its scope's latest invalidation as it came in, and this isolate's view
+   * of the tags is behind that still (`catchUpWithScope`): nothing holds it for the tags again.
+   */
+  readonly tagsLate?: boolean | undefined;
   /** Parameters whose catch-all segment boundaries cannot be represented by a prefixed query. */
   readonly parameters?: RenderParameters | undefined;
   /**
@@ -86,6 +95,19 @@ export interface RoutedInput extends HandleInput {
    * a rewrite leads to — whose own regeneration no one has begun.
    */
   readonly regenerated?: RouteEntryDescriptor | undefined;
+  /**
+   * Whether that regeneration failed — its render threw or answered a server error, or it was turned
+   * away and the visitor's own render of the entry failed as well — of a generation the entry had:
+   * the usual path answers from that generation, kept, rather than render it a third time
+   * (`serveFromGeneration`).
+   */
+  readonly regenerationFailed?: true | undefined;
+  /**
+   * Whether the edge withheld the document it would have served the request
+   * (`METADATA_WITHHELD_HEADER`), read off the request as the edge handed it on, before routing
+   * leaves the edge's headers out of it (`noteWithheld`).
+   */
+  readonly metadataWithheld?: true | undefined;
   /**
    * Whether a middleware ran for the request. The edge answers a build-owned file or record no
    * longer as everyone's when one did — it may have read the request's cookies — and a host that
@@ -266,6 +288,11 @@ export function answeredAtMiss(response: Response): Response {
   return response.headers.has(NEXT_CACHE_HEADER) ? response : withCacheState(response, 'MISS');
 }
 
+/**
+ * Another origin's answer to a rewrite that leads there, as the origin gave it but for the headers
+ * under the prefix the platform keeps for its own (`PLATFORM_HEADER_PREFIX`): the runtime says what
+ * it has to say to the edge, and to itself, on the answer, and none of it is another origin's word.
+ */
 export async function externalRewrite(request: Request, target: URL): Promise<Response> {
   const headers = stripPlatformHeaders(request.headers);
   headers.delete('host');
@@ -284,7 +311,15 @@ export async function externalRewrite(request: Request, target: URL): Promise<Re
     // top-level catch reporting this app's own 500.
     return new Response('rewrite target unavailable', { status: HTTP_BAD_GATEWAY });
   }
-  return new Response(response.body, response);
+  const answer = new Response(response.body, response);
+  // The names chosen first: deleting from the iterator's own Headers would skip entries.
+  const platform = [...answer.headers.keys()].filter((name) =>
+    name.startsWith(PLATFORM_HEADER_PREFIX),
+  );
+  for (const name of platform) {
+    answer.headers.delete(name);
+  }
+  return answer;
 }
 
 /** A plain 404, for a request that names nothing the deployment has. */

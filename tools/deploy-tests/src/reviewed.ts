@@ -8,6 +8,7 @@
  * rather than taken for the same thing.
  */
 
+import { NEXT_16_5_0, readingsAt1650 } from './reviewed-16-5-0.ts';
 import { IMAGE_CDN_16_4_5 } from './reviewed-images.ts';
 import {
   anyOf,
@@ -574,4 +575,6 @@ export const REVIEWED: readonly ReviewedCase[] = [
     { version: '16.4.6', commit: '54b876b6b161b0ecda19562eb264bec637e60d6d' },
     AT_16_4_6,
   ),
+  // The readings of 16.4.5 whose suites 16.5.0 leaves as they were, and what 16.5.0 adds.
+  ...entriesOf(NEXT_16_5_0, readingsAt1650(AT_16_4_5)),
 ];

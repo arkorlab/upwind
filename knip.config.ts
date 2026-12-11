@@ -19,9 +19,11 @@ const config: KnipConfig = {
       entry: ['tools/native-addon-next-ci.mts'],
     },
     // The native server and the Rust route's Webpack loader are loaded by generated paths.
+    // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
+    // it writes, not by a module of its own.
     'packages/adapter': {
       entry: ['src/native/server.ts', 'src/rust-routes/webpack-wasm-loader.mjs'],
-      ignoreDependencies: ['arkor'],
+      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres'],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement
     // as the SDK below, and named here for the same reason.

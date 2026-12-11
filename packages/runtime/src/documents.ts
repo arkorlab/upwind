@@ -1,6 +1,7 @@
 import type { BlobRef, Prerender } from '@stayingupwind/core/bundle';
+import { METADATA_WITHHELD_HEADER } from '@stayingupwind/core/paas';
 import { NO_STORE_CACHE_CONTROL, SEGMENT_TREE_PATH } from '@stayingupwind/core/request';
-import { releaseStream } from '@stayingupwind/core/util';
+import { releaseStream, withDeadline } from '@stayingupwind/core/util';
 
 import { renderDocumentForVisitor } from './answers.ts';
 import { builtPageResponse } from './built-page.ts';
@@ -8,8 +9,16 @@ import { offeredFromFallback } from './delivery.ts';
 import { isDraftRequest } from './draft.ts';
 import { type Entry, entryFor } from './entries.ts';
 import { failureAnswer } from './error-pages.ts';
-import { isCrawler, isRscRequest, rscBase } from './incoming.ts';
+import {
+  isCrawler,
+  isRscRequest,
+  namesHtmlLimitedBot,
+  rscBase,
+  wantsBlockingMetadata,
+  type Withheld,
+} from './incoming.ts';
 import type { Resolved } from './outputs.ts';
+import { rscRepresentation } from './representations.ts';
 import {
   answeredAtMiss,
   bypassesPrerender,
@@ -87,10 +96,128 @@ export function crawlerWantsWholePage(
   );
 }
 
+/**
+ * The request, noting whether the edge withheld the document it would have served it
+ * (`METADATA_WITHHELD_HEADER`): read off the request as it came, since routing hands the handler its
+ * headers without the edge's own (`routedHeaders`). Read only on a deployment whose build serves
+ * the agents `htmlLimitedBots` names the stored document (`htmlLimitedBotPrerenders`), where the
+ * edge sets it on one handoff alone (`delegateDeferredMetadata`); copied only where it is set.
+ */
+export function noteWithheld(input: RoutedInput, store: Store): RoutedInput {
+  return store.manifest.config.htmlLimitedBotPrerenders === true &&
+    input.request.headers.has(METADATA_WITHHELD_HEADER)
+    ? { ...input, metadataWithheld: true }
+    : input;
+}
+
+/**
+ * Whether the page is rendered whole for this visitor before any document is looked at: a
+ * partially prerendered one, for a visitor Next.js sends blocking metadata to, as Next.js bypasses
+ * the shell for it (`shouldForceDynamicPPRRender`) — on a build that kept the list's condition in
+ * its routes. One that left it out (`htmlLimitedBotPrerenders`) withholds only a document that went
+ * out without its metadata, once that is in hand (`withheldOf`) — or where the edge withheld the one
+ * it had in hand (`noteWithheld`): that may be a record this Function would not select for the
+ * request, a member's own beside its class's shell, and the shell it does select may say nothing of
+ * the metadata. The visitor is judged again, as Next.js judges it (`namesHtmlLimitedBot`), so an
+ * agent the edge took for one past its own bound, and Next.js takes for none, is answered as anyone
+ * is.
+ *
+ * Before 16.3 Next.js does so for every crawler it knows as well, Googlebot among them
+ * (`Store.wholeForCrawlers`), and the edge passes each of them on (`crawlersStreamed`). A shell is
+ * never resumed for one there: it was made with a boundary the metadata was to be streamed into,
+ * the handler renders a crawler's without one (`serveStreamingMetadata`), and the page went out with
+ * no metadata at all. That holds as well of a member the build left to its first request, which is
+ * kept as a shell and resumed like any other.
+ */
+export function blockingMetadataFirst(
+  input: RoutedInput,
+  store: Store,
+  shell: Prerender | undefined,
+): boolean {
+  const { config } = store.manifest;
+  if (config.htmlLimitedBotPrerenders === true) {
+    return (
+      input.metadataWithheld === true && namesHtmlLimitedBot(input.request, config.htmlLimitedBots)
+    );
+  }
+  if (store.wholeForCrawlers === true) {
+    return (
+      asksForWhole(store, input.request, shell) &&
+      (isCrawler(input.request) || wantsBlockingMetadata(input.request, config.htmlLimitedBots))
+    );
+  }
+  return (
+    shell?.postponed !== undefined && wantsBlockingMetadata(input.request, config.htmlLimitedBots)
+  );
+}
+
+/**
+ * A partially prerendered page rendered whole for this visitor: everything it has in one streamed
+ * render, with the metadata blocking where Next.js takes them for a bot its list names, and streamed
+ * where it does not. Its handler judges the agent by itself, and the two need not agree: the list is
+ * not run here on every agent (`wantsBlockingMetadata`), and whom Next.js takes for a bot depends on
+ * its version: 16.2 only an agent its own lists name, whatever the application's says, and 16.5 none
+ * past 1024 characters. Asked for nothing in particular, the handler renders the page whole for a
+ * bot alone, and for anyone else the shell, which it leaves to a platform to resume: a visitor taken
+ * for a bot here and for none there was sent a page that never finished. An empty postponed state is
+ * how it is asked for the whole of it whoever asks ("a resume request without postponed state, which
+ * should perform a full dynamic render", `app-page-runtime.ts`).
+ *
+ * Next.js's edge template renders every document whole, and takes no state.
+ */
+export function renderWhole(
+  input: RoutedInput,
+  entry: Entry,
+  url: string | undefined,
+): Promise<Response> {
+  return entry.kind === 'node'
+    ? resume({ input, handler: entry.handler, postponed: '', url })
+    : invokeEntry(input, entry, url);
+}
+
+/**
+ * Whether a request the build's prerender is not for is to be asked of the page whole
+ * (`renderWhole`): where the build left part of the page to the request, or all of it. A condition
+ * that turned it away says nothing of how Next.js's handler takes it: one written from
+ * `htmlLimitedBots` holds for an agent of any length, where Next.js 16.5 takes one past 1024
+ * characters for no bot, and one on a header of a Server Action holds for a `GET` as well. A draft
+ * the handler knows by itself, and renders whole as it is.
+ */
+function asksForWhole(store: Store, request: Request, shell: Prerender | undefined): boolean {
+  return (
+    store.manifest.config.cacheComponents === true &&
+    shell?.renderingMode === 'PARTIALLY_STATIC' &&
+    (shell.postponed !== undefined || shell.body === undefined) &&
+    !isDraftRequest(store, request)
+  );
+}
+
+/**
+ * The same of a navigation's payload. A prefetch is answered with what is static of the page, and so
+ * is every navigation to one whose navigations are (`ensureStatic`): neither is turned dynamic.
+ *
+ * Next.js 16.2 takes no empty state for a payload, and answers one with an error, as it answered
+ * none: its router then loads the document.
+ */
+function asksForWholePayload(
+  store: Store,
+  request: Request,
+  shell: Prerender | undefined,
+): boolean {
+  return (
+    asksForWhole(store, request, shell) &&
+    shell?.ensureStatic !== 'navigation' &&
+    !request.headers.has(store.manifest.routing.rsc.prefetchHeader) &&
+    rscRepresentation(request, store) === 'rsc'
+  );
+}
+
 export interface BuiltDocument {
   readonly entry: Entry;
   /** The status the document goes out with when the build did not set one. */
   readonly status: number;
+  /** Who the build's document is withheld from, who is sent the page rendered whole (`withheldOf`). */
+  readonly withheld?: Withheld | undefined;
 }
 
 /**
@@ -107,18 +234,24 @@ export async function documentFromBuild(
   input: RoutedInput,
   store: Store,
   resolved: Resolved,
-  { entry, status: fallbackStatus }: BuiltDocument,
+  { entry, status: fallbackStatus, withheld }: BuiltDocument,
 ): Promise<Response> {
   // A draft, or a request a condition of the build's bypasses, asks for the page as it is now; the
-  // shell was written before either existed. A crawler asks for the page rather than the fallback.
+  // shell was written before either existed. A crawler asks for the page rather than the fallback,
+  // and a visitor the shell is withheld from — one Next.js sends blocking metadata to, of a shell
+  // that went out without its metadata — for the page rendered whole.
   const shell = findShell(store, resolved.route, resolved.pathname);
   if (
     bypassesPrerender(store, input.request, shell, resolved.url) ||
-    (shell !== undefined && crawlerWantsWholePage(store, shell, resolved, input.request))
+    (shell !== undefined &&
+      (crawlerWantsWholePage(store, shell, resolved, input.request) ||
+        withheld?.(shell.initialHeaders) === true))
   ) {
-    return invokeEntry(input, entry, resolved.url, {
-      onFailure: failureAnswer(store, entry, resolved.route),
-    });
+    return asksForWhole(store, input.request, shell)
+      ? renderWhole(input, entry, resolved.url)
+      : invokeEntry(input, entry, resolved.url, {
+          onFailure: failureAnswer(store, entry, resolved.route),
+        });
   }
   if (shell?.body === undefined) {
     // An unbuilt App Router member can still prerender a shell. Capture its postponed state and
@@ -246,6 +379,35 @@ async function builtSegment(
 }
 
 /**
+ * How long a segment left out of the Function is waited for where a render can answer instead
+ * (`segmentFromBuild`). A host's own limit is for a read nothing stands in for.
+ */
+const SEGMENT_READ_MS = 1000;
+
+/**
+ * The segment asked for as the build wrote it, where its bytes can be had in time, and nothing in
+ * the place of the 404 a miss of it is (`builtSegment`): for a caller that has the member's own
+ * render to answer from otherwise.
+ */
+export async function segmentFromBuild(
+  input: RoutedInput,
+  store: Store,
+  resolved: Resolved,
+): Promise<Response | undefined> {
+  const shell = findShell(store, resolved.route, resolved.pathname);
+  try {
+    const built = await withDeadline(
+      builtSegment(input, store, shell),
+      SEGMENT_READ_MS,
+      'a segment of the build',
+    );
+    return built?.ok === true ? built : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Next.js's answer for a segment it has none of, on a page it has segments of: an empty 404 that
  * still says the route has them (`x-nextjs-postponed: 2`, set before the lookup), and that no
  * cache keeps — the next prefetch may find the bytes where this one did not.
@@ -295,7 +457,9 @@ export async function rscFromBuild(
   const { entry, resolved } = asked;
   const shell = findShell(store, resolved.route, resolved.pathname);
   if (bypassesPrerender(store, input.request, shell, resolved.url)) {
-    return invokeEntry(input, entry, resolved.url);
+    return asksForWholePayload(store, input.request, shell)
+      ? renderWhole(input, entry, resolved.url)
+      : invokeEntry(input, entry, resolved.url);
   }
   const built = await builtSegment(input, store, shell);
   if (built !== undefined) {

@@ -9,15 +9,14 @@ import {
 import {
   BYPASS_QUERY_PREFIXES,
   compiledBoundedHtmlLimitedBots,
+  defersMetadata,
   isBotUserAgent,
   isHtmlLimitedBotUserAgent,
   isNextOwnList,
   longestAffordable,
-  MAX_TESTED_USER_AGENT_LENGTH,
   NEXT_ROUTER_PREFETCH_HEADER,
   NEXT_ROUTER_STATE_TREE_HEADER,
   patternCost,
-  runsBoundedHtmlLimitedBots,
   unsafeSourcePatternReason,
 } from '@stayingupwind/core/request';
 
@@ -32,6 +31,7 @@ import type { ServedObservation } from './cache/host.ts';
  */
 
 const RSC_HEADER = 'rsc';
+const USER_AGENT_HEADER = 'user-agent';
 
 /** The headers the edge adds for the Function's own use; Next.js never sees them. */
 export function stripPlatformHeaders(headers: Headers): Headers {
@@ -213,13 +213,21 @@ export function hasBody(method: string): boolean {
   return method !== 'GET' && method !== 'HEAD';
 }
 
+/**
+ * The longest user agent Next.js 16.5 judges at all: a longer one it takes for no bot, and streams
+ * to (`isOversizedUserAgent`, `shared/lib/router/utils/is-bot.ts`). An earlier one runs the list on
+ * an agent of any length. No list is run on a longer one here, whichever Next.js it is.
+ */
+const MAX_JUDGED_USER_AGENT_LENGTH = 1024;
+
 interface CompiledBotsEntry {
   readonly invalid?: true;
   readonly regex: RegExp | undefined;
+  /** The longest agent `regex` is run on: past it, what the list says of one is not known here. */
   readonly maxLength: number;
 }
 
-/** `htmlLimitedBots` compiled with its bounded User-Agent length, cached per pattern. */
+/** `htmlLimitedBots` compiled, with the longest agent it is run on, cached per pattern. */
 const botsByPattern = new Map<string, CompiledBotsEntry>();
 
 function compileBotsPattern(pattern: string): RegExp | undefined {
@@ -240,15 +248,14 @@ function buildBotsEntry(pattern: string): CompiledBotsEntry {
   if (unsafeSourcePatternReason(pattern, ['i']) !== undefined) {
     return { regex: undefined, maxLength: 0 };
   }
-  const cost = patternCost(pattern, 'i', false);
-  const affordable = Math.max(0, longestAffordable(cost));
-  const maxLength = runsBoundedHtmlLimitedBots(pattern)
-    ? MAX_TESTED_USER_AGENT_LENGTH
-    : Math.min(MAX_TESTED_USER_AGENT_LENGTH, affordable);
-  return {
-    regex: compiledBoundedHtmlLimitedBots(pattern) ?? rawRegex,
-    maxLength,
-  };
+  // Simplified to a shape whose cost the agent's length bounds, or run as it is written for as long
+  // as that is affordable.
+  const bounded = compiledBoundedHtmlLimitedBots(pattern);
+  if (bounded !== undefined) {
+    return { regex: bounded, maxLength: MAX_JUDGED_USER_AGENT_LENGTH };
+  }
+  const affordable = Math.max(0, longestAffordable(patternCost(pattern, 'i', false)));
+  return { regex: rawRegex, maxLength: Math.min(MAX_JUDGED_USER_AGENT_LENGTH, affordable) };
 }
 
 function botsEntryOf(pattern: string): CompiledBotsEntry {
@@ -261,15 +268,20 @@ function botsEntryOf(pattern: string): CompiledBotsEntry {
 }
 
 /**
- * Whether Next.js sends this visitor blocking metadata rather than streaming it: a user agent the
+ * Whether Next.js may send this visitor blocking metadata rather than stream it: a user agent the
  * application's `htmlLimitedBots` names, tested as Next.js tests it — case-insensitive, anywhere in
  * the value (`shouldServeStreamingMetadata`, `server/lib/streaming-metadata.ts`) — or one on
  * Next.js's own list when the build recorded no pattern, or an empty one, which Next.js reads as
  * none (`htmlLimitedBots || HTML_LIMITED_BOT_UA_RE_STRING`) rather than as naming everyone. That
  * list, recorded in either version's spelling (`isNextOwnList`), is read without being compiled.
+ *
+ * `false` is certain, and `true` is not: the list is not run on an agent longer than it is bounded
+ * for (`CompiledBotsEntry.maxLength`: 1024 characters at the most, none under a pattern that
+ * backtracks without bound), which may be one it names. So what such a visitor is sent must be
+ * whole whether Next.js takes them for a bot or not (`renderWhole`).
  */
 export function wantsBlockingMetadata(request: Request, pattern: string | undefined): boolean {
-  const userAgent = request.headers.get('user-agent');
+  const userAgent = request.headers.get(USER_AGENT_HEADER);
   if (userAgent === null || userAgent === '') {
     return false;
   }
@@ -287,13 +299,45 @@ export function wantsBlockingMetadata(request: Request, pattern: string | undefi
 }
 
 /**
+ * Whether Next.js 16.5 sends this visitor blocking metadata, as it judges that
+ * (`shouldServeStreamingMetadata`, `server/lib/streaming-metadata.ts`): an agent the application's
+ * `htmlLimitedBots` names, tested case-insensitively anywhere in it, or Next.js's own list where the
+ * build recorded none — but never an agent that is empty or longer than
+ * `MAX_JUDGED_USER_AGENT_LENGTH`, which it takes for no bot at all.
+ *
+ * What a deployment whose build serves such visitors the stored document asks
+ * (`htmlLimitedBotPrerenders`): the page is rendered whole for one only where the document went out
+ * without its metadata, and only for an agent Next.js itself would render it whole for. The edge
+ * passes on more than that — an agent past its own bound is taken for one the list names — and is
+ * answered here as Next.js would answer it. Its list is one the edge runs, which the build declared
+ * the capability under alone, so `wantsBlockingMetadata` runs it on every agent Next.js judges.
+ */
+export function namesHtmlLimitedBot(request: Request, pattern: string | undefined): boolean {
+  const { length } = request.headers.get(USER_AGENT_HEADER) ?? '';
+  return length <= MAX_JUDGED_USER_AGENT_LENGTH && wantsBlockingMetadata(request, pattern);
+}
+
+/** Whether a stored document is withheld from the visitor, of the headers it was stored with. */
+export type Withheld = (stored: Readonly<Record<string, unknown>> | undefined) => boolean;
+
+/**
+ * Who a stored document is withheld from, on a deployment that serves the stored document to the
+ * visitors `htmlLimitedBots` names (`htmlLimitedBotPrerenders`): one that went out without its
+ * metadata (`defersMetadata`), from a visitor Next.js sends blocking metadata to
+ * (`namesHtmlLimitedBot`) — asked in that order, so that the list is run only of such a document.
+ */
+export function withheldFrom(request: Request, pattern: string | undefined): Withheld {
+  return (stored) => defersMetadata(stored) && namesHtmlLimitedBot(request, pattern);
+}
+
+/**
  * Whether the visitor is a crawler, by the list Next.js keeps for the question (`isBot`,
  * `shared/lib/router/utils/is-bot.ts`): the one crawler that runs a browser, Googlebot, and every
  * agent limited to the HTML it is sent. Not the same question as `wantsBlockingMetadata`, which an
  * application may answer with a list of its own; this one Next.js decides alone.
  */
 export function isCrawler(request: Request): boolean {
-  const userAgent = request.headers.get('user-agent');
+  const userAgent = request.headers.get(USER_AGENT_HEADER);
   return userAgent !== null && userAgent !== '' && isBotUserAgent(userAgent);
 }
 

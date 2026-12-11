@@ -55,6 +55,18 @@ export const HEADER_RULES_AFTER_HEADER = 'x-arkor-header-rules-after';
  * are not copied into the protocol; the runtime owns even a zero count. Stripped before delivery.
  */
 export const HEADER_RULES_AFTER_COOKIE_COUNT_HEADER = 'x-arkor-header-rules-after-cookies';
+/**
+ * On the answer to a request that carried `MIDDLEWARE_DONE_HEADER`: the answer is another origin's,
+ * proxied for an external rewrite. `PROXIED_ANSWER_VALUE`, and after it, each behind a comma, the
+ * names of the headers routing laid on it in the Function: any other is the origin's own. The edge
+ * lays the header rules it judged and the middleware's headers on the answer too, and cannot tell
+ * the two apart there: a header the origin names stands, as in Next.js, and a rule's gives way to
+ * the middleware's. Cookies are not named: both sides' go out. Only the runtime's word: one an
+ * application's answer carries is taken off before the edge reads it (`proxied-mark.ts`). Stripped
+ * before the answer reaches a client.
+ */
+export const PROXIED_ANSWER_HEADER = 'x-arkor-proxied-answer';
+export const PROXIED_ANSWER_VALUE = '1';
 /** Resume this prerender: render only what its postponed state left out. */
 export const RESUME_PRERENDER_HEADER = 'x-arkor-prerender';
 /** The same, escaped where a header cannot carry it as it is (`pathHeaders`). */
@@ -150,6 +162,17 @@ export const ROUTED_HEADER = 'x-arkor-routed';
  * (`scopeRevisionValue`, `parseScopeRevision`).
  */
 export const SCOPE_REVISION_HEADER = 'x-arkor-scope-revision';
+/**
+ * The edge withheld the document it would have served this request: one that went out without its
+ * metadata (`x-next-prelude-metadata: 0`), from a visitor the application's `htmlLimitedBots`
+ * names, on a deployment whose build leaves those visitors to the stored document
+ * (`htmlLimitedBotPrerenders`). The document the edge judged may be one the Function would never
+ * select for the request itself — a member's own record beside its class's shell, or a partial
+ * fallback's completed one — so the Function renders the page whole for such a visitor, where
+ * Next.js would take it for one too, whatever it would have answered from. Set only on that
+ * handoff; a client's own is dropped with every header under `PLATFORM_HEADER_PREFIX`.
+ */
+export const METADATA_WITHHELD_HEADER = 'x-arkor-metadata-withheld';
 /** The headers that tell the runtime what to do; stripped before the application sees a request. */
 export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   LOG_CORRELATION_HEADER,
@@ -175,12 +198,24 @@ export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   TEST_CLOCK_HEADER,
   ROUTED_HEADER,
   SCOPE_REVISION_HEADER,
+  METADATA_WITHHELD_HEADER,
 ];
 /**
  * What the runtime says about the regeneration a request asked for, on its response: for the
  * edge's metrics only, and removed before anything reaches a client.
  */
 export const CACHE_OUTCOME_HEADER = 'x-arkor-cache-outcome';
+/**
+ * On the Function's answer from a generation kept past its expiry, where the regeneration that was
+ * to replace it failed: the Function answers it `private, no-store`, and the edge keeps it so once
+ * it has laid everything else on it — the header rules it judged for a request it ran the
+ * middleware for (`HEADER_RULES_LEFT_HEADER`) among them — so that no cache holds the page past the
+ * regeneration that replaces it. `KEPT_GENERATION_VALUE` alone says so. An application that sets the
+ * header only keeps its own answer from caches; an edge from before it lays its rules as it did.
+ * Removed before anything reaches a client, as every header of the platform's is.
+ */
+export const KEPT_GENERATION_HEADER = 'x-arkor-kept';
+export const KEPT_GENERATION_VALUE = '1';
 /**
  * The tags a request invalidated at once — `updateTag`, or `revalidateTag` with no window — on its
  * response. An edge that holds what carries them would otherwise serve it on until it heard of the

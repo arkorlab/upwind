@@ -77,7 +77,7 @@ uncommitted beside it. It has its own lockfile and its own install, `pnpm lint`,
 
 ## Development setup
 
-Node 26 — the repository names `26.13.1` — and pnpm 12. You do not install pnpm yourself:
+Node 26 — the repository names `26.15.0` — and pnpm 12. You do not install pnpm yourself:
 `packageManager` names the exact version, and Corepack fetches it. Node 26 requires installing Corepack
 separately and enabling it once per machine.
 
@@ -183,8 +183,8 @@ bump lands there before anything is published. Once the bump is on `main`:
 ```bash
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted.
-git tag -s v0.4.0 -m v0.4.0
-git push origin v0.4.0
+git tag -s v0.5.0 -m v0.5.0
+git push origin v0.5.0
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`

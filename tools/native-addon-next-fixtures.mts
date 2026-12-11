@@ -22,7 +22,7 @@ export interface FixtureClient {
 }
 
 export interface Fixture {
-  /** Every file of the upstream directory, by its Git blob. */
+  /** Every file of the upstream directory, by its Git blob in the release's tree. */
   readonly pinned: Readonly<Record<string, string>>;
   /** Pinned files the build leaves out, such as a suite's own test file beside its app. */
   readonly excluded: readonly string[];
@@ -136,7 +136,30 @@ async function appRouterSmoke(
   return ['/native-addon-import-5913', REQUEST_PATH];
 }
 
-const FIXTURES: Readonly<Record<string, Fixture>> = {
+/** A fixture as 16.4.3 to 16.4.6 publish it, and the files a later release changed in it. */
+interface ReleasedFixture extends Fixture {
+  /** By release, the files whose Git blob differs from `pinned` in its tree. */
+  readonly changed: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}
+
+/**
+ * 16.5.0 changed these files of both fixtures: an error message of the `bindings` stand-in, the
+ * addon's current-isolate read Node 26 needs, and the build approval's form in pnpm's workspace.
+ * 16.5.1 publishes both fixture trees as 16.5.0 does.
+ */
+const CHANGED_16_5 = {
+  'bindings/index.js': 'd8b0867382e70b5f2e9e6b279e1c403138f0e801',
+  'native-addon/addon.cc': 'd3544e5a92e107fe818a4f3989ed988d5e3e847b',
+  'pnpm-workspace.yaml': 'aff37f76ce725d7f5c2d0f761c2b235495445db4',
+} as const;
+
+/** The App Router fixture's changed files from 16.5.0: those of both, and the suite's own test. */
+const CHANGED_16_5_APP_ROUTER = {
+  ...CHANGED_16_5,
+  'turbopack-reports.test.ts': '33d12471606b8170dca7ee4041590067e4a78a64',
+} as const;
+
+const FIXTURES: Readonly<Record<string, ReleasedFixture>> = {
   'prerender-native-module': {
     pinned: {
       '.npmrc': '951a2b6e795f12e7e5e47a7ce71ab649cbb6e614',
@@ -154,6 +177,7 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
       'pnpm-workspace.yaml': '68e8462f659082028ecf628c03a4b6f7bc32ae8a',
       'users.json': 'f683b73c83219124be7ca5d5c27d0bf4aa62afd2',
     },
+    changed: { '16.5.0': CHANGED_16_5, '16.5.1': CHANGED_16_5 },
     excluded: [],
     dependencies: {},
     added: {},
@@ -176,6 +200,10 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
       'pnpm-workspace.yaml': '68e8462f659082028ecf628c03a4b6f7bc32ae8a',
       'turbopack-reports.test.ts': '513ff1f5c5382943b4a670058b08fdccec56af95',
     },
+    changed: {
+      '16.5.0': CHANGED_16_5_APP_ROUTER,
+      '16.5.1': CHANGED_16_5_APP_ROUTER,
+    },
     // The suite's own test sits beside the app; Next.js's type check would read its Jest globals.
     excluded: ['turbopack-reports.test.ts'],
     // A TypeScript app under `CI=true` is not given these by Next.js; the SDK's own pins.
@@ -185,8 +213,10 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
   },
 };
 
-export function fixtureOf(source: string): Fixture {
+/** The fixed fixture at `source`, with every file pinned as `release`'s tree holds it. */
+export function fixtureOf(source: string, release: string): Fixture {
   const fixture = FIXTURES[path.basename(source)];
   assert.ok(fixture !== undefined, `Not a fixed native fixture: ${path.basename(source)}`);
-  return fixture;
+  const { changed, ...rest } = fixture;
+  return { ...rest, pinned: { ...fixture.pinned, ...changed[release] } };
 }

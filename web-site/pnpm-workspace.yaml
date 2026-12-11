@@ -46,13 +46,15 @@ strictPeerDependencies: true
 
 # This project's own dependency graph needs the same security fixes as the root workspace:
 # root overrides do not apply here, and the released upwind brings Miniflare as a build tool.
-# Fix undici's HTTP client advisories, sharp's librsvg CVE-2026-96889, and source-map-js's
-# indexed-map denial of service CVE-2026-93749 without moving Next.js or the adapter.
+# Fix undici's HTTP client advisories, sharp's librsvg CVE-2026-96889, source-map-js's
+# indexed-map denial of service CVE-2026-93749, and ws's memory exhaustion CVE-2026-140009, which
+# Miniflare pins below the fix, without moving Next.js or the adapter.
 overrides:
-  # GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472 are fixed within v7.
-  'undici@>=7.0.0 <7.30.2': 7.30.2
+  # https://github.com/nodejs/undici/releases/tag/v7.30.4
+  'undici@>=7.0.0 <7.30.4': 7.30.5
   'sharp@>=0.35.0 <0.35.5': 0.35.5
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
+  'ws@>=8.0.0 <8.23.1': 8.23.1
 
 # pnpm runs an implicit install before every `pnpm run` by default, and that install takes no lock
 # (pnpm/pnpm#14551). Here that would also make it the *unfrozen* one: a host runs

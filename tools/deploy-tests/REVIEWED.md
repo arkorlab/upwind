@@ -22,14 +22,120 @@ A reading is one of four:
 - **The environment.** The target's runtime cannot run the application, or no deployment can run it
   as it is written.
 
+## Next.js 16.5.1
+
+Not read yet. 16.5.1 (commit `22ab07987c4de8e903097dd651c3a8ee99816a2a`) is a patch release on
+16.5.0 and carries no security fix. Its test changes are the native Go suites alone:
+`test/e2e/app-dir/native-go-config`, `native-go-sdk-dev`, `native-proxy-go`,
+`native-proxy-go-security` and `native-route-go`, and `test/unit/native-proxy-go`, which follow the Go
+SDK's new module path, `nextjs.org/go`, and the Go diagnostics and Proxy packaging the release
+changes. 16.5.0 is read (below); its readings are not applied to 16.5.1 until a 16.5.1 run is read, and the supported release stays at 16.4.5.
+
 ## Next.js 16.5.0
 
-Not read yet. 16.5.0 (commit `62f94d4a9a8fc30e79a6295413cfeba462ab75ac`) is the next minor, cut from
-the canary line rather than from 16.4.6, and its test tree differs from 16.4.6's in 352 `test/e2e`
-test files, 81 of them new. The harness changed with it: fixtures install with `pnpm i`, upstream adds
-a `vercel` gate condition beside `deploy`, and several suites this record reads moved or changed. No
-reading of 16.4 is carried over, so a run at 16.5.0 judges every failure as unread, and the supported
-release (`NIGHTLY_NEXTJS_REF`) stays at 16.4.5 until a run at 16.5.0 has been read here.
+Read at commit `62f94d4a9a8fc30e79a6295413cfeba462ab75ac`, from both targets run over the whole
+manifest under Node.js 24 at adapter commit `9c822900`: runs
+[48249978161](https://github.com/arkorlab/upwind/actions/runs/48249978161) on `node` and
+[48249982945](https://github.com/arkorlab/upwind/actions/runs/48249982945) on `cloudflare`. 16.5.0
+is the next minor, cut from the canary line rather than from 16.4.6, and its test tree differs from
+16.4.6's in 352 `test/e2e` test files, 81 of them new. The harness changed with it: fixtures install
+with `pnpm i`, and upstream adds a `vercel` gate condition beside `deploy`.
+
+Read again as they are written, with the targets and Node.js versions each names: the readings of
+16.4.5 whose suites 16.5.0 leaves byte for byte as 16.4.5 has them, and whose cases failed in both
+runs as recorded. They are the deploy gates of [`prerender-encoding`](#prerender-encoding) (2
+cases), [`metadata-streaming-parallel-routes`](#metadata-streaming-parallel-routes) (2),
+[`segment-cache-metadata`](#segment-cache-metadata) (1) and [`expire-time`](#expire-time) (1),
+[`x-vercel-cache`](#x-vercel-cache) (50 and 3 cases, at the lines recorded) and
+[an HTML 404 for a subresource](#an-html-404-for-a-subresource) (2).
+[SVG rejection by the image optimizer](#svg-rejection-by-the-image-optimizer) failed at the same
+assertions and positions on both targets, and is read on both at 16.5.0, still under Node.js 24
+alone.
+
+Not read again:
+
+- [Build-log indentation](#build-log-indentation) and [Vercel's build directory](#vercels-build-directory):
+  16.5.0 puts their cases under `@force-gate !deploy || vercel`, and both runs skipped them.
+- [Instrumentation registered per Function](#instrumentation-registered-per-function):
+  `otel-middleware-trace` now reads its spans from the runtime logs, and fails as
+  [below](#runtime-logs-read-with-vercels-cli).
+- [`next-dist-client-esm-import`](#next-dist-client-esm-import), [`app-client-cache`](#app-client-cache),
+  [`router-autoscroll`](#router-autoscroll) and [`vary-params-base-dynamic`](#vary-params-base-dynamic):
+  every case passed on both targets.
+- [Native addons on `cloudflare`](#native-addons-on-cloudflare): at 16.5.0 the build refuses both
+  suites' Function ("the app Function would not run"), before the stack is asked for a Container.
+  16.5.0's native path is a change of its own, still open.
+- The readings for Node.js 26 and for what Next.js skips in deploy mode: neither was run at 16.5.0.
+
+The readings new at 16.5.0, below, name no Node.js: they were read under Node.js 24, and none of
+their causes depends on it.
+
+The supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) stays at 16.4.5 until the
+failures [not read](#not-read-at-1650) are fixed, and Node.js 26 and what Next.js skips in deploy
+mode are run at 16.5.0 and read.
+
+### `proxy-normalization-config`
+
+A deploy gate: "shows Proxy the data URL as sent", with `skipProxyUrlNormalize` and with its
+deprecated alias `skipMiddlewareUrlNormalize` (2 cases, gated at line 27). With either set, Proxy sees
+`/_next/data/<build id>/inspection.json` as the request sent it, as under `next start` and as the
+documentation says; upstream records that on Vercel Proxy sees the normalized `/inspection` instead.
+
+### `rsc-contract`
+
+A deploy gate: "runs Proxy without a matcher on image optimization", with `validateRSCRequestHeaders`
+on and off (2 cases, gated at line 122). Proxy, which has no matcher, runs for the `/_next/image`
+request itself, as the documentation says it runs for every request; upstream records that on Vercel
+it runs only for the image service's fetch of the source.
+
+### Runtime logs read with Vercel's CLI
+
+`otel-middleware-trace` (each of its cases that runs: 30, with 6 skipped), `otel-span-end` (6 of 8)
+and `on-request-error-render-scope` (4 of 4). When deployed, each reads what the application wrote
+to its console from the deployment's runtime logs, which the harness reads with `vercel logs`
+([`getRuntimeLogs`](https://github.com/vercel/next.js/blob/62f94d4a9a8fc30e79a6295413cfeba462ab75ac/test/lib/next-modes/next-deploy.ts#L1295-L1307)).
+For a deployment made by a deploy script, as both targets' are, it throws instead: "Runtime logs are
+only available for deployments made or inspected with the Vercel CLI (not with
+NEXT_TEST_DEPLOY_SCRIPT_PATH)." So the spans, metrics and error reports the cases check never reach
+them, and the cases say nothing of what the application wrote.
+
+`otel-span-end` and `on-request-error-render-scope` fail with that error, thrown first at line 1305
+of `next-deploy.ts`, and the judge reads nothing else. `otel-middleware-trace` reads its spans through
+[`otel-span-capture.ts`](https://github.com/vercel/next.js/blob/62f94d4a9a8fc30e79a6295413cfeba462ab75ac/test/lib/otel-span-capture.ts),
+which polls the logs for six minutes and keeps each failed read: the judge reads only a capture that
+caught nothing, every poll of which failed with that error. `otel-span-end`'s other 2 cases, the
+clock's without Partial Prefetching, read no logs, and pass.
+
+### Instrumentation in one global
+
+`inject-instrumentation` (3 of its cases), on both targets: the Edge probe, its middleware, receives
+the injected registrations twice, the Node.js runtime's ahead of its own. One server answers
+middleware and routes in one global, so both runtimes' hooks add up; `next start` and Vercel give
+Edge a global of its own (as with
+[Instrumentation registered per Function](#instrumentation-registered-per-function)). The judge reads
+only that diff, thrown at lines 117, 146 and 177.
+
+### Compression at Cloudflare's edge
+
+`compression` (5 of 5), on `cloudflare`. Each case asks for `accept-encoding: gzip` over raw HTTP and
+expects the response gzipped. In production Cloudflare compresses at its edge, in front of the
+Worker; the local stack serves the Worker with no such edge, and `content-encoding` is missing at
+each case's first assertion of it (lines 27, 37, 51, 65 and 76). The judge reads only that header
+missing at those lines. Read so by a decision of 2026-12-09, for `cloudflare` alone: on `node` the
+cases are not read, since `upwind start` is to compress as `next start` does.
+
+### Not read at 16.5.0
+
+These also failed in both runs, and a failure of any of them fails its shard:
+
+- `full-segment-emission` (4 of its cases), `metadata-streaming-cache-components-wildcard-bots`
+  (1), `docs-route-selection`'s `images.path` case (1) and `proxy-link-header-cache-revalidation`
+  (1), on both targets.
+- `revalidation-sync-io` (2 of 3), on both targets: to be fixed in this adapter.
+- `compression` (5), on `node`: see [above](#compression-at-cloudflares-edge).
+- On `cloudflare`: `metadata-streaming-cache-components-custom-bots` (1, a bot pattern too long for
+  the deployment's matcher), and `prerender-native-module` (3) and `turbopack-reports` (1), refused at
+  build.
 
 ## Next.js 16.4.6
 

@@ -4,7 +4,7 @@ import type {
   StaticFileAssetPrefix,
   StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import { HEADER_RULES_AFTER_HEADER } from '@stayingupwind/core/paas';
+import { HEADER_RULES_AFTER_HEADER, layLinkAhead } from '@stayingupwind/core/paas';
 import {
   HOP_BY_HOP_HEADERS,
   PASSTHROUGH_RESPONSE_HEADER_DENYLIST,
@@ -16,6 +16,7 @@ import {
 import { nominatedBy, statusAllowsLength } from './responses.ts';
 
 const SET_COOKIE_HEADER = 'set-cookie';
+const LINK_HEADER = 'link';
 const CONNECTION_HEADER = 'connection';
 const CONTENT_LENGTH_HEADER = 'content-length';
 /** What follows the asset prefix in the path a file of the build's `_next` is asked for by. */
@@ -255,7 +256,7 @@ const LOCATION_HEADER = 'location';
 interface ConfiguredAnswerContext {
   readonly forwarding: PassthroughResponseContext;
   readonly request: Pick<Request, 'method'>;
-  readonly later?: ReadonlySet<string> | undefined;
+  readonly standing?: ReadonlySet<string> | undefined;
 }
 
 /** Remove actual field names, never malformed Connection options, from a stable list. */
@@ -266,13 +267,24 @@ function removeNominatedFields(headers: Headers, nominated: ReadonlySet<string> 
   }
 }
 
-/** Set an already-filtered deferred field; cookies accumulate beside the answer's own. */
+/**
+ * Set an already-filtered deferred field; cookies accumulate beside the answer's own, and a `Link`
+ * goes ahead of it.
+ */
 function layDeferredField(
   headers: Headers,
   name: string,
   value: string,
   scope: PassthroughResponseContext,
 ): void {
+  if (name === LINK_HEADER) {
+    try {
+      layLinkAhead(headers, value);
+    } catch {
+      // Not a header value, on this request: left off.
+    }
+    return;
+  }
   if (name !== SET_COOKIE_HEADER) {
     setConfigured(headers, name, value, scope);
     return;
@@ -293,7 +305,8 @@ function layDeferredField(
  * The Function's and the rules' `Connection` options apply before middleware is merged: the
  * runtime would have laid the rules before forwarding removed the one hop's fields. A HEAD's
  * configured length is kept under the same status policy as an ordinary forwarded answer. A
- * field routing set later (`context.later`) keeps its value above these earlier rules; a later
+ * field that stands over these rules (`context.standing`) keeps its value: one routing set later,
+ * or another origin's own on its answer to an external rewrite (`standingOnProxied`). A later
  * Connection replaces the earlier Connection before its nominations are considered.
  *
  * The Function leaves off only the rules that set headers. Its redirects ahead of the middleware
@@ -308,16 +321,16 @@ export function layConfiguredOver(
   answer: Response,
   context: ConfiguredAnswerContext,
 ): void {
-  const { later } = context;
+  const { standing } = context;
   const connection =
-    later?.has(CONNECTION_HEADER) === true ? undefined : configured.headers[CONNECTION_HEADER];
+    standing?.has(CONNECTION_HEADER) === true ? undefined : configured.headers[CONNECTION_HEADER];
   const nominated = nominatedBy(answer.headers, connection);
   if (connection !== undefined) {
     removeNominatedFields(headers, nominated);
   }
   const scope = context.forwarding;
   for (const [name, value] of Object.entries(configured.headers)) {
-    if (later?.has(name) === true) continue;
+    if (standing?.has(name) === true) continue;
     const length =
       name === CONTENT_LENGTH_HEADER &&
       context.request.method === 'HEAD' &&

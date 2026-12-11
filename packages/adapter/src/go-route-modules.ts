@@ -97,9 +97,9 @@ export async function collectWorkerEntrypoints(
   const middleware = outputs.middleware;
   let goProxy: GoProxyModule | undefined;
   if (middleware?.runtime === 'go') {
-    if (!['16.5.0', '16.5.0-rc.5', '16.5.0-rc.6'].includes(ctx.nextVersion)) {
+    if (!['16.5.0', '16.5.0-rc.5', '16.5.0-rc.6', '16.5.1'].includes(ctx.nextVersion)) {
       throw new Error(
-        `@stayingupwind/adapter: Go Proxy requires Next.js 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found ${ctx.nextVersion}`,
+        `@stayingupwind/adapter: Go Proxy requires Next.js 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found ${ctx.nextVersion}`,
       );
     }
     const built = await buildGoModules({ routes: [], proxy: middleware }, ctx, outDir);

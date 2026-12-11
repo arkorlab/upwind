@@ -1774,6 +1774,8 @@ interface StackOptions {
   readonly dynamicRoutes?: readonly DynamicRoute[];
   /** The agents the build's `next.config` sends blocking metadata to (`htmlLimitedBots`). */
   readonly htmlLimitedBots?: string;
+  /** Whether the build leaves those agents to the stored document (`htmlLimitedBotPrerenders`). */
+  readonly htmlLimitedBotPrerenders?: boolean;
   /** The headers the build's `next.config` sets, as a deploy carries its rules. */
   readonly headerRules?: readonly HeaderRule[];
   /** The deployment's id, as its documents name it (Skew Protection's `?dpl=`). */
@@ -1811,6 +1813,7 @@ type HeldOtherwise = {
       | 'spelledPrefix'
       | 'htmlLimitedBots'
       | 'crawlersStreamed'
+      | 'htmlLimitedBotPrerenders'
       | 'cache'
   ]?: ProjectManifest[Field] | undefined;
 } & { readonly routes?: ProjectManifest['routes'] };
@@ -1885,6 +1888,7 @@ function builtFor(
       ...built.config,
       ...(options.assetPrefix !== undefined && { assetPrefix: options.assetPrefix }),
       ...(options.htmlLimitedBots !== undefined && { htmlLimitedBots: options.htmlLimitedBots }),
+      ...(options.htmlLimitedBotPrerenders === true && { htmlLimitedBotPrerenders: true }),
       ...(options.trailingSlash === true && { trailingSlash: true }),
       ...(options.i18n !== undefined && {
         i18n: { defaultLocale: options.i18n.defaultLocale, locales: [...options.i18n.locales] },
@@ -1943,6 +1947,7 @@ function stackOf(
     ...(bundle.config.htmlLimitedBots !== undefined && {
       htmlLimitedBots: bundle.config.htmlLimitedBots,
     }),
+    ...(bundle.config.htmlLimitedBotPrerenders === true && { htmlLimitedBotPrerenders: true }),
     ...(held.some((route) => route.pagesData !== undefined) && {
       pagesDataUnder: { basePath: '', buildId: bundle.buildId },
     }),
@@ -7005,6 +7010,54 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
+    it('is the page its record held, where the regeneration the edge had made in the foreground failed', async () => {
+      const routes = [await routeOf('/', FRONT, { complete: true })];
+      regenerations.set('/', { entry: await entryOf('/', '/'), route: '/', member: false });
+      // What the Function answers where the render failed: the page the record held, kept, and
+      // marked stale; and where it had none to keep, its error.
+      const answered = (status: number, cache: Record<string, string>): Answer => {
+        return {
+          status,
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'private, no-store',
+            'x-arkor-edge': 'passthrough;reason=regenerate;m=0000;policy=default;scope=dpl_site',
+            ...cache,
+          },
+          body: `${FRONT}${REST}`,
+        };
+      };
+      answers.set('/', answered(200, { 'x-nextjs-cache': 'STALE' }));
+      const kept = await checkStack(stackOf(routes, {}));
+      answers.set('/', answered(500, {}));
+      const failed = await checkStack(stackOf(routes, {}));
+
+      expect(kept).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+      expect(failed.failures).toStrictEqual([{ path: '/', reason: 'answered 500' }]);
+    });
+
+    it('is the page its record held kept from every cache, under a rule that lets caches keep the route', async () => {
+      const routes = [await routeOf('/', FRONT, { complete: true })];
+      regenerations.set('/', { entry: await entryOf('/', '/'), route: '/', member: false });
+      const shared: HeaderRule = {
+        sourceRegex: '^/$',
+        headers: { 'cache-control': 'public, max-age=600' },
+      };
+      answers.set('/', {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          // As the edge keeps a page the Function kept, whatever the rule says.
+          'cache-control': 'private, no-store',
+          'x-nextjs-cache': 'STALE',
+          'x-arkor-edge': 'passthrough;reason=regenerate;m=0000;policy=default;scope=dpl_site',
+        },
+        body: `${FRONT}${REST}`,
+      });
+      const result = await checkStack(stackOf(routes, {}, { headerRules: [shared] }));
+
+      expect(result).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+    });
+
     it('is the not-found page a refresh found the page deleted with, where the edge regenerated it in the foreground', async () => {
       const routes = [await routeOf('/', FRONT, { complete: true })];
       regenerations.set('/', { entry: await entryOf('/', '/'), route: '/', member: false });
@@ -8509,6 +8562,54 @@ describe('what the check makes of the middleware', () => {
     /** The middleware's decision for `/about`: a rewrite onto the front page. */
     const ontoFront: OutgoingHttpHeaders = { 'x-middleware-rewrite': '/' };
 
+    /**
+     * On a build that leaves the list's agents to the stored document, the edge hands a bot on whole
+     * where the document it lands on went out without its metadata: here the front page's, which the
+     * middleware rewrote `/about`, whose own shell has its metadata, onto (CodeRabbit).
+     */
+    it('is skipped where the edge handed a bot on for the route the middleware rewrote it onto', async () => {
+      const routes = [
+        await routeOf('/', FRONT, { headers: { 'x-next-prelude-metadata': '0' } }),
+        await routeOf('/about', ABOUT),
+      ];
+      const handedOn: Answer = {
+        headers: { 'content-type': HTML, 'x-arkor-edge': 'passthrough;reason=bot;mw=hit' },
+        body: `${FRONT}${REST}`,
+      };
+      // The front page asked for as itself goes out as an ordinary visitor's: the check asks for it
+      // as no agent the list names (`sentBlockingMetadata`).
+      const composed = documentAnswer(FRONT, 'mw=hit;route=/');
+      answers.set('/', {
+        ...composed,
+        headers: { ...composed.headers, 'x-next-prelude-metadata': '0' },
+      });
+      answers.set('/about', handedOn);
+      decisions.set('/about', ontoFront);
+      const options = { htmlLimitedBots: '.', htmlLimitedBotPrerenders: true };
+      const result = await checkStack(stackOf(routes, {}, options));
+      // The front page's shell has its metadata: a bot's handoff is no landing the list explains.
+      const unmarked = [await routeOf('/', FRONT), await routeOf('/about', ABOUT)];
+      const failing = await checkStack(stackOf(unmarked, {}, options));
+      // A render the Function failed is a failure, whatever the edge handed it on for (Devin).
+      answers.set('/about', { ...handedOn, status: 500 });
+      const broken = await checkStack(stackOf(routes, {}, options));
+
+      expect(result.failures).toStrictEqual([]);
+      expect(result.skipped).toContainEqual({
+        path: '/about',
+        reason:
+          "handed on whole for an agent htmlLimitedBots names, as the route /'s shell went out without its metadata",
+      });
+      expect(failing.failures).toContainEqual({
+        path: '/about',
+        reason: expect.stringMatching(/not answered by the edge from its shell/u) as string,
+      });
+      expect(broken.failures).toContainEqual({
+        path: '/about',
+        reason: expect.stringMatching(/answered 500/u) as string,
+      });
+    });
+
     it("is skipped where the middleware rewrote it onto that route, as that route's", async () => {
       const routes = [await routeOf('/', FRONT), await routeOf('/about', ABOUT)];
       answers.set('/', documentAnswer(FRONT, 'mw=hit;route=/'));
@@ -9033,16 +9134,22 @@ describe('what the check makes of the middleware', () => {
       const result = await checkStack(
         stackOf([], files, {
           htmlLimitedBots: 'Chrome',
-          held: { cache: undefined, htmlLimitedBots: undefined, crawlersStreamed: true },
+          held: {
+            cache: undefined,
+            htmlLimitedBots: undefined,
+            crawlersStreamed: true,
+            htmlLimitedBotPrerenders: true,
+          },
         }),
       );
 
       expect(result.failures.map((failure) => failure.path)).toStrictEqual([
         'htmlLimitedBots',
         'crawlersStreamed',
+        'htmlLimitedBotPrerenders',
         'cache',
       ]);
-      expect(result.failures[2]?.reason).toBe(
+      expect(result.failures[3]?.reason).toBe(
         `held by the manifest the edge serves by with cache null, not the {"keySchemaVersion":${String(KEY_SCHEMA_VERSION)},"scopeId":"dpl_site"} a deploy derives from the build`,
       );
     });

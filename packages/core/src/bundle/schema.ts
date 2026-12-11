@@ -1,16 +1,11 @@
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '../cache/static-page-version.ts';
 import { cronsSchema } from '../cron/schema.ts';
 import { checkedImagesConfigSchema } from '../images/build.ts';
-import { runsBoundedHtmlLimitedBots } from '../request/blocking-metadata.ts';
-import {
-  runnableSourceRegexSchema,
-  unsafeRoutePatternReason,
-  unsafeSourcePatternReason,
-} from '../request/pattern-safety.ts';
+import { runnableSourceRegexSchema, unsafeRoutePatternReason } from '../request/pattern-safety.ts';
 import * as z from '../schema/index.ts';
-import { sourceRegexSchema } from '../util/regex-source.ts';
 import { forEachBlob } from './blob-references.ts';
 import { blobRefSchema } from './blob.ts';
+import { bypassConditionIssues } from './bypass-conditions.ts';
 import {
   documentRewriteHintSchema,
   rootRewriteHintSchema,
@@ -35,6 +30,7 @@ import { entrypointSchema, sourcePageSchema } from './entrypoint.ts';
 import {
   functionSchema,
   isNodeContainerFunction,
+  pythonFunctionsSchema,
   workerFunctionSchema,
 } from './function-contract.ts';
 import { gateIssues } from './gate-conditions.ts';
@@ -43,6 +39,8 @@ import {
   GO_PROXY_SPLIT_BUNDLE_VERSION,
   isGoProxyBundleVersion,
 } from './go-proxy-version.ts';
+import { htmlLimitedBotsSchema } from './html-limited-bots.ts';
+import { pythonIssues } from './python-issues.ts';
 import { workerClassIssues } from './worker-classes.ts';
 
 export { type BlobRef, blobRefSchema } from './blob.ts';
@@ -287,8 +285,21 @@ export const prerenderSchema = z.object({
   allowQuery: z.array(z.string()).optional(),
   /** The request headers an ISR render may see. Never part of a cache key. */
   allowHeader: z.array(z.string()).optional(),
-  /** Run by the edge against the visitor's headers on every request for the page, as a route's are. */
-  bypassFor: z.array(uploadedRouteHasSchema).optional(),
+  /**
+   * Run by the edge against the visitor's headers on every request for the page, as a route's are,
+   * and by the runtime before it answers from the prerender: any one holding, the page is rendered
+   * for the request instead.
+   *
+   * Asked of reads alone. A request of any other method is never served a prerender — the edge hands
+   * it to the Function before it looks a route up (`classifyByMethod`), and the runtime to the
+   * route's handler — so the condition on `POST` that Next.js 16.5 writes for an adapter that
+   * declares `supportsPrerenderMethodBypass` holds for none of them, and the adapter leaves it out
+   * rather than add a condition type a reader from before it would refuse (`carriedBypassFor`).
+   *
+   * Their patterns are held to what the edge may run with the whole bundle in hand
+   * (`bypassConditionIssues`): which of them it runs at all, the bundle's config says.
+   */
+  bypassFor: z.array(routeHasSchema).optional(),
   /** `false`: the route admits no parameters beyond the prerendered ones; recorded, not relied on. */
   parentFallbackMode: z.union([z.boolean(), z.null(), z.string()]).optional(),
   /** A partial fallback shell to be completed with its missing parameters in the background. */
@@ -370,23 +381,6 @@ export const cacheLifeProfileSchema = z.object({
 });
 export type CacheLifeProfile = z.infer<typeof cacheLifeProfileSchema>;
 
-const htmlLimitedBotsSchema = z.union([
-  z.literal(''),
-  sourceRegexSchema.superRefine((pattern, ctx) => {
-    const reason = unsafeSourcePatternReason(pattern, ['i']);
-    if (reason !== undefined) {
-      ctx.addIssue({ code: 'custom', message: `unusable pattern: ${reason}` });
-      return;
-    }
-    if (!runsBoundedHtmlLimitedBots(pattern)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'htmlLimitedBots pattern exceeds bounded User-Agent evaluation cost',
-      });
-    }
-  }),
-]);
-
 /** The subset of `next.config` the runtime and the edge need at request time. */
 export const bundleConfigSchema = z.looseObject({
   basePath: z.string(),
@@ -407,6 +401,15 @@ export const bundleConfigSchema = z.looseObject({
    * judge them by (`ProjectManifest.htmlLimitedBots`).
    */
   htmlLimitedBots: htmlLimitedBotsSchema.optional(),
+  /**
+   * Whether Next.js left the user-agent condition out of its App Router pages' prerenders
+   * (`supportsHtmlLimitedBotPrerenders`, 16.5): a visitor `htmlLimitedBots` names is then served
+   * the stored document like anyone else, unless that document went out without its metadata
+   * (`x-next-prelude-metadata: 0`), and only then is the page rendered whole for it. Absent from a
+   * build that kept the condition, whose Function renders a partially prerendered page whole for
+   * every such visitor, as it always has.
+   */
+  htmlLimitedBotPrerenders: z.literal(true).optional(),
   poweredByHeader: z.boolean(),
   i18n: i18nSchema.nullable().optional(),
   /** What `/_next/image` enforces; absent when the build left `next/image` unoptimized. */
@@ -541,6 +544,12 @@ const bundleSchema = z.object({
     workflow: workerFunctionSchema.optional(),
     durableObjects: durableObjectFunctionsSchema.optional(),
     cloudflareWorkflows: durableObjectFunctionsSchema.optional(),
+    /**
+     * Present exactly when an entrypoint is a Python route's (`runtime: 'python'`): what answers
+     * those routes. No version of its own: a reader that knows nothing of Python refuses the
+     * entrypoints' runtime before it could drop this.
+     */
+    python: pythonFunctionsSchema.optional(),
   }),
 });
 export type DeploymentBundle = z.infer<typeof bundleSchema>;
@@ -674,6 +683,11 @@ export const deploymentBundleSchema = bundleSchema
     }
   })
   .superRefine((bundle, ctx) => {
+    for (const { message, path } of bypassConditionIssues(bundle)) {
+      ctx.addIssue({ code: 'custom', message, path });
+    }
+  })
+  .superRefine((bundle, ctx) => {
     for (const message of gateIssues(bundle)) {
       ctx.addIssue({ code: 'custom', message, path: ['gates'] });
     }
@@ -712,6 +726,7 @@ export const deploymentBundleSchema = bundleSchema
   })
   .superRefine((bundle, ctx) => {
     for (const message of workerClassIssues(bundle)) ctx.addIssue({ code: 'custom', message });
+    for (const message of pythonIssues(bundle)) ctx.addIssue({ code: 'custom', message });
   })
   .superRefine((bundle, ctx) => {
     const native = [bundle.functions.app, ...Object.values(bundle.functions.split ?? {})].some(

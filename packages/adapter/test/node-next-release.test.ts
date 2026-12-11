@@ -8,10 +8,12 @@ import { describe, expect, it } from 'vitest';
 import { isReviewedFrameworkSource } from '../src/node-manifest-framework.ts';
 import {
   isForeignReleaseSource,
+  isReleasePath,
   isReleaseSource,
   NATIVE_NEXT_RELEASES,
   nativeNextReleaseAt,
   nativeNextReleaseOf,
+  type NativeNextRelease,
 } from '../src/node-next-release.ts';
 
 const require = createRequire(import.meta.url);
@@ -20,20 +22,71 @@ const INSTALLED = [
   { version: '16.4.3', root: path.dirname(require.resolve('next-16-4-3/package.json')) },
   { version: '16.4.4', root: path.dirname(require.resolve('next-16-4-4/package.json')) },
   { version: '16.4.5', root: path.dirname(require.resolve('next-16-4-5/package.json')) },
+  { version: '16.4.6', root: path.dirname(require.resolve('next-16-4-6/package.json')) },
+  { version: '16.5.0', root: path.dirname(require.resolve('next-16-5-0/package.json')) },
+  { version: '16.5.1', root: path.dirname(require.resolve('next-16-5-1/package.json')) },
 ] as const;
-/** Reviewed sources the two releases publish with the same bytes. */
+/** Reviewed sources every release publishes with the same bytes. */
 const SHARED = [
   'dist/server/route-modules/app-page/module.compiled.js',
-  'dist/server/route-modules/app-page/module.js',
   'dist/server/route-modules/app-route/module.compiled.js',
-  'dist/server/route-modules/app-route/module.js',
   'dist/server/load-components.js',
   'dist/server/route-modules/pages-api/module.compiled.js',
   'dist/server/route-modules/pages-api/module.js',
   'dist/server/route-modules/pages/module.compiled.js',
   'dist/server/route-modules/pages/module.js',
-  'dist/server/route-modules/route-module.js',
 ];
+/**
+ * Sources 16.4.3 to 16.4.6 publish alike and 16.5.0 anew, which each release now pins; 16.5.1
+ * publishes them as 16.5.0 does.
+ */
+const LATER = [
+  'dist/build/templates/app-route.js',
+  'dist/build/templates/pages-api.js',
+  'dist/server/load-manifest.external.js',
+  'dist/server/route-kind.js',
+  'dist/server/route-modules/app-page/module.js',
+  'dist/server/route-modules/app-route/module.js',
+  'dist/server/route-modules/route-module.js',
+  'dist/server/route-modules/pages/pages-handler.js',
+] as const;
+/**
+ * The fixed dependencies each guard qualifies by their bytes alone, which every release from 16.4.4
+ * publishes alike (`node-jwt-compiler-profiles.ts`, `node-ws-loader-proof.ts`,
+ * `node-next-require-hook-proof.ts`).
+ */
+const GUARDED = {
+  'dist/compiled/fast-jwt/index.js':
+    '8cc4cea3ed6b85a6771a2546bbb88dcd1ca21e6061d89057728d3da4ecccfabf',
+  'dist/compiled/ws/index.js': 'af354cb13a11abe910cdbcb70943cb450b01b24f322026ae3f88d428d148395d',
+  'dist/server/require-hook.js': 'e82f0ceba88d025c725ea3062974ad9d7a54a892df8c34a525cb129202387db8',
+} as const;
+
+const RUNTIME = 'dist/compiled/next-server/';
+/** The App Router page runtimes, which embed the release's version string. */
+const PAGE_RUNTIMES = [
+  'app-page-experimental',
+  'app-page-turbo-experimental',
+  'app-page-turbo',
+  'app-page',
+] as const;
+
+function releaseOf(version: string) {
+  const found = NATIVE_NEXT_RELEASES.find((candidate) => candidate.version === version);
+  if (found === undefined) throw new Error(`Expected Next.js ${version} among the releases`);
+  return found;
+}
+
+/** Whether `release` takes `other`'s bytes of `relative` as its own. */
+function ownSource(release: NativeNextRelease, relative: string, other: NativeNextRelease) {
+  return !isForeignReleaseSource(release, relative, other.source(relative) ?? '');
+}
+
+/** How often a file names 16.5.0 and 16.5.1. */
+function versionCounts(root: string, relative: string): readonly number[] {
+  const text = readFileSync(path.join(root, relative), 'utf8');
+  return [text.split('16.5.0').length - 1, text.split('16.5.1').length - 1];
+}
 
 function sha256(file: string): string {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -58,7 +111,7 @@ describe('the Next.js releases the native Node path qualifies', () => {
 
       expect(release?.packageJsonSha256).toBe(sha256(path.join(root, 'package.json')));
       expect(nativeNextReleaseAt(root)).toBe(release);
-      expect(sources).toHaveLength(13);
+      expect(sources).toHaveLength(21);
       expect(sources.filter(({ expected, actual }) => expected !== actual)).toStrictEqual([]);
       expect(shared).toStrictEqual([]);
     },
@@ -90,6 +143,28 @@ describe('the Next.js releases the native Node path qualifies', () => {
     expect(nativeNextReleaseOf(previous!.packageJsonSha256, '16.4.5')).toBeUndefined();
   });
 
+  it('takes the sources 16.4.6 publishes as 16.4.5 does as either one’s own', () => {
+    const previous = NATIVE_NEXT_RELEASES.find(({ version }) => version === '16.4.5');
+    const latest = NATIVE_NEXT_RELEASES.find(({ version }) => version === '16.4.6');
+    const template = 'dist/build/templates/app-page-runtime.js';
+    const pages = 'dist/compiled/next-server/pages.runtime.prod.js';
+    const appRoute = 'dist/compiled/next-server/app-route.runtime.prod.js';
+
+    // 16.4.6 publishes the page template and the Pages runtimes as 16.4.5 does, and the App
+    // Router ones anew: its header change reaches only those.
+    expect([previous?.version, latest?.version]).toStrictEqual(['16.4.5', '16.4.6']);
+
+    for (const shared of [template, pages]) {
+      expect(latest?.source(shared)).toBe(previous?.source(shared));
+      expect(isForeignReleaseSource(latest!, shared, previous?.source(shared) ?? '')).toBe(false);
+    }
+
+    expect(latest?.source(appRoute)).not.toBe(previous?.source(appRoute));
+    expect(isForeignReleaseSource(latest!, appRoute, previous?.source(appRoute) ?? '')).toBe(true);
+    expect(nativeNextReleaseOf(latest!.packageJsonSha256, '16.4.6')).toBe(latest);
+    expect(nativeNextReleaseOf(previous!.packageJsonSha256, '16.4.6')).toBeUndefined();
+  });
+
   it('keeps every release pin immutable to the code that imports it', () => {
     const [older] = NATIVE_NEXT_RELEASES;
     const runtime = 'dist/compiled/next-server/pages-turbo.runtime.prod.js';
@@ -105,6 +180,108 @@ describe('the Next.js releases the native Node path qualifies', () => {
     }).toThrow(TypeError);
     expect(older?.source(runtime)).toBe(pinned);
   });
+
+  it('pins the sources 16.5.0 changed for each release, and 16.4.3 to 16.4.6 alike', () => {
+    const latest = releaseOf('16.5.0');
+    const earlier = NATIVE_NEXT_RELEASES.filter(({ version }) => version.startsWith('16.4.'));
+
+    expect(earlier.map(({ version }) => version)).toStrictEqual([
+      '16.4.3',
+      '16.4.4',
+      '16.4.5',
+      '16.4.6',
+    ]);
+
+    for (const relative of LATER) {
+      const shared = earlier[0]?.source(relative);
+
+      expect(isReleasePath(relative)).toBe(true);
+      expect(earlier.map((candidate) => candidate.source(relative))).toStrictEqual(
+        earlier.map(() => shared),
+      );
+      expect(latest.source(relative)).not.toBe(shared);
+      expect(isForeignReleaseSource(latest, relative, shared ?? '')).toBe(true);
+      expect(isForeignReleaseSource(earlier[0]!, relative, latest.source(relative) ?? '')).toBe(
+        true,
+      );
+    }
+
+    expect(nativeNextReleaseOf(latest.packageJsonSha256, '16.5.0')).toBe(latest);
+    expect(nativeNextReleaseOf(latest.packageJsonSha256, '16.4.6')).toBeUndefined();
+  });
+
+  it('takes the sources 16.5.1 publishes as 16.5.0 does as either one’s own', () => {
+    const previous = releaseOf('16.5.0');
+    const latest = releaseOf('16.5.1');
+    const appPage: readonly string[] = PAGE_RUNTIMES.map(
+      (name) => `${RUNTIME}${name}.runtime.prod.js`,
+    );
+    const alike = latest.sources
+      .map(([relative]) => relative)
+      .filter((relative) => !appPage.includes(relative));
+
+    // 16.5.1 changes no reviewed source but the four App Router page runtimes, each of which
+    // embeds the release's version string; every other one, `LATER` among them, is 16.5.0's bytes.
+    expect(NATIVE_NEXT_RELEASES.at(-1)).toBe(latest);
+    expect([alike.length, LATER.filter((relative) => !alike.includes(relative))]).toStrictEqual([
+      17,
+      [],
+    ]);
+    expect(
+      alike.filter((relative) => {
+        return (
+          latest.source(relative) !== previous.source(relative) ||
+          !ownSource(latest, relative, previous)
+        );
+      }),
+    ).toStrictEqual([]);
+    expect(
+      appPage.map((relative) => {
+        return [
+          latest.source(relative) === previous.source(relative),
+          ownSource(latest, relative, previous),
+          ownSource(previous, relative, latest),
+        ];
+      }),
+    ).toStrictEqual(appPage.map(() => [false, false, false]));
+    expect([
+      nativeNextReleaseOf(latest.packageJsonSha256, '16.5.1'),
+      nativeNextReleaseOf(previous.packageJsonSha256, '16.5.1'),
+      nativeNextReleaseOf(latest.packageJsonSha256, '16.5.0'),
+    ]).toStrictEqual([latest, undefined, undefined]);
+  });
+
+  it('finds the published 16.5.1 App Router page runtimes to be 16.5.0’s but for the version', () => {
+    const [previous, latest] = INSTALLED.slice(-2);
+
+    expect([previous?.version, latest?.version]).toStrictEqual(['16.5.0', '16.5.1']);
+
+    for (const name of PAGE_RUNTIMES) {
+      const relative = `${RUNTIME}${name}.runtime.prod.js`;
+      const before = readFileSync(path.join(previous!.root, relative), 'utf8');
+      const after = readFileSync(path.join(latest!.root, relative), 'utf8');
+
+      expect([
+        versionCounts(previous!.root, relative),
+        versionCounts(latest!.root, relative),
+      ]).toStrictEqual([
+        [2, 0],
+        [0, 2],
+      ]);
+      expect(after.replaceAll('16.5.1', '16.5.0')).toBe(before);
+    }
+  });
+
+  it.each(INSTALLED.filter(({ version }) => version !== '16.4.3'))(
+    'publishes in $version the fast-jwt, ws and require hook bytes the guards qualify',
+    ({ root }) => {
+      const actual = Object.fromEntries(
+        Object.keys(GUARDED).map((relative) => [relative, sha256(path.join(root, relative))]),
+      );
+
+      expect(actual).toStrictEqual(GUARDED);
+    },
+  );
 
   it('names a release by its exact package bytes and version together', () => {
     const [older, newer] = NATIVE_NEXT_RELEASES;

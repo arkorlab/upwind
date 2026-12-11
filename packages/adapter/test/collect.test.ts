@@ -6,11 +6,12 @@ import type { Route, Routing, StaticFile } from '@stayingupwind/core/bundle';
 import type { AdapterOutput } from 'next';
 import type { RenderingMode } from 'next/dist/build/rendering-mode.js';
 import { AdapterOutputType } from 'next/dist/shared/lib/constants.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
 import { bundleConfig } from '../src/bundle-config.ts';
 import { carriedBypassFor } from '../src/bypass-for.ts';
+import { botPrerendersOf } from '../src/capabilities.ts';
 import {
   type BuildContext,
   collectEntrypoints,
@@ -136,6 +137,14 @@ function group(pathnames: readonly string[], sourceRoute = '/r'): Outputs['prere
       ...(index === 0 && { routeType: 'page', response: 'complete', compute: 'static' }),
     });
   });
+}
+
+/** `built`, each output bypassed on `bypassFor` as the build wrote it. */
+function bypassedOn(
+  built: Outputs['prerenders'],
+  bypassFor: NonNullable<PrerenderOutput['config']['bypassFor']>,
+): Outputs['prerenders'] {
+  return built.map((output) => ({ ...output, config: { ...output.config, bypassFor } }));
 }
 
 describe('collectEntrypoints', () => {
@@ -473,17 +482,31 @@ describe('carriedBypassFor', () => {
     ];
 
     expect(carriedBypassFor(conditions)).toStrictEqual(conditions);
-    expect(carriedBypassFor([])).toStrictEqual([]);
   });
 
-  // Next.js 16.5 writes one only for an adapter that declares `supportsPrerenderMethodBypass`.
-  it('refuses a condition on the request method, which no route condition can stand for', () => {
-    const conditions = [
-      { type: 'method' as const, value: 'POST' },
-      { type: 'cookie' as const, key: '__prerender_bypass', value: 'token' },
-    ];
+  it('carries nothing where the build wrote nothing', () => {
+    expect(carriedBypassFor(undefined)).toBeUndefined();
+    expect(carriedBypassFor([])).toBeUndefined();
+  });
 
-    expect(() => carriedBypassFor(conditions)).toThrow(/POST method/u);
+  /**
+   * Next.js 16.5 writes one for an adapter that declares `supportsPrerenderMethodBypass`, as this one
+   * does. No prerender is served to a request of a method but `GET` and `HEAD`, so a condition on
+   * another holds for nothing a prerender's conditions are asked of, and the bundle leaves it out.
+   */
+  it('leaves out a condition on a method no prerender is served for', () => {
+    const cookie = { type: 'cookie' as const, key: '__prerender_bypass', value: 'token' };
+
+    expect(carriedBypassFor([{ type: 'method', value: 'POST' }, cookie])).toStrictEqual([cookie]);
+    expect(carriedBypassFor([{ type: 'method', value: 'post' }])).toBeUndefined();
+    expect(carriedBypassFor([{ type: 'method', value: 'DELETE' }])).toBeUndefined();
+  });
+
+  /** One on a read would bypass the prerender for every request it is served to. */
+  it.each(['GET', 'HEAD', 'get', 'Head'])('refuses a condition on %s, a read', (method) => {
+    expect(() => carriedBypassFor([{ type: 'method', value: method }])).toThrow(
+      `the ${method} method`,
+    );
   });
 });
 
@@ -583,6 +606,44 @@ describe('collectPrerenders', () => {
     expect(prerenders[0]).not.toHaveProperty('body');
     expect(prerenders[0]).not.toHaveProperty('postponed');
     expect(shipped).toStrictEqual([]);
+  });
+
+  /**
+   * What Next.js 16.5 writes for an adapter that declares `supportsPrerenderMethodBypass`: an App
+   * Router page's document and payload bypassed on `POST` in place of a Server Action's header and
+   * a multipart body, beside the user-agent condition a partially prerendered page has. A route
+   * handler's keeps the two. The bundle carries what is left, and nothing where nothing is.
+   */
+  it('carries what is left of a bypass on the method, and a route handler’s as written', async () => {
+    const post = { type: 'method' as const, value: 'POST' };
+    const userAgent = { type: 'header' as const, key: 'user-agent', value: '.*(?:Googlebot).*' };
+    const action = [
+      { type: 'header' as const, key: 'next-action' },
+      { type: 'header' as const, key: 'content-type', value: 'multipart/form-data;.*' },
+    ];
+    const page = bypassedOn(group(['/ppr', '/ppr.rsc'], '/ppr'), [post, userAgent]);
+    const finished = bypassedOn(group(['/static', '/static.rsc'], '/static'), [post]);
+    const handler = bypassedOn(
+      [prerender({ id: '/api', routeType: 'route', response: 'empty', compute: 'blocking' })],
+      action,
+    );
+
+    const { prerenders } = await collectPrerenders({
+      outputs: outputs({ prerenders: [...page, ...finished, ...handler] }),
+      blobs,
+      basePath: '',
+      rsc,
+    });
+
+    expect(prerenders.map((entry) => [entry.pathname, entry.bypassFor])).toStrictEqual([
+      ['/ppr', [userAgent]],
+      ['/ppr.rsc', [userAgent]],
+      ['/static', undefined],
+      ['/static.rsc', undefined],
+      ['/api', action],
+    ]);
+    expect(prerenders[2]).not.toHaveProperty('bypassFor');
+    expect(prerenders[3]).not.toHaveProperty('bypassFor');
   });
 
   /**
@@ -1512,6 +1573,15 @@ describe('bundleConfig', () => {
     expect(configured(undefined)).toBeUndefined();
   });
 
+  /** Only where `onBuildComplete` found the build's routes leave the list's agents to the document. */
+  it('says the routes leave the list’s agents to the stored document only where they do', () => {
+    const config = { htmlLimitedBots: 'MyBot' } as unknown as BuildContext['config'];
+
+    expect(bundleConfig(config, undefined, true).htmlLimitedBotPrerenders).toBe(true);
+    expect(bundleConfig(config, undefined, false)).not.toHaveProperty('htmlLimitedBotPrerenders');
+    expect(bundleConfig(config, undefined)).not.toHaveProperty('htmlLimitedBotPrerenders');
+  });
+
   it('carries what /_next/image enforces, first', () => {
     const images = {
       path: '/_next/image',
@@ -1647,5 +1717,66 @@ describe('rewriteTargetFiles', () => {
       listed([{ source: '/docs/:path*', destination: 'https://example.com/$1' }]),
     ).toStrictEqual([]);
     expect(listed([])).toStrictEqual([]);
+  });
+});
+
+/**
+ * Whether the bundle says the build's routes leave the agents `htmlLimitedBots` names to the stored
+ * document: what `getCapabilities` answered of `supportsHtmlLimitedBotPrerenders`, held to the
+ * prerenders Next.js wrote. Where the two disagree, the routes are taken at their word.
+ */
+describe('botPrerendersOf', () => {
+  const LIST = 'MyBot|OtherBot';
+  const written = { type: 'header' as const, key: 'user-agent', value: `.*(?:${LIST}).*` };
+  const action = { type: 'header' as const, key: 'next-action' };
+  const config = { htmlLimitedBots: LIST } as unknown as BuildContext['config'];
+
+  function buildOf(prerenders: Outputs['prerenders']) {
+    return { config, nextVersion: '16.5.0', outputs: { prerenders } };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is true where it was declared and no prerender keeps the list’s condition', () => {
+    const post = { type: 'method' as const, value: 'POST' };
+    const page = bypassedOn(group(['/ppr', '/ppr.rsc'], '/ppr'), [post]);
+    const handlers = [prerender({ id: '/api', routeType: 'route' })];
+    const handler = bypassedOn(handlers, [action]);
+
+    expect(botPrerendersOf(true, buildOf([...page, ...handler]))).toBe(true);
+    expect(botPrerendersOf(true, buildOf([]))).toBe(true);
+  });
+
+  /** A release before 16.5 never asks, and one asked without Cache Components was told no. */
+  it('is false where it was not declared, whatever the prerenders say', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    const kept = bypassedOn(group(['/ppr']), [written]);
+
+    expect(botPrerendersOf(undefined, buildOf([]))).toBe(false);
+    expect(botPrerendersOf(false, buildOf([]))).toBe(false);
+    expect(botPrerendersOf(undefined, buildOf(kept))).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('is false, with a warning, where it was declared and a prerender keeps the condition', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    const kept = bypassedOn(group(['/ppr', '/ppr.rsc'], '/ppr'), [written, action]);
+
+    expect(botPrerendersOf(true, buildOf(kept))).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('/ppr');
+  });
+
+  /** As 16.3 writes it, unwrapped, and as a build that records no list of its own writes any. */
+  it('finds the condition however Next.js wrote it', () => {
+    vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    const bare = bypassedOn(group(['/ppr']), [{ ...written, value: LIST }]);
+    const wrapped = bypassedOn(group(['/ppr']), [written]);
+    const unlisted = { config: {} as BuildContext['config'], nextVersion: '16.5.0' };
+
+    expect(botPrerendersOf(true, buildOf(bare))).toBe(false);
+    expect(botPrerendersOf(true, { ...unlisted, outputs: { prerenders: wrapped } })).toBe(false);
   });
 });

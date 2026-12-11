@@ -1,0 +1,207 @@
+'use client';
+
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+
+import { cx } from './cx.ts';
+import { Icon, type IconName } from './icon.tsx';
+import { useCopyFeedback } from './use-copy-feedback.ts';
+
+export interface PageActionsLabels {
+  readonly copyPage: string;
+  readonly copied: string;
+  readonly failed: string;
+  readonly moreActions: string;
+  readonly copyPageDescription: string;
+  readonly viewMarkdown: string;
+  readonly viewMarkdownDescription: string;
+  readonly openInClaude: string;
+  readonly openInChatGpt: string;
+  readonly openInDescription: string;
+  readonly llmsTxt: string;
+  readonly llmsTxtDescription: string;
+}
+
+/**
+ * "Copy page", and the other ways to hand a page to a model: the Markdown itself, a chat that
+ * starts by reading it, and the index of every page. Cloudflare's split button, in Arkor's
+ * secondary style.
+ *
+ * The Markdown is fetched when it is asked for rather than carried in the page: most readers never
+ * copy, and the page would otherwise carry its own text twice. The fetch is handed to the clipboard
+ * as a promise, which is what keeps Safari's user-activation window open across it.
+ */
+export function PageActions({
+  markdownPath,
+  pageUrl,
+  llmsPath,
+  labels,
+}: {
+  readonly markdownPath: string;
+  readonly pageUrl: string;
+  readonly llmsPath: string;
+  readonly labels: PageActionsLabels;
+}): ReactNode {
+  const { status, copy } = useCopyFeedback();
+  const [manualStatus, setManualStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    function onPointer(event: PointerEvent): void {
+      if (!(event.target instanceof Node) || root.current?.contains(event.target) !== true) {
+        setOpen(false);
+      }
+    }
+    function onKey(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    }
+    addEventListener('pointerdown', onPointer);
+    addEventListener('keydown', onKey);
+    return () => {
+      removeEventListener('pointerdown', onPointer);
+      removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (manualStatus === 'idle') {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setManualStatus('idle');
+    }, 2000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [manualStatus]);
+
+  function copyPage(): void {
+    setOpen(false);
+    const text = fetch(markdownPath).then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`${response.status}`);
+      }
+      return response.text();
+    });
+    if (typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function') {
+      const item = new ClipboardItem({
+        'text/plain': text.then((value) => new Blob([value], { type: 'text/plain' })),
+      });
+      navigator.clipboard.write([item]).then(
+        () => {
+          setManualStatus('copied');
+        },
+        () => {
+          setManualStatus('failed');
+        },
+      );
+      return;
+    }
+    text.then(copy, () => {
+      setManualStatus('failed');
+    });
+  }
+
+  const current = manualStatus === 'idle' ? status : manualStatus;
+  const word = { idle: labels.copyPage, copied: labels.copied, failed: labels.failed }[current];
+  const ask = `Read ${pageUrl} so I can ask questions about it.`;
+  const items: { icon: IconName; title: string; description: string; href: string }[] = [
+    {
+      icon: 'file-text',
+      title: labels.viewMarkdown,
+      description: labels.viewMarkdownDescription,
+      href: markdownPath,
+    },
+    {
+      icon: 'message-circle',
+      title: labels.openInClaude,
+      description: labels.openInDescription,
+      href: `https://claude.ai/new?q=${encodeURIComponent(ask)}`,
+    },
+    {
+      icon: 'message-circle',
+      title: labels.openInChatGpt,
+      description: labels.openInDescription,
+      href: `https://chatgpt.com/?hints=search&q=${encodeURIComponent(ask)}`,
+    },
+    {
+      icon: 'sparkles',
+      title: labels.llmsTxt,
+      description: labels.llmsTxtDescription,
+      href: llmsPath,
+    },
+  ];
+
+  const control =
+    'inline-flex h-8 items-center gap-ui-inline border-ui border-border bg-bg text-ui-label font-medium transition-colors hover:bg-subtle';
+  return (
+    <div ref={root} className="relative inline-flex">
+      <button type="button" onClick={copyPage} className={cx(control, 'rounded-l-ui px-3')}>
+        <Icon name={current === 'copied' ? 'check' : 'copy'} className="size-3.5" />
+        <span aria-live="polite">{word}</span>
+      </button>
+      <button
+        type="button"
+        aria-label={labels.moreActions}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => {
+          setOpen((value) => !value);
+        }}
+        className={cx(control, '-ml-px rounded-r-ui px-2')}
+      >
+        <Icon name="chevron-down" className="size-3.5" />
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label={labels.moreActions}
+          className="absolute top-full right-0 z-30 mt-1 w-72 rounded-ui border-ui border-line bg-bg p-1 shadow-lg"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={copyPage}
+            className="flex w-full items-start gap-ui-related rounded-inset px-2 py-2 text-left hover:bg-subtle"
+          >
+            <Icon name="copy" className="mt-0.5 size-4 text-muted" />
+            <span>
+              <span className="block text-ui-label font-medium">{labels.copyPage}</span>
+              <span className="block text-ui-caption text-muted">{labels.copyPageDescription}</span>
+            </span>
+          </button>
+          {items.map((item) => (
+            <a
+              key={item.title}
+              role="menuitem"
+              href={item.href}
+              {...(item.href.startsWith('http')
+                ? { target: '_blank', rel: 'noopener noreferrer' }
+                : {})}
+              onClick={() => {
+                setOpen(false);
+              }}
+              className="flex items-start gap-ui-related rounded-inset px-2 py-2 hover:bg-subtle"
+            >
+              <Icon name={item.icon} className="mt-0.5 size-4 text-muted" />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-ui-label font-medium">
+                  {item.title}
+                  {item.href.startsWith('http') ? (
+                    <Icon name="arrow-up-right" className="size-3 text-muted" />
+                  ) : null}
+                </span>
+                <span className="block text-ui-caption text-muted">{item.description}</span>
+              </span>
+            </a>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

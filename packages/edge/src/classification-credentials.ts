@@ -32,7 +32,7 @@ export const CLASSIFIED_HEADERS: ReadonlySet<string> = new Set([
 ]);
 export const STATIC_CLASSIFIED_HEADERS: ReadonlySet<string> = new Set(STATIC_PAGE_PRIVATE_HEADERS);
 /** How the internal headers it turns a request away for begin (`hasInternalDocumentHeader`). */
-export const CLASSIFIED_HEADER_PREFIXES: readonly string[] = ['x-middleware-', 'x-prerender-'];
+export const CLASSIFIED_HEADER_PREFIXES: readonly string[] = ['x-middleware-'];
 /**
  * The cookies it reads by name: draft mode's, Next.js's testing one, and the deployment a client is
  * pinned to. Not the edge's own (`EDGE_BYPASS_COOKIE`), which no application is handed whatever the

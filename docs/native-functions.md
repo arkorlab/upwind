@@ -44,7 +44,7 @@ is in a Pages Router route. Only the native loads are proved, by the same loader
 binary selection, ABI and digests as for any Node Function, and a Cloudflare platform import in the
 Function's own graph is refused. The shared-cache rewrites still apply; the instrumentation loader
 and the custom-cache guard are rewritten only over the reviewed bytes of the Next.js release the
-package is, 16.4.3, 16.4.4 or 16.4.5, and any other bytes at those paths are refused. The Turbopack selectors are left to the bootstrap's
+package is, 16.4.3 to 16.4.6, 16.5.0 or 16.5.1, and any other bytes at those paths are refused. The Turbopack selectors are left to the bootstrap's
 `TURBOPACK`. Such an artifact does not have the manifest-consumer and closure proofs, the JWT,
 WebSocket and environment initialization guards, or an alias proof for packages that only server
 chunks load: a missing package link shows when the route runs, not at build. A distDir that would be
@@ -67,15 +67,31 @@ Node ABI and Linux x64 glibc target before publishing it. Worker loader hooks, p
 and native shims are not applied to Node files. The existing shared cache and request runtime is
 retained through a Node transport, rather than replaced with an independent `next start` cache.
 
-The original Next.js manifest consumers and Turbopack runtime target Next.js 16.4.3, 16.4.4 and
-16.4.5. They publish the same reviewed sources but for the page template factory and the server
-runtimes, which are pinned for each release (`node-next-release.ts`), and a package holding another
-release's copy of one is refused; 16.4.5 publishes the Pages runtimes as 16.4.4 does. 16.4.4's and
-16.4.5's Turbopack runtime installs no leading strict factory table, which
-16.4.3's chunks may carry, so a chunk with one beside that runtime is refused. Each release has its
-own reviewed getHandler references (`node-manifest-handler-catalog.ts`), with and without server
-minification. Changed compiler or template shapes are refused until their source contracts are
-reviewed. A minified
+The original Next.js manifest consumers and Turbopack runtime target Next.js 16.4.3 to 16.4.6,
+16.5.0 and 16.5.1. Each release's page template factory and server runtimes are pinned for it
+(`node-next-release.ts`), and a package holding another release's copy of one is refused; 16.4.5
+publishes the Pages runtimes as 16.4.4 does, and 16.4.6 the page template factory and the Pages
+runtimes as 16.4.5 does. 16.4.3 to 16.4.6 publish every other reviewed source alike. 16.5.0
+publishes its own route module sources, Route Handler and Pages API templates, `RouteKind` enum,
+manifest evaluator and Pages handler, which are pinned the same way. Its `RouteKind` adds
+`APP_ROUTE_GO` before `IMAGE`, and its evaluator compiles a manifest as the body of a function
+instead of running it in a new context; each release's evaluator is permitted only its own one
+operation. 16.5.1 publishes every reviewed source as 16.5.0 does but the four App Router page
+runtimes, which differ only in the version string each embeds, and its Turbopack runtime is 16.5.0's.
+16.5.0's error inspection extension, which 16.5.1 publishes unchanged, hands Node's Module and
+process namespaces to SWC's wildcard interop helper, to ask `module.getSourceMapsSupport()` whether
+to patch error inspection.
+Only its exact published bytes in a `node_modules/next` package are proved
+(`node-next-error-inspect-proof.ts`): each of its two interop calls is tracked as the namespace it
+is handed, so a loader read or an escape of either namespace is still refused, and the same helper
+anywhere else receives the ordinary proof. The Turbopack runtime of 16.4.4 to 16.4.6 installs no leading strict factory table,
+which 16.4.3's, 16.5.0's and 16.5.1's chunks may carry, so a chunk with one beside that runtime is
+refused. Each release has its own reviewed getHandler references (`node-manifest-handler-catalog.ts`),
+with and without server minification, and a reference applies only to the release it was compiled
+with, where that release's handler is the one it pins: 16.5.1 publishes 16.5.0's handler, but
+16.5.0's references never apply to it. A Function whose Pages routes Turbopack compiles with a
+release that no reference applies to is refused, by a message naming the release. Changed compiler
+or template shapes are refused until their source contracts are reviewed. A minified
 CommonJS Pages factory can retain its original sloppy arrow function when its physical module
 mode and closed userland partition are proved alongside the protected template. This inspection
 does not insert a strict directive or change the shipped JavaScript. The adapter leaves the
@@ -121,7 +137,7 @@ The default shared cache and rendering paths remain available. This policy does 
 missing dependency with a stub or allow unresolved application imports.
 
 The fixed Next.js JWT dependency has a separate, source-reviewed initialization profile for each
-release: Next.js 16.4.3 compiles in jsonwebtoken, and 16.4.4 and 16.4.5 the same fast-jwt. The
+release: Next.js 16.4.3 compiles in jsonwebtoken, and 16.4.4 to 16.5.1 the same fast-jwt. The
 jsonwebtoken profile permits only its exact global-recovery compiler site. The fast-jwt profile
 permits no compiler site and only one `process.binding("buffer")` read, in its copy of
 safer-buffer, behind a `!o.kStringMaxLength` check. Node.js 24 and 26 define
@@ -170,8 +186,8 @@ refuse artifacts they cannot execute. These errors preserve the application's ru
 The dedicated Linux CI control compiles and executes a real N-API binary, creates the actual adapter
 artifact, starts its Node HTTP entry, and checks that independent Worker and Edge routes remain on
 Workers. A separate CI step verifies the pinned, unchanged native fixture of each supported Next.js
-release, 16.4.3, 16.4.4 and 16.4.5. It builds the fixture with the actual adapter and invokes its
-emitted Node entry on loopback, including `/blog/second` with `fallback: true`. The unchanged App
+release, 16.4.3 to 16.4.6, 16.5.0 and 16.5.1, from that release's own tree. It builds the fixture
+with the actual adapter and invokes its emitted Node entry on loopback, including `/blog/second` with `fallback: true`. The unchanged App
 Router fixture `test/e2e/app-dir/turbopack-reports` is built and invoked the same way. Its pages are
 prerendered, so the control adds one page rendered for each request, and checks that a route left
 on Workers is refused by the Node entry. This checks the artifact and Node transport; hosted cache

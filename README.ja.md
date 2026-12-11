@@ -4,9 +4,9 @@
 
 # Upwind
 
-**Next.js をセルフホストする標準の方法**
+**Next.js アプリを、自分の Cloudflare アカウントや、ふつうの Node.js サーバーで動かす。**
 
-いつもの `next build` のまま、Cloudflare にも Node にもデプロイ。書き換えもフォークもいりません。
+いつもの `next build` の出力を、そのまま持ち運べる 1 つのデプロイにまとめて配信します。Next.js のフォークも、アプリの書き換えもいりません。
 
 [![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#対応する-nextjs)
@@ -15,28 +15,53 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/ci.yaml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/ci.yaml)
 [![Next.js マトリクス](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/next-matrix.yaml?branch=main&label=Next.js%20matrix&logo=nextdotjs&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/next-matrix.yaml)
 
-[クイックスタート](#クイックスタート) · [デプロイ](#デプロイ) · [なぜ Upwind なのか](#なぜ-upwind-なのか) · [配信できるもの](#配信できるもの) · [パッケージ](#パッケージ) · [よくある質問](#よくある質問) · [stayingupwind.com](https://www.stayingupwind.com/ja)
+**[ドキュメント](https://www.stayingupwind.com/ja/docs)** · [クイックスタート](#クイックスタート) · [デプロイ](#デプロイ) · [配信できるもの](#配信できるもの) · [パッケージ](#パッケージ) · [よくある質問](#よくある質問)
 
 [English](README.md) · **日本語**
 
 </div>
 
+## 何に使うものか
+
+Next.js を Vercel にデプロイすると、何もしなくても動きます。どのページがただのファイルで、どのページにサーバーが要るのか、キャッシュをどこに置くのか、ミドルウェアをどう動かすのか――`next build` の出力を動くサイトに変える仕事を、Vercel が引き受けているからです。Vercel 以外で動かすには、この仕事をだれかが代わりにやる必要があります。**Upwind はその役目を担うツールです。** Next.js のフォークではなく、Next.js 公式の [Adapter API](https://nextjs.org/docs/app/api-reference/adapters) の上に作られています。
+
+こんなときに使います。
+
+- **Next.js アプリを、自分の Cloudflare アカウントの Workers で動かしたい。** データベース（D1）、キーバリューストア（KV）、オブジェクトストレージ（R2）も一緒に使えて、手元でも本番と同じように動きます。
+- **Next.js アプリを、自分で管理する Node.js サーバーで動かしたい。** ビルドは 1 つのディレクトリーにまとまり、どこへでもコピーして動かせます。
+- **他の人の Next.js アプリをホストする基盤を作りたい。** ビルド結果はバージョン付きの文書化された形式なので、`.next/` の中身を解析しなくても配信できます。
+
+ふだんの作業はほとんど変わりません。
+
+| 実行するコマンド                                     | 置き換えるもの    | 得られるもの                                                                                                                       |
+| ---------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm create upwind`                                 | `create-next-app` | Upwind の設定済みの、Tailwind 4 入り Next.js 16 アプリ                                                                             |
+| `upwind dev`                                         | `next dev`        | **プロジェクトの `next dev` そのもの**。Turbopack も HMR もそのままで、ローカルのストレージと `/__upwind` の状態ページが加わります |
+| `upwind build`                                       | `next build`      | **プロジェクトの `next build` そのもの**と、デプロイ全体をまとめた 1 つのフォルダー `.arkor/`                                      |
+| `upwind deploy`、またはホストが `.arkor/` を受け取る | `vercel deploy`   | 自分の Cloudflare アカウント、またはバンドルを配信するホストで動くアプリ                                                           |
+
+ページのコードが Upwind から何かを import する必要はありません（ストレージ用の SDK を使う場合を除きます）。やめるときも差分 1 つで元に戻せます。
+
 <a id="status"></a>
 
-**Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
+> [!NOTE]
+> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.4.0** で、使えるコマンドは `upwind dev` と `upwind build` です。`upwind preview`、`deploy`、`deployments`、`rollback`、`destroy`、`start` と、以下で紹介する機能のいくつかは `main` にあり、次のリリースで公開されます。どれが該当するかは[ドキュメント](https://www.stayingupwind.com/ja/docs/resources/release-status)に機能ごとに記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
 
-## Upwind とは
+> [!WARNING]
+> **0.4.0 には既知の問題が 2 つあります（どちらも `main` で修正済み）。** いま作成したプロジェクトには Next.js 16.5 がインストールされますが、0.4.0 のアダプターは 16.5 をビルドできません。`next` を `16.4.5` に固定してください。また、0.4.0 の `upwind dev` は起動直後に `failed to bridge Next cache module` で停止します。`dev` スクリプトを `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` にしてください。詳しくは[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)を参照してください。
 
-Upwind は、Next.js 公式の [Adapter API](https://nextjs.org/docs/app/api-reference/adapters) に沿ったオープンソースのアダプターと、ビルドしたアプリを配信するランタイムです。いつもの `next build` で、デプロイ用のバンドルを 1 つ生成します。バンドルには、ルーティングテーブル、内容のハッシュを名前にしたプリレンダー済みの出力と静的ファイル、アプリのコードを実行する Function が含まれます。アプリは通常の Next.js のままです。
+## 仕組み
+
+Upwind は、Next.js 公式の Adapter API に沿ったオープンソースのアダプターと、ビルドしたアプリを配信するランタイムです。いつもの `next build` で、デプロイ用のバンドルを 1 つ生成します。バンドルには、ルーティングテーブル、内容のハッシュを名前にしたプリレンダー済みの出力と静的ファイル、アプリのコードを実行する Function が含まれます。アプリは通常の Next.js のままです。
 
 開発時は、Upwind が開発サーバーと同じポートで待ち受けます。デプロイ先でエッジがプラットフォーム用のパスに応答するのと同じように、Upwind 専用の `/__upwind` には直接応答し、それ以外のリクエストを Next.js に渡します。
 
 - **`pnpm create upwind`** は、Tailwind 4 を導入し、Upwind のコマンドを設定した Next.js 16 アプリを作成します。依存パッケージのインストールと最初のコミットまで行います。テンプレートは 1 種類で、入力が必要なのは作成先だけです。
 - **`upwind dev`** は、プロジェクトの Next.js の開発サーバーを Upwind の背後で動かします。Turbopack、HMR、エラーオーバーレイはそのまま使えます。
 - **`upwind build`** は、アダプターを組み込んで通常の `next build` を実行し、`.arkor/` に `bundle.json`、内容のハッシュで識別するプリレンダー済みの出力と静的ファイルの blob、アプリを配信する Function を書き出します。Function は `app` と、`proxy.ts` または `middleware.ts` があれば `middleware` です。
-- **`upwind preview`** は、ビルドをデプロイ先と同じ構成（前段にエッジ、背後にランタイムキャッシュ）でローカルに配信します。ビルドもデプロイも行いません。
-- **`upwind deploy`** は、アプリをビルドし、[自分が管理する Cloudflare アカウント](#cloudflare-にデプロイする)にデプロイします。
-- **`upwind start`** は、`--target=node` でビルドしたアプリを[通常の Node.js サーバー](#nodejs-で動かす)として配信します。
+- **`upwind preview`**（次のリリース）は、ビルドをデプロイ先と同じ構成（前段にエッジ、背後にランタイムキャッシュ）でローカルに配信します。ビルドもデプロイも行いません。
+- **`upwind deploy`**（次のリリース）は、アプリをビルドし、[自分が管理する Cloudflare アカウント](#cloudflare-にデプロイする)にデプロイします。
+- **`upwind start`**（次のリリース）は、`--target=node` でビルドしたアプリを[通常の Node.js サーバー](#nodejs-で動かす)として配信します。
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
@@ -77,6 +102,19 @@ flowchart TB
 
 </details>
 
+## ドキュメント
+
+以下の内容はすべて、コピーできるコマンドと、作業をコーディングエージェントに任せるためのプロンプト付きで、**[stayingupwind.com/ja/docs](https://www.stayingupwind.com/ja/docs)** に詳しくまとめています（本文は英語です）。
+
+| まずはここから                                                                             | さらに詳しく                                                                         | 調べる                                                                         |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| [Upwind とは](https://www.stayingupwind.com/ja/docs/get-started/what-is-upwind)            | [仕組み](https://www.stayingupwind.com/ja/docs/concepts/how-it-works)                | [CLI](https://www.stayingupwind.com/ja/docs/reference/cli)                     |
+| [クイックスタート](https://www.stayingupwind.com/ja/docs/get-started/quick-start)          | [ビルドの出力](https://www.stayingupwind.com/ja/docs/concepts/build-output)          | [設定](https://www.stayingupwind.com/ja/docs/reference/configuration)          |
+| [既存のアプリに入れる](https://www.stayingupwind.com/ja/docs/get-started/existing-app)     | [ストレージとサービス](https://www.stayingupwind.com/ja/docs/storage/overview)       | [SDK](https://www.stayingupwind.com/ja/docs/reference/sdk)                     |
+| [コーディングエージェントと使う](https://www.stayingupwind.com/ja/docs/get-started/agents) | [Cloudflare にデプロイする](https://www.stayingupwind.com/ja/docs/deploy/cloudflare) | [リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status) |
+
+コーディングエージェントは、[`/llms.txt`](https://www.stayingupwind.com/llms.txt) からドキュメント全体を Markdown で読めます。
+
 ## クイックスタート
 
 **Node.js 24.10** 以降が必要です。以下では pnpm を使いますが、`create-upwind` は npm、Yarn、Bun でも利用できます（下記参照）。
@@ -88,11 +126,11 @@ pnpm dev
 ```
 
 ```console
-  upwind 0.4.0 dev
+  upwind 0.5.0 dev
   - Local:     http://localhost:3000
   - Internal:  http://localhost:3000/__upwind
 
-  ✓ Next.js 16.5.0 ready in 1127ms
+  ✓ Next.js 16.5.1 ready in 1127ms
 ```
 
 <http://localhost:3000> を開いて、`app/page.tsx` を編集してみてください。通常の Next.js の開発サーバーと同じように動作します。デプロイ用バンドルを生成するには、次のコマンドを実行してください。
@@ -101,7 +139,7 @@ pnpm dev
 pnpm build   # upwind build: アダプターを指定して next build を実行し、バンドルを生成
 ```
 
-エッジとランタイムキャッシュを組み合わせた、デプロイ先と同じ構成でバンドルをローカル実行するには、次のコマンドを使います。
+エッジとランタイムキャッシュを組み合わせた、デプロイ先と同じ構成でバンドルをローカル実行するには、次のコマンドを使います（次のリリースから。`upwind preview` と `preview` スクリプトは `main` にあり、0.4.0 には含まれません）。
 
 ```bash
 pnpm preview   # upwind preview: ビルド済みのバンドルを http://localhost:3000 で配信（再ビルドはしない）
@@ -187,7 +225,7 @@ Webpack を使うには、上の例のように `adapterPath` を設定し、`pn
 
 ## デプロイ
 
-ビルドの成果物は `.arkor/` という 1 つのディレクトリーです。Upwind で Cloudflare にデプロイするほか、Node.js サーバーとしてビルドすることも、ディレクトリーをホストに渡すこともできます。
+ビルドの成果物は `.arkor/` という 1 つのディレクトリーです。Upwind で Cloudflare にデプロイするほか、Node.js サーバーとしてビルドすることも、ディレクトリーをホストに渡すこともできます。前の 2 つは次のリリースで使えるようになります。手順・設定・フラグの詳細は[ドキュメント](https://www.stayingupwind.com/ja/docs/deploy/cloudflare)にあります。
 
 ### Cloudflare にデプロイする
 
@@ -277,26 +315,28 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ## 配信できるもの
 
-| 機能                                                                        | 補足                                                                                           |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| App Router: Server Components、ストリーミング、Server Actions               |                                                                                                |
-| Partial Prerendering、Cache Components                                      | シェルはストレージから、残りは Function から                                                   |
-| `"use cache"`、ISR、`revalidateTag` / `updateTag`、キャッシュされた `fetch` | ビルド時に指定したホストのキャッシュモジュールが保持（[キャッシュ](#キャッシュ)を参照）        |
-| 自作の `cacheHandler` / `cacheHandlers`                                     | Function に同梱（静的エクスポートは除く）                                                      |
-| Pages Router: `getStaticProps`、`getServerSideProps`、API ルート            | クライアントのルーターが要求する `_next/data` も                                               |
-| `proxy.ts` と、非推奨の `middleware.ts`                                     | 独立した Function にもなる                                                                     |
-| `export const runtime = 'edge'` のルート                                    | ビルド時の出力をそのまま配信するか、リクエストごとに全体をレンダリング                         |
-| `next/image`                                                                | エッジで最適化                                                                                 |
-| `next/og`                                                                   | 静的ルートではビルド時に、動的ルートでは Function で生成                                       |
-| WebAssembly                                                                 | アップロード時に 1 度だけコンパイル                                                            |
-| Rust Route Handler                                                          | Workers で `app/**/route.rs` を実行（[下記](#rust-route-handler)を参照）                       |
-| Go Route Handler（実験的）                                                  | WebAssembly にコンパイル（[下記](#go-route-handler)を参照）                                    |
-| Go Proxy（実験的）                                                          | 専用 Worker で実行。条件付き [matcher](#workers-で-go-proxy-を実行する) に対応                 |
-| `instrumentation.ts`、Draft Mode                                            |                                                                                                |
-| `basePath`、`trailingSlash`、`i18n`                                         |                                                                                                |
-| 静的エクスポート（`output: 'export'`）                                      | サーバー側の成果物を含まない、同じ形式のバンドル                                               |
-| cron ジョブ                                                                 | [`next.config` と同じディレクトリーで宣言](#定期実行)                                          |
-| Workflow SDK（`"use workflow"`、`workflow` 5.x）                            | flow ルートは独立した Function に。World はホストが用意（[ワークフロー](#ワークフロー)を参照） |
+| 機能                                                                                    | 補足                                                                                           |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| App Router: Server Components、ストリーミング、Server Actions                           |                                                                                                |
+| Partial Prerendering、Cache Components                                                  | シェルはストレージから、残りは Function から                                                   |
+| `"use cache"`、ISR、`revalidateTag` / `updateTag`、キャッシュされた `fetch`             | ビルド時に指定したホストのキャッシュモジュールが保持（[キャッシュ](#キャッシュ)を参照）        |
+| 自作の `cacheHandler` / `cacheHandlers`                                                 | Function に同梱（静的エクスポートは除く）                                                      |
+| Pages Router: `getStaticProps`、`getServerSideProps`、API ルート                        | クライアントのルーターが要求する `_next/data` も                                               |
+| `proxy.ts` と、非推奨の `middleware.ts`                                                 | 独立した Function にもなる                                                                     |
+| `export const runtime = 'edge'` のルート                                                | ビルド時の出力をそのまま配信するか、リクエストごとに全体をレンダリング                         |
+| `next/image`                                                                            | エッジで最適化                                                                                 |
+| `next/og`                                                                               | 静的ルートではビルド時に、動的ルートでは Function で生成                                       |
+| WebAssembly                                                                             | アップロード時に 1 度だけコンパイル                                                            |
+| Rust Route Handler                                                                      | Workers で `app/**/route.rs` を実行（[下記](#rust-route-handler)を参照）                       |
+| Go Route Handler（実験的）                                                              | WebAssembly にコンパイル（[下記](#go-route-handler)を参照）                                    |
+| Go Proxy（実験的）                                                                      | 専用 Worker で実行。条件付き [matcher](#workers-で-go-proxy-を実行する) に対応                 |
+| Python Functions、`api/**/*.py`（実験的）                                               | ホストが動かすコンテナーで実行（[下記](#python-functions)を参照）                              |
+| モジュールスコープで 1 度だけ作る PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに分けて使う（[PostgreSQL](#postgresql)を参照）                                  |
+| `instrumentation.ts`、Draft Mode                                                        |                                                                                                |
+| `basePath`、`trailingSlash`、`i18n`                                                     |                                                                                                |
+| 静的エクスポート（`output: 'export'`）                                                  | サーバー側の成果物を含まない、同じ形式のバンドル                                               |
+| cron ジョブ                                                                             | [`next.config` と同じディレクトリーで宣言](#定期実行)                                          |
+| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                        | flow ルートは独立した Function に。World はホストが用意（[ワークフロー](#ワークフロー)を参照） |
 
 ### 対応していないもの
 
@@ -306,6 +346,28 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 - **`experimental.runtimeServerDeploymentId`。**
 
 アダプターの README（英語）には、[Next.js から読み込むフィールドと、バンドル内での対応関係](packages/adapter/README.md)が記載されています。Next.js の出力に当てるパッチの一覧は [`packages/adapter/src/patches/index.ts`](packages/adapter/src/patches/index.ts) を参照してください。
+
+### クローラーとリンクプレビュー
+
+**HTML-limited bot には、ページのメタデータを `<head>` に含めて送ります。** HTML-limited bot とは、受け取った HTML だけを読むクローラーやリンクプレビューのことです。Next.js 自身のリスト（Bingbot、Twitterbot、Slackbot、`facebookexternalhit` など）か、アプリの [`htmlLimitedBots`][html-limited-bots] で判定し、User-Agent のどこかに大文字小文字を区別せず一致すれば該当します。それ以外の訪問者には、ブラウザーを実行する Googlebot も含め、メタデータをシェルの後にストリーミングします。HTML-limited bot への配信内容は、ビルドに使う Next.js のバージョンで次のように変わります。
+
+| Next.js   | 部分的にプリレンダリングされたページでの HTML-limited bot の扱い                                                                                                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 16.2      | Googlebot を含むすべてのクローラーと同じく、Function がページ全体をレンダリング                                                                                                                                              |
+| 16.3–16.4 | Function がページ全体をレンダリング。そのほかのクローラーにはストレージからシェルを配信                                                                                                                                      |
+| 16.5      | ほかの訪問者と同じく、保存済みのドキュメント（シェルと残りの部分）を配信。そのドキュメントがメタデータなしで送り出されたもの（`x-next-prelude-metadata: 0`）の場合に限り、ページ全体をレンダリングし、その結果は保存しません |
+
+ビルド時に完成したページは、どのバージョンでもすべての訪問者にストレージから配信します。16.5 で最後の行の動作（`supportsHtmlLimitedBotPrerenders`）をアダプターが宣言するのは、Cache Components が有効で、エッジ自身が実行できるリストの場合に限ります。そうでなければ、ビルドは 16.3–16.4 の動作のままです。クライアントのルーターが取得するルートセグメントやペイロードは、HTML-limited bot にも保存済みのものを配信します。
+
+制限は次のとおりです。
+
+- **512 文字。** アプリ独自のリストをエッジが判定するのは、512 文字までの User-Agent です。それより長いものはボットとみなして Function に任せ、Function が Next.js と同じ方法で判定します。Next.js 自身のリストは長さを問わず判定します。
+- **1024 文字。** 16.5 以降の Next.js は、これより長い User-Agent をボットとみなしません。Function も同様です。
+- **4096 バイト。** 16.5 でも、UTF-8 で 4096 バイトを超えるリストは 16.3–16.4 の動作のままです。エッジ自身が実行できないリスト（コンパイルできないものや、User-Agent の長さで実行コストが抑えられない形のもの）も同様です。このようなリストでは、エッジは User-Agent を送る訪問者をすべて Function に渡し、Function が Next.js と同じようにリストを照合します。リストに当たるボットにはページ全体をレンダリングし、それ以外の訪問者には保存済みのシェルと残りの部分を返します。
+
+**どのページが対象になるかは、レスポンスで確認できます。** メタデータなしでシェルが送り出されたドキュメントのレスポンスには、Next.js と同じく `x-next-prelude-metadata: 0` が付きます。不足しているメタデータは、ほかの訪問者にはシェルの後にストリーミングされます。
+
+[html-limited-bots]: https://nextjs.org/docs/app/api-reference/config/next-config-js/htmlLimitedBots
 
 ### キャッシュ
 
@@ -376,7 +438,7 @@ Rust ハンドラーはリクエスト時に実行されます。Worker はデ�
 
 ### Go Route Handler
 
-Next.js `16.5.0`（`16.5.0-rc.5` でも検証済み）と Turbopack で `experimental.goRoutes` を有効にし、`app/**/route.go` を追加します（[Next.js の Go Route Handler 仕様][go-route-ref]）。ビルド環境には Go 1.24 以降を用意し、`next build` の前にアプリの Go 依存モジュールを取得してください。[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
+Next.js `16.5.1`（`16.5.0` と `16.5.0-rc.5` でも検証済み）と Turbopack で `experimental.goRoutes` を有効にし、`app/**/route.go` を追加します（[Next.js の Go Route Handler 仕様][go-route-ref]）。ビルド環境には Go 1.24 以降を用意し、`next build` の前にアプリの Go 依存モジュールを取得してください。[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
 
 アダプターは Adapter API の出力から Go ルートを特定し、`GOOS=js GOARCH=wasm` 向けにコンパイルします。middleware と rewrite の適用後、選択されたハンドラーには転送先の URL とリクエスト本文が `net/http` を通じて届き、`http.Flusher` で処理の途中から応答を送れます。Go の実行状態はリクエストごとに独立します。複数の app Worker にルーティングできるホストでは、Go と JavaScript が混在するアプリの Wasm を専用の Worker に配置し、JavaScript のルートが独立して起動できるようにします。
 
@@ -391,11 +453,11 @@ Next.js `16.5.0`（`16.5.0-rc.5` でも検証済み）と Turbopack で `experim
 
 </details>
 
-[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ### Workers で Go Proxy を実行する
 
-Next.js `16.5.0`（`16.5.0-rc.5` と `16.5.0-rc.6` でも検証済み）で `experimental.goRoutes` を有効にし、
+Next.js `16.5.1`（`16.5.0`、`16.5.0-rc.5`、`16.5.0-rc.6` でも検証済み）で `experimental.goRoutes` を有効にし、
 App Router の `app` と同じ階層に `proxy.go` を置きます。プロジェクト直下と `src` に対応します。
 Turbopack と Go の要件は Go Route Handler と共通です。Proxy 単独でも Go Route Handler と併用しても動作します。
 次の例はアカウントページの応答にヘッダーを付けます。
@@ -405,7 +467,7 @@ package proxy
 
 import (
 	"net/http"
-	"next/go/proxy"
+	"nextjs.org/go/proxy"
 )
 
 var Config = proxy.Config{Matcher: []proxy.Matcher{{Source: "/account/:path*"}}}
@@ -416,9 +478,11 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+Next.js 16.5.0 以前では Go SDK のモジュール名が `next/go` のため、`next/go/proxy` をインポートしてください。
+
 Go は専用 Worker で実行します。パスを指定すると、一致するリクエストだけが Go の起動コストを負担します。
 Adapter API のルーターの既定動作に従い、パスの大文字・小文字は区別しません。上の例は `/ACCOUNT/settings` にも一致します。
-Next.js 16.5.0 の `next start` はパスの大文字・小文字を区別します。
+Next.js 16.5.1 の `next start` はパスの大文字・小文字を区別します。
 matcher を省略するとすべての対象パスで Proxy が動きます。`Has` や `Missing` がある場合は、
 対象パスで小さな JavaScript ハンドラーが条件を評価し、一致時だけ Go を呼びます。
 Go Proxy を使わないアプリには従来の Worker と配信経路を使います。
@@ -435,8 +499,37 @@ Workers は同名のリクエストヘッダーを結合することがありま
 `en-US, en;q=0.9` を指定した場合も該当します。条件に使う Cookie が複数回現れる場合も対象です。Go Route Handler を併用する場合は、
 Proxy がスキップされたときも Go Route Handler でこの検査を行います。対象は全ルートを Workers で
 実行できるアプリです。ネイティブ Node.js コンテナを必要とするルートとの併用はサポートしていません。
-[Next.js の Go Proxy 仕様](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
+[Next.js の Go Proxy 仕様](https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
 ・[Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
+
+### Python Functions
+
+Next.js のプロジェクトに、Vercel 形式の Python Functions を置けます（実験的）。`api/` の下にある `.py` ファイルのうち、トップレベルで `handler`・`app`・`application` のいずれかを定義するものが、それぞれのパスに応答します。`api/compute.py` は `/api/compute` に、`api/v1/index.py` は `/api/v1` と `/api/v1/index` に応答します。名前が `_` か `.` で始まるファイルとディレクトリーは Vercel と同じく対象外で、3 つのいずれも定義しないファイルは、関数がインポートするモジュールとして扱います。
+
+```python
+from http.server import BaseHTTPRequestHandler
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(b'Hello from Python')
+```
+
+- **モジュールが定義するものは、Vercel と同じように実行します。** `handler` は `BaseHTTPRequestHandler` のサブクラスで、標準ライブラリーのサーバーと同じように（`__init__`・`setup`・`do_<METHOD>`・`finish`）実行し、対応する `do_<METHOD>` が無いメソッドのリクエストには 501 を返します。`app` と `application` は WSGI か ASGI のアプリケーションで、ASGI の lifespan は最初のリクエストの前に始まります。インポートに失敗したモジュールは 500 を返し、理由をログに書きます。
+- **すべての関数が 1 つの環境を共有します。** Python のバージョンは、最も近い `.python-version`、次に最も近い `requires-python`、次に最も近い `Pipfile.lock` が固定したバージョンから決まります。どれも、依存をどのファイルから入れるかにかかわらず、関数のディレクトリーから上へ探します。既定は 3.12 で、3.13 と 3.14 も使えます。依存は、最も近い `pyproject.toml`・`Pipfile.lock`・`Pipfile`・`requirements.txt` から入れます。どちらもすべての関数で一致している必要があり、異なる場合はビルドがどの 2 つが異なるかを示します。
+- **プロジェクトのルートが作業ディレクトリーで、モジュールの検索パスの先頭です。** そのため `from api._http import respond` が動きます。関数にはプロジェクトのファイルが同梱されます。`node_modules`、`.next`、ルートの `public`、`.upwind`、バージョン管理、仮想環境、キャッシュ、Node.js のロックファイル、ローカルの `.env.*.local` は除きます。
+- **関数には、クライアントが要求した URL が届きます。** `next.config` の headers・redirects・rewrites と middleware は、ほかのルートと同じように適用されます。rewrite の先が関数の場合も、Vercel と同じく元の URL を渡します。アプリの動的ルートが一致するパスでも、関数のパスには関数が応答します（`app/api/[id]/route.ts` と並ぶ `api/report.py`）。これも Vercel と同じです。
+- **モジュールは、その関数の最初のリクエストでインポートします。** コールドスタートでは、要求された関数だけをインポートします。
+- **Python Functions が無いアプリ**は、これまでどおりにビルドされ、Function にもこの仕組みは含まれません。
+
+関数はコンテナーで動くので、Container に対応したホストが必要です。ビルドはプロジェクトのアーティファクトと、標準ライブラリーだけで書いた小さなサーバーをホストに渡します。ホストはコンテナーを作って依存を入れ、アプリへのリクエストをそこへ送ります。ホストが用意するものは[アダプターの README](packages/adapter/README.md#python-functions)（英語）にあります。`next dev`、`upwind dev`、`upwind preview` では関数を実行しません。`upwind deploy` と `node` ターゲットは、該当パスを応答しないままにせず、関数を含むビルドを拒否します。
+
+まだ対応していないものは、ビルドが拒否します。動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、Next.js のアプリも応答するパスです。1 つのパスに応答する関数が 2 つある場合（`api/x.py` と `api/x/index.py`）と、プロジェクトのファイルを同梱しないディレクトリーにある関数も、名前を示して拒否します。ASGI アプリケーションへの WebSocket のリクエストには応答しません。
+
+**このようなプロジェクトのビルド結果が変わります。** これまでのビルドは `api/*.py` を無視し、該当パスは 404 を返していました。今後は関数を含めてビルドするか、関数を実行できない場合はプロジェクトを拒否します。
 
 ## ストレージ
 
@@ -487,6 +580,28 @@ export default async function Page() {
 ホストは、Dockerfile または既存のイメージから、オブジェクトの名前空間に Cloudflare Container を割り当てることもできます。クラスでは `ctx.container` または `@cloudflare/containers` を使い、Next.js からは同じ SDK のアクセサーでネイティブの名前空間にアクセスします。配信の経路に中継は増えません。設定はホストが管理します。[アダプター仕様](packages/adapter/README.md#container-enabled-objects)（英語）と[ローカルの Docker の設定](packages/upwind/README.md#local-containers)（英語）を参照してください。
 
 Container に対応したホストでは、実行時にネイティブアドオンを必要とする Next.js の Function を分離することもできます。アダプターは、そのルートを担当する Function だけを Node 用の成果物として生成し、ほかの Function は Workers のまま、既存のエッジキャッシュによる配信も変えません。ホストがバンドルのバージョン 11 と 12 に対応している必要があります。スタンドアロンの CLI では、イメージの自動プロビジョニングにはまだ対応していません。[ネイティブ Function の分類、成果物、制限](docs/native-functions.md)（英語）を参照してください。
+
+### PostgreSQL
+
+**モジュールスコープで 1 度だけ作るクライアントが、Node.js と同じように動きます。** Workers では、接続はそれを開いたリクエストに属します。プールした接続に次のリクエストが届くと、"Cannot perform I/O on behalf of a different request" で失敗します。`postgres`（postgres.js 3.x）と `pg` の `Pool` については、Function がリクエストごとに専用のクライアントを、コードが渡したオプションから作って使います。そのため、これらのドライバーが文書化しているモジュールスコープのクライアントは、そのままで動きます。
+
+```ts
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
+```
+
+- **接続はリクエストごとに専用です。** クエリ、トランザクション、応答後に `after()` が実行する処理は、そのリクエストの接続を使います。接続はリクエストの終了とともに閉じます。postgres.js が最初の接続でデータベースから取得した型の情報は、後のリクエストでも再利用し、取得し直しません。ただし、`sql.reserve()` を呼んだリクエストでは、その後に開く接続のたびに配列型の情報を取得し直します。
+- **リクエストの外**（モジュールの評価中や Durable Object の中）と、クライアントを作ったリクエストの中では、コードが作ったクライアントをそのまま使います。
+- **ドライバーは Workers 向けのビルドを使います。** postgres.js は Workers 向けに公開されているビルド（`cloudflare:sockets` を使うもの）を使い、`pg` には Workers で読み込むソケットのモジュールを渡します。Drizzle など、どちらかのドライバーの上に作られたライブラリーは変更なしで動きます。
+- **postgres.js は Node.js と同じように動きます。** `PGHOST`・`PGUSER`・`PGPASSWORD` など libpq の環境変数を Function の環境から読みます。`sslmode=prefer` の接続は、サーバーが TLS を断れば TLS なしで続けます。`sql.reserve()` は専用の接続を得ます。クライアントから取り出したメソッド（`const { unsafe } = sql`）も、リクエストの接続を使います。クライアントにあるクラス（`sql.PostgresError`）は、そのまま `new` や継承に使えます。
+- **`postgres` をサーバーのチャンクから外します**（`serverExternalPackages`）。Next.js が `pg` に対して既にしているのと同じです。こうすると、ビルドが解決する `postgres` を、ワークスペースのパッケージが持つものも含めて、それぞれ Function が同梱します。ただし、プロジェクトが `transpilePackages` に挙げている場合は外しません。`next build --webpack` では、Next.js がチャンクから外すのは、プロジェクト自身のディレクトリーから同じものに解決できるパッケージだけです。ワークスペースのパッケージからしか解決できないものはチャンクに含まれ、そのクライアントはリクエストごとに分けられません。
+- **自分で接続する `pg` の `Client`** は、そのままです。
+- **postgres.js 4.x は、そのままです。** 4.x はデータベースの型の情報をクライアントごとに持つため、リクエストごとに作るクライアントには、Drizzle などの ORM がコードのクライアントに設定したパーサーが届きません。解決したとおりにバンドルするので、モジュールスコープで作ったクライアントでは上のエラーが起きます。クライアントはリクエストの中で作ってください。
+- **接続はリクエストごとに開きます。** 接続数に上限があるデータベースに多くのリクエストが同時に届く場合は、コネクションプーラーを経由させてください。
+
+これは Cloudflare 向けにビルドした Function だけで行います。`next dev`、`next build` のプリレンダー、Node.js の Function では、ドライバーをそのまま使います。
 
 ## 定期実行
 
@@ -556,7 +671,7 @@ Upwind の開発サーバーは、`/__upwind` へのリクエストを次の 4 �
 - `cache-control: no-store` を返します。
 - リクエストに含まれるホスト名がすべて、IP アドレス、`localhost`、`*.localhost`、または `--hostname` で指定した名前のいずれかに該当する場合にのみ応答します。そのため、ページが DNS リバインディングで同一オリジンを装っても、ディスク上のプロジェクトの場所を読み取ることはできません。
 
-ただし `next dev` と同様に、既定ではすべてのネットワークインターフェースで待ち受けます。このポートに接続できるユーザーは、`projectDir` を含むレスポンスを読み取れます。アクセスをこのマシンに限定するには、`-H localhost` を指定してください。
+ただし 0.4.0 では、`next dev` と同様に、既定ですべてのネットワークインターフェースで待ち受けます。このポートに接続できるユーザーは、`projectDir` を含むレスポンスを読み取れます。アクセスをこのマシンに限定するには、`-H localhost` を指定してください。次のリリースからは、`--hostname` を指定しない限り `127.0.0.1` で待ち受けます。
 
 </details>
 
@@ -579,7 +694,7 @@ Issue での報告や質問、プルリクエストを歓迎します。途中�
 | **午後いっぱい** | エラーメッセージの改善、コードが防ぐ具体的な問題を説明するコメント、ドキュメントの修正など、小さなプルリクエストを歓迎します。                                                                                |
 | **継続的に**     | アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば教えてください。                                                                                                                         |
 
-Node 26（このリポジトリーでは 26.13.1）が必要です。Corepack が、リポジトリーで指定したバージョンの pnpm を取得します。
+Node 26（このリポジトリーでは 26.15.0）が必要です。Corepack が、リポジトリーで指定したバージョンの pnpm を取得します。
 
 ```bash
 npm install -g corepack@latest

@@ -5,7 +5,7 @@
  * <fixture> is one of `FIXTURES`. The adapter is named by `NEXT_ADAPTER_PATH`, so a fixture's own
  * Next.js config stays as it is. Optional diagnostic: append --server-minification=off. This is
  * a separate build condition.
- * The Linux runner must provide an empty, writable /bundle, Node24.22.3 or Node26.13.1, pnpm12.18.0 and a C++
+ * The Linux runner must provide an empty, writable /bundle, Node24.24.0 or Node26.15.0, pnpm12.18.0 and a C++
  * toolchain/Python for node-gyp. Run after the SDK's normal build. This is not a hosted measurement.
  */
 import assert from 'node:assert/strict';
@@ -40,6 +40,9 @@ const NEXT_RELEASES: Readonly<Record<string, string>> = {
   '16.4.3': '29bbeab09981148ade186e8599ecdede15abc281',
   '16.4.4': 'b175f52b05a5f6c6c39ca72565ea178542be323b',
   '16.4.5': '4e5335a00314be7fbb2aace5e9be56a88e64e5a8',
+  '16.4.6': '54b876b6b161b0ecda19562eb264bec637e60d6d',
+  '16.5.0': '62f94d4a9a8fc30e79a6295413cfeba462ab75ac',
+  '16.5.1': '22ab07987c4de8e903097dd651c3a8ee99816a2a',
 };
 const NEXT_VERSION = process.env['UPWIND_NATIVE_NEXT'] ?? '16.4.3';
 const NEXT_COMMIT =
@@ -372,7 +375,7 @@ async function main(): Promise<void> {
   assert.equal(process.platform, 'linux');
   assert.equal(process.arch, 'x64');
   assert.ok(
-    NODE_VERSION === '24.22.3' || NODE_VERSION === '26.13.1',
+    NODE_VERSION === '24.24.0' || NODE_VERSION === '26.15.0',
     'Pinned producer Node required',
   );
   const report = record(process.report.getReport());
@@ -386,14 +389,14 @@ async function main(): Promise<void> {
     'Unset inherited Node loaders/options for this control',
   );
   const { source, serverMinification } = argumentsOf(process.argv.slice(2));
-  const fixture = fixtureOf(source);
+  const fixture = fixtureOf(source, NEXT_VERSION);
   const adapter = path.join(ROOT, 'packages/adapter/dist/index.js');
   assert.ok((await lstat(adapter)).isFile(), 'Build the SDK before this CI helper');
   const conditions = {
     bundler: 'turbopack',
     serverMinification,
     diagnosticOnly: serverMinification === 'off',
-    nativeAddonCompatibility: NODE_VERSION === '26.13.1' ? 'node26-current-isolate-v1' : null,
+    nativeAddonCompatibility: NODE_VERSION === '26.15.0' ? 'node26-current-isolate-v1' : null,
   };
   const runnerTemp = process.env['RUNNER_TEMP'];
   assert.ok(runnerTemp !== undefined, 'Pass RUNNER_TEMP for the isolated control');

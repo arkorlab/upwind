@@ -12,11 +12,17 @@ const MAX_RUNTIME_BYTES = 131_072;
 const CONFIGURATION_STATEMENTS = 3;
 const MAX_CONFIG_STRING_CHARACTERS = 4096;
 const REVIEWED_RUNTIME = Symbol('reviewed Next.js Node production runtime');
-// Normalized whole-body AST fingerprints from fixed Next.js 16.4.3 / 29bbeab09981148ade186e8599ecdede15abc281
-// and 16.4.4 / b175f52b05a5f6c6c39ca72565ea178542be323b. The primary Node snapshot supplies the
-// body. The exact shared async-module block, the same in both, may be inserted at the one position
-// specified by nodejs_runtime.rs. Parsed using pinned Rolldown 1.2.15. 16.4.4's runtime installs no
-// strict factory table: Next.js reverted the strict module factory chunks that 16.4.3 emits.
+// Normalized whole-body AST fingerprints from fixed Next.js 16.4.3 / 29bbeab09981148ade186e8599ecdede15abc281,
+// 16.4.4 / b175f52b05a5f6c6c39ca72565ea178542be323b (which 16.4.5 and 16.4.6 keep) and 16.5.0 /
+// 62f94d4a9a8fc30e79a6295413cfeba462ab75ac (which 16.5.1 / 22ab07987c4de8e903097dd651c3a8ee99816a2a
+// keeps: its runtime crate and snapshots are 16.5.0's trees). The primary Node snapshot supplies the
+// body. The exact shared async-module block, the same in all three, may be inserted at the one
+// position specified by nodejs_runtime.rs. Parsed using pinned Rolldown 1.2.15. 16.4.4's runtime
+// installs no strict factory table: Next.js reverted the strict module factory chunks that 16.4.3
+// emits. 16.5.0 emits them again, and its runtime installs a leading strict table as 16.4.3's does.
+// Its other changes are in context methods the factory proofs never accept (`f`, now a factory of
+// module contexts) and in chunk loading, which an optional `__turbopack_ensure_chunk__` hook may
+// only delay or fail.
 const REVIEWED_BODIES: ReadonlyMap<
   string,
   { readonly asyncModules: boolean; readonly strictFactoryTables: boolean }
@@ -34,8 +40,16 @@ const REVIEWED_BODIES: ReadonlyMap<
     { asyncModules: true, strictFactoryTables: false },
   ],
   [
+    '9addeb205bf8f7a4e7d17a233e04e2e711562e36c1d6c77746a60dde627397de',
+    { asyncModules: true, strictFactoryTables: true },
+  ],
+  [
     '76ff1b00a4a57f91805a433f0e1c1f72de3425c65477afcd1df55d7babd45675',
     { asyncModules: false, strictFactoryTables: false },
+  ],
+  [
+    '96f05429f0adb8a8ac782a796cda68c5b25b749b0ada1b083f045469b4d82caa',
+    { asyncModules: true, strictFactoryTables: true },
   ],
   [
     '940f4e1becca78a27a4773bf7517dd432909ed5db926aedc82857cc0379c82b6',
@@ -44,6 +58,10 @@ const REVIEWED_BODIES: ReadonlyMap<
   [
     'bc70d80ec247f42eba92cc0376770310bf96aade6ceeefdcb44bcac0ce51edff',
     { asyncModules: true, strictFactoryTables: true },
+  ],
+  [
+    'dec411f4d13fcbb225934d45a51621a4e1036114faf093db4182adad04d8e465',
+    { asyncModules: false, strictFactoryTables: true },
   ],
 ]);
 // The sole optional preamble written by node/entry/runtime.rs when forwarded globals are configured.
@@ -74,7 +92,7 @@ export interface NodeManifestTurbopackRuntimeProof {
   readonly rootDir: string;
   readonly assetPrefix: string;
   readonly asyncModules: boolean;
-  /** Whether the runtime installs a chunk's leading strict factory table (16.4.3's). */
+  /** Whether the runtime installs a chunk's leading strict factory table (16.4.3's and 16.5.0's). */
   readonly strictFactoryTables: boolean;
 }
 function refuse(reason: string): never {

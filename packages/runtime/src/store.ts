@@ -17,6 +17,7 @@ import {
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
 import { completedPathname, keyedParameters } from '@stayingupwind/core/manifest';
+import { rendersWholeForCrawlers } from '@stayingupwind/core/next';
 import { ByteLru } from '@stayingupwind/core/util';
 
 /**
@@ -67,6 +68,10 @@ interface RouteShells {
 /** Bundled as a constant so ordinary builds omit the Go dispatch path entirely. */
 export const hasGoRuntime = typeof __UPWIND_GO_ROUTES__ === 'undefined' || __UPWIND_GO_ROUTES__;
 
+/** Bundled as a constant so a deployment without Python Functions omits their forwarding. */
+export const hasPythonRuntime =
+  typeof __UPWIND_PYTHON_ROUTES__ === 'undefined' || __UPWIND_PYTHON_ROUTES__;
+
 // eslint-disable-next-line @typescript-eslint/naming-convention -- a bundler define
 declare const __UPWIND_RUST_STATUS_FILES__: Readonly<Record<string, StaticFile | null>> | undefined;
 
@@ -76,7 +81,14 @@ export const rustStatusFiles =
 
 export interface Store {
   readonly goRoutes?: ReadonlySet<string>;
+  /** The routes the deployment's Python Functions answer, where it has any (`hasPythonRuntime`). */
+  readonly pythonRoutes?: ReadonlySet<string>;
   readonly manifest: RuntimeManifest;
+  /**
+   * Whether the build's Next.js renders a partially prerendered page whole for every crawler it
+   * knows (`rendersWholeForCrawlers`): its version read once, rather than for every document.
+   */
+  readonly wholeForCrawlers?: true;
   readonly prerendersById: ReadonlyMap<string, Prerender>;
   readonly prerendersByPathname: ReadonlyMap<string, Prerender>;
   /** Document shells per source route (`/[locale]` → its pages and patterns). */
@@ -421,10 +433,18 @@ export function getStore(): Store {
   const isDocument = documentPrerenders(manifest.prerenders, manifest.entrypoints);
   shared.store = {
     manifest,
+    ...(rendersWholeForCrawlers(manifest.nextVersion) && { wholeForCrawlers: true as const }),
     ...(hasGoRuntime && {
       goRoutes: new Set(
         manifest.entrypoints
           .filter((entry) => entry.kind === 'app-route' && entry.runtime === 'go')
+          .map((entry) => entry.pathname),
+      ),
+    }),
+    ...(hasPythonRuntime && {
+      pythonRoutes: new Set(
+        manifest.entrypoints
+          .filter((entry) => entry.runtime === 'python')
           .map((entry) => entry.pathname),
       ),
     }),

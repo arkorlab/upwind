@@ -8,6 +8,7 @@ import {
   requestHeaderRulesFor,
 } from '@stayingupwind/core/manifest';
 import {
+  mergeMiddlewareResponseHeaders,
   MIDDLEWARE_ONLY_HEADER,
   middlewareApplies,
   type MiddlewareResult,
@@ -45,8 +46,9 @@ import {
   forwardedResponse,
   mergeScopedMiddlewareHeaders,
   middlewareProtocolHeader,
-  nominatedBy,
   readMiddlewareAnswer,
+  routedContentType,
+  scopedMiddlewareHeaders,
 } from './responses.ts';
 import { readsCredentials, readsForwarding } from './routing-headers.ts';
 
@@ -605,10 +607,16 @@ function layRouted(
       // Not a header, on this request: left off.
     }
   }
-  // What routing collected before the proxy: the rules', and the middleware's over them.
+  // What routing collected before the proxy: the rules', and the middleware's over them — a `Link`
+  // too, as Next.js's router keeps the middleware's in place of a rule's: of another origin's
+  // answer it renders nothing to lay one ahead of.
   const routed = new Headers();
   mergeScopedMiddlewareHeaders(routed, rules, edge.forwarding);
-  mergeScopedMiddlewareHeaders(routed, rewrite.responseHeaders, edge.forwarding);
+  mergeMiddlewareResponseHeaders(
+    routed,
+    scopedMiddlewareHeaders(rewrite.responseHeaders, edge.forwarding),
+    'over',
+  );
   for (const cookie of routed.getSetCookie()) {
     headers.append(SET_COOKIE_HEADER, cookie);
   }
@@ -625,12 +633,6 @@ function layRouted(
       headers.set(CONTENT_TYPE_HEADER, routedType);
     }
   }
-}
-
-/** A missing target type may take routing's type, unless that producer made it hop-local. */
-function routedContentType(headers: Headers): string | null {
-  const value = headers.get(CONTENT_TYPE_HEADER);
-  return value !== null && nominatedBy(headers)?.has(CONTENT_TYPE_HEADER) === true ? null : value;
 }
 
 /**
@@ -663,8 +665,9 @@ function unreachableRewrite(
  * headers), which never reached the middleware, and with the edge's forwarding headers rather than
  * a client's — under `x-forwarded-host` naming the host the client asked on, whatever the middleware
  * made of it, and without what is never another origin's (`externalRewriteHeaders`). What comes back
- * carries the headers the rules of `next.config` and the middleware set (`layRouted`) — as the
- * runtime answers the same rewrite.
+ * keeps the headers the origin named, and carries those the rules of `next.config` and the
+ * middleware set under any other name (`layRouted`) — as the runtime answers the same rewrite
+ * (`withRoutingHeadersOverProxied`).
  */
 export async function followExternalRewrite(
   edge: EdgeContext,

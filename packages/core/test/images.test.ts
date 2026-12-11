@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { checkedImagesConfigSchema, imagesConfigFromNextManifest } from '../src/images/build.ts';
+import { classifyImageRequest } from '../src/images/classify.ts';
 import { type ImagesConfig, imagesConfigSchema } from '../src/images/config.ts';
 import { allowedImageDestination } from '../src/images/destination.ts';
 import { detectImageType, outputImageType } from '../src/images/detect.ts';
@@ -9,6 +10,7 @@ import { isLocalAddress } from '../src/images/local-address.ts';
 import { negotiateImageFormat } from '../src/images/negotiate.ts';
 import { type ImageRequestResult, parseImageRequest } from '../src/images/params.ts';
 import { withoutTrailingDotSource } from '../src/images/trailing-dot-pattern.ts';
+import type { ProjectManifest } from '../src/manifest/schema.ts';
 import { unsafeSourcePatternReason } from '../src/request/pattern-safety.ts';
 
 /**
@@ -776,5 +778,53 @@ describe('a source that names the optimizer itself', () => {
       kind: 'invalid',
       errorMessage: '"url" parameter cannot be recursive',
     });
+  });
+});
+
+/** The manifest of a deployment, as far as classifying an image request reads it. */
+function deployedWith(images: ImagesConfig): ProjectManifest {
+  return { images } as unknown as ProjectManifest;
+}
+
+/** Whether the edge answers a request for `path` as the optimizer's. */
+function isImage(images: ImagesConfig, path: string, method = 'GET'): boolean {
+  const url = new URL(path, 'https://app.example');
+  return classifyImageRequest({ method, url, manifest: deployedWith(images) }) !== undefined;
+}
+
+describe('the paths a request is the optimizer’s at', () => {
+  /**
+   * `images.path` changes only the URL `next/image` advertises. Next.js keeps serving its
+   * optimizer at `/_next/image`, the base path taken off first (`getItem`,
+   * `server/lib/router-utils/filesystem.ts`), and leaves routing the advertised path there to
+   * whatever is in front of it: the deployment answers both (`docs-route-selection`, "advertises
+   * images.path while serving the optimizer at /_next/image").
+   */
+  it.each([
+    ['the path images.path advertises', '/media/image', true],
+    ['the path images.path advertises, behind a slash', '/media/image/', true],
+    ['Next.js’s own path under the base path', '/b/_next/image', true],
+    ['Next.js’s own path under the base path, behind a slash', '/b/_next/image/', true],
+    ['Next.js’s own path outside the base path', '/_next/image', false],
+    ['a path under Next.js’s own', '/b/_next/image/x', false],
+    ['a path Next.js’s own begins', '/b/_next/images', false],
+    ['the base path alone', '/b', false],
+  ])('is %s: %s', (_, path, image) => {
+    const images: ImagesConfig = { ...CONFIG, path: '/media/image', basePath: '/b' };
+
+    expect(isImage(images, `${path}?url=%2Fa.png&w=64&q=75`)).toBe(image);
+  });
+
+  it('is Next.js’s own path where images.path advertises another and there is no base path', () => {
+    const images: ImagesConfig = { ...CONFIG, path: '/media/image' };
+
+    expect(isImage(images, '/_next/image?url=%2Fa.png&w=64&q=75')).toBe(true);
+    expect(isImage(images, '/_next/image?url=%2Fa.png&w=64&q=75', 'HEAD')).toBe(true);
+    expect(isImage(images, '/_next/image?url=%2Fa.png&w=64&q=75', 'POST')).toBe(false);
+  });
+
+  it('is Next.js’s own path alone where images.path is left as it is', () => {
+    expect(isImage(CONFIG, '/_next/image?url=%2Fa.png&w=64&q=75')).toBe(true);
+    expect(isImage(CONFIG, '/media/image?url=%2Fa.png&w=64&q=75')).toBe(false);
   });
 });

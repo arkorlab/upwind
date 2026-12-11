@@ -6,6 +6,10 @@ import { AuditError } from './dependencies.ts';
 import { isNode, listOf, type Node } from './lexical-scope.ts';
 import { identifier, propertyName } from './node-manifest-consumer-ast.ts';
 import { projectTurbopackFactory, turbopackModuleId } from './node-manifest-turbopack-factory.ts';
+import {
+  turbopackStrictStatement as strictStatement,
+  turbopackStrictWrapper as strictWrapper,
+} from './node-manifest-turbopack-strict-wrapper.ts';
 
 export { turbopackModuleId, turbopackModuleSpecifier } from './node-manifest-turbopack-factory.ts';
 
@@ -87,36 +91,6 @@ function functionBody(value: unknown): Node {
   )
     return refuseTurbopack('factory shape');
   return value['body'];
-}
-
-function strictStatement(value: unknown): boolean {
-  if (!isNode(value) || value.type !== 'ExpressionStatement') return false;
-  const expression = value['expression'];
-  return (
-    isNode(expression) &&
-    expression.type === 'Literal' &&
-    expression.start === value.start &&
-    (expression['raw'] === '"use strict"' || expression['raw'] === "'use strict'")
-  );
-}
-
-/** Next29bbe factory_group.rs emits these zero-argument strict wrappers, and no other code. */
-function strictWrapper(value: Node, returned: boolean): Node | undefined {
-  if (
-    value.type !== 'CallExpression' ||
-    value['optional'] === true ||
-    listOf(value, 'arguments').length > 0
-  )
-    return undefined;
-  const callee = value['callee'];
-  if (!isNode(callee) || listOf(callee, 'params').length > 0) return undefined;
-  const body = functionBody(callee);
-  const statements = listOf(body, 'body');
-  const last = statements[1];
-  if (statements.length !== 2 || !strictStatement(statements[0]) || !isNode(last)) return undefined;
-  const key = returned ? 'argument' : 'expression';
-  const type = returned ? 'ReturnStatement' : 'ExpressionStatement';
-  return last.type === type && isNode(last[key]) ? last[key] : undefined;
 }
 
 function registration(program: Node): Node {

@@ -5,8 +5,10 @@ import { pathToFileURL } from 'node:url';
 import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { jsLiteral } from './codegen.ts';
+import { databasePoolsPlugin } from './database-pools.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
+import { forbiddenInChunks } from './forbidden-code.ts';
 import { externalsPlugin } from './patches/index.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
@@ -157,6 +159,8 @@ export async function bundleLinkedExternals(input: {
     platform: 'node',
     plugins: [
       globalObjectPlugin(),
+      // The PostgreSQL drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
+      databasePoolsPlugin(),
       typescriptVfsPlugin(input),
       externalsPlugin((specifier) => externals.add(specifier)),
       linkedModuleURLsPlugin(),
@@ -204,6 +208,7 @@ export async function bundleLinkedExternals(input: {
       stubs: [],
       wasmModules: [],
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
+      forbidden: forbiddenInChunks(chunks),
     },
   };
 }
