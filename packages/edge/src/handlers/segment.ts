@@ -1,6 +1,6 @@
 import type { ArtifactLocator } from '@stayingupwind/core/artifact';
 import type { ConfiguredHeaders, RouteSegment } from '@stayingupwind/core/manifest';
-import { mergeMiddlewareResponseHeaders, type MiddlewareResult } from '@stayingupwind/core/paas';
+import type { MiddlewareResult } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
   EDGE_VALIDATED_HEADER,
@@ -31,8 +31,8 @@ import { layStoredConfiguredOver, setConfigured } from './configured-headers.ts'
 import { ACCEPT_ENCODING_HEADER, IDENTITY_ENCODING } from './document-headers.ts';
 import { observeMetric } from './observer.ts';
 import {
+  mergeRouterPartMiddlewareHeaders,
   safeDiagnosticField,
-  scopedMiddlewareHeaders,
   serviceUnavailableResponse,
 } from './responses.ts';
 
@@ -252,10 +252,11 @@ function applicationHeaders(input: SegmentInput, headers: Headers): void {
   // Explicit rules describe this request, including any Link the application intentionally sets.
   layStoredConfiguredOver(headers, input.configured, input.edge.forwarding, leftBehind);
   if (input.middleware !== undefined) {
-    // Stored router parts have no document preloads. Any Link here belongs to routing, where
-    // the middleware supplies the final value after next.config headers have been applied.
-    const added = scopedMiddlewareHeaders(input.middleware.responseHeaders, input.edge.forwarding);
-    mergeMiddlewareResponseHeaders(headers, added, 'over');
+    mergeRouterPartMiddlewareHeaders(
+      headers,
+      input.middleware.responseHeaders,
+      input.edge.forwarding,
+    );
   }
 }
 

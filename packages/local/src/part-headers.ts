@@ -6,7 +6,7 @@ import {
   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
   SHARED_CACHE_CONTROL_HEADERS,
 } from '@stayingupwind/core/request';
-import { mergeScopedMiddlewareHeaders } from '@stayingupwind/edge/handlers/responses';
+import { mergeRouterPartMiddlewareHeaders } from '@stayingupwind/edge/handlers/responses';
 import { layStoredConfiguredOver } from '@stayingupwind/edge/internal/handlers/configured-headers.ts';
 
 import {
@@ -62,7 +62,7 @@ export function variesBy(answer: Reading, names: readonly string[]): string | un
  * page was recorded with (`recorded`) — but its entity headers and `Link` — then what the rules of
  * `next.config` set for the request, a cookie of either scoped as the edge scopes it
  * (`configuredValue`), then what the middleware set, as the edge merges it
- * (`mergeScopedMiddlewareHeaders`).
+ * (`mergeRouterPartMiddlewareHeaders`).
  */
 function laidOn(
   part: Part,
@@ -96,7 +96,7 @@ function laidOn(
   }
   layStoredConfiguredOver(laid, judged.configured, judged.scope, leftBehind);
   if (judged.decided?.kind === 'continue') {
-    mergeScopedMiddlewareHeaders(laid, judged.decided.responseHeaders, judged.scope);
+    mergeRouterPartMiddlewareHeaders(laid, judged.decided.responseHeaders, judged.scope);
   }
   return laid;
 }

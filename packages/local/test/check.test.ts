@@ -14553,6 +14553,39 @@ describe('what the check makes of the middleware', () => {
       expect(safari?.cookie).toBeUndefined();
     });
 
+    it('expects the middleware Link alone on a stored part with a configured Link', async () => {
+      const configured = '</old.js>; rel=preload; as=script';
+      const middleware = '</new.js>; rel=preload; as=script';
+      const part = {
+        sourceRegex: '^/$',
+        has: [{ type: 'header' as const, key: 'rsc', value: '1' }],
+      };
+      const routes = [await routeOf('/', FRONT, { segments: { '/_tree': 'tree bytes' } })];
+      const stack = withMiddleware(
+        stackOf(
+          routes,
+          {},
+          {
+            headerRules: [{ ...part, headers: { link: configured } }],
+          },
+        ),
+        [part],
+      );
+      answers.set('/', documentAnswer(FRONT, 'mw=miss;route=/'));
+      decidedForSegment.set('/|/_tree', { 'x-middleware-next': '1', link: middleware });
+      const tree = segmentBehindMiddleware('tree bytes');
+      const withLink = (link: string): void => {
+        partAnswers.set('/|/_tree', { ...tree, headers: { ...tree.headers, link } });
+      };
+      withLink(middleware);
+      const valid = await checkStack(stack);
+      withLink(`${middleware}, ${configured}`);
+      const stale = await checkStack(stack);
+
+      expect(valid.failures).toStrictEqual([]);
+      expect(stale.failures[0]?.reason).toContain(`not the ${middleware} the application set`);
+    });
+
     it('carries what the application set on it, behind the middleware where it covers the page', async () => {
       const routes = [await routeOf('/', FRONT, { segments: { '/_tree': 'tree bytes' } })];
       const custom: HeaderRule = { sourceRegex: '^/$', headers: { 'x-custom': 'yes' } };
