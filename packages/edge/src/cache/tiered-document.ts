@@ -151,6 +151,9 @@ export async function acceptTiered(
   // A concurrent request can replace the held generation or advance the tier floor during adoption.
   const { memory } = edge.runtime;
   const floor = tieredRevisionOf(memory, read.recordKey) ?? -1;
+  const confirmed = revision >= floor && current();
+  // The authority proof survives even when a newer held response is evicted during adoption.
+  if (confirmed) rememberTieredRevision(memory, read.recordKey, revision, edge.runtime.now);
   const held = memory.generations.get(read.recordKey);
   if (
     held !== undefined &&
@@ -164,8 +167,7 @@ export async function acceptTiered(
       lookupMs: edge.runtime.now() - read.startedAt,
     };
   }
-  if (adopted.kind !== 'adopted' || revision < floor || !current()) return;
-  rememberTieredRevision(memory, read.recordKey, revision, edge.runtime.now);
+  if (!confirmed || adopted.kind !== 'adopted') return;
   if (held !== undefined && held.pack.header.revision < revision)
     memory.generations.delete(read.recordKey);
   return {

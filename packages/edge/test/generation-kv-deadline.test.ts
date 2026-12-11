@@ -700,6 +700,43 @@ describe('tiered document records', () => {
     expect(tieredRevisionOf(memory, RECORD_KEY)).toBe(5);
   });
 
+  it.each(['absent', 'older'])(
+    'keeps the proven revision when a newer hold is evicted and regional KV is %s',
+    async (answer) => {
+      const test = await tierFixture();
+      const newer = await record(4);
+      const held = { pack: newer.pack, bytes: newer.bytes.byteLength, readAt: NOW };
+      const regional = answer === 'absent' ? null : (await record(2)).bytes;
+      const kv = holdKv();
+      const proof = Promise.withResolvers<number>();
+
+      test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
+      const pointer = { ...test.site.pointer, cacheApiRetention: 'extended' as const };
+      const response = serve({ ...test, site: { ...test.site, pointer } });
+
+      await test.entered.promise;
+
+      const { memory } = test.edge.runtime;
+      memory.generations.set(RECORD_KEY, held, held.bytes);
+      vi.spyOn(memory.generations, 'get').mockImplementationOnce(() => {
+        queueMicrotask(() => {
+          memory.generations.delete(RECORD_KEY);
+          kv.pending.resolve(regional);
+        });
+        return held;
+      });
+      proof.resolve(3);
+
+      const rendered = await response;
+
+      expect(rendered.headers.get('x-arkor-edge')).toContain('superseded-record');
+      expect(tieredRevisionOf(memory, RECORD_KEY)).toBe(3);
+
+      await waitOnExecutionContext(test.edge.ctx);
+    },
+  );
+
   it.each(['superseded', 'expired', 'different route', 'corrupt'])(
     'discards a %s tier result without holding its bytes',
     async (failure) => {
