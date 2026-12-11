@@ -178,6 +178,49 @@ describe('edge host instrumentation composition', () => {
     expect(register).toHaveBeenCalledExactlyOnceWith();
   });
 
+  it('registers a Next.js 16.5 instrumentationInject module once, in order, however often it is asked', async () => {
+    const marks: string[] = [];
+    const mark = (name: string) => {
+      return (): void => {
+        marks.push(name);
+      };
+    };
+    // Next.js 16.5 compiles `instrumentationInject` into one CommonJS module,
+    // `module.exports = combineInstrumentation([require(entry), …, require(projectFile)])`, whose
+    // `register` runs every module's again on each call; a module with top-level await is a promise.
+    const modules: unknown[] = [
+      { register: mark('first') },
+      Promise.resolve({ register: mark('second') }),
+      { register: mark('user') },
+    ];
+    const combined = {
+      async register() {
+        for (const module of modules) {
+          await ((await module) as Hook).register?.();
+        }
+      },
+      onRequestError: () => Promise.resolve(),
+    };
+    // The edge wrapper registers the entry as a Proxy over `import()`'s namespace promise.
+    const namespace = Promise.resolve({ ...combined, default: combined });
+    const entry = new Proxy(namespace, {
+      get: (target, name) => (name === 'then' ? target.then.bind(target) : undefined),
+    });
+    const { install } = compiled([() => ({ register: mark('host') })]);
+    const registry: Registry = {};
+    const setup = install(registry);
+    registry.middleware_instrumentation = entry;
+    setup.finish();
+    // Each copy of Next.js's edge globals keeps a registration of its own.
+    const asks = [hookOf(registry), hookOf(registry)].map(async (hook) =>
+      (await hook)?.register?.(),
+    );
+    await Promise.all(asks);
+    await (await hookOf(registry))?.register?.();
+
+    expect(marks).toStrictEqual(['host', 'first', 'second', 'user']);
+  });
+
   it('handles registration started by a host import and still runs the own hook after a host failure', async () => {
     const registry: Registry = {};
     const order: string[] = [];
