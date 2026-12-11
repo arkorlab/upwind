@@ -47,6 +47,7 @@ export function html(body: string, status: number, debug: string): Response {
 const SET_COOKIE_HEADER = 'set-cookie';
 const CONNECTION_HEADER = 'connection';
 const CONTENT_LENGTH_HEADER = 'content-length';
+const CONTENT_TYPE_HEADER = 'content-type';
 
 /**
  * The headers a message's `Connection` names: the one hop's as much as `Connection` is, so a proxy
@@ -217,6 +218,15 @@ export function scopedMiddlewareHeaders(
     );
   }
   return scoped;
+}
+
+/**
+ * The type routing gives the body of another origin's answer that names none, off the headers of a
+ * rule or a middleware: not one its producer made hop-local.
+ */
+export function routedContentType(headers: Headers): string | null {
+  const value = headers.get(CONTENT_TYPE_HEADER);
+  return value !== null && nominatedBy(headers)?.has(CONTENT_TYPE_HEADER) === true ? null : value;
 }
 
 /**

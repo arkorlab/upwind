@@ -4,12 +4,7 @@ import type {
   StaticFileAssetPrefix,
   StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import {
-  HEADER_RULES_AFTER_HEADER,
-  layRoutingLink,
-  type LinkLaying,
-  PROXIED_ANSWER_HEADER,
-} from '@stayingupwind/core/paas';
+import { HEADER_RULES_AFTER_HEADER, layLinkAhead } from '@stayingupwind/core/paas';
 import {
   HOP_BY_HOP_HEADERS,
   PASSTHROUGH_RESPONSE_HEADER_DENYLIST,
@@ -261,7 +256,7 @@ const LOCATION_HEADER = 'location';
 interface ConfiguredAnswerContext {
   readonly forwarding: PassthroughResponseContext;
   readonly request: Pick<Request, 'method'>;
-  readonly later?: ReadonlySet<string> | undefined;
+  readonly standing?: ReadonlySet<string> | undefined;
 }
 
 /** Remove actual field names, never malformed Connection options, from a stable list. */
@@ -273,31 +268,18 @@ function removeNominatedFields(headers: Headers, nominated: ReadonlySet<string> 
 }
 
 /**
- * How a `Link` the edge lays on a Function's answer meets the one on it: ahead of a page's own. On
- * another origin's answer, proxied for an external rewrite, the origin's own stands, and one a rule
- * laid there gives way: the Function's, which the answer names (`PROXIED_ANSWER_HEADER`), or the
- * edge's, laid since on a copy of the answer.
- */
-export function linkLayingOn(answer: Response): LinkLaying {
-  const proxied = answer.headers.get(PROXIED_ANSWER_HEADER);
-  if (proxied === null) return 'ahead';
-  const named = (answer.headers.get(LINK_HEADER) ?? '') !== '';
-  return named && !proxied.split(',').includes(LINK_HEADER) ? 'under' : 'over';
-}
-
-/**
  * Set an already-filtered deferred field; cookies accumulate beside the answer's own, and a `Link`
- * meets it as the runtime would have laid it (`linkLayingOn`).
+ * goes ahead of it.
  */
 function layDeferredField(
   headers: Headers,
-  [name, value]: readonly [string, string],
+  name: string,
+  value: string,
   scope: PassthroughResponseContext,
-  answer: Response,
 ): void {
   if (name === LINK_HEADER) {
     try {
-      layRoutingLink(headers, value, linkLayingOn(answer));
+      layLinkAhead(headers, value);
     } catch {
       // Not a header value, on this request: left off.
     }
@@ -323,7 +305,8 @@ function layDeferredField(
  * The Function's and the rules' `Connection` options apply before middleware is merged: the
  * runtime would have laid the rules before forwarding removed the one hop's fields. A HEAD's
  * configured length is kept under the same status policy as an ordinary forwarded answer. A
- * field routing set later (`context.later`) keeps its value above these earlier rules; a later
+ * field that stands over these rules (`context.standing`) keeps its value: one routing set later,
+ * or another origin's own on its answer to an external rewrite (`standingOnProxied`). A later
  * Connection replaces the earlier Connection before its nominations are considered.
  *
  * The Function leaves off only the rules that set headers. Its redirects ahead of the middleware
@@ -338,16 +321,16 @@ export function layConfiguredOver(
   answer: Response,
   context: ConfiguredAnswerContext,
 ): void {
-  const { later } = context;
+  const { standing } = context;
   const connection =
-    later?.has(CONNECTION_HEADER) === true ? undefined : configured.headers[CONNECTION_HEADER];
+    standing?.has(CONNECTION_HEADER) === true ? undefined : configured.headers[CONNECTION_HEADER];
   const nominated = nominatedBy(answer.headers, connection);
   if (connection !== undefined) {
     removeNominatedFields(headers, nominated);
   }
   const scope = context.forwarding;
   for (const [name, value] of Object.entries(configured.headers)) {
-    if (later?.has(name) === true) continue;
+    if (standing?.has(name) === true) continue;
     const length =
       name === CONTENT_LENGTH_HEADER &&
       context.request.method === 'HEAD' &&
@@ -362,7 +345,7 @@ export function layConfiguredOver(
     ) {
       continue;
     }
-    layDeferredField(headers, [name, value], scope, answer);
+    layDeferredField(headers, name, value, scope);
   }
 }
 

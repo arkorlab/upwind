@@ -46,8 +46,8 @@ import {
   forwardedResponse,
   mergeScopedMiddlewareHeaders,
   middlewareProtocolHeader,
-  nominatedBy,
   readMiddlewareAnswer,
+  routedContentType,
   scopedMiddlewareHeaders,
 } from './responses.ts';
 import { readsCredentials, readsForwarding } from './routing-headers.ts';
@@ -635,12 +635,6 @@ function layRouted(
   }
 }
 
-/** A missing target type may take routing's type, unless that producer made it hop-local. */
-function routedContentType(headers: Headers): string | null {
-  const value = headers.get(CONTENT_TYPE_HEADER);
-  return value !== null && nominatedBy(headers)?.has(CONTENT_TYPE_HEADER) === true ? null : value;
-}
-
 /**
  * What a rewrite to an origin that could not be reached is answered with: a 502 under the headers
  * the rules and the middleware set, their cookies scoped as on any answer to the rewrite, as
@@ -671,8 +665,9 @@ function unreachableRewrite(
  * headers), which never reached the middleware, and with the edge's forwarding headers rather than
  * a client's — under `x-forwarded-host` naming the host the client asked on, whatever the middleware
  * made of it, and without what is never another origin's (`externalRewriteHeaders`). What comes back
- * carries the headers the rules of `next.config` and the middleware set (`layRouted`) — as the
- * runtime answers the same rewrite.
+ * keeps the headers the origin named, and carries those the rules of `next.config` and the
+ * middleware set under any other name (`layRouted`) — as the runtime answers the same rewrite
+ * (`withRoutingHeadersOverProxied`).
  */
 export async function followExternalRewrite(
   edge: EdgeContext,

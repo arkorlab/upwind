@@ -60,10 +60,10 @@ export const HEADER_RULES_AFTER_COOKIE_COUNT_HEADER = 'x-arkor-header-rules-afte
  * proxied for an external rewrite. `PROXIED_ANSWER_VALUE`, and after it, each behind a comma, the
  * names of the headers routing laid on it in the Function: any other is the origin's own. The edge
  * lays the header rules it judged and the middleware's headers on the answer too, and cannot tell
- * the two apart there: the origin's own `Link` stands, as in Next.js, and a rule's gives way to the
- * middleware's (`LinkLaying`). Cookies are not named: both sides' go out. Only the runtime's word:
- * one an application's answer carries is taken off before the edge reads it (`proxied-mark.ts`).
- * Stripped before the answer reaches a client.
+ * the two apart there: a header the origin names stands, as in Next.js, and a rule's gives way to
+ * the middleware's. Cookies are not named: both sides' go out. Only the runtime's word: one an
+ * application's answer carries is taken off before the edge reads it (`proxied-mark.ts`). Stripped
+ * before the answer reaches a client.
  */
 export const PROXIED_ANSWER_HEADER = 'x-arkor-proxied-answer';
 export const PROXIED_ANSWER_VALUE = '1';

@@ -20,7 +20,6 @@ export {
 } from './dev.ts';
 export {
   layLinkAhead,
-  layRoutingLink,
   type LinkLaying,
   MIDDLEWARE_SET_COOKIE_HEADER,
   middlewareApplies,
