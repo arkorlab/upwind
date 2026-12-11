@@ -68,10 +68,64 @@ describe('timePhases', () => {
       ),
     ).rejects.toBe(error);
     expect(lines).toStrictEqual([
-      '@stayingupwind/adapter: setup in 2.0s',
+      // The first part counts from the start of the run: the parts add up to the whole.
+      '@stayingupwind/adapter: setup in 2.1s',
       '@stayingupwind/adapter: server code failed after 3.0s',
       '@stayingupwind/adapter: the build failed after 5.1s',
     ]);
+  });
+
+  it('passes the run’s error on when the log refuses a line, and still writes the whole', async () => {
+    const { clock, lines } = clockOf([0, 100, 2100]);
+    const error = new Error('no manifest');
+    let refused = 0;
+    const refusing: PhaseClock = {
+      now: clock.now,
+      write: (line) => {
+        if (line.includes('setup')) {
+          refused += 1;
+          throw new Error('the log is closed');
+        }
+        clock.write(line);
+      },
+    };
+
+    await expect(
+      timePhases(
+        'the build',
+        async (begin) => {
+          begin('setup');
+          await Promise.resolve();
+          throw error;
+        },
+        refusing,
+      ),
+    ).rejects.toBe(error);
+    expect(refused).toBe(1);
+    expect(lines).toStrictEqual(['@stayingupwind/adapter: the build failed after 2.1s']);
+  });
+
+  it('ends as the run does when the log refuses every line', async () => {
+    const { clock } = clockOf([0, 0, 500, 900]);
+    const refusing: PhaseClock = {
+      now: clock.now,
+      write: () => {
+        throw new Error('the log is closed');
+      },
+    };
+
+    await expect(
+      timePhases(
+        'the build',
+        async (begin) => {
+          begin('setup');
+          await Promise.resolve();
+          begin('page bodies');
+          return 'done';
+        },
+        refusing,
+      ),
+    ).resolves.toBe('done');
   });
 
   it('writes only the whole for a run that names no part', async () => {

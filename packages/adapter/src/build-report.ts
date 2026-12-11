@@ -43,7 +43,9 @@ export function phaseLine(phase: string, ms: number, ended: boolean): string {
  * never ends has said how far it got.
  *
  * Written in a `finally` as well: a run that throws writes the part under way as failed, and the
- * whole as failed, and the error is passed on unchanged — as is the run's value when it ends.
+ * whole as failed, and the error is passed on unchanged — as is the run's value when it ends. A line
+ * the log refuses is dropped: reporting never changes how the run ends, and the lines after it are
+ * still written.
  */
 export async function timePhases<T>(
   name: string,
@@ -51,9 +53,17 @@ export async function timePhases<T>(
   clock: PhaseClock = PROCESS_CLOCK,
 ): Promise<T> {
   const started = clock.now();
+  const say = (line: string): void => {
+    try {
+      clock.write(line);
+    } catch {
+      // A line the log refuses is dropped rather than put in place of the run's own outcome.
+    }
+  };
   let current: { readonly phase: string; readonly since: number } | undefined;
+  let begun = false;
   const end = (at: number, ended: boolean): void => {
-    if (current !== undefined) clock.write(phaseLine(current.phase, at - current.since, ended));
+    if (current !== undefined) say(phaseLine(current.phase, at - current.since, ended));
     current = undefined;
   };
   let ended = false;
@@ -61,14 +71,16 @@ export async function timePhases<T>(
     const value = await run((phase) => {
       const at = clock.now();
       end(at, true);
-      current = { phase, since: at };
+      // The first part begins where the run did, so that the parts add up to the whole.
+      current = { phase, since: begun ? at : started };
+      begun = true;
     });
     ended = true;
     return value;
   } finally {
     const at = clock.now();
     end(at, ended);
-    clock.write(phaseLine(name, at - started, ended));
+    say(phaseLine(name, at - started, ended));
   }
 }
 
