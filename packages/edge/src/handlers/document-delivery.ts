@@ -13,9 +13,10 @@ import {
 import type { ServedValidity } from '../cache/decision.ts';
 import type { DetachedRegeneration } from '../cache/regenerate.ts';
 import { logWarn } from '../observability/logger.ts';
-import type { ShellLoadResult } from '../strategies/shell-loader.ts';
+import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
 import { noncedBody } from './csp-nonce.ts';
 import { IDENTITY_ENCODING, type ShellDelivery } from './document-headers.ts';
+import type { DocumentInput } from './document.ts';
 
 /**
  * Which wire a document the edge composes goes out on, once its shell and any rendering of it have
@@ -25,6 +26,21 @@ import { IDENTITY_ENCODING, type ShellDelivery } from './document-headers.ts';
  */
 
 const RECOVERY_HTML = buildRecoveryBytes();
+
+/** Read the build shell or reuse the bytes of the generation already selected for this response. */
+export function readDocumentShell(input: DocumentInput): Promise<ShellLoadResult> {
+  const { generation } = input;
+  if (generation === undefined)
+    return input.shellRead ?? loadShell(input.entry.shell, input.resolved.shell, input.edge);
+  return Promise.resolve({
+    kind: 'ok',
+    read: {
+      bytes: generation.pack.html,
+      source: `gen-${generation.source}`,
+      latencyMs: generation.lookupMs,
+    },
+  });
+}
 
 /**
  * The pre-compressed head to put on the wire, or `undefined` when there is none to use. A
@@ -134,6 +150,8 @@ export interface ServedGeneration {
    * resume for its regeneration to ride.
    */
   readonly onServed: (() => void) | undefined;
+  /** Cache priming after composing a complete document or finishing its streamed continuation. */
+  readonly onDelivered?: (() => void) | undefined;
   /** The gate whose shell this is, where a gate answered with one; none for a record. */
   readonly gate?: ServedGate | undefined;
 }

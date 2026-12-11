@@ -13,6 +13,7 @@ import {
 } from '../cache/document-record-prefetch.ts';
 import { readCopy, type PredictedCopy } from '../cache/generation-copy.ts';
 import { copyMaxAgeMs, type GenerationKey } from '../cache/generation-loader.ts';
+import { beginTieredBudget } from '../cache/tiered-budget.ts';
 import type { HostedDocumentInput } from './hosted-document.ts';
 import type { MiddlewareOutcome } from './middleware.ts';
 
@@ -53,6 +54,12 @@ export function predictedRecord(
   const id = kvGenerationKey(prefetch.target.scopeId, prefetch.target.entryId);
   const maxAgeMs = copyMaxAgeMs(edge, settings);
   const memory = edge.runtime.memory;
+  if (
+    maxAgeMs > 0 &&
+    edge.extendedRecordCopies === true &&
+    edge.host.tieredRecordCopies !== undefined
+  )
+    beginTieredBudget(edge.ctx);
   const localCopy =
     maxAgeMs > 0 && !memory.generations.has(id) && !memory.kvAnswered.has(id)
       ? readCopy(edge, id, maxAgeMs, {
@@ -63,9 +70,28 @@ export function predictedRecord(
   return { kind: 'predicted', entry, prefetch, localCopy };
 }
 
+/** An exact selected route may share its underlying pack after Accept negotiation completes.
+ * The middleware's headers are still applied to the response for this request.
+ */
+const HTTP_OK = 200;
+
+function selectedHeaders(headers: Iterable<[string, string]>): Iterable<[string, string]> {
+  return Array.from(headers, ([name, value]): [string, string] => {
+    return [
+      name,
+      name.toLowerCase() === 'vary'
+        ? value
+            .split(',')
+            .filter((field) => field.trim().toLowerCase() !== 'accept')
+            .join(', ')
+        : value,
+    ];
+  });
+}
+
 export function publicRecordRoute(
   input: HostedDocumentInput,
-  route: { entry: RouteEntry; pathname: string },
+  route: { entry: RouteEntry; pathname: string; afterNegotiation?: true },
   middleware: MiddlewareOutcome,
   rules: ConfiguredHeaders | undefined,
 ): boolean {
@@ -80,10 +106,17 @@ export function publicRecordRoute(
     return false;
   if (
     middleware.kind === 'continue' &&
-    (middleware.url.search !== '' ||
+    ((route.afterNegotiation === true &&
+      middleware.rewriteStatus !== undefined &&
+      middleware.rewriteStatus !== HTTP_OK) ||
+      middleware.url.search !== '' ||
       middleware.routeBodyPrivate === true ||
       middleware.setCookie !== undefined ||
-      !staticPageHeadersAllowSharing(middleware.responseHeaders) ||
+      !staticPageHeadersAllowSharing(
+        route.afterNegotiation
+          ? selectedHeaders(middleware.responseHeaders)
+          : middleware.responseHeaders,
+      ) ||
       !isAnonymousDocumentNavigation('GET', middleware.requestHeaders) ||
       input.edge.host.credentials.headers.some((name) => middleware.requestHeaders.has(name)))
   )

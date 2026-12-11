@@ -1,8 +1,22 @@
+export { MAX_TIERED_RECORD_BYTES } from '@stayingupwind/core/cache';
 import type { ScopeSignals } from '@stayingupwind/host/cache';
 import type { HostCredentials } from '@stayingupwind/host/credentials';
 
 import type { EdgeMetric } from './observability/metrics.ts';
 
+/** A generation shared between data centers is private to this deployment and authority entry. */
+export interface TieredRecordTarget {
+  readonly projectId: string;
+  readonly deploymentId: string;
+  readonly scopeId: string;
+  readonly entryId: string;
+}
+
+export interface TieredRecordCopy {
+  readonly bytes: ArrayBuffer;
+  readonly revision: number;
+  readonly until: number;
+}
 /**
  * Names the edge keeps things under between requests, which are the host's to choose. Each keys
  * what a data center holds, so a host keeps its names as they are: a new one is a cold cache in
@@ -102,6 +116,17 @@ export interface EdgeHost {
     | {
         cacheTagOf(scopeId: string, entryId: string, revision: number): string;
         confirmRevision(scopeId: string, entryId: string, revision: number): Promise<boolean>;
+      }
+    | undefined;
+  /** Foreground misses return no bytes; only a verified background fill may populate the tiers. */
+  readonly tieredRecordCopies?:
+    | {
+        read(
+          target: TieredRecordTarget,
+          signal: AbortSignal,
+        ): Promise<TieredRecordCopy | undefined>;
+        currentPublishedRevision(target: TieredRecordTarget): Promise<number | undefined>;
+        fill(target: TieredRecordTarget, revision: number, until: number): Promise<void>;
       }
     | undefined;
   /**

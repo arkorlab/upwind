@@ -16,6 +16,7 @@ import {
   type SpliceOutcome,
 } from '@stayingupwind/host/splice';
 
+import type { GenerationKey } from '../cache/generation-hold.ts';
 import { logWarn } from '../observability/logger.ts';
 import { serverTiming, type ServerTimingEntry } from '../observability/server-timing.ts';
 import type { EdgeContext } from '../strategies/context.ts';
@@ -25,6 +26,7 @@ import {
   deliveryFor,
   documentBody,
   type Layering,
+  readDocumentShell,
   type ServedGeneration,
   spliceShell,
 } from './document-delivery.ts';
@@ -32,6 +34,7 @@ import {
   delegateCorruptDocument,
   delegateDeferredMetadata,
   delegateSandboxedDocument,
+  delegateSupersededDocument,
   headToApplication,
 } from './document-handoffs.ts';
 import {
@@ -95,6 +98,8 @@ export interface DocumentInput {
   readonly shellRead: Promise<ShellLoadResult> | undefined;
   /** The generation to serve instead of the build's shell; `undefined` serves the build's. */
   readonly generation: ServedGeneration | undefined;
+  /** The cache entry selected for delivery; an immutable fallback has no accepted revision. */
+  readonly selectedRecord?: (GenerationKey & { readonly revision?: number }) | undefined;
   /** A built partial fallback asks for its completed shell beside the resume it already needs. */
   readonly buildRegeneration?: Readonly<Record<string, string>> | undefined;
   /** Return this build's regeneration ask if its resume is abandoned before the runtime answers. */
@@ -126,8 +131,6 @@ export interface DocumentInput {
 const OK_STATUS = 200;
 /** Every document can go out in either; what differs is whether the shell was compressed ahead. */
 const CONTENT_ENCODINGS: ReadonlySet<ShellEncoding> = new Set<ShellEncoding>(['br', 'gzip']);
-/** The source a generation's bytes are reported under, so a reader can tell them from a shell's. */
-const GENERATION_SOURCE_PREFIX = 'gen-';
 
 function middlewareMarker(middleware: DocumentInput['middleware']): string {
   if (middleware?.kind === 'continue') {
@@ -346,18 +349,6 @@ function middlewareCookiesOf(input: DocumentInput): MiddlewareCookies {
     : {};
 }
 
-/** The record's bytes as a shell read: no lookup beyond the one that read the record. */
-function generationShell(generation: ServedGeneration): Promise<ShellLoadResult> {
-  return Promise.resolve({
-    kind: 'ok',
-    read: {
-      bytes: generation.pack.html,
-      source: `${GENERATION_SOURCE_PREFIX}${generation.source}`,
-      latencyMs: generation.lookupMs,
-    },
-  });
-}
-
 /**
  * What the resume completes: the build's own state for the build's generation, which the Worker
  * holds under the prerender's id; a regenerated one's state travels with the request.
@@ -468,6 +459,7 @@ function composeDocument(input: DocumentInput, composition: Composition): Respon
   }
   response.headers.append('server-timing', serverTiming(entries));
   input.onBuildServed?.();
+  if (composition.complete) input.generation?.onDelivered?.();
   return response;
 }
 
@@ -599,10 +591,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
   // read. What that puts in front of a shell already in memory is the resume's construction, which
   // is synchronous — a request and its headers — and waits on nothing.
   const lookupStart = input.edge.runtime.now();
-  const shellLookup =
-    generation === undefined
-      ? (input.shellRead ?? loadShell(entry.shell, resolved.shell, input.edge))
-      : generationShell(generation);
+  const shellLookup = readDocumentShell(input);
   // Judge rules on the original request (`documentRules`), and reuse the prepared headers at
   // composition. Middleware replaces this policy when it supplies one; no later decoration changes
   // sandbox flags. Decide before dispatching a resume, which cannot serve a whole document.
@@ -645,8 +634,8 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
           headers: toldBesideResume(input, generation),
         });
   // The resume goes with a client that leaves before a splice holds it (`followClient`).
-  const { upstream, clientLeft, ended, release } = followResume(input, handle);
-  servedFromRecord(edge, generation);
+  const resume = followResume(input, handle);
+  const { upstream, clientLeft, ended, release } = resume;
   const shell = await shellLookup;
   if (shell.kind !== 'ok') {
     // The dispatch is still in flight and nothing is going to read it; hand it to the runtime so it
@@ -683,6 +672,9 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
     shell: delivery,
     storageReads: storageReadsFor(input, shell, encodedRead, encoded),
   };
+  const superseded = delegateSupersededDocument(input, handle, resume, read.storageReads);
+  if (superseded !== undefined) return superseded;
+  servedFromRecord(edge, generation);
   if (handle === undefined || upstream === undefined) {
     const outcome: SpliceOutcome = { kind: 'ok', suffixBytes: 0, originFirstByteMs: 0, totalMs: 0 };
     edge.ctx.waitUntil(reportOutcome({ input, outcome, ...read, subrequests: 0, head }));
@@ -736,6 +728,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
     (async (): Promise<void> => {
       const outcome = await splice.outcome;
       ended(outcome);
+      if (outcome.kind === 'ok') generation?.onDelivered?.();
       // Where the resume went, as far as it got: the Worker that answered or failed, or the one it
       // was still out to when the first-byte timeout ended it — the report waits for none of them.
       const dispatched = dispatchedSoFar(handle.response);

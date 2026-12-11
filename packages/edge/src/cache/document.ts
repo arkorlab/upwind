@@ -9,7 +9,7 @@ import type { PassthroughWait } from '../handlers/passthrough.ts';
 import { keptReadsOut } from '../preview/storage.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
-import { buildWasInvalidated } from './build-invalidated.ts';
+import { buildFallbackRefusal } from './build-invalidated.ts';
 import { condemnedIn } from './condemned.ts';
 import { decideGeneration, type GenerationDecision } from './decision.ts';
 import {
@@ -36,6 +36,7 @@ import {
   shouldAsk,
   triggerDetached,
 } from './regenerate.ts';
+import { tieredDocumentRead, type TieredDocumentRead } from './tiered-document.ts';
 
 /**
  * A hosted application's document, served from its runtime cache: the entry's record decides
@@ -65,6 +66,7 @@ import {
  * read beside it.
  */
 export interface RecordRead {
+  readonly tiered?: TieredDocumentRead | undefined;
   readonly sample?: DocumentRecordSample | undefined;
   readonly load: Promise<GenerationLoad>;
   /**
@@ -101,12 +103,12 @@ export function startRecordRead(
     return { load: Promise.resolve(held), shell: undefined };
   }
   const sample = sampleDocumentRecord(edge, key);
-  const load = readGeneration(
-    edge,
-    key,
-    settings,
-    sample === undefined ? build?.hint : { ...build?.hint, documentSample: sample },
-  );
+  const tiered = tieredDocumentRead(edge, key, settings, build?.hint?.prefetch);
+  const options =
+    sample === undefined && tiered === undefined
+      ? build?.hint
+      : { ...build?.hint, documentSample: sample, tiered };
+  const load = readGeneration(edge, key, settings, options);
   sample?.observe(load);
   // Nor while reads the request keeps past its answer are still out (`keptReadsOut`): a pointer's
   // refresh, a policy's, the slower of a manifest's two copies. Beside them, the shell's two would
@@ -116,7 +118,7 @@ export function startRecordRead(
     build === undefined || keptReadsOut(edge.ctx)
       ? undefined
       : loadShell(build.entry.shell, build.resolved.shell, edge);
-  return { load, shell, sample };
+  return { load, shell, sample, tiered };
 }
 
 /** A record answers: the build's shell read beside it is left to finish, into memory. */
@@ -272,6 +274,19 @@ function withLearnedRecord(
   };
 }
 
+function afterDocumentDelivery(
+  input: CachedDocumentInput,
+  decision: Extract<GenerationDecision, { kind: 'serve' }>,
+  target: RegenerationTarget,
+): (() => void) | undefined {
+  const tiered = input.generationRead?.tiered;
+  return tiered !== undefined && decision.source === 'kv' && target.member !== true
+    ? () => {
+        tiered.delivered(decision.pack);
+      }
+    : undefined;
+}
+
 /** Serve a record fresh or stale; stale, regenerated behind the response. */
 function serveRecord(
   decided: Decided,
@@ -306,6 +321,7 @@ function serveRecord(
       : undefined;
   return handleDocument({
     ...document,
+    selectedRecord: decision.pack.header,
     generation: {
       pack: decision.pack,
       validity: decision.validity,
@@ -331,6 +347,7 @@ function serveRecord(
       // a regeneration asked before: one this request asked for has not begun, and a read now would
       // find nothing of it, where its follow-up reads once it has (`followed`). A member's upgrade,
       // asked beside a fresh record, replaces nothing served here.
+      onDelivered: afterDocumentDelivery(input, decision, target),
       onServed: withLearnedRecord(
         input,
         decision.pack,
@@ -491,15 +508,17 @@ function serveBuild(decided: Decided, read: RecordRead, reason: string): Promise
     // The read that found nothing to serve was waited for all the same.
     return input.noBuild(decided.recordMs);
   }
-  if (buildWasInvalidated(input.edge.runtime.memory, input.key.scopeId, input.entry.cache)) {
+  const refusal = buildFallbackRefusal(input.edge.runtime.memory, input.key, input.entry.cache);
+  if (refusal !== undefined) {
     abandonShell(input.edge, read);
-    return input.passthrough('build-invalidated', input.middleware, input.entry.pathname, {
+    return input.passthrough(refusal, input.middleware, input.entry.pathname, {
       recordLookupMs: decided.recordMs,
     });
   }
   const recordRead = { lookupMs: decided.recordMs, description: reason };
   return handleDocument({
     ...decided.document,
+    selectedRecord: input.key,
     recordRead,
     shellRead: read.shell,
     onBuildServed: buildRecordRefresh(input, reason),
