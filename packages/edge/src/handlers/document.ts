@@ -42,7 +42,6 @@ import {
   documentCacheControl,
   type DocumentHeaderInput,
   documentHeaders,
-  documentLinkLaying,
   documentNonce,
   foldedAsSet,
   foldedHeadersOf,
@@ -52,6 +51,7 @@ import {
   type ShellDelivery,
   USER_AGENT_HEADER,
 } from './document-headers.ts';
+import { documentLinkLaying } from './document-link.ts';
 import { reportOutcome } from './document-report.ts';
 import {
   continuationRequest,

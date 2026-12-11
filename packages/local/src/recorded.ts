@@ -16,7 +16,7 @@ import {
   removeSharedCacheOverrides,
 } from '@stayingupwind/core/request';
 import { mergeScopedMiddlewareHeaders } from '@stayingupwind/edge/handlers/responses';
-import { documentLinkLaying } from '@stayingupwind/edge/internal/handlers/document-headers.ts';
+import { documentLinkLaying } from '@stayingupwind/edge/internal/handlers/document-link.ts';
 import { runtimeCacheOf } from '@stayingupwind/host/delivery';
 
 import {
