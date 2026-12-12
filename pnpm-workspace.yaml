@@ -34,7 +34,7 @@ catalog:
   drizzle-orm: 0.45.4
   pg: 8.23.1
   postgres: 3.4.9
-  '@types/node': 24.19.2
+  '@types/node': 24.19.5
   '@types/ws': 8.18.2
   ws: 8.23.1
   socket.io: 4.8.4
