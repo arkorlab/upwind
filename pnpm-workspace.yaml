@@ -27,7 +27,7 @@ catalog:
   '@oxc-project/types': 0.158.0
   # The runtime's suites check that its random-safe request context keeps Sentry's own random
   # reads working in workerd, as an application that reports to Sentry makes them. Tests only.
-  '@sentry/core': 11.12.0
+  '@sentry/core': 11.26.0
   # The PostgreSQL drivers whose module-scope clients a Function serves per request
   # (`database-pools.ts` in `@stayingupwind/adapter` and `@stayingupwind/runtime`), and the ORM an
   # application drives them through: the adapter's suite runs all three in workerd. Tests only.
