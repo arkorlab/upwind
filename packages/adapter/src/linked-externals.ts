@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -114,9 +114,24 @@ async function isLinked(distDir: string, id: string): Promise<boolean> {
   }
 }
 
-/** A module the Function carries, by the name its file was written under. */
-function moduleOf(outDir: string, chunk: OutputChunk): { name: string; file: string } {
-  return { name: chunk.fileName, file: path.join(outDir, chunk.fileName) };
+/**
+ * Each module the Function carries, under the name it is imported by, its code written to a file
+ * named for its place in the output. Not a file named for the module: a package imported whole and
+ * by a subpath (`shiki-<hash>` and `shiki-<hash>/core`) is one module named as the other's
+ * directory, which a module registry holds side by side and a file system cannot.
+ */
+async function modulesOf(
+  outDir: string,
+  chunks: readonly OutputChunk[],
+): Promise<{ name: string; file: string }[]> {
+  await mkdir(outDir, { recursive: true });
+  return Promise.all(
+    chunks.map(async (chunk, index) => {
+      const file = path.join(outDir, `${String(index)}.mjs`);
+      await writeFile(file, chunk.code);
+      return { name: chunk.fileName, file };
+    }),
+  );
 }
 
 export interface LinkedExternals {
@@ -185,10 +200,10 @@ export async function bundleLinkedExternals(input: {
       }
     },
   });
-  const { output } = await bundle.write({
-    dir: outDir,
+  const { output } = await bundle.generate({
     format: 'esm',
-    // The name the chunk imports, exactly: workerd finds a module by the name it was given.
+    // The name the chunk imports, exactly: workerd finds a module by the name it was given. The
+    // chunks import each other by these names too, so they stay the names and not the files.
     entryFileNames: '[name]',
     chunkFileNames: SHARED_CHUNKS,
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
@@ -197,7 +212,7 @@ export async function bundleLinkedExternals(input: {
   });
   const chunks = output.filter((item): item is OutputChunk => item.type === 'chunk');
   return {
-    modules: chunks.map((chunk) => moduleOf(outDir, chunk)),
+    modules: await modulesOf(outDir, chunks),
     trace: {
       inputs: chunks.flatMap((chunk) =>
         Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
