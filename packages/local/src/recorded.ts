@@ -16,6 +16,7 @@ import {
   removeSharedCacheOverrides,
 } from '@stayingupwind/core/request';
 import { mergeScopedMiddlewareHeaders } from '@stayingupwind/edge/handlers/responses';
+import { documentLinkLaying } from '@stayingupwind/edge/internal/handlers/document-link.ts';
 import { runtimeCacheOf } from '@stayingupwind/host/delivery';
 
 import {
@@ -165,7 +166,11 @@ export function applicationOf(
         headers.set(name, value);
       }
       if (decided?.kind === 'continue') {
-        mergeScopedMiddlewareHeaders(headers, decided.responseHeaders, scope);
+        const added = decided.responseHeaders;
+        // Its `Link` ahead of the page's, or in place of a rule's, as the edge lays it on a document
+        // it composes, and on the Function's (`layAfterMiddleware`), which leaves a rule's off it.
+        const laying = documentLinkLaying(stack.manifest, rules, decided);
+        mergeScopedMiddlewareHeaders(headers, added, scope, laying);
       }
       if (served !== 'handed-on') {
         removeSharedCacheOverrides(headers);

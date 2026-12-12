@@ -20,7 +20,7 @@ describe('middleware Connection options', () => {
       added.append('set-cookie', 'one=1; Domain=.example.test; Path=/');
       const original = [...added];
 
-      mergeScopedMiddlewareHeaders(target, added, SCOPE);
+      mergeScopedMiddlewareHeaders(target, added, SCOPE, 'ahead');
 
       expect(target.get(name)).toBeNull();
       expect(target.get('x-visible')).toBe('middleware');
@@ -42,7 +42,7 @@ describe('middleware Connection options', () => {
     added.append('set-cookie', 'two=2; Path=/other');
     const original = [...added];
 
-    mergeScopedMiddlewareHeaders(target, added, SCOPE);
+    mergeScopedMiddlewareHeaders(target, added, SCOPE, 'ahead');
 
     expect({
       internal: target.get('x-internal'),
@@ -65,7 +65,7 @@ describe('middleware Connection options', () => {
     const added = new Headers({ connection: 'Set-Cookie', 'x-visible': 'allowed' });
     added.append('set-cookie', 'hop=1; Path=/');
 
-    mergeScopedMiddlewareHeaders(target, added, SCOPE);
+    mergeScopedMiddlewareHeaders(target, added, SCOPE, 'ahead');
 
     expect(target.getSetCookie()).toStrictEqual([BASE_COOKIE]);
     expect(target.get('x-visible')).toBe('allowed');
@@ -78,7 +78,7 @@ describe('middleware Connection options', () => {
     added.append('set-cookie', 'one=1; Domain=.example.test; Path=/');
     added.append('set-cookie', 'two=2; Path=/other');
 
-    mergeScopedMiddlewareHeaders(target, added, SCOPE);
+    mergeScopedMiddlewareHeaders(target, added, SCOPE, 'ahead');
 
     expect(target.get('x-internal')).toBe('ordinary');
     expect(target.getSetCookie()).toStrictEqual([
@@ -106,6 +106,7 @@ describe('a Link routing set, on an answer with preloads of its own', () => {
       target,
       new Headers({ link: ALTERNATE, 'x-visible': 'middleware' }),
       SCOPE,
+      'ahead',
     );
 
     expect([target.get('link'), target.get('x-visible')]).toStrictEqual([
