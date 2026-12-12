@@ -495,7 +495,7 @@ jobs:
       # the deploy hooks put it first on their own `PATH` (`ADAPTER_TEST_NODE_DIR`), and the harness,
       # set up after it, keeps 24 for itself. Exactly the version the adapter guards a native Function
       # by (`isGuardedNodeVersion`), since a build and the server that loads it must agree on it.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.node == '26'
         with:
           node-version: 26.15.0
@@ -509,7 +509,7 @@ jobs:
       # module scope"). This repository keeps Node.js 24 working, and every shard ran on it until 26.
       # Exactly 24.24.0: the adapter builds a native Function only under the Node.js versions it
       # guards (`isGuardedNodeVersion`), and a floating `24` would move past it.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
       # Corepack rather than `pnpm/action-setup`, which reads one `packageManager` from where it runs:
@@ -845,7 +845,7 @@ jobs:
         with:
           sparse-checkout: tools/deploy-tests/src
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
       # A shard that stopped before its results were kept left no artifact, and the report names it:
