@@ -27,7 +27,7 @@ The full list of variables Upwind itself reads is in the [environment variables 
 Make sure every environment variable this Next.js app reads at request time reaches its deployed Cloudflare Functions.
 
 1. Search server code (Route Handlers, Server Components, Server Actions, `proxy.ts`/`middleware.ts`, `lib/` modules they import, and the auth config) for `process.env.NAME` and `process.env['NAME']`. Ignore `NEXT_PUBLIC_*`, `NODE_ENV` and `NEXT_RUNTIME`.
-2. Find the project's Upwind config file: the first that exists of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` beside `next.config.*`. If none exists, create `upwind.jsonc`. Add each name from step 1 to `deploy.secrets` (keep any names already there). Never add a name starting with `CLOUDFLARE_` or `CF_`.
+2. Find the project's Upwind config file: the first that exists of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` beside `next.config.*`. If none exists, create `upwind.jsonc`, and if the project has a `vercel.json` with `crons`, copy those `crons` into it first: once an Upwind file exists, `vercel.json` is no longer read. Add each name from step 1 to `deploy.secrets` (keep any names already there). Never add a name starting with `CLOUDFLARE_` or `CF_`.
 3. Add every name to `.env.example` with an empty value, creating the file if needed. Do not write any real value anywhere.
 4. Run `upwind deploy --dry-run` with the package manager's exec command, and confirm it does not report `deploy.secrets names …, which neither the environment nor an --env-file sets`. If it does, list the missing names for me instead of inventing values.
 

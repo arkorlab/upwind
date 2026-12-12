@@ -48,7 +48,8 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 1. Read the installed versions of `upwind`, `@stayingupwind/adapter`, and, if present, `@stayingupwind/sdk` and `@stayingupwind/auth`, from their `package.json` under `node_modules` (not the ranges in the project's package.json). Also run `upwind --version` with this project's package manager (for example `pnpm exec upwind --version` or `npx upwind --version`).
 2. Report whether these packages are all on the same version. If they are not, say which differ.
 3. If the installed version is older than 0.5.0, search the project for anything that needs 0.5.0: scripts in package.json that run `upwind preview`, `upwind deploy`, `upwind deployments`, `upwind rollback`, `upwind destroy`, `upwind start` or `upwind build --target=node`; imports of `@stayingupwind/sdk/workflow`, `/service`, `/logs`, `/errors` or `/websocket`, or of `upwind/websocket-dev` or `@stayingupwind/adapter/project-config`; a `deploy` section in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`; `app/**/route.rs`, `app/**/route.go` or `proxy.go` files.
-4. For each finding, say what it is, where it is, and that it needs Upwind 0.5.0 or later.
+   Whatever the installed version, also search for what no release has yet, which this documentation marks "Next release": an import of `setErrorFilter` from `@stayingupwind/sdk/errors`, or `captureException` called with a second argument or from server code.
+4. For each finding, say what it is, where it is, and whether it needs Upwind 0.5.0 or the next release.
 
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::

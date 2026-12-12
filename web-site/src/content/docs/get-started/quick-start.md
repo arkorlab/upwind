@@ -32,6 +32,7 @@ Create a new Next.js app wired to Upwind 0.5.0 and check that it works.
 2. Start the dev server
 
    ```sh
+   cd my-app
    pnpm dev
    ```
 

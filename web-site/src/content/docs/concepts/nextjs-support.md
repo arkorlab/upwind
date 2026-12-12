@@ -337,11 +337,11 @@ Upgrade this project's Next.js to the newest 16.x release and confirm that the U
 1. Find the package manager from the lockfile (pnpm-lock.yaml, package-lock.json, yarn.lock or bun.lock). Use it for every command.
 2. Record the current version: run `next --version` through the package manager, and note the `next` entry in package.json.
 3. Check that `upwind` and `@stayingupwind/adapter` are in devDependencies. Their supported range is `>=16.2.0 <17`. Do not install Next.js 17 or any canary.
-4. Install the newest 16.x: `next@16`. If `@stayingupwind/adapter` is 0.4.0, stop and tell me to upgrade Upwind first: 0.4.0 cannot build 16.5. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
+4. Install the newest 16.x: `next@16`. If `@stayingupwind/adapter` is 0.4.0, stop and tell me to upgrade Upwind first: 0.4.0 cannot build 16.5. If the build has Native Functions — a Function that loads a native Node.js addon — install only a version they accept: on 0.5.0, 16.4.3 to 16.4.6 or 16.5.0. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
 5. Run the project's build script (normally `upwind build`). It must finish without an error.
 6. In the build output, look for warnings that start with `@stayingupwind/adapter:`. Report any security-floor warning ("is older than … the first release with the newest Next.js security fixes") and any "does not classify its prerenders" warning.
 7. Run `jq -r .nextVersion .arkor/bundle.json` and confirm it prints the new version.
-8. If the build fails with a message ending "this Next.js version is not supported", revert package.json and the lockfile to the previous Next.js version, build again to confirm it works, and report the full error text.
+8. If the build fails with a message ending "this Next.js version is not supported", or with any other `@stayingupwind/adapter:` error the previous version did not print, revert package.json and the lockfile to the previous Next.js version, build again to confirm it works, and report the full error text.
 
 Do not change next.config, `adapterPath`, upwind.config, or any application code. Do not delete `.arkor/` or `.upwind/` by hand.
 
