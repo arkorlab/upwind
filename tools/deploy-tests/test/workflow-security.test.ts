@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { REVIEWED } from '../src/reviewed.ts';
+
 /* eslint-disable sonarjs/no-os-command-from-path -- integration fixtures run the installed Git, GPG, and Bash using only private temporary files. */
 
 /** `count` different projects of a host, as `ADAPTER_TEST_PROJECT_IDS` lists them. */
@@ -393,6 +395,15 @@ describe('workflow security', () => {
       expect(output).toContain('population=upstream\n');
     },
   );
+
+  it('defaults a dispatch to the release the nights run, which the reviewed cases read', () => {
+    const nightly = workflowSetting('NIGHTLY_NEXTJS_REF');
+
+    expect(deployTestsWorkflow()).toContain(
+      `        default: '${nightly}'\n        type: string\n`,
+    );
+    expect(REVIEWED.some(({ next }) => `v${next.version}` === nightly)).toBe(true);
+  });
 
   it('runs what the supported release skips in deploy mode on both local targets, on its own schedule', () => {
     const result = plan('ignored', {

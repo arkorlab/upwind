@@ -194,6 +194,15 @@ export function mergeScopedMiddlewareHeaders(
   mergeMiddlewareResponseHeaders(target, scopedMiddlewareHeaders(added, scope), laying);
 }
 
+/** A stored router part has only routing's Link. The middleware runs after configured headers. */
+export function mergeRouterPartMiddlewareHeaders(
+  target: Headers,
+  added: Headers,
+  scope: PassthroughResponseContext,
+): void {
+  mergeMiddlewareResponseHeaders(target, scopedMiddlewareHeaders(added, scope), 'over');
+}
+
 /**
  * What of a middleware's headers is merged onto an answer, scoped as `mergeScopedMiddlewareHeaders`
  * scopes it: for a caller that merges them itself (`mergeMiddlewareResponseHeaders`).

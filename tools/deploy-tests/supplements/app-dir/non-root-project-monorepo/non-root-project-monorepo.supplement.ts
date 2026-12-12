@@ -2,18 +2,19 @@
 // Copyright (c) 2025 Vercel, Inc.
 //
 // From test/e2e/app-dir/non-root-project-monorepo/non-root-project-monorepo.test.ts
-// at 4e5335a00314be7fbb2aace5e9be56a88e64e5a8 (v16.4.5).
+// at 22ab07987c4de8e903097dd651c3a8ee99816a2a (v16.5.1).
 //
 // Run by upwind's deploy tests among what Next.js skips in deploy mode
 // (tools/deploy-tests/README.md).
-// Upstream expects Vercel's build directory, `/vercel/path0`, where the suite is deployed
-// (`if (isNextDeploy)`); here these cases expect the directory the application was built in, as
-// under `next start`. The cases that do not read that path are in the suite as it stands.
-// Nothing else is changed.
+// Upstream runs these cases against Vercel alone, a gate this copy drops, since they expect
+// Vercel's build directory, `/vercel/path0`, where the suite is deployed (`if (isNextDeploy)`);
+// here they run, and expect the directory the application was built in, as under `next start`.
+// The cases that do not read that path are in the suite as it stands. Nothing else is changed.
 import {
   nextTestSetup,
   FileRef,
   patchFileWithDeployEnvAssignments,
+  isNextDev,
 } from 'e2e-utils'
 import * as path from 'path'
 import { realpathSync } from 'fs'
@@ -40,9 +41,8 @@ describe('non-root-project-monorepo', () => {
     },
     packageJson: require('./package.json'),
     buildCommand: 'pnpm build',
-    startCommand: (global as any).isNextDev ? 'pnpm dev' : 'pnpm start',
+    startCommand: isNextDev ? 'pnpm dev' : 'pnpm start',
     installCommand: 'pnpm i',
-    env: { ENABLE_EXPERIMENTAL_COREPACK: '1' },
   })
 
   function sourceFileUrl(file: string) {
