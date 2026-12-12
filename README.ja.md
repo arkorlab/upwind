@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/great-wave.webp" width="100%" alt="葛飾北斎《富嶽三十六景 神奈川沖浪裏》部分、モノクロ">
+<img src=".github/assets/banner.webp" width="100%" alt="Upwind: The Open-source Next.js Adapter。葛飾北斎《神奈川沖浪裏》に倣った波から、Arkor のイルカ Oddphin が跳ねている">
 
 # Upwind
 
@@ -64,7 +64,7 @@ Upwind は、Next.js 公式の Adapter API に沿ったオープンソースの�
 - **`upwind start`**（次のリリース）は、`--target=node` でビルドしたアプリを[通常の Node.js サーバー](#nodejs-で動かす)として配信します。
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"darkMode": true, "background": "#121212", "primaryColor": "#1f1f1f", "primaryTextColor": "#f8f8f8", "primaryBorderColor": "#424242", "nodeTextColor": "#f8f8f8", "textColor": "#f8f8f8", "lineColor": "#7a7a7a", "secondaryColor": "#1f1f1f", "tertiaryColor": "#121212", "clusterBkg": "#121212", "clusterBorder": "#292929", "titleColor": "#f8f8f8", "edgeLabelBackground": "#1f1f1f"}}}%%
 flowchart TB
   subgraph build ["upwind build · 手元や CI で"]
     direction LR
@@ -297,7 +297,7 @@ Cloudflare 以外でも、ホストが `.arkor/` を受け入れ、スケジュ�
 <summary><b><code>upwind dev</code> と <code>next dev</code> の関係</b></summary>
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"darkMode": true, "background": "#121212", "primaryColor": "#1f1f1f", "primaryTextColor": "#f8f8f8", "primaryBorderColor": "#424242", "nodeTextColor": "#f8f8f8", "textColor": "#f8f8f8", "lineColor": "#7a7a7a", "secondaryColor": "#1f1f1f", "tertiaryColor": "#121212", "clusterBkg": "#121212", "clusterBorder": "#292929", "titleColor": "#f8f8f8", "edgeLabelBackground": "#1f1f1f"}}}%%
 flowchart LR
   client["ブラウザー · curl · ツール"] --> door["upwind dev<br/>ポートで待ち受け"]
   door -- "/__upwind<br/>/__upwind/health" --> own["Upwind が直接応答"]
@@ -371,7 +371,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 ### キャッシュ
 
-**キャッシュはホストが管理し、使用するモジュールはビルド時に指定します。** アプリ独自のハンドラーが処理するもの（下記参照）を除き、ランタイムはキャッシュの読み書きを、ホストが独自のアダプター（`createAdapter({ cacheHostModule })`）で指定したモジュールに委ねます。既定のアダプターではモジュールを指定しません。`upwind build` は、環境変数で Upwind のランタイムキャッシュを指定します。そのため、キャッシュが接続される環境（`upwind preview` や、`upwind deploy` によるデプロイ先）では、バンドルがキャッシュを利用できます。キャッシュが接続されていない環境や、`next build` を直接実行して作ったバンドルでは、ビルド済みの出力を配信し、再検証は行いません。
+**キャッシュはホストが管理し、使用するモジュールはビルド時に指定します。** アプリ独自のハンドラーが処理するもの（下記参照）を除き、ランタイムはキャッシュの読み書きを、ホストが独自のアダプター（`createAdapter({ cacheHostModule })`）で指定したモジュールに委ねます。既定のアダプターではモジュールを指定しません。`upwind build` は、環境変数で Upwind のランタイムキャッシュを指定します。そのため、キャッシュが接続される環境（`upwind preview` や、`upwind deploy` によるデプロイ先）では、バンドルがキャッシュを利用できます。キャッシュが接続されていない環境や、既定のアダプターで `next build` を直接実行して作ったバンドルでは、ビルド済みの出力を配信し、再検証は行いません。
 
 **アプリ独自のハンドラーは Function 内で動作します。** `cacheHandler` や `cacheHandlers` を設定した場合は、ビルド時にそれぞれのモジュールを Function に同梱し、その旨を警告で通知します。静的エクスポートでは、ハンドラーを実行する Function がないため同梱しません。
 
@@ -723,7 +723,7 @@ pnpm check:agent-rules
 
 ## ライセンス
 
-[MIT ライセンス](LICENSE-MIT)と [Apache License, Version 2.0](LICENSE-APACHE) のどちらかを選んで利用できます。Next.js から取り込んでいるものと、その条件は [NOTICE](NOTICE) にあります。
+[MIT ライセンス](LICENSE-MIT)と [Apache License, Version 2.0](LICENSE-APACHE) のどちらかを選んで利用できます。ただし、Oddphin のアートワークと冒頭のバナー画像は、どちらのライセンスの対象にも含まれません。その旨と、Next.js から取り込んでいるもの、その条件は [NOTICE](NOTICE) にあります。
 
 <div align="center">
 
