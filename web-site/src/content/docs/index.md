@@ -4,7 +4,7 @@ sidebar: Overview
 description: Deploy the Next.js app you already have — built by your own `next build`, served on Cloudflare or Node.js, with no fork and no rewrite.
 ---
 
-Upwind is the open-source adapter that plugs into Next.js's official Adapter API, and the runtime that serves what it builds. Your `next build` writes one deployment bundle, `.arkor/`, and that bundle runs on Cloudflare Workers, on a plain Node.js server (from the next release), or on any host that implements its published schema. Your app stays plain Next.js: nothing in your pages imports Upwind.
+Upwind is the open-source adapter that plugs into Next.js's official Adapter API, and the runtime that serves what it builds. Your `next build` writes one deployment bundle, `.arkor/`, and that bundle runs on Cloudflare Workers, on a plain Node.js server, or on any host that implements its published schema. Your app stays plain Next.js: nothing in your pages imports Upwind.
 
 ::pm{type="create" pkg="upwind" args="my-app"}
 
@@ -16,9 +16,9 @@ Upwind is the open-source adapter that plugs into Next.js's official Adapter API
 :::prompt{title="Set up Upwind in this project" description="Paste into Claude Code, Codex, Cursor or any coding agent. It adds Upwind to the Next.js app in your working directory, or creates one if there is none."}
 Set up Upwind (https://www.stayingupwind.com/docs) for the Next.js app in this directory.
 
-1. Check the project first: it must be a Next.js app on Next.js 16.2, 16.3 or 16.4, and Node.js must be 24 or later. If the app is on Next.js 16.5, stop and tell me: the current release of Upwind, 0.4.0, cannot build 16.5. If there is no Next.js app here, create one with `pnpm create upwind <name>` (or `npm create upwind@latest`, `yarn create upwind`, `bun create upwind`), pin its `next` to exactly `16.4.5` (`"next": "16.4.5"` in package.json, with no `^`), change its `dev` script as in step 3, and stop there.
+1. Check the project first: it must be a Next.js app on Next.js 16.2 to 16.5, and Node.js must be 24.10 or later. If there is no Next.js app here, create one with `pnpm create upwind <name>` (or `npm create upwind@latest`, `yarn create upwind`, `bun create upwind`) and stop there: it comes set up.
 2. Install the CLI and the adapter as dev dependencies with the package manager this project already uses: `upwind` and `@stayingupwind/adapter`.
-3. Change the `build` script to `upwind build`, and the `dev` script to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` — that is `upwind dev`, with the adapter loaded first, which 0.4.0 needs to start. If the installed `upwind` is newer than 0.4.0, use plain `upwind dev` instead. Leave every other script alone.
+3. Change the `build` script to `upwind build` and the `dev` script to `upwind dev`. Leave every other script alone.
 4. In `next.config.ts`, set `adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter')` (import `createRequire` from `node:module`). If the app also deploys to Vercel, set it only when `process.env.VERCEL` is unset.
 5. Add `.arkor/` and `.upwind/` to `.gitignore`.
 6. Run the dev script and confirm that `http://localhost:3000/__upwind/health` answers 200, then run the build script and confirm it writes `.arkor/bundle.json`.
@@ -41,7 +41,7 @@ A build writes `.arkor/`: a versioned `bundle.json`, every static file and prere
 A D1 database, a KV namespace and an R2 bucket, run locally on the runtime a deployment uses, read with `import db from '@stayingupwind/sdk/db'`.
 :::
 
-:::card{title="Deploy to your own Cloudflare account" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to your own Cloudflare account" href="/docs/deploy/cloudflare"}
 `upwind deploy` uploads the bundle, puts the edge in front and the runtime cache behind, and switches over once the new deployment answers.
 :::
 ::::

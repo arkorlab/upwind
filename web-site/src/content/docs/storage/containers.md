@@ -1,13 +1,10 @@
 ---
 title: Containers
 sidebar: Containers
-status: next-release
 description: Run a container image behind a Durable Object — the `container` registration, the class that starts and talks to it, local Docker under `upwind dev`, and what a host provides.
 ---
 
 A Container runs a Linux image of yours — a service in another language, a headless browser, a tool with native dependencies — beside your app, started and addressed by a [Durable Object](/docs/storage/durable-objects). Each object has its own container instance: your route reaches the object as it always does, and the object starts the container and forwards work to it. Upwind builds or pulls the image with your local Docker under `upwind dev` and `upwind build`; a host that supports Containers runs it once deployed. This page covers the registration, the class, local development, and what the host does.
-
-This is in the next release: no published version of `upwind`, `@stayingupwind/adapter` or `@stayingupwind/core` has the `container` field yet. To try it now, build the packages from the repository as described in [Contributing](/docs/resources/contributing).
 
 ## Before you begin
 
@@ -188,15 +185,11 @@ What is recognised as a native load, how the artifact is packaged, and what a No
 Registrations, the class, local SQLite storage and calling objects.
 :::
 
-:::card{title="Native Node.js" href="/docs/deploy/node" badge="Next release"}
+:::card{title="Native Node.js" href="/docs/deploy/node"}
 Build a server you run yourself, with native addons.
 :::
 
 :::card{title="Adapter reference" href="/docs/reference/adapter"}
 `createAdapter` and its `durableObjects` option.
-:::
-
-:::card{title="Contributing" href="/docs/resources/contributing"}
-Build the packages from the repository to try this before the release.
 :::
 ::::

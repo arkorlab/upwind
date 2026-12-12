@@ -1,22 +1,22 @@
 ---
 title: Configuration reference
-description: The files Upwind reads beside `next.config`, every key they can hold with its type, default, limits and release, and every validation error they can raise.
+description: The files Upwind reads beside `next.config`, every key they can hold with its type, default and limits, and every validation error they can raise.
 sidebar: Configuration
 ---
 
-Most of what Upwind needs comes from your Next.js build. Some things the Next.js Adapter API has no place for: cron schedules, how routes are split across Functions, hints for the edge, and (in the next release) how `upwind deploy` sets up your Cloudflare account. You declare these in a configuration file of your own, next to `next.config`. This page is the complete reference for those files. For a task-oriented introduction, see [Configuration](/docs/develop/configuration).
+Most of what Upwind needs comes from your Next.js build. Some things the Next.js Adapter API has no place for: cron schedules, how routes are split across Functions, hints for the edge, and how `upwind deploy` sets up your Cloudflare account. You declare these in a configuration file of your own, next to `next.config`. This page is the complete reference for those files. For a task-oriented introduction, see [Configuration](/docs/develop/configuration).
 
 ## Which file is read
 
 Four names are looked for directly in the project directory, in this order. **The first one that exists is the whole configuration.** Files are never merged, because merging would mean deciding which file wins a key neither of them meant to share.
 
-| Order | File               | Format                                                           | Read for         | Release |
-| ----- | ------------------ | ---------------------------------------------------------------- | ---------------- | ------- |
-| 1     | `upwind.config.ts` | TypeScript, evaluated by Node.js; may compute its value          | every key        | 0.4.0   |
-| 2     | `upwind.jsonc`     | JSON with comments and trailing commas                           | every key        | 0.4.0   |
-| 3     | `upwind.json`      | Strict JSON                                                      | every key        | 0.4.0   |
-| —     | a host's own names | Whatever the host passes as `hostConfigFiles` to `createAdapter` | every key        | 0.4.0   |
-| 4     | `vercel.json`      | Strict JSON                                                      | **`crons` only** | 0.4.0   |
+| Order | File               | Format                                                           | Read for         |
+| ----- | ------------------ | ---------------------------------------------------------------- | ---------------- |
+| 1     | `upwind.config.ts` | TypeScript, evaluated by Node.js; may compute its value          | every key        |
+| 2     | `upwind.jsonc`     | JSON with comments and trailing commas                           | every key        |
+| 3     | `upwind.json`      | Strict JSON                                                      | every key        |
+| —     | a host's own names | Whatever the host passes as `hostConfigFiles` to `createAdapter` | every key        |
+| 4     | `vercel.json`      | Strict JSON                                                      | **`crons` only** |
 
 `vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`.
 
@@ -43,7 +43,7 @@ export default async () => ({
 
 ### Type checking the file
 
-There is no type to check the file against from npm. The adapter's source defines `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block), but neither the published 0.4.0 package nor the package as `main` publishes it ships declarations for its `.` entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` fails with `TS7016` (no declaration file).
+There is no type to check the file against from npm. The adapter's source defines `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block), but the published package ships no declarations for its `.` entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` fails with `TS7016` (no declaration file).
 
 Write a plain exported object, as above, or use `upwind.jsonc`. The build validates every key it reads either way, with the errors listed under [Validation errors](#validation-errors), so a mistake fails the build rather than the deployment.
 
@@ -78,13 +78,13 @@ For example:
 
 ## Top-level keys
 
-| Key                   | Type                                                  | Default       | Constraints                                       | Release      |
-| --------------------- | ----------------------------------------------------- | ------------- | ------------------------------------------------- | ------------ |
-| `crons`               | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)           | 0.4.0        |
-| `functions.split`     | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)          | 0.4.0        |
-| `rootRewriteHint`     | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)         | Next release |
-| `documentRewriteHint` | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint) | Next release |
-| `deploy`              | object                                                | none          | See [`deploy`](#deploy)                           | Next release |
+| Key                   | Type                                                  | Default       | Constraints                                       |
+| --------------------- | ----------------------------------------------------- | ------------- | ------------------------------------------------- |
+| `crons`               | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)           |
+| `functions.split`     | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)          |
+| `rootRewriteHint`     | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)         |
+| `documentRewriteHint` | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint) |
+| `deploy`              | object                                                | none          | See [`deploy`](#deploy)                           |
 
 Only `crons` is read from `vercel.json`.
 
@@ -140,25 +140,25 @@ Errors read `invalid cron expression "<schedule>": <detail>`, where the detail i
 
 Controls whether a large app is split across several app Functions, each holding some of the routes. **A split happens only when the host asks for it** with `createAdapter({ functions: { split } })`. A project can turn it off or tighten the host's budgets, but never loosen them. See [Large apps](/docs/develop/large-apps).
 
-| Value                      | Effect                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------- |
-| absent                     | The host decides. A host with `projects: 'opted-in'` does not split this project.   |
-| `false`                    | Never split. On `main` this also keeps Rust and Go routes in the main app Function. |
-| `true`                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.    |
-| `{ maxMiB?, maxCodeMiB? }` | Split with budgets that are the smaller of yours and the host's.                    |
+| Value                      | Effect                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| absent                     | The host decides. A host with `projects: 'opted-in'` does not split this project. |
+| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.         |
+| `true`                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
+| `{ maxMiB?, maxCodeMiB? }` | Split with budgets that are the smaller of yours and the host's.                  |
 
 | Field        | Type   | Constraints    | Description                                                              |
 | ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
 | `maxMiB`     | number | greater than 0 | The most a Function should weigh, in MiB.                                |
 | `maxCodeMiB` | number | greater than 0 | The most code a Function should carry, in MiB (what its start compiles). |
 
-The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. On `main`, asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. The Upwind CLI configures no split budgets.
+The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. The Upwind CLI configures no split budgets.
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }
 ```
 
-## rootRewriteHint :badge[Next release]{tone="next"}
+## rootRewriteHint
 
 For an app whose middleware usually rewrites `/` to a partially prerendered page. Naming that page lets the edge start preparing it while the middleware runs. Middleware still decides each response, including redirects and rewrites to other pages.
 
@@ -172,7 +172,7 @@ A concrete page generated from a dynamic route qualifies. The hint is left out o
 { "rootRewriteHint": "/welcome" }
 ```
 
-## documentRewriteHint :badge[Next release]{tone="next"}
+## documentRewriteHint
 
 For middleware that usually rewrites a whole group of pages, such as `/guides/*` to `/en/guides/*`. A browser opening `/guides/setup` can then start reading the generated document for `/en/guides/setup` while middleware runs.
 
@@ -189,7 +189,7 @@ Prefixes match whole segments and keep the rest of the path. Only anonymous HTML
 { "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" } }
 ```
 
-## deploy :badge[Next release]{tone="next"}
+## deploy
 
 How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `upwind preview` reads it too, so a preview uses the same storage, secrets, hostnames and checks. The block is strict: an unknown key inside `deploy` is an error, unlike unknown keys at the top level.
 
@@ -254,16 +254,16 @@ export default {
 
 Some build inputs are environment variables, because a host sets them rather than the project. They are listed in [Environment variables reference](/docs/reference/environment-variables):
 
-| Input                            | Variable                      | Release      |
-| -------------------------------- | ----------------------------- | ------------ |
-| Durable Object declarations      | `UPWIND_DURABLE_OBJECTS`      | 0.4.0        |
-| Cloudflare Workflow declarations | `UPWIND_CLOUDFLARE_WORKFLOWS` | Next release |
-| Route gates                      | `UPWIND_ROUTE_GATES`          | Next release |
-| AI binding names (local)         | `UPWIND_AI_BINDINGS`          | 0.4.0        |
+| Input                            | Variable                      |
+| -------------------------------- | ----------------------------- |
+| Durable Object declarations      | `UPWIND_DURABLE_OBJECTS`      |
+| Cloudflare Workflow declarations | `UPWIND_CLOUDFLARE_WORKFLOWS` |
+| Route gates                      | `UPWIND_ROUTE_GATES`          |
+| AI binding names (local)         | `UPWIND_AI_BINDINGS`          |
 
 Options a host passes to the adapter itself are in [Adapter reference](/docs/reference/adapter#createadapteroptions).
 
-## Reading the file from your own tools :badge[Next release]{tone="next"}
+## Reading the file from your own tools
 
 `@stayingupwind/adapter/project-config` exports the file lookup on its own, with its own type declarations. It uses the same order and accepts extra host file names before `vercel.json`.
 

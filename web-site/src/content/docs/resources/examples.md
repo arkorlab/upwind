@@ -5,12 +5,12 @@ description: The example apps in the Upwind repository — identicons drawn by G
 
 The Upwind repository holds three kinds of real application: two **examples** written to be read and run, **this website**, which is an ordinary Upwind app, and the **fixtures** the test suite builds against every supported Next.js release. This page says what each one shows, how to run it, and which to read when you want to see a feature in a working app.
 
-| Where                                                                                   | What it is                                                             | Upwind it needs                                                  |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [`examples/next-go`](https://github.com/arkorlab/upwind/tree/main/examples/next-go)     | Identicons drawn by a Go Route Handler, languages chosen by a Go Proxy | The next release, to build it for Workers                        |
-| [`examples/next-rust`](https://github.com/arkorlab/upwind/tree/main/examples/next-rust) | A color palette drawn by a Rust Route Handler                          | The next release: it builds against the adapter in your checkout |
-| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                     | www.stayingupwind.com, these docs included                             | The npm release, 0.4.0                                           |
-| [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures)                    | One small app per feature or patch, for the test matrix                | The checkout                                                     |
+| Where                                                                                   | What it is                                                                             |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [`examples/next-go`](https://github.com/arkorlab/upwind/tree/main/examples/next-go)     | Identicons drawn by a Go Route Handler, languages chosen by a Go Proxy                 |
+| [`examples/next-rust`](https://github.com/arkorlab/upwind/tree/main/examples/next-rust) | A color palette drawn by a Rust Route Handler, built with the adapter in your checkout |
+| [`web-site`](https://github.com/arkorlab/upwind/tree/main/web-site)                     | www.stayingupwind.com, these docs included, on the npm release                         |
+| [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures)                    | One small app per feature or patch, for the test matrix, built with the checkout       |
 
 To start an app of your own instead, see the [Quick start](/docs/get-started/quick-start).
 
@@ -25,11 +25,11 @@ cd upwind
 
 Each example is **its own project**, outside the repository's pnpm workspace, with its own lockfile and its own `pnpm-workspace.yaml`. You install it from its own directory, and installing one never touches the rest of the repository. What each needs on top of that:
 
-| App         | Node.js     | pnpm                                 | Also                                                                                                                                                  |
-| ----------- | ----------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `next-go`   | 24 or later | `12.18.0`                            | Go 1.24 or later                                                                                                                                      |
-| `next-rust` | 24 or later | `12.18.0`                            | rustup, Rust `1.100.1` with the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` `0.2.130`; and the repository's own install, to build the adapter |
-| `web-site`  | 24 or later | 12, the version the repository names | —                                                                                                                                                     |
+| App         | Node.js        | pnpm                                 | Also                                                                                                                                                  |
+| ----------- | -------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `next-go`   | 24 or later    | `12.18.0`                            | Go 1.24 or later                                                                                                                                      |
+| `next-rust` | 24 or later    | `12.18.0`                            | rustup, Rust `1.100.1` with the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` `0.2.130`; and the repository's own install, to build the adapter |
+| `web-site`  | 24.10 or later | 12, the version the repository names | —                                                                                                                                                     |
 
 Both examples name `pnpm@12.18.0` in `packageManager`, so with Corepack enabled `pnpm` is that version inside their directories.
 
@@ -46,11 +46,11 @@ Run the `next-go` example from the Upwind repository (https://github.com/arkorla
 Do not change any file in the repository, do not commit, and do not deploy. Report the toolchain versions you used, each command's result, and the response headers from step 5.
 :::
 
-## `next-go` :badge[Next release]{tone="next"}
+## `next-go`
 
 **Identicons with Go and Next.js.** Enter a word, such as `東京`, and a Go Route Handler hashes it and draws a symmetric PNG with Go's standard library. A Go Proxy picks English or Japanese for the home page from your saved choice or your browser's languages. The page shows the Go version and compilation target the handler reports, the round trip and the PNG's size, and offers the PNG to download.
 
-Go Route Handlers and the Go Proxy are experimental features of **Next.js 16.5** (`experimental.goRoutes`). Next.js runs them natively in development and under `next start`. Upwind's part is the build for Cloudflare Workers: the adapter compiles the Go code to WebAssembly (`GOOS=js GOARCH=wasm`) and runs the Proxy in a Worker of its own. That adapter support is in the next release. See [Go Route Handlers](/docs/develop/go) and [Go Proxy](/docs/develop/go-proxy).
+Go Route Handlers and the Go Proxy are experimental features of **Next.js 16.5** (`experimental.goRoutes`). Next.js runs them natively in development and under `next start`. Upwind's part is the build for Cloudflare Workers: the adapter compiles the Go code to WebAssembly (`GOOS=js GOARCH=wasm`) and runs the Proxy in a Worker of its own. See [Go Route Handlers](/docs/develop/go) and [Go Proxy](/docs/develop/go-proxy).
 
 ### What is in it
 
@@ -100,11 +100,11 @@ curl --get --data-urlencode 'seed=東京' \
 
 The README deploys it on Arkor, which supplies the Upwind adapter during the build: import `arkorlab/upwind`, choose the `main` branch, set **Root directory** to `examples/next-go`, and use the Next.js preset with the committed lockfile.
 
-## `next-rust` :badge[Next release]{tone="next"}
+## `next-rust`
 
 **A color palette from a Rust Route Handler.** Enter a color such as `#f76a41`. A Rust Route Handler parses it, mixes two shades and two tints, and draws five labeled swatches as an SVG, which the page shows and offers to download. Its `X-Rust-Arch` header comes from the compiled Rust code.
 
-Rust Route Handlers are Upwind's own: the adapter recognizes `app/**/route.rs`, compiles it to WebAssembly with `wasm-bindgen`, and serves it from the Worker. They are in the next release, which is why this example builds against the adapter in your checkout rather than one from npm. See [Rust Route Handlers](/docs/develop/rust).
+Rust Route Handlers are Upwind's own: the adapter recognizes `app/**/route.rs`, compiles it to WebAssembly with `wasm-bindgen`, and serves it from the Worker. This example builds against the adapter in your checkout rather than one from npm. See [Rust Route Handlers](/docs/develop/rust).
 
 ### What is in it
 
@@ -136,7 +136,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-The root `pnpm install` and the adapter build are there because `next.config.mjs` names `packages/adapter/dist/index.js` — the adapter as it is on `main`. Set `NEXT_ADAPTER_PATH` to name another; the variable comes first.
+The root `pnpm install` and the adapter build are there because `next.config.mjs` names `packages/adapter/dist/index.js` — the adapter as it is in your checkout. Set `NEXT_ADAPTER_PATH` to name another; the variable comes first.
 
 Open `http://localhost:3000`, or ask for the image directly:
 
@@ -171,8 +171,8 @@ It is the example to read for an app on the **npm release**. Unlike the rest of 
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.4.0",
-    "upwind": "^0.4.0"
+    "@stayingupwind/adapter": "^0.5.0",
+    "upwind": "^0.5.0"
   }
 }
 ```
@@ -193,10 +193,8 @@ To run it, from the checkout:
 ```sh
 cd web-site
 pnpm install
-pnpm exec next dev
+pnpm dev
 ```
-
-The site asks for `next` `^16.5.1` and installs Upwind 0.4.0 from npm, so until the next release both of its scripts meet a 0.4.0 problem: `pnpm dev` [stops at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040), and a local `pnpm build` stops with the [Next.js 16.5 patch error](/docs/resources/release-status#nextjs-165-and-the-040-adapter). The site reads no storage, so `pnpm exec next dev` serves it as it is; a production build of it runs on Vercel, which leaves the adapter out.
 
 It deploys in two places from the same commit. Arkor builds `main` with root directory `web-site`, `pnpm install --frozen-lockfile` and `pnpm build`, and serves `.arkor/` — settings on Arkor's side, which the site's README records; nothing in the repository deploys it. Vercel builds it too, with its own `next build`; [Deploy on Vercel](/docs/deploy/vercel) explains how one config serves both.
 
@@ -229,7 +227,7 @@ They are still the most direct place to see the smallest app that uses a feature
 | `next-native`                        | `upwind build --target=node`, started with plain Node.js and with `upwind start`                                    |
 | `next-twoslash`                      | Twoslash, which runs TypeScript inside a Function, against Next.js's own expectations                               |
 
-Like the examples, the fixtures sit outside the pnpm workspace: a workspace package would be pinned to the one Next.js the workspace uses, and the matrix exists to build each fixture with every Next.js in the supported range. `pnpm check:matrix`, from the repository root, runs it. Most fixtures name a Next.js the matrix replaces, and none has a `dev` script; they are run by `tools/next-matrix` and CI's own checks, not by hand. Several cover next-release features: WebSockets, Rust, Go, webpack, the Node.js target, large prerendered bodies and Edge host instrumentation.
+Like the examples, the fixtures sit outside the pnpm workspace: a workspace package would be pinned to the one Next.js the workspace uses, and the matrix exists to build each fixture with every Next.js in the supported range. `pnpm check:matrix`, from the repository root, runs it. Most fixtures name a Next.js the matrix replaces, and none has a `dev` script; they are run by `tools/next-matrix` and CI's own checks, not by hand.
 
 ## Related
 
@@ -238,11 +236,11 @@ Like the examples, the fixtures sit outside the pnpm workspace: a workspace pack
 Make an Upwind app of your own in a minute.
 :::
 
-:::card{title="Rust Route Handlers" href="/docs/develop/rust" badge="Next release"}
+:::card{title="Rust Route Handlers" href="/docs/develop/rust"}
 Write a Route Handler in Rust and serve it from Workers.
 :::
 
-:::card{title="Go Route Handlers" href="/docs/develop/go" badge="Next release"}
+:::card{title="Go Route Handlers" href="/docs/develop/go"}
 Next.js's Go handlers, compiled to WebAssembly for Workers.
 :::
 

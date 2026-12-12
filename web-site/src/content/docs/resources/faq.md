@@ -3,11 +3,11 @@ title: FAQ
 description: Short answers to the questions people ask about Upwind first — accounts, `next dev` and `next build`, the missing start script, `/__upwind`, `AGENTS.md`, local data, versions, and what is released.
 ---
 
-Short answers, each with a link to the page that has the whole story. An answer that depends on the release says which: **0.4.0** is the npm release, and **the next release** is what `main` has. [Release status](/docs/resources/release-status) has the full list.
+Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.5.0; [Release status](/docs/resources/release-status) says what changed from 0.4.0.
 
 ## What is Upwind, in one sentence?
 
-Upwind turns the `next build` you already run into one self-contained deployment, `.arkor/`, and serves it — on Cloudflare Workers, on a Node.js server (from the next release), or on a host that takes the bundle — using Next.js's official Adapter API, with no fork of Next.js and no rewrite of your app. [What is Upwind](/docs/get-started/what-is-upwind) says what that means in practice.
+Upwind turns the `next build` you already run into one self-contained deployment, `.arkor/`, and serves it — on Cloudflare Workers, on a Node.js server, or on a host that takes the bundle — using Next.js's official Adapter API, with no fork of Next.js and no rewrite of your app. [What is Upwind](/docs/get-started/what-is-upwind) says what that means in practice.
 
 ## Do I need a Cloudflare account?
 
@@ -16,30 +16,30 @@ Upwind turns the `next build` you already run into one self-contained deployment
 You need an account for two things:
 
 - **Workers AI in development.** Inference runs on Cloudflare, so `upwind dev --remote-ai` reaches it with your `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Without the flag, `ai.run()` throws, and every other kind of storage still works. See [Workers AI](/docs/storage/ai).
-- **Deploying to your own account**, with `upwind deploy` — in the next release. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
+- **Deploying to your own account**, with `upwind deploy`. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
 
-A host that takes the bundle, such as [Arkor](https://www.arkor.dev/), needs no Cloudflare account of yours. The Node.js target, in the next release, needs none either.
+A host that takes the bundle, such as [Arkor](https://www.arkor.dev/), needs no Cloudflare account of yours. The Node.js target needs none either.
 
 ## Can I still run `next dev` and `next build`?
 
 Yes — it is your Next.js, and Upwind does not replace it.
 
 - **`next dev`** serves your app as it always has, without the front door: there is no `/__upwind`, no local storage, and `@stayingupwind/sdk` throws when it reads storage, saying that a plain `next dev` is the likely reason. If your app uses no storage, nothing else changes.
-- **`next build`**, with `adapterPath` set in `next.config`, writes the same `.arkor/` bundle as `upwind build`, with two exceptions. It publishes no local storage, so a page that reads storage while it prerenders fails. And, from the next release, `upwind build` names Upwind's runtime cache to the adapter through the environment, which a plain `next build` does not.
+- **`next build`**, with `adapterPath` set in `next.config`, writes the same `.arkor/` bundle as `upwind build`, with two exceptions. It publishes no local storage, so a page that reads storage while it prerenders fails. And `upwind build` names Upwind's runtime cache to the adapter through the environment, which a plain `next build` does not.
 
 `upwind dev` and `upwind build` are what the scripts of a new project run. See [The dev server](/docs/develop/dev-server) and [Build output](/docs/concepts/build-output).
 
 ## Why is there no start script?
 
-Because the default deployment has nothing to start. `upwind build` writes `.arkor/` for Cloudflare Workers: Functions that run behind an edge, on demand. There is no long-running server process of yours, so a project made by `create-upwind` has a `dev` script and a `build` script, and no `start`.
+Because the default deployment has nothing to start. `upwind build` writes `.arkor/` for Cloudflare Workers: Functions that run behind an edge, on demand. There is no long-running server process of yours, so a project made by `create-upwind` has `dev`, `build` and `preview` scripts, and no `start`.
 
-What you can do instead depends on the release:
+What you can do instead:
 
-| You want                               | 0.4.0                                                 | Next release                                                                                              |
-| -------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| To run the built app locally           | Not available. `upwind dev` is the way to run the app | `pnpm preview` — `upwind preview` serves `.arkor/` as a deployment serves it. New projects get the script |
-| To serve the app from a Node.js server | Not available                                         | Build with `upwind build --target=node`, and add `"start": "upwind start"` to your scripts                |
-| To deploy it                           | Hand `.arkor/` to a host that serves the bundle       | `upwind deploy` to your Cloudflare account, or a host                                                     |
+| You want                               | Do this                                                                                                   |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| To run the built app locally           | `pnpm preview` — `upwind preview` serves `.arkor/` as a deployment serves it. New projects get the script |
+| To serve the app from a Node.js server | Build with `upwind build --target=node`, and add `"start": "upwind start"` to your scripts                |
+| To deploy it                           | `upwind deploy` to your Cloudflare account, or hand `.arkor/` to a host that serves the bundle            |
 
 `next start` still works as it always does: it serves `.next/` with Next.js's own server, not the bundle Upwind built. See [Preview](/docs/deploy/preview) and [Node.js](/docs/deploy/node).
 
@@ -47,16 +47,16 @@ What you can do instead depends on the release:
 
 Upwind is **before 1.0**, and says so. The deployment bundle carries a version of its own and is expected to change shape before it settles, and no release keeps a compatibility layer for the minor version before it. A release can break what the one before wrote.
 
-What that means for you: pin your Upwind version, upgrade every Upwind package together and on purpose, read the release notes, and rebuild after upgrading. What it does not mean: the adapter's patches are checked against every Next.js release in the supported range every day, and known gaps are documented — such as the [0.4.0 adapter and Next.js 16.5](/docs/resources/release-status#nextjs-165-and-the-040-adapter). If you need 1.0 guarantees — a stable bundle format, a deprecation period — wait for them. See [Release status](/docs/resources/release-status).
+What that means for you: pin your Upwind version, upgrade every Upwind package together and on purpose, read the release notes, and rebuild after upgrading. What it does not mean: the adapter's patches are checked against every Next.js release in the supported range every day, and known gaps are documented in [What Upwind serves](/docs/concepts/nextjs-support). If you need 1.0 guarantees — a stable bundle format, a deprecation period — wait for them. See [Release status](/docs/resources/release-status).
 
 ## Which Next.js versions does it support?
 
 The peer range of `upwind`, `@stayingupwind/adapter` and `@stayingupwind/auth` is **Next.js 16.2 and later 16.x** — `>=16.2.0 <17`. 16.2 is where Next.js's Adapter API became stable.
 
-- **On 0.4.0, use 16.2 to 16.4.** The 0.4.0 adapter cannot build Next.js 16.5: the build stops with a `PatchError` from the `load-manifest` patch. Pin `"next": "16.4.5"` until the next release, which builds 16.5. A project made by `create-upwind` 0.4.0 asks for `^16.4.2`, which now installs 16.5, so pin it there too. See [Release status](/docs/resources/release-status#nextjs-165-and-the-040-adapter).
+- **16.2 to 16.5 build.** A project made by `create-upwind` asks for `^16.5.1`. A project still on Upwind 0.4.0 cannot build 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
 - **16.2** works, with one thing missing: it does not classify its prerenders, so the build turns `/_next/static/immutable/*` off and says so.
 - **16.3** is the first with agent rules in `AGENTS.md`, and with client instrumentation for hosts.
-- **Upwind warns** when your Next.js is older than the newest security release it knows of: 16.4.1 in 0.4.0, 16.4.5 in the next release. The warning does not stop anything.
+- **Upwind warns** when your Next.js is older than the newest security release it knows of, 16.4.5. The warning does not stop anything.
 
 Where the Adapter API is not enough, the adapter patches Next.js's output, and every patch is checked against each Next.js release in the range daily. See [Next.js support](/docs/concepts/nextjs-support).
 
@@ -76,7 +76,7 @@ One difference: with Yarn Plug'n'Play, packages stay zipped, so `create-upwind` 
 
 ## Does it work with webpack?
 
-`upwind dev` uses Turbopack, Next.js 16's default, and refuses `--webpack`. For the build, 0.4.0 supports Turbopack, and webpack only for a static export. The next release adds experimental webpack builds of server-rendered pages on Workers. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+`upwind dev` uses Turbopack, Next.js 16's default, and refuses `--webpack`. The build supports Turbopack, webpack for a static export, and experimental webpack builds of server-rendered pages on Workers. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
 
 ## Who can read `/__upwind`?
 
@@ -87,7 +87,7 @@ One difference: with Yarn Plug'n'Play, packages stay zipped, so `create-upwind` 
 - **`cache-control: no-store`**, so nothing keeps a copy.
 - **It answers only when every host name the request carries** — `Host` and each `X-Forwarded-Host` — is an IP address, `localhost`, a `*.localhost` name, or the name you passed to `--hostname`. A page on a DNS-rebinding domain cannot pass as same-origin and read where your project is on disk.
 
-Who can reach the port is the other half. **On 0.4.0, `upwind dev` listens on every network interface**, as `next dev` does, so anyone on your network who can reach the port can read `/__upwind`, `projectDir` included. Pass `-H 127.0.0.1` or `-H localhost` to keep it to your machine. **From the next release, it listens on `127.0.0.1` by default.** See [The front door](/docs/concepts/front-door).
+Who can reach the port is the other half. **`upwind dev` listens on `127.0.0.1` by default**, so only your machine can. Pass `--hostname` to listen elsewhere, and anyone on your network who can reach the port can read `/__upwind`, `projectDir` included. See [The front door](/docs/concepts/front-door).
 
 ## Why does a new project have `AGENTS.md`?
 
@@ -141,7 +141,7 @@ Yes. Run `upwind dev` and `upwind build` from the app's directory, or pass it: `
 
 ## Does it work on Windows?
 
-The CLI and `create-upwind` handle Windows: they start package managers through the shell there, quote paths for it, and — in the next release — print PowerShell's `Set-Location -LiteralPath` in the next steps. The repository's checks run on Linux, except the Node.js target's, which also run on Windows. If something breaks on Windows, [open an issue](https://github.com/arkorlab/upwind/issues/new).
+The CLI and `create-upwind` handle Windows: they start package managers through the shell there, quote paths for it, and print PowerShell's `Set-Location -LiteralPath` in the next steps. The repository's checks run on Linux, except the Node.js target's, which also run on Windows. If something breaks on Windows, [open an issue](https://github.com/arkorlab/upwind/issues/new).
 
 ## How do I upgrade Upwind?
 
@@ -179,7 +179,7 @@ Every message, its cause and its fix.
 :::
 
 :::card{title="Release status" href="/docs/resources/release-status"}
-What is in 0.4.0 and what is next.
+What is in the current release, and what changed from 0.4.0.
 :::
 
 :::card{title="Contributing" href="/docs/resources/contributing"}

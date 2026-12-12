@@ -45,10 +45,7 @@ Your pages import nothing from Upwind, unless you choose its storage SDK, and le
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.4.0**, with `upwind dev` and `upwind build`. `upwind preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start`, and several features below, are on `main` and ship with the next release — [the documentation](https://www.stayingupwind.com/docs/resources/release-status) marks each one. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
-
-> [!WARNING]
-> **Two known problems in 0.4.0, both fixed on `main`.** A project created today installs Next.js 16.5, which the 0.4.0 adapter cannot build: pin `next` to `16.4.5`. And `upwind dev` 0.4.0 stops at start with `failed to bridge Next cache module`: set the `dev` script to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) explains both.
+> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.5.0**, with all eight commands: `upwind dev`, `build`, `preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
 
 ## How it works
 
@@ -59,9 +56,9 @@ In development, Upwind puts a front door in front of the dev server: a thin laye
 - **`pnpm create upwind`** writes a Next.js 16 app with Tailwind 4, wired to Upwind, installed and committed. There is one template, so the only question it asks is where to put the app.
 - **`upwind dev`** runs your own Next.js dev server — the same Turbopack, HMR and error overlay — behind the front door.
 - **`upwind build`** runs your own `next build` with the adapter plugged in, and writes `.arkor/`: a `bundle.json`, every prerender and static file as a blob named by its hash, and the Functions that serve your app — `app`, plus `middleware` when the project has a `proxy.ts` or `middleware.ts`.
-- **`upwind preview`** _(next release)_ serves a build on your machine as it is deployed: an edge in front, the runtime cache behind it. It builds nothing and deploys nothing.
-- **`upwind deploy`** _(next release)_ builds the app and deploys it to [a Cloudflare account of your own](#to-cloudflare).
-- **`upwind start`** _(next release)_ serves a build made with `--target=node` as [a plain Node.js server](#on-nodejs).
+- **`upwind preview`** serves a build on your machine as it is deployed: an edge in front, the runtime cache behind it. It builds nothing and deploys nothing.
+- **`upwind deploy`** builds the app and deploys it to [a Cloudflare account of your own](#to-cloudflare).
+- **`upwind start`** serves a build made with `--target=node` as [a plain Node.js server](#on-nodejs).
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
@@ -127,8 +124,8 @@ pnpm dev
 
 ```console
   upwind 0.5.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
   ✓ Next.js 16.5.1 ready in 1127ms
 ```
@@ -139,7 +136,7 @@ Open <http://localhost:3000> and edit `app/page.tsx` — it is the Next.js dev s
 pnpm build   # upwind build: your own next build, with the adapter plugged in → the bundle
 ```
 
-To serve that bundle on your machine as it is deployed — an edge in front, the runtime cache behind it _(next release: `upwind preview` and the `preview` script are on `main`, not in 0.4.0)_:
+To serve that bundle on your machine as it is deployed — an edge in front, the runtime cache behind it:
 
 ```bash
 pnpm preview   # upwind preview: the build, at http://localhost:3000; it builds nothing
@@ -225,7 +222,7 @@ To use Webpack, configure `adapterPath` as shown above and run `pnpm exec next b
 
 ## Deploy
 
-A build is one directory, `.arkor/`. Upwind can deploy it to Cloudflare, build the app as a Node.js server instead, or leave the directory to a host. The first two ship with the next release; [the documentation](https://www.stayingupwind.com/docs/deploy/cloudflare) has every step, setting and flag.
+A build is one directory, `.arkor/`. Upwind can deploy it to Cloudflare, build the app as a Node.js server instead, or leave the directory to a host. [The documentation](https://www.stayingupwind.com/docs/deploy/cloudflare) has every step, setting and flag.
 
 ### To Cloudflare
 
@@ -674,7 +671,7 @@ It is a dev server's front door, and it keeps four rules:
 - `cache-control: no-store`.
 - It answers only when every host name a request carries is an IP address, `localhost` or a `*.localhost` name, or the one you passed to `--hostname`. So a page on a DNS-rebinding domain cannot pass as same-origin and read where your project is on disk.
 
-In 0.4.0, like `next dev`, it listens on every network interface unless told otherwise, so anyone who can reach the port can read it — `projectDir` included. `-H localhost` keeps it to this machine. From the next release, `upwind dev` listens on `127.0.0.1` unless you pass `--hostname`.
+`upwind dev` listens on `127.0.0.1` unless you pass `--hostname`, so only this machine can reach it. Bind it to another interface and anyone who can reach the port can read it — `projectDir` included.
 
 </details>
 

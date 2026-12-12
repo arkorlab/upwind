@@ -2,14 +2,9 @@
 title: Deployments and rollback
 description: List what `upwind deploy` made with `upwind deployments`, give the traffic back to an older deployment with `upwind rollback`, choose how many are kept, and delete everything with `upwind destroy`.
 sidebar: Deployments and rollback
-status: next-release
 ---
 
 Every `upwind deploy` makes a new **deployment**: a version of the project's edge Worker with that deployment's pointer fixed in it, plus the deployment's own Functions. Older deployments stay on your Cloudflare account, ready to take the traffic again, until a later deploy cleans them up. This page covers the three commands that manage them — `upwind deployments`, `upwind rollback` and `upwind destroy` — and the `keep` setting that decides how far back you can go.
-
-:::note[Not in 0.4.0]
-These commands are on `main` and not in the npm release (0.4.0). They manage what [`upwind deploy`](/docs/deploy/cloudflare) made, which 0.4.0 cannot make. To try them before the release, build Upwind from source (see [Contributing](/docs/resources/contributing)) and use the `upwind` CLI and `@stayingupwind/adapter` from the same checkout.
-:::
 
 ## Before you begin
 
@@ -232,7 +227,7 @@ A destroy stopped part way can be run again; it finds what is left. It takes the
 ## Related
 
 ::::cards
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 What a deploy makes, and how a deployment goes live.
 :::
 

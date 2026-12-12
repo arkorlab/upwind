@@ -12,13 +12,11 @@ export default {
 };
 ```
 
-Declaring and checking cron jobs is in the 0.4.0 release. Firing them with `upwind deploy` and `upwind preview --crons` is in the next release, as are those commands.
-
 ## Before you begin
 
 - **An Upwind app**, with the adapter set in `next.config` (`adapterPath`): the adapter is what reads the jobs and checks them.
 - **A route for each job** that answers `GET`. Usually a Route Handler under `app/api/`.
-- **Something to fire them**: a host that schedules the bundle's jobs, or `upwind deploy` once it is released. Nothing fires them under `upwind dev`.
+- **Something to fire them**: a host that schedules the bundle's jobs, or `upwind deploy`. Nothing fires them under `upwind dev`.
 
 :::prompt{title="Add a nightly cron job" description="Paste into a coding agent in an Upwind app. It declares a job, writes a route that only a request carrying CRON_SECRET may run, and checks both the build and the route."}
 Add a nightly cron job to this Upwind (Next.js) app.
@@ -73,7 +71,7 @@ Each job has exactly two fields:
 - **A mistake fails the build**, naming the file and where in it: `@stayingupwind/adapter: upwind.config.ts: crons.1.schedule: invalid cron expression "*/15 * * * * *": expected 5 fields, found 6`. Several mistakes are listed together, separated by `; `.
 - **Other keys are ignored.** A `vercel.json` full of Vercel's settings is fine; only `crons` is read from it.
 
-The published 0.4.0 adapter ships no type declarations, so `import type { UpwindConfig } from '@stayingupwind/adapter'` does not resolve outside the repository. Write the object without it, as above.
+The published adapter ships no type declarations for its main entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` does not resolve outside the repository. Write the object without it, as above.
 
 ## The schedule syntax
 
@@ -139,7 +137,7 @@ export async function GET(request: Request) {
 - **Tell schedules apart** with `x-vercel-cron-schedule`, which holds the schedule exactly as you wrote it, when one path has several.
 - **Do not cache it.** A Route Handler that reads the request's headers, as this one does, runs on every request.
 
-## What a firing sends :badge[Next release]{tone="next"}
+## What a firing sends
 
 `upwind deploy` and `upwind preview --crons` send each job as Vercel does:
 
@@ -165,7 +163,7 @@ HTTP/1.1 200 OK
 …
 ```
 
-To see a build's jobs fire on their schedules, serve the build with `upwind preview --crons` :badge[Next release]{tone="next"}:
+To see a build's jobs fire on their schedules, serve the build with `upwind preview --crons`:
 
 ```console
 $ upwind build
@@ -178,7 +176,7 @@ upwind: firing 4 cron jobs on their schedules, in UTC — the first on "*/15 * *
 - **`CRON_SECRET`** comes from the preview's secrets — the environment where `deploy.secrets` names it, or an `--env-file`.
 - **`--crons` with `--check`** is refused: one serves, the other does not.
 
-## On Cloudflare with `upwind deploy` :badge[Next release]{tone="next"}
+## On Cloudflare with `upwind deploy`
 
 `upwind deploy` sets each schedule as a [Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) on the project's edge Worker:
 
@@ -212,13 +210,13 @@ A rollback reads `CRON_SECRET` the same way. Where neither the environment nor a
 
 ## Elsewhere
 
-| Where                                                          | Cron jobs                                                                                                                                                                                         |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev`                                                   | Never fired.                                                                                                                                                                                      |
-| `upwind build`                                                 | Checked, and carried into `.arkor/bundle.json` as `crons`.                                                                                                                                        |
-| A host that schedules bundles                                  | Fired by the host.                                                                                                                                                                                |
-| Vercel                                                         | Vercel's own cron jobs, from `vercel.json`: a Vercel build does not use the adapter.                                                                                                              |
-| `upwind build --target=node` :badge[Next release]{tone="next"} | Refused: `@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`. Schedule requests to the server yourself. |
+| Where                         | Cron jobs                                                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev`                  | Never fired.                                                                                                                                                                                      |
+| `upwind build`                | Checked, and carried into `.arkor/bundle.json` as `crons`.                                                                                                                                        |
+| A host that schedules bundles | Fired by the host.                                                                                                                                                                                |
+| Vercel                        | Vercel's own cron jobs, from `vercel.json`: a Vercel build does not use the adapter.                                                                                                              |
+| `upwind build --target=node`  | Refused: `@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`. Schedule requests to the server yourself. |
 
 ## Limits
 
@@ -251,11 +249,11 @@ A rollback reads `CRON_SECRET` the same way. Where neither the environment nor a
 `upwind.config.ts` and the other files beside `next.config`.
 :::
 
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 `upwind deploy`, `deploy.secrets` and the edge that fires your jobs.
 :::
 
-:::card{title="Preview the build" href="/docs/deploy/preview" badge="Next release"}
+:::card{title="Preview the build" href="/docs/deploy/preview"}
 `upwind preview --crons`, and the rest of the local stack.
 :::
 

@@ -17,7 +17,7 @@ export const auth = defineAuth({
 ## Before you begin
 
 - **Next.js 16.2 or later, with the App Router.** A project with only `pages/` gets no route written for it.
-- **Node.js 24 or later**, as for the rest of Upwind.
+- **Node.js 24.10 or later**, as for the rest of Upwind.
 - **`@stayingupwind/auth` and `better-auth` 1.7 or later.** `better-auth` is a peer dependency: you install it, and Upwind uses your copy.
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
@@ -267,18 +267,16 @@ The page names the provider by its display name (Better Auth's `GitHub` for `git
 
 All of these must hold, and any one missing turns it off:
 
-| Condition                         | Released in 0.4.0                                                                                               | In the next release                                                                                         |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| A development run                 | Any run that is not production (`NODE_ENV` is not `production`)                                                 | Only `upwind dev` listening on a loopback address (its default, `127.0.0.1`), with `NODE_ENV` `development` |
-| No signing key                    | No `secret` or `secrets`, and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS`                | The same                                                                                                    |
-| No credentials in the config      | No provider with a non-empty `clientId`, `clientSecret` or `clientKey`, and none declared as a function         | The same                                                                                                    |
-| No credentials in the environment | None of `<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_KEY` for a declared provider (`GITHUB_CLIENT_ID`, …) | The same                                                                                                    |
+| Condition                         | What it means                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| A development run                 | Only `upwind dev` listening on a loopback address (its default, `127.0.0.1`), with `NODE_ENV` `development`     |
+| No signing key                    | No `secret` or `secrets`, and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS`                |
+| No credentials in the config      | No provider with a non-empty `clientId`, `clientSecret` or `clientKey`, and none declared as a function         |
+| No credentials in the environment | None of `<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_KEY` for a declared provider (`GITHUB_CLIENT_ID`, …) |
 
 A signing key turns it off because it means you have decided how authentication works; Upwind replacing your provider after that would be Upwind deciding it knew better. It is never switched on in a production run, and refuses if it somehow is.
 
-:::caution[0.4.0 serves the stand-in to your network]
-In 0.4.0, `upwind dev` listens on every interface by default, and the stand-in answers anyone who reaches it — anyone on your network can sign in to your development app as any address. On a network you share, start it with `-H 127.0.0.1`. In the next release `upwind dev` binds `127.0.0.1` by default, and an explicit non-loopback or wildcard `--hostname` turns the stand-in off, for local visitors too; a server started outside `upwind dev` never has it.
-:::
+`upwind dev` binds `127.0.0.1` by default, and an explicit non-loopback or wildcard `--hostname` turns the stand-in off, for local visitors too; a server started outside `upwind dev` never has it.
 
 ## The database
 
@@ -287,7 +285,7 @@ By default, users, sessions and accounts are stored in the project's D1 database
 - **In development, the tables are created for you**: on the first request to `/__upwind/auth`, Better Auth's migrations run once against the project's database — `user`, `session`, `account` and `verification`, with their indexes. This happens only in development, only for the project's database, and only through the route: `auth.api` called from your own page or action creates nothing. Better Auth checks the schema on an instance's first query and keeps a mismatch it found, so a page that reads the session before any request has reached `/__upwind/auth` answers `Database schema mismatch` until `upwind dev` restarts.
 - **A `database` you set yourself is yours to migrate.** Upwind runs no DDL against a database a team may share.
 - **A deployed Function never migrates.** Create the tables in a deployed database yourself before people sign in: with Better Auth's own CLI, or by applying the same statements development produced (`select sql from sqlite_master where sql is not null` in the local database lists the tables and indexes; leave out `_cf_METADATA`, which is the local runtime's own) as in [Create your tables](/docs/storage/database#create-your-tables).
-- **Where no D1 database is published** — Vercel, a host without one, or the native Node.js target of the next release — set `database` yourself, as Better Auth's documentation describes.
+- **Where no D1 database is published** — Vercel, a host without one, or the native Node.js target — set `database` yourself, as Better Auth's documentation describes.
 
 ## Before production
 
@@ -305,7 +303,7 @@ By default, users, sessions and accounts are stored in the project's D1 database
    Create them in the deployed database (see [The database](#the-database)).
 :::
 
-### With `upwind deploy` :badge[Next release]{tone="next"}
+### With `upwind deploy`
 
 Name the secrets in `deploy.secrets` and a D1 database in `deploy.storage`, and give the values in the environment of `upwind deploy` or an `--env-file`:
 
@@ -362,7 +360,7 @@ Every export of `@stayingupwind/auth`, with signatures.
 `AUTH_SECRET`, `UPWIND_AUTH_SECRET` and when each is read.
 :::
 
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 `deploy.secrets`, `deploy.storage` and the auth warning.
 :::
 ::::

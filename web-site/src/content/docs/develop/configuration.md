@@ -12,7 +12,6 @@ The exhaustive field-by-field table, with every type and limit, is in the [confi
 
 - **Nothing is required.** A project with no configuration file builds and runs. Add one only when you need one of the keys below.
 - **`@stayingupwind/adapter` reads the file**, at the end of `next build`. `upwind dev` does not read it, and does not restart when it changes.
-- **Know which release you have.** `crons` and `functions` are read by 0.4.0, the release on npm. `rootRewriteHint`, `documentRewriteHint` and `deploy` are read only by the next release; 0.4.0 ignores them without a word.
 
 :::prompt{title="Add an Upwind config file with a cron job" description="Paste into a coding agent in your Next.js project. It adds upwind.jsonc with one cron job and a route only a request carrying CRON_SECRET may run, and checks the build and the route."}
 Add an Upwind project configuration file to this Next.js project with one cron job, and check that the build accepts it and that only the job may run the route.
@@ -30,7 +29,7 @@ Add an Upwind project configuration file to this Next.js project with one cron j
 5. Run the project's `build` script with the package manager this project already uses. Confirm that it succeeds, and that `.arkor/bundle.json` contains a `crons` entry for `/api/nightly`.
 6. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, then fetch `/api/nightly` with no header and confirm 401, and with `Authorization: Bearer <the value>` and confirm 200. Stop the server.
 
-Do not add `deploy`, `rootRewriteHint` or `documentRewriteHint` unless the installed `upwind` is newer than 0.4.0. Do not import types from `@stayingupwind/adapter`. Do not change `next.config.*` or any other route, and do not print the secret's value. Report the files you created or edited, the build's last lines and the two answers, and remind me that the deployment needs its own `CRON_SECRET` (see Scheduled work in the Upwind docs).
+Do not import types from `@stayingupwind/adapter`. Do not change `next.config.*` or any other route, and do not print the secret's value. Report the files you created or edited, the build's last lines and the two answers, and remind me that the deployment needs its own `CRON_SECRET` (see Scheduled work in the Upwind docs).
 :::
 
 ## Where the file goes
@@ -54,14 +53,14 @@ A project that moves from Vercel can keep its `vercel.json`: its `crons` are rea
 
 **Use `upwind.config.ts`** when a value depends on something, such as an environment variable. Export a plain object, without a type annotation from Upwind.
 
-:::caution[0.4.0 has no type for the config]
-The adapter's source exports a type, `UpwindConfig`, and some examples write `import type { UpwindConfig } from '@stayingupwind/adapter'` with `satisfies UpwindConfig`. The published package ships JavaScript only, with no type declarations, so in a project installed from npm that import fails type-checking:
+:::caution[The published adapter has no type for the config]
+The adapter's source exports a type, `UpwindConfig`, and some examples write `import type { UpwindConfig } from '@stayingupwind/adapter'` with `satisfies UpwindConfig`. The published package's main entry ships JavaScript only, with no type declarations, so in a project installed from npm that import fails type-checking:
 
 ```text nocopy
 error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
 ```
 
-`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. The next release still ships no declaration for `UpwindConfig`; it declares only the `@stayingupwind/adapter/project-config` reader (below). The type resolves only where the adapter resolves to its TypeScript sources, as in a workspace that builds Upwind from source.
+`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. The package ships no declaration for `UpwindConfig`; it declares only the `@stayingupwind/adapter/project-config` reader (below). The type resolves only where the adapter resolves to its TypeScript sources, as in a workspace that builds Upwind from source.
 :::
 
 ### `upwind.config.ts`
@@ -117,13 +116,13 @@ The adapter reads the file when `next build` finishes compiling, before it write
 
 ## Keys
 
-| Key                                           | Read by                           | Released     | Read from `vercel.json` |
-| --------------------------------------------- | --------------------------------- | ------------ | ----------------------- |
-| [`crons`](#crons)                             | the build                         | 0.4.0        | yes                     |
-| [`functions.split`](#functionssplit)          | the build                         | 0.4.0        | no                      |
-| [`rootRewriteHint`](#rootrewritehint)         | the build                         | Next release | no                      |
-| [`documentRewriteHint`](#documentrewritehint) | the build                         | Next release | no                      |
-| [`deploy`](#deploy)                           | `upwind deploy`, `upwind preview` | Next release | no                      |
+| Key                                           | Read by                           | Read from `vercel.json` |
+| --------------------------------------------- | --------------------------------- | ----------------------- |
+| [`crons`](#crons)                             | the build                         | yes                     |
+| [`functions.split`](#functionssplit)          | the build                         | no                      |
+| [`rootRewriteHint`](#rootrewritehint)         | the build                         | no                      |
+| [`documentRewriteHint`](#documentrewritehint) | the build                         | no                      |
+| [`deploy`](#deploy)                           | `upwind deploy`, `upwind preview` | no                      |
 
 ### `crons`
 
@@ -202,7 +201,7 @@ export default {
 
 `functions` is never read from `vercel.json`: there it holds Vercel's per-file settings (memory, duration, regions), which mean something else.
 
-### `rootRewriteHint` :badge[Next release]{tone="next"}
+### `rootRewriteHint`
 
 When your middleware or `proxy.ts` commonly rewrites `/` to one partially prerendered page, name that page here. The edge then starts reading the page's prerendered document while the middleware runs, instead of after. The middleware still decides every response, including redirects and rewrites to other pages.
 
@@ -230,7 +229,7 @@ export default {
 
 A value it refuses fails with `expected a concrete non-root pathname such as /welcome`.
 
-### `documentRewriteHint` :badge[Next release]{tone="next"}
+### `documentRewriteHint`
 
 When middleware commonly rewrites a whole group of pages, such as `/guides/*` to `/en/guides/*`, name the two prefixes. A browser opening `/guides/setup` can then start reading the generated document for `/en/guides/setup` while the middleware runs.
 
@@ -259,7 +258,7 @@ export default {
 
 Refusals: `expected a concrete non-root path prefix without a trailing slash`, and `expected distinct path prefixes`.
 
-### `deploy` :badge[Next release]{tone="next"}
+### `deploy`
 
 How `upwind deploy` puts the project on your own Cloudflare account, and what `upwind preview` binds. The build itself reads none of it. Every field is optional, and an unknown field fails.
 
@@ -318,11 +317,11 @@ export default {
 
 [Deploy to Cloudflare](/docs/deploy/cloudflare) walks through each setting, and [Environment variables](/docs/develop/environment-variables#secrets-on-cloudflare) covers `secrets`.
 
-## Keys the native Node.js target refuses :badge[Next release]{tone="next"}
+## Keys the native Node.js target refuses
 
 `upwind build --target=node` builds a Node.js server, which has no host scheduler, route gates, Cloudflare storage bindings or edge. A configuration that declares `crons`, route gates, `deploy.storage` or `deploy.cspNonce` fails that build with `@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`. See [Deploy on Node.js](/docs/deploy/node).
 
-## Read the file from your own tools :badge[Next release]{tone="next"}
+## Read the file from your own tools
 
 `@stayingupwind/adapter/project-config` exports the adapter's own reader, with type declarations:
 
@@ -345,7 +344,7 @@ console.log(file, value); // value is unknown: validate it yourself
 ## Troubleshooting
 
 :::details[A key has no effect]
-Check which file is read: the first of `upwind.config.ts`, `upwind.jsonc`, `upwind.json`, `vercel.json` that exists wins, and the others are ignored. Check the spelling: unknown top-level keys are ignored. Check the release: 0.4.0 reads only `crons` and `functions`.
+Check which file is read: the first of `upwind.config.ts`, `upwind.jsonc`, `upwind.json`, `vercel.json` that exists wins, and the others are ignored. Check the spelling: unknown top-level keys are ignored.
 :::
 
 :::details[`expected a default export`]
@@ -375,7 +374,7 @@ Write a cron route and secure it with `CRON_SECRET`.
 When and how routes are split across several Functions.
 :::
 
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 What `deploy` settings do on your account.
 :::
 ::::

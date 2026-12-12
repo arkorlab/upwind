@@ -21,16 +21,15 @@ The choice is baked into the Function, so it has to be made before the build, no
 
 At run time, the Function calls the module's `createCacheHost({ env, fetchImpl? })` with its own environment. The host answers with how the cache is reached — `{ host, scopeId, clockOf }` — or with `undefined` when the Function's bindings reach no cache. The app Functions and the `workflow` Function carry the cache host; the `middleware` Function does not.
 
-| Built with                                                     | Cache host in the Functions | What the deployed app does                                                                 |
-| -------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
-| A host's adapter that sets `cacheHostModule`                   | The host's                  | Keeps a cache wherever the host binds one                                                  |
-| `upwind build`, next release :badge[Next release]{tone="next"} | Upwind's runtime cache      | Keeps a cache under `upwind preview` and `upwind deploy`; does nothing where none is bound |
-| `upwind build` in 0.4.0                                        | None                        | Serves what the build produced, and revalidates nothing                                    |
-| A plain `next build` with `adapterPath` set                    | None                        | Serves what the build produced, and revalidates nothing                                    |
+| Built with                                   | Cache host in the Functions | What the deployed app does                                                                 |
+| -------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
+| A host's adapter that sets `cacheHostModule` | The host's                  | Keeps a cache wherever the host binds one                                                  |
+| `upwind build`                               | Upwind's runtime cache      | Keeps a cache under `upwind preview` and `upwind deploy`; does nothing where none is bound |
+| A plain `next build` with `adapterPath` set  | None                        | Serves what the build produced, and revalidates nothing                                    |
 
-### What `upwind build` names :badge[Next release]{tone="next"}
+### What `upwind build` names
 
-In the next release, `upwind build` gives the adapter Upwind's own runtime cache host. It writes the host into your project as `.upwind/deploy/cache-host.mjs`, resolved against the runtime your adapter bundles, and names it to the adapter through the environment (`UPWIND_CACHE_HOST_MODULE`). Your `next.config` needs no change. The host it names finds a cache only where one is bound — under `upwind preview` and in a deployment made by `upwind deploy` — and stays out of the way anywhere else.
+`upwind build` gives the adapter Upwind's own runtime cache host. It writes the host into your project as `.upwind/deploy/cache-host.mjs`, resolved against the runtime your adapter bundles, and names it to the adapter through the environment (`UPWIND_CACHE_HOST_MODULE`). Your `next.config` needs no change. The host it names finds a cache only where one is bound — under `upwind preview` and in a deployment made by `upwind deploy` — and stays out of the way anywhere else.
 
 `upwind build` leaves the environment as it is, and names no host, when:
 
@@ -53,7 +52,7 @@ With `adapterPath` set in `next.config`, a plain `next build` writes the same `.
 - A cached `fetch` is fetched again.
 - `revalidateTag`, `revalidatePath` and `updateTag` have nothing to invalidate.
 
-That is correct, only slower. It is what 0.4.0 does in every case, because 0.4.0 has no Upwind host to name. To serve a 0.4.0 bundle with a cache, the host builds with `createAdapter({ cacheHostModule })`.
+That is correct, only slower. To serve the app with a cache, build it with `upwind build`, or, as a host, with `createAdapter({ cacheHostModule })`.
 
 ### In development
 
@@ -170,7 +169,7 @@ What to know before you rely on one:
 - **The file must exist.** A handler path recorded in `required-server-files.json` that is not on disk fails the build: `@stayingupwind/adapter: cacheHandler names <file>, which is not there to bundle into the Function`.
 - **A static export bundles none**, since its Function runs none of your code.
 
-## Upwind's runtime cache :badge[Next release]{tone="next"}
+## Upwind's runtime cache
 
 `upwind preview` and `upwind deploy` bind Upwind's own runtime cache, `@stayingupwind/cache`. It is not published as a package of its own; the `upwind` CLI carries it.
 

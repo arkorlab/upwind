@@ -10,11 +10,11 @@ sidebar: Auth
 
 ## Package
 
-| Entry point                  | Exports                                                                                             | Release |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- | ------- |
-| `@stayingupwind/auth`        | `defineAuth`, `DEV_PROVIDER_ID`, `overrideProviders`, `ReplaceProviders`, `missingProductionSecret` | 0.4.0   |
-| `@stayingupwind/auth/next`   | `toNextHandler`                                                                                     | 0.4.0   |
-| `@stayingupwind/auth/client` | `createAuthClient`, `UPWIND_AUTH_BASE_PATH`, `DEV_PROVIDER_ID`                                      | 0.4.0   |
+| Entry point                  | Exports                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------- |
+| `@stayingupwind/auth`        | `defineAuth`, `DEV_PROVIDER_ID`, `overrideProviders`, `ReplaceProviders`, `missingProductionSecret` |
+| `@stayingupwind/auth/next`   | `toNextHandler`                                                                                     |
+| `@stayingupwind/auth/client` | `createAuthClient`, `UPWIND_AUTH_BASE_PATH`, `DEV_PROVIDER_ID`                                      |
 
 | Requirement                   | Value                                                              |
 | ----------------------------- | ------------------------------------------------------------------ |
@@ -36,13 +36,13 @@ function defineAuth<O extends BetterAuthOptions>(options?: O): Auth<O>;
 
 Returns `betterAuth(options)` with Upwind's defaults written into the keys you left out. Every other option is passed to Better Auth unchanged, so anything Better Auth documents works here. The return type is the `Auth` type of the options you declared, so `auth.api` and the client's inference reflect your own plugins.
 
-| Option            | Default when you leave it out                                                                                                                                                                        | Release |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `basePath`        | `'/__upwind/auth'`                                                                                                                                                                                   | 0.4.0   |
-| `database`        | The project database: the only D1 database the run published, through `@stayingupwind/sdk/db` (`prepare`, `batch`, `exec`)                                                                           | 0.4.0   |
-| `secret`          | `UPWIND_AUTH_SECRET`, when no signing key is configured and the run is not production. Otherwise left out.                                                                                           | 0.4.0   |
-| `socialProviders` | Unchanged, except in [zero-config](#local-development-and-the-stand-in-provider): each provider declared as an object gets `clientId` and `clientSecret` of `'upwind-development'` where it has none | 0.4.0   |
-| `plugins`         | Your plugins, then `upwind-fake-oauth` (zero-config only, unless you declared it), then Better Auth's `nextCookies()` last (unless you declared it)                                                  | 0.4.0   |
+| Option            | Default when you leave it out                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `basePath`        | `'/__upwind/auth'`                                                                                                                                                                                   |
+| `database`        | The project database: the only D1 database the run published, through `@stayingupwind/sdk/db` (`prepare`, `batch`, `exec`)                                                                           |
+| `secret`          | `UPWIND_AUTH_SECRET`, when no signing key is configured and the run is not production. Otherwise left out.                                                                                           |
+| `socialProviders` | Unchanged, except in [zero-config](#local-development-and-the-stand-in-provider): each provider declared as an object gets `clientId` and `clientSecret` of `'upwind-development'` where it has none |
+| `plugins`         | Your plugins, then `upwind-fake-oauth` (zero-config only, unless you declared it), then Better Auth's `nextCookies()` last (unless you declared it)                                                  |
 
 A key counts as left out only when it is `undefined`. A provider set to `null` (Better Auth's way to turn one off) is left as it is. Plugins are matched by `id`, so a plugin you added yourself keeps the options you gave it.
 
@@ -79,14 +79,14 @@ With no OAuth credentials and no signing key, `defineAuth` adds a plugin, `upwin
 
 **Zero-config** applies when all of these are true:
 
-| Condition                        | 0.4.0                                                                                                                                                                | Next release                                                       |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| The run is local development     | `NODE_ENV` is not `production`                                                                                                                                       | `NODE_ENV` is `development` **and** `UPWIND_AUTH_LOCAL_DEV` is `1` |
-| No signing key is configured     | as [above](#what-counts-as-a-configured-signing-key)                                                                                                                 | same                                                               |
-| No credential in the options     | No declared provider has a non-empty `clientId`, `clientSecret` or `clientKey` (a string, or an array with one non-empty string), and none is declared as a function | same                                                               |
-| No credential in the environment | For no declared provider id is `<ID>_CLIENT_ID`, `<ID>_CLIENT_SECRET` or `<ID>_CLIENT_KEY` set (the id upper-cased: `GITHUB_CLIENT_ID`)                              | same                                                               |
+| Condition                        | When it holds                                                                                                                                                        |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The run is local development     | `NODE_ENV` is `development` **and** `UPWIND_AUTH_LOCAL_DEV` is `1`                                                                                                   |
+| No signing key is configured     | as [above](#what-counts-as-a-configured-signing-key)                                                                                                                 |
+| No credential in the options     | No declared provider has a non-empty `clientId`, `clientSecret` or `clientKey` (a string, or an array with one non-empty string), and none is declared as a function |
+| No credential in the environment | For no declared provider id is `<ID>_CLIENT_ID`, `<ID>_CLIENT_SECRET` or `<ID>_CLIENT_KEY` set (the id upper-cased: `GITHUB_CLIENT_ID`)                              |
 
-`upwind dev` sets `UPWIND_AUTH_LOCAL_DEV` from the address its listening socket reports: `1` for a loopback address (`127.0.0.0/8` or `::1`), `0` for anything else, including a wildcard. In the next release, `upwind dev` binds `127.0.0.1` by default, so the stand-in works out of the box. A `--hostname` that is not loopback turns it off even for visitors on the same machine, and a server started outside `upwind dev` never turns it on. :badge[Next release]{tone="next"}
+`upwind dev` sets `UPWIND_AUTH_LOCAL_DEV` from the address its listening socket reports: `1` for a loopback address (`127.0.0.0/8` or `::1`), `0` for anything else, including a wildcard. `upwind dev` binds `127.0.0.1` by default, so the stand-in works out of the box. A `--hostname` that is not loopback turns it off even for visitors on the same machine, and a server started outside `upwind dev` never turns it on.
 
 ### What the stand-in does
 
@@ -282,13 +282,13 @@ Only `toNextHandler` migrates: `auth.api` called from a page or an action does n
 
 ## Environment variables
 
-| Variable                                                   | Read by                            | Effect                                                                                                                                                      | Release      |
-| ---------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS` | `@stayingupwind/auth`, Better Auth | A configured signing key: turns off zero-config and the development secret. Required in production.                                                         | 0.4.0        |
-| `<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_KEY`    | `@stayingupwind/auth`              | Any one, for a declared provider, turns off zero-config. `@stayingupwind/auth` only checks that it is set; pass the values to the provider in your options. | 0.4.0        |
-| `NODE_ENV`                                                 | `@stayingupwind/auth`              | `production` turns on the production rules                                                                                                                  | 0.4.0        |
-| `UPWIND_AUTH_SECRET`                                       | `@stayingupwind/auth`              | Internal. The development secret `upwind dev` and `upwind build` pass in.                                                                                   | 0.4.0        |
-| `UPWIND_AUTH_LOCAL_DEV`                                    | `@stayingupwind/auth`              | Internal. `1` when `upwind dev` is bound to loopback; required for the stand-in.                                                                            | Next release |
+| Variable                                                   | Read by                            | Effect                                                                                                                                                      |
+| ---------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS` | `@stayingupwind/auth`, Better Auth | A configured signing key: turns off zero-config and the development secret. Required in production.                                                         |
+| `<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_KEY`    | `@stayingupwind/auth`              | Any one, for a declared provider, turns off zero-config. `@stayingupwind/auth` only checks that it is set; pass the values to the provider in your options. |
+| `NODE_ENV`                                                 | `@stayingupwind/auth`              | `production` turns on the production rules                                                                                                                  |
+| `UPWIND_AUTH_SECRET`                                       | `@stayingupwind/auth`              | Internal. The development secret `upwind dev` and `upwind build` pass in.                                                                                   |
+| `UPWIND_AUTH_LOCAL_DEV`                                    | `@stayingupwind/auth`              | Internal. `1` when `upwind dev` is bound to loopback; required for the stand-in.                                                                            |
 
 Empty values count as unset. See [Environment variables reference](/docs/reference/environment-variables) for every variable Upwind reads.
 

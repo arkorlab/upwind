@@ -2,13 +2,12 @@
 title: Go Route Handlers
 sidebar: Go Route Handlers
 description: Serve Next.js's experimental `route.go` Route Handlers from a Worker — the adapter recompiles them for `js/wasm` and runs each request in a Go program of its own.
-status: next-release
 ---
 
 Next.js 16.5 can run a Route Handler written in Go: a `route.go` beside your pages, with Go's own `net/http` request and response. Next.js runs it as a native executable, which a Worker cannot run. The adapter therefore compiles the same Go packages a second time, for `GOOS=js GOARCH=wasm`, and the deployment runs that WebAssembly in a Worker. This page is for anyone with Go code — a library, an encoder, an algorithm — they want behind a URL of their Next.js app on Cloudflare, and covers what Upwind adds to [Next.js's own `route.go` reference](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx).
 
-:::caution[Experimental, and not in the 0.4.0 release]
-Go Route Handlers are experimental twice over: `experimental.goRoutes` is an experiment of Next.js's, and Upwind's support for it is experimental too. Both may change in a minor release. The support is on `main` and ships with the next Upwind release; the 0.4.0 adapter has no Go support. [Try it before the release](#try-it-before-the-release) says how to use it today.
+:::caution[Experimental]
+Go Route Handlers are experimental twice over: `experimental.goRoutes` is an experiment of Next.js's, and Upwind's support for it is experimental too. Both may change in a minor release.
 :::
 
 ## How it works
@@ -23,7 +22,7 @@ After `proxy.ts` and rewrites, the selected handler receives the destination URL
 
 ## Before you begin
 
-- **Upwind from `main`**, with the Workers target (the default). The `node` target refuses a Go route: `Go Route Handlers require the cloudflare target`.
+- **The Workers target** (the default). The `node` target refuses a Go route: `Go Route Handlers require the cloudflare target`.
 - **Next.js 16.5.1** (also tested with 16.5.0 and 16.5.0-rc.5), building with **Turbopack**. Next.js does not support Go routes under Webpack.
 - **`experimental.goRoutes: true`** in `next.config`.
 - **Go 1.24 or later** on `PATH`, or its executable named in `TURBOPACK_GO`. Next.js needs it for `next dev` and `next build`, and the adapter uses the same one. The standard toolchain's `js/wasm` port is used; TinyGo is not.
@@ -33,7 +32,7 @@ After `proxy.ts` and rewrites, the selected handler receives the destination URL
 :::prompt{title="Add a Go Route Handler" description="Paste into a coding agent at the root of a Next.js 16.5 app that uses Upwind."}
 Add a Go Route Handler to this Next.js app, served by Upwind on Workers.
 
-1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-route-modules.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is 0.4.0 or older, which has no Go support, and has to come from a build of Upwind's `main` branch); `node -p "require('next/package.json').version"` prints `16.5.1`, `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
+1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-route-modules.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is too old to have Go support); `node -p "require('next/package.json').version"` prints `16.5.1`, `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
 2. In `next.config`, add `goRoutes: true` inside `experimental`, keeping every other setting (an existing `adapterPath` especially).
 3. Create `app/api/hello/[name]/route.go` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly:
 
@@ -366,7 +365,7 @@ func render(seed string) *image.Paletted {
 }
 ```
 
-Build it — the example's `next.config` names no adapter, so set `NEXT_ADAPTER_PATH` to the built one ([below](#try-it-before-the-release)) — and serve the build with `upwind preview`, then save an icon and look at its headers. Among them, `content-type` is `image/png` and `x-go-target` is `js/wasm`; under `upwind dev` the same request names your machine's target, such as `darwin/arm64`. A seed that is empty, or longer than 64 code points, is answered `400` with `{"error":"invalid_seed"}`.
+Build it with `upwind build`, after adding `upwind` and `@stayingupwind/adapter` to the example's dev dependencies — its `next.config` names no adapter, and `upwind build` names the installed one for `next build` — and serve the build with `upwind preview`, then save an icon and look at its headers. Among them, `content-type` is `image/png` and `x-go-target` is `js/wasm`; under `upwind dev` the same request names your machine's target, such as `darwin/arm64`. A seed that is empty, or longer than 64 code points, is answered `400` with `{"error":"invalid_seed"}`.
 
 ```sh
 curl --get --data-urlencode 'seed=東京' --dump-header - --output icon.png http://localhost:3000/api/identicon
@@ -374,29 +373,14 @@ curl --get --data-urlencode 'seed=東京' --dump-header - --output icon.png http
 
 The example's `go test ./...` calls `GET` directly with `httptest`. Neither the generated dispatch nor `ParamValues` exists in a plain `go test` or `go run`, so test a route's integration through a running server.
 
-## Try it before the release
-
-Use the adapter from a checkout of the repository until the next release:
-
-```sh
-git clone https://github.com/arkorlab/upwind.git
-cd upwind
-pnpm install --frozen-lockfile
-pnpm --filter @stayingupwind/adapter build
-```
-
-Then name the built adapter for your build — `adapterPath` in `next.config`, or `NEXT_ADAPTER_PATH=/path/to/upwind/packages/adapter/dist/index.js` in the build's environment. The variable counts only where `next.config` sets no `adapterPath` of its own or lets the variable win (`adapterPath: process.env.NEXT_ADAPTER_PATH || …`); a project made by `create-upwind` names its installed adapter there, which outranks the variable.
-
-`upwind preview` is not in 0.4.0 either. To preview, build every package in the checkout (`pnpm build`) and run its CLI from your app's directory: `node /path/to/upwind/packages/upwind/dist/cli.js preview`. [Release status](/docs/resources/release-status#try-main-before-the-release) describes running a checkout against an app, and [Contributing](/docs/resources/contributing) has the rest of the development setup.
-
 ## Related
 
 ::::cards
-:::card{title="Go Proxy on Workers" href="/docs/develop/go-proxy" badge="Next release"}
+:::card{title="Go Proxy on Workers" href="/docs/develop/go-proxy"}
 `proxy.go`, in a Worker of its own, with conditional matchers checked before Go starts.
 :::
 
-:::card{title="Rust Route Handlers" href="/docs/develop/rust" badge="Next release"}
+:::card{title="Rust Route Handlers" href="/docs/develop/rust"}
 `route.rs`, compiled with Cargo and `wasm-bindgen`.
 :::
 
@@ -404,7 +388,7 @@ Then name the built adapter for your build — `adapterPath` in `next.config`, o
 Where each kind of route runs, and what each runtime offers.
 :::
 
-:::card{title="Preview the build" href="/docs/deploy/preview" badge="Next release"}
+:::card{title="Preview the build" href="/docs/deploy/preview"}
 Run `.arkor/` on your machine as it is deployed — the only place to see Go as WebAssembly before you deploy.
 :::
 ::::

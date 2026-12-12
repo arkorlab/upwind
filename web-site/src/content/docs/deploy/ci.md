@@ -4,16 +4,12 @@ description: Build an Upwind app in CI without credentials, keep `.arkor/` as an
 sidebar: CI/CD
 ---
 
-A CI pipeline for an Upwind app has the same shape whatever it deploys to: build `.arkor/` in a job that holds no credentials, test the build, and hand it to the job — or the host — that deploys it. This page shows each step for GitHub Actions, from a build-only workflow that works today to a full `upwind deploy` pipeline with rollback.
-
-:::note[What works on 0.4.0]
-Building in CI and keeping `.arkor/` as an artifact work with the npm release (0.4.0). `upwind deploy`, `upwind preview --check` and `upwind rollback` are on `main` and arrive with the next release; their sections are marked :badge[Next release]{tone="next"}. To try them before then, build Upwind from source (see [Contributing](/docs/resources/contributing)).
-:::
+A CI pipeline for an Upwind app has the same shape whatever it deploys to: build `.arkor/` in a job that holds no credentials, test the build, and hand it to the job — or the host — that deploys it. This page shows each step for GitHub Actions, from a build-only workflow to a full `upwind deploy` pipeline with rollback.
 
 ## Before you begin
 
 - **A GitHub repository** with an Upwind app and a committed lockfile.
-- **Node.js 24.** The workflows use `node-version: 24`. The 0.4.0 packages need 24 or later, and the next release of `upwind` needs 24.10 or later; add `check-latest: true` to `actions/setup-node` if a runner's cached 24.x could be older.
+- **Node.js 24.** The workflows use `node-version: 24`, and `upwind` needs 24.10 or later; add `check-latest: true` to `actions/setup-node` if a runner's cached 24.x could be older.
 - **For deploying to Cloudflare:** an API token and account ID, as in [Deploy to Cloudflare](/docs/deploy/cloudflare#create-an-api-token), stored as GitHub Actions secrets.
 
 ## Build in CI
@@ -63,7 +59,7 @@ jobs:
 
 With npm, Yarn or Bun, drop `pnpm/action-setup`, set `cache` to `npm` or `yarn` (or use `oven-sh/setup-bun`, pinned to a commit in the same way, for Bun), and replace the install and build commands with `npm ci && npm run build`, `yarn install --immutable && yarn build`, or `bun install --frozen-lockfile && bun run build`.
 
-## Test the build with `upwind preview --check` :badge[Next release]{tone="next"}
+## Test the build with `upwind preview --check`
 
 `upwind preview --check` serves `.arkor/` under Miniflare on a free port, asks every prerendered route, file and app Function of the build and each of `deploy.checks`, and exits 1 if anything answers as a deployment would not. Add it after the build:
 
@@ -75,7 +71,7 @@ With npm, Yarn or Bun, drop `pnpm/action-setup`, set `cache` to `npm` or `yarn` 
 
 A preview reads `deploy.secrets` as a deploy does and stops if one is not set, so give each name a stand-in value for the check. Do not use production secrets in a job that runs for pull requests. See [Preview a build](/docs/deploy/preview#check-a-build).
 
-## Deploy to Cloudflare from GitHub Actions :badge[Next release]{tone="next"}
+## Deploy to Cloudflare from GitHub Actions
 
 ### Store the credentials
 
@@ -218,20 +214,19 @@ Do not give pull-request workflows the token: a pull request from a fork must ne
 :::prompt{title="Add a Cloudflare deploy workflow to this repository" description="Paste into a coding agent in your repository."}
 Add a GitHub Actions workflow that deploys this Upwind app to Cloudflare on every push to the default branch, building without credentials and deploying with them.
 
-1. Run `upwind --help` with this project's package manager. If the usage does not list `upwind deploy`, stop and tell me: the installed `upwind` is 0.4.0, which has no deploy command.
-2. Find the project's package manager from its lockfile, its pnpm major version (if pnpm) and whether package.json has a `packageManager` field. Find the default branch name. Read the Upwind config (`upwind.config.ts`, `upwind.jsonc` or `upwind.json`) for `deploy.secrets`.
-3. Create `.github/workflows/deploy.yaml` with two jobs, as on this page:
+1. Find the project's package manager from its lockfile, its pnpm major version (if pnpm) and whether package.json has a `packageManager` field. Find the default branch name. Read the Upwind config (`upwind.config.ts`, `upwind.jsonc` or `upwind.json`) for `deploy.secrets`.
+2. Create `.github/workflows/deploy.yaml` with two jobs, as on this page:
    - `build` (permissions `contents: read`, no secrets): actions/checkout, pnpm/action-setup (with `version` unless `packageManager` is set; skip for other package managers), actions/setup-node with `node-version: 24` and the package manager's `cache`, a frozen-lockfile install, `upwind deploy --build-only`, `upwind preview --check` with a stand-in value in `env` for each `deploy.secrets` name, and actions/upload-artifact of `.arkor` with `include-hidden-files: true`, `if-no-files-found: error`, `retention-days: 1`.
    - `deploy` (`needs: build`, `environment: production`, permissions `contents: read`): the same setup, an install with install scripts disabled (`--ignore-scripts`), actions/download-artifact into `.arkor`, then `upwind deploy --prebuilt --message "<branch> ${GITHUB_SHA::12}"` with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and each `deploy.secrets` name from `${{ secrets.NAME }}` in that step's `env` only.
    - Top level: `on: push` to the default branch, `permissions: {}`, and `concurrency: { group: deploy-cloudflare, cancel-in-progress: false }`.
    - Pin every action to a full 40-character commit SHA with its release in a trailing comment, never a tag such as `@v7`. Use these commits: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`, `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1`, `actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0`, `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2`, `actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2`. For any other action, look up the commit its release tag points to and pin that.
-4. Do not commit any secret value. List for me every secret I must add in the repository's or the `production` environment's settings.
-5. Check that the YAML is valid, and that the build job's commands succeed locally: `upwind deploy --build-only`, then `upwind preview --check` with the same stand-in values.
+3. Do not commit any secret value. List for me every secret I must add in the repository's or the `production` environment's settings.
+4. Check that the YAML is valid, and that the build job's commands succeed locally: `upwind deploy --build-only`, then `upwind preview --check` with the same stand-in values.
 
 Do not change application code, next.config or the Upwind config. Report the file you created and the list of secrets.
 :::
 
-## Roll back from CI :badge[Next release]{tone="next"}
+## Roll back from CI
 
 A manual workflow gives the team a rollback button. `upwind rollback` builds nothing, but it reads your Upwind config through the project's adapter, so it needs the checkout and an install:
 
@@ -287,7 +282,7 @@ jobs:
 
 ## Deploy to another host
 
-For a host that takes `.arkor/` — not `upwind deploy` — keep the build-only workflow above and add the host's upload step to the artifact, or let the host build the repository itself. See [Other hosts](/docs/deploy/other-hosts). Build for such a host with your `build` script (`upwind build`, which 0.4.0 has); `upwind deploy --build-only` exists to feed `upwind deploy --prebuilt`.
+For a host that takes `.arkor/` — not `upwind deploy` — keep the build-only workflow above and add the host's upload step to the artifact, or let the host build the repository itself. See [Other hosts](/docs/deploy/other-hosts). Build for such a host with your `build` script (`upwind build`); `upwind deploy --build-only` exists to feed `upwind deploy --prebuilt`.
 
 ## Troubleshooting
 
@@ -304,15 +299,15 @@ For a host that takes `.arkor/` — not `upwind deploy` — keep the build-only 
 ## Related
 
 ::::cards
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 Every setting and flag of `upwind deploy`.
 :::
 
-:::card{title="Preview a build" href="/docs/deploy/preview" badge="Next release"}
+:::card{title="Preview a build" href="/docs/deploy/preview"}
 What `upwind preview --check` asks, and what it prints.
 :::
 
-:::card{title="Deployments and rollback" href="/docs/deploy/deployments" badge="Next release"}
+:::card{title="Deployments and rollback" href="/docs/deploy/deployments"}
 List, roll back, and destroy.
 :::
 

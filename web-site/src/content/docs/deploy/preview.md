@@ -2,14 +2,9 @@
 title: Preview a build
 description: Serve the `.arkor/` build on your machine the way a deployment serves it — edge, runtime cache and Functions under Miniflare — and check it in CI with `upwind preview --check`.
 sidebar: Preview
-status: next-release
 ---
 
 `upwind preview` serves the build that `upwind build` left in `.arkor/`, on your machine, the way a deployment serves it: the edge in front, the runtime cache behind it, the Worker a Function reads the files its build left out of it from, and the build's Functions — all under one Miniflare, in Cloudflare's own `workerd` runtime. It is to `upwind build` what `next start` is to `next build`: it builds nothing and deploys nothing. Use it to see a production build before you deploy, and `upwind preview --check` to test one in CI.
-
-:::note[Not in 0.4.0]
-`upwind preview` is on `main` and not in the npm release (0.4.0), which has only `upwind dev` and `upwind build`. To try it before the release, build Upwind from source (see [Contributing](/docs/resources/contributing)) and use the `upwind` CLI and `@stayingupwind/adapter` from the same checkout: a preview reads your `deploy` settings through your project's adapter, which must be the CLI's version. Apps made by `create-upwind` from `main` get a `"preview": "upwind preview"` script; 0.4.0 apps do not.
-:::
 
 ## Before you begin
 
@@ -21,12 +16,11 @@ status: next-release
 :::prompt{title="Preview the production build locally" description="Paste into a coding agent in your project."}
 Build this Upwind app and serve the build locally with `upwind preview`, the way a Cloudflare deployment would serve it.
 
-1. Run `upwind --help` with this project's package manager (`pnpm exec`, `npx`, `yarn` or `bunx`). If the usage does not list `upwind preview`, stop and tell me: the installed `upwind` is 0.4.0, which has no preview command.
-2. Run the project's `build` script (it runs `upwind build`). Confirm `.arkor/bundle.json` exists.
-3. If the project's Upwind config (`upwind.config.ts`, `upwind.jsonc` or `upwind.json`) has `deploy.secrets`, make sure each name is set in the environment, or pass an env file that holds them with `--env-file <file>`. Never print secret values or write them into tracked files.
-4. Run `upwind preview --check`. It serves the build on a free port, asks every route and file of the build and each of `deploy.checks`, prints a summary line `<deployment>: X of Y answered as deployed; A of B deploy.checks answered`, and exits 1 if anything failed.
-5. If it exits 1, report each failing path and the reason printed beside it. Do not change application code to make a check pass unless I ask.
-6. If I want to browse it, start `upwind preview` in the background and give me the URL it prints (`http://localhost:3000/` unless PORT is set); stop it with Ctrl-C (SIGINT) when done.
+1. Run the project's `build` script (it runs `upwind build`). Confirm `.arkor/bundle.json` exists.
+2. If the project's Upwind config (`upwind.config.ts`, `upwind.jsonc` or `upwind.json`) has `deploy.secrets`, make sure each name is set in the environment, or pass an env file that holds them with `--env-file <file>`. Never print secret values or write them into tracked files.
+3. Run `upwind preview --check`. It serves the build on a free port, asks every route and file of the build and each of `deploy.checks`, prints a summary line `<deployment>: X of Y answered as deployed; A of B deploy.checks answered`, and exits 1 if anything failed.
+4. If it exits 1, report each failing path and the reason printed beside it. Do not change application code to make a check pass unless I ask.
+5. If I want to browse it, start `upwind preview` in the background and give me the URL it prints (`http://localhost:3000/` unless PORT is set); stop it with Ctrl-C (SIGINT) when done.
 
 Do not deploy anything and do not change the Upwind config. Report the summary line and every warning the preview printed.
 :::
@@ -55,7 +49,7 @@ Do not deploy anything and do not change the Upwind config. Report the summary l
    Press Ctrl-C. The preview lets its stack go within 10 seconds; a second Ctrl-C stops it at once. It stops the same way on `SIGHUP` and `SIGTERM`.
 :::
 
-`upwind preview [directory]` serves the project in the directory you name, or the current one.
+`upwind preview [directory]` serves the project in the directory you name, or the current one. An app made by `create-upwind` runs it as its `preview` script.
 
 ## What a preview serves
 
@@ -188,7 +182,7 @@ A preview says what it would serve differently from your project, instead of lea
 | Warning                                                                                                                                 | Meaning                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `` the build is older than N files of the project (…), and serves them as they were before; build it again with `upwind build` ``       | Files under the project — sources, config, an `.env` file, a lockfile — changed after `.arkor/bundle.json` was written. Up to three are named. `node_modules`, `.next`, `.upwind`, `.git` and other written directories are not counted. |
-| `` the <name> Function was built without the runtime cache's host, so every cache read is a miss; build it again with `upwind build` `` | The build was made by an older Upwind (such as 0.4.0) or a plain `next build`. Build again with this Upwind.                                                                                                                             |
+| `` the <name> Function was built without the runtime cache's host, so every cache read is a miss; build it again with `upwind build` `` | The build was made by an older Upwind or a plain `next build`. Build again with this Upwind.                                                                                                                                             |
 | `the storage deploy.storage names — … — is bound to stores of the preview's own…`                                                       | Storage starts empty.                                                                                                                                                                                                                    |
 | `the build declares N cron jobs, which a preview fires only with --crons`                                                               | See [Cron jobs](#cron-jobs).                                                                                                                                                                                                             |
 | `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`       | Sign-in will refuse to answer unless your auth configuration names its secret. Set one of them in the environment or an env file.                                                                                                        |
@@ -206,24 +200,24 @@ A preview says what it would serve differently from your project, instead of lea
 
 ## Troubleshooting
 
-| Message                                                                                                              | What to do                                                                                       |
-| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| ``unknown command `preview`; the commands are `dev` and `build` ``                                                   | You have Upwind 0.4.0. See the note at the top of this page.                                     |
-| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | Build first.                                                                                     |
-| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | The build is from another version of the adapter. Build again.                                   |
-| `something answers on port N already; serve on another with --port`                                                  | Stop what holds the port, or pass `--port`.                                                      |
-| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | Set `X`, or pass an env file that sets it.                                                       |
-| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | Builds that use the Workflow SDK cannot be previewed yet.                                        |
-| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | Builds with Durable Objects of their own cannot be previewed yet. Use `upwind dev`.              |
-| `Native-dependent Functions require a Container-capable host…`                                                       | The build has a Function that needs a Container. A preview cannot serve it.                      |
-| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | Use `upwind` and `@stayingupwind/adapter` from the same release or checkout.                     |
-| A page shows old content                                                                                             | A preview serves the last build. Run the build again; the staleness warning names changed files. |
-| A page fails with a storage SDK error that it found no storage                                                       | A preview binds only the storage `deploy.storage` names. Add the store there.                    |
+| Message                                                                                                              | What to do                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| ``unknown command `preview`; the commands are `dev` and `build` ``                                                   | The installed `upwind` predates `upwind preview`. Update `upwind` and `@stayingupwind/adapter` together, to the same version. |
+| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | Build first.                                                                                                                  |
+| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | The build is from another version of the adapter. Build again.                                                                |
+| `something answers on port N already; serve on another with --port`                                                  | Stop what holds the port, or pass `--port`.                                                                                   |
+| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | Set `X`, or pass an env file that sets it.                                                                                    |
+| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | Builds that use the Workflow SDK cannot be previewed yet.                                                                     |
+| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | Builds with Durable Objects of their own cannot be previewed yet. Use `upwind dev`.                                           |
+| `Native-dependent Functions require a Container-capable host…`                                                       | The build has a Function that needs a Container. A preview cannot serve it.                                                   |
+| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | Use `upwind` and `@stayingupwind/adapter` from the same release or checkout.                                                  |
+| A page shows old content                                                                                             | A preview serves the last build. Run the build again; the staleness warning names changed files.                              |
+| A page fails with a storage SDK error that it found no storage                                                       | A preview binds only the storage `deploy.storage` names. Add the store there.                                                 |
 
 ## Related
 
 ::::cards
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 Deploy the same build to your own account.
 :::
 

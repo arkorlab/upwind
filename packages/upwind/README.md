@@ -89,8 +89,8 @@ arrangement below as well, where the prefix is reserved inside Next.js's own rou
 
 ```
   upwind 0.5.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
   ✓ Next.js 16.5.1 ready in 1127ms
 ```
@@ -184,7 +184,7 @@ $ curl -s localhost:3000/__upwind
   "upwind": "0.5.0",
   "next": "16.5.1",
   "ready": true,
-  "address": "http://localhost:3000",
+  "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",

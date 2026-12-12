@@ -1,14 +1,10 @@
 ---
 title: Upwind CLI
-description: Every `upwind` command, option, default, environment variable, message and exit code, with what is in the 0.4.0 release and what is only on `main`.
+description: Every `upwind` command, option, default, environment variable, message and exit code.
 sidebar: CLI
 ---
 
 `upwind` is the command-line tool that runs a Next.js project behind Upwind's front door, builds its deployment bundle, serves that bundle locally, and deploys it to a Cloudflare account. This page lists every command and option the CLI accepts, what each one reads from the environment, what it prints when something is wrong, and how it exits. For a guided introduction, see the [dev server](/docs/develop/dev-server) and [Deploy to Cloudflare](/docs/deploy/cloudflare) pages.
-
-:::note[What is released]
-The npm release, **0.4.0** (2026-10-16), has two commands: `upwind dev` and `upwind build`. Everything else on this page (`start`, `preview`, `deploy`, `deployments`, `rollback`, `destroy` and `build --target`) is on `main` only and is marked **Next release**. To try it before it ships, build the CLI from source as [Contributing](/docs/resources/contributing) describes.
-:::
 
 ## Installing and running
 
@@ -20,11 +16,11 @@ Run it through a package script (`"dev": "upwind dev"`) or with your package man
 
 ::pm{type="exec" cmd="upwind dev"}
 
-| Requirement | Value                                                                                                                                                                                                                       |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js     | `>=24` in the 0.4.0 package; `>=24.10` on `main` (`engines.node`)                                                                                                                                                           |
-| Next.js     | installed in the project. The peer range is `>=16.2.0 <17`, but 0.4.0 builds 16.2 to 16.4 only: its adapter fails on 16.5 (see [Adapter reference](/docs/reference/adapter#nextjs-versions)). The next release builds 16.5. |
-| Adapter     | `@stayingupwind/adapter` of the **same version**, installed in the project, for builds and deploys                                                                                                                          |
+| Requirement | Value                                                                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js     | `>=24.10` (`engines.node`)                                                                                                                                          |
+| Next.js     | installed in the project. The peer range is `>=16.2.0 <17`, and the adapter builds 16.2 to 16.5 (see [Adapter reference](/docs/reference/adapter#nextjs-versions)). |
+| Adapter     | `@stayingupwind/adapter` of the **same version**, installed in the project, for builds and deploys                                                                  |
 
 `upwind` runs the project's own `next`. It never brings a Next.js of its own.
 
@@ -41,22 +37,20 @@ upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 upwind destroy [directory] --yes
 ```
 
-The 0.4.0 release prints only the first two lines.
-
 - **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``.
 - **`--`** ends the options. Everything after it is the directory, even `--help`.
 - **Options are strict.** An option a command does not know, or an option given to the wrong command, is an error. The CLI prints `upwind: <message>` followed by the usage text and exits `1`.
 
 ## Global behaviour
 
-| Invocation                      | What happens                                                                                                                                                                                                           | Exit |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| `upwind` (no command)           | Prints the usage text to stdout.                                                                                                                                                                                       | `0`  |
-| `upwind -h`, `upwind --help`    | Prints the usage text. Every command also accepts `-h`/`--help`.                                                                                                                                                       | `0`  |
-| `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                                                              | `0`  |
-| `upwind <unknown>`              | ``upwind: unknown command `x`; the commands are `dev`, `build`, `start`, `preview`, `deploy`, `deployments`, `rollback` and `destroy` `` on stderr, then the usage text. In 0.4.0 the list is `` `dev` and `build` ``. | `1`  |
-| A malformed option              | `upwind: <message>` and the usage text on stderr.                                                                                                                                                                      | `1`  |
-| Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                                                                         | `1`  |
+| Invocation                      | What happens                                                                                                                                                             | Exit |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- |
+| `upwind` (no command)           | Prints the usage text to stdout.                                                                                                                                         | `0`  |
+| `upwind -h`, `upwind --help`    | Prints the usage text. Every command also accepts `-h`/`--help`.                                                                                                         | `0`  |
+| `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                | `0`  |
+| `upwind <unknown>`              | ``upwind: unknown command `x`; the commands are `dev`, `build`, `start`, `preview`, `deploy`, `deployments`, `rollback` and `destroy` `` on stderr, then the usage text. | `1`  |
+| A malformed option              | `upwind: <message>` and the usage text on stderr.                                                                                                                        | `1`  |
+| Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                           | `1`  |
 
 ## `upwind dev`
 
@@ -66,21 +60,15 @@ Runs the project's own Next.js development server behind Upwind's front door, on
 upwind dev [directory] [-p <port>] [-H <host>] [--remote-ai]
 ```
 
-:::caution[`upwind dev` 0.4.0 stops at start]
-In the published 0.4.0, `upwind dev` fails before it serves anything, with `upwind: upwind: failed to bridge Next cache module file:///…/node_modules/@stayingupwind/adapter/dist/index.js: resource-cache-bridge: Next revalidateTag provider was not found`. The next release fixes it. Until then, load the adapter before the CLI starts, for example `NODE_OPTIONS="--import @stayingupwind/adapter" upwind dev`. See [Release status](/docs/resources/release-status#upwind-dev-stops-at-start-in-040) for the cause and a cross-platform script.
-:::
-
 ### Options
 
-| Option                    | Type    | Default                                         | Release | Description                                                                                         |
-| ------------------------- | ------- | ----------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
-| `-p`, `--port <port>`     | integer | `$PORT`, else `3000`                            | 0.4.0   | Port to listen on. Digits only, `0`–`65535`.                                                        |
-| `-H`, `--hostname <host>` | string  | `127.0.0.1` on `main`; every interface in 0.4.0 | 0.4.0   | Address to bind. Brackets around an IPv6 address (`[::1]`) are removed.                             |
-| `--remote-ai`             | boolean | off                                             | 0.4.0   | Connects the AI bindings declared in `UPWIND_AI_BINDINGS` to Workers AI on your Cloudflare account. |
+| Option                    | Type    | Default              | Description                                                                                         |
+| ------------------------- | ------- | -------------------- | --------------------------------------------------------------------------------------------------- |
+| `-p`, `--port <port>`     | integer | `$PORT`, else `3000` | Port to listen on. Digits only, `0`–`65535`.                                                        |
+| `-H`, `--hostname <host>` | string  | `127.0.0.1`          | Address to bind. Brackets around an IPv6 address (`[::1]`) are removed.                             |
+| `--remote-ai`             | boolean | off                  | Connects the AI bindings declared in `UPWIND_AI_BINDINGS` to Workers AI on your Cloudflare account. |
 
-:::caution[The default hostname changes in the next release]
-In 0.4.0, `upwind dev` with no `--hostname` listens on every interface. On `main` it listens on `127.0.0.1`. The local sign-in provider of `@stayingupwind/auth` only works when the server is bound to a loopback address. See [Auth reference](/docs/reference/auth#local-development-and-the-stand-in-provider).
-:::
+The local sign-in provider of `@stayingupwind/auth` only works when the server is bound to a loopback address. See [Auth reference](/docs/reference/auth#local-development-and-the-stand-in-provider).
 
 ### Port selection
 
@@ -96,9 +84,9 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.4.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  upwind 0.5.0 dev
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
   ✓ Next.js 16.4.5 ready in 1127ms
 ```
@@ -132,15 +120,15 @@ It may also print these lines:
 
 ### Environment
 
-| Variable                                          | Read or set        | Effect                                                                                                                         | Release      |
-| ------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| `PORT`                                            | read               | Default port.                                                                                                                  | 0.4.0        |
-| `NEXT_ADAPTER_PATH`                               | set if unset       | Points Next.js at the project's adapter.                                                                                       | 0.4.0        |
-| `UPWIND_DEV_ADDRESS`                              | set                | The internal address the adapter reserves `/__upwind` for.                                                                     | 0.4.0        |
-| `UPWIND_AI_BINDINGS`                              | read               | JSON array of AI binding names to declare locally.                                                                             | 0.4.0        |
-| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`   | read, then removed | With `--remote-ai` only: the account Workers AI runs on. Both are removed from the environment before the project's code runs. | 0.4.0        |
-| `UPWIND_AUTH_LOCAL_DEV`                           | set                | `1` when bound to a loopback address (`127.0.0.0/8` or `::1`), else `0`.                                                       | Next release |
-| `DOCKER_HOST`, `MINIFLARE_CONTAINER_EGRESS_IMAGE` | read               | Where local Containers run, and the egress image they use.                                                                     | Next release |
+| Variable                                          | Read or set        | Effect                                                                                                                         |
+| ------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`                                            | read               | Default port.                                                                                                                  |
+| `NEXT_ADAPTER_PATH`                               | set if unset       | Points Next.js at the project's adapter.                                                                                       |
+| `UPWIND_DEV_ADDRESS`                              | set                | The internal address the adapter reserves `/__upwind` for.                                                                     |
+| `UPWIND_AI_BINDINGS`                              | read               | JSON array of AI binding names to declare locally.                                                                             |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`   | read, then removed | With `--remote-ai` only: the account Workers AI runs on. Both are removed from the environment before the project's code runs. |
+| `UPWIND_AUTH_LOCAL_DEV`                           | set                | `1` when bound to a loopback address (`127.0.0.0/8` or `::1`), else `0`.                                                       |
+| `DOCKER_HOST`, `MINIFLARE_CONTAINER_EGRESS_IMAGE` | read               | Where local Containers run, and the egress image they use.                                                                     |
 
 The complete list, internal variables included, is in [Environment variables reference](/docs/reference/environment-variables).
 
@@ -167,11 +155,11 @@ upwind build [directory] [--target <cloudflare|node>]
 
 ### Options
 
-| Option              | Type                   | Default      | Release      | Description                                                                                                                     |
-| ------------------- | ---------------------- | ------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | Next release | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
+| Option              | Type                   | Default      | Description                                                                                                                     |
+| ------------------- | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
 
-Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build. The 0.4.0 release takes no option but `--help` and `--version`.
+Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build.
 
 ### What it does
 
@@ -182,14 +170,14 @@ Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Wi
 
 The child build gets this environment, on top of the current one:
 
-| Variable                                                                                                 | Value                                                                                                                                     | Release      |
-| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `NEXT_ADAPTER_PATH`                                                                                      | The resolved adapter.                                                                                                                     | 0.4.0        |
-| `UPWIND_PROJECT_DIR`, `UPWIND_LOCAL_RESOURCES=1`, `NODE_OPTIONS` (`--import <resources entry>` appended) | Only when `@stayingupwind/sdk` is reachable from the project. Publishes local storage to prerendering, so the SDK works during the build. | 0.4.0        |
-| `UPWIND_AUTH_SECRET`                                                                                     | The development signing key, when the project has an auth config.                                                                         | 0.4.0        |
-| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                           | When the adapter is the project's own.                                                                                                    | Next release |
-| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                             | Upwind's runtime cache host, unless `NEXT_ADAPTER_PATH` was already set or a host is already named.                                       | Next release |
-| `UPWIND_BUILD_TARGET`                                                                                    | The value of `--target`, when given.                                                                                                      | Next release |
+| Variable                                                                                                 | Value                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_ADAPTER_PATH`                                                                                      | The resolved adapter.                                                                                                                     |
+| `UPWIND_PROJECT_DIR`, `UPWIND_LOCAL_RESOURCES=1`, `NODE_OPTIONS` (`--import <resources entry>` appended) | Only when `@stayingupwind/sdk` is reachable from the project. Publishes local storage to prerendering, so the SDK works during the build. |
+| `UPWIND_AUTH_SECRET`                                                                                     | The development signing key, when the project has an auth config.                                                                         |
+| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                           | When the adapter is the project's own.                                                                                                    |
+| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                             | Upwind's runtime cache host, unless `NEXT_ADAPTER_PATH` was already set or a host is already named.                                       |
+| `UPWIND_BUILD_TARGET`                                                                                    | The value of `--target`, when given.                                                                                                      |
 
 A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and `UPWIND_BUILD_TARGET` from this table: no storage, no split routing and no cache host.
 
@@ -214,11 +202,11 @@ See [Deploy to Vercel](/docs/deploy/vercel).
 ::pm{type="run" script="build"}
 
 ```sh
-# A native Node.js server instead of Workers (next release)
+# A native Node.js server instead of Workers
 upwind build --target=node
 ```
 
-## `upwind start` :badge[Next release]{tone="next"}
+## `upwind start`
 
 Serves the native Node.js artifact that `upwind build --target=node` wrote under `.arkor/node/`. It needs no Cloudflare account and no Workers runtime. See [Node.js](/docs/deploy/node).
 
@@ -246,7 +234,7 @@ upwind build --target=node
 upwind start --port 8080 --origin https://app.example --env-file .env.production
 ```
 
-## `upwind preview` :badge[Next release]{tone="next"}
+## `upwind preview`
 
 Serves the bundle that `upwind build` wrote, on this machine, the way a deployment serves it: the edge in front, the runtime cache behind it, and the build's Functions under Miniflare. It builds nothing and deploys nothing. See [Preview locally](/docs/deploy/preview).
 
@@ -291,7 +279,7 @@ upwind preview --check          # CI-friendly: exits 1 if anything fails
 upwind preview --crons --env-file .env.local
 ```
 
-## `upwind deploy` :badge[Next release]{tone="next"}
+## `upwind deploy`
 
 Builds the project and deploys it to a Cloudflare account of your own. It deploys the edge in front, the runtime cache behind it, and each deployment's Functions as separate Workers. It switches the edge to the new deployment once that deployment answers. Only one deploy or rollback of a project runs at a time. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
 
@@ -372,7 +360,7 @@ upwind deploy --build-only
 upwind deploy --prebuilt
 ```
 
-## `upwind deployments` :badge[Next release]{tone="next"}
+## `upwind deployments`
 
 Lists the deployments `upwind deploy` made of the project, newest first.
 
@@ -389,7 +377,7 @@ upwind: shop, 3 deployments on shop-edge
 
 With no deployments it prints `upwind: shop has no deployments on the account`. It exits `0` on success and `1` on error.
 
-## `upwind rollback` :badge[Next release]{tone="next"}
+## `upwind rollback`
 
 Switches the edge back to an earlier deployment that is still kept.
 
@@ -409,7 +397,7 @@ upwind rollback
 upwind rollback --to dpl_… --env-file .env.production
 ```
 
-## `upwind destroy` :badge[Next release]{tone="next"}
+## `upwind destroy`
 
 Deletes everything `upwind deploy` made for the project: its site, every deployment, and every file they serve.
 
@@ -428,23 +416,23 @@ upwind destroy [directory] --yes [--include-storage]
 
 It needs `CLOUDFLARE_API_TOKEN` (`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`). It exits `0` or `1`.
 
-## Usage text, release and main
+## Usage text
 
-The usage text that `upwind --help` prints on `main` lists these options. The 0.4.0 release lists only `-p`, `-H`, `--remote-ai`, `-v`, `-h` and `--`. In 0.4.0, `-p` is described as "`dev` only" and `-H` as "`dev` only (default: every interface)".
+The usage text that `upwind --help` prints lists these options.
 
-| Option                                                                                | Commands on `main`                       | 0.4.0 |
-| ------------------------------------------------------------------------------------- | ---------------------------------------- | ----- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                | `dev` |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                           | `dev` |
-| `--target`                                                                            | `build`                                  | —     |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                  | —     |
-| `--remote-ai`                                                                         | `dev`                                    | `dev` |
-| `--check`, `--crons`                                                                  | `preview`                                | —     |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                 | —     |
-| `--env-file`                                                                          | `deploy`, `preview`, `start`, `rollback` | —     |
-| `--to`                                                                                | `rollback`                               | —     |
-| `--yes`, `--include-storage`                                                          | `destroy`                                | —     |
-| `-v`, `-h`, `--`                                                                      | all                                      | all   |
+| Option                                                                                | Commands                                 |
+| ------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                           |
+| `--target`                                                                            | `build`                                  |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                  |
+| `--remote-ai`                                                                         | `dev`                                    |
+| `--check`, `--crons`                                                                  | `preview`                                |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                 |
+| `--env-file`                                                                          | `deploy`, `preview`, `start`, `rollback` |
+| `--to`                                                                                | `rollback`                               |
+| `--yes`, `--include-storage`                                                          | `destroy`                                |
+| `-v`, `-h`, `--`                                                                      | all                                      |
 
 The CLI's source is [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/upwind/blob/main/packages/upwind/src/cli.ts).
 
@@ -455,7 +443,7 @@ The CLI's source is [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/u
 How `upwind dev` fronts Next.js, and what `/__upwind` is.
 :::
 
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 The task-oriented guide to `upwind deploy`.
 :::
 

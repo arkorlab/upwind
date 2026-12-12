@@ -2,13 +2,12 @@
 title: Go Proxy on Workers
 sidebar: Go Proxy
 description: Run Next.js's experimental `proxy.go` — Proxy (middleware) written in Go — on Workers, in a Worker of its own, with `Has` and `Missing` conditions checked before Go starts.
-status: next-release
 ---
 
 Next.js 16.5 lets the Proxy — what was once called middleware — be written in Go: a `proxy.go` beside `app`, a `Proxy(w, r)` function with Go's `net/http`, and the helpers of `nextjs.org/go/proxy` to let a request through, rewrite it, or answer it. Upwind compiles it to WebAssembly, as it does [Go Route Handlers](/docs/develop/go), and gives it a Worker of its own, so that only the requests its matchers select pay for starting Go. This page is for anyone who wants Go deciding redirects, rewrites, headers and access before their Next.js app on Cloudflare routes a request, and covers what Upwind adds to [Next.js's `proxy.go` reference](https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx).
 
-:::caution[Experimental, and not in the 0.4.0 release]
-Go Proxy is an experiment of Next.js's (`experimental.goRoutes`), and Upwind's support is experimental too; both may change in a minor release. It is on `main` and ships with the next Upwind release — the 0.4.0 adapter has no Go support. [Try it before the release](#try-it-before-the-release) says how to use it today.
+:::caution[Experimental]
+Go Proxy is an experiment of Next.js's (`experimental.goRoutes`), and Upwind's support is experimental too; both may change in a minor release.
 :::
 
 ## How it relates to `proxy.ts`
@@ -25,7 +24,7 @@ Under `upwind dev` and `next dev`, Next.js runs `proxy.go` natively. In a build,
 
 ## Before you begin
 
-- **Upwind from `main`**, with the Workers target (the default). The `node` target refuses it: `Go Proxy requires the cloudflare target`.
+- **The Workers target** (the default). The `node` target refuses it: `Go Proxy requires the cloudflare target`.
 - **Next.js 16.5.1, 16.5.0, 16.5.0-rc.6 or 16.5.0-rc.5** — exactly one of these. Any other version fails the build: `Go Proxy requires Next.js 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found <version>`.
 - **Turbopack**, **`experimental.goRoutes: true`**, and **Go 1.24 or later** (on `PATH` or in `TURBOPACK_GO`), as for [Go Route Handlers](/docs/develop/go). Dependencies are downloaded before the build (`go mod download`); the build downloads nothing.
 - **A Go module.** `nextjs.org/go/proxy` is imported from a module: run `go mod init example.com/app` where there is no `go.mod`. `next dev` and `next build` add the `nextjs.org/go` requirement and a replacement pointing at the SDK inside the installed `next` package. Commit the updated `go.mod`. Next.js 16.5.0 and earlier name the SDK `next/go`, so with them the import is `next/go/proxy` and the `go.mod` lines say `next/go`.
@@ -35,7 +34,7 @@ Under `upwind dev` and `next dev`, Next.js runs `proxy.go` natively. In a build,
 :::prompt{title="Add a Go Proxy" description="Paste into a coding agent at the root of a Next.js 16.5 App Router app that uses Upwind."}
 Add a Go Proxy (`proxy.go`) to this Next.js app, served by Upwind on Workers. It adds the response header `x-account-page: 1` to every page under `/account`.
 
-1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-proxy/entry.mjs` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is 0.4.0 or older and has no Go support); `node -p "require('next/package.json').version"` prints exactly `16.5.1`, `16.5.0`, `16.5.0-rc.6` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; there is no `proxy.ts`, `proxy.js`, `middleware.ts` or `middleware.js`, no `pages` directory, and no `i18n` in `next.config`; the build does not use `--webpack`.
+1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-proxy/entry.mjs` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is too old to have Go support); `node -p "require('next/package.json').version"` prints exactly `16.5.1`, `16.5.0`, `16.5.0-rc.6` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; there is no `proxy.ts`, `proxy.js`, `middleware.ts` or `middleware.js`, no `pages` directory, and no `i18n` in `next.config`; the build does not use `--webpack`.
 2. In `next.config`, add `goRoutes: true` inside `experimental`, keeping every other setting.
 3. If the project has no `go.mod`, run `go mod init` with a module path made from the package name in `package.json` (for example `example.com/my-app`), and make sure the `go` line says 1.21 or later.
 4. Create `proxy.go` next to the app directory — at the project root when it is `app/`, in `src/` when it is `src/app/` — with exactly:
@@ -364,25 +363,10 @@ var Config = proxy.Config{Matcher: []proxy.Matcher{
 }}
 ```
 
-## Try it before the release
-
-Use the adapter from a checkout of the repository until the next release:
-
-```sh
-git clone https://github.com/arkorlab/upwind.git
-cd upwind
-pnpm install --frozen-lockfile
-pnpm --filter @stayingupwind/adapter build
-```
-
-Then name the built adapter for your build — `adapterPath` in `next.config`, or `NEXT_ADAPTER_PATH=/path/to/upwind/packages/adapter/dist/index.js` in the build's environment. The variable counts only where `next.config` sets no `adapterPath` of its own or lets the variable win (`adapterPath: process.env.NEXT_ADAPTER_PATH || …`); a project made by `create-upwind` names its installed adapter there, which outranks the variable.
-
-`upwind preview` is not in 0.4.0 either. To preview, build every package in the checkout (`pnpm build`) and run its CLI from your app's directory: `node /path/to/upwind/packages/upwind/dist/cli.js preview`. [Release status](/docs/resources/release-status#try-main-before-the-release) describes running a checkout against an app, and [Contributing](/docs/resources/contributing) has the rest of the development setup.
-
 ## Related
 
 ::::cards
-:::card{title="Go Route Handlers" href="/docs/develop/go" badge="Next release"}
+:::card{title="Go Route Handlers" href="/docs/develop/go"}
 `route.go`, compiled into one `routes.wasm` and run per request in a Worker.
 :::
 
@@ -394,7 +378,7 @@ Where the edge runs the Proxy, and when an app Function does.
 The bundle: its version, Functions and matchers.
 :::
 
-:::card{title="Preview the build" href="/docs/deploy/preview" badge="Next release"}
+:::card{title="Preview the build" href="/docs/deploy/preview"}
 Run `.arkor/` on your machine as it is deployed.
 :::
 ::::

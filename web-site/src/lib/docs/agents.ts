@@ -13,7 +13,7 @@ const SUMMARY =
 
 const NOTES = [
   'Every page below is plain Markdown; the same page with navigation is at the URL without `.md`.',
-  'Features marked "Next release" are in the repository but not in the npm release (Upwind 0.4.0) yet.',
+  'Features marked "Next release" are in the repository but not in the npm release (Upwind 0.5.0) yet.',
   'Commands use pnpm. With npm, Yarn or Bun, see the package-manager notes on each page.',
 ];
 
