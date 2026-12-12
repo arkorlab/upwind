@@ -141,7 +141,7 @@ A host that builds with its own adapter module calls `createAdapter(options)` fr
 | `edgeInstrumentationModules`                                    | Host instrumentation for the edge runtime.                                                                                                                                                                                                                                                   |
 | `classInstrumentationModules` :badge[Next release]{tone="next"} | Host modules evaluated in every Durable Object and Cloudflare Workflow Worker before the class; each `register` is handed the Worker's `env`.                                                                                                                                                |
 
-Some are also read from the build's environment by the default export, so a host can set them without an adapter module of its own: `UPWIND_DURABLE_OBJECTS`, `UPWIND_CACHE_HOST_MODULE`, `UPWIND_UNSHIPPED_OUTPUTS`, `UPWIND_UNSHIPPED_PRERENDER_BODIES`, `UPWIND_CLOUDFLARE_WORKFLOWS`, `UPWIND_ROUTE_GATES` and `UPWIND_BUILD_TARGET`. Every option is in the [adapter reference](/docs/reference/adapter).
+Some are also read from the build's environment by the default export, so a host can set them without an adapter module of its own: `UPWIND_DURABLE_OBJECTS`, `UPWIND_CACHE_HOST_MODULE`, `UPWIND_UNSHIPPED_OUTPUTS`, `UPWIND_UNSHIPPED_PRERENDER_BODIES`, `UPWIND_FUNCTION_LIMIT_BYTES` (next release), `UPWIND_CLOUDFLARE_WORKFLOWS`, `UPWIND_ROUTE_GATES` and `UPWIND_BUILD_TARGET`. Every option is in the [adapter reference](/docs/reference/adapter).
 
 ## Host-facing packages
 

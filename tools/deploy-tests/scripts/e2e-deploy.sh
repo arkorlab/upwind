@@ -124,8 +124,17 @@ export NEXT_PRIVATE_TEST_MODE=e2e
 # into every Function without the beacon a standalone cache's Functions keep, so that where the scope
 # stands is what the host's edge says, and the prefetch segments stay out of them for that edge to
 # answer — as they are for a deployment the host builds itself.
+#
+# A host that takes a Function at less than the platform's 64 MiB names that size, in bytes
+# (`ADAPTER_TEST_FUNCTION_LIMIT_BYTES`), and its build is told it: where it leaves page bodies to the
+# hosted cache's storage, it leaves them out until every app Function fits the host's size rather
+# than the platform's, or the host refuses the upload after the whole build. The adapter reads it only
+# beside a cache host, and a value that is not a size fails the build.
 case "$target" in
   host)
+    if [ -n "${ADAPTER_TEST_FUNCTION_LIMIT_BYTES:-}" ]; then
+      export UPWIND_FUNCTION_LIMIT_BYTES="$ADAPTER_TEST_FUNCTION_LIMIT_BYTES"
+    fi
     if [ "$cache" = hosted ]; then
       export UPWIND_CACHE_HOST_MODULE="${adapter_dir}/packages/cache/src/function/hosted.ts"
       export UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments
@@ -167,7 +176,7 @@ esac
 fixture() {
   env -u ARKOR_API_URL -u ARKOR_API_TOKEN -u ARKOR_API_TOKEN_FILE -u ADAPTER_TEST_PROJECT_ID \
     -u ADAPTER_TEST_SETTLE_SECONDS -u ADAPTER_TEST_INSTALL_MANAGER -u ADAPTER_TEST_TARGET \
-    -u ADAPTER_TEST_CACHE \
+    -u ADAPTER_TEST_CACHE -u ADAPTER_TEST_FUNCTION_LIMIT_BYTES \
     COREPACK_ENABLE_STRICT=0 COREPACK_DEFAULT_TO_LATEST=0 "$@"
 }
 

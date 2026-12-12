@@ -127,6 +127,12 @@ env:
   # The pieces what Next.js skips in deploy mode is cut into, a night's run and a dispatch that names
   # none: some forty suites, five or so a piece.
   SKIPPED_SHARDS: '8'
+  # The most the host these runs deploy to takes a Worker at, in bytes: 60 MiB, where the platform
+  # takes 64. A host's build is told it (`e2e-deploy.sh`), so that one past it with the hosted cache
+  # leaves page bodies out until every app Function fits it, rather than until it fits 64 MiB and then
+  # has its upload refused (`bundle_invalid`). Not the runner's targets, which take what the platform
+  # does.
+  HOST_FUNCTION_LIMIT_BYTES: '62914560'
 
 # Never two runs on a host at once: they would be deploying into the same projects. The runner's
 # targets share nothing, so each of their runs is a group of its own — one group for them all would
@@ -731,6 +737,8 @@ jobs:
           # How long the host takes to bring a deployment in for every request, which only whoever runs
           # the host knows; unset is "at once". A secret like the rest, so that it is not printed either.
           ADAPTER_TEST_SETTLE_SECONDS: ${{ matrix.target == 'host' && secrets.ADAPTER_TEST_SETTLE_SECONDS || '' }}
+          # The most the host takes a Worker at (`HOST_FUNCTION_LIMIT_BYTES`), for its builds alone.
+          ADAPTER_TEST_FUNCTION_LIMIT_BYTES: ${{ matrix.target == 'host' && env.HOST_FUNCTION_LIMIT_BYTES || '' }}
           # Through the environment rather than into the command: the selection is a string this workflow
           # was handed, and a `run:` that interpolates one is a shell that was handed it too.
           TESTS: ${{ needs.plan.outputs.tests }}
