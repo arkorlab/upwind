@@ -9,7 +9,7 @@
     "typegen": "next typegen"
   },
   "dependencies": {
-    "geist": "^1.9.2",
+    "geist": "^1.10.0",
     "hast-util-to-jsx-runtime": "^2.3.7",
     "next": "^16.5.1",
     "react": "^19.3.1",
