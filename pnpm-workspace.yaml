@@ -33,7 +33,7 @@ catalog:
   # application drives them through: the adapter's suite runs all three in workerd. Tests only.
   drizzle-orm: 0.45.4
   pg: 8.23.1
-  postgres: 3.4.9
+  postgres: 4.3.0
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
   ws: 8.23.1
