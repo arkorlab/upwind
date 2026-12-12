@@ -200,7 +200,10 @@ function applicationHeaders(input: StaticFileInput, headers: Headers): void {
     SHIPPED_FILE_ENTITY_HEADERS,
   );
   if (input.middleware !== undefined) {
-    mergeScopedMiddlewareHeaders(headers, input.middleware.responseHeaders, input.edge.forwarding);
+    // A file has no `Link` of its own, and Next.js serves one under what its router collected, the
+    // middleware's in place of a rule's (`resolve-routes.ts`).
+    const { responseHeaders } = input.middleware;
+    mergeScopedMiddlewareHeaders(headers, responseHeaders, input.edge.forwarding, 'over');
   }
 }
 

@@ -9,9 +9,15 @@ interface RecordCopyRevision {
   readonly revision: number;
 }
 
+export interface RecordCopyOwner {
+  readonly projectId: string;
+  readonly deploymentId: string;
+}
+
 export type RecordCopyPurger = (
   scopeId: string,
   records: readonly RecordCopyRevision[],
+  organizationId: string,
 ) => Promise<void>;
 
 const BATCH = 100;
@@ -20,24 +26,52 @@ const PURGE_WATCHDOG_MS = 300_000;
 // Covers clock skew between the authority granting a copy and the edge expiring it.
 const EXPIRY_GRACE_MS = 60_000;
 
+/** A shared cache hit may serve only a currently published revision with live purge coverage. */
+export function currentPublishedRevision(
+  sql: SqlStorage,
+  entryId: string,
+  owner: RecordCopyOwner,
+  now: number,
+): number | undefined {
+  const [current] = sql
+    .exec<{ revision: number }>(
+      `SELECT c.revision FROM record_copy_interests c
+     JOIN entries e ON e.entry_id = c.entry_id AND e.record_revision = c.revision
+     WHERE c.entry_id = ? AND c.obsolete = 0 AND c.expires_at > ?
+       AND e.publication = 'published' AND e.kind IN ('app-page','pages')
+       AND e.current_generation_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM scope WHERE status = 'active' AND project_id = ? AND deployment_id = ?)`,
+      entryId,
+      now,
+      owner.projectId,
+      owner.deploymentId,
+    )
+    .toArray();
+  return current?.revision;
+}
+
 /** The revision comparison and interest registration are one SQLite statement. */
 export function confirmRecordCopy(
   sql: SqlStorage,
   entryId: string,
   revision: number,
-  now: number,
+  { now, owner }: { now: number; owner?: RecordCopyOwner | undefined },
 ): boolean {
   const result = sql.exec(
     `INSERT INTO record_copy_interests (entry_id,revision,expires_at)
      SELECT entry_id, record_revision, ? FROM entries
      WHERE entry_id = ? AND record_revision = ? AND publication = 'published'
        AND kind IN ('app-page','pages') AND current_generation_id IS NOT NULL
-       AND EXISTS (SELECT 1 FROM scope WHERE status = 'active')
+       AND EXISTS (SELECT 1 FROM scope WHERE status = 'active'
+         AND (? IS NULL OR (project_id = ? AND deployment_id = ?)))
      ON CONFLICT(entry_id,revision) DO UPDATE SET expires_at = MAX(expires_at,excluded.expires_at)
      WHERE obsolete = 0 RETURNING revision`,
     now + EXTENDED_RECORD_COPY_MS + EXPIRY_GRACE_MS,
     entryId,
     revision,
+    owner?.projectId ?? null,
+    owner?.projectId ?? null,
+    owner?.deploymentId ?? null,
   );
   return result.toArray().length === 1;
 }
@@ -71,8 +105,14 @@ export async function deliverRecordCopyPurges(
       )
       .toArray();
     if (copies.length === 0) return 'done';
+    const { organization_id: organizationId } = sql
+      .exec<{ organization_id: string }>(
+        'SELECT organization_id FROM scope WHERE scope_id = ?',
+        deps.scopeId,
+      )
+      .one();
     await deps.continueSoon(PURGE_WATCHDOG_MS);
-    await purge(deps.scopeId, copies);
+    await purge(deps.scopeId, copies, organizationId);
     sql.exec(
       `DELETE FROM record_copy_interests WHERE (entry_id,revision) IN
      (SELECT json_extract(value,'$.entryId'),json_extract(value,'$.revision') FROM json_each(?))

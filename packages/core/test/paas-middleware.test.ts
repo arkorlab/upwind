@@ -311,11 +311,63 @@ describe('mergeMiddlewareResponseHeaders', () => {
         'content-type': 'text/plain',
         'cache-control': 'public',
       }),
+      'ahead',
     );
 
     expect(target.getSetCookie()).toStrictEqual(['a=1', 'b=2']);
     expect(target.get('x-robots-tag')).toBe('noindex');
     expect(target.get('content-type')).toBe('text/html');
     expect(target.has('cache-control')).toBe(false);
+  });
+
+  /**
+   * Next.js's router sets the middleware's `Link` before the page renders, and the page appends its
+   * own preloads after it (`router-server.ts`, `app-page-runtime.ts`): both go out, the
+   * middleware's first (`proxy-link-header-cache-revalidation`).
+   */
+  it('puts the middleware’s Link ahead of the answer’s own, not in its place', () => {
+    const alternate =
+      '</ru>; rel="alternate"; hreflang="ru", </en>; rel="alternate"; hreflang="en"';
+    const preload = '</_next/static/media/font.woff2>; rel=preload; as="font"; crossorigin=""';
+    const target = new Headers({ link: preload, 'x-robots-tag': 'all' });
+
+    mergeMiddlewareResponseHeaders(
+      target,
+      new Headers({ link: alternate, 'x-robots-tag': 'noindex' }),
+      'ahead',
+    );
+
+    expect(target.get('link')).toBe(`${alternate}, ${preload}`);
+    expect(target.get('x-robots-tag')).toBe('noindex');
+  });
+
+  it.each([
+    ['an answer with none', undefined, '</a>; rel=preload', '</a>; rel=preload'],
+    ['an empty one of the answer', '', '</a>; rel=preload', '</a>; rel=preload'],
+    ['an empty one of the middleware', '</b>; rel=preload', '', '</b>; rel=preload'],
+  ])('lays a Link over %s as the one that says something', (_, own, added, expected) => {
+    const target = new Headers(own === undefined ? {} : { link: own });
+
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: added }), 'ahead');
+
+    expect(target.get('link')).toBe(expected);
+  });
+
+  /** Where what is there is a rule's, or nothing a page appends (`LinkLaying`). */
+  it('lays a Link over a rule’s where no page appends one', () => {
+    const target = new Headers({ link: '</b>; rel=canonical' });
+
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: '</a>; rel=canonical' }), 'over');
+
+    expect(target.get('link')).toBe('</a>; rel=canonical');
+  });
+
+  /** Next.js's router skips a middleware's empty header (`if (value)`, `resolve-routes.ts`). */
+  it('leaves a rule’s Link where the middleware’s is empty', () => {
+    const target = new Headers({ link: '</b>; rel=canonical' });
+
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: '' }), 'over');
+
+    expect(target.get('link')).toBe('</b>; rel=canonical');
   });
 });

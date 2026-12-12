@@ -1,3 +1,4 @@
+import { imageOptimizerNames } from '../images/optimizer-path.ts';
 import { builtNameOf } from '../manifest/built-names.ts';
 import { decodedPath } from '../manifest/pages-data-prefix.ts';
 import { type DocumentCandidate, documentPrerenders } from './documents.ts';
@@ -83,11 +84,13 @@ function slashSpellingsOf(
 /**
  * What the router resolves exactly: the pages, the Pages Router's data routes (which its dynamic
  * routes rewrite to), the shipped files, the spellings of those with a trailing slash that are the
- * page without it (`slashSpellingsOf`), and the optimizer's own path, which Next.js answers ahead
- * of its rewrites and dynamic routes as a file of its own. Of the prerenders, those it resolves by
- * name (`resolvedByName`): naming one makes it the route a request resolves to, which is not the
- * route the build filed its shell under, and the runtime puts that back (`renderedBy`), so a member
- * of a closed route is still served from its shell and resumed rather than rendered whole.
+ * page without it (`slashSpellingsOf`), and the optimizer's paths (`imageOptimizerNames`), which
+ * Next.js answers ahead of its rewrites and dynamic routes as a file of its own: `/_next/image`,
+ * and the path `images.path` advertises where that is another. Of the prerenders, those it
+ * resolves by name (`resolvedByName`): naming one makes it the route a request resolves to, which
+ * is not the route the build filed its shell under, and the runtime puts that back (`renderedBy`),
+ * so a member of a closed route is still served from its shell and resumed rather than rendered
+ * whole.
  *
  * `isDocument` is the build's own reading of which outputs are documents, which a caller that has
  * one already — the runtime, which files its shells by it — hands in rather than read it again.
@@ -105,11 +108,7 @@ export function routerPathnames<P extends NamedPrerender>(
   ];
   const slashSpellings = slashSpellingsOf(build.config, named);
   return {
-    pathnames: [
-      ...named,
-      ...slashSpellings.keys(),
-      ...(build.config.images === undefined ? [] : [build.config.images.path]),
-    ],
+    pathnames: [...named, ...slashSpellings.keys(), ...imageOptimizerNames(build.config)],
     slashSpellings,
   };
 }

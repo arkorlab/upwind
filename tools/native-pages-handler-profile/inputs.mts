@@ -3,6 +3,8 @@ export const IMAGE = 'node@sha256:2dd9a4f758e173b65fee15388f7706af6fb01ef50cf7a2
 export const IMAGE_ID = 'sha256:dc1f22974dab4be31a8b56d58cb1f8fc218e83de83ccd831d885b3d7ac1223fb';
 /** The published `getHandler` source, `dist/server/route-modules/pages/pages-handler.js`, of 16.4.x. */
 const NEXT_SOURCE = 'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1';
+/** The published `getHandler` source of 16.5.0 and 16.5.1. */
+const NEXT_SOURCE_16_5 = 'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945';
 export const PACKAGE_MANAGER =
   'pnpm@12.15.0+sha512.b3951d6d6ff4a9f13dc7cf56cd28d2b8eb37dbcc9c68e52e1e1191873ea9f82a017287ab50baadc5ccc494f036c67c0e47eb13608c2fa36f47711b61ea128e61';
 export const SWC_INTEGRITY =
@@ -20,7 +22,7 @@ export const SERVER_MINIFICATION_OFF_CONFIG =
 /**
  * The releases a run may compile with, each with its `getHandler` source. 16.4.3 is the original
  * input; a later one replaces only the manifest and lock (`fixture-<version>/`). 16.4.4 to 16.4.6
- * publish 16.4.3's `NEXT_SOURCE`, and 16.5.0 its own.
+ * publish 16.4.3's `NEXT_SOURCE`, and 16.5.0 its own, which 16.5.1 publishes too.
  */
 export const NEXT_RELEASES = {
   '16.4.3': { swc: SWC_INTEGRITY, source: NEXT_SOURCE, files: {} },
@@ -52,10 +54,20 @@ export const NEXT_RELEASES = {
   // manifest, every package entry of which is the reviewed public workspace lock's.
   '16.5.0': {
     swc: 'sha512-v7d+ytOVCwFs4cFUwkpl0naczJw1WeML23JUUPf5Db7Q0bqGAAh5bmdQJTDyYmCUMkH3x8YY9wVkJCQR35Wmww==',
-    source: 'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945',
+    source: NEXT_SOURCE_16_5,
     files: {
       'package.json': '0517412e26d81af96d062625e4a4e18f8784b0e4a96ed78151f12ba546658eb4',
       'pnpm-lock.yaml': 'ef3a834811b156b98a43fc029acf8a9ecf7428367440b5702edb4d9b4e7fa9a1',
+    },
+  },
+  // 16.5.1 depends on what 16.5.0 does, so its lock is 16.5.0's but for the release's own packages
+  // and their integrities.
+  '16.5.1': {
+    swc: 'sha512-YmxdXdsqOhG78kaoU4XWi5nIurt3QMEr4W1lK/e3NSnDVkfN8V7HZezk61omXtB1D4nxrfVv9l39Zd2L+kkzXQ==',
+    source: NEXT_SOURCE_16_5,
+    files: {
+      'package.json': 'f9d0fb599a8358372101f3774ef301854c0c961b1f4d6a51055ced35af0aeb16',
+      'pnpm-lock.yaml': 'ef69114a8f4387659c00fb41ec38b88fb89bcfd35d76bb7777a20c9e979ab785',
     },
   },
 } as const;

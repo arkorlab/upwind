@@ -17,12 +17,7 @@ import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
 import { SECURITY_RELEASE_URL, securityFloorOf } from '@stayingupwind/core/next';
 import type { AdapterOutput, NextAdapter } from 'next';
 
-import {
-  type AppFunctions,
-  appFunctionsOf,
-  type FunctionsContext,
-  reportSplit,
-} from './app-functions.ts';
+import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
@@ -32,8 +27,10 @@ import {
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
+import { bundleFunctions } from './bundle-functions.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
+import { checkedHostModules } from './class-instrumentation.ts';
 import {
   type BuildContext,
   bundleRouting,
@@ -54,7 +51,7 @@ import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
 import { dependencyRecord } from './function-report.ts';
-import { type BuiltFunction, middlewareManifest } from './function.ts';
+import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
 import {
   buildPlacedMiddleware,
@@ -70,12 +67,7 @@ import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
-import {
-  type PythonBuild,
-  pythonBuildOf,
-  refusePythonOnNode,
-  withPythonRoutes,
-} from './python-build.ts';
+import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { serverBundler } from './server-bundler.ts';
@@ -437,29 +429,6 @@ async function onBuildComplete(
 }
 
 /**
- * The bundle's Functions: the first app Function, the middleware's, the rest of a split, and what
- * answers the Python Functions' routes.
- */
-function bundleFunctions(
-  built: AppFunctions<unknown>['built'],
-  middleware: BuiltFunction | undefined,
-  python: PythonBuild | undefined,
-): DeploymentBundle['functions'] {
-  const [first, ...rest] = built;
-  if (first === undefined) {
-    throw new Error('@stayingupwind/adapter: the build made no app Function');
-  }
-  return {
-    app: first.built.spec,
-    ...(middleware !== undefined && { middleware: middleware.spec }),
-    ...(rest.length > 0 && {
-      split: Object.fromEntries(rest.map((each) => [each.name, each.built.spec])),
-    }),
-    ...(python !== undefined && { python: python.spec }),
-  };
-}
-
-/**
  * What a reader of the build is told once it is written, rather than in the middle of it.
  *
  * A page on the edge runtime renders with no postponed state, so nothing of it can be served ahead
@@ -582,12 +551,18 @@ export interface AdapterOptions {
    * build lays its app Functions out with every body in them, as if the option were unset — and
    * a build within the size limit (`MAX_FUNCTION_BYTES`) is then exactly that build: the same
    * modules, the same runtime, no body left to the reader. Only when one of them is past the limit
-   * are they laid out again from the same `next build` output, with the range applied as the
-   * default `'always'` applies it to every build, and audited again: a build that is still past
-   * the limit fails as it would have without the option. The build log says how many bodies, and
-   * how many bytes, were left out. A split (`functions.split`) that brings every Function under
-   * the limit leaves the bodies where they are. The host module is required here as well, since
-   * which builds will need its reader is only known once each has been weighed.
+   * are they laid out again from the same `next build` output, without the largest bodies in the
+   * range: as many as it takes for every Function to fit, and the rest of the range is shipped. They
+   * are audited again, and a build that the whole range does not bring under the limit fails as it
+   * would have without the option. The build log says how many bodies, and how many bytes, were left
+   * out. A split (`functions.split`) that brings every Function under the limit leaves the bodies
+   * where they are. The host module is required here as well, since which builds will need its reader
+   * is only known once each has been weighed.
+   *
+   * A host that takes a Function only at less than that limit names its own in `limitBytes`, and
+   * bodies are left out until every Function fits that instead. It never fails a build the size
+   * limit does not: where the range is not enough for it, the Functions are built without what
+   * helps, and the host judges them. `functions.split.maxMiB` may not be more than it.
    */
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies | undefined;
   /**
@@ -616,6 +591,24 @@ export interface AdapterOptions {
    * or registration shape is refused rather than silently omitting the project's hook.
    */
   readonly edgeInstrumentationModules?: readonly string[] | undefined;
+  /**
+   * Modules of the host's own, as absolute paths, evaluated in every class Worker — each
+   * `durableObjects` and `cloudflareWorkflows` registration's — before the class module is.
+   *
+   * A class Worker carries the class's code alone, with no instrumentation hook of Next.js's to
+   * compose with, so this is a contract of its own (`class-instrumentation.ts`): a module may export
+   * `register(info)`, which is called synchronously, once per isolate, as the Worker's modules are
+   * evaluated and before the class is defined, with `{ kind, name, env }` — `'durable-object'` or
+   * `'cloudflare-workflow'`, the registration's name, and the Worker's `env` as `cloudflare:workers`
+   * exports it. Nothing else is passed; a module that needs more imports `cloudflare:workers` itself,
+   * which the class bundle leaves to workerd. A `register` that throws is logged and the class is
+   * defined as it would have been; a module that throws as it is evaluated is not caught.
+   *
+   * Explicitly opted into: `instrumentationModules` are Node.js hooks of Next.js's, and are never
+   * bundled into a class Worker. Left out or empty, every class Worker is byte for byte what it was.
+   */
+  // eslint-disable-next-line unicorn/no-keyword-prefix -- The option's public name, as `className` is a registration's.
+  readonly classInstrumentationModules?: readonly string[] | undefined;
   /**
    * A module of the host's own, as source, run in the browser before React hydrates.
    *
@@ -733,9 +726,11 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       '@stayingupwind/adapter: the node target uses its persistent local cache; remove cacheHostModule or select the cloudflare target',
     );
   }
-  checkSplitOptions(options.functions?.split);
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
+  checkSplitOptions(options.functions?.split, options.unshippedPrerenderBodies?.limitBytes);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
+  // Refused here, before any build runs, rather than once the class Workers are bundled.
+  checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
   // What `getCapabilities` answered, for `onBuildComplete` to hold the build's outputs to.
   const capabilities = declaredCapabilities();
   return {

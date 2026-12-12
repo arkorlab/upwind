@@ -33,6 +33,8 @@ const START_MS = 180_000;
 /** How long a server may take to stop once asked, before it is made to. */
 const STOP_MS = 15_000;
 const POLL_MS = 250;
+/** How many servers are started for one on a port of its own under `localhost` (`servedBeside`). */
+const START_ATTEMPTS = 5;
 /** How long one connection of the readiness check may take. */
 const ASK_MS = 5000;
 /** How much of what a server said goes with a failure to start it. */
@@ -221,6 +223,18 @@ function handedOut(bound: string): string {
   return url.origin;
 }
 
+/**
+ * Whether another process serves the same port on `::1`, where this server bound `127.0.0.1` alone.
+ * A port the system hands out is free on the address it was asked for, and `localhost`, the name the
+ * suite is given, is tried as `::1` first. Next.js's harness has one browser server for a whole run,
+ * on `::1`: on the rare port the two shared, every request of a suite went to it and was answered
+ * `Running`, with a 200.
+ */
+export async function servedBeside(bound: string): Promise<boolean> {
+  const { hostname, port } = new URL(bound);
+  return hostname === '127.0.0.1' && (await accepts(new URL(`http://[::1]:${port}`)));
+}
+
 /** Serve the fixture here; its URL, once it answers. */
 export async function serveLocally(input: LocalServeInput): Promise<string> {
   const { appDir, target } = input;
@@ -230,6 +244,28 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
   const application = Object.fromEntries(
     entries.flatMap(({ name, value }) => (value === null ? [] : [[name, value] as const])),
   );
+  const end = withinHook(Date.now() + START_MS, input.deadline);
+  for (let attempt = 0; attempt < START_ATTEMPTS; attempt += 1) {
+    const bound = await startServer(input, projectDir, application, end);
+    if (!(await servedBeside(bound))) {
+      const url = handedOut(bound);
+      input.log(`served at ${url}`);
+      return url;
+    }
+    input.log(`another process serves the port of ${bound} on [::1]: starting on another`);
+    await stopLocally(appDir);
+  }
+  throw new Error('no server got a port nothing else serves under localhost');
+}
+
+/** One server for the fixture, in a process of its own: the address it bound, once it answers. */
+async function startServer(
+  input: LocalServeInput,
+  projectDir: string,
+  application: Readonly<Record<string, string>>,
+  end: number,
+): Promise<string> {
+  const { appDir, target } = input;
   const envFile = path.join(appDir, ENV_FILE);
   writeFileSync(envFile, JSON.stringify(application), { mode: PRIVATE_FILE_MODE });
   const { args, ready } = commandOf(target, projectDir, envFile);
@@ -258,13 +294,10 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
   input.log(
     `serving on ${target === 'cloudflare' ? "Cloudflare's runtime, by a local stack" : 'Node.js, by `upwind start`'} (process ${String(child.pid)})`,
   );
-  const end = withinHook(Date.now() + START_MS, input.deadline);
   try {
     const bound = new URL(await servedAt(child, logFile, ready, end)).origin;
     await accepting(bound, end);
-    const url = handedOut(bound);
-    input.log(`served at ${url}`);
-    return url;
+    return bound;
   } catch (error) {
     await stopLocally(appDir);
     throw error;

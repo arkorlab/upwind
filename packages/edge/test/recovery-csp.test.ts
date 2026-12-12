@@ -122,6 +122,7 @@ function composed(example: Example, complete = false, middlewareHeaders?: Header
       variesByAgent: false,
     },
     nonce: undefined,
+    linkLaying: 'ahead',
     hosted: 'cont=resume',
     middleware:
       middlewareHeaders === undefined

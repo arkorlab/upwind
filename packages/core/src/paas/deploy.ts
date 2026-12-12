@@ -8,7 +8,7 @@
  * command can name a configured one of its own. Each names the host instead, and the adapter's
  * default export reads it here: set, every Function the build makes carries the module at this
  * path, and a deploy's build also leaves its prefetch segments out of them for the edge to answer
- * (`UPWIND_UNSHIPPED_OUTPUTS_ENV`). Either leaves the large bodies of its completed pages to the
+ * (`UPWIND_UNSHIPPED_OUTPUTS_ENV`). Either leaves the largest bodies of its completed pages to the
  * host's bundle storage where a Function could not be uploaded with them
  * (`UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV`).
  */
@@ -22,8 +22,9 @@ export const UPWIND_UNSHIPPED_OUTPUTS_ENV = 'UPWIND_UNSHIPPED_OUTPUTS';
 
 /**
  * Which completed page bodies a build beside a cache host named above leaves to that host's bundle
- * storage, for its reader to answer (`unshippedPrerenderBodies`): unset or `auto`, those of 1 to 32
- * MiB, and only in a build whose app Function would be over the size limit with them; `large`, those
- * bodies in every build; `none`, no body at all.
+ * storage, for its reader to answer (`unshippedPrerenderBodies`): unset or `auto`, the largest of
+ * those of 16 KiB to 32 MiB, only in a build whose app Function would be over the size limit with
+ * them, and no more than bring it within; `large`, all those of 1 to 32 MiB, in every build; `none`,
+ * no body at all.
  */
 export const UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV = 'UPWIND_UNSHIPPED_PRERENDER_BODIES';

@@ -324,6 +324,38 @@ function registeredTwiceAt(line: number, instrumentation = 'inject'): string {
 }
 
 /**
+ * A "renders GTM" case whose wait for Google's script to register `GTM-XYZ` ran out, at `line` of
+ * `suite`, in the retry its case began at `from`: Google answers that container with 404 (16.5.1).
+ */
+function tagManagerAt(suite: string, line: number, from: number): string {
+  return [
+    'Error: expect(received).toBe(expected) // Object.is equality',
+    '',
+    'Expected: true',
+    'Received: false',
+    `    at toBe (${AT_E2E}/${suite}.test.ts:${String(line)}:9)`,
+    '    at retry (/home/runner/work/upwind/upwind/nextjs/test/lib/next-test-utils.ts:942:14)',
+    `    at Object.<anonymous> (${AT_E2E}/${suite}.test.ts:${String(from)}:5)`,
+  ].join('\n');
+}
+
+const WILDCARD_SUITE =
+  'test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-wildcard-bots.test.ts';
+/** The request the click made after the prefetch, which the case refused (16.5.1, `node`). */
+const WILDCARD_REQUEST = [
+  'Error: ',
+  'Expected no network requests to be initiated.',
+  '',
+  'URL: http://localhost:37181/dynamic-metadata/partial?_rsc=_9yj8xTOzWgbpm4Z',
+  'Headers: {"cache-control":"private, no-cache, no-store, max-age=0, must-revalidate","content-type":"text/x-component","vary":"rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"}',
+  '',
+  'Response:',
+  '0:{"b":"build-1","f":[["",{"children":["dynamic-metadata",{"children":["partial",{"children":["__PAGE__",{}]}]}]},null,[["$","p",null,{"children":"suspended component"}]]]]}',
+  '    at act (/home/runner/work/upwind/upwind/nextjs/test/lib/router-act.ts:620:17)',
+  `    at Object.<anonymous> (${AT}/metadata-streaming-cache-components/metadata-streaming-cache-components-wildcard-bots.test.ts:80:5)`,
+].join('\n');
+
+/**
  * What each reviewed suite failed with where it was read, at 16.4.3 or, for a suite first read whole
  * at 16.5.0, there: cut short, the parts its symptom reads.
  */
@@ -386,6 +418,11 @@ const RECORDED: Readonly<Record<string, readonly string[]>> = {
     registeredTwiceAt(146, 'user'),
     registeredTwiceAt(177, 'user'),
   ],
+  'test/e2e/app-dir/third-parties/basic.test.ts': [
+    tagManagerAt('app-dir/third-parties/basic', 44, 41),
+  ],
+  'test/e2e/third-parties/index.test.ts': [tagManagerAt('third-parties/index', 41, 38)],
+  [WILDCARD_SUITE]: [WILDCARD_REQUEST],
   'test/e2e/compression/compression.test.ts': [
     notGzippedAt(27),
     notGzippedAt(37),
@@ -500,13 +537,24 @@ const RECORDED_CASES: Readonly<Record<string, readonly string[]>> = {
     ],
 };
 
+/** What a record's cases failed with at 16.5, where their assertions moved from where 16.4 has them. */
+const RECORDED_AT_16_5: Readonly<Record<string, readonly string[]>> = {
+  'a-fetch-keyed-by-its-tags': [sameValueAt(169)],
+  'a-cache-handler-of-the-applications-own': [sameValueAt(191)],
+};
+
 /** What a reviewed case was read from: Jest's refusal for a deploy gate, else what was recorded. */
 function recordedFor(entry: ReviewedCase): readonly string[] {
   if (entry.reading === 'deploy-gate') {
     return [GATE_PASSED];
   }
+  const at165 = entry.next.version.startsWith('16.5.') ? RECORDED_AT_16_5[entry.record] : undefined;
   return (
-    RECORDED_RECORDS[entry.record] ?? RECORDED_CASES[entry.fullName] ?? RECORDED[entry.suite] ?? []
+    at165 ??
+    RECORDED_RECORDS[entry.record] ??
+    RECORDED_CASES[entry.fullName] ??
+    RECORDED[entry.suite] ??
+    []
   );
 }
 
@@ -868,6 +916,7 @@ function streamCancelVerdict(progressing: string, messages: string[] = []): Verd
 }
 
 const RELEASE_16_5_0 = { version: '16.5.0', commit: '62f94d4a9a8fc30e79a6295413cfeba462ab75ac' };
+const RELEASE_16_5_1 = { version: '16.5.1', commit: '22ab07987c4de8e903097dd651c3a8ee99816a2a' };
 const OTEL_SUITE = 'test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts';
 const SPAN_END_SUITE = 'test/e2e/app-dir/otel-span-end/otel-span-end.test.ts';
 const SPAN_END_METRICS =
@@ -875,22 +924,116 @@ const SPAN_END_METRICS =
 const COMPRESSION_SUITE = 'test/e2e/compression/compression.test.ts';
 const INJECT_SUITE = 'test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts';
 
-/** Where 16.5.0 was read: each target under Node.js 24, the only lane run there. */
+/** Where 16.5 was read: each target, under Node.js 24 at 16.5.0 and under both at 16.5.1. */
 const CLOUDFLARE_24: Omit<Measured, 'next'> = { target: 'cloudflare', node: '24' };
 const NODE_24: Omit<Measured, 'next'> = { target: 'node', node: '24' };
+const NODE_26: Omit<Measured, 'next'> = { target: 'node', node: '26' };
 
-/** One case of `suite` failed with `messages` at 16.5.0, judged where `where` says. */
-function judgedAt1650(
-  suite: string,
-  fullName: string,
-  messages: string[],
-  where: Omit<Measured, 'next'>,
-): Verdict {
-  const result = suiteOf([jestCase(fullName, 'failed', messages)], {}, suite);
-  return judge({ ...where, next: RELEASE_16_5_0 }, [suite], new Map([[suite, result]]), REVIEWED);
+/** Where a case is judged: the target and lane, the release, and the cases passed beside it. */
+interface Where extends Omit<Measured, 'next'> {
+  readonly release?: Measured['next'];
+  readonly passed?: readonly string[];
 }
 
-describe('the readings of 16.5.0', () => {
+/** One case of `suite` failed with `messages` at 16.5.0, or the release `where` names. */
+function judgedAt1650(suite: string, fullName: string, messages: string[], where: Where): Verdict {
+  const { release = RELEASE_16_5_0, passed = [], ...lane } = where;
+  const cases = [
+    jestCase(fullName, 'failed', messages),
+    ...passed.map((other) => jestCase(other, 'passed')),
+  ];
+  const result = suiteOf(cases, {}, suite);
+  return judge({ ...lane, next: release }, [suite], new Map([[suite, result]]), REVIEWED);
+}
+
+/** The readings of a release, each without the release it holds for. */
+function readingsOf(version: string): string[] {
+  return REVIEWED.filter(({ next }) => next.version === version).map((entry) =>
+    JSON.stringify(entry, (key, value: unknown) => (key === 'next' ? undefined : value)),
+  );
+}
+
+describe('the readings of 16.5', () => {
+  it('hold for 16.5.0 and 16.5.1 alike, and for no other commit', () => {
+    const at1651 = REVIEWED.filter(({ next }) => next.version === '16.5.1');
+
+    expect(readingsOf('16.5.1')).not.toHaveLength(0);
+    expect(readingsOf('16.5.1')).toStrictEqual(readingsOf('16.5.0'));
+
+    for (const entry of at1651) {
+      expect(entry.next).toStrictEqual(RELEASE_16_5_1);
+
+      const [message = ''] = recordedFor(entry);
+      const elsewhere = { ...entry, next: { ...RELEASE_16_5_1, commit: 'c'.repeat(40) } };
+      const target = entry.targets?.[0] ?? 'node';
+
+      expect(judgedAlone(elsewhere, target, message).unexplained).toHaveLength(1);
+    }
+  });
+
+  it("read Google's tag manager only where the same suite's Google Analytics passed", () => {
+    const suite = 'test/e2e/app-dir/third-parties/basic.test.ts';
+    const name = '@next/third-parties basic usage renders GTM';
+    const analytics = '@next/third-parties basic usage renders GA';
+    const recorded = tagManagerAt('app-dir/third-parties/basic', 44, 41);
+
+    for (const release of [RELEASE_16_5_0, RELEASE_16_5_1, SVG_RELEASE]) {
+      for (const where of [CLOUDFLARE_24, NODE_24, NODE_26]) {
+        const read = judgedAt1650(suite, name, [recorded], {
+          ...where,
+          release,
+          passed: [analytics],
+        });
+
+        expect(read.cases.reviewed).toMatchObject({ upstream: 1 });
+      }
+    }
+
+    expect(
+      judgedAt1650(suite, name, [recorded], { ...NODE_24, release: RELEASE_16_5_1 }).unexplained,
+    ).toHaveLength(1);
+
+    for (const message of [
+      tagManagerAt('app-dir/third-parties/basic', 45, 41),
+      tagManagerAt('app-dir/third-parties/other', 44, 41),
+      recorded.replace('Received: false', 'Received: undefined'),
+      recorded.replace('    at toBe (', '    at elementByCss (/tmp/a.ts:1:1)\n    at toBe ('),
+    ]) {
+      expect(
+        judgedAt1650(suite, name, [message], {
+          ...NODE_24,
+          release: RELEASE_16_5_1,
+          passed: [analytics],
+        }).unexplained,
+      ).toHaveLength(1);
+    }
+  });
+
+  it('read the prefetch a wildcard bot list leaves to the click only at the line recorded', () => {
+    const name =
+      'metadata streaming with Cache Components and a wildcard bot list reuses cached segment prefetches when every user agent requires blocking metadata';
+
+    for (const where of [CLOUDFLARE_24, NODE_24, NODE_26]) {
+      expect(
+        judgedAt1650(WILDCARD_SUITE, name, [WILDCARD_REQUEST], {
+          ...where,
+          release: RELEASE_16_5_1,
+        }).unexplained,
+      ).toStrictEqual([]);
+    }
+    for (const message of [
+      WILDCARD_REQUEST.replace('wildcard-bots.test.ts:80:', 'wildcard-bots.test.ts:95:'),
+      WILDCARD_REQUEST.replace('/dynamic-metadata/partial?_rsc=', '/dynamic-metadata/full?_rsc='),
+      WILDCARD_REQUEST.replace('"children":"suspended component"', '"children":"metadata"'),
+      WILDCARD_REQUEST.replace('text/x-component', 'text/html'),
+    ]) {
+      expect(
+        judgedAt1650(WILDCARD_SUITE, name, [message], { ...NODE_24, release: RELEASE_16_5_1 })
+          .unexplained,
+      ).toHaveLength(1);
+    }
+  });
+
   it('read compression on cloudflare alone, and only the header missing where recorded', () => {
     const name = 'Compression should compress responses by default';
 
@@ -986,30 +1129,48 @@ describe('the readings of 16.5.0', () => {
     expect(judgedAt1650(SPAN_END_SUITE, clock, [recorded], NODE_24).unexplained).toHaveLength(1);
   });
 
-  it('read the image CDN on both targets under Node.js 24 alone', () => {
+  it('read the image CDN on both targets under either Node.js, and not where no lane is named', () => {
     for (const { fullName, message } of SVG_FAILURES) {
-      expect(judgedAt1650(SVG_SUITE, fullName, [message], CLOUDFLARE_24).unexplained).toStrictEqual(
-        [],
-      );
-      expect(judgedAt1650(SVG_SUITE, fullName, [message], NODE_24).unexplained).toStrictEqual([]);
-      expect(
-        judgedAt1650(SVG_SUITE, fullName, [message], { target: 'cloudflare', node: '26' })
-          .unexplained,
-      ).toHaveLength(1);
+      for (const where of [CLOUDFLARE_24, NODE_24, { target: 'cloudflare', node: '26' } as const]) {
+        expect(judgedAt1650(SVG_SUITE, fullName, [message], where).unexplained).toStrictEqual([]);
+      }
+
       expect(
         judgedAt1650(SVG_SUITE, fullName, [message], { target: 'node' }).unexplained,
       ).toHaveLength(1);
     }
   });
 
+  it('read the fetch keyed by its tags at the lines 16.5 asks on, and not at 16.4’s', () => {
+    const suite = 'test/e2e/app-dir/app-static/app-static.test.ts';
+    const name =
+      'app-dir static/dynamic handling new tags have been specified on subsequent fetch should not fetch from memory cache';
+
+    expect(
+      judgedAt1650(suite, name, [sameValueAt(169)], { ...NODE_26, release: RELEASE_16_5_1 })
+        .unexplained,
+    ).toStrictEqual([]);
+    expect(
+      judgedAt1650(suite, name, [sameValueAt(167)], { ...NODE_26, release: RELEASE_16_5_1 })
+        .unexplained,
+    ).toHaveLength(1);
+  });
+
   it('read none of 16.4.5’s other readings', () => {
     const carried = new Set([
+      'a-disconnect-on-cloudflare',
+      'a-manifests-crossorigin',
       'an-html-404-for-a-subresource',
+      'app-router-pages-under-i18n',
       'expire-time',
+      'googles-tag-manager',
       'metadata-streaming-parallel-routes',
+      'native-addons-on-cloudflare',
       'prerender-encoding',
       'segment-cache-metadata',
+      'slowbuffer-on-nodejs-26',
       'svg-rejection-by-the-image-optimizer',
+      'the-_rsc-redirect-outside-minimal-mode',
       'x-vercel-cache',
     ]);
     const dropped = REVIEWED.filter(

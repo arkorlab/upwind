@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { allowAnotherAsk, regenerationHeaders, shouldAsk } from '../src/cache/regenerate.ts';
 import { type DocumentInput, handleDocument } from '../src/handlers/document.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
+import { rememberTieredRevision } from '../src/memory/tiered-revisions.ts';
 import type { EdgeMetric } from '../src/observability/metrics.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
@@ -259,6 +260,34 @@ async function nextPartRecord(saved: Awaited<ReturnType<typeof record>>, now: nu
 describe('replaying generation response metadata at its use boundary', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    { source: 'runtime record', prepare: async () => seed(await record({ partial: true })) },
+    { source: 'immutable build fallback', prepare: () => env.CACHE_STATE.delete(RECORD_KEY) },
+  ])('hands off a $source superseded while its resume is in flight', async ({ prepare }) => {
+    const test = await fixture();
+    await prepare();
+    const served = vi.spyOn(test.edge.host.observer, 'recordServed');
+    const cancel = vi.fn();
+
+    test.dispatch.mockImplementationOnce(() => {
+      rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 4, test.edge.runtime.now);
+      return Promise.resolve(new Response(new ReadableStream<Uint8Array>({ cancel })));
+    });
+
+    const response = await serve(test);
+
+    expect(response.headers.get('x-arkor-edge')).toContain('superseded-record');
+    await expect(response.text()).resolves.toBe(FALLBACK);
+    expect(test.dispatch.mock.calls[0]?.[1].headers.get(NEXT_RESUME_HEADER)).toBe('1');
+    expect(test.dispatch.mock.calls[0]?.[1].signal.aborted).toBe(true);
+    expect(test.dispatch.mock.calls[1]?.[1].headers.has(NEXT_RESUME_HEADER)).toBe(false);
+    expect(served).not.toHaveBeenCalled();
+
+    await waitOnExecutionContext(test.edge.ctx);
+
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it('serves stale Flight before authority completion and adopts its next record despite old KV', async () => {

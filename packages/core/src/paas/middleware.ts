@@ -14,6 +14,7 @@ const REWRITE_HEADER = 'x-middleware-rewrite';
 const OVERRIDE_HEADERS_HEADER = 'x-middleware-override-headers';
 const REQUEST_HEADER_PREFIX = 'x-middleware-request-';
 const SET_COOKIE_HEADER = 'set-cookie';
+const LINK_HEADER = 'link';
 /**
  * The cookies a middleware set, as Next.js hands them to the render that follows it: the router puts
  * the header on the request it renders rather than on the response (`server/lib/router-utils/
@@ -288,14 +289,62 @@ export function middlewareApplies(
   return decoded !== undefined && matchesAny(matchers, decoded, url, headers);
 }
 
-/** The response headers a middleware asked to add, merged onto a response the edge composed. */
-export function mergeMiddlewareResponseHeaders(target: Headers, added: Headers): void {
+/**
+ * A `Link` routing set — a middleware's, a `next.config` rule's — laid ahead of the one the answer
+ * carries, not in its place. Next.js's router sets what it collected on the response before the
+ * page renders (`server/lib/router-server.ts`), and the page then appends its own: the preloads
+ * React names (`onHeaders`, `server/app-render/app-render.tsx`), or a prerender's recorded ones
+ * (`res.appendHeader`, `build/templates/app-page-runtime.ts`). Both go out, routing's first: a
+ * Proxy's alternate-language links beside the font preloads of `next/font`. A list field (RFC 8288
+ * §3, RFC 9110 §5.3) is one header joined with a comma. An empty value adds nothing.
+ *
+ * Routing's own is one value: Next.js's router keeps a middleware's `Link` in place of a rule's
+ * (`resolve-routes.ts`), so a caller that lays both says which `Link` on the answer is the page's
+ * (`LinkLaying`).
+ */
+export function layLinkAhead(target: Headers, value: string): void {
+  const own = target.get(LINK_HEADER);
+  if (own === null || own === '') {
+    target.set(LINK_HEADER, value);
+  } else if (value !== '') {
+    target.set(LINK_HEADER, `${value}, ${own}`);
+  }
+}
+
+/**
+ * How a middleware's `Link` meets the one already on an answer, which each caller says of the answer
+ * it composes:
+ * - `ahead` of it, where that one is a page's own, which Next.js appends after what its router
+ *   collected (`layLinkAhead`);
+ * - `over` it, where that one is a rule's, which Next.js's router replaces with the middleware's
+ *   (`resolve-routes.ts`), or where the answer carries none appended after routing's: a file, an
+ *   image, a part of a page (which carries none of its page's), another origin's answer to an
+ *   external rewrite, or a route handler's answer, whose own `Link` Next.js sends only where
+ *   routing set none (`sendResponse`).
+ */
+export type LinkLaying = 'ahead' | 'over';
+
+/**
+ * The response headers a middleware asked to add, merged onto a response the edge composed: over
+ * its own, but for cookies, which go beside them, and a `Link`, laid as `laying` says (`LinkLaying`)
+ * where it is not empty.
+ */
+export function mergeMiddlewareResponseHeaders(
+  target: Headers,
+  added: Headers,
+  laying: LinkLaying,
+): void {
   for (const [name, value] of added) {
     if (UNMERGEABLE_RESPONSE_HEADERS.has(name)) {
       continue;
     }
     if (name === SET_COOKIE_HEADER) {
       target.append(name, value);
+    } else if (name === LINK_HEADER) {
+      // An empty one replaces nothing either: Next.js's router skips a middleware's empty header
+      // (`if (value)`, `resolve-routes.ts`), and a rule's stands.
+      if (laying === 'ahead') layLinkAhead(target, value);
+      else if (value !== '') target.set(name, value);
     } else {
       target.set(name, value);
     }

@@ -14,13 +14,15 @@ const MAX_CONFIG_STRING_CHARACTERS = 4096;
 const REVIEWED_RUNTIME = Symbol('reviewed Next.js Node production runtime');
 // Normalized whole-body AST fingerprints from fixed Next.js 16.4.3 / 29bbeab09981148ade186e8599ecdede15abc281,
 // 16.4.4 / b175f52b05a5f6c6c39ca72565ea178542be323b (which 16.4.5 and 16.4.6 keep) and 16.5.0 /
-// 62f94d4a9a8fc30e79a6295413cfeba462ab75ac. The primary Node snapshot supplies the body. The exact
-// shared async-module block, the same in all three, may be inserted at the one position specified
-// by nodejs_runtime.rs. Parsed using pinned Rolldown 1.2.15. 16.4.4's runtime installs no strict
-// factory table: Next.js reverted the strict module factory chunks that 16.4.3 emits. 16.5.0 emits
-// them again, and its runtime installs a leading strict table as 16.4.3's does. Its other changes
-// are in context methods the factory proofs never accept (`f`, now a factory of module contexts)
-// and in chunk loading, which an optional `__turbopack_ensure_chunk__` hook may only delay or fail.
+// 62f94d4a9a8fc30e79a6295413cfeba462ab75ac (which 16.5.1 / 22ab07987c4de8e903097dd651c3a8ee99816a2a
+// keeps: its runtime crate and snapshots are 16.5.0's trees). The primary Node snapshot supplies the
+// body. The exact shared async-module block, the same in all three, may be inserted at the one
+// position specified by nodejs_runtime.rs. Parsed using pinned Rolldown 1.2.15. 16.4.4's runtime
+// installs no strict factory table: Next.js reverted the strict module factory chunks that 16.4.3
+// emits. 16.5.0 emits them again, and its runtime installs a leading strict table as 16.4.3's does.
+// Its other changes are in context methods the factory proofs never accept (`f`, now a factory of
+// module contexts) and in chunk loading, which an optional `__turbopack_ensure_chunk__` hook may
+// only delay or fail.
 const REVIEWED_BODIES: ReadonlyMap<
   string,
   { readonly asyncModules: boolean; readonly strictFactoryTables: boolean }

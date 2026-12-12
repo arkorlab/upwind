@@ -1,5 +1,5 @@
 import { isPagesDataPathname } from '@stayingupwind/core/bundle';
-import type { ImagesConfig } from '@stayingupwind/core/images';
+import { type ImagesConfig, isImageOptimizerName } from '@stayingupwind/core/images';
 import { staticFileStatus } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_DONE_HEADER,
@@ -25,11 +25,11 @@ import {
   notFound,
   noteWithheld,
   postponedOf,
+  renderWhole,
   afterRouting,
   staticFileResponse,
 } from './documents.ts';
 import { deferredEntryFor, entryFor, hasEntry } from './entries.ts';
-import { failureAnswer } from './error-pages.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
 import {
   handleDetached,
@@ -76,7 +76,7 @@ import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
 import { resumeParametersOf, resumeUrlOf } from './route-parameters.ts';
-import { withRoutingHeaders } from './routing-headers.ts';
+import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
 import {
   askedOf,
   landedRoute,
@@ -99,7 +99,6 @@ import {
   HTTP_OK,
   initUrlOf,
   INVALIDATIONS_RECORDED_WITHIN_MS,
-  invokeEntry,
   resume,
   type RoutedInput,
   withInvalidatedTags,
@@ -184,7 +183,9 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   // A partially prerendered page streams its metadata after the shell. Next.js bypasses the shell
   // for a visitor it sends blocking metadata to and renders the page whole
   // (`shouldForceDynamicPPRRender`, in the page's handler), so the handler is asked for it
-  // (`blockingMetadataFirst`). Not where the build left that bypass out of its routes
+  // (`blockingMetadataFirst`, which takes every crawler for such a visitor before Next.js 16.3),
+  // and for the whole of it whether it takes the visitor for one or not
+  // (`renderWhole`). Not where the build left that bypass out of its routes
   // (`htmlLimitedBotPrerenders`, Next.js 16.5): such a visitor is served the stored document like
   // anyone else, and the page is rendered whole for it only where the document went out without its
   // metadata (`withheldOf`), or where the edge says it withheld one (`noteWithheld`) — the list
@@ -192,9 +193,7 @@ async function serveDocument(input: RoutedInput, store: Store, asked: Resolved):
   // of it knows: an edge, or a host, from before the field passes every such visitor on, and it is
   // answered here.
   if (blockingMetadataFirst(input, store, shell)) {
-    return invokeEntry(input, entry, resolved.url, {
-      onFailure: failureAnswer(store, entry, resolved.route),
-    });
+    return renderWhole(input, entry, resolved.url);
   }
   const withheld = withheldOf(input, store);
   // Nothing kept the render; `documentFromBuild` answers a crawler with one all the same.
@@ -381,10 +380,8 @@ async function routeAndServe(
     askedHeaders: requestHeaders,
   };
   if (routed.externalRewrite !== undefined) {
-    return withRoutingHeaders(
-      await externalRewrite(forwarded.request, routed.externalRewrite),
-      routed.resolvedHeaders,
-    );
+    const proxied = await externalRewrite(forwarded.request, routed.externalRewrite);
+    return withRoutingHeadersOverProxied(request, proxied, routed.resolvedHeaders);
   }
   if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
     return unrouted(routed, forwarded, store, trace.rewrite ?? url);
@@ -419,7 +416,8 @@ async function serveLanded(
   const { route, target } = landing.landed;
   const routed: Routed = {
     resolved: resolvedOf(store, route, target, landing.asked),
-    image: store.manifest.config.images?.path === route,
+    // At the path `images.path` advertises, or at Next.js's own (`imageOptimizerNames`).
+    image: isImageOptimizerName(store.manifest.config, route),
     headers: landing.headers,
     status: landing.status,
   };
@@ -654,11 +652,11 @@ export async function handleRequest(given: HandleInput): Promise<Response> {
     clock: handled.clock,
     invalidated: handled.invalidated,
   });
-  const input: RoutedInput = { ...handled, initURL: initUrlOf(handled.request), run: context.run };
   return context.run(async () => {
-    if (handled.cache !== undefined) {
-      await catchUpWithScope(handled.cache, handled.request, handled.waitUntil);
-    }
+    const { cache, request, waitUntil } = handled;
+    const caughtUp = cache === undefined || (await catchUpWithScope(cache, request, waitUntil));
+    const initURL = initUrlOf(request);
+    const input: RoutedInput = { ...handled, initURL, run: context.run, tagsLate: !caughtUp };
     // Not answered before the host has recorded what the request invalidated — its headers neither,
     // nor a failure's (`onceRecorded`).
     const routed = withoutPlacementHeaders(await onceRecorded(context, routeRequest(input)));

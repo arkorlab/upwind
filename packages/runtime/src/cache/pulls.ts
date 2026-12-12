@@ -144,12 +144,15 @@ async function scopeOf(
  * (`RECENT_INVALIDATION_MS`). For a second at the most (`SCOPE_CATCH_UP_MS`), joining a pull that is
  * out (`catchUp`): past it the request goes on with the view as it stands, and the pull goes on
  * behind it for as long as the requests after it may join it.
+ *
+ * Answers `false` where the request was held and the view is behind still: it is not to be held for
+ * the tags again (`pulledAfresh`).
  */
 export async function catchUpWithScope(
   runtime: CacheRuntime,
   request: Request,
   waitUntil: (promise: Promise<unknown>) => void,
-): Promise<void> {
+): Promise<boolean> {
   const scope = await scopeOf(runtime, request);
   const invalidatedAt = scope?.invalidatedAt ?? null;
   if (
@@ -158,9 +161,34 @@ export async function catchUpWithScope(
     scope.revision <= runtime.tags.revision ||
     nowMs() - invalidatedAt > RECENT_INVALIDATION_MS
   ) {
-    return;
+    return true;
   }
   const caughtUp = catchUp(runtime, scope.revision, performance.now() + SCOPE_CATCH_UP_MS);
   waitUntil(settledWithin(caughtUp, runtime.holdMs));
   await settledWithin(caughtUp, SCOPE_CATCH_UP_MS);
+  return scope.revision <= runtime.tags.revision;
+}
+
+/**
+ * Whether this isolate's view of the tags holds every invalidation made before now, however long
+ * ago: for an answer out of the build, which no invalidation rewrites and no record speaks for.
+ *
+ * By a pull of the request's own, whatever the hold says, as a regeneration makes one. Neither the
+ * hold nor where the request says its scope stands would do: the one says when the view was last
+ * brought up, and the other is what an isolate of the edge last found, which it asks for again
+ * behind the request rather than in front of it. Waited for as long as a request is held for its
+ * scope (`SCOPE_CATCH_UP_MS`), and kept going behind the request past that; `false` where it did not
+ * answer in time, or failed.
+ */
+export async function pulledAfresh(
+  runtime: CacheRuntime,
+  waitUntil: (promise: Promise<unknown>) => void,
+): Promise<boolean> {
+  let current = false;
+  const pulled = (async () => {
+    current = await runtime.tags.sync(runtime.host, nowMs(), { force: true });
+  })();
+  waitUntil(settledWithin(pulled, runtime.holdMs));
+  await settledWithin(pulled, SCOPE_CATCH_UP_MS);
+  return current;
 }

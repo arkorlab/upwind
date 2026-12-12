@@ -65,8 +65,10 @@ export const IMAGE_CDN_16_4_5 = IMAGE_CDN.map((group) => {
   };
 });
 
+const BOTH_LANES = ['24', '26'] as const;
+
 /**
- * Observed at 16.5.0 on both targets under Node.js 24, the only lane run there: the suite is 16.4.5's
- * byte for byte, and each case failed at the same assertion and position on both.
+ * Observed at 16.5.1 on both targets under both Node.js versions, and at 16.5.0 under Node.js 24: the
+ * suite is 16.4.5's byte for byte, and each case failed at the same assertion and position every time.
  */
-export const IMAGE_CDN_16_5_0 = IMAGE_CDN.map((group) => ({ ...group, nodes: ['24'] as const }));
+export const IMAGE_CDN_16_5 = IMAGE_CDN.map((group) => ({ ...group, nodes: BOTH_LANES }));

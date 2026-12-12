@@ -77,7 +77,14 @@ export interface DocumentRecordTiming {
   /** A selected Cache API result already older than its standard retention at request start. */
   readonly usedExtendedRetention?: true;
   /** The foreground record lookup's result. A copy may have already answered while KV ran. */
-  readonly source: 'kv' | 'cache-api' | 'memory' | 'unavailable' | 'unusable' | 'none';
+  readonly source:
+    | 'kv'
+    | 'tiered-cache'
+    | 'cache-api'
+    | 'memory'
+    | 'unavailable'
+    | 'unusable'
+    | 'none';
 }
 
 /** What the edge reaches out with on a request; tests replace fetch, time, dispatch and the rest. */

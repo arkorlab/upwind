@@ -6,7 +6,7 @@ import type { AppModule, WebHandler } from '../src/app-module.ts';
 import { handleRequest } from '../src/handle.ts';
 import type { RoutedInput } from '../src/serve.ts';
 import { afterRouting, staticFileResponse } from '../src/static-file.ts';
-import { getStore, type Store } from '../src/store.ts';
+import { getStore, routerPathnames, type Store } from '../src/store.ts';
 
 /**
  * What a request's routing hands the file it lands on: what that routing came to, and nothing of
@@ -195,5 +195,129 @@ describe('an image’s source, asked for by the image’s own request', () => {
       { pathname: NOT_FOUND, status: 404 },
     ]);
     expect(vi.mocked(afterRouting).mock.calls.map(([input]) => input)).toContain(made[0]?.input);
+  });
+});
+
+/**
+ * A build whose `next/image` advertises a path of its own (`images.path`), with no middleware: the
+ * names its router is handed as the Worker reads them off the manifest (`routerPathnames`).
+ */
+function advertisingElsewhere(): Store {
+  const store = deployment();
+  const config = {
+    basePath: '',
+    trailingSlash: false,
+    skipTrailingSlashRedirect: false,
+    poweredByHeader: false,
+    images: { ...IMAGES, path: '/media/image' },
+  };
+  const routing = { ...store.manifest.routing, middlewareMatchers: [] };
+  return {
+    ...store,
+    manifest: { ...store.manifest, config, routing },
+    ...routerPathnames({
+      config,
+      entrypoints: [],
+      prerenders: [],
+      staticFiles: [...store.staticFiles.values()],
+    }),
+  };
+}
+
+const CATCH_ALL = '/[...all]';
+const CATCH_ALL_ROUTE = {
+  source: CATCH_ALL,
+  sourceRegex: '^/(?<nxtPall>.+?)(?:/)?$',
+  destination: '/[...all]?nxtPall=$nxtPall',
+};
+
+/**
+ * The same build with a catch-all route at the root, and no redirect that takes a trailing slash
+ * off (`skipTrailingSlashRedirect`): what a path the router is not handed by name lands on.
+ */
+function caughtUnderSlashes(): Store {
+  const store = advertisingElsewhere();
+  const config = { ...store.manifest.config, skipTrailingSlashRedirect: true };
+  const entrypoints = [{ id: CATCH_ALL, kind: 'app-route' as const, pathname: CATCH_ALL }];
+  const routing = { ...store.manifest.routing, dynamicRoutes: [CATCH_ALL_ROUTE] };
+  return {
+    ...store,
+    manifest: { ...store.manifest, config, entrypoints, routing },
+    dynamicRoutes: [CATCH_ALL_ROUTE],
+    ...routerPathnames({
+      config,
+      entrypoints,
+      prerenders: [],
+      staticFiles: [...store.staticFiles.values()],
+    }),
+  };
+}
+
+describe('the optimizer of a build whose next/image advertises a path of its own', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(getStore).mockReturnValue(advertisingElsewhere());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  /**
+   * `images.path` changes only the URL `next/image` advertises: Next.js keeps answering
+   * `/_next/image` itself, and the deployment answers the advertised path as well. Routed to
+   * neither, `/_next/image` answered the not-found document (`docs-route-selection`).
+   */
+  it.each([
+    ['Next.js’s own path', IMAGE_PATH],
+    ['the path images.path advertises', '/media/image'],
+  ])('answers at %s with the source it names', async (_, path) => {
+    const response = await handleRequest({
+      app: { entries: {} },
+      edge: { entries: {} },
+      request: new Request(`https://app.test${path}?url=${encodeURIComponent(SOURCE)}&w=64&q=75`),
+      waitUntil: () => {
+        // Nothing is scheduled.
+      },
+    });
+    await response.body?.cancel();
+    const files = vi.mocked(staticFileResponse).mock.calls.map((call) => call[2].pathname);
+
+    expect(response.status).toBe(200);
+    expect(files).toStrictEqual([SOURCE]);
+  });
+
+  /**
+   * Next.js finds its optimizer by either spelling of one trailing slash, whatever the method, and
+   * so does the Function, ahead of a catch-all that also matches it. The optimizer refuses a method
+   * other than a read itself (`imageFallback`).
+   */
+  it.each([
+    ['POST', `${IMAGE_PATH}/`, 405],
+    ['POST', IMAGE_PATH, 405],
+    ['POST', '/media/image/', 405],
+    ['GET', `${IMAGE_PATH}/`, 200],
+    ['GET', '/media/image/', 200],
+  ])('answers a %s to %s as the optimizer, not as a catch-all', async (method, path, status) => {
+    vi.mocked(getStore).mockReturnValue(caughtUnderSlashes());
+    const caught = vi.fn(() => Promise.resolve(new Response('caught')));
+
+    const response = await handleRequest({
+      app: { entries: { [CATCH_ALL]: () => ({ handler: caught }) } },
+      edge: { entries: {} },
+      request: new Request(`https://app.test${path}?url=${encodeURIComponent(SOURCE)}&w=64&q=75`, {
+        method,
+      }),
+      waitUntil: () => {
+        // Nothing is scheduled.
+      },
+    });
+    await response.body?.cancel();
+    const files = vi.mocked(staticFileResponse).mock.calls.map((call) => call[2].pathname);
+
+    expect(caught).not.toHaveBeenCalled();
+    expect(response.status).toBe(status);
+    expect(files).toStrictEqual(status === 200 ? [SOURCE] : []);
   });
 });

@@ -1,6 +1,7 @@
 import type { AppModule, EdgeModule, NodeHandler, WebHandler } from './app-module.ts';
 import { admitting } from './cache/fetch-patch.ts';
 import { asMiddleware } from './middleware-scope.ts';
+import { joinedWithinRequests } from './response-cache-joins.ts';
 
 /**
  * The entrypoints a deployment carries, and how each is invoked.
@@ -300,6 +301,7 @@ function deferredNode(load: AppModule['entries'][string], id: string): NodeHandl
         // Held with the `waitUntil` of the render that begins it. A failed load is retried as an
         // eager lookup would retry it; only successful modules stay.
         const module = await evaluated(load, id, context.waitUntil);
+        joinedWithinRequests(module);
         const handler = module.handler as NodeHandler;
         // Kept for later renders only while it is what a lookup is handed: the module of an
         // evaluation a later one superseded serves the render that awaited it, and no other.
@@ -348,7 +350,9 @@ export async function nodeHandlerOf(
   if (load === undefined) {
     return undefined;
   }
-  return admitting('app', (await evaluated(load, id, tables.waitUntil)).handler as NodeHandler);
+  const module = await evaluated(load, id, tables.waitUntil);
+  joinedWithinRequests(module);
+  return admitting('app', module.handler as NodeHandler);
 }
 
 /**

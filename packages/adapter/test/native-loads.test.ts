@@ -296,10 +296,11 @@ describe('retained native capability proof', () => {
     await expect(bundled(source)).rejects.toBeInstanceOf(AuditError);
   });
 
-  // Each release's fixture as it publishes it: 16.5.0 reworded the stand-in's missing-binary error.
+  // Each release's fixture as it publishes it: 16.5.0 reworded the stand-in's missing-binary error,
+  // and 16.5.1 publishes 16.5.0's.
   const fixtureBindings = [
     ['16.4', 'fd4a2e414af0b19ae18ef43baed3eaa37a918db5'],
-    ['16.5.0', 'd8b0867382e70b5f2e9e6b279e1c403138f0e801'],
+    ['16.5', 'd8b0867382e70b5f2e9e6b279e1c403138f0e801'],
   ] as const;
 
   it.each(fixtureBindings)(
@@ -365,13 +366,13 @@ describe('retained native capability proof', () => {
     },
   );
 
-  it('leaves a bindings stand-in one byte off the reviewed 16.5.0 fixture to the audit', async () => {
+  it('leaves a bindings stand-in one byte off the reviewed 16.5 fixture to the audit', async () => {
     const loader = path.join(directory, 'node_modules/bindings');
     const release = path.join(directory, 'build/Release');
     await mkdir(loader, { recursive: true });
     await mkdir(release, { recursive: true });
     await writeFile(path.join(loader, 'package.json'), '{"name":"bindings","main":"index.js"}\n');
-    const reviewed = reviewedFixtureBindingsSource('16.5.0');
+    const reviewed = reviewedFixtureBindingsSource('16.5');
     const altered = reviewed.replace('allowBuilds', 'allowbuilds');
     await writeFile(path.join(loader, 'index.js'), altered);
     const selected = path.join(release, 'addon.node');

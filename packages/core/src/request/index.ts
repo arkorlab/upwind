@@ -1,6 +1,7 @@
 export { acceptsHtml, negotiateContentEncoding } from './accept.ts';
 export { hasRouteBodyControlHeader } from './route-bodies.ts';
 export {
+  anyBypassHolds,
   bypassForHolds,
   compiledBoundedHtmlLimitedBots,
   defersMetadata,

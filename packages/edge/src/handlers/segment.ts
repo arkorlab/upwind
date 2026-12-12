@@ -21,7 +21,9 @@ import {
 import type { ShellDeliveryStrategy } from '@stayingupwind/host/delivery';
 import { brotliWire, gzipWire } from '@stayingupwind/host/splice';
 
+import type { GenerationKey } from '../cache/generation-hold.ts';
 import type { DetachedRegeneration } from '../cache/regenerate.ts';
+import { tierSupersedes } from '../memory/tiered-revisions.ts';
 import type { EdgeMetric } from '../observability/metrics.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { loadShell, storageReadsOf } from '../strategies/shell-loader.ts';
@@ -29,7 +31,7 @@ import { layStoredConfiguredOver, setConfigured } from './configured-headers.ts'
 import { ACCEPT_ENCODING_HEADER, IDENTITY_ENCODING } from './document-headers.ts';
 import { observeMetric } from './observer.ts';
 import {
-  mergeScopedMiddlewareHeaders,
+  mergeRouterPartMiddlewareHeaders,
   safeDiagnosticField,
   serviceUnavailableResponse,
 } from './responses.ts';
@@ -82,6 +84,13 @@ export interface SegmentInput {
   /** Runtime parts belong to the held HTML generation, including its partial Flight state. */
   readonly generation?:
     | { readonly partial: boolean; readonly cacheState: 'HIT' | 'STALE' }
+    | undefined;
+  /** The record selected before artifact I/O. Its application answers a superseded part. */
+  readonly selectedRecord?:
+    | {
+        readonly key: GenerationKey & { readonly revision?: number };
+        readonly fallback: (storageReads: number) => Promise<Response>;
+      }
     | undefined;
   /** Its Function can answer an unavailable runtime artifact, counting the reads already made. */
   readonly onUnavailable?: ((storageReads: number) => Promise<Response>) | undefined;
@@ -242,6 +251,13 @@ function applicationHeaders(input: SegmentInput, headers: Headers): void {
   }
   // Explicit rules describe this request, including any Link the application intentionally sets.
   layStoredConfiguredOver(headers, input.configured, input.edge.forwarding, leftBehind);
+  if (input.middleware !== undefined) {
+    mergeRouterPartMiddlewareHeaders(
+      headers,
+      input.middleware.responseHeaders,
+      input.edge.forwarding,
+    );
+  }
 }
 
 function generationHeaders(input: SegmentInput, headers: Headers): void {
@@ -267,9 +283,6 @@ function segmentHeaders(input: SegmentInput, rendering: Rendering, source: strin
   const { edge } = input;
   const headers = new Headers();
   applicationHeaders(input, headers);
-  if (input.middleware !== undefined) {
-    mergeScopedMiddlewareHeaders(headers, input.middleware.responseHeaders, edge.forwarding);
-  }
   if (input.kind !== 'data' || !headers.has(CONTENT_TYPE)) {
     headers.set(CONTENT_TYPE, input.segment.artifact.contentType);
   }
@@ -332,9 +345,6 @@ function storageFailure(input: SegmentInput, reason: string): Response {
     applicationHeaders(input, headers);
   } catch {
     return own;
-  }
-  if (input.middleware !== undefined) {
-    mergeScopedMiddlewareHeaders(headers, input.middleware.responseHeaders, input.edge.forwarding);
   }
   headers.delete(CONTENT_ENCODING);
   headers.delete(CONTENT_LENGTH);
@@ -433,6 +443,13 @@ export async function handleSegment(input: SegmentInput): Promise<Response> {
   const rendering = fallback === undefined ? negotiated : identity;
   const loaded = fallback ?? first;
   const reads = storageReadsOf(first) + (fallback === undefined ? 0 : storageReadsOf(fallback));
+  const record = input.selectedRecord;
+  if (
+    record !== undefined &&
+    tierSupersedes(edge.runtime.memory, record.key, record.key.revision)
+  ) {
+    return record.fallback(reads);
+  }
   if (loaded.kind !== 'ok') {
     if (input.onUnavailable !== undefined) return input.onUnavailable(reads);
     recordDelivery(input, {

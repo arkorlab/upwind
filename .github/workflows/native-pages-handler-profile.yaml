@@ -69,6 +69,14 @@ jobs:
             option: '--next=16.5.0 --server-minification=off'
             output: independent-pages-handler-profile-next-16.5.0-server-minification-off
             artifact: UNQUALIFIED-public-pages-handler-next-16.5.0-server-minification-off
+          - server-minification: default
+            option: '--next=16.5.1'
+            output: independent-pages-handler-profile-next-16.5.1
+            artifact: UNQUALIFIED-public-pages-handler-next-16.5.1
+          - server-minification: off
+            option: '--next=16.5.1 --server-minification=off'
+            output: independent-pages-handler-profile-next-16.5.1-server-minification-off
+            artifact: UNQUALIFIED-public-pages-handler-next-16.5.1-server-minification-off
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -5,6 +5,7 @@ import { discardUnclaimedRecord } from '../cache/document-record-prefetch.ts';
 import { type CachedDocumentInput, type RecordRead, startRecordRead } from '../cache/document.ts';
 import type { GenerationKey } from '../cache/generation-loader.ts';
 import { type MemberRead, startMemberRead, upgradesMember } from '../cache/member.ts';
+import { disallowTieredRead } from '../cache/tiered-document.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
 import {
@@ -59,6 +60,7 @@ export function memberReadFor(
  */
 export function abandon(edge: EdgeContext, preload: Preload | undefined): void {
   if (preload === undefined) return;
+  disallowTieredRead(edge);
   if (preload.kind === 'predicted') {
     if (!preload.prefetch.claimed) preload.prefetch.cancel();
     return;
@@ -67,6 +69,7 @@ export function abandon(edge: EdgeContext, preload: Preload | undefined): void {
     abandonShellRead(edge, preload.read);
     return;
   }
+  preload.read.tiered?.cancel();
   preload.read.sample?.routed('abandoned');
   edge.ctx.waitUntil(preload.read.load);
   if (preload.read.shell !== undefined) {
@@ -113,6 +116,20 @@ interface SelectedRoute {
   readonly settings: RuntimeCacheSettings;
 }
 
+function selectedHint(
+  input: HostedDocumentInput,
+  route: SelectedRoute,
+  ready: Preload | undefined,
+  considerHint: boolean,
+) {
+  const prefetch = considerHint
+    ? matchingRecord(input, route.entry, route.key, route.pathname)
+    : undefined;
+  return prefetch === undefined
+    ? undefined
+    : { prefetch, localCopy: ready?.kind === 'predicted' ? ready.localCopy : undefined };
+}
+
 export function selectedRecordRead(
   input: HostedDocumentInput,
   route: SelectedRoute,
@@ -129,18 +146,35 @@ export function selectedRecordRead(
       recordHint = undefined;
     }
   }
-  if (ready?.kind === 'generation') return { headerRules, recordHint, generationRead: ready.read };
-  const prefetch =
-    recordHint === undefined ? undefined : matchingRecord(input, entry, key, pathname);
-  const hint =
-    prefetch === undefined
-      ? undefined
-      : { prefetch, localCopy: ready?.kind === 'predicted' ? ready.localCopy : undefined };
+
+  if (ready?.kind === 'generation' && ready.read.tiered === undefined)
+    return { headerRules, recordHint, generationRead: ready.read };
+  const hint = selectedHint(input, route, ready, recordHint !== undefined);
   // The primary record is started before a possible member read. Where the latter also races storage
   // or a HEAD reads no body, keep the two build-shell connections available.
   const build =
     upgradesMember(settings, entry, pathname) || input.request.method === 'HEAD'
       ? undefined
       : { entry, resolved: input.resolved, hint };
-  return { headerRules, recordHint, generationRead: startRecordRead(edge, key, settings, build) };
+  const generationRead =
+    ready?.kind === 'generation' ? ready.read : startRecordRead(edge, key, settings, build);
+  const tiered = generationRead.tiered;
+  if (tiered === undefined) return { headerRules, recordHint, generationRead };
+  if (input.manifest.gates === undefined && !upgradesMember(settings, entry, pathname)) {
+    headerRules ??= judgeHeaderRulesAhead(edge, input.manifest, input.url, input.request.headers);
+    if (
+      publicRecordRoute(
+        input,
+        { ...route, afterNegotiation: true },
+        middleware,
+        headerRules.response,
+      )
+    ) {
+      tiered.selected(pathname, input.request.signal, generationRead.shell);
+      return { headerRules, recordHint, generationRead };
+    }
+  }
+  // A regional record already known to be older cannot wait for approval of a refused route.
+  tiered.cancel();
+  return { headerRules, recordHint, generationRead };
 }

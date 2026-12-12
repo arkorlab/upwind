@@ -1038,6 +1038,33 @@ describe('the host serves complete route-body generations', () => {
     },
   );
 
+  /**
+   * Next.js's router keeps the middleware's `Link` in place of a rule's (`resolve-routes.ts`), and
+   * sends a route handler's own only where routing set none (`sendResponse`).
+   */
+  it.each([
+    { label: 'a rule’s', rule: true, handler: false },
+    { label: 'the handler’s own', rule: false, handler: true },
+    { label: 'a rule’s over the handler’s own', rule: true, handler: true },
+  ])('sends a middleware’s Link in place of $label', async ({ rule, handler }) => {
+    const middleware = '</middleware.js>; rel=preload; as=script';
+    const test = await fixture({
+      authorizeByHeader: true,
+      middlewareHeaders: { link: middleware },
+      ...(rule && {
+        headerRules: [
+          { sourceRegex: '^/icon$', headers: { link: '</configured.js>; rel=preload' } },
+        ],
+      }),
+      ...(handler && { initialHeaders: { link: '</handler.js>; rel=preload' } }),
+    });
+    const response = await test.serve({ headers: { 'x-allow': 'yes' } });
+
+    expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(BODY);
+    expect(response.headers.get('link')).toBe(middleware);
+    expect(test.fallback).not.toHaveBeenCalled();
+  });
+
   it('never supplies the cached body when custom middleware authorization rejects the visitor', async () => {
     const test = await fixture({ authorizeByHeader: true });
     const response = await test.serve();

@@ -160,7 +160,7 @@ A Node Container artifact needs a host that runs Containers, and the `upwind` CL
 - `upwind preview` refuses it: `app requires a native Node Container, which this local stack does not run`.
 - A native addon in `proxy.ts` or `middleware.ts` fails the build: `Native Node.js addons are unsupported in the middleware Function; automatic Container placement is limited to app Functions`.
 
-The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.5 and to the exact Node.js versions 24.22.1, 24.22.3, 26.13.0 and 26.13.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
+The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.6 and 16.5.0 and to the exact Node.js versions 24.22.1, 24.22.3, 26.13.0 and 26.13.1 on the build machine. The next release adds Next.js 16.5.1 and Node.js 24.24.0 and 26.15.0. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
 
 **For an app that depends on native addons today, use the Node.js target**: `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
 
@@ -220,6 +220,8 @@ These must not survive bundling, because each one is a Function that fails to st
 | -------------------------------------------------------- | ---------------------------------------- |
 | `require("vm")`, `require("node:vm")`, `runInNewContext` | `a use of node:vm survived bundling`     |
 | `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
+
+Only code counts. A page that names one of these in its text or in an example builds. 0.5.0 and earlier refuse it.
 
 Loader hooks usually come from an APM or tracing SDK's Node.js auto-instrumentation. Use its manual or edge-compatible setup in `instrumentation.ts` instead; see [Logs and errors](/docs/develop/observability).
 

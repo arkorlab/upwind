@@ -61,6 +61,7 @@ import {
   answerPartialMiss,
   type PartialFallbackJob as Job,
   partialUpgrade,
+  staticFallback,
   upgradePathname,
   withPartialFallbackUpgrade,
 } from './partial-fallback.ts';
@@ -449,7 +450,9 @@ async function answerFirstRender(
 /**
  * An entry the cache holds no record of, as the request's `onMiss` says: rendered now and kept,
  * and the visitor answered from that render; rendered behind the build's answer; or left to the
- * build. `undefined` leaves the build's answer to the caller — and so does an entry a regeneration
+ * build. A partial fallback's member, and one of a static fallback that would be rendered now, are
+ * answered with the build's fallback and completed behind it instead (`answerPartialMiss`).
+ * `undefined` leaves the build's answer to the caller — and so does an entry a regeneration
  * of this request has already had (`once`), or one found dynamic here at a miss lately, which the
  * caller renders as the request came (`foundDynamic`).
  */
@@ -459,10 +462,12 @@ async function answerMiss(
   want: Want,
   once: boolean,
 ): Promise<Response | undefined> {
-  if (once && partialUpgrade(job)) {
-    return answerPartialMiss(job, source, want, (reason, base) => scheduleJob(job, reason, base));
-  }
   const onMiss = missedBy(job, source);
+  if (once && (partialUpgrade(job) || (onMiss === 'render' && (await staticFallback(job, want))))) {
+    const schedule = (reason: AttemptReason, base: string | null) => scheduleJob(job, reason, base);
+    const fallback = await answerPartialMiss(job, source, want, schedule);
+    if (fallback !== undefined) return fallback;
+  }
   if (once && onMiss === 'behind' && source.pagesFallback === true) {
     return loadingFallbackResponse(job, source, () => {
       scheduleJob(job, 'miss', null);

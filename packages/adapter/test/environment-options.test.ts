@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { environmentOptions } from '../src/environment-options.ts';
 
-const MIB = 1024 * 1024;
+const KIB = 1024;
+const MIB = KIB * KIB;
 const HOST = '/project/.upwind/deploy/cache-host.mjs';
-/** What a build beside a named host leaves to its reader unless told otherwise. */
-const OVER_LIMIT = { minBytes: MIB, maxBytes: 32 * MIB, when: 'over-limit' };
+/** What a build beside a named host may leave to its reader unless told otherwise. */
+const OVER_LIMIT = { minBytes: 16 * KIB, maxBytes: 32 * MIB, when: 'over-limit' };
 
 describe("the default export's options", () => {
   afterEach(() => {

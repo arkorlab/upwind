@@ -1,6 +1,7 @@
 import { type ForwardingContext, HOP_BY_HOP_HEADERS } from '@stayingupwind/core/request';
 import { describe, expect, it } from 'vitest';
 
+import { layConfiguredOver } from '../src/handlers/configured-headers.ts';
 import { mergeScopedMiddlewareHeaders } from '../src/handlers/responses.ts';
 
 const SCOPE: ForwardingContext = {
@@ -19,7 +20,7 @@ describe('middleware Connection options', () => {
       added.append('set-cookie', 'one=1; Domain=.example.test; Path=/');
       const original = [...added];
 
-      mergeScopedMiddlewareHeaders(target, added, SCOPE);
+      mergeScopedMiddlewareHeaders(target, added, SCOPE, 'ahead');
 
       expect(target.get(name)).toBeNull();
       expect(target.get('x-visible')).toBe('middleware');
@@ -41,7 +42,7 @@ describe('middleware Connection options', () => {
     added.append('set-cookie', 'two=2; Path=/other');
     const original = [...added];
 
-    mergeScopedMiddlewareHeaders(target, added, SCOPE);
+    mergeScopedMiddlewareHeaders(target, added, SCOPE, 'ahead');
 
     expect({
       internal: target.get('x-internal'),
@@ -64,7 +65,7 @@ describe('middleware Connection options', () => {
     const added = new Headers({ connection: 'Set-Cookie', 'x-visible': 'allowed' });
     added.append('set-cookie', 'hop=1; Path=/');
 
-    mergeScopedMiddlewareHeaders(target, added, SCOPE);
+    mergeScopedMiddlewareHeaders(target, added, SCOPE, 'ahead');
 
     expect(target.getSetCookie()).toStrictEqual([BASE_COOKIE]);
     expect(target.get('x-visible')).toBe('allowed');
@@ -77,13 +78,59 @@ describe('middleware Connection options', () => {
     added.append('set-cookie', 'one=1; Domain=.example.test; Path=/');
     added.append('set-cookie', 'two=2; Path=/other');
 
-    mergeScopedMiddlewareHeaders(target, added, SCOPE);
+    mergeScopedMiddlewareHeaders(target, added, SCOPE, 'ahead');
 
     expect(target.get('x-internal')).toBe('ordinary');
     expect(target.getSetCookie()).toStrictEqual([
       BASE_COOKIE,
       'one=1; Path=/',
       'two=2; Path=/other',
+    ]);
+  });
+});
+
+/**
+ * Next.js's router sets the `Link` it collected — a middleware's, a `next.config` rule's — before
+ * the page renders, and the page appends its own preloads after it (`router-server.ts`,
+ * `app-page-runtime.ts`): both go out, routing's first (`proxy-link-header-cache-revalidation`).
+ */
+describe('a Link routing set, on an answer with preloads of its own', () => {
+  const PRELOAD = '</_next/static/media/font.woff2>; rel=preload; as="font"; crossorigin=""';
+  const ALTERNATE =
+    '</ru>; rel="alternate"; hreflang="ru", </>; rel="alternate"; hreflang="x-default"';
+
+  it('puts the middleware’s ahead of the answer’s, and its other fields over the answer’s', () => {
+    const target = new Headers({ link: PRELOAD, 'x-visible': 'base' });
+
+    mergeScopedMiddlewareHeaders(
+      target,
+      new Headers({ link: ALTERNATE, 'x-visible': 'middleware' }),
+      SCOPE,
+      'ahead',
+    );
+
+    expect([target.get('link'), target.get('x-visible')]).toStrictEqual([
+      `${ALTERNATE}, ${PRELOAD}`,
+      'middleware',
+    ]);
+  });
+
+  it('puts a rule the Function left to the edge ahead of the answer’s, as the runtime lays one', () => {
+    const answer = new Response('<html></html>', {
+      headers: { link: PRELOAD, 'x-visible': 'base' },
+    });
+    const headers = new Headers(answer.headers);
+
+    layConfiguredOver(
+      headers,
+      { headers: { link: ALTERNATE, 'x-visible': 'configured' }, conditioned: false },
+      answer,
+      { forwarding: SCOPE, request: { method: 'GET' } },
+    );
+
+    expect([headers.get('link'), headers.get('x-visible')]).toStrictEqual([
+      `${ALTERNATE}, ${PRELOAD}`,
+      'configured',
     ]);
   });
 });

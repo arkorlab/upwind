@@ -1,6 +1,6 @@
 import { classifyImageRequest } from '@stayingupwind/core/images';
 import type { AppRuntime, ProjectManifest } from '@stayingupwind/core/manifest';
-import { classifyStaticFile } from '@stayingupwind/core/request';
+import { classifyStaticFile, isWebSocketUpgrade } from '@stayingupwind/core/request';
 
 import { routeHostedImage } from './handlers/hosted-image.ts';
 import { routeHostedStaticFile } from './handlers/hosted-static-file.ts';
@@ -16,6 +16,12 @@ import type { EdgeContext, StaticFileContext } from './strategies/context.ts';
  * are all about documents — and the application's Worker cannot answer either: it does not carry
  * its `_next/` files, and it has no image optimizer. An application whose scripts, styles and
  * images cannot load is not being proxied transparently.
+ *
+ * A request for an upgrade (`isWebSocketUpgrade`) is the application's, as no file or image answers
+ * one — but for an image of a deployment that declares a gate, which is answered as any read of the
+ * optimizer's path is, the upgrade left unmade. The optimizer upgrades nothing, and the Function's
+ * own would fetch the image's source with no gate known, where the edge refuses one of a gated
+ * route (`gatedSourceRefusal`).
  */
 
 export interface HostedFirstInput {
@@ -41,12 +47,18 @@ export function hostedFirst(input: HostedFirstInput): Promise<Response> | undefi
   if (manifest === undefined || input.app === undefined) {
     return undefined;
   }
-  const file = classifyStaticFile({
-    method: request.method,
-    url,
-    manifest,
-    deployment: manifest.deployment,
-  });
+  const upgrade = isWebSocketUpgrade(request);
+  if (upgrade && manifest.gates === undefined) {
+    return undefined;
+  }
+  const file = upgrade
+    ? undefined
+    : classifyStaticFile({
+        method: request.method,
+        url,
+        manifest,
+        deployment: manifest.deployment,
+      });
   if (file?.kind === STATIC_FILE_CLASS) {
     return routeHostedStaticFile({
       request,

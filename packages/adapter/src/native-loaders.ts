@@ -14,7 +14,7 @@ import { nodeGypPrebuild } from './native-prebuilds.ts';
  * error; both select from `build/Release` alone.
  */
 const FIXTURE_BINDINGS: ReadonlySet<string> = new Set([
-  // As 16.5.0 publishes it.
+  // As 16.5.0 and 16.5.1 publish it.
   'd8b0867382e70b5f2e9e6b279e1c403138f0e801',
   // As 16.4.3 to 16.4.6 publish it.
   'fd4a2e414af0b19ae18ef43baed3eaa37a918db5',

@@ -4,7 +4,7 @@ import path from 'node:path';
 
 /** A published Next.js release whose native sources the SDK qualifies, by their exact bytes. */
 export interface NativeNextRelease {
-  readonly version: '16.4.3' | '16.4.4' | '16.4.5' | '16.4.6' | '16.5.0';
+  readonly version: '16.4.3' | '16.4.4' | '16.4.5' | '16.4.6' | '16.5.0' | '16.5.1';
   /** The published `package.json`, by its exact bytes. */
   readonly packageJsonSha256: string;
   /**
@@ -63,6 +63,18 @@ const SOURCES_16_4 = [
   'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1',
 ] as const;
 
+/** The `LATER_PATHS` bytes 16.5.0 and 16.5.1 publish. */
+const SOURCES_16_5 = [
+  '6d33d27a41c5984c2268e1f22d280415f25286529a8a3ee978b44ca759ae73e7',
+  '2f7ebf3a38e316737a2858e6f975ce5509ca9c89314b5b3ad45c3ff6d0e0bda6',
+  'a7071389606aca50db97afd855c3161581a7f88ede49c8a24c0cc0fd85c63437',
+  '6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7',
+  'fa2e00630daaf8a90edb9396b2a84ebb8d432f51fdb6ed7c791bda832601d9fe',
+  '2fd926a8718e82fa3757fa04e8dd943ab3def8bdd682f7521460809f4ed2ca5f',
+  '9abbc6fbbd7ca1071e3b1cf50b92ac5e385bc8616b7db10cd3f2feb971cf815c',
+  'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945',
+] as const;
+
 function defineRelease(
   version: NativeNextRelease['version'],
   packageJsonSha256: string,
@@ -86,10 +98,11 @@ function defineRelease(
   });
 }
 
-// Exact published next@16.4.3 to next@16.4.6 and next@16.5.0 sources, from their
+// Exact published next@16.4.3 to next@16.4.6, next@16.5.0 and next@16.5.1 sources, from their
 // integrity-verified registry packages. 16.4.5 publishes the Pages runtimes as 16.4.4 does, and
 // 16.4.6 publishes the page template and the Pages runtimes as 16.4.5 does. 16.5.0 publishes every
-// one of them anew.
+// one of them anew. 16.5.1 publishes every one as 16.5.0 does but the four App Router page
+// runtimes, whose only change is the version string each embeds twice.
 export const NATIVE_NEXT_RELEASES: readonly NativeNextRelease[] = Object.freeze([
   defineRelease('16.4.3', 'b67bad7944d603b27dd2d2719b57203fd3b3e5c147b2efa6dea5ceb135274caf', [
     '0a6a5c726f95e2df2600b2fd6d71e37fd72f936f8f4dc5b94fa38d40fcd62a6b',
@@ -169,16 +182,27 @@ export const NATIVE_NEXT_RELEASES: readonly NativeNextRelease[] = Object.freeze(
       'bb28310e986afbb83eb95963d0959e6cfb37514839692b2d82e9d8f33015ac1c',
       'cb11b7ae8e9f874f631ab721f0011fb9d79f00705dc85bf2e97b3f8c56e77368',
     ],
+    SOURCES_16_5,
+  ),
+  defineRelease(
+    '16.5.1',
+    'f1ffcd62e448a0394080a030dd1dd26af46a23be34ec16bc180be46d2ac2ba2f',
     [
-      '6d33d27a41c5984c2268e1f22d280415f25286529a8a3ee978b44ca759ae73e7',
-      '2f7ebf3a38e316737a2858e6f975ce5509ca9c89314b5b3ad45c3ff6d0e0bda6',
-      'a7071389606aca50db97afd855c3161581a7f88ede49c8a24c0cc0fd85c63437',
-      '6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7',
-      'fa2e00630daaf8a90edb9396b2a84ebb8d432f51fdb6ed7c791bda832601d9fe',
-      '2fd926a8718e82fa3757fa04e8dd943ab3def8bdd682f7521460809f4ed2ca5f',
-      '9abbc6fbbd7ca1071e3b1cf50b92ac5e385bc8616b7db10cd3f2feb971cf815c',
-      'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945',
+      'c66a5ed99109b1613495f5cddd57610c31df2d33df20faddd61106ae987111fe',
+      '756243392d4faf1196a4cddf26f6f4e2316a88684ce8ae1af241eb0a79674eef',
+      '0fee49c1bcb63bcee5b88f49890843a244ce8bfe150ff24d09cd7bad404b78fe',
+      '7049436ac3ef33c79881efa3a84e83cf205d052e27e044874b2702bc44c2bccb',
+      '495102fc380cf1483abff1ce0a4fb1e3d9b7e793a890b4e5a316e97b34e886cf',
+      'e332e859f0632fe1784f5990127266abbb99842509ec1ad6c08501e772c934da',
+      '6eed82c96a6b377e56f68bf3bc12bbf8f046a5096396a11e415d71cc1af0d3e6',
+      '6f76795f1efd4bf7e066d3a1ec9385bec4195524069359e397635408bec2afd5',
+      'e50cf329aaeca33b9b970ef4bedfb6c7879f189c6ccd161740a9870614e019a5',
+      '6e0a21d75632b6c035711339a974f5f8ca6663b5de6becd7219ed9d5432c9795',
+      '9613f12904a20b86489ea73b011b4b40985b2a6c90353f39108169ab596c122f',
+      'bb28310e986afbb83eb95963d0959e6cfb37514839692b2d82e9d8f33015ac1c',
+      'cb11b7ae8e9f874f631ab721f0011fb9d79f00705dc85bf2e97b3f8c56e77368',
     ],
+    SOURCES_16_5,
   ),
 ]);
 

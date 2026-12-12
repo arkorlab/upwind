@@ -8,8 +8,10 @@
  * rather than taken for the same thing.
  */
 
-import { NEXT_16_5_0, readingsAt1650 } from './reviewed-16-5-0.ts';
+import { NEXT_16_5_0, NEXT_16_5_1, readingsAt165 } from './reviewed-16-5.ts';
+import { FETCHED_AGAIN_16_4 } from './reviewed-app-static.ts';
 import { IMAGE_CDN_16_4_5 } from './reviewed-images.ts';
+import { GOOGLE_TAG_MANAGER } from './reviewed-third-parties.ts';
 import {
   anyOf,
   headerMissing,
@@ -96,10 +98,6 @@ const TRACE_RECORD = 'instrumentation-registered-per-function';
 const ENCODING_RECORD = 'prerender-encoding';
 const PREVIEW_RECORD = 'preview-mode-on-nodejs-26';
 
-/** `app-static`'s cases that fetch the same URL with new tags, shared by its custom-handler suite. */
-const NEW_TAGS = 'app-dir static/dynamic handling new tags have been specified on subsequent fetch';
-/** A run of the two pages said to differ, which answered the same (`app-static.test.ts`). */
-const SAME_VALUE = 'expect(received).not.toBe(expected)';
 /** How `skip-trailing-slash-redirect`'s App Router half fails: its pages 404, or are never linked. */
 const APP_PAGE_NOT_FOUND = inOrder(
   'Expected: 200',
@@ -448,19 +446,7 @@ const AT_16_4_3: readonly Group[] = [
       ],
     },
   },
-  {
-    reading: 'vercel',
-    record: 'a-fetch-keyed-by-its-tags',
-    symptom: inOrder(SAME_VALUE, 'app-static.test.ts:167:'),
-    cases: {
-      'test/e2e/app-dir/app-static/app-static.test.ts': [
-        `${NEW_TAGS} should not fetch from memory cache`,
-      ],
-      'test/e2e/app-dir/app-static/app-static-custom-handler.test.ts': [
-        `${NEW_TAGS} should not fetch from memory cache`,
-      ],
-    },
-  },
+  ...FETCHED_AGAIN_16_4,
   {
     reading: 'vercel',
     record: 'the-_rsc-redirect-outside-minimal-mode',
@@ -514,16 +500,6 @@ const AT_16_4_3: readonly Group[] = [
       },
     };
   }),
-  {
-    reading: 'environment',
-    record: 'a-cache-handler-of-the-applications-own',
-    symptom: inOrder(SAME_VALUE, 'app-static.test.ts:189:'),
-    cases: {
-      'test/e2e/app-dir/app-static/app-static-custom-handler.test.ts': [
-        `${NEW_TAGS} should not fetch from memory cache after revalidateTag is used`,
-      ],
-    },
-  },
 ];
 
 function entriesOf(next: ReviewedCase['next'], groups: readonly Group[]): readonly ReviewedCase[] {
@@ -548,9 +524,10 @@ const AT_16_4_4: readonly Group[] = AT_16_4_3.filter(({ record }) => record !== 
 /**
  * The readings of 16.4.4, read again at 16.4.5 (`REVIEWED.md`): of their suites, 16.4.5 changes only
  * partial-fallback-shell-upgrade's, by a case added after the lines its reading records.
- * The image CDN readings are new to 16.4.5 and hold only on the observed Node.js 24 lane.
+ * The image CDN readings are new to 16.4.5 and hold only on the observed Node.js 24 lane. Google's
+ * tag manager came later, from outside: the suite passed at 16.4.5 until Google changed its answer.
  */
-const AT_16_4_5: readonly Group[] = [...AT_16_4_4, ...IMAGE_CDN_16_4_5];
+const AT_16_4_5: readonly Group[] = [...AT_16_4_4, ...IMAGE_CDN_16_4_5, ...GOOGLE_TAG_MANAGER];
 
 /**
  * The readings of 16.4.5, read again at 16.4.6 (`REVIEWED.md`): 16.4.6 changes none of their suites.
@@ -575,6 +552,7 @@ export const REVIEWED: readonly ReviewedCase[] = [
     { version: '16.4.6', commit: '54b876b6b161b0ecda19562eb264bec637e60d6d' },
     AT_16_4_6,
   ),
-  // The readings of 16.4.5 whose suites 16.5.0 leaves as they were, and what 16.5.0 adds.
-  ...entriesOf(NEXT_16_5_0, readingsAt1650(AT_16_4_5)),
+  // One record for both: 16.5.1 changes none of the suites read.
+  ...entriesOf(NEXT_16_5_0, readingsAt165(AT_16_4_5)),
+  ...entriesOf(NEXT_16_5_1, readingsAt165(AT_16_4_5)),
 ];

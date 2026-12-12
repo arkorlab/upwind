@@ -18,6 +18,31 @@ const IDS = ['@scope/linked-one-1111111111111111', '@scope/linked-two-2222222222
 const roots: string[] = [];
 const runtimes: Miniflare[] = [];
 
+async function disposed(): Promise<void> {
+  for (const runtime of runtimes.splice(0)) await runtime.dispose();
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+}
+
+/** The modules a project under `root` carries for the names `ids`, each read back. */
+async function carried(root: string, ids: readonly string[]) {
+  const result = await bundleLinkedExternals({
+    projectDir: root,
+    files: [],
+    distDir: path.join(root, '.next'),
+    workDir: root,
+    kind: 'app',
+    ids,
+  });
+  assert.ok(result !== undefined);
+  const files = await Promise.all(
+    result.modules.map(async (module) => {
+      const contents = await readFile(module.file, 'utf8');
+      return { ...module, contents };
+    }),
+  );
+  return files;
+}
+
 async function emitted() {
   const root = await mkdtemp(path.join(tmpdir(), 'upwind-linked-urls-'));
   roots.push(root);
@@ -48,33 +73,17 @@ module.exports = { marker: basename('/linked/ready'), filename: __filename, dirn
       "export { marker, filename, dirname, bound, url as sharedUrl } from '../../shared.mjs'; export const url = import.meta.url;",
     );
   }
-  const result = await bundleLinkedExternals({
-    projectDir: root,
-    files: [],
-    distDir,
-    workDir: root,
-    kind: 'app',
-    ids: IDS,
-  });
-  assert.ok(result !== undefined);
-  const files = await Promise.all(
-    result.modules.map(async (module) => {
-      const contents = await readFile(module.file, 'utf8');
-      return { ...module, contents };
-    }),
-  );
-  return files;
+  return carried(root, IDS);
 }
 
-type Emitted = Awaited<ReturnType<typeof emitted>>;
+type Emitted = Awaited<ReturnType<typeof carried>>;
 
-async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown> {
+/** What `fetch` answers, run as the body of a Worker's handler beside the carried modules. */
+async function served(files: Emitted, withFallback: boolean, fetch: string): Promise<unknown> {
   const source = `export default {
     async fetch() {
       try {
-        const first = await import(${JSON.stringify(`./${IDS[0]}`)});
-        const second = await import(${JSON.stringify(`./${IDS[1]}`)});
-        return Response.json([first, second]);
+        ${fetch}
       } catch (error) {
         return Response.json({ error: error?.code });
       }
@@ -113,11 +122,23 @@ async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown>
   return value;
 }
 
+/** The specifier a Worker's main module imports the carried module `name` by. */
+function specifierOf(name: string | undefined): string {
+  return JSON.stringify(`./${String(name)}`);
+}
+
+async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown> {
+  return served(
+    files,
+    withFallback,
+    `const first = await import(${specifierOf(IDS[0])});
+    const second = await import(${specifierOf(IDS[1])});
+    return Response.json([first, second]);`,
+  );
+}
+
 describe('linked external module URLs', () => {
-  afterEach(async () => {
-    for (const runtime of runtimes.splice(0)) await runtime.dispose();
-    for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-  });
+  afterEach(disposed);
 
   it('loads scoped entries and their shared require helper under the legacy Worker registry', async () => {
     const files = await emitted();
@@ -154,18 +175,28 @@ describe('linked external module URLs', () => {
 
   it('preserves native module URLs when Node supplies them', async () => {
     const files = await emitted();
+    // Each module at the path its name makes, as a registry that supplies URLs holds them.
+    const named = await mkdtemp(path.join(tmpdir(), 'upwind-linked-named-'));
+    roots.push(named);
+    await writeFile(path.join(named, 'package.json'), '{"type":"module"}');
+    for (const file of files) {
+      const target = path.join(named, file.name);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, file.contents);
+    }
     const first = files.find((file) => file.name === IDS[0]);
     const shared = files.find((file) => file.name.startsWith('__linked/'));
     assert.ok(first !== undefined && shared !== undefined);
-    const nativeUrl = pathToFileURL(first.file).href;
+    const sharedFile = path.join(named, shared.name);
+    const nativeUrl = pathToFileURL(path.join(named, first.name)).href;
     const loaded: unknown = await import(nativeUrl);
 
     expect(loaded).toMatchObject({
       marker: 'ready',
-      filename: shared.file,
-      dirname: path.dirname(shared.file),
+      filename: sharedFile,
+      dirname: path.dirname(sharedFile),
       bound: { filename: 'local-file', dirname: 'local-dir' },
-      sharedUrl: pathToFileURL(shared.file).href,
+      sharedUrl: pathToFileURL(sharedFile).href,
       url: nativeUrl,
     });
   });
@@ -191,6 +222,54 @@ describe('linked external module URLs', () => {
       expect(state.meta).toStrictEqual({ url: expected, filename: `/bundle/${name}`, dirname });
     },
   );
+});
+
+/** A package a chunk imports whole and by a subpath, as `shiki` and `shiki/core` are imported. */
+const WHOLE = 'subpath-package-3333333333333333';
+
+async function wholeAndSubpath(): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), 'upwind-linked-subpath-'));
+  roots.push(root);
+  const directory = path.join(root, '.next', 'node_modules', WHOLE);
+  await mkdir(path.join(root, '.next', 'server', 'chunks'), { recursive: true });
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    path.join(directory, 'package.json'),
+    JSON.stringify({
+      name: 'subpath-package',
+      type: 'module',
+      exports: { '.': './index.js', './core': './core.js' },
+    }),
+  );
+  await writeFile(path.join(directory, 'core.js'), "export const state = { from: 'core' };");
+  await writeFile(
+    path.join(directory, 'index.js'),
+    "export { state } from './core.js'; export const whole = true;",
+  );
+  return root;
+}
+
+describe('a package imported whole and by a subpath', () => {
+  afterEach(disposed);
+
+  it('is carried under both names, one module named as the other one’s directory', async () => {
+    const names = [WHOLE, `${WHOLE}/core`];
+    const files = await carried(await wholeAndSubpath(), names);
+
+    expect(files.map((file) => file.name).toSorted((a, b) => a.localeCompare(b))).toStrictEqual(
+      names,
+    );
+    // Each name loads, and the two share the one instance of the module they both hold.
+    await expect(
+      served(
+        files,
+        true,
+        `const whole = await import(${specifierOf(names[0])});
+        const core = await import(${specifierOf(names[1])});
+        return Response.json({ whole: whole.whole, state: core.state, shared: whole.state === core.state });`,
+      ),
+    ).resolves.toStrictEqual({ whole: true, state: { from: 'core' }, shared: true });
+  }, 20_000);
 });
 
 /**

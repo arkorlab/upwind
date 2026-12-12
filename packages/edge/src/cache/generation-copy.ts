@@ -5,6 +5,7 @@ import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { CacheBody, type RecordBytes } from './cache-body.ts';
 import { copyRegistration, type CopyRegistration } from './record-copy-retention.ts';
+import { trackTieredCompetitor } from './tiered-budget.ts';
 
 /**
  * A data center's copy of a delivery record, kept in the Cache API beside KV.
@@ -127,7 +128,7 @@ async function matchCopy(
 }
 
 async function matchStamps(edge: EdgeContext, recordKey: string): Promise<CopyStamps | undefined> {
-  const stamped = await matchStamped(edge, recordKey);
+  const stamped = await trackTieredCompetitor(edge.ctx, matchStamped(edge, recordKey));
   if (stamped === undefined) {
     return undefined;
   }
@@ -196,7 +197,7 @@ export async function readCopy(
   try {
     signal?.throwIfAborted();
     const copy = await withDeadline(
-      matchCopy(edge, recordKey, reading, bounded?.maximum),
+      trackTieredCompetitor(edge.ctx, matchCopy(edge, recordKey, reading, bounded?.maximum)),
       COPY_READ_BUDGET_MS,
       'record copy read',
     );

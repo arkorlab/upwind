@@ -12,7 +12,13 @@ import type { CacheBindings } from '../bindings.ts';
 import { meterRead } from '../gateway/read-data.ts';
 import { scopeRetired } from '../gateway/retirement.ts';
 import { isScopeId } from '../scope-id.ts';
+import type { RecordCopyOwner } from '../scope/record-copy-purges.ts';
 import { scopeStub } from '../scope/stub.ts';
+
+interface RecordTarget extends RecordCopyOwner {
+  readonly scopeId: string;
+  readonly entryId: string;
+}
 
 /**
  * The authority as an edge in front of a host's Functions asks it over a service binding: where a
@@ -56,6 +62,26 @@ export function cacheSignals(authority: AuthorityHost): CacheSignalsClass {
       );
       if (record !== undefined) meterRead(authority, scopeId, record.byteLength);
       return record;
+    }
+
+    async currentPublishedRevision(
+      target: RecordTarget | null | undefined,
+    ): Promise<number | undefined> {
+      if (
+        target === undefined ||
+        target === null ||
+        typeof target.scopeId !== 'string' ||
+        !isScopeId(target.scopeId) ||
+        typeof target.entryId !== 'string' ||
+        !isId(ENTRY_ID_PREFIX, target.entryId) ||
+        typeof target.projectId !== 'string' ||
+        typeof target.deploymentId !== 'string'
+      )
+        return undefined;
+      return scopeStub(this.env, target.scopeId, authority.locationHint).currentPublishedRevision(
+        target.entryId,
+        target,
+      );
     }
 
     async confirmRecordCopy(scopeId: string, entryId: string, revision: number): Promise<boolean> {
@@ -111,6 +137,7 @@ export type CacheSignalsClass = new (
 
 /** What an edge may ask of the authority (`cacheSignals`). */
 export interface CacheSignals {
+  currentPublishedRevision(target: RecordTarget): Promise<number | undefined>;
   confirmRecordCopy(scopeId: string, entryId: string, revision: number): Promise<boolean>;
   scopeSignals(scopeId: string, since: number | null): Promise<ScopeSignals>;
   currentRecord(

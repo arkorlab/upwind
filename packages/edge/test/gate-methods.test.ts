@@ -1,3 +1,4 @@
+import type { ImagesConfig } from '@stayingupwind/core/images';
 import { EDGE_DEBUG_HEADER } from '@stayingupwind/core/request';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
 import {
@@ -31,7 +32,8 @@ import { navigation, pprDocument, seedSite, type SiteOptions } from './helpers/s
  * form's, an `OPTIONS` — asked of the route's gate before the Function sees it (`handlers/gate.ts`),
  * with a probe that carries none of its body (`handlers/gate-probe.ts`): handed on whole where the
  * gate passes it, answered with the gate's own answer where it says anything else, and answered 503
- * where the gate cannot say, or answers with a shell no such request is served.
+ * where the gate cannot say, or answers with a shell no such request is served. A request at the
+ * image optimizer's path by such a method is one too.
  */
 
 const POST = '/posts/[slug]';
@@ -482,5 +484,151 @@ describe('a request of another method no gate is asked about', () => {
       ['POST', '/posts/abc'],
     ]);
     expect(dispatched[0]?.body).toStrictEqual(concatBytes([...PIECES]));
+  });
+});
+
+const ALL = '/[...all]';
+const ALL_PATTERN = '^/(?<all>.+?)(?:/)?$';
+const IMAGES: ImagesConfig = {
+  path: '/_next/image',
+  basePath: '',
+  dangerouslyAllowLocalIP: false,
+  sizes: [64],
+  qualities: [75],
+  formats: ['image/webp'],
+  minimumCacheTTL: 60,
+  maximumRedirects: 2,
+  maximumResponseBody: 1_000_000,
+  remotePatterns: [],
+  domains: [],
+  localPatterns: [{ pathname: '^.*$', search: '' }],
+  dangerouslyAllowSVG: false,
+  contentSecurityPolicy: "script-src 'none'; frame-src 'none'; sandbox;",
+  contentDispositionType: 'attachment',
+};
+/** An optimizer `next/image` asks at a path of the application's own choosing. */
+const ADVERTISED: ImagesConfig = { ...IMAGES, path: '/media/image' };
+/** Every path the optimizer answers at, by both spellings of one trailing slash. */
+const OPTIMIZER_PATHS = [
+  ['Next.js’s own path', '/_next/image', IMAGES],
+  ['Next.js’s own path, behind a slash', '/_next/image/', IMAGES],
+  ['Next.js’s own path, another advertised', '/_next/image', ADVERTISED],
+  ['Next.js’s own path behind a slash, another advertised', '/_next/image/', ADVERTISED],
+  ['the advertised path', '/media/image', ADVERTISED],
+  ['the advertised path, behind a slash', '/media/image/', ADVERTISED],
+] as const;
+/** An image request for a source no configuration allows, which the optimizer refuses in its words. */
+const REFUSED_SOURCE = '?url=ftp%3A%2F%2Fimages.example%2Fa.png&w=64&q=75';
+const REFUSED_BODY = '"url" parameter is invalid';
+
+/** A catch-all at the root, gated or not, beside an optimizer: it matches the optimizer's paths. */
+function caughtAll(images: ImagesConfig, gated: boolean): Omit<SiteOptions, 'document'> {
+  return {
+    pathname: ALL,
+    images,
+    dynamicRoutes: [{ sourceRegex: ALL_PATTERN, route: ALL, ...(gated && { gated: ALL }) }],
+    ...(gated && { gates: { [ALL]: GATE }, gatedPathnames: { [ALL]: ALL } }),
+  };
+}
+
+/** A request at `path` as an `<img>` makes one, or as `init` says. */
+function imageRequest(path: string, init: RequestInit = {}): IncomingRequest {
+  return new Request(`https://site.example${path}`, init) as IncomingRequest;
+}
+
+/**
+ * The image optimizer's paths, under a catch-all that matches them. What the edge answers there
+ * itself — a read — is the optimizer's, with no gate asked. Anything else is the Function's to
+ * answer, whose router may find the catch-all for it, one built before it knew a path as the
+ * optimizer's among them: so it is of the catch-all's gate first, as at any other path.
+ */
+describe('a request at the image optimizer’s path', () => {
+  it.each(OPTIMIZER_PATHS)(
+    'is the gate’s of the route it may land on, by another method: %s',
+    async (_, path, images) => {
+      const { gates, asked } = gatesAnswering(() => new Response('revoked', { status: 403 }));
+      const request = imageRequest(`${path}${REFUSED_SOURCE}`, { method: 'POST', body: 'form' });
+
+      const { response, dispatched } = await routed(request, hostWith(gates), {
+        site: caughtAll(images, true),
+      });
+
+      expect({
+        status: response.status,
+        routes: asked.map(({ headers }) => headers.get(GATE_ROUTE_HEADER)),
+        methods: asked.map(({ headers }) => headers.get(GATE_METHOD_HEADER)),
+        dispatched,
+      }).toStrictEqual({ status: 403, routes: [ALL], methods: ['POST'], dispatched: [] });
+    },
+  );
+
+  it.each(OPTIMIZER_PATHS)(
+    'is the optimizer’s by a read, an upgrade among them, and no gate’s: %s',
+    async (_, path, images) => {
+      const { gates, asked } = gatesAnswering(() => new Response('revoked', { status: 403 }));
+      const host = hostWith(gates);
+      const site = caughtAll(images, true);
+      const answers = [
+        await routed(imageRequest(`${path}${REFUSED_SOURCE}`), host, { site }),
+        await routed(
+          imageRequest(`${path}${REFUSED_SOURCE}`, { headers: { upgrade: 'websocket' } }),
+          host,
+          { site },
+        ),
+      ];
+
+      expect(
+        answers.map(({ response, body, dispatched }) => [response.status, body, dispatched]),
+      ).toStrictEqual([
+        [400, REFUSED_BODY, []],
+        [400, REFUSED_BODY, []],
+      ]);
+      expect(asked).toStrictEqual([]);
+    },
+  );
+
+  /**
+   * The Function's own optimizer knows no gate, and would fetch the source: the edge refuses one of
+   * a gated route whatever the request asks to be upgraded to.
+   */
+  it('is refused a gated route’s answer as its source, asking for an upgrade or not', async () => {
+    const { gates, asked } = gatesAnswering(() => passing());
+    const path = '/_next/image?url=%2Fposts%2Fabc&w=64&q=75';
+    const site = { ...GATED, images: IMAGES };
+    const answers = [
+      await routed(imageRequest(path), hostWith(gates), { site }),
+      await routed(imageRequest(path, { headers: { upgrade: 'websocket' } }), hostWith(gates), {
+        site,
+      }),
+    ];
+
+    const refused = 'error;reason=image-source-gated';
+
+    expect(answers.map(({ response }) => response.headers.get(EDGE_DEBUG_HEADER))).toStrictEqual([
+      refused,
+      refused,
+    ]);
+    expect(answers.map(({ response }) => response.status)).toStrictEqual([400, 400]);
+    expect(answers.flatMap(({ dispatched }) => dispatched)).toStrictEqual([]);
+    expect(asked).toStrictEqual([]);
+  });
+
+  /** Of a deployment that declares no gate, the Function answers what the edge does not, as ever. */
+  it.each([
+    ['another method', 'POST', {}],
+    ['an upgrade', 'GET', { upgrade: 'websocket' }],
+  ])('is the Function’s by %s where no gate is declared', async (_, method, headers) => {
+    const { gates, asked } = gatesAnswering(() => new Response('revoked', { status: 403 }));
+    const request = imageRequest(`/_next/image${REFUSED_SOURCE}`, { method, headers });
+
+    const { body, dispatched } = await routed(request, hostWith(gates), {
+      site: caughtAll(IMAGES, false),
+    });
+
+    expect(body).toBe('from the Function');
+    expect(dispatched.map((handed) => [handed.method, handed.pathname])).toStrictEqual([
+      [method, '/_next/image'],
+    ]);
+    expect(asked).toStrictEqual([]);
   });
 });

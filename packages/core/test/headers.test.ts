@@ -134,6 +134,10 @@ describe('sanitizePassthroughHeaders', () => {
     'x-next-revalidated-tags',
     'x-next-revalidate-tag-token',
     'x-next-cache-tags',
+    'x-next-resume-state-length',
+    'x-next-prelude-metadata',
+    'x-next-internal-go-token',
+    'x-next-internal-go-rewrite-host',
     'x-upwind-gate-verified',
     'x-upwind-gate-capture',
   ])('strips client-supplied internal header %s before forwarding', (name) => {
@@ -146,6 +150,18 @@ describe('sanitizePassthroughHeaders', () => {
     expect(continuation.has(name)).toBe(false);
     expect(passthrough.get('x-app-custom')).toBe('kept');
     expect(handedOnAsSent(name)).toBe(false);
+  });
+
+  /**
+   * An application's own header that begins as Next.js's do, which `next start` hands its handlers
+   * as the client sent it (`rsc-basic` sends `x-next-test-client`).
+   */
+  it('hands on an x-next- header Next.js does not name for itself', () => {
+    const incoming = new Headers({ 'x-next-test-client': 'test-util' });
+
+    expect(sanitizePassthroughHeaders(incoming, ctx).get('x-next-test-client')).toBe('test-util');
+    expect(sanitizeContinuationHeaders(incoming, ctx).get('x-next-test-client')).toBe('test-util');
+    expect(handedOnAsSent('x-next-test-client')).toBe(true);
   });
 
   /**
