@@ -1,3 +1,4 @@
+import { renderForVisitor, type Want } from './answers.ts';
 import { type CurrentLookup, lateGeneration } from './cache/current.ts';
 import { renderRequest } from './generation-answers.ts';
 import type { GenerationSource } from './generation-source.ts';
@@ -37,16 +38,19 @@ export function lateLookup(job: Job, first: CurrentLookup): Promise<CurrentLooku
   if (first.kind !== 'unavailable' || !invalidatedSinceDeployed(job)) {
     return undefined;
   }
-  return lateGeneration(job.runtime, job.target.descriptor, first, job.input.waitUntil);
+  return lateGeneration(job.runtime, first);
 }
 
 /**
  * The answer to a request whose record did not come even within the longer wait (`lateLookup`),
- * where the entry's own build output would answer it (`onMiss: 'build'`): the request rendered as
- * it came, and said to be a render at a miss (`x-nextjs-cache: MISS`). `undefined` leaves any other
- * entry to the caller as before: one rendered at a miss is rendered there already (`onRenderLeft`),
- * and one answered with its class's fallback is answered with what Next.js answers a member it has
- * not made yet with.
+ * where the entry's own build output would answer it (`onMiss: 'build'`): the entry rendered for
+ * the visitor as a regeneration would make it, and the representation they asked for answered from
+ * that render (`renderForVisitor`) — the document completed for them, the payload, the one segment
+ * a prefetch asked for — or, where the render turns out dynamic here, the request rendered as it
+ * came (`renderRequest`); said to be a render at a miss either way (`x-nextjs-cache: MISS`).
+ * `undefined` leaves any other entry to the caller as before: one rendered at a miss is rendered
+ * there already (`onRenderLeft`), and one answered with its class's fallback is answered with what
+ * Next.js answers a member it has not made yet with.
  *
  * Next.js renders a page whose cache entry it cannot read, and one whose tags were expired, in
  * front of the response (`ResponseCache.handleGet`); it never answers with an entry older than the
@@ -57,9 +61,12 @@ export function lateLookup(job: Job, first: CurrentLookup): Promise<CurrentLooku
 export async function renderedForLateRecord(
   job: Job,
   source: GenerationSource,
+  want: Want,
 ): Promise<Response | undefined> {
   if (source.onMiss !== 'build') {
     return undefined;
   }
-  return answeredAtMiss(await renderRequest(job, source.url));
+  const rendered =
+    (await renderForVisitor(job.input, job.target, want)) ?? (await renderRequest(job, source.url));
+  return answeredAtMiss(rendered);
 }

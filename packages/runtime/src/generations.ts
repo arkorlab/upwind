@@ -526,7 +526,7 @@ export async function serveFromGeneration(
   if (lookup.kind === 'none') return answerMiss(job, source, want, once);
   if (lookup.kind === 'unavailable') {
     const answered = await answerUnavailable(job, lookup, { source, want, once });
-    return answered ?? (late === undefined ? undefined : renderedForLateRecord(job, source));
+    return answered ?? (late === undefined ? undefined : renderedForLateRecord(job, source, want));
   }
   const { pack, validity } = lookup.current;
   if (validity === 'expired') {

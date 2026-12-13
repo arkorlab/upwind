@@ -4,9 +4,10 @@ import { SCOPE_REVISION_HEADER } from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { AppModule, NodeHandler } from '../src/app-module.ts';
+import type { CacheHost } from '../src/cache/host.ts';
 import { type CacheRuntime, createCacheRuntime } from '../src/cache/runtime.ts';
 import { handleRequest } from '../src/handle.ts';
-import { invokeNodeHandler } from '../src/node-bridge.ts';
+import { type InvokeInput, invokeNodeHandler } from '../src/node-bridge.ts';
 import { getStore, type Store } from '../src/store.ts';
 import { type FakeAuthority, fakeAuthority } from './authority.ts';
 
@@ -144,13 +145,16 @@ interface Deployment {
  * The deployment after its page was revalidated and regenerated: the record names the generation
  * the regeneration made, stored with its payload and its route tree, and is read as `answer` says.
  */
-async function regenerated(answer: RecordAnswer): Promise<Deployment> {
+async function regenerated(
+  answer: RecordAnswer,
+  { revalidate = 900, newerNever = false, movedRevision = false } = {},
+): Promise<Deployment> {
   const authority = fakeAuthority(SCOPE);
   await authority.record(
     ENTRY,
     {
-      cacheTimestamp: T0 - 1000,
-      policy: policyFromCacheControl({ revalidate: 900, expire: 31_536_000 }),
+      cacheTimestamp: T0 - 10_000,
+      policy: policyFromCacheControl({ revalidate, expire: 31_536_000 }),
       status: 200,
       headers: { 'content-type': 'text/html; charset=utf-8' },
       tags: [],
@@ -164,7 +168,14 @@ async function regenerated(answer: RecordAnswer): Promise<Deployment> {
   );
   let answered = false;
   const fetchImpl = async (request: Request): Promise<Response> => {
-    if (!new URL(request.url).pathname.endsWith('/record')) {
+    const { pathname } = new URL(request.url);
+    if (movedRevision && pathname.endsWith('/tags/delta')) {
+      return Response.json({
+        ok: true,
+        result: { revision: 7, floor: 0, truncated: false, tags: [] },
+      });
+    }
+    if (!pathname.endsWith('/record')) {
       return authority.fetchImpl(request);
     }
     if (answer === 'never') {
@@ -188,11 +199,37 @@ async function regenerated(answer: RecordAnswer): Promise<Deployment> {
     answered = true;
     return authority.fetchImpl(request);
   };
-  const runtime = createCacheRuntime({ env: ENV, now: () => T0, fetchImpl });
-  if (runtime === undefined) {
+  const created = createCacheRuntime({ env: ENV, now: () => T0, fetchImpl });
+  if (created === undefined) {
     throw new Error('the runtime was not configured');
   }
+  // A host that keeps a copy nearer than its read, and is never done looking for a later one in it.
+  const runtime = newerNever ? lookingForever(created) : created;
+  if (movedRevision) {
+    // Brought up to where the scope stands: a revision its seed and commits moved, and no tag.
+    await runtime.tags.sync(runtime.host, T0, { force: true });
+  }
   return { runtime, authority, answered: () => answered };
+}
+
+/** A host's look for a later record than the one read, never answered. */
+function neverNewer(): Promise<undefined> {
+  return new Promise<undefined>(() => {
+    // What asks for it gives up on its own deadline.
+  });
+}
+
+/** `runtime`, its host asked for a later record than the one read, and never answering. */
+function lookingForever(runtime: CacheRuntime): CacheRuntime {
+  const readNewerRecord: CacheHost['readNewerRecord'] = neverNewer;
+  const host = new Proxy(runtime.host, {
+    get(target, property, receiver) {
+      if (property === 'readNewerRecord') return readNewerRecord;
+      const value: unknown = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+    },
+  });
+  return { ...runtime, host };
 }
 
 async function ask(
@@ -213,9 +250,44 @@ async function ask(
   return { response, tookMs: performance.now() - began, answered: deployed.answered() };
 }
 
-/** A render of the request, a new one each time it is asked for. */
+/** A render of the request, a new one each time it is asked for; dynamic, as a capture finds it. */
 function rendered(): Promise<Response> {
   return Promise.resolve(new Response(RENDERED));
+}
+
+const CAPTURED_SHELL = '<html><body>Static shell</body></html>';
+const CAPTURED_STATE = 'the postponed state the capture left';
+const CAPTURED_TREE = '0:{"tree":{"captured":true}}';
+const RESUMED = 'Caller: first';
+
+/**
+ * The page rendered as a regeneration renders it, captured as Next.js hands its render to its host
+ * (`onCacheEntry`): its shell, the state its request data was left in, its route tree. A render
+ * with no such hook is a visitor's resume of that state.
+ */
+async function capturing(call: InvokeInput): Promise<Response> {
+  const onCacheEntry = call.requestMeta['onCacheEntry'] as
+    | ((entry: unknown, meta: unknown) => Promise<boolean> | boolean)
+    | undefined;
+  if (onCacheEntry === undefined) {
+    return new Response(RESUMED);
+  }
+  await onCacheEntry(
+    {
+      value: {
+        kind: 'APP_PAGE',
+        html: { toUnchunkedString: () => CAPTURED_SHELL },
+        rscData: encoder.encode('0:["captured payload"]'),
+        headers: { 'content-type': 'text/html' },
+        status: 200,
+        postponed: CAPTURED_STATE,
+        segmentData: new Map([['/_tree', encoder.encode(CAPTURED_TREE)]]),
+      },
+      cacheControl: { revalidate: 900, expire: 31_536_000 },
+    },
+    { url: call.url },
+  );
+  return new Response(null);
 }
 
 const DOCUMENT = { accept: 'text/html' };
@@ -278,9 +350,57 @@ describe('a record that came late, where something in the deployment has been in
         expect(tookMs).toBeLessThan(WITHIN_MS);
       }
 
-      expect(vi.mocked(invokeNodeHandler)).toHaveBeenCalledTimes(2);
+      // Each a capture that found the page dynamic here, then the request rendered as it came.
+      expect(vi.mocked(invokeNodeHandler)).toHaveBeenCalledTimes(4);
     },
   );
+
+  it('serves a stale record that came within the second, whatever a later one keeps it waiting for', async () => {
+    // Read at 900 ms: the host's look for a later copy has the 100 ms left of the second, and no more.
+    const deployed = await regenerated({ afterMs: 900 }, { revalidate: 1, newerNever: true });
+
+    const { response, tookMs } = await ask(deployed, { ...INVALIDATED, ...DOCUMENT });
+
+    await expect(response.text()).resolves.toBe(REGENERATED_PAGE);
+    expect(response.headers.get('x-nextjs-cache')).toBe('STALE');
+    expect(tookMs).toBeLessThan(WITHIN_MS);
+    expect(vi.mocked(invokeNodeHandler)).not.toHaveBeenCalled();
+  });
+
+  it('completes the page it renders for the visitor, from the state its capture left', async () => {
+    vi.mocked(invokeNodeHandler).mockImplementation(capturing);
+    const deployed = await regenerated('never');
+
+    const { response } = await ask(deployed, { ...INVALIDATED, ...DOCUMENT });
+    const body = await response.text();
+
+    expect(body).toContain(CAPTURED_SHELL.replace('</body></html>', ''));
+    expect(body).toContain(RESUMED);
+    expect(body).not.toContain('Build-time content');
+    expect(response.headers.get('x-nextjs-cache')).toBe('MISS');
+
+    const resumed = vi
+      .mocked(invokeNodeHandler)
+      .mock.calls.map(([call]) => call.requestMeta['postponed']);
+
+    expect(resumed).toContain(CAPTURED_STATE);
+  });
+
+  it("sends a segment prefetch its segment of the page's render, not a render of the segment", async () => {
+    vi.mocked(invokeNodeHandler).mockImplementation(capturing);
+    const deployed = await regenerated('never');
+
+    const { response } = await ask(deployed, { ...INVALIDATED, ...TREE });
+
+    await expect(response.text()).resolves.toBe(CAPTURED_TREE);
+    expect(response.headers.get('x-nextjs-cache')).toBe('MISS');
+
+    const segmentRenders = vi
+      .mocked(invokeNodeHandler)
+      .mock.calls.filter(([call]) => call.request.headers.has('next-router-segment-prefetch'));
+
+    expect(segmentRenders).toHaveLength(0);
+  });
 
   it('waits a second in all for a read later still, then renders', async () => {
     const deployed = await regenerated({ afterMs: LATER_MS });
@@ -328,6 +448,17 @@ describe('a record that came late, in a deployment nothing was invalidated in', 
       expect(vi.mocked(invokeNodeHandler)).not.toHaveBeenCalled();
     },
   );
+
+  it('is answered from the build at once where the scope moved for a seed or a commit', async () => {
+    const deployed = await regenerated({ afterMs: LATER_MS }, { movedRevision: true });
+
+    const { response, answered } = await ask(deployed, DOCUMENT);
+
+    expect(deployed.runtime.tags.revision).toBe(7);
+    expect(deployed.runtime.tags.knowsOfInvalidation).toBe(false);
+    await expect(response.text()).resolves.toBe(BUILT_PAGE);
+    expect(answered).toBe(false);
+  });
 });
 
 describe('a record that came in time', () => {

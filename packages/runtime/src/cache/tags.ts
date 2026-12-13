@@ -266,7 +266,7 @@ export class TagState {
    * for one that held it would be served stale. A host that says each mark's revision is spared that.
    */
   #mark(value: string, mark: TagMark): void {
-    this.#marked = true;
+    this.#marked ||= mark.staleAt > 0;
     const known = this.#tags.get(value);
     const { revision } = mark;
     if (revision === undefined) {
@@ -428,14 +428,15 @@ export class TagState {
   }
 
   /**
-   * Whether this view knows of an invalidation in the scope at all: it was brought up to a revision
-   * past one (a scope's revision is that of its latest invalidation, 0 for none), told of a mark of
-   * a tag, or made one of its own (`applyLocal`). Never `true` in a scope nothing was invalidated in;
-   * `false` says only that this view has heard of none, which a cold isolate's has not. Asks nothing
-   * of the host.
+   * Whether this view knows of an invalidation in the scope at all: it was told of a tag's mark — a
+   * delta or a read of the tags brings only invalidated ones — or made one of its own
+   * (`applyLocal`). Not by the revision it stands at, which every change the host records moves,
+   * a seed's and a commit's as well. Never `true` in a scope nothing was invalidated in; `false`
+   * says only that this view has heard of none, which a cold isolate's has not. Asks nothing of the
+   * host.
    */
   get knowsOfInvalidation(): boolean {
-    return this.#revision > 0 || this.#marked;
+    return this.#marked;
   }
 
   /**
