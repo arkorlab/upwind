@@ -959,8 +959,10 @@ runtime preserves that length with a `FixedLengthStream` when routing split the 
 middleware. If the server receives a chunked request for a handler class, it reads the chunks
 before invoking the handler and supplies their decoded byte count as `Content-Length`, removing
 `Transfer-Encoding` and `Trailer`. It keeps up to 1 MiB in memory, spills larger bodies to a
-temporary file and answers 413 above 20 MiB. This limit applies only to that replay. WSGI and
-ASGI continue to read chunks as they arrive.
+temporary file and answers 413 above 20 MiB. The server accepts 16 such uploads at once
+(503 when full) and gives each 60 seconds in total to arrive (408 on timeout). These limits
+apply only while receiving chunks for replay. WSGI and ASGI continue to read chunks as they
+arrive.
 
 A connection is closed once it has waited 300 seconds on its client, the time Node.js's own server
 gives a request to arrive, each wait on its own: for the request, for more of its body, or for

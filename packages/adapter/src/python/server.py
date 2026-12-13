@@ -85,6 +85,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import traceback
 import urllib.parse
 from collections.abc import Callable, Iterable, Sequence
@@ -112,6 +113,10 @@ CHUNK = 65536
 # memory and allow up to the larger request size supported by Vercel's Python runtime.
 HANDLER_MEMORY_LIMIT = 1024 * 1024
 HANDLER_BODY_LIMIT = 20 * 1024 * 1024
+# The size bound alone cannot limit the work held by slow or empty uploads. Bound only
+# the server's pre-handler reads, independently of application and fixed-length requests.
+HANDLER_UPLOADS = 16
+HANDLER_UPLOAD_SECONDS = 60.0
 # A request target's characters (RFC 9112): visible ASCII; anything else is percent-encoded.
 TARGET_SAFE = "".join(chr(code) for code in range(0x21, 0x7F))
 
@@ -894,16 +899,7 @@ class Request(http.server.BaseHTTPRequestHandler):
             self.answer(400, b"Bad Request\n")
             return
         with tempfile.SpooledTemporaryFile(max_size=HANDLER_MEMORY_LIMIT) as replay:
-            try:
-                fits = self.body().copy_chunks(replay, HANDLER_BODY_LIMIT)
-            except ValueError:
-                self.answer(400, b"Bad Request\n")
-                return
-            except TimeoutError:
-                self.answer(408, b"Request Timeout\n")
-                return
-            if not fits:
-                self.answer(413, b"Content Too Large\n")
+            if not self.receive_chunks(replay):
                 return
             headers = [
                 (name, value) for name, value in headers
@@ -912,6 +908,31 @@ class Request(http.server.BaseHTTPRequestHandler):
             headers.append(("Content-Length", str(replay.tell())))
             replay.seek(0)
             self.run_handler(cls, url, headers, replay)
+
+    def receive_chunks(self, replay: tempfile.SpooledTemporaryFile[bytes]) -> bool:
+        deadline = self.server.begin_upload(self.connection)
+        if deadline is None:
+            self.answer(503, b"Service Unavailable\n")
+            return False
+        try:
+            fits = self.body().copy_chunks(replay, HANDLER_BODY_LIMIT)
+        except ValueError:
+            # Shutdown of the read side at the deadline also looks like an incomplete chunk.
+            fits = None
+        except TimeoutError:
+            self.answer(408, b"Request Timeout\n")
+            return False
+        finally:
+            self.server.end_upload(self.connection)
+        if time.monotonic() >= deadline:
+            self.answer(408, b"Request Timeout\n")
+        elif fits is None:
+            self.answer(400, b"Bad Request\n")
+        elif not fits:
+            self.answer(413, b"Content Too Large\n")
+        else:
+            return True
+        return False
 
     def run_handler(
         self, cls: type[http.server.BaseHTTPRequestHandler], url: Any, headers: list[tuple[str, str]], body: HandlerBody
@@ -1200,11 +1221,35 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.condition = threading.Condition()
         self.active = 0
         self.draining = False
+        self.uploads: dict[socket.socket, float] = {}
 
     def server_close(self) -> None:
         super().server_close()
         if self.finder in sys.meta_path:
             sys.meta_path.remove(self.finder)
+
+    def begin_upload(self, connection: socket.socket) -> float | None:
+        with self.condition:
+            if len(self.uploads) >= HANDLER_UPLOADS:
+                return None
+            deadline = time.monotonic() + HANDLER_UPLOAD_SECONDS
+            self.uploads[connection] = deadline
+            return deadline
+
+    def end_upload(self, connection: socket.socket) -> None:
+        with self.condition:
+            del self.uploads[connection]
+
+    def service_actions(self) -> None:
+        # The existing serve_forever loop checks at least every poll interval. Wake even a
+        # readline waiting for the rest of a chunk header, leaving the socket open for a 408.
+        if self.uploads:
+            with self.condition:
+                now = time.monotonic()
+                for connection, deadline in self.uploads.items():
+                    if now >= deadline:
+                        with contextlib.suppress(OSError):
+                            connection.shutdown(socket.SHUT_RD)
 
     def begin(self) -> bool:
         with self.condition:

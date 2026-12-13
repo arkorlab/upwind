@@ -1038,6 +1038,39 @@ class ServerTest(unittest.TestCase):
                         response.begin()
                         self.assertEqual(response.status, 400)
 
+    def test_limits_concurrent_chunked_uploads_only(self) -> None:
+        limit = server.HANDLER_UPLOADS
+        server.HANDLER_UPLOADS = 1
+        try:
+            with self.held_request("/api/handler", b"Transfer-Encoding: chunked\r\n\r\n") as pending:
+                until = time.monotonic() + 5
+                while not self.instance.uploads:
+                    if time.monotonic() >= until:
+                        self.fail("handler upload never started")
+                    time.sleep(0.01)
+                self.assertEqual(self.request("POST", "/x", entry="/api/handler", body=iter([b"a"]))[0], 503)
+                self.assertEqual(self.request("POST", "/x", entry="/api/handler", body=b"a")[0], 201)
+                pending.sendall(b"0\r\n\r\n")
+                with http.client.HTTPResponse(pending) as response:
+                    response.begin()
+                    self.assertEqual(response.status, 201)
+            self.assertEqual(self.request("POST", "/x", entry="/api/handler", body=iter([b"a"]))[0], 201)
+        finally:
+            server.HANDLER_UPLOADS = limit
+
+    def test_chunked_upload_deadline_interrupts_an_incomplete_line(self) -> None:
+        seconds = server.HANDLER_UPLOAD_SECONDS
+        server.HANDLER_UPLOAD_SECONDS = 0.1
+        try:
+            with self.held_request("/api/handler", b"Transfer-Encoding: chunked\r\n\r\n1\r\na\r\n2") as pending:
+                pending.settimeout(5)
+                with http.client.HTTPResponse(pending) as response:
+                    response.begin()
+                    self.assertEqual(response.status, 408)
+            self.assertFalse(self.instance.uploads)
+        finally:
+            server.HANDLER_UPLOAD_SECONDS = seconds
+
     def test_bounds_the_body_buffered_for_a_handler(self) -> None:
         limit = server.HANDLER_BODY_LIMIT
         server.HANDLER_BODY_LIMIT = 4
