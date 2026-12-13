@@ -326,53 +326,62 @@ async function slowHintedVisit(other?: Promise<void>) {
   return { test, kv, old, visit, ctx };
 }
 
+const TIER_DECISIONS = ['hit', 'verification-failed', 'miss', 'size', 'kv-first'] as const;
+
+async function sampleTierRace(result: (typeof TIER_DECISIONS)[number]) {
+  const test = await tierFixture();
+  const trace = vi.fn();
+  const edge = { ...test.edge, runtime: { ...test.edge.runtime, traceDocumentRecord: trace } };
+  const pending = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+  streamReads().mockReturnValue(pending.promise);
+  const tier = Promise.withResolvers<Awaited<ReturnType<typeof test.read>>>();
+  const original = test.read.getMockImplementation()!;
+
+  test.read.mockImplementationOnce(() => {
+    test.entered.resolve(undefined);
+
+    if (result === 'kv-first') return tier.promise;
+    if (result === 'miss') return Promise.resolve(undefined);
+    if (result === 'size')
+      return Promise.resolve({
+        bytes: new ArrayBuffer(MAX_TIERED_RECORD_BYTES + 1),
+        revision: 3,
+        until: NOW + 1000,
+      });
+    return original();
+  });
+
+  if (result === 'verification-failed') test.currentPublishedRevision.mockResolvedValueOnce(4);
+
+  const read = startRecordRead(edge, KEY, test.settings, undefined);
+  read.sample!.routed('selected');
+  read.tiered!.selected('/', new AbortController().signal, undefined);
+
+  await test.entered.promise;
+
+  if (result === 'hit') await read.load;
+  else if (result !== 'kv-first') await vi.waitUntil(() => read.tiered!.signal.aborted);
+  pending.resolve(new Response(test.recordCopy.bytes).body);
+  await read.load;
+  tier.resolve(await original());
+  await waitOnExecutionContext(edge.ctx);
+  return trace;
+}
+
 describe('tiered document records', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it.each(['hit', 'verification-failed', 'miss', 'size', 'kv-first'] as const)(
-    'records the sampled tier decision for %s',
-    async (result) => {
-      const test = await tierFixture();
-      const trace = vi.fn();
-      const edge = { ...test.edge, runtime: { ...test.edge.runtime, traceDocumentRecord: trace } };
-      const pending = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
-      streamReads().mockReturnValue(pending.promise);
-      const tier = Promise.withResolvers<Awaited<ReturnType<typeof test.read>>>();
-      const original = test.read.getMockImplementation()!;
-      test.read.mockImplementationOnce(() => {
-        test.entered.resolve(undefined);
-        if (result === 'kv-first') return tier.promise;
-        if (result === 'miss') return Promise.resolve(undefined);
-        if (result === 'size')
-          return Promise.resolve({
-            bytes: new ArrayBuffer(MAX_TIERED_RECORD_BYTES + 1),
-            revision: 3,
-            until: NOW + 1000,
-          });
-        return original();
-      });
-      if (result === 'verification-failed') test.currentPublishedRevision.mockResolvedValueOnce(4);
+  it.each(TIER_DECISIONS)('records the sampled tier decision for %s', async (result) => {
+    const trace = await sampleTierRace(result);
 
-      const read = startRecordRead(edge, KEY, test.settings, undefined);
-      read.sample!.routed('selected');
-      read.tiered!.selected('/', new AbortController().signal, undefined);
-      await test.entered.promise;
-      if (result === 'hit') await read.load;
-      else if (result !== 'kv-first') await vi.waitUntil(() => read.tiered!.signal.aborted);
-      pending.resolve(new Response(test.recordCopy.bytes).body);
-      await read.load;
-      tier.resolve(await original());
-      await waitOnExecutionContext(edge.ctx);
-
-      expect(trace).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          source: result === 'hit' ? 'tiered-cache' : 'kv',
-          tieredOutcome: result === 'size' ? 'skipped' : result,
-          ...(result === 'size' && { tieredSkipReason: 'size' }),
-        }),
-      );
-    },
-  );
+    expect(trace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        source: result === 'hit' ? 'tiered-cache' : 'kv',
+        tieredOutcome: result === 'size' ? 'skipped' : result,
+        ...(result === 'size' && { tieredSkipReason: 'size' }),
+      }),
+    );
+  });
 
   it.each(['extended', 'standard', 'private navigation'])(
     'primes from the actual document delivery only for an eligible %s visit',
@@ -556,15 +565,17 @@ describe('tiered document records', () => {
         'set-cookie': cookie,
         'x-middleware-set-cookie': cookie,
       };
-      const test = negotiatingMiddleware(base, (script) =>
-        Promise.resolve(
+      const test = negotiatingMiddleware(base, (script) => {
+        return Promise.resolve(
           script === 'negotiation-middleware'
             ? new Response(null, { headers })
             : htmlResponse(base.document.suffix),
-        ),
-      );
+        );
+      });
       const kv = holdKv();
+
       test.read.mockResolvedValueOnce({ bytes: shell.bytes, revision: 3, until: NOW + 1000 });
+
       const hint = await settledPrediction(base.recordCopy.bytes);
       const visit = serveHintedTier(test, hint, createExecutionContext());
       try {
@@ -586,8 +597,8 @@ describe('tiered document records', () => {
   );
 
   it('refuses a complete tier response when middleware sets a cookie', async () => {
-    const test = negotiatingMiddleware(await tierFixture(), () =>
-      Promise.resolve(
+    const test = negotiatingMiddleware(await tierFixture(), () => {
+      return Promise.resolve(
         new Response(null, {
           headers: {
             'x-middleware-next': '1',
@@ -595,18 +606,22 @@ describe('tiered document records', () => {
             'cache-control': 'private, no-store',
           },
         }),
-      ),
-    );
+      );
+    });
     const kv = holdKv();
     const visit = serveHintedTier(test, await settledPrediction(null), createExecutionContext());
+
     await test.entered.promise;
+
     kv.pending.resolve(test.recordCopy.bytes);
     const response = await visit.response;
 
     expect(response.headers.get('x-arkor-edge')).not.toContain('tiered-cache');
     expect(response.headers.get('set-cookie')).toBe('choice=en');
+
     await response.text();
     await waitOnExecutionContext(visit.edge.ctx);
+
     expect(test.fill).not.toHaveBeenCalled();
   });
 
@@ -621,13 +636,13 @@ describe('tiered document records', () => {
     },
     { 'x-middleware-rewrite': '/?lang=en' },
   ] satisfies Record<string, string>[])('does not share a refused route %j', async (extra) => {
-    const test = negotiatingMiddleware(await tierFixture(), (script) =>
-      Promise.resolve(
+    const test = negotiatingMiddleware(await tierFixture(), (script) => {
+      return Promise.resolve(
         script === 'negotiation-middleware'
           ? new Response(null, { headers: { 'x-middleware-next': '1', ...extra } })
           : htmlResponse('ordinary response'),
-      ),
-    );
+      );
+    });
     const kv = holdKv();
     const visit = serveHintedTier(test, await settledPrediction(null), createExecutionContext());
     await kv.entered.promise;

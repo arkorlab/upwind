@@ -210,7 +210,7 @@ export class TieredDocumentRead {
     if (decoded.kind !== 'ok') return;
     const { pack } = decoded;
     const { header } = pack;
-    if (this.#selected?.shellOnly && !resumablePack(pack)) return;
+    if (this.#selected?.shellOnly === true && !resumablePack(pack)) return;
     const until = publicDocumentRecordDeadline(pack, edge.runtime.now());
     if (
       until === undefined ||
@@ -256,6 +256,13 @@ export class TieredDocumentRead {
     }
   }
 
+  #hasCapacity(edge: EdgeContext, route: Routed, sample?: DocumentRecordSample): boolean {
+    if (this.signal.aborted || route.signal.aborted) return false;
+    if (!abandoned.has(edge.ctx) && !keptReadsOut(edge.ctx, this.signal)) return true;
+    sample?.tierSkipped('capacity');
+    return false;
+  }
+
   selected(
     pathname: string,
     signal: AbortSignal,
@@ -278,13 +285,6 @@ export class TieredDocumentRead {
     this.#ordinary?.resolve(false);
     this.#route.resolve(undefined);
     this.#controller.abort();
-  }
-
-  #hasCapacity(edge: EdgeContext, route: Routed, sample?: DocumentRecordSample): boolean {
-    if (this.signal.aborted || route.signal.aborted) return false;
-    if (!abandoned.has(edge.ctx) && !keptReadsOut(edge.ctx, this.signal)) return true;
-    sample?.tierSkipped('capacity');
-    return false;
   }
 
   async candidate(

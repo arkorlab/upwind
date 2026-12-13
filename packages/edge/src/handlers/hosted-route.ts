@@ -148,7 +148,7 @@ function matchesPrefix(pathname: string, prefix: string): boolean {
 function prefixFor(manifest: ProjectManifest, pathname: string) {
   const single = manifest.documentRewriteHint;
   if (single !== undefined) return matchesPrefix(pathname, single.fromPrefix) ? single : undefined;
-  if (manifest.documentRewriteHints === undefined) return undefined;
+  if (manifest.documentRewriteHints === undefined) return;
   let best: ProjectManifest['documentRewriteHint'];
   for (const hint of manifest.documentRewriteHints) {
     if (

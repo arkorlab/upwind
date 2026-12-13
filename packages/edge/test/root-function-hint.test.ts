@@ -24,6 +24,18 @@ async function splitSite() {
   return { manifest, pointer: { ...site.pointer, app } };
 }
 
+function rootRequest(language: string, router: boolean) {
+  const request = navigation('/?page=1', {
+    headers: { accept: 'text/html', cookie: `locale=${language}` },
+  });
+  if (router) request.headers.set('next-router-state-tree', 'tree');
+  else {
+    request.headers.delete('sec-fetch-dest');
+    request.headers.delete('sec-fetch-mode');
+  }
+  return request;
+}
+
 describe('root rewrite placement', () => {
   it.each([
     { language: 'en', router: false },
@@ -34,14 +46,7 @@ describe('root rewrite placement', () => {
     'sends the original $language request to one Worker (router=$router)',
     async ({ language, router }) => {
       const { manifest, pointer } = await splitSite();
-      const request = navigation('/?page=1', {
-        headers: { accept: 'text/html', cookie: `locale=${language}` },
-      });
-      if (router) request.headers.set('next-router-state-tree', 'tree');
-      else {
-        request.headers.delete('sec-fetch-dest');
-        request.headers.delete('sec-fetch-mode');
-      }
+      const request = rootRequest(language, router);
       const calls: string[] = [];
       const runtime = standaloneRuntime(env, {
         dispatchApp: (worker, forwarded) => {

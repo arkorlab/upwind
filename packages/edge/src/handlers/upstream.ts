@@ -32,14 +32,16 @@ export {
   type Dispatched,
 } from './app-dispatch.ts';
 
+const FETCH_DEST_HEADER = 'sec-fetch-dest';
+
 /** A router-marked navigation still belongs to the application. Only its placement is predicted. */
 function rootNavigation(reason: string | undefined, headers: Headers, url: URL): boolean {
-  if (reason === 'sec-fetch-dest') {
-    return !headers.has('sec-fetch-dest') && !headers.has('sec-fetch-mode');
+  if (reason === FETCH_DEST_HEADER) {
+    return !headers.has(FETCH_DEST_HEADER) && !headers.has('sec-fetch-mode');
   }
   return (
     reason === 'router-header' &&
-    headers.get('sec-fetch-dest') === 'document' &&
+    headers.get(FETCH_DEST_HEADER) === 'document' &&
     headers.get('sec-fetch-mode') === 'navigate' &&
     headers.get(RSC_HEADER) !== '1' &&
     !headers.has(NEXT_ACTION_HEADER) &&

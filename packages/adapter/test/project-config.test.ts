@@ -184,10 +184,12 @@ describe('readProjectConfig', () => {
   });
 
   it('reads up to sixteen distinct document prefixes from project config', async () => {
-    const documentRewriteHints = Array.from({ length: 16 }, (_, i) => ({
-      fromPrefix: `/topic-${i}`,
-      toPrefix: `/en/topic-${i}`,
-    }));
+    const documentRewriteHints = Array.from({ length: 16 }, (_, i) => {
+      return {
+        fromPrefix: `/topic-${i}`,
+        toPrefix: `/en/topic-${i}`,
+      };
+    });
     const file = 'upwind.json';
     const dir = projectWith(file, { documentRewriteHints });
 

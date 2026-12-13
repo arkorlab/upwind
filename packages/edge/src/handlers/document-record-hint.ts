@@ -125,7 +125,7 @@ function middlewareAdmission(
   const cookie = headers.has('set-cookie');
   const shell =
     selected && cookie && entry.cache?.kind === 'app-page' && entry.cache.delivery === 'resume';
-  if ((middleware.setCookie !== undefined || cookie) && !shell) return 'private';
+  if (!shell && (cookie || middleware.setCookie !== undefined)) return 'private';
   if (!staticPageHeadersAllowSharing(selected ? selectedHeaders(headers, shell) : headers))
     return 'headers';
   return shell ? 'shell' : 'public';
@@ -146,9 +146,9 @@ export function recordAdmission(
   )
     return 'route';
   if (
-    !staticPageHeadersAllowSharing(Object.entries(entry.headers)) ||
     rules === undefined ||
     rules.conditioned ||
+    !staticPageHeadersAllowSharing(Object.entries(entry.headers)) ||
     !staticPageHeadersAllowSharing(Object.entries(rules.headers))
   )
     return 'headers';

@@ -24,22 +24,6 @@ export class DocumentRecordSample {
   #tiered = false;
   #tieredOutcome: DocumentRecordTiming['tieredOutcome'];
   #tieredSkip: DocumentRecordTiming['tieredSkipReason'];
-
-  tierRefused(bytes: number | undefined): void {
-    if (bytes === undefined) this.tierResult('miss');
-    else if (bytes > MAX_TIERED_RECORD_BYTES) this.tierSkipped('size');
-    else this.tierResult('verification-failed');
-  }
-
-  tierSkipped(reason: NonNullable<DocumentRecordTiming['tieredSkipReason']>): void {
-    if (this.#tieredOutcome !== undefined) return;
-    this.#tieredSkip = reason;
-    this.#tieredOutcome = 'skipped';
-  }
-
-  tierResult(outcome: Exclude<DocumentRecordTiming['tieredOutcome'], 'skipped' | undefined>): void {
-    this.#tieredOutcome ??= outcome;
-  }
   #bytes = 0;
 
   constructor(now: () => number, report: (timing: DocumentRecordTiming) => void) {
@@ -64,7 +48,6 @@ export class DocumentRecordSample {
     if (this.#tiered && this.#tieredOutcome === undefined) {
       if (this.#abandoned) this.tierSkipped('abandoned');
       else if (this.#source === 'cache-api') this.tierSkipped('local-hit');
-      else if (this.#source === 'tiered-cache') this.tierResult('hit');
       else this.tierResult('kv-first');
     }
     const start = this.#firstByteAt;
@@ -126,6 +109,22 @@ export class DocumentRecordSample {
       },
     });
     return new Response(body).arrayBuffer();
+  }
+
+  tierRefused(bytes: number | undefined): void {
+    if (bytes === undefined) this.tierResult('miss');
+    else if (bytes > MAX_TIERED_RECORD_BYTES) this.tierSkipped('size');
+    else this.tierResult('verification-failed');
+  }
+
+  tierSkipped(reason: NonNullable<DocumentRecordTiming['tieredSkipReason']>): void {
+    if (this.#tieredOutcome !== undefined) return;
+    this.#tieredSkip = reason;
+    this.#tieredOutcome = 'skipped';
+  }
+
+  tierResult(outcome: Exclude<DocumentRecordTiming['tieredOutcome'], 'skipped' | undefined>): void {
+    this.#tieredOutcome ??= outcome;
   }
 
   async read(kv: KVNamespace, key: string, cacheTtl: number): Promise<ArrayBuffer | null> {

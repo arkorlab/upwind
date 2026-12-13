@@ -53,13 +53,12 @@ async function fixture(
     pathname: target,
   });
   const entry = site.manifest.routes[target]!;
+  const prefixHints = documentRewriteHints
+    ? { documentRewriteHints }
+    : { documentRewriteHint: PREFIX };
   const manifest = {
     ...site.manifest,
-    ...(source === '/'
-      ? { rootRewriteHint: target }
-      : documentRewriteHints
-        ? { documentRewriteHints }
-        : { documentRewriteHint: PREFIX }),
+    ...(source === '/' ? { rootRewriteHint: target } : prefixHints),
     middleware: { matchers: [{ sourceRegex: '^/.*$' }] },
     cache: { scopeId: SCOPE, keySchemaVersion: 1 as const },
     routes: {
@@ -232,6 +231,7 @@ describe('a declared document rewrite can start a record read beside middleware'
         hints,
       );
       const decision = Promise.withResolvers<Response>();
+
       test.middleware.mockReturnValue(decision.promise);
 
       const serving = test.serve();
@@ -247,6 +247,7 @@ describe('a declared document rewrite can start a record read beside middleware'
       expect(response.status).toBe(307);
       expect(test.reads).toHaveBeenCalledTimes(1);
       expect(test.shell).not.toHaveBeenCalled();
+
       await waitOnExecutionContext(test.ctx);
     },
   );
