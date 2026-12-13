@@ -365,13 +365,15 @@ async function routeAndServe(
     dropHandlerBody();
     return undecodedResponse(routed.resolvedHeaders);
   }
+  const bodySplit = bodies.handler !== request.body;
   const forwarded: RoutedInput = {
     ...input,
+    bodySplit,
     request: new Request(request, {
       headers: trace.requestHeaders ?? requestHeaders,
       // The handler's side of a body split for the middleware; one never split goes on as the
       // request's own, which the request hands over as it is copied.
-      ...(bodies.handler !== request.body && { body: bodies.handler, duplex: 'half' }),
+      ...(bodySplit && { body: bodies.handler, duplex: 'half' }),
     }),
     // What this routing came to, each set whatever the input said: a request routed within another
     // — an image's source — is not the outer one's, and its middleware may not have run for it.

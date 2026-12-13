@@ -953,6 +953,17 @@ could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, o
 holds a character Latin-1 lacks, or
 a status whose code is not three digits or whose reason could end the status line (a line break or
 another control character but a tab).
+
+For a handler class, a request with a known length streams straight through. On Workers, the
+runtime preserves that length with a `FixedLengthStream` when routing split the body for
+middleware. If the server receives a chunked request for a handler class, it reads the chunks
+before invoking the handler and supplies their decoded byte count as `Content-Length`, removing
+`Transfer-Encoding` and `Trailer`. It keeps up to 1 MiB in memory, spills larger bodies to a
+temporary file and answers 413 above 20 MiB. The server accepts 16 such uploads at once
+(503 when full) and gives each 60 seconds in total to arrive (408 on timeout). These limits
+apply only while receiving chunks for replay. WSGI and ASGI continue to read chunks as they
+arrive.
+
 A connection is closed once it has waited 300 seconds on its client, the time Node.js's own server
 gives a request to arrive, each wait on its own: for the request, for more of its body, or for
 room to write more of the response, so that a client reading a large response slowly gets all of
