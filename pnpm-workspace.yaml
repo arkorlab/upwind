@@ -63,11 +63,11 @@ catalog:
   # nothing of it reaches a Function.
   jsonc-parser: 3.3.1
   knip: 6.45.1
-  # The workerd `upwind dev` and `upwind build` bind a project's local storage to. Follow the
-  # registry's `beta` channel for v5: `latest` still names v4, whose workerd is from July and older
-  # than the compatibility date a Function is built against (`FUNCTION_COMPATIBILITY_DATE` in
-  # `@stayingupwind/adapter`). Keep this aligned with the version Wrangler uses.
-  miniflare: 5.20261110.2-beta
+  # The workerd `upwind dev` and `upwind build` bind a project's local storage to. v5 is `latest`
+  # now; v4's workerd was older than the compatibility date a Function is built against
+  # (`FUNCTION_COMPATIBILITY_DATE` in `@stayingupwind/adapter`). Keep this aligned with the version
+  # Wrangler uses.
+  miniflare: 5.20261208.1
   next: 16.5.1
   # A whole output chunk's syntax tree, handed over in a buffer rather than as one JSON string
   # (`chunk-ast.ts` in `@stayingupwind/adapter`). Build-time only. The version rolldown parses
@@ -78,7 +78,7 @@ catalog:
   smol-toml: 1.9.1
   # The Public Suffix List, by which `local:check` refuses a cookie for a domain no site holds.
   tldts: 7.5.2
-  wrangler: 4.161.0
+  wrangler: 4.173.1
   typescript: 6.0.3
   typescript-eslint: 8.72.2
   # The suites of the packages that have them, run by one root runner (`vitest.config.ts`), and the
@@ -135,8 +135,9 @@ overrides:
   # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f: Windows command and argument
   # injection, through eslint and the tools that spawn with it. 7.1.2 is the first to fix all three.
   'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
-  # GHSA-37g9-w4hg-h9qr: Miniflare pins `ws` 8.21.0 exactly, and its unbounded pong replies are a
-  # memory-exhaustion DoS. The catalog's own pin covers only the packages that name it directly.
+  # GHSA-37g9-w4hg-h9qr: Miniflare before 5.20261208 pins `ws` 8.21.0 exactly, and its unbounded
+  # pong replies are a memory-exhaustion DoS. The catalog's Miniflare is past that; the one
+  # `@cloudflare/vitest-plugin` brings to the suites is not.
   'ws@>=8.0.0 <8.23.1': 8.23.1
   # GHSA-v775-f652-7rv6 and GHSA-c8pq-854x-25q2: Engine.IO's two DoS advisories, reached through
   # `socket.io`, which the SDK's suites run.
