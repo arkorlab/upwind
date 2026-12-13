@@ -72,6 +72,7 @@ import {
   ownerOfResolved,
   withoutPlacementHeaders,
 } from './placement.ts';
+import { pythonUploadLength } from './python-route.ts';
 import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
@@ -425,7 +426,8 @@ async function serveLanded(
   };
   const owner = ownerOfResolved(store, routed.resolved);
   if (owner !== undefined) {
-    return misdirected(owner, forwarded.request.body, handOffOf(routed, landing.changes));
+    const length = pythonUploadLength(forwarded, store, routed.resolved);
+    return misdirected(owner, forwarded.request.body, handOffOf(routed, landing.changes, length));
   }
   const answer = await answerResolved(forwarded, store, url, routed);
   // An image whose source another Function holds: the image request goes there, routed as it was,
@@ -495,7 +497,8 @@ async function serveHandedOff(
     routedHeaders(input.request, url, store.manifest.config.basePath),
     handOff,
   );
-  const forwarded: RoutedInput = { ...input, request: new Request(input.request, { headers }) };
+  const request = new Request(input.request, { headers });
+  const forwarded: RoutedInput = { ...input, request, handedOffBodyLength: handOff.bodyLength };
   return answerResolved(forwarded, store, url, {
     resolved,
     image: handOff.image === true,

@@ -1,8 +1,14 @@
-import { FUNCTION_HEADER, MISDIRECTED_STATUS, publishFunctionEnv } from '@stayingupwind/core/paas';
+import {
+  FUNCTION_HEADER,
+  MISDIRECTED_STATUS,
+  publishFunctionEnv,
+  ROUTED_HEADER,
+} from '@stayingupwind/core/paas';
 import { PYTHON_BINDING, PYTHON_ENTRY_HEADER } from '@stayingupwind/core/paas/python';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { WebHandler } from '../src/app-module.ts';
 import { handleRequest } from '../src/handle.ts';
 import { getStore, routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
 
@@ -45,7 +51,7 @@ function deployment(placed = false): Store {
         { sourceRegex: `^${COMPUTE}(?:/)?$`, headers: { 'x-rule': 'compute' } },
         { sourceRegex: '^/moved(?:/)?$', headers: { Location: COMPUTE }, status: 308 },
       ],
-      middlewareMatchers: [],
+      middlewareMatchers: [{ sourceRegex: '^/run$' }],
       beforeFiles: [{ sourceRegex: '^/legacy/compute(?:/)?$', destination: COMPUTE }],
       afterFiles: [],
       dynamicRoutes: [],
@@ -81,15 +87,57 @@ function deployment(placed = false): Store {
   } as unknown as Store;
 }
 
-function handle(path: string, init?: RequestInit): Promise<Response> {
+function handle(path: string, init?: RequestInit, middleware?: WebHandler): Promise<Response> {
   return handleRequest({
-    app: { entries: {} },
+    app: {
+      entries: middleware === undefined ? {} : { [MIDDLEWARE]: () => ({ handler: middleware }) },
+    },
     edge: { entries: {} },
     request: new Request(`https://app.test${path}`, init),
     waitUntil: () => {
       // Nothing is scheduled for these requests.
     },
   });
+}
+
+/** A rewrite on app-2 sends the body through a 421 before app dispatches it to Python. */
+async function handOffUpload(init: RequestInit): Promise<Response> {
+  vi.mocked(getStore).mockReturnValue(deployment(true));
+  vi.stubGlobal('__ARKOR_FUNCTION_NAME__', 'app-2');
+  const rewrite = () => {
+    return Promise.resolve(
+      new Response(null, {
+        headers: {
+          'x-middleware-rewrite': `https://app.test${COMPUTE}`,
+          'x-middleware-override-headers': 'content-length, x-flag',
+          'x-middleware-request-content-length': '1',
+          'x-middleware-request-x-flag': 'changed',
+        },
+      }),
+    );
+  };
+  const response = await handle('/run', init, rewrite);
+
+  expect(response.status).toBe(MISDIRECTED_STATUS);
+  expect(response.headers.get(FUNCTION_HEADER)).toBe('app');
+
+  const headers = new Headers({ [ROUTED_HEADER]: response.headers.get(ROUTED_HEADER) ?? '' });
+  // The returned stream can reach the owner without a native length or a Content-Length.
+  vi.stubGlobal('__ARKOR_FUNCTION_NAME__', 'app');
+  const next = { method: 'POST', headers, body: response.body, duplex: 'half' };
+  return handle('/run', next);
+}
+
+function recordLengths(): number[] {
+  const lengths: number[] = [];
+  class Fixed extends TransformStream<Uint8Array, Uint8Array> {
+    constructor(length: number) {
+      super();
+      lengths.push(length);
+    }
+  }
+  vi.stubGlobal('FixedLengthStream', Fixed);
+  return lengths;
 }
 
 /** Whether headers carry one of the platform's marks, which a Python Function is never handed. */
@@ -142,15 +190,8 @@ describe('a route a Python Function answers', () => {
     vi.clearAllMocks();
   });
 
-  it('streams a split upload at its original length before all the bytes arrive', async () => {
-    const lengths: number[] = [];
-    class Fixed extends TransformStream<Uint8Array, Uint8Array> {
-      constructor(length: number) {
-        super();
-        lengths.push(length);
-      }
-    }
-    vi.stubGlobal('FixedLengthStream', Fixed);
+  it.each(['local', 'handed-off'])('streams %s uploads at their original length', async (path) => {
+    const lengths = recordLengths();
     const upload = new TransformStream<Uint8Array, Uint8Array>();
     const writer = upload.writable.getWriter();
     const first = Promise.withResolvers<string>();
@@ -169,21 +210,13 @@ describe('a route a Python Function answers', () => {
       body: upload.readable,
       duplex: 'half',
     };
-    const response = handleRequest({
-      // The middleware exists but does not match this route. Routing still splits the body.
-      app: {
-        entries: {
-          [MIDDLEWARE]: () => {
+    // On the local route the middleware exists but does not match. Routing still splits the body.
+    const response =
+      path === 'local'
+        ? handle(COMPUTE, init, () => {
             throw new Error('unexpected middleware');
-          },
-        },
-      },
-      edge: { entries: {} },
-      request: new Request(`https://app.test${COMPUTE}`, init),
-      waitUntil: () => {
-        // No background work.
-      },
-    });
+          })
+        : handOffUpload(init);
     await writer.write(new TextEncoder().encode('ab'));
 
     await expect(first.promise).resolves.toBe('ab');
@@ -193,6 +226,34 @@ describe('a route a Python Function answers', () => {
 
     await expect((await response).text()).resolves.toBe('cd');
     expect(lengths).toStrictEqual([4]);
+  });
+
+  it('leaves an unsplit upload on its native stream when the route is local', async () => {
+    const lengths = recordLengths();
+    const response = await handle(COMPUTE, {
+      method: 'POST',
+      headers: { 'content-length': '4' },
+      body: 'abcd',
+    });
+
+    expect(response.status).toBe(202);
+    expect(forwarded[0]?.body).toBe('abcd');
+    expect(lengths).toStrictEqual([]);
+  });
+
+  it.each([
+    {},
+    { 'content-length': '4', 'transfer-encoding': 'chunked' },
+    { 'content-length': '4, 4' },
+    { 'content-length': '9007199254740992' },
+  ])('does not infer a length from middleware after a hand-off for %j', async (headers) => {
+    const lengths = recordLengths();
+    const response = await handOffUpload({ method: 'POST', headers, body: 'abcd' });
+
+    expect(response.status).toBe(202);
+    expect(forwarded[0]?.body).toBe('abcd');
+    expect(forwarded[0]?.headers.get('x-flag')).toBe('changed');
+    expect(lengths).toStrictEqual([]);
   });
 
   it.each(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'])(
