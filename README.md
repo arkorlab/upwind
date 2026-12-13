@@ -123,7 +123,7 @@ pnpm dev
 ```
 
 ```console
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
