@@ -46,8 +46,11 @@ FILES = {
 
             def do_POST(self):
                 length = int(self.headers.get("content-length") or 0)
-                data = self.rfile.read(length) if length else self.rfile.read()
+                data = self.rfile.read(length)
                 self.send_response(201)
+                for name in ("content-length", "transfer-encoding", "trailer", "content-type"):
+                    for value in self.headers.get_all(name, []):
+                        self.send_header("x-seen-" + name, value)
                 self.end_headers()
                 self.wfile.write(data[::-1])
     """,
@@ -991,6 +994,60 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((status, body), (201, b"cba"))
         status, _, body = self.request("POST", "/x", entry="/api/wsgi", body=iter([b"ab", b"cd"]), url="http://h/p?x")
         self.assertEqual((status, body), (200, b"/p?x h abcd"))
+
+    def test_handler_reads_decoded_chunks_by_content_length(self) -> None:
+        for chunks in ([], [b'{"hello":', b'"world"}'], ["挨拶".encode(), b"x" * (server.HANDLER_MEMORY_LIMIT + 1)]):
+            with self.subTest(size=sum(map(len, chunks))):
+                status, headers, body = self.request(
+                    "POST", "/x", entry="/api/handler", body=iter(chunks),
+                    headers={"Trailer": "Digest", "Content-Type": "application/json"},
+                )
+                sent = b"".join(chunks)
+                self.assertEqual((status, body), (201, sent[::-1]))
+                self.assertEqual(headers.get("x-seen-content-length"), str(len(sent)))
+                self.assertEqual(headers["x-seen-content-type"], "application/json")
+                self.assertNotIn("x-seen-transfer-encoding", headers)
+                self.assertNotIn("x-seen-trailer", headers)
+
+    def test_handler_sees_one_length_and_no_chunk_extensions_or_trailers(self) -> None:
+        request = (
+            b"Transfer-Encoding: Chunked\r\nTrailer: Digest\r\nContent-Length: 99\r\n\r\n"
+            b"2;part=1\r\nab\r\n1\r\nc\r\n0\r\nDigest: ignored\r\n\r\n"
+        )
+        with self.held_request("/api/handler", request) as connection:
+            with http.client.HTTPResponse(connection) as response:
+                response.begin()
+                self.assertEqual(response.headers.get_all("x-seen-content-length"), ["3"])
+                self.assertIsNone(response.getheader("x-seen-trailer"))
+                self.assertIsNone(response.getheader("x-seen-transfer-encoding"))
+                self.assertEqual(response.read(), b"cba")
+
+    def test_dispatches_a_fixed_length_handler_before_the_body_arrives(self) -> None:
+        # This handler fails immediately. Waiting for the upload before invoking it would hang.
+        with self.held_request("/api/raises", b"content-length: 417\r\n\r\n") as connection:
+            with http.client.HTTPResponse(connection) as response:
+                response.begin()
+                self.assertEqual(response.status, 500)
+
+    def test_does_not_pass_partial_chunks_to_a_handler(self) -> None:
+        for chunks in (b"4\r\nab", b"2\r\nab\r\n", b"2\r\nab\r\n0\r\n", b"oops\r\n"):
+            with self.subTest(chunks=chunks):
+                with self.held_request("/api/handler", b"Transfer-Encoding: chunked\r\n\r\n" + chunks) as connection:
+                    connection.shutdown(socket.SHUT_WR)
+                    with http.client.HTTPResponse(connection) as response:
+                        response.begin()
+                        self.assertEqual(response.status, 400)
+
+    def test_bounds_the_body_buffered_for_a_handler(self) -> None:
+        limit = server.HANDLER_BODY_LIMIT
+        server.HANDLER_BODY_LIMIT = 4
+        try:
+            for last, expected in ((b"cd", 201), (b"cde", 413)):
+                status, _, _ = self.request("POST", "/x", entry="/api/handler", body=iter([b"ab", last]))
+                self.assertEqual(status, expected)
+            self.assertEqual(self.request("POST", "/x", entry="/api/handler", body=b"abcde")[0], 201)
+        finally:
+            server.HANDLER_BODY_LIMIT = limit
 
     def test_serves_wsgi_with_headers_and_without_reserved_ones(self) -> None:
         status, headers, body = self.request(

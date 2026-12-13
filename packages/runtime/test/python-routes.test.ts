@@ -18,6 +18,7 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 });
 vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
 
+const MIDDLEWARE = '/_middleware';
 const COMPUTE = '/api/compute';
 /** A route whose name a header value cannot carry as it is. */
 const GREETING = '/api/挨拶';
@@ -139,6 +140,59 @@ describe('a route a Python Function answers', () => {
     publishFunctionEnv({});
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it('streams a split upload at its original length before all the bytes arrive', async () => {
+    const lengths: number[] = [];
+    class Fixed extends TransformStream<Uint8Array, Uint8Array> {
+      constructor(length: number) {
+        super();
+        lengths.push(length);
+      }
+    }
+    vi.stubGlobal('FixedLengthStream', Fixed);
+    const upload = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = upload.writable.getWriter();
+    const first = Promise.withResolvers<string>();
+    publishFunctionEnv({
+      [PYTHON_BINDING]: {
+        async fetch(request: Request): Promise<Response> {
+          const reader = request.body?.getReader();
+          first.resolve(new TextDecoder().decode((await reader?.read())?.value));
+          return new Response((await reader?.read())?.value);
+        },
+      },
+    });
+    const init = {
+      method: 'POST',
+      headers: { 'content-length': '4' },
+      body: upload.readable,
+      duplex: 'half',
+    };
+    const response = handleRequest({
+      // The middleware exists but does not match this route. Routing still splits the body.
+      app: {
+        entries: {
+          [MIDDLEWARE]: () => {
+            throw new Error('unexpected middleware');
+          },
+        },
+      },
+      edge: { entries: {} },
+      request: new Request(`https://app.test${COMPUTE}`, init),
+      waitUntil: () => {
+        // No background work.
+      },
+    });
+    await writer.write(new TextEncoder().encode('ab'));
+
+    await expect(first.promise).resolves.toBe('ab');
+
+    await writer.write(new TextEncoder().encode('cd'));
+    await writer.close();
+
+    await expect((await response).text()).resolves.toBe('cd');
+    expect(lengths).toStrictEqual([4]);
   });
 
   it.each(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'])(

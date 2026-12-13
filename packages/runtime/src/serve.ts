@@ -129,6 +129,8 @@ export interface RoutedInput extends HandleInput {
    * headers by.
    */
   readonly askedHeaders?: Headers | undefined;
+  /** Whether routing replaced the request body with the handler's side of a middleware split. */
+  readonly bodySplit?: boolean | undefined;
   /**
    * The status a rewrite named, which the answer is given after it is made (`withRewriteStatus`).
    * The edge judges a file's validators and ranges under it (`underRewriteStatus`), and so does a

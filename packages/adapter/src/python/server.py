@@ -83,6 +83,7 @@ import socket
 import socketserver
 import struct
 import sys
+import tempfile
 import threading
 import traceback
 import urllib.parse
@@ -107,6 +108,10 @@ LIFESPAN_SHUTDOWN_SECONDS = 10.0
 # than this: the time Node.js's own server gives a request to arrive.
 IDLE_SECONDS = 300.0
 CHUNK = 65536
+# Only a chunked request for a handler class needs replay storage. Keep small requests in
+# memory and allow up to the larger request size supported by Vercel's Python runtime.
+HANDLER_MEMORY_LIMIT = 1024 * 1024
+HANDLER_BODY_LIMIT = 20 * 1024 * 1024
 # A request target's characters (RFC 9112): visible ASCII; anything else is percent-encoded.
 TARGET_SAFE = "".join(chr(code) for code in range(0x21, 0x7F))
 
@@ -404,14 +409,28 @@ class Body(io.RawIOBase):
     def _next_chunk(self) -> None:
         line = self.stream.readline(CHUNK)
         size = line.split(b";", 1)[0].strip()
-        self.chunk_left = int(size, 16) if size else 0
+        if not line.endswith(b"\r\n") or not re.fullmatch(rb"[0-9a-fA-F]+", size):
+            raise ValueError("invalid chunk size")
+        self.chunk_left = int(size, 16)
         if self.chunk_left == 0:
             # The trailer, if any, up to the blank line that ends it.
             while True:
                 trailer = self.stream.readline(CHUNK)
-                if trailer in (b"\r\n", b"\n", b""):
+                if not trailer.endswith(b"\r\n"):
+                    raise ValueError("incomplete chunk trailer")
+                if trailer == b"\r\n":
                     break
             self.done = True
+
+    def copy_chunks(self, replay: tempfile.SpooledTemporaryFile[bytes], limit: int) -> bool:
+        """Copy a chunked body, refusing a chunk that would exceed the limit before reading it."""
+        while not self.done:
+            self._next_chunk()
+            if self.chunk_left > limit - replay.tell():
+                return False
+            while self.chunk_left:
+                replay.write(self.read(min(CHUNK, self.chunk_left)))
+        return True
 
     def readinto(self, buffer: Any) -> int:
         if self.done or len(buffer) == 0:
@@ -430,14 +449,16 @@ class Body(io.RawIOBase):
         # sent so far rather than wait for a whole chunk of a slow upload.
         data = self.stream.read1(want)
         if not data:
+            if self.chunked:
+                raise ValueError("incomplete chunk")
             self.done = True
             return 0
         size = len(data)
         buffer[:size] = data
         if self.chunked:
             self.chunk_left -= size
-            if self.chunk_left == 0:
-                self.stream.readline(CHUNK)
+            if self.chunk_left == 0 and self.stream.readline(2) != b"\r\n":
+                raise ValueError("missing chunk terminator")
         else:
             assert self.remaining is not None
             self.remaining -= size
@@ -446,10 +467,13 @@ class Body(io.RawIOBase):
         return size
 
 
+HandlerBody = Body | tempfile.SpooledTemporaryFile[bytes]
+
+
 class Replayed(io.RawIOBase):
     """A request as a request handler class reads it: its request line and headers, then its body."""
 
-    def __init__(self, head: bytes, body: Body) -> None:
+    def __init__(self, head: bytes, body: HandlerBody) -> None:
         self.head = memoryview(head)
         self.body = body
 
@@ -512,7 +536,7 @@ class HandlerConnection:
     """The connection as a request handler class sees it: the request, for its `setup` and `handle`
     to read again, and what it writes, sent on the connection. Anything else is the socket's."""
 
-    def __init__(self, connection: socket.socket, head: bytes, body: Body, send: Callable[[bytes], None]) -> None:
+    def __init__(self, connection: socket.socket, head: bytes, body: HandlerBody, send: Callable[[bytes], None]) -> None:
         self.connection = connection
         self.reader = io.BufferedReader(Replayed(head, body))
         self.send = send
@@ -858,12 +882,46 @@ class Request(http.server.BaseHTTPRequestHandler):
                 pass
 
     def serve_handler(self, cls: type[http.server.BaseHTTPRequestHandler], url: Any) -> None:
+        headers = self.public_headers(url)
+        encodings = self.headers.get_all("transfer-encoding", [])
+        if not encodings:
+            self.run_handler(cls, url, headers, self.body())
+            return
+
+        # BaseHTTPRequestHandler leaves framing to the application. Body strips the chunks,
+        # so give the application their decoded length, including zero for an empty upload.
+        if len(encodings) != 1 or encodings[0].strip().lower() != "chunked":
+            self.answer(400, b"Bad Request\n")
+            return
+        with tempfile.SpooledTemporaryFile(max_size=HANDLER_MEMORY_LIMIT) as replay:
+            try:
+                fits = self.body().copy_chunks(replay, HANDLER_BODY_LIMIT)
+            except ValueError:
+                self.answer(400, b"Bad Request\n")
+                return
+            except TimeoutError:
+                self.answer(408, b"Request Timeout\n")
+                return
+            if not fits:
+                self.answer(413, b"Content Too Large\n")
+                return
+            headers = [
+                (name, value) for name, value in headers
+                if name.lower() not in ("transfer-encoding", "trailer", "content-length")
+            ]
+            headers.append(("Content-Length", str(replay.tell())))
+            replay.seek(0)
+            self.run_handler(cls, url, headers, replay)
+
+    def run_handler(
+        self, cls: type[http.server.BaseHTTPRequestHandler], url: Any, headers: list[tuple[str, str]], body: HandlerBody
+    ) -> None:
         # The application's own class answers on this connection, reading the request as the
         # client sent it, with the public URL: an instance of its own, with its own buffers, so
         # that what it buffers and fails before writing does not go out with the 500.
         target = urllib.parse.urlunsplit(("", "", url.path or "/", url.query, ""))
         lines = [f"{self.command} {urllib.parse.quote(target, safe=TARGET_SAFE)} HTTP/1.1"]
-        lines.extend(f"{name}: {value}" for name, value in self.public_headers(url))
+        lines.extend(f"{name}: {value}" for name, value in headers)
         head = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
 
         def send(data: bytes) -> None:
@@ -872,7 +930,7 @@ class Request(http.server.BaseHTTPRequestHandler):
                 self._headers_sent = True
             self.wfile.write(data)
 
-        handler = cls(HandlerConnection(self.connection, head, self.body(), send), self.client_address, self.server)  # type: ignore[arg-type]
+        handler = cls(HandlerConnection(self.connection, head, body, send), self.client_address, self.server)  # type: ignore[arg-type]
         # What the class wrote is its response, unless it timed out: the standard library's server
         # takes a timeout without raising it. A write that failed is cut short too (`finish`).
         self.ended = not getattr(handler, "_upwind_timed_out", False)

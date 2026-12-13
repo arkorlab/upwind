@@ -12,6 +12,29 @@ import { hasPythonRuntime, type Store } from './store.ts';
 
 const HTTP_INTERNAL_ERROR = 500;
 
+// The runtime also runs under Node, where the Workers stream is absent.
+declare const FixedLengthStream: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
+
+/**
+ * A middleware split replaces the incoming stream with one whose length workerd no longer
+ * knows. It ignores a Content-Length set by hand. Restore the original framing on the whole
+ * handler branch so the Python server can start a handler before the upload finishes.
+ */
+function splitUpload(input: RoutedInput, body: ReadableStream<Uint8Array> | null) {
+  if (body === null || typeof FixedLengthStream === 'undefined' || input.bodySplit !== true) return;
+  const headers = input.askedHeaders;
+  if (headers === undefined || headers.has('transfer-encoding')) return;
+  const value = headers.get('content-length');
+  if (value === null || !/^\d+$/u.test(value)) return;
+  const length = Number(value);
+  if (!Number.isSafeInteger(length)) return;
+  const fixed = new FixedLengthStream(length);
+  void body.pipeTo(fixed.writable).catch(() => {
+    // A failed upload errors the readable side. A cancelled fetch has stopped reading it.
+  });
+  return fixed.readable;
+}
+
 /**
  * A request for one of the deployment's Python Functions, forwarded through the private binding a
  * host gives the first app Function (`PYTHON_BINDING`): at the URL the client asked for — on
@@ -32,7 +55,14 @@ async function servePythonRoute(input: RoutedInput, resolved: Resolved): Promise
   const headers = stripPlatformHeaders(input.request.headers);
   headers.set(PYTHON_ENTRY_HEADER, pythonEntryHeaderValue(resolved.route));
   const request = new Request(input.initURL, input.request);
-  return dispatch(new Request(request, { headers, redirect: 'manual' }));
+  const body = splitUpload(input, request.body);
+  return dispatch(
+    new Request(request, {
+      headers,
+      redirect: 'manual',
+      ...(body && { body, duplex: 'half' }),
+    }),
+  );
 }
 
 /**
