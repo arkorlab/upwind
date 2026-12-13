@@ -231,7 +231,14 @@ case "${JEST_SUITE_NAME:-}" in
   # Next.js 16.4.3 reads `VERCEL` elsewhere only to choose Open Graph's fallback `metadataBase`
   # (`resolve-opengraph.js`) and to upload traces (`trace-uploader.js`); this fixture uses neither. The
   # build alone is given it: the deployment's environment is the fixture's and the suite's.
-  *test/e2e/app-dir/non-ascii-cache-item-name/*)
+  #
+  # `use-cache-streaming-revalidation` is the same at 16.5: off Vercel it names a `remote` handler of
+  # its own (`next.config.ts`), a `Map` in the memory of the process that reads it, which "retains
+  # stale entries so next start also uses background regeneration". Its cases wait 11 and 8 seconds
+  # between requests and expect the value the first left behind; on a host whose Function runs in
+  # many isolates, a request after such a wait reaches another one, which has none. Built with
+  # `VERCEL=1`, `use cache: remote` is the cache of the deployment itself, shared as on Vercel.
+  *test/e2e/app-dir/non-ascii-cache-item-name/* | *test/e2e/app-dir/use-cache-streaming-revalidation/*)
     export VERCEL=1
     echo 'a fixture that leaves its cache to the deployment only on Vercel: built with VERCEL=1' >&2
     ;;
