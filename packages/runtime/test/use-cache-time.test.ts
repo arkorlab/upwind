@@ -469,4 +469,22 @@ describe('production use cache lifetime', () => {
       expect(background.length > 0).toBe(held);
     },
   );
+
+  it('misses an age-stale remote entry whose tag deadline passes while it is read', async () => {
+    const base = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(base);
+    const wall = Math.round(performance.timeOrigin + base);
+    const { handler, request, getData } = scenario(undefined, 'remote');
+    getData.mockImplementationOnce(() => {
+      // The invalidation's hard deadline passes while the read is out.
+      clock.mockReturnValue(base + 10);
+      return Promise.resolve({
+        ...value('A', 1, wall - 2 * SECOND, 'remote'),
+        invalidation: { revision: 1, staleAt: wall - 1, hardExpireAt: wall + 5 },
+      });
+    });
+
+    await expect(request('wall').run(() => handler.get(KEY, []))).resolves.toBeUndefined();
+    expect(background).toHaveLength(0);
+  });
 });

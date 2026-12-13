@@ -3,8 +3,11 @@ import { revalidatesStaleUseCacheBehind } from '@stayingupwind/core/next';
 
 import { nowMs } from './clock.ts';
 import { isRegeneration, type RequestContext, requestContext } from './context.ts';
+import { judgedValidity } from './held-tags.ts';
+import type { HeldValue } from './held-writes.ts';
 import { settledWithin } from './pulls.ts';
 import type { CacheRuntime } from './runtime.ts';
+import type { TagState } from './tags.ts';
 
 /**
  * How long a request answered with a stale value is kept going for the revalidation Next.js begins
@@ -40,6 +43,25 @@ export function fetchedAgainBehind(
   return validity === 'stale' || ageMs / MS_PER_SECOND > revalidate;
 }
 
+/**
+ * How the tags `state` holds judge a held `use cache` value at `at`, beside the soft tags it is read
+ * under: what this isolate knows of them already, with no host asked.
+ */
+export function heldValidity(
+  state: TagState,
+  value: HeldValue,
+  softTags: readonly string[],
+  at: number,
+): Validity {
+  const { tags, timestamp } = value.entry;
+  return judgedValidity(state, {
+    tags: [...tags, ...softTags],
+    timestamp,
+    invalidation: value.invalidation,
+    now: at,
+  });
+}
+
 /** The `use cache` kind whose handler keeps an entry stale from its `revalidate` to its `expire`. */
 const REMOTE_KIND = 'remote';
 
@@ -59,7 +81,8 @@ function keptUntilExpire(kind: string, nextVersion: string | undefined): boolean
 
 /**
  * How an entry stands now for the `use cache` handler of `kind` on the deployment's Next.js, its
- * tags having judged it `byTags`: by the lifetime it was written with as well.
+ * tags having judged it `byTags` — the worst of them counts: by the lifetime it was written with as
+ * well.
  *
  * Past its `expire` it is expired. Past its `revalidate`, it is stale where the handler keeps an
  * entry until `expire` (`keptUntilExpire`) — served at once while Next.js computes it again behind
@@ -70,15 +93,15 @@ function keptUntilExpire(kind: string, nextVersion: string | undefined): boolean
 export function useCacheValidity(
   kind: string,
   nextVersion: string | undefined,
-  byTags: Validity,
+  byTags: readonly Validity[],
   entry: { readonly timestamp: number; readonly revalidate: number; readonly expire: number },
 ): Validity {
   const ageMs = nowMs() - entry.timestamp;
-  if (byTags === 'expired' || ageMs > entry.expire * MS_PER_SECOND) {
+  if (byTags.includes('expired') || ageMs > entry.expire * MS_PER_SECOND) {
     return 'expired';
   }
   if (ageMs <= entry.revalidate * MS_PER_SECOND) {
-    return byTags;
+    return byTags.includes('stale') ? 'stale' : (byTags[0] ?? 'fresh');
   }
   return keptUntilExpire(kind, nextVersion) ? 'stale' : 'expired';
 }
