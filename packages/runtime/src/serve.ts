@@ -85,6 +85,13 @@ export interface RoutedInput extends HandleInput {
    * of the tags is behind that still (`catchUpWithScope`): nothing holds it for the tags again.
    */
   readonly tagsLate?: boolean | undefined;
+  /**
+   * Whether the request's scope — the deployment's own — has had a tag of it invalidated since the
+   * deployment went up, as the request said or its host did as it came in (`catchUpWithScope`):
+   * `undefined` where neither said where the scope stands. Read where the build's output would
+   * answer for a record that came late (`serveFromGeneration`).
+   */
+  readonly scopeInvalidated?: boolean | undefined;
   /** Parameters whose catch-all segment boundaries cannot be represented by a prefixed query. */
   readonly parameters?: RenderParameters | undefined;
   /**

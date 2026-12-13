@@ -50,6 +50,7 @@ import {
 } from './generation-answers.ts';
 import type { GenerationSource } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
+import { lateLookup, renderedForLateRecord } from './late-record.ts';
 import {
   entryPathnameFor,
   firstFallbackMember,
@@ -489,6 +490,11 @@ async function answerMiss(
  * build's own output to answer: no generation where the build has one, a host out of reach (an
  * answer is still given, and the record asked for again on the next hold) where this isolate is
  * publishing no regeneration of the entry, a Pages Router class shell, or an entry dynamic here.
+ *
+ * A record that did not come in time is waited for longer where something in the deployment has
+ * been invalidated since it went up (`lateLookup`), and where it does not come then either, an
+ * entry the build's output would answer is rendered for the request instead
+ * (`renderedForLateRecord`): the build's output may be what the invalidation replaced.
  */
 export async function serveFromGeneration(
   input: RoutedInput,
@@ -506,15 +512,22 @@ export async function serveFromGeneration(
     return undefined;
   }
   const { runtime, descriptor } = answerable;
-  const lookup = await currentGeneration(runtime, descriptor, nowMs(), input.waitUntil);
+  const first = await currentGeneration(runtime, descriptor, nowMs(), input.waitUntil);
   const job: Job = { input, store, runtime, target: { descriptor, handler } };
   const want = wantOf(source);
+  // Only a record that came late, and only after an invalidation: everything else is answered as
+  // the record it read says, with nothing more asked or waited for.
+  const late = lateLookup(job, first);
+  const lookup = late === undefined ? first : await late;
   // One regeneration of an entry a request. A foreground one that answered nothing has had it
   // (`routeRequest`), and found the entry dynamic here, which is all another would find: what is
   // left is a render of the request as it came — the build's path, for an entry with no record.
   const once = !sameEntry(input.regenerated, descriptor);
   if (lookup.kind === 'none') return answerMiss(job, source, want, once);
-  if (lookup.kind === 'unavailable') return answerUnavailable(job, lookup, { source, want, once });
+  if (lookup.kind === 'unavailable') {
+    const answered = await answerUnavailable(job, lookup, { source, want, once });
+    return answered ?? (late === undefined ? undefined : renderedForLateRecord(job, source, want));
+  }
   const { pack, validity } = lookup.current;
   if (validity === 'expired') {
     return answerExpired(job, lookup.current, { source, want, once });
