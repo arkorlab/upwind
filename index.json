@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sequence": 90,
-  "publishedAt": "2026-12-12T22:42:04.601Z",
+  "sequence": 91,
+  "publishedAt": "2026-12-13T13:53:06.387Z",
   "attempts": [
     {
       "runId": "38903941806",
@@ -2522,6 +2522,34 @@
       "status": "success",
       "sequence": 90,
       "result": "runs/49035748802-1.json"
+    },
+    {
+      "runId": "49117609706",
+      "runAttempt": 1,
+      "startedAt": "2026-12-13T13:50:43.365Z",
+      "finishedAt": "2026-12-13T13:50:56.232Z",
+      "source": {
+        "repository": "arkorlab/upwind",
+        "workflow": ".github/workflows/benchmark.yaml",
+        "ref": "refs/heads/main",
+        "sha": "7c40f9551f4e7cc2a14c37c96f695661d1806598",
+        "runUrl": "https://github.com/arkorlab/upwind/actions/runs/49117609706",
+        "runner": {
+          "os": "Linux",
+          "arch": "X64",
+          "imageOS": "ubuntu24",
+          "imageVersion": "20261129.29.1",
+          "node": "v26.15.0"
+        }
+      },
+      "protocol": 2,
+      "targets": {
+        "vercel": "https://stayingupwind.vercel.app/",
+        "arkor": "https://www.stayingupwind.com/"
+      },
+      "status": "success",
+      "sequence": 91,
+      "result": "runs/49117609706-1.json"
     }
   ]
 }
