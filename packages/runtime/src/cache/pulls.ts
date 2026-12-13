@@ -135,6 +135,21 @@ async function scopeOf(
   }
 }
 
+/** Where a request stood with its scope as it came in (`catchUpWithScope`). */
+export interface ScopeStanding {
+  /**
+   * The request was held for its scope's latest invalidation and this isolate's view of the tags is
+   * behind it still: it is not to be held for the tags again (`pulledAfresh`).
+   */
+  readonly tagsLate: boolean;
+  /**
+   * Whether the scope says a tag of it has been invalidated since the deployment went up, as the
+   * request or its host said where it stands (`scopeOf`): `undefined` where neither said. A scope is
+   * the deployment's own, so `false` is a deployment nothing has been invalidated in.
+   */
+  readonly scopeInvalidated: boolean | undefined;
+}
+
 /**
  * Bring this isolate's view of the tags up to where the request's scope stands (`scopeOf`) before
  * anything the request answers is judged against it: another isolate's invalidation reaches this
@@ -145,28 +160,30 @@ async function scopeOf(
  * out (`catchUp`): past it the request goes on with the view as it stands, and the pull goes on
  * behind it for as long as the requests after it may join it.
  *
- * Answers `false` where the request was held and the view is behind still: it is not to be held for
- * the tags again (`pulledAfresh`).
+ * Answers whether the request is behind its tags still, and what its scope said of invalidations
+ * (`ScopeStanding`): the one question the request asks of where its scope stands, its answer kept
+ * for whatever else the request decides by it.
  */
 export async function catchUpWithScope(
   runtime: CacheRuntime,
   request: Request,
   waitUntil: (promise: Promise<unknown>) => void,
-): Promise<boolean> {
+): Promise<ScopeStanding> {
   const scope = await scopeOf(runtime, request);
   const invalidatedAt = scope?.invalidatedAt ?? null;
+  const scopeInvalidated = scope === undefined ? undefined : invalidatedAt !== null;
   if (
     scope === undefined ||
     invalidatedAt === null ||
     scope.revision <= runtime.tags.revision ||
     nowMs() - invalidatedAt > RECENT_INVALIDATION_MS
   ) {
-    return true;
+    return { tagsLate: false, scopeInvalidated };
   }
   const caughtUp = catchUp(runtime, scope.revision, performance.now() + SCOPE_CATCH_UP_MS);
   waitUntil(settledWithin(caughtUp, runtime.holdMs));
   await settledWithin(caughtUp, SCOPE_CATCH_UP_MS);
-  return scope.revision <= runtime.tags.revision;
+  return { tagsLate: scope.revision > runtime.tags.revision, scopeInvalidated };
 }
 
 /**

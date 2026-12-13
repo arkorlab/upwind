@@ -39,6 +39,8 @@ export interface PendingRecordLookup {
   readonly entryId: string;
   readonly read: RecordRead;
   readonly until: number;
+  /** When the request that gave up on it began to wait for it, on the isolate's own clock. */
+  readonly waitedFrom: number;
 }
 
 /**
@@ -48,6 +50,14 @@ export interface PendingRecordLookup {
  * there, not a wait the visitor should notice.
  */
 const RECORD_DEADLINE_MS = 200;
+
+/**
+ * How long in all a request waits for its record where something in its deployment has been
+ * invalidated since it went up (`lateGeneration`): the second a read through a read gateway is
+ * given before the Function takes it for a miss (`READ_DEADLINE_MS`, in the cache's gateway). The
+ * gateway gives a record read itself ten, which is longer than a visitor is to be kept for one.
+ */
+const LATE_RECORD_DEADLINE_MS = 1000;
 
 function detail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -144,9 +154,10 @@ async function newerPack(
   runtime: CacheRuntime,
   entryId: string,
   than: number,
-  background?: {
+  within?: {
     readonly deadlineMs: number;
-    readonly waitUntil: (promise: Promise<unknown>) => void;
+    /** Given for a background lookup's read, which this keeps going behind it and rethrows. */
+    readonly waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
   },
 ): Promise<DecodedGenerationPack | undefined> {
   const { host } = runtime;
@@ -163,12 +174,13 @@ async function newerPack(
       throw new Error('later delivery record identity or digests differ');
     return pack;
   };
+  const background = within?.waitUntil;
   try {
     const operation =
-      background === undefined ? read() : retainedNewerRead(runtime, read, background.waitUntil);
+      background === undefined ? read() : retainedNewerRead(runtime, read, background);
     const pack = await withDeadline(
       operation,
-      background?.deadlineMs ?? NEWER_RECORD_DEADLINE_MS,
+      within?.deadlineMs ?? NEWER_RECORD_DEADLINE_MS,
       'a later delivery record',
     );
     return pack !== undefined && pack !== null && pack.header.seq > than ? pack : undefined;
@@ -499,6 +511,7 @@ export async function currentGeneration(
   let pack: DecodedGenerationPack | null;
   let read: RecordRead | undefined;
   let until: number | undefined;
+  const waitedFrom = performance.now();
   try {
     const remembered = runtime.recordMemo.get(entryId);
     if (remembered === undefined) {
@@ -514,7 +527,7 @@ export async function currentGeneration(
     return {
       kind: 'unavailable',
       entryId,
-      ...(read !== undefined && { pending: { entryId, read, until: until ?? 0 } }),
+      ...(read !== undefined && { pending: { entryId, read, until: until ?? 0, waitedFrom } }),
     };
   }
   const validity = pack === null ? undefined : judged(runtime, pack, now);
@@ -602,6 +615,55 @@ export async function currentGenerationAfterResponse(
   }
 }
 
+/**
+ * The entry's current generation for a request whose record did not come within the deadline
+ * (`RECORD_DEADLINE_MS`), where something in its deployment has been invalidated since it went up:
+ * the read still in flight, waited for until `LATE_RECORD_DEADLINE_MS` has gone by since the
+ * request began to wait for it, and taken as a record read in time is (`currentGeneration`) —
+ * judged, and a later one the host keeps nearer looked for where it is not fresh, within the time
+ * left of that second, the record read standing where none comes. `unavailable` as before where the
+ * read fails or is later still, or where no read is out to wait for.
+ *
+ * What the build wrote is what a record that came late is answered with otherwise, and an
+ * invalidation is what makes that an answer older than the one before it: the build's page after
+ * its route was revalidated and regenerated, or the whole payload of a page the regeneration made
+ * partial, which a client's router takes for the page's own. A deployment nothing was invalidated
+ * in has no generation later than its build's, and is answered from the build at once, as before.
+ */
+export async function lateGeneration(
+  runtime: CacheRuntime,
+  lookup: Extract<CurrentLookup, { readonly kind: 'unavailable' }>,
+): Promise<CurrentLookup> {
+  const { pending, entryId } = lookup;
+  if (pending === undefined) {
+    return lookup;
+  }
+  const until = Math.min(pending.until, pending.waitedFrom + LATE_RECORD_DEADLINE_MS);
+  let pack: DecodedGenerationPack | null;
+  try {
+    pack = await withDeadline(pending.read.pack, until - performance.now(), 'late delivery record');
+  } catch (error) {
+    runtime.log('late delivery record not read', { entryId, detail: detail(error) });
+    return lookup;
+  }
+  // A commit of this isolate's may have published a later one while the read was out.
+  pack = laterOf(runtime, entryId, undefined, pack?.header.seq ?? 0) ?? pack;
+  const now = nowMs();
+  const validity = pack === null ? undefined : judged(runtime, pack, now);
+  const left = until - performance.now();
+  if ((validity === undefined || SEVERITY[validity] > SEVERITY.fresh) && left > 0) {
+    const found = await finishLookup(runtime, { entryId, pack, validity, now }, undefined, left);
+    if (found.kind !== 'generation') return found;
+    // The look for a later copy may take what was left of the second: what it settled on is judged
+    // again as it stands now, so a record that expired meanwhile takes the expired path.
+    const { current } = found;
+    const again = worse(current.validity, judged(runtime, current.pack, nowMs()));
+    return { kind: 'generation', current: { ...current, validity: again } };
+  }
+  if (pack === null || validity === undefined) return { kind: 'none', entryId };
+  return { kind: 'generation', current: { entryId, pack, validity } };
+}
+
 /** The existing optional newer-record decision, within a background lookup's remaining lifetime. */
 async function finishLookup(
   runtime: CacheRuntime,
@@ -612,10 +674,10 @@ async function finishLookup(
     readonly now: number;
   },
   background?: { readonly until: number; readonly waitUntil: (promise: Promise<unknown>) => void },
+  foregroundMs = NEWER_RECORD_DEADLINE_MS,
 ): Promise<CurrentLookup> {
   const { entryId, pack, validity, now } = snapshot;
-  const remaining =
-    background === undefined ? NEWER_RECORD_DEADLINE_MS : background.until - performance.now();
+  const remaining = background === undefined ? foregroundMs : background.until - performance.now();
   if (remaining <= 0) return { kind: 'unavailable', entryId };
   const than = pack?.header.seq ?? 0;
   const newer = laterOf(
@@ -626,7 +688,7 @@ async function finishLookup(
       entryId,
       than,
       background === undefined
-        ? undefined
+        ? { deadlineMs: foregroundMs }
         : { deadlineMs: remaining, waitUntil: background.waitUntil },
     ),
     than,
