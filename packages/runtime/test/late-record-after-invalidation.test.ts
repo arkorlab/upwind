@@ -46,6 +46,8 @@ const ENV = {
 };
 const PAGE = '/static';
 const ENTRY = { kind: 'app-page', route: PAGE, pathname: PAGE } as const;
+/** A route handler the build rendered whole, and answers with its body. */
+const FEED = '/feed';
 /** Long enough ago that no request is held for it as it comes in (`catchUpWithScope`). */
 const LONG_AGO = 1_000_000_000_000;
 const INVALIDATED = { [SCOPE_REVISION_HEADER]: `3;${String(LONG_AGO)}` };
@@ -63,7 +65,9 @@ const REGENERATED_PAYLOAD = '0:["Static shell, the request left out"]';
 const REGENERATED_TREE = '0:{"tree":{"partial":true}}';
 const RENDERED = 'rendered for the request';
 const encoder = new TextEncoder();
+const BUILT_FEED = '{"items":"built"}';
 const blobs = new Map([
+  ['built-feed', encoder.encode(BUILT_FEED)],
   ['built-page', encoder.encode(BUILT_PAGE)],
   ['built-payload', encoder.encode(BUILT_PAYLOAD)],
 ]);
@@ -93,6 +97,13 @@ function deployment(): Store {
       contentType: 'text/x-component',
     },
   });
+  const feed = prerender(FEED, {
+    route: FEED,
+    parentOutputId: FEED,
+    body: { sha256: 'built-feed', byteLength: BUILT_FEED.length, contentType: 'application/json' },
+    initialHeaders: { 'content-type': 'application/json' },
+  });
+  const prerenders = [shell, payload, feed];
   return {
     manifest: {
       buildId: 'build',
@@ -108,28 +119,27 @@ function deployment(): Store {
         shouldNormalizeNextData: false,
         rsc: RSC,
       },
-      entrypoints: [{ id: PAGE, kind: 'app-page', pathname: PAGE }],
+      entrypoints: [
+        { id: PAGE, kind: 'app-page', pathname: PAGE },
+        { id: FEED, kind: 'app-route', pathname: FEED },
+      ],
     },
-    pathnames: [PAGE],
+    pathnames: [PAGE, FEED],
     slashSpellings: new Map(),
     dynamicRoutes: [],
     staticFiles: new Map(),
     shellsByRoute: new Map([[PAGE, { pages: new Map([[PAGE, shell]]), patterns: [] }]]),
-    prerendersById: new Map([
-      [PAGE, shell],
-      [payload.id, payload],
-    ]),
-    prerendersByPathname: new Map([
-      [PAGE, shell],
-      [payload.pathname, payload],
-    ]),
+    prerendersById: new Map(prerenders.map((each) => [each.id, each])),
+    prerendersByPathname: new Map(prerenders.map((each) => [each.pathname, each])),
     readBlob: (sha256: string) => blobs.get(sha256),
     tryReadBlob: (sha256: string) => blobs.get(sha256),
   } as unknown as Store;
 }
 
 const page: NodeHandler = () => Promise.resolve();
-const app: AppModule = { entries: { [PAGE]: () => ({ handler: page }) } };
+const app: AppModule = {
+  entries: { [PAGE]: () => ({ handler: page }), [FEED]: () => ({ handler: page }) },
+};
 
 /** How the gateway answers a read of the record: after a while, never, or with a failure. */
 type RecordAnswer = 'failure' | 'never' | { readonly afterMs: number };
@@ -147,14 +157,20 @@ interface Deployment {
  */
 async function regenerated(
   answer: RecordAnswer,
-  { revalidate = 900, newerNever = false, movedRevision = false } = {},
+  {
+    revalidate = 900,
+    expire = 31_536_000,
+    cacheTimestamp = T0 - 10_000,
+    newerNever = false,
+    movedRevision = false,
+  } = {},
 ): Promise<Deployment> {
   const authority = fakeAuthority(SCOPE);
   await authority.record(
     ENTRY,
     {
-      cacheTimestamp: T0 - 10_000,
-      policy: policyFromCacheControl({ revalidate, expire: 31_536_000 }),
+      cacheTimestamp,
+      policy: policyFromCacheControl({ revalidate, expire }),
       status: 200,
       headers: { 'content-type': 'text/html; charset=utf-8' },
       tags: [],
@@ -235,17 +251,19 @@ function lookingForever(runtime: CacheRuntime): CacheRuntime {
 async function ask(
   deployed: Deployment,
   headers: Record<string, string>,
+  { path = PAGE, wallClock = false } = {},
 ): Promise<{ readonly response: Response; readonly tookMs: number; readonly answered: boolean }> {
   const began = performance.now();
   const response = await handleRequest({
     app,
     edge: { entries: {} },
-    request: new Request(`https://app.test${PAGE}`, { headers }),
+    request: new Request(`https://app.test${path}`, { headers }),
     waitUntil: () => {
       // What is left behind the answer is the read's own, and nothing here waits on it.
     },
     cache: deployed.runtime,
-    clock: T0,
+    // A request is judged by the wall clock where its host hands it no clock of its own.
+    ...(!wallClock && { clock: T0 }),
   });
   return { response, tookMs: performance.now() - began, answered: deployed.answered() };
 }
@@ -253,6 +271,19 @@ async function ask(
 /** A render of the request, a new one each time it is asked for; dynamic, as a capture finds it. */
 function rendered(): Promise<Response> {
   return Promise.resolve(new Response(RENDERED));
+}
+
+/** A route handler's answer, compressed, and one a shared cache may keep. */
+function encodedFeed(): Promise<Response> {
+  return Promise.resolve(
+    new Response('gzipped bytes', {
+      headers: {
+        'content-type': 'application/json',
+        'content-encoding': 'gzip',
+        'cache-control': 's-maxage=60',
+      },
+    }),
+  );
 }
 
 const CAPTURED_SHELL = '<html><body>Static shell</body></html>';
@@ -365,6 +396,35 @@ describe('a record that came late, where something in the deployment has been in
     expect(response.headers.get('x-nextjs-cache')).toBe('STALE');
     expect(tookMs).toBeLessThan(WITHIN_MS);
     expect(vi.mocked(invokeNodeHandler)).not.toHaveBeenCalled();
+  });
+
+  it('takes a record that expired while a later one was looked for down the expired path', async () => {
+    vi.mocked(invokeNodeHandler).mockImplementation(capturing);
+    // Made 1.3 s before it is read at 300 ms: stale then, and expired at 2 s, while the host is
+    // still looking for a later one in what is left of the second.
+    const deployed = await regenerated(
+      { afterMs: 300 },
+      { revalidate: 1, expire: 2, cacheTimestamp: Date.now() - 1300, newerNever: true },
+    );
+
+    const { response } = await ask(deployed, { ...INVALIDATED, ...DOCUMENT }, { wallClock: true });
+    await response.text();
+
+    expect(response.headers.get('x-nextjs-cache')).not.toBe('STALE');
+    // Regenerated in front of the answer, as an expired record is: the page was rendered.
+    expect(vi.mocked(invokeNodeHandler).mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("leaves a route handler's render as it stands, its encoding with it", async () => {
+    vi.mocked(invokeNodeHandler).mockImplementation(encodedFeed);
+    const deployed = await regenerated('never');
+
+    const { response } = await ask(deployed, INVALIDATED, { path: FEED });
+
+    await expect(response.text()).resolves.toBe('gzipped bytes');
+    expect(response.headers.get('content-encoding')).toBe('gzip');
+    expect(response.headers.get('x-nextjs-cache')).toBe('MISS');
+    expect(vi.mocked(invokeNodeHandler)).toHaveBeenCalledTimes(1);
   });
 
   it('completes the page it renders for the visitor, from the state its capture left', async () => {

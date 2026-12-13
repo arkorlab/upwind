@@ -43,11 +43,13 @@ export function lateLookup(job: Job, first: CurrentLookup): Promise<CurrentLooku
 
 /**
  * The answer to a request whose record did not come even within the longer wait (`lateLookup`),
- * where the entry's own build output would answer it (`onMiss: 'build'`): the entry rendered for
- * the visitor as a regeneration would make it, and the representation they asked for answered from
- * that render (`renderForVisitor`) — the document completed for them, the payload, the one segment
- * a prefetch asked for — or, where the render turns out dynamic here, the request rendered as it
- * came (`renderRequest`); said to be a render at a miss either way (`x-nextjs-cache: MISS`).
+ * where the entry's own build output would answer it (`onMiss: 'build'`): an App Router page
+ * rendered for the visitor as a regeneration would make it, and the representation they asked for
+ * answered from that render (`renderForVisitor`) — the document completed for them, the payload,
+ * the one segment a prefetch asked for; a route handler, a Pages Router page, and a page whose
+ * render turns out dynamic here, the request rendered as it came (`renderRequest`). Said to be a
+ * render at a miss either way (`x-nextjs-cache: MISS`).
+ *
  * `undefined` leaves any other entry to the caller as before: one rendered at a miss is rendered
  * there already (`onRenderLeft`), and one answered with its class's fallback is answered with what
  * Next.js answers a member it has not made yet with.
@@ -66,7 +68,12 @@ export async function renderedForLateRecord(
   if (source.onMiss !== 'build') {
     return undefined;
   }
-  const rendered =
-    (await renderForVisitor(job.input, job.target, want)) ?? (await renderRequest(job, source.url));
-  return answeredAtMiss(rendered);
+  // A page alone is rendered as a regeneration renders it: the representation asked for is taken
+  // out of that render. A route handler's or a Pages Router page's render is the answer as it stands,
+  // its own headers and encoding with it.
+  const captured =
+    job.target.descriptor.kind === 'app-page'
+      ? await renderForVisitor(job.input, job.target, want)
+      : undefined;
+  return answeredAtMiss(captured ?? (await renderRequest(job, source.url)));
 }

@@ -652,7 +652,13 @@ export async function lateGeneration(
   const validity = pack === null ? undefined : judged(runtime, pack, now);
   const left = until - performance.now();
   if ((validity === undefined || SEVERITY[validity] > SEVERITY.fresh) && left > 0) {
-    return finishLookup(runtime, { entryId, pack, validity, now }, undefined, left);
+    const found = await finishLookup(runtime, { entryId, pack, validity, now }, undefined, left);
+    if (found.kind !== 'generation') return found;
+    // The look for a later copy may take what was left of the second: what it settled on is judged
+    // again as it stands now, so a record that expired meanwhile takes the expired path.
+    const { current } = found;
+    const again = worse(current.validity, judged(runtime, current.pack, nowMs()));
+    return { kind: 'generation', current: { ...current, validity: again } };
   }
   if (pack === null || validity === undefined) return { kind: 'none', entryId };
   return { kind: 'generation', current: { entryId, pack, validity } };
