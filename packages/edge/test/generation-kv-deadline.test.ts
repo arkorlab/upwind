@@ -371,6 +371,60 @@ async function sampleTierRace(result: (typeof TIER_DECISIONS)[number]) {
 describe('tiered document records', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it.each([
+    { first: 'local', outcome: 'skipped', reason: 'local-hit' },
+    { first: 'kv', outcome: 'kv-first', reason: undefined },
+  ] as const)(
+    'keeps the $first decision when a newer memory record answers',
+    async ({ first, outcome, reason }) => {
+      const test = await tierFixture();
+      const trace = vi.fn<(timing: DocumentRecordTiming) => void>();
+      const edge = { ...test.edge, runtime: { ...test.edge.runtime, traceDocumentRecord: trace } };
+      const newer = await record(4);
+      const kv = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+      const local = Promise.withResolvers<Response | undefined>();
+      streamReads().mockReturnValue(kv.promise);
+
+      test.match.mockReturnValueOnce(local.promise);
+
+      const read = startRecordRead(edge, KEY, test.settings, undefined);
+      read.sample!.routed('selected');
+      read.tiered!.selected('/', new AbortController().signal, undefined);
+      const held = { pack: newer.pack, bytes: newer.bytes.byteLength, readAt: NOW };
+      edge.runtime.memory.generations.set(RECORD_KEY, held, held.bytes);
+      const release = {
+        local: () => {
+          local.resolve(
+            new Response(test.recordCopy.bytes, {
+              headers: { 'x-arkor-kept-at': String(NOW), 'x-arkor-revision': '3' },
+            }),
+          );
+        },
+        kv: () => {
+          kv.resolve(new Response(test.recordCopy.bytes).body);
+        },
+      };
+      release[first]();
+
+      await expect(read.load).resolves.toMatchObject({
+        source: 'memory',
+        pack: { header: { revision: 4 } },
+      });
+
+      release[first === 'kv' ? 'local' : 'kv']();
+      await waitOnExecutionContext(edge.ctx);
+
+      expect(test.read).not.toHaveBeenCalled();
+      expect(trace).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          source: 'memory',
+          tieredOutcome: outcome,
+        }),
+      );
+      expect(trace.mock.calls[0]?.[0]?.tieredSkipReason).toBe(reason);
+    },
+  );
+
   it.each(TIER_DECISIONS)('records the sampled tier decision for %s', async (result) => {
     const trace = await sampleTierRace(result);
 

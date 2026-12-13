@@ -20,7 +20,7 @@ export class DocumentRecordSample {
   #outcome: Outcome | undefined;
   #source: DocumentRecordTiming['source'] | undefined;
   #abandoned: boolean | undefined;
-  #extendedCopy = false;
+  #copyRetention: 'standard' | 'extended' | undefined;
   #tiered = false;
   #tieredOutcome: DocumentRecordTiming['tieredOutcome'];
   #tieredSkip: DocumentRecordTiming['tieredSkipReason'];
@@ -47,8 +47,8 @@ export class DocumentRecordSample {
     }
     if (this.#tiered && this.#tieredOutcome === undefined) {
       if (this.#abandoned) this.tierSkipped('abandoned');
-      else if (this.#source === 'cache-api') this.tierSkipped('local-hit');
-      else this.tierResult('kv-first');
+      else if (this.#copyRetention === undefined) this.tierResult('kv-first');
+      else this.tierSkipped('local-hit');
     }
     const start = this.#firstByteAt;
     try {
@@ -63,7 +63,7 @@ export class DocumentRecordSample {
         abandoned: this.#abandoned,
         ...(this.#tieredOutcome !== undefined && { tieredOutcome: this.#tieredOutcome }),
         ...(this.#tieredSkip !== undefined && { tieredSkipReason: this.#tieredSkip }),
-        ...(this.#extendedCopy &&
+        ...(this.#copyRetention === 'extended' &&
           !this.#abandoned &&
           this.#source === 'cache-api' && {
             usedExtendedRetention: true,
@@ -181,9 +181,9 @@ export class DocumentRecordSample {
     this.#publish();
   }
 
-  /** Count only copies that already needed a confirmed lease when the lookup started. */
+  /** The local read can win even when a newer memory generation supplies the bytes. */
   copySelected(keptAt: number, readStartedAt: number, standardMaxAgeMs: number): void {
-    this.#extendedCopy = readStartedAt - keptAt >= standardMaxAgeMs;
+    this.#copyRetention = readStartedAt - keptAt >= standardMaxAgeMs ? 'extended' : 'standard';
   }
 
   /** A guess may finish before middleware either uses or abandons it. */

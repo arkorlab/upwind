@@ -383,6 +383,8 @@ async function fromCopy(
     revision: copy.revision,
     extendedOnly: edge.runtime.now() - copy.keptAt >= read.maxAgeMs,
   });
+  if (adopted.kind !== 'unusable')
+    read.options.documentSample?.copySelected(copy.keptAt, read.startedAt, read.maxAgeMs);
   switch (adopted.kind) {
     case 'unusable': {
       return { kind: 'unusable' };
@@ -399,7 +401,6 @@ async function fromCopy(
         source: 'cache-api',
         lookupMs,
       } as const;
-      read.options.documentSample?.copySelected(copy.keptAt, read.startedAt, read.maxAgeMs);
       return { kind: 'served', load };
     }
   }
