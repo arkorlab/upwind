@@ -24,6 +24,8 @@ export interface HandOff {
   readonly url: Resolved['url'];
   /** Same-deployment render metadata, captured before build-name normalization or an alias lost it. */
   readonly parameters?: Resolved['parameters'];
+  /** The known length of a Python upload before the 421 turned it into a response body. */
+  readonly bodyLength?: number | undefined;
   /** The response headers routing collected (`resolvedHeaders`), in order, a cookie per entry. */
   readonly headers: readonly (readonly [string, string])[];
   /** The status a middleware gave its rewrite, where it gave one other than 200. */
@@ -76,6 +78,12 @@ function isParameters(value: unknown): value is NonNullable<Resolved['parameters
   return isValues(fields['params']) && isValues(fields['query']);
 }
 
+function isOptionalBodyLength(value: unknown): boolean {
+  return (
+    value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+  );
+}
+
 function isHandOff(value: unknown): value is HandOff {
   if (typeof value !== 'object' || value === null) {
     return false;
@@ -87,6 +95,7 @@ function isHandOff(value: unknown): value is HandOff {
     typeof handOff['url'] === 'string' &&
     (handOff['parameters'] === undefined || isParameters(handOff['parameters'])) &&
     isPairs(handOff['headers']) &&
+    isOptionalBodyLength(handOff['bodyLength']) &&
     (handOff['status'] === undefined || typeof handOff['status'] === 'number') &&
     (handOff['image'] === undefined || handOff['image'] === true) &&
     (handOff['source'] === undefined || typeof handOff['source'] === 'string') &&
@@ -143,6 +152,7 @@ export interface Routed {
 export function handOffOf(
   routed: Routed,
   changes: () => ReturnType<typeof requestChanges>,
+  bodyLength?: number,
 ): string {
   const { resolved, headers, status, image, source } = routed;
   return encodeHandOff({
@@ -151,6 +161,7 @@ export function handOffOf(
     url: resolved.url,
     ...(resolved.parameters !== undefined && { parameters: resolved.parameters }),
     headers: [...(headers ?? [])],
+    ...(bodyLength !== undefined && { bodyLength }),
     ...(status !== undefined && { status }),
     ...(image && { image }),
     ...(source !== undefined && { source }),
