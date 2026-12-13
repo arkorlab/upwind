@@ -38,6 +38,34 @@ export function fetchedAgainBehind(
   return validity === 'stale' || ageMs / MS_PER_SECOND > revalidate;
 }
 
+/** The `use cache` kind whose handler serves an entry stale from its `revalidate` to its `expire`. */
+const REMOTE_KIND = 'remote';
+
+/**
+ * How an entry `ageMs` old stands for the `use cache` handler of `kind`, its tags having judged it
+ * `byTags`: by the lifetime it was written with as well.
+ *
+ * Past its `expire` it is expired whatever the kind. Past its `revalidate`, `remote`'s is stale —
+ * served at once while Next.js computes it again behind the response, as the remote handler of a
+ * deployment on Vercel keeps it until `expire` — and every other kind's is expired: a miss, as
+ * Next.js's own default handler has it in production (`maxAgeSeconds = entry.revalidate`, in
+ * `cache-handlers/default.ts`), which `next start` runs `use cache` through.
+ */
+export function useCacheValidity(
+  kind: string,
+  byTags: Validity,
+  ageMs: number,
+  entry: { readonly revalidate: number; readonly expire: number },
+): Validity {
+  if (byTags === 'expired' || ageMs > entry.expire * MS_PER_SECOND) {
+    return 'expired';
+  }
+  if (ageMs <= entry.revalidate * MS_PER_SECOND) {
+    return byTags;
+  }
+  return kind === REMOTE_KIND ? 'stale' : 'expired';
+}
+
 /** A request answered with a stale value of a key, held for its revalidation, and what settles it. */
 interface Hold {
   readonly done: Promise<unknown>;

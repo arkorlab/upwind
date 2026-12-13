@@ -35,6 +35,7 @@ import {
   holdForRevalidation,
   revalidated,
   useCacheStore,
+  useCacheValidity,
 } from './revalidations.ts';
 import type { CacheRuntime } from './runtime.ts';
 import { callsBehind, callsWaitedOn } from './turns.ts';
@@ -602,17 +603,15 @@ async function getUseCache(
   );
   if (judged === undefined) return undefined;
   const { entry } = judged.held;
-  const { validity } = judged;
   const ageMs = nowMs() - entry.timestamp;
-  // Next's built-in default and remote handlers miss strictly after revalidate in production.
+  const validity = useCacheValidity(kind, judged.validity, ageMs, entry);
   if (
     validity === 'expired' ||
-    (validity === 'stale' && (isRegeneration() || isPrimaryResourceRead())) ||
-    ageMs > entry.revalidate * MS_PER_SECOND
+    (validity === 'stale' && (isRegeneration() || isPrimaryResourceRead()))
   ) {
     return undefined;
   }
-  if (validity === 'stale' && ageMs <= entry.expire * MS_PER_SECOND) {
+  if (validity === 'stale') {
     holdForRevalidation(runtime, useCacheStore(kind), cacheKey);
   }
   return {

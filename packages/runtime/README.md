@@ -57,6 +57,13 @@ host runs as it did before any cache existed, answering every read a miss. And i
 knowledge of the host** in front of it: what arrives is the wire protocol in `@stayingupwind/core`'s
 `./paas`, and nothing more.
 
+A `"use cache"` value is served for as long as the handler kind it was written under says. The
+`default` kind's is a miss once its `revalidate` has passed, as Next.js's own default handler has
+it under `next start`. The `remote` kind's is served stale from its `revalidate` until its
+`expire`, as the remote handler of a deployment on Vercel serves it: Next.js computes it again
+behind the response, which the request is kept going for, and a regeneration never reads it. So a
+host keeps a value, and answers `getData` with it, until its `expire` rather than its `revalidate`.
+
 Hosts that seed build outputs into the cache must give reusable terminal shells the same shared
 identity as runtime generations. For each eligible App Router page, append its shared-shell tag
 to the seed's existing tags:
