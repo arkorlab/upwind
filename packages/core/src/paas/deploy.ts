@@ -28,3 +28,12 @@ export const UPWIND_UNSHIPPED_OUTPUTS_ENV = 'UPWIND_UNSHIPPED_OUTPUTS';
  * no body at all.
  */
 export const UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV = 'UPWIND_UNSHIPPED_PRERENDER_BODIES';
+
+/**
+ * The most a host takes an app Function at, in bytes, where that is less than the platform's limit:
+ * a build beside a cache host named above, whose page bodies are left to the limit (`auto`), leaves
+ * them out until every app Function fits this instead (`unshippedPrerenderBodies.limitBytes`).
+ * Unset or empty, the platform's limit. A host's, set for every build it makes: neither command
+ * sets it.
+ */
+export const UPWIND_FUNCTION_LIMIT_BYTES_ENV = 'UPWIND_FUNCTION_LIMIT_BYTES';

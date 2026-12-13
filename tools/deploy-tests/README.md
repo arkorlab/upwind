@@ -127,6 +127,16 @@ as well: the prefetch segments (`UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments`), f
 answer from the bundle, and — the adapter's default beside a named cache host — the large bodies of
 completed pages where a Function would be over its size limit with them, for the host's reader.
 
+That size limit is the host's where it takes a Function at less than the platform's 64 MiB.
+`ADAPTER_TEST_FUNCTION_LIMIT_BYTES` names it, in bytes, and a host's build is told it
+(`UPWIND_FUNCTION_LIMIT_BYTES`): bodies are then left out until every app Function fits the host's
+size, rather than until it fits 64 MiB and the host refuses the upload. The workflow sets it from
+`HOST_FUNCTION_LIMIT_BYTES`, the most the host its runs deploy to takes a Worker at (62914560 bytes,
+60 MiB), for a host's shards alone. Unset or empty, the build is told nothing, and the limit is 64
+MiB. The adapter reads it only beside a cache host, so a build with the adapter alone is the same
+with it or without; a value that is not a whole number of bytes from 1 to 64 MiB fails the build.
+The targets on this machine are not told it.
+
 ### What a host's run keeps
 
 Each shard of a run on a host keeps a public artifact, `deploy-results-<run>-<attempt>-<shard>`, for

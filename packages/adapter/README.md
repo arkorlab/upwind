@@ -565,6 +565,17 @@ every build, `none` ships every body, and `auto` is the default spelled out. A c
 through `UPWIND_CACHE_HOST_MODULE` that exports no reader is built with `none`. A project that names
 the adapter in its `next.config` configures it there, and none of this applies to it.
 
+A host that builds through the default export and takes a Function only at less than 64 MiB names
+its limit in `UPWIND_FUNCTION_LIMIT_BYTES`, in bytes (next release): with `auto`, it is the range's
+`limitBytes`, so bodies are left out until every app Function fits the host's size. A value that is
+not a whole number of bytes from 1 to 64 MiB (67108864) fails the build:
+`@stayingupwind/adapter: UPWIND_FUNCTION_LIMIT_BYTES must be a whole number of bytes from 1 to 67108864, not "<value>"`.
+Like `UPWIND_UNSHIPPED_PRERENDER_BODIES`, it is read only where `UPWIND_CACHE_HOST_MODULE` names a
+cache host. `large` and `none` leave no body to a limit, and go without it rather than fail: the
+limit is the host's, the same for every build it makes, where either of those may be one build's
+choice. A bad value fails those builds all the same. Unset or empty, the limit is 64 MiB, and the build is what it was. `upwind build` and
+`upwind deploy` do not set it.
+
 The middleware Function answers one request, which runs the middleware and hands back its response,
 and carries what that path reads: its runtime manifest keeps the configuration and the `next.config`
 rules without the entrypoints, prerenders, files and dynamic routes, it has no build manifest, and
