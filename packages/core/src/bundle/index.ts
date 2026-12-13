@@ -60,6 +60,9 @@ export {
 export {
   type DocumentRewriteHint,
   documentRewriteHintSchema,
+  documentRewriteHintsSchema,
+  exclusiveRewriteHints,
+  rewriteHintConflict,
   gateNameSchema,
   rewriteHintsOf,
   rootRewriteHintSchema,

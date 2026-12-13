@@ -487,6 +487,7 @@ async function afterLocalMiss(
     if ('candidate' in first && first.candidate !== undefined) {
       const candidate = first.candidate;
       const load = await acceptTiered(edge, read, candidate);
+      if (load === undefined) read.options.documentSample?.tierResult('verification-failed');
       if (load !== undefined) {
         const { revision } = candidate.decoded.pack.header;
         // KV in this data center can still name an older revision. Reconcile a verified

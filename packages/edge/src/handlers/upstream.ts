@@ -7,6 +7,11 @@ import {
 } from '@stayingupwind/core/manifest';
 import {
   acceptsHtml,
+  NEXT_ACTION_HEADER,
+  NEXT_ROUTER_PREFETCH_HEADER,
+  NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+  RSC_CACHE_BUSTING_QUERY,
+  RSC_HEADER,
   PatternBudgetExceededError,
   PREFETCH_HINT_HEADERS,
 } from '@stayingupwind/core/request';
@@ -27,6 +32,23 @@ export {
   type Dispatched,
 } from './app-dispatch.ts';
 
+/** A router-marked navigation still belongs to the application. Only its placement is predicted. */
+function rootNavigation(reason: string | undefined, headers: Headers, url: URL): boolean {
+  if (reason === 'sec-fetch-dest') {
+    return !headers.has('sec-fetch-dest') && !headers.has('sec-fetch-mode');
+  }
+  return (
+    reason === 'router-header' &&
+    headers.get('sec-fetch-dest') === 'document' &&
+    headers.get('sec-fetch-mode') === 'navigate' &&
+    headers.get(RSC_HEADER) !== '1' &&
+    !headers.has(NEXT_ACTION_HEADER) &&
+    !headers.has(NEXT_ROUTER_PREFETCH_HEADER) &&
+    !headers.has(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER) &&
+    !url.searchParams.has(RSC_CACHE_BUSTING_QUERY)
+  );
+}
+
 /**
  * Which app Worker a request goes to, for a deployment whose build split its routes across several:
  * the one the manifest's tables place the route in, read the way Next.js routes it (`functionFor`)
@@ -46,11 +68,9 @@ export function functionOfRequest(
   try {
     const url = new URL(request.url);
     const owner = functionFor(manifest, url, request.headers, request.method);
-    // Only ordinary HTML clients with no Fetch Metadata take this fallback. The selected Worker
-    // still runs middleware on the original request, including locale redirects and cookies.
+    // The selected Worker runs middleware on the original request, including locale redirects.
     if (
       owner !== undefined ||
-      reason !== 'sec-fetch-dest' ||
       manifest.rootRewriteHint === undefined ||
       url.pathname !== '/' ||
       request.method !== 'GET'
@@ -58,8 +78,7 @@ export function functionOfRequest(
       return owner;
     const { headers } = request;
     if (
-      headers.has('sec-fetch-dest') ||
-      headers.has('sec-fetch-mode') ||
+      !rootNavigation(reason, headers, url) ||
       PREFETCH_HINT_HEADERS.some((name) => headers.has(name)) ||
       !acceptsHtml(headers.get('accept')) ||
       isReserved(manifest, url, headers, false)

@@ -183,6 +183,50 @@ describe('readProjectConfig', () => {
     });
   });
 
+  it('reads up to sixteen distinct document prefixes from project config', async () => {
+    const documentRewriteHints = Array.from({ length: 16 }, (_, i) => ({
+      fromPrefix: `/topic-${i}`,
+      toPrefix: `/en/topic-${i}`,
+    }));
+    const file = 'upwind.json';
+    const dir = projectWith(file, { documentRewriteHints });
+
+    await expect(readProjectConfig(dir)).resolves.toStrictEqual({
+      file,
+      crons: [],
+      documentRewriteHints,
+    });
+    await expect(
+      readProjectConfig(projectWith('vercel.json', { documentRewriteHints })),
+    ).resolves.not.toHaveProperty('documentRewriteHints');
+  });
+
+  it.each(
+    [
+      [],
+      [{ fromPrefix: '/bad/', toPrefix: '/good' }],
+      [
+        { fromPrefix: '/a', toPrefix: '/b' },
+        { fromPrefix: '/a', toPrefix: '/c' },
+      ],
+      Array.from({ length: 17 }, (_, i) => ({ fromPrefix: `/x${i}`, toPrefix: '/y' })),
+    ].map((documentRewriteHints) => ({ documentRewriteHints })),
+  )('rejects invalid prefix lists %#', async (config) => {
+    await expect(readProjectConfig(projectWith('upwind.json', config))).rejects.toThrow(
+      /documentRewriteHints/u,
+    );
+  });
+
+  it('rejects both prefix forms together', async () => {
+    const documentRewriteHint = { fromPrefix: '/a', toPrefix: '/b' };
+    const dir = projectWith('upwind.json', {
+      documentRewriteHint,
+      documentRewriteHints: [documentRewriteHint],
+    });
+
+    await expect(readProjectConfig(dir)).rejects.toThrow(/documentRewriteHints/u);
+  });
+
   it('reads document rewrite hints only from the project or host configuration', async () => {
     const hint = {
       rootRewriteHint: '/welcome/',

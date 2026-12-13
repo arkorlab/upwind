@@ -18,6 +18,7 @@ import {
   type PrefetchedDocumentRecord,
   RECORD_READ_BUDGET_MS,
 } from './document-record-prefetch.ts';
+import type { DocumentRecordSample } from './document-record-sample.ts';
 import { adoptDecoded, copyMaxAgeMs, type Decoded } from './generation-adoption.ts';
 import type { GenerationKey, GenerationLoad, Read } from './generation-hold.ts';
 import { transportableIds } from './generation-identities.ts';
@@ -40,6 +41,7 @@ export function disallowTieredRead(edge: EdgeContext): void {
 
 type Host = NonNullable<EdgeHost['tieredRecordCopies']>;
 interface Routed {
+  readonly shellOnly: boolean;
   readonly pathname: string;
   readonly signal: AbortSignal;
   readonly shell: Promise<unknown> | undefined;
@@ -51,13 +53,8 @@ export interface VerifiedTieredRecord {
   readonly bytes: ArrayBuffer;
 }
 
-function currentCopy(
-  copy: TieredRecordCopy | undefined,
-  revision: number | undefined,
-  now: number,
-): copy is TieredRecordCopy {
+function currentCopy(copy: TieredRecordCopy, revision: number | undefined, now: number): boolean {
   return (
-    copy !== undefined &&
     revision !== undefined &&
     Number.isSafeInteger(revision) &&
     revision >= 0 &&
@@ -108,12 +105,13 @@ async function boundedCandidate(
 ): Promise<{ candidate: VerifiedTieredRecord | undefined }> {
   try {
     const candidate = await withDeadline(
-      tiered.candidate(edge),
+      tiered.candidate(edge, read.options.documentSample),
       Math.max(0, RECORD_READ_BUDGET_MS - (edge.runtime.now() - read.startedAt)),
       'tiered document read',
     );
     return { candidate };
   } catch {
+    read.options.documentSample?.tierResult('timeout');
     return { candidate: undefined };
   }
 }
@@ -212,6 +210,7 @@ export class TieredDocumentRead {
     if (decoded.kind !== 'ok') return;
     const { pack } = decoded;
     const { header } = pack;
+    if (this.#selected?.shellOnly && !resumablePack(pack)) return;
     const until = publicDocumentRecordDeadline(pack, edge.runtime.now());
     if (
       until === undefined ||
@@ -257,8 +256,13 @@ export class TieredDocumentRead {
     }
   }
 
-  selected(pathname: string, signal: AbortSignal, shell: Promise<unknown> | undefined): void {
-    this.#selected = { pathname, signal, shell };
+  selected(
+    pathname: string,
+    signal: AbortSignal,
+    shell: Promise<unknown> | undefined,
+    shellOnly = false,
+  ): void {
+    this.#selected = { pathname, signal, shell, shellOnly };
     this.#route.resolve(this.#selected);
   }
 
@@ -276,7 +280,17 @@ export class TieredDocumentRead {
     this.#controller.abort();
   }
 
-  async candidate(edge: EdgeContext): Promise<VerifiedTieredRecord | undefined> {
+  #hasCapacity(edge: EdgeContext, route: Routed, sample?: DocumentRecordSample): boolean {
+    if (this.signal.aborted || route.signal.aborted) return false;
+    if (!abandoned.has(edge.ctx) && !keptReadsOut(edge.ctx, this.signal)) return true;
+    sample?.tierSkipped('capacity');
+    return false;
+  }
+
+  async candidate(
+    edge: EdgeContext,
+    sample?: DocumentRecordSample,
+  ): Promise<VerifiedTieredRecord | undefined> {
     try {
       const route = await this.#route.promise;
       if (route === undefined || (this.#ordinary !== undefined && !(await this.#ordinary.promise)))
@@ -289,13 +303,7 @@ export class TieredDocumentRead {
       const pending = tieredCompetitors(edge.ctx);
       if (pending !== undefined)
         await withDeadline(pending, RECORD_READ_BUDGET_MS, 'tiered lookup capacity');
-      if (
-        this.#controller.signal.aborted ||
-        route.signal.aborted ||
-        abandoned.has(edge.ctx) ||
-        keptReadsOut(edge.ctx, this.signal)
-      )
-        return;
+      if (!this.#hasCapacity(edge, route, sample)) return;
       const signal = AbortSignal.any([
         route.signal,
         this.#controller.signal,
@@ -306,9 +314,19 @@ export class TieredDocumentRead {
         trackTieredCleanup(edge.ctx, this.#host.read(this.#target, signal)),
         trackTieredCleanup(edge.ctx, this.#host.currentPublishedRevision(this.#target)),
       ]);
-      if (signal.aborted || !currentCopy(copy, revision, edge.runtime.now())) return;
-      return await this.#verify(copy, route.pathname, signal);
+      if (signal.aborted) {
+        if (!this.signal.aborted) sample?.tierResult('timeout');
+        return;
+      }
+      if (copy === undefined || !currentCopy(copy, revision, edge.runtime.now())) {
+        sample?.tierRefused(copy?.bytes.byteLength);
+        return;
+      }
+      const candidate = await this.#verify(copy, route.pathname, signal);
+      if (!candidate) sample?.tierResult('verification-failed');
+      return candidate;
     } catch {
+      if (!this.signal.aborted) sample?.tierResult('failed');
       return undefined;
     }
   }
@@ -318,11 +336,17 @@ export class TieredDocumentRead {
     if (
       this.#edge.documentRecordHint?.candidate?.used === true ||
       this.#selected?.pathname !== pack.header.pathname ||
+      (this.#selected.shellOnly && !resumablePack(pack)) ||
       pack.html.buffer.byteLength > MAX_TIERED_RECORD_BYTES
     )
       return;
     this.#edge.ctx.waitUntil(this.#fillWhenIdle(pack, this.#selected.signal));
   }
+}
+
+/** Cookie-bearing middleware responses can only reuse an independently checked public prelude. */
+function resumablePack(pack: DecodedGenerationPack): boolean {
+  return pack.header.kind === 'app-page' && pack.postponed !== undefined;
 }
 
 export function tieredDocumentRead(

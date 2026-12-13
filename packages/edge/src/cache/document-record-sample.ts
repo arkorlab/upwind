@@ -1,4 +1,4 @@
-import { kvGenerationKey } from '@stayingupwind/core/cache';
+import { kvGenerationKey, MAX_TIERED_RECORD_BYTES } from '@stayingupwind/core/cache';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import type { DocumentRecordTiming } from '../edge-runtime.ts';
@@ -21,6 +21,25 @@ export class DocumentRecordSample {
   #source: DocumentRecordTiming['source'] | undefined;
   #abandoned: boolean | undefined;
   #extendedCopy = false;
+  #tiered = false;
+  #tieredOutcome: DocumentRecordTiming['tieredOutcome'];
+  #tieredSkip: DocumentRecordTiming['tieredSkipReason'];
+
+  tierRefused(bytes: number | undefined): void {
+    if (bytes === undefined) this.tierResult('miss');
+    else if (bytes > MAX_TIERED_RECORD_BYTES) this.tierSkipped('size');
+    else this.tierResult('verification-failed');
+  }
+
+  tierSkipped(reason: NonNullable<DocumentRecordTiming['tieredSkipReason']>): void {
+    if (this.#tieredOutcome !== undefined) return;
+    this.#tieredSkip = reason;
+    this.#tieredOutcome = 'skipped';
+  }
+
+  tierResult(outcome: Exclude<DocumentRecordTiming['tieredOutcome'], 'skipped' | undefined>): void {
+    this.#tieredOutcome ??= outcome;
+  }
   #bytes = 0;
 
   constructor(now: () => number, report: (timing: DocumentRecordTiming) => void) {
@@ -42,6 +61,12 @@ export class DocumentRecordSample {
     ) {
       return;
     }
+    if (this.#tiered && this.#tieredOutcome === undefined) {
+      if (this.#abandoned) this.tierSkipped('abandoned');
+      else if (this.#source === 'cache-api') this.tierSkipped('local-hit');
+      else if (this.#source === 'tiered-cache') this.tierResult('hit');
+      else this.tierResult('kv-first');
+    }
     const start = this.#firstByteAt;
     try {
       this.#report({
@@ -53,6 +78,8 @@ export class DocumentRecordSample {
         outcome: this.#outcome,
         source: this.#source,
         abandoned: this.#abandoned,
+        ...(this.#tieredOutcome !== undefined && { tieredOutcome: this.#tieredOutcome }),
+        ...(this.#tieredSkip !== undefined && { tieredSkipReason: this.#tieredSkip }),
         ...(this.#extendedCopy &&
           !this.#abandoned &&
           this.#source === 'cache-api' && {
@@ -139,6 +166,7 @@ export class DocumentRecordSample {
     byteLength: number,
   ): void {
     releaseStream(this.#reader, 'verified document record selected');
+    if (this.#tiered) this.tierSkipped('prediction');
     this.#startedAt = times.startedAt;
     this.#firstByteAt = times.firstByteAt;
     this.#eofAt = times.endedAt;
@@ -166,7 +194,8 @@ export class DocumentRecordSample {
     this.#publish();
   }
 
-  observe(load: Promise<GenerationLoad>): void {
+  observe(load: Promise<GenerationLoad>, tiered = false): void {
+    this.#tiered = tiered;
     void load
       .then((result) => {
         this.#source = result.kind === 'generation' ? result.source : result.kind;
