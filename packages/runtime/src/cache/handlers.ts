@@ -603,8 +603,7 @@ async function getUseCache(
   );
   if (judged === undefined) return undefined;
   const { entry } = judged.held;
-  const ageMs = nowMs() - entry.timestamp;
-  const validity = useCacheValidity(kind, judged.validity, ageMs, entry);
+  const validity = useCacheValidity(kind, runtime.nextVersion, judged.validity, entry);
   if (
     validity === 'expired' ||
     (validity === 'stale' && (isRegeneration() || isPrimaryResourceRead()))

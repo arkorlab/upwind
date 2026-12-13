@@ -48,7 +48,12 @@ function value(body: string, revision: number, timestamp = NOW, kind = 'default'
   };
 }
 
-function scenario(newer: CacheHost['getNewerData'], kind = 'default', ageMs = 2 * SECOND) {
+function scenario(
+  newer: CacheHost['getNewerData'],
+  kind = 'default',
+  ageMs = 2 * SECOND,
+  nextVersion?: string,
+) {
   const requests: ReturnType<typeof requestContextFor>[] = [];
   const getData = vi.fn<CacheHost['getData']>((request) => {
     return Promise.resolve(
@@ -78,6 +83,7 @@ function scenario(newer: CacheHost['getNewerData'], kind = 'default', ageMs = 2 
   const runtime: CacheRuntime = {
     scopeId: 'use-cache-time',
     host,
+    nextVersion,
     tags: new TagState({ holdMs: HOLD_MS }),
     holdMs: HOLD_MS,
     clockOf: frozen,
@@ -448,4 +454,19 @@ describe('production use cache lifetime', () => {
     ).resolves.toBeUndefined();
     expect(background).toHaveLength(0);
   });
+
+  it.each([
+    { nextVersion: '16.2.0', expected: undefined, held: false },
+    { nextVersion: '16.3.6', expected: undefined, held: false },
+    { nextVersion: '16.4.0', expected: 'A', held: true },
+    { nextVersion: '16.5.1', expected: 'A', held: true },
+  ])(
+    'keeps an age-stale remote entry until its expire only on a Next.js that revalidates it behind ($nextVersion)',
+    async ({ nextVersion, expected, held }) => {
+      const { read } = scenario(undefined, 'remote', 2 * SECOND, nextVersion);
+
+      await expect(read()).resolves.toBe(expected);
+      expect(background.length > 0).toBe(held);
+    },
+  );
 });
