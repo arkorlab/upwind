@@ -207,6 +207,8 @@ export class TagState {
   readonly #log: TagStateOptions['log'];
   #revision = 0;
   #syncedAt: number | undefined;
+  /** Whether this view was ever told of a mark of a tag, or made one (`knowsOfInvalidation`). */
+  #marked = false;
   /**
    * The marks of tags the view has let go of, of whichever kind, counted (`TagLosses`): a mark of a
    * tag let go of since a moment is one whose invalidation the view can say nothing of any more.
@@ -264,6 +266,7 @@ export class TagState {
    * for one that held it would be served stale. A host that says each mark's revision is spared that.
    */
   #mark(value: string, mark: TagMark): void {
+    this.#marked = true;
     const known = this.#tags.get(value);
     const { revision } = mark;
     if (revision === undefined) {
@@ -425,6 +428,17 @@ export class TagState {
   }
 
   /**
+   * Whether this view knows of an invalidation in the scope at all: it was brought up to a revision
+   * past one (a scope's revision is that of its latest invalidation, 0 for none), told of a mark of
+   * a tag, or made one of its own (`applyLocal`). Never `true` in a scope nothing was invalidated in;
+   * `false` says only that this view has heard of none, which a cold isolate's has not. Asks nothing
+   * of the host.
+   */
+  get knowsOfInvalidation(): boolean {
+    return this.#revision > 0 || this.#marked;
+  }
+
+  /**
    * The latest revision of the scope an invalidation of `tag` is known here at: of what this isolate
    * was told of it and of what the host answered of its own, the later; 0 where neither is known at
    * one. A judgement of the tag made now is made against every invalidation of it up to there — a
@@ -533,6 +547,7 @@ export class TagState {
    * what its answer settles (`answerLocal`, `settleLocal`).
    */
   applyLocal(values: readonly string[], mark: TagMark): LocalInvalidation {
+    this.#marked = true;
     const call: LocalInvalidation = {
       // Each tag once: a host answers a tag named twice in one call once.
       values: [...new Set(values)],

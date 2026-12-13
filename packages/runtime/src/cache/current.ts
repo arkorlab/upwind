@@ -39,6 +39,8 @@ export interface PendingRecordLookup {
   readonly entryId: string;
   readonly read: RecordRead;
   readonly until: number;
+  /** When the request that gave up on it began to wait for it, on the isolate's own clock. */
+  readonly waitedFrom: number;
 }
 
 /**
@@ -48,6 +50,14 @@ export interface PendingRecordLookup {
  * there, not a wait the visitor should notice.
  */
 const RECORD_DEADLINE_MS = 200;
+
+/**
+ * How long in all a request waits for its record where something in its deployment has been
+ * invalidated since it went up (`lateGeneration`): the second a read through a read gateway is
+ * given before the Function takes it for a miss (`READ_DEADLINE_MS`, in the cache's gateway). The
+ * gateway gives a record read itself ten, which is longer than a visitor is to be kept for one.
+ */
+const LATE_RECORD_DEADLINE_MS = 1000;
 
 function detail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -499,6 +509,7 @@ export async function currentGeneration(
   let pack: DecodedGenerationPack | null;
   let read: RecordRead | undefined;
   let until: number | undefined;
+  const waitedFrom = performance.now();
   try {
     const remembered = runtime.recordMemo.get(entryId);
     if (remembered === undefined) {
@@ -514,7 +525,7 @@ export async function currentGeneration(
     return {
       kind: 'unavailable',
       entryId,
-      ...(read !== undefined && { pending: { entryId, read, until: until ?? 0 } }),
+      ...(read !== undefined && { pending: { entryId, read, until: until ?? 0, waitedFrom } }),
     };
   }
   const validity = pack === null ? undefined : judged(runtime, pack, now);
@@ -600,6 +611,34 @@ export async function currentGenerationAfterResponse(
     runtime.log('background delivery record not read', { entryId, detail: detail(error) });
     return { kind: 'unavailable', entryId };
   }
+}
+
+/**
+ * The entry's current generation for a request whose record did not come within the deadline
+ * (`RECORD_DEADLINE_MS`), where something in its deployment has been invalidated since it went up:
+ * the read still in flight, waited for until `LATE_RECORD_DEADLINE_MS` has gone by since the
+ * request began to wait for it, and taken as a record read in time is
+ * (`currentGenerationAfterResponse`, within that bound). `unavailable` as before where it fails or
+ * is later still, or where no read is out to wait for.
+ *
+ * What the build wrote is what a record that came late is answered with otherwise, and an
+ * invalidation is what makes that an answer older than the one before it: the build's page after
+ * its route was revalidated and regenerated, or the whole payload of a page the regeneration made
+ * partial, which a client's router takes for the page's own. A deployment nothing was invalidated
+ * in has no generation later than its build's, and is answered from the build at once, as before.
+ */
+export function lateGeneration(
+  runtime: CacheRuntime,
+  descriptor: RouteEntryDescriptor,
+  lookup: Extract<CurrentLookup, { readonly kind: 'unavailable' }>,
+  waitUntil: (promise: Promise<unknown>) => void,
+): Promise<CurrentLookup> {
+  const { pending } = lookup;
+  if (pending === undefined) {
+    return Promise.resolve(lookup);
+  }
+  const until = Math.min(pending.until, pending.waitedFrom + LATE_RECORD_DEADLINE_MS);
+  return currentGenerationAfterResponse(runtime, descriptor, waitUntil, { ...pending, until });
 }
 
 /** The existing optional newer-record decision, within a background lookup's remaining lifetime. */
