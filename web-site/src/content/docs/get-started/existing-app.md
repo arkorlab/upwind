@@ -21,7 +21,7 @@ Check these first. Each one is a reason the steps below can fail.
 App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve.
 
 :::note[Next.js versions with known security fixes]
-Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.4.5 for the 0.5.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
+Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.4.5 for the 0.6.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
 :::prompt{title="Add Upwind to this Next.js app" description="Paste into a coding agent working in the app's directory. It installs Upwind, wires the scripts and next.config, and checks that the bundle is written."}
@@ -142,7 +142,7 @@ Report which files you changed, the versions you installed, and every line the b
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.5.0 dev
+     upwind 0.6.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -175,7 +175,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
+  "upwind": "0.6.0",
   "next": "16.5.1",
   "ready": true,
   "address": "http://127.0.0.1:3000",

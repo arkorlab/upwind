@@ -45,7 +45,7 @@ Your pages import nothing from Upwind, unless you choose its storage SDK, and le
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.5.0**, with all eight commands: `upwind dev`, `build`, `preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
+> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.6.0**, with all eight commands: `upwind dev`, `build`, `preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
 
 ## How it works
 

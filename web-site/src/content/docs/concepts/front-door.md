@@ -40,7 +40,7 @@ What changes is only what surrounds Next.js:
 Every request that is not for `/__upwind` waits for Next.js to be ready. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`, rather than left hanging.
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -74,7 +74,7 @@ Every answer is JSON, pretty-printed, with these headers:
 ```console
 $ curl -s http://localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
+  "upwind": "0.6.0",
   "next": "16.5.1",
   "ready": true,
   "address": "http://127.0.0.1:3000",

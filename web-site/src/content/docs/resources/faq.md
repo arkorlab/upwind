@@ -3,7 +3,7 @@ title: FAQ
 description: Short answers to the questions people ask about Upwind first — accounts, `next dev` and `next build`, the missing start script, `/__upwind`, `AGENTS.md`, local data, versions, and what is released.
 ---
 
-Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.5.0; [Release status](/docs/resources/release-status) says what changed from 0.4.0.
+Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.6.0; [Release status](/docs/resources/release-status) says what changed from 0.4.0.
 
 ## What is Upwind, in one sentence?
 

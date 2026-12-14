@@ -171,8 +171,8 @@ It is the example to read for an app on the **npm release**. Unlike the rest of 
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.5.0",
-    "upwind": "^0.5.0"
+    "@stayingupwind/adapter": "^0.6.0",
+    "upwind": "^0.6.0"
   }
 }
 ```

@@ -11,7 +11,7 @@ Three things answer most questions before you look anything up:
 
 - **Which package printed it.** Every message starts with its source: `create-upwind:`, `upwind:` (the CLI), or `@stayingupwind/adapter:` (the adapter, during `next build`). An error from `@stayingupwind/sdk` starts with the accessor you used, such as `` `db` ``, or with `@stayingupwind/sdk`. Anything else is Next.js, Node.js, or your own code.
 - **Which version you run.** Check `upwind --version`, and that `upwind`, `@stayingupwind/adapter` and any other `@stayingupwind/*` packages in the project are the same version. Mixed versions cause failures no single message can name. [Release status](/docs/resources/release-status) says what each version has.
-- **Whether your version has the feature.** This documentation describes the npm release, 0.5.0; a page marked :badge[Next release]{tone="next"} describes `main`, which is ahead of it. Following a page on an older version fails with "unknown command", an unknown option, or an import that does not resolve. [What changed from 0.4.0](/docs/resources/release-status#what-changed-from-040) lists what a 0.4.0 project lacks.
+- **Whether your version has the feature.** This documentation describes the npm release, 0.6.0; a page marked :badge[Next release]{tone="next"} describes `main`, which is ahead of it. Following a page on an older version fails with "unknown command", an unknown option, or an import that does not resolve. [What changed from 0.4.0](/docs/resources/release-status#what-changed-from-040) lists what a 0.4.0 project lacks.
 
 :::prompt{title="Diagnose an Upwind error in this project" description="An agent reproduces the failure, finds the message on this page, applies the documented fix and verifies it."}
 This Next.js project uses Upwind, and something fails. Find the cause and fix it.
@@ -81,7 +81,7 @@ upwind: upwind: failed to bridge Next cache module file:///home/you/app/node_mod
 
 **Cause.** A bug in `upwind` 0.4.0, in every project: the dev server's module hook takes the adapter's own bundle for one of Next.js's cache modules. 0.5.0 fixes it.
 
-**Fix.** Upgrade every Upwind package to 0.5.0. If the project's `dev` script was changed to work around this — `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` — set it back to `upwind dev`. See [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
+**Fix.** Upgrade every Upwind package to the current release (0.6.0). If the project's `dev` script was changed to work around this — `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` — set it back to `upwind dev`. See [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
 
 ### Next.js is not installed
 
@@ -308,7 +308,7 @@ The general forms are:
 
 **The most common case is Next.js 16.5 with Upwind 0.4.0** — the `load-manifest` message above. The 0.4.0 adapter cannot build 16.5, although its peer range lets npm install it, and a project made by `create-upwind` 0.4.0 gets 16.5, because it asks for `^16.4.2`.
 
-**Fix.** On 0.4.0, upgrade every Upwind package to 0.5.0, which builds 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040). Otherwise, use a Next.js in `>=16.2.0 <17`. If yours is in range and the adapter is the newest release, [open an issue](https://github.com/arkorlab/upwind/issues/new) with the Next.js version.
+**Fix.** On 0.4.0, upgrade every Upwind package to the current release (0.6.0), which builds 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040). Otherwise, use a Next.js in `>=16.2.0 <17`. If yours is in range and the adapter is the newest release, [open an issue](https://github.com/arkorlab/upwind/issues/new) with the Next.js version.
 
 ### Webpack
 
@@ -440,7 +440,7 @@ On 0.4.0, `upwind preview`, `deploy`, `deployments`, `rollback`, `destroy` and `
 upwind: unknown command `deploy`; the commands are `dev` and `build`
 ```
 
-Upgrade every Upwind package to 0.5.0. Messages these commands print:
+Upgrade every Upwind package to the current release (0.6.0). Messages these commands print:
 
 | Message                                                                                                                   | Cause and fix                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

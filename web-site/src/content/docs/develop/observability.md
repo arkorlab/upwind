@@ -153,10 +153,6 @@ The record is a JSON log line with `"message":"upwind.custom-context.v1"`, follo
 
 ## Report caught exceptions
 
-:::note[In 0.5.0]
-`captureException` takes the error alone, and is for browser code. A context with tags, reports from server code, and [`setErrorFilter`](#leave-out-expected-errors) are in the next release.
-:::
-
 `captureException` from `@stayingupwind/sdk/errors` hands an error your code caught, in the browser or on the server, to the host's error reporter, with tags to file it under:
 
 ```tsx title="app/settings/save-button.tsx"
@@ -197,7 +193,7 @@ function captureException(error: unknown, context?: CaptureContext): void;
 - **It is safe to import during server rendering.**
 - **Not from `onRequestError`.** A host that reports a server's errors already reports the ones Next.js passes to your `onRequestError`; calling `captureException` there reports each twice.
 
-### Leave out expected errors :badge[Next release]{tone="next"}
+### Leave out expected errors
 
 `setErrorFilter` tells the host which errors not to report. Call it once in each runtime whose errors it judges: in `instrumentation-client.ts` for the browser, and in `register()` in `instrumentation.ts` for the server.
 
