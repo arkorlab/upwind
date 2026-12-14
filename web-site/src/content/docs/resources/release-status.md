@@ -48,7 +48,7 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 1. Read the installed versions of `upwind`, `@stayingupwind/adapter`, and, if present, `@stayingupwind/sdk` and `@stayingupwind/auth`, from their `package.json` under `node_modules` (not the ranges in the project's package.json). Also run `upwind --version` with this project's package manager (for example `pnpm exec upwind --version` or `npx upwind --version`).
 2. Report whether these packages are all on the same version. If they are not, say which differ.
 3. If the installed version is older than 0.5.0, search the project for anything that needs 0.5.0: scripts in package.json that run `upwind preview`, `upwind deploy`, `upwind deployments`, `upwind rollback`, `upwind destroy`, `upwind start` or `upwind build --target=node`; imports of `@stayingupwind/sdk/workflow`, `/service`, `/logs`, `/errors` or `/websocket`, or of `upwind/websocket-dev` or `@stayingupwind/adapter/project-config`; a `deploy` section in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`; `app/**/route.rs`, `app/**/route.go` or `proxy.go` files.
-   If it is older than 0.6.0, also search for what 0.6.0 added: an import of `setErrorFilter` from `@stayingupwind/sdk/errors`, or `captureException` called with a second argument or from server code. And look for rewrites to another origin, in `next.config` or in `proxy.ts`: from 0.6.0 such a page keeps the target's own headers where the app names the same ones, so say which rewritten pages rely on the app's own `Content-Security-Policy` or `X-Frame-Options`.
+   If it is older than 0.6.0, also search for what 0.6.0 added: an import of `setErrorFilter` from `@stayingupwind/sdk/errors`, or `captureException` called with a second argument or from server code. And look for rewrites to another origin, in `next.config`, `proxy.ts` or `middleware.ts`: from 0.6.0 such a page keeps the target's own headers where the app names the same ones, so say which rewritten pages rely on the app's own `Content-Security-Policy` or `X-Frame-Options`.
 4. For each finding, say what it is, where it is, and whether it needs Upwind 0.5.0 or 0.6.0.
 
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
@@ -56,11 +56,11 @@ Do not install, upgrade or remove anything, and do not change any file. Report t
 
 ## What changed from 0.5.0
 
-0.6.0 keeps 0.5.0's bundle versions and manifest schema, so a host that serves 0.5.0's output serves 0.6.0's. Upgrade every Upwind package together, as [Versioning](#versioning) says, and build again.
+0.6.0 keeps 0.5.0's bundle versions and manifest schema, so a host that serves 0.5.0's output can serve 0.6.0's. The external-rewrite change below also needs an edge that reads `x-arkor-proxied-answer`: `upwind deploy` and `upwind preview` 0.6.0 bring one, and an edge built from 0.5.0 keeps 0.5.0's behaviour. Upgrade every Upwind package together, as [Versioning](#versioning) says, and build again.
 
 ### Read this before you upgrade
 
-**An external rewrite now sends the target's own headers where your app and the target both name one**, as `next start` does. A header from a `headers()` rule or from `proxy.ts` is sent only where the target names none. Up to 0.5.0, your app's header replaced the target's. If a rewritten page relied on your app's `Content-Security-Policy` or `X-Frame-Options`, fetch the target in a Route Handler and set the headers there; [Headers on an external rewrite](/docs/concepts/requests#headers-on-an-external-rewrite) shows how.
+**An external rewrite now sends the target's own headers where your app and the target both name one**, as `next start` does. A header from a `headers()` rule or from `proxy.ts` is sent only where the target names none. Up to 0.5.0, your app's header replaced the target's. If a rewritten page relied on your app's `Content-Security-Policy` or `X-Frame-Options`, fetch the target in a Route Handler and set the headers there, forwarding the cookies a session needs; [Headers on an external rewrite](/docs/concepts/requests#headers-on-an-external-rewrite) shows how.
 
 ### Also in 0.6.0
 
@@ -75,7 +75,7 @@ Do not install, upgrade or remove anything, and do not change any file. Report t
 
 ## What changed from 0.4.0
 
-Each table below is one area. **0.4.0** is two releases back, and **0.5.0** is what the release after it changed; what the 0.5.0 column says holds for 0.6.0 too, except where [What changed from 0.5.0](#what-changed-from-050) says otherwise. Read them before you upgrade a project from 0.4.0, together with [Upgrading from 0.4.0](#upgrading-from-040) below.
+Each table below is one area. **0.4.0** is two releases back, and **0.5.0** is what the release after it changed; what the 0.5.0 column says holds for 0.6.0 too — except that `create-upwind` 0.6.0 writes `^0.6.0`, and where [What changed from 0.5.0](#what-changed-from-050) says otherwise. Read them before you upgrade a project from 0.4.0, together with [Upgrading from 0.4.0](#upgrading-from-040) below.
 
 ### Commands
 

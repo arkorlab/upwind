@@ -199,7 +199,7 @@ export async function GET() {
 }
 ```
 
-Build a new `Response`, as here: returning what `fetch` gave you passes the target's headers on. The answer is now your app's own, so a `headers()` rule or a `proxy.ts` header of the same name replaces the one the handler set.
+The handler above sends the target none of the visitor's cookies and passes on none it sets: if the page needs a session, forward the `Cookie` header in the `fetch` and copy each `Set-Cookie` onto the answer. Build a new `Response`, as here: returning what `fetch` gave you passes the target's headers on. The answer is now your app's own, so a `headers()` rule or a `proxy.ts` header of the same name replaces the one the handler set.
 
 Up to 0.5.0, the runtime does the reverse on an external rewrite: your app's header replaces the target's.
 
