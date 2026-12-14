@@ -1,8 +1,13 @@
 import type { Validity } from '@stayingupwind/core/cache';
+import { revalidatesStaleUseCacheBehind } from '@stayingupwind/core/next';
 
+import { nowMs } from './clock.ts';
 import { isRegeneration, type RequestContext, requestContext } from './context.ts';
+import { judgedValidity } from './held-tags.ts';
+import type { HeldValue } from './held-writes.ts';
 import { settledWithin } from './pulls.ts';
 import type { CacheRuntime } from './runtime.ts';
+import type { TagState } from './tags.ts';
 
 /**
  * How long a request answered with a stale value is kept going for the revalidation Next.js begins
@@ -36,6 +41,69 @@ export function fetchedAgainBehind(
 ): boolean {
   const revalidate = typeof given === 'number' && given !== 0 ? given : own;
   return validity === 'stale' || ageMs / MS_PER_SECOND > revalidate;
+}
+
+/**
+ * How the tags `state` holds judge a held `use cache` value at `at`, beside the soft tags it is read
+ * under: what this isolate knows of them already, with no host asked.
+ */
+export function heldValidity(
+  state: TagState,
+  value: HeldValue,
+  softTags: readonly string[],
+  at: number,
+): Validity {
+  const { tags, timestamp } = value.entry;
+  return judgedValidity(state, {
+    tags: [...tags, ...softTags],
+    timestamp,
+    invalidation: value.invalidation,
+    now: at,
+  });
+}
+
+/** The `use cache` kind whose handler keeps an entry stale from its `revalidate` to its `expire`. */
+const REMOTE_KIND = 'remote';
+
+/**
+ * Whether the `use cache` handler of `kind` keeps an entry stale until its `expire` on the
+ * deployment's Next.js: `remote`'s does, as a deployment's on Vercel does, where that version's
+ * wrapper revalidates a stale entry behind the response (`revalidatesStaleUseCacheBehind`) — 16.2
+ * computes it again in front of the stale answer. One whose version is not known is taken for a
+ * later one.
+ */
+function keptUntilExpire(kind: string, nextVersion: string | undefined): boolean {
+  return (
+    kind === REMOTE_KIND &&
+    (nextVersion === undefined || revalidatesStaleUseCacheBehind(nextVersion))
+  );
+}
+
+/**
+ * How an entry stands now for the `use cache` handler of `kind` on the deployment's Next.js, its
+ * tags having judged it `byTags` — the worst of them counts: by the lifetime it was written with as
+ * well.
+ *
+ * Past its `expire` it is expired. Past its `revalidate`, it is stale where the handler keeps an
+ * entry until `expire` (`keptUntilExpire`) — served at once while Next.js computes it again behind
+ * the response, as the remote handler of a deployment on Vercel keeps it — and expired otherwise: a
+ * miss, as Next.js's own default handler has it in production (`maxAgeSeconds = entry.revalidate`,
+ * in `cache-handlers/default.ts`), which `next start` runs `use cache` through.
+ */
+export function useCacheValidity(
+  kind: string,
+  nextVersion: string | undefined,
+  byTags: readonly Validity[],
+  entry: { readonly timestamp: number; readonly revalidate: number; readonly expire: number },
+): Validity {
+  const ageMs = nowMs() - entry.timestamp;
+  if (byTags.includes('expired') || ageMs > entry.expire * MS_PER_SECOND) {
+    return 'expired';
+  }
+  if (ageMs <= entry.revalidate * MS_PER_SECOND) {
+    return byTags.includes('stale') ? 'stale' : (byTags[0] ?? 'fresh');
+  }
+  return keptUntilExpire(kind, nextVersion) ? 'stale' : 'expired';
 }
 
 /** A request answered with a stale value of a key, held for its revalidation, and what settles it. */

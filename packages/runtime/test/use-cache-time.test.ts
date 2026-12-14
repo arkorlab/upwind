@@ -1,8 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { setImmediate } from 'node:timers/promises';
 
 import { TtlCache } from '@stayingupwind/core/util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  installResourcePrimaryReadStorage,
+  withPrimaryResourceReads,
+} from '../../core/src/paas/resource-read-context.ts';
 import { asRegeneration, requestContextFor } from '../src/cache/context.ts';
 import { configureCacheHandlers, useCacheHandler } from '../src/cache/handlers.ts';
 import type { CacheHost, DataRead } from '../src/cache/host.ts';
@@ -43,7 +48,12 @@ function value(body: string, revision: number, timestamp = NOW, kind = 'default'
   };
 }
 
-function scenario(newer: CacheHost['getNewerData'], kind = 'default', ageMs = 2 * SECOND) {
+function scenario(
+  newer: CacheHost['getNewerData'],
+  kind = 'default',
+  ageMs = 2 * SECOND,
+  nextVersion?: string,
+) {
   const requests: ReturnType<typeof requestContextFor>[] = [];
   const getData = vi.fn<CacheHost['getData']>((request) => {
     return Promise.resolve(
@@ -73,6 +83,7 @@ function scenario(newer: CacheHost['getNewerData'], kind = 'default', ageMs = 2 
   const runtime: CacheRuntime = {
     scopeId: 'use-cache-time',
     host,
+    nextVersion,
     tags: new TagState({ holdMs: HOLD_MS }),
     holdMs: HOLD_MS,
     clockOf: frozen,
@@ -217,7 +228,7 @@ describe('production use cache lifetime', () => {
     },
   );
 
-  it.each(['default', 'remote'])(
+  it.each(['default'])(
     'misses an ordinary age-stale %s read without starting a refresh or discarding unrelated fresh data',
     async (kind) => {
       const newer = vi
@@ -237,25 +248,27 @@ describe('production use cache lifetime', () => {
     },
   );
 
-  it.each(
-    ['default', 'remote'].flatMap((kind) => {
-      return [
-        { kind, ageMs: 0, expected: 'A' },
-        { kind, ageMs: SECOND, expected: 'A' },
-        { kind, ageMs: SECOND + 1, expected: undefined },
-      ];
-    }),
-  )(
-    'uses the strict $kind revalidate boundary for ordinary reads at age $ageMs',
-    async ({ kind, ageMs, expected }) => {
+  it.each([
+    { kind: 'default', ageMs: 0, expected: 'A', held: false },
+    { kind: 'default', ageMs: SECOND, expected: 'A', held: false },
+    { kind: 'default', ageMs: SECOND + 1, expected: undefined, held: false },
+    { kind: 'remote', ageMs: 0, expected: 'A', held: false },
+    { kind: 'remote', ageMs: SECOND, expected: 'A', held: false },
+    // Stale from here: served, and the request kept for the revalidation behind it.
+    { kind: 'remote', ageMs: SECOND + 1, expected: 'A', held: true },
+    { kind: 'remote', ageMs: 60 * SECOND, expected: 'A', held: true },
+    { kind: 'remote', ageMs: 60 * SECOND + 1, expected: undefined, held: false },
+  ])(
+    'uses the $kind revalidate and expire boundaries for ordinary reads at age $ageMs',
+    async ({ kind, ageMs, expected, held }) => {
       const { read } = scenario(undefined, kind, ageMs);
 
       await expect(read()).resolves.toBe(expected);
-      expect(background).toHaveLength(0);
+      expect(background.length > 0).toBe(held);
     },
   );
 
-  it.each(['default', 'remote'])(
+  it.each(['default'])(
     'misses an ordinary %s read that crosses its revalidate deadline',
     async (kind) => {
       const base = performance.now();
@@ -311,30 +324,167 @@ describe('production use cache lifetime', () => {
     },
   );
 
-  it.each(['default', 'remote'])(
-    'retains fresh %s data written after an ordinary TTL miss',
-    async (kind) => {
-      const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>().mockResolvedValue(undefined);
-      const { handler, request, read, getData, setData, endResponses } = scenario(newer, kind);
+  it.each(['default'])('retains fresh %s data written after an ordinary TTL miss', async (kind) => {
+    const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>().mockResolvedValue(undefined);
+    const { handler, request, read, getData, setData, endResponses } = scenario(newer, kind);
 
-      await expect(read(FRESH_KEY)).resolves.toBe('fresh');
-      await expect(read()).resolves.toBeUndefined();
+    await expect(read(FRESH_KEY)).resolves.toBe('fresh');
+    await expect(read()).resolves.toBeUndefined();
 
-      const entry = value('B', 3, NOW, kind).entry;
-      await request().run(() => {
-        return handler.set(
-          KEY,
-          Promise.resolve({ ...entry, tags: [...entry.tags], value: new Blob(['B']).stream() }),
-        );
-      });
-      await endResponses();
+    const entry = value('B', 3, NOW, kind).entry;
+    await request().run(() => {
+      return handler.set(
+        KEY,
+        Promise.resolve({ ...entry, tags: [...entry.tags], value: new Blob(['B']).stream() }),
+      );
+    });
+    await endResponses();
+    await Promise.all(background);
+
+    await expect(read()).resolves.toBe('B');
+    await expect(read(FRESH_KEY)).resolves.toBe('fresh');
+    expect(getData).toHaveBeenCalledTimes(2);
+    expect(setData).toHaveBeenCalledTimes(1);
+    expect(newer).not.toHaveBeenCalled();
+  });
+
+  it('serves an age-stale remote entry within its expire, marked to be computed again behind it', async () => {
+    const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>().mockResolvedValue(undefined);
+    const { handler, request, getData, setData, endResponses } = scenario(newer, 'remote');
+    const context = request();
+    const entry = await context.run(() => handler.get(KEY, []));
+
+    // What Next.js's wrapper takes for stale: it serves the value and revalidates it behind.
+    expect(entry?.revalidate).toBe(-1);
+    expect(entry?.timestamp).toBe(NOW - 2 * SECOND);
+    await expect(new Response(entry?.value).text()).resolves.toBe('A');
+    // Nothing more read than the entry itself, and nothing written in front of the answer.
+    expect([
+      getData.mock.calls.length,
+      newer.mock.calls.length,
+      setData.mock.calls.length,
+    ]).toStrictEqual([1, 0, 0]);
+
+    const held = (async () => {
       await Promise.all(background);
+      return true;
+    })();
 
-      await expect(read()).resolves.toBe('B');
-      await expect(read(FRESH_KEY)).resolves.toBe('fresh');
-      expect(getData).toHaveBeenCalledTimes(2);
-      expect(setData).toHaveBeenCalledTimes(1);
-      expect(newer).not.toHaveBeenCalled();
+    // The request is kept for the revalidation Next.js begins behind the stale answer.
+    await expect(Promise.race([held, setImmediate(false)])).resolves.toBe(false);
+
+    const fresh = value('B', 3, NOW, 'remote').entry;
+    await context.run(() => {
+      return handler.set(
+        KEY,
+        Promise.resolve({ ...fresh, tags: [...fresh.tags], value: new Blob(['B']).stream() }),
+      );
+    });
+    await endResponses();
+
+    await expect(held).resolves.toBe(true);
+    expect(setData).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves concurrent remote reads stale, and lets every one go with the one revalidation', async () => {
+    const { handler, request, setData, endResponses } = scenario(undefined, 'remote');
+    const first = request();
+    const second = request();
+    const [one, two] = await Promise.all([
+      first.run(() => handler.get(KEY, [])),
+      second.run(() => handler.get(KEY, [])),
+    ]);
+
+    expect([one?.revalidate, two?.revalidate]).toStrictEqual([-1, -1]);
+
+    await Promise.all([one?.value.cancel(), two?.value.cancel()]);
+
+    const held = (async () => {
+      await Promise.all(background);
+      return true;
+    })();
+
+    await expect(Promise.race([held, setImmediate(false)])).resolves.toBe(false);
+
+    // Next.js begins one revalidation of a key in an isolate (`backgroundRevalidations`): its
+    // write, made in the first request, is what both requests are held for.
+    const fresh = value('B', 3, NOW, 'remote').entry;
+    await first.run(() => {
+      return handler.set(
+        KEY,
+        Promise.resolve({ ...fresh, tags: [...fresh.tags], value: new Blob(['B']).stream() }),
+      );
+    });
+    await endResponses();
+
+    await expect(held).resolves.toBe(true);
+    expect(setData).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers an age-stale remote entry with what was written once a revalidation has landed', async () => {
+    const { handler, request, read, endResponses } = scenario(undefined, 'remote');
+    const context = request();
+    const stale = await context.run(async () => {
+      const entry = await handler.get(KEY, []);
+      return entry === undefined ? undefined : new Response(entry.value).text();
+    });
+
+    expect(stale).toBe('A');
+
+    // The revalidation Next.js begins behind the stale answer, in the request that was answered.
+    const fresh = value('B', 3, NOW, 'remote').entry;
+    await context.run(() => {
+      return handler.set(
+        KEY,
+        Promise.resolve({ ...fresh, tags: [...fresh.tags], value: new Blob(['B']).stream() }),
+      );
+    });
+    await endResponses();
+    await Promise.all(background);
+
+    await expect(read()).resolves.toBe('B');
+  });
+
+  it('misses an age-stale remote entry for a read of the primary resource', async () => {
+    installResourcePrimaryReadStorage(new AsyncLocalStorage<true>());
+    const { handler, request } = scenario(undefined, 'remote');
+
+    await expect(
+      request().run(() => withPrimaryResourceReads(() => handler.get(KEY, []))),
+    ).resolves.toBeUndefined();
+    expect(background).toHaveLength(0);
+  });
+
+  it.each([
+    { nextVersion: '16.2.0', expected: undefined, held: false },
+    { nextVersion: '16.3.6', expected: undefined, held: false },
+    { nextVersion: '16.4.0', expected: 'A', held: true },
+    { nextVersion: '16.5.1', expected: 'A', held: true },
+  ])(
+    'keeps an age-stale remote entry until its expire only on a Next.js that revalidates it behind ($nextVersion)',
+    async ({ nextVersion, expected, held }) => {
+      const { read } = scenario(undefined, 'remote', 2 * SECOND, nextVersion);
+
+      await expect(read()).resolves.toBe(expected);
+      expect(background.length > 0).toBe(held);
     },
   );
+
+  it('misses an age-stale remote entry whose tag deadline passes while it is read', async () => {
+    const base = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(base);
+    const wall = Math.round(performance.timeOrigin + base);
+    const { handler, request, getData } = scenario(undefined, 'remote');
+    getData.mockImplementationOnce(() => {
+      // The invalidation's hard deadline passes while the read is out.
+      clock.mockReturnValue(base + 10);
+      return Promise.resolve({
+        ...value('A', 1, wall - 2 * SECOND, 'remote'),
+        invalidation: { revision: 1, staleAt: wall - 1, hardExpireAt: wall + 5 },
+      });
+    });
+
+    await expect(request('wall').run(() => handler.get(KEY, []))).resolves.toBeUndefined();
+    expect(background).toHaveLength(0);
+  });
 });

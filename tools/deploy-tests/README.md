@@ -389,11 +389,13 @@ Beyond that, these limits are worth knowing before reading a failure as this ada
   deploy hook selects that loader for those suites, by the test file `run-tests.js` names in
   `JEST_SUITE_NAME`, and adds the transformation flag only on runtimes that support it. Node 26
   uses its built-in type stripping. Run outside `run-tests.js`, these suites fail as they would anywhere.
-- **`non-ascii-cache-item-name` is built with `VERCEL=1`.** Its fixture leaves its cache to the
-  deployment only where `VERCEL` is set at build, and otherwise configures a handler that keeps
-  nothing, while the case it runs when deployed expects its values to stay cached. The deploy hook sets
-  it for that suite's build alone, by `JEST_SUITE_NAME`, so that the case tests the deployment's cache,
-  as it does on Vercel. The deployment itself is not given it.
+- **`non-ascii-cache-item-name` and `use-cache-streaming-revalidation` are built with `VERCEL=1`.**
+  Each fixture leaves its cache to the deployment only where `VERCEL` is set at build. Otherwise the
+  first configures a handler that keeps nothing, and the second a `remote` handler that keeps its
+  entries in the memory of one process, while the cases they run when deployed expect values to stay
+  cached across requests — on a host, across isolates. The deploy hook sets it for those suites' builds
+  alone, by `JEST_SUITE_NAME`, so that the cases test the deployment's cache, as they do on Vercel. The
+  deployment itself is not given it.
 - **No runtime logs.** The API serves a built deployment's build log, and an uploaded deployment has
   none, so what the logs hook shows is the build and the deployment. A suite that asserts on server
   output may fail for want of it.
