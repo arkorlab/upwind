@@ -119,11 +119,11 @@ strictPeerDependencies: true
 overrides:
   # GHSA-g3hv-75wg-m249: these lint consumers use the maintained matcher API. 11.0.10 for
   # GHSA-3924-r96c-gp9w as well.
-  'eslint>minimatch': 11.0.10
-  '@eslint/config-array>minimatch': 11.0.10
-  '@typescript-eslint/typescript-estree>minimatch': 11.0.10
-  'eslint-plugin-import-x>minimatch': 11.0.10
-  'eslint-plugin-sonarjs>minimatch': 11.0.10
+  'eslint>minimatch': 11.0.13
+  '@eslint/config-array>minimatch': 11.0.13
+  '@typescript-eslint/typescript-estree>minimatch': 11.0.13
+  'eslint-plugin-import-x>minimatch': 11.0.13
+  'eslint-plugin-sonarjs>minimatch': 11.0.13
   # API 1.10 splits the facade from its global state, so Turbopack's embedded copies escape
   # the adapter's whole-module deduplication. Keep one API initializer per Function.
   '@opentelemetry/api': 1.9.1
