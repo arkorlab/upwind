@@ -4,6 +4,7 @@ import {
   BuildPatternBudgetExceededError,
   type BuildPatternMatcher,
   type DeploymentBundle,
+  type DocumentRewriteHint,
   dynamicRouting,
   edgeServablePrerenders,
   foldedHeaderRulesOf,
@@ -420,9 +421,7 @@ function rootRewriteFor(
 }
 
 /** Whether the configured prefix can lead to a concrete resumable document in the final table. */
-function checkDocumentRewriteHint(manifest: ProjectManifest): void {
-  const hint = manifest.documentRewriteHint;
-  if (hint === undefined) return;
+function hasRewriteTarget(manifest: ProjectManifest, hint: DocumentRewriteHint): boolean {
   const target = decodeURIComponent(hint.toPrefix);
   const prefix = `${target}/`;
   const prefixSegments = hint.toPrefix.split('/').length;
@@ -436,7 +435,7 @@ function checkDocumentRewriteHint(manifest: ProjectManifest): void {
     // base path or locale that the router requires the request to spell literally.
     const suffix = spelling.split('/').slice(prefixSegments);
     const requested = [hint.toPrefix, ...suffix].join('/');
-    if (documentRewriteEntry(manifest, requested) !== undefined) return;
+    if (documentRewriteEntry(manifest, requested) !== undefined) return true;
     // An exact key may shadow this spelling while another spelling of the suffix reaches the
     // decoded member. Leave that choice to the request; the configured prefix stays fixed.
     if (
@@ -446,9 +445,18 @@ function checkDocumentRewriteHint(manifest: ProjectManifest): void {
       literalDocumentPath(requested) &&
       spellsPrefixOf(manifest.spelledPrefix, requested, name)
     )
-      return;
+      return true;
   }
-  delete manifest.documentRewriteHint;
+  return false;
+}
+
+function checkDocumentRewriteHints(manifest: ProjectManifest): void {
+  const { documentRewriteHint: hint, documentRewriteHints: hints } = manifest;
+  if (hint !== undefined && !hasRewriteTarget(manifest, hint)) delete manifest.documentRewriteHint;
+  if (hints === undefined) return;
+  const usable = hints.filter((item) => hasRewriteTarget(manifest, item));
+  if (usable.length === 0) delete manifest.documentRewriteHints;
+  else manifest.documentRewriteHints = usable;
 }
 
 /**
@@ -553,6 +561,7 @@ async function assembleWithin(
     ...routing,
     ...rootRewriteFor(bundle.rootRewriteHint, routes, resumable),
     documentRewriteHint: bundle.documentRewriteHint,
+    documentRewriteHints: bundle.documentRewriteHints,
     ...(headerRules.length > 0 && { headerRules }),
     ...(foldedHeaderRules !== undefined && { foldedHeaderRules }),
     // How the deployment's Functions fill a header's `$` references, which is how the edge fills
@@ -583,7 +592,7 @@ async function assembleWithin(
     ...gatesOf(bundle),
     ...(cached && { cache: { keySchemaVersion: KEY_SCHEMA_VERSION, scopeId: input.deploymentId } }),
   });
-  checkDocumentRewriteHint(built);
+  checkDocumentRewriteHints(built);
   const fitted = fitFileHeaders(built, input.compactManifestTables, input.compactExactPaths);
   const { manifest, serialized } = fitted;
   const refused = oversizedManifest(manifest, serialized);

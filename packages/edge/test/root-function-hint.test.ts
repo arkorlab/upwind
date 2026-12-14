@@ -24,62 +24,95 @@ async function splitSite() {
   return { manifest, pointer: { ...site.pointer, app } };
 }
 
-describe('root rewrite placement', () => {
-  it.each(['en', 'ja'])('sends the original %s request to one Worker', async (language) => {
-    const { manifest, pointer } = await splitSite();
-    const request = navigation('/?page=1', {
-      headers: { accept: 'text/html', cookie: `locale=${language}` },
-    });
+function rootRequest(language: string, router: boolean) {
+  const request = navigation('/?page=1', {
+    headers: { accept: 'text/html', cookie: `locale=${language}` },
+  });
+  if (router) request.headers.set('next-router-state-tree', 'tree');
+  else {
     request.headers.delete('sec-fetch-dest');
     request.headers.delete('sec-fetch-mode');
-    const calls: string[] = [];
-    const runtime = standaloneRuntime(env, {
-      dispatchApp: (worker, forwarded) => {
-        calls.push(worker);
-        const url = new URL(forwarded.url);
+  }
+  return request;
+}
 
-        expect(url.pathname + url.search).toBe('/?page=1');
+describe('root rewrite placement', () => {
+  it.each([
+    { language: 'en', router: false },
+    { language: 'ja', router: false },
+    { language: 'en', router: true },
+    { language: 'ja', router: true },
+  ])(
+    'sends the original $language request to one Worker (router=$router)',
+    async ({ language, router }) => {
+      const { manifest, pointer } = await splitSite();
+      const request = rootRequest(language, router);
+      const calls: string[] = [];
+      const runtime = standaloneRuntime(env, {
+        dispatchApp: (worker, forwarded) => {
+          calls.push(worker);
+          const url = new URL(forwarded.url);
 
-        const redirect = forwarded.headers.get('cookie') === 'locale=ja';
-        return Promise.resolve(
-          new Response(redirect ? null : 'welcome', {
-            status: redirect ? 307 : 200,
-            headers: { vary: 'Cookie, Accept-Language', ...(redirect && { location: '/ja' }) },
+          expect(url.pathname + url.search).toBe('/?page=1');
+          expect(forwarded.headers.get('next-router-state-tree')).toBe(router ? 'tree' : null);
+
+          const redirect = forwarded.headers.get('cookie') === 'locale=ja';
+          return Promise.resolve(
+            new Response(redirect ? null : 'welcome', {
+              status: redirect ? 307 : 200,
+              headers: { vary: 'Cookie, Accept-Language', ...(redirect && { location: '/ja' }) },
+            }),
+          );
+        },
+      });
+      const ctx = createExecutionContext();
+      const response = await serveFromPointer(
+        {
+          request,
+          url: new URL(request.url),
+          env,
+          ctx,
+          runtime,
+          host: standaloneHost(env),
+          pointer,
+          pointerMs: 0,
+          privateDelivery: false,
+          cspReportingPath: undefined,
+        },
+        {
+          manifestLookup: Promise.resolve({ kind: 'found', value: manifest }),
+          policyLookup: Promise.resolve({
+            kind: 'found',
+            source: 'exact',
+            policy: DEFAULT_DELIVERY_POLICY,
           }),
-        );
-      },
-    });
-    const ctx = createExecutionContext();
-    const response = await serveFromPointer(
-      {
-        request,
-        url: new URL(request.url),
-        env,
-        ctx,
-        runtime,
-        host: standaloneHost(env),
-        pointer,
-        pointerMs: 0,
-        privateDelivery: false,
-        cspReportingPath: undefined,
-      },
-      {
-        manifestLookup: Promise.resolve({ kind: 'found', value: manifest }),
-        policyLookup: Promise.resolve({
-          kind: 'found',
-          source: 'exact',
-          policy: DEFAULT_DELIVERY_POLICY,
-        }),
-      },
-    );
+        },
+      );
 
-    expect(calls).toStrictEqual(['welcome-worker']);
-    expect(response.status).toBe(language === 'ja' ? 307 : 200);
-    expect(response.headers.get('location')).toBe(language === 'ja' ? '/ja' : null);
-    expect(response.headers.get('vary')).toContain('Accept-Language');
-    await expect(response.text()).resolves.toBe(language === 'ja' ? '' : 'welcome');
+      expect(calls).toStrictEqual(['welcome-worker']);
+      expect(response.status).toBe(language === 'ja' ? 307 : 200);
+      expect(response.headers.get('location')).toBe(language === 'ja' ? '/ja' : null);
+      expect(response.headers.get('vary')).toContain('Accept-Language');
+      await expect(response.text()).resolves.toBe(language === 'ja' ? '' : 'welcome');
 
-    await waitOnExecutionContext(ctx);
+      await waitOnExecutionContext(ctx);
+    },
+  );
+
+  it.each([
+    { rsc: '1' },
+    { 'next-action': 'x' },
+    { 'next-router-prefetch': '1' },
+    { 'next-router-segment-prefetch': '/_tree' },
+    { 'sec-purpose': 'prefetch' },
+    { 'sec-fetch-dest': 'iframe' },
+    { 'sec-fetch-mode': 'cors' },
+  ] satisfies Record<string, string>[])('does not predict a Worker for %j', async (headers) => {
+    const { manifest } = await splitSite();
+    const { app } = manifest;
+    const request = navigation('/', { headers: { 'next-router-state-tree': 'tree', ...headers } });
+
+    expect(functionOfRequest(app, manifest, request, 'router-header')).toBeUndefined();
   });
 
   it('keeps exact, reserved and non-document requests on their normal path', async () => {
