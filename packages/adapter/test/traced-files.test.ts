@@ -165,6 +165,34 @@ describe('explicit declaration data traces', () => {
     ]);
   });
 
+  it('reads the same stored trace a Windows build wrote, whose logical names use backslashes', async () => {
+    const types = await declarationPackage(project, '@types/node', '26.1.0', {
+      'index.d.ts': '/// <reference lib="es2020" />\n/// <reference path="globals.d.ts" />\n',
+      'globals.d.ts': 'declare var process: unknown;\n',
+    });
+    await aliasPackage(project, '@types/node', types.root);
+    const link = path.join(project, 'node_modules', '@types', 'node');
+    const storedFiles = [...Object.values(types.files), path.join(types.root, 'package.json')];
+    const traced = storedAssets(project, storedFiles);
+    const stored = Object.fromEntries(
+      Object.entries(traced).map(([name, file]) => [name.replaceAll('/', '\\'), file]),
+    );
+    const files = tracedFiles(
+      [{ assets: { [String.raw`node_modules\@types\node`]: link } }, { assets: stored }],
+      project,
+      dist,
+    );
+
+    expect(files).toStrictEqual([
+      { name: 'node_modules/@types/node/globals.d.ts', filePath: types.files['globals.d.ts'] },
+      { name: 'node_modules/@types/node/index.d.ts', filePath: types.files['index.d.ts'] },
+      {
+        name: 'node_modules/@types/node/package.json',
+        filePath: path.join(types.root, 'package.json'),
+      },
+    ]);
+  });
+
   it('aliases no types link that leaves the repository, renames its package or is listed under another name', async () => {
     const links = path.join(project, 'node_modules', '@types');
     const outside = await declarationPackage(root, '@types/node', '26.1.0', {
