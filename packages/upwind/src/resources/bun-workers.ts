@@ -1,5 +1,9 @@
 import { fileURLToPath } from 'node:url';
-import threads, { type MessagePort, type WorkerOptions } from 'node:worker_threads';
+import threads, {
+  type MessagePort,
+  type Transferable,
+  type WorkerOptions,
+} from 'node:worker_threads';
 
 import { localResourcesEntry, PRERENDER_WORKER_ENV } from './entry-path.ts';
 
@@ -21,28 +25,101 @@ export function withResourcePreload(options?: BunWorkerOptions): BunWorkerOption
   return { ...options, preload: [...preload, fileURLToPath(localResourcesEntry())] };
 }
 
+// Both Next pools send CHILD_MESSAGE_END. Jest (Next 16.4) calls terminate()
+// after 500ms and Next 16.5 calls process.exit() in the thread on END. Neither
+// waits for an async parentPort listener. Dispose first on a separate port.
+const CHILD_MESSAGE_END = 2;
+const CLOSE_TIMEOUT_MS = 3000;
+
+function closeStorage(port: MessagePort): Promise<void> {
+  return new Promise((resolve) => {
+    // A worker that never finished startup may not be able to answer.
+    const timer = setTimeout(() => {
+      port.close();
+      resolve();
+    }, CLOSE_TIMEOUT_MS);
+    const finish = (): void => {
+      clearTimeout(timer);
+      port.close();
+      resolve();
+    };
+    port.once('message', finish);
+    port.once('close', finish);
+    port.postMessage('close');
+  });
+}
+
 /** Runs only in the short-lived Bun next build process for a project with local storage. */
 export function installBunResourcePreload(): void {
   threads.Worker = class extends threads.Worker {
+    readonly #storage?: MessagePort;
+    #closing?: Promise<void>;
+
     constructor(file: string | URL, options?: BunWorkerOptions) {
-      super(file, withResourcePreload(options));
+      const prepared = withResourcePreload(options);
+      if (prepared === options) {
+        super(file, options);
+        return;
+      }
+      // Neither Next pool uses workerData for prerender threads.
+      const { port1, port2 } = new threads.MessageChannel();
+      super(file, {
+        ...prepared,
+        workerData: {
+          ...(prepared?.workerData as Record<string, unknown> | undefined),
+          upwindStorage: port2,
+        },
+        transferList: [...(prepared?.transferList ?? []), port2],
+      });
+      this.#storage = port1;
+      this.once('exit', () => {
+        port1.close();
+      });
+    }
+
+    async #end(
+      port: MessagePort,
+      value: unknown,
+      transfer?: readonly Transferable[],
+    ): Promise<void> {
+      await closeStorage(port);
+      super.postMessage(value, transfer);
+    }
+
+    override postMessage(value: unknown, transfer?: readonly Transferable[]): void {
+      if (this.#storage === undefined || !Array.isArray(value) || value[0] !== CHILD_MESSAGE_END) {
+        super.postMessage(value, transfer);
+        return;
+      }
+      if (this.#closing !== undefined) return;
+      this.#closing = this.#end(this.#storage, value, transfer);
+    }
+
+    override async terminate(): Promise<number> {
+      if (this.#storage !== undefined) {
+        this.#closing ??= closeStorage(this.#storage);
+        await this.#closing;
+      }
+      return super.terminate();
     }
   };
 }
 
-// Both Next worker pools use CHILD_MESSAGE_END. The Jest pool (Next 16.4)
-// removes its listener and waits for handles to close, then forcibly terminates
-// the thread. Bun does not run process exit hooks on forced termination.
-const CHILD_MESSAGE_END = 2;
-
 export function disposeOnWorkerEnd(port: MessagePort, dispose: () => Promise<void>): void {
-  function onMessage(message: unknown): void {
-    if (!Array.isArray(message) || message[0] !== CHILD_MESSAGE_END) return;
-    port.off('message', onMessage);
-    // eslint-disable-next-line unicorn/prefer-await -- MessagePort callbacks are synchronous and cannot await cleanup.
-    dispose().catch((error: unknown) => {
+  async function close(): Promise<void> {
+    try {
+      await dispose();
+    } catch (error) {
       console.warn('upwind: failed to close prerender resources', error);
-    });
+    } finally {
+      port.postMessage('closed');
+      port.close();
+    }
   }
-  port.on('message', onMessage);
+  port.once('message', () => {
+    // eslint-disable-next-line unicorn/prefer-await -- MessagePort listeners cannot await a reply.
+    close().catch((error: unknown) => {
+      console.warn('upwind: failed to acknowledge prerender shutdown', error);
+    });
+  });
 }

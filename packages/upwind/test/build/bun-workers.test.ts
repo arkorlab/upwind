@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { MessageChannel, SHARE_ENV } from 'node:worker_threads';
 
@@ -32,25 +33,27 @@ describe('local storage in Bun build workers', () => {
     expect(withResourcePreload({ env })?.preload).toStrictEqual([entry]);
   });
 
-  it.each([{ end: [2, false] }, { end: [2] }])(
-    'releases storage once on the pool end message $end',
-    ({ end }) => {
-      const { port1, port2 } = new MessageChannel();
-      const dispose = vi.fn(() => Promise.resolve());
-      try {
-        disposeOnWorkerEnd(port1, dispose);
-        port1.emit('message', [1, false, 'render']);
+  it('acknowledges shutdown only once, after disposal completes', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const deferred = Promise.withResolvers<undefined>();
+    const dispose = vi.fn(() => deferred.promise);
+    try {
+      disposeOnWorkerEnd(port1, dispose);
+      const closed = once(port2, 'message');
+      const send = vi.spyOn(port1, 'postMessage');
+      port1.emit('message', 'close');
+      port1.emit('message', 'close');
 
-        expect(dispose).not.toHaveBeenCalled();
+      expect(dispose).toHaveBeenCalledExactlyOnceWith();
+      expect(send).not.toHaveBeenCalled();
 
-        port1.emit('message', end);
-        port1.emit('message', end);
+      deferred.resolve(undefined);
 
-        expect(dispose).toHaveBeenCalledExactlyOnceWith();
-      } finally {
-        port1.close();
-        port2.close();
-      }
-    },
-  );
+      await expect(closed).resolves.toStrictEqual(['closed']);
+      expect(send).toHaveBeenCalledExactlyOnceWith('closed');
+    } finally {
+      port1.close();
+      port2.close();
+    }
+  });
 });
