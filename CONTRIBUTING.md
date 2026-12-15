@@ -116,6 +116,9 @@ which is also what proves that order is right. `pnpm lint` is type-aware over th
 wants more than Node's default heap; CI gives it 8 GB
 (`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
 
+With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
+to exercise local KV in a real prerender thread and verify storage cleanup on shutdown.
+
 **Suites are few.** `pnpm test` runs what a package or a tool keeps under its own `test/`, each in
 the environment its `vitest.config.mts` names; beyond those, the checks above are the whole of it,
 and some prose in the package readmes refers by path to suites that are not here. What _is_ checked

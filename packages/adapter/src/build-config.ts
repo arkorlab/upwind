@@ -57,6 +57,8 @@ export function renderInOneProcessForStorage(config: BuildConfig): void {
   // distinguish two renderers. Keep all access in a single worker.
   if (process.versions['bun'] !== undefined) {
     config.experimental.cpus = 1;
+    // When one CPU is also Next's default, its memory heuristic can still pick four.
+    config.experimental.memoryBasedWorkersCount = false;
     return;
   }
   const chosen = config.experimental.cpus;

@@ -76,12 +76,18 @@ describe('native target selection', () => {
     expect(config.experimental).not.toHaveProperty('cpus');
   });
 
-  it.each(['node', 'cloudflare'] as const)(
-    'uses worker threads and the TypeScript API for %s builds on Bun',
-    async (target) => {
+  it.each([
+    { target: 'node', storage: true, single: false },
+    { target: 'cloudflare', storage: false, single: false },
+    { target: 'cloudflare', storage: true, single: true },
+  ] as const)(
+    'configures Bun workers for $target builds with storage=$storage',
+    async ({ target, storage, single }) => {
       vi.stubEnv('UPWIND_BUILD_TARGET', '');
-      vi.stubEnv('UPWIND_LOCAL_RESOURCES', '1');
-      const config = { experimental: { workerThreads: false, cpus: 3 } } as Config;
+      vi.stubEnv('UPWIND_LOCAL_RESOURCES', storage ? '1' : undefined);
+      const config = {
+        experimental: { workerThreads: false, cpus: 3, memoryBasedWorkersCount: true },
+      } as Config;
       const original = Object.getOwnPropertyDescriptor(process.versions, 'bun');
       try {
         Object.defineProperty(process.versions, 'bun', { value: '1.4.5', configurable: true });
@@ -91,7 +97,8 @@ describe('native target selection', () => {
         });
 
         expect(config.experimental.workerThreads).toBe(true);
-        expect(config.experimental.cpus).toBe(target === 'node' ? 3 : 1);
+        expect(config.experimental.cpus).toBe(single ? 1 : 3);
+        expect(config.experimental.memoryBasedWorkersCount).toBe(!single);
         expect(config.experimental.useTypeScriptCli).toBe(false);
       } finally {
         if (original === undefined) Reflect.deleteProperty(process.versions, 'bun');
