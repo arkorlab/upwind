@@ -1,0 +1,235 @@
+---
+title: ビルドをプレビューする
+description: Miniflare でエッジ、ランタイムキャッシュ、Function を動かし、デプロイ先と同じ仕組みで `.arkor/` のビルドを手元で配信します。CI では `upwind preview --check` で検証できます。
+sidebar: プレビュー
+---
+
+`upwind preview` は `upwind build` が `.arkor/` に書き出したビルドを、デプロイ先と同じ構成で手元で配信します。手前のエッジ、背後のランタイムキャッシュ、ビルド時に Function から除外したファイルをその Function が読み取るための Worker、そしてビルドに含まれる Function を、すべて 1 つの Miniflare で Cloudflare 自身の `workerd` ランタイム上で動かします。`upwind build` に対するこのコマンドの関係は、`next build` に対する `next start` と同じです。ビルドもデプロイも行いません。本番ビルドをデプロイ前に確認するのに使います。CI でテストするには `upwind preview --check` を使います。
+
+## 始める前に
+
+- **Node.js 24.10 以降**が必要です。
+- **ビルド済みであること**。先に `upwind build`（または `upwind deploy --build-only`）を実行してください。プレビューは `.arkor/` の内容を配信するだけで、ビルドは行いません。
+- **アカウントも認証情報も不要です**。プレビューは Cloudflare アカウントにアクセスしません。`upwind` の依存パッケージに Miniflare があり、`workerd` も一緒に入るため、追加インストールは不要です。
+- デプロイ時と同様、**`upwind` と `@stayingupwind/adapter` のバージョンをそろえてください**。
+
+:::prompt{title="本番ビルドをローカルでプレビューする" description="プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
+この Upwind アプリをビルドし、`upwind preview` で Cloudflare にデプロイしたときと同じようにローカルで配信してください。
+
+1. プロジェクトの `build` スクリプト（`upwind build` を実行します）を実行し、`.arkor/bundle.json` があることを確認してください。
+2. プロジェクトの Upwind 設定（`upwind.config.ts`、`upwind.jsonc`、`upwind.json` のいずれか）に `deploy.secrets` がある場合、各項目が環境変数に設定されていることを確認するか、それらを含む env ファイルを `--env-file <file>` で渡してください。シークレットの値は決して表示せず、バージョン管理対象のファイルにも書き込まないでください。
+3. `upwind preview --check` を実行してください。空きポートでビルドを配信し、ビルドの全ルートと全ファイル、`deploy.checks` の各項目にアクセスして、要約行 `<deployment>: X of Y answered as deployed; A of B deploy.checks answered` を表示します。失敗があれば終了コード 1 を返します。
+4. 終了コードが 1 なら、失敗した各パスと横に表示された理由を報告してください。依頼がない限り、チェックを通すためにアプリのコードを変更しないでください。
+5. 私がブラウザーで確認したい場合は `upwind preview` をバックグラウンドで起動し、表示された URL（PORT が未設定なら `http://localhost:3000/`）を教えてください。確認が終わったら Ctrl-C（SIGINT）で停止してください。
+
+デプロイは行わず、Upwind の設定も変更しないでください。プレビューが表示した要約行とすべての警告を報告してください。
+:::
+
+## ビルドを配信する
+
+:::steps
+1. ビルドする
+
+   ::pm{type="run" script="build"}
+
+2. 配信する
+
+   ::pm{type="exec" cmd="upwind preview"}
+
+   ```console nocopy
+   upwind: serving dpl_4fJq8ZrT2mKx9WbN3cYhV at http://localhost:3000/ (Ctrl-C to stop)
+   ```
+
+3. サイトを開く
+
+   [http://localhost:3000](http://localhost:3000) を開きます。プレビューはビルド結果を配信するので、ソースの変更を反映するにはビルドを再実行してください。
+
+4. 停止する
+
+   Ctrl-C を押します。プレビューは 10 秒以内に一連のサービスを終了します。もう一度 Ctrl-C を押すとすぐに停止します。`SIGHUP` と `SIGTERM` でも同じように停止します。
+:::
+
+`upwind preview [directory]` は指定したディレクトリーのプロジェクトを配信します。省略時はカレントディレクトリーです。`create-upwind` で作成したアプリでは `preview` スクリプトで実行できます。
+
+## プレビューで配信するもの
+
+プレビューはデプロイと同じ `.arkor/` から、同じ構成要素を起動します。
+
+| 構成要素                             | デプロイ時                           | プレビュー時                                 |
+| ------------------------------------ | ------------------------------------ | -------------------------------------------- |
+| エッジ                               | `<name>-edge` Worker                 | Miniflare 上の Worker                        |
+| ランタイムキャッシュ                 | `<name>-cache`、`<name>-cache-read`  | Miniflare 上の管理元と読み取りゲートウェイ   |
+| プリフェッチ用 Worker                | `<name>-prefetch`                    | Miniflare 上で実行                           |
+| Function                             | 各 1 個の Worker                     | Miniflare 上で各 1 個の Worker               |
+| `deploy.storage` のストレージ        | アカウント上の D1、KV、R2            | プレビュー専用の**空**のストア               |
+| Cloudflare Images（`deploy.images`） | `IMAGES` バインディング              | Miniflare の Images バインディング           |
+| ネイティブの Cloudflare Workflows    | `upwind deploy` ではまだデプロイ不可 | 専用の実行 Worker を使い、ビルド結果から起動 |
+
+エッジ、キャッシュ、Function はデプロイ先と同じコードを `workerd` 上で実行します。そのため、ヒットするはずのキャッシュがミスになる、エッジでヘッダーが落ちる、Worker 内で Function が失敗するなど、ここでページに起きる問題はデプロイ先でも同様に起きる可能性が高いです。これを事前に確認できるのがプレビューの利点です。
+
+## プレビューが読み取る `deploy` の設定
+
+プレビューではプロジェクトの指定どおりにビルドを配信するため、デプロイ時と同じ方法で `deploy` セクションを読み取ります。各フィールドについては [Cloudflare にデプロイする](/docs/deploy/cloudflare#the-deploy-settings) を参照してください。
+
+| 設定                                 | プレビューでの扱い                                                                                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `secrets`                            | デプロイ時と同様に各項目を環境から読み取り、同じ条件で拒否します。未設定の名前があるとプレビューが停止します。                                                                           |
+| `cspNonce`                           | デプロイ先と同様にエッジが nonce を発行します。                                                                                                                                          |
+| `hostnames`                          | サイト自身のホスト名として扱います。Function がこれらの名前で自サイトにアクセスすると、デプロイ先ではなくプレビューに届きます。                                                          |
+| `checks`                             | 配信開始後、各パスにアクセスします。失敗すると `<failure>, which a deploy would not switch to` と警告します。                                                                            |
+| `storage`                            | 各ストアを指定の名前でプレビュー専用の D1 データベース、KV 名前空間、R2 バケットとしてバインドします。起動時は空で、停止時に消えます。                                                   |
+| `images`                             | エッジが Miniflare の Images バインディングで `next/image` へのリクエストを処理します。幅と形式はデプロイ先と同じで、エンコードは Miniflare が行います。無効なら画像をそのまま返します。 |
+| `name`、`workersDev`、`keep`、`logs` | プレビューはアカウントにアクセスしないため読み取りません。プロジェクトをデプロイできるかは `upwind deploy --dry-run` で確認してください。                                                |
+
+### シークレットと環境変数
+
+手元の環境から Function に渡るのはシークレットだけです。**`.env` ファイルを自動で読み込むことはありません**。プレビューにシークレットを渡すには次のようにします。
+
+```sh
+AUTH_SECRET=dev-only-secret pnpm exec upwind preview
+# または
+pnpm exec upwind preview --env-file .env.local
+```
+
+`--env-file` はデプロイ時と同様にファイル内の全変数を追加します。複数ファイルを指定するときは繰り返し使い、後のファイルが優先されます。`deploy.secrets` に列挙した名前に環境変数が設定されていれば、ファイルよりそちらが優先されます。シークレットに `PORT` があると警告して無視し、Function にはプレビューの配信ポートを渡します。
+
+Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN` など）はデプロイ時と同様、設定ファイルの実行前にプレビューの環境から取り除きます。認証情報を設定する env ファイルは拒否します。デプロイと同様、[リスクを減らせても完全には隔離できません](/docs/deploy/cloudflare#what-happens-to-your-credentials)。プレビューにトークンは不要なので、トークンが設定されていない環境で実行してください。
+
+### ストレージ
+
+新しいデプロイと同じく、プレビューのストレージは**専用の空のストア**です。`upwind dev` が開発データを保持する `.upwind/` は読み書きしません。`deploy.storage` に指定があると、プレビューは起動時に次のように表示します。
+
+```text nocopy
+upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
+```
+
+## フラグ
+
+| フラグ                | 既定値                                               | 役割                                                                                                          |
+| --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `-p`、`--port <port>` | `$PORT`、未設定なら `3000`。`--check` では空きポート | 待ち受けポート。0～65535 の整数で指定します。`0` は空きポートを選びます。                                     |
+| `--check`             | 無効                                                 | 配信を続けず、一度ビルドをチェックして停止します。[ビルドをチェックする](#check-a-build) を参照してください。 |
+| `--crons`             | 無効                                                 | 配信中、ビルドの cron ジョブを予定どおり実行します。[cron ジョブ](#cron-jobs) を参照してください。            |
+| `--env-file <file>`   | なし                                                 | ファイル内の全変数をシークレットとして Function に渡します。複数回指定できます。                              |
+| `-h`、`--help`        |                                                      | 使い方を表示します。                                                                                          |
+| `-v`、`--version`     |                                                      | Upwind のバージョンを表示します。                                                                             |
+
+`--check` と `--crons` は併用できません。併用すると `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other` と表示されます。
+
+### 待ち受けアドレス
+
+プレビューは**ループバックだけで待ち受け**（`127.0.0.1` と `::1`）、`http://localhost:<port>/` として配信します。ネットワーク上の他の機器からはアクセスできません。`--hostname` フラグもありません。指定ポートがすでに使われている場合は `next start` と同じく起動を拒否します。`upwind dev` のように別のポートに移ることはありません。
+
+```text nocopy
+upwind: something answers on port 3000 already; serve on another with --port
+```
+
+`PORT` が空ならポートの指定なしとして扱います。0～65535 の整数以外の値は ``a port has to be a whole number from 0 to 65535, and `…` is not`` と表示して拒否します。
+
+## ビルドをチェックする
+
+`upwind preview --check` は空きポートで一連のサービスを起動してリクエストを送り、失敗した内容を表示して終了します。すべてがデプロイ先で期待する応答を返せば `0`、それ以外は `1` です。CI のテストステップで使えます。
+
+::pm{type="exec" cmd="upwind preview --check"}
+
+```console nocopy
+upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 1 of 1 deploy.checks answered
+```
+
+チェック対象は 2 つです。
+
+1. **ビルド全体**。プリレンダリング済みの全ルート、ビルドの全ファイル、アプリの全 Function について、デプロイ先のエッジが返すべき応答を確認します。判定できないパスは `<path>: not judged, <reason>` と表示し、失敗には数えません。
+2. **`deploy.checks` の各項目**。デプロイの切り替え前と同じチェックです。5xx が返る、エッジがデプロイなしと応答する、15 秒以内に応答がない、のいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。
+
+失敗ごとにパスと理由を表示し、続いて要約行を表示します。サービス側でチェックを完了できなかった場合は `<deployment>: the check could not finish: …` と表示し、終了コード 1 を返します。
+
+:::tip
+`--check` はブラウザーに配信せず、空きポートで待ち受けるので、開発サーバーや別のプレビューと並行して実行できます。CI で固定ポートが必要な場合だけ `--port` を指定してください。
+:::
+
+## cron ジョブ
+
+プレビューで配信中に cron ジョブを実行するのは `--crons` を指定した場合だけです。同じプロジェクトのデプロイとプレビューが同時に動くと、両方からアクセスできる対象に対して各ジョブを二重に実行してしまうためです。ジョブがあるビルドで `--crons` を省略すると、次のように表示されます。
+
+```text nocopy
+upwind: the build declares 2 cron jobs, which a preview fires only with --crons
+```
+
+`--crons` を指定すると、各ジョブの UTC スケジュールに従い、プレビュー上の指定パスに `GET` を送ります。デプロイ先のエッジと同様、`user-agent: upwind-cron/1.0` とスケジュールを入れた `x-vercel-cron-schedule` が付き、シークレットに `CRON_SECRET` があれば `Authorization: Bearer <CRON_SECRET>` も付きます。
+
+::pm{type="exec" cmd="upwind preview --crons --env-file .env.local"}
+
+```console nocopy
+upwind: serving dpl_4fJq8ZrT2mKx9WbN3cYhV at http://localhost:3000/ (Ctrl-C to stop)
+upwind: firing 2 cron jobs on their schedules, in UTC — the first on "*/5 * * * *", at 2026-12-05T10:15:00.000Z
+upwind cron: GET /api/cron/sync on "*/5 * * * *" answered 200
+```
+
+- 試行は 1 回だけで、再試行はありません。
+- マシンのスリープ中に予定の分が過ぎても、後から補って実行しません。
+- ジョブのないビルドに `--crons` を指定すると `--crons is given, and the build declares no cron job to fire` と警告するだけです。
+
+予定時刻を待たずに一度実行するには、同じヘッダーを付けて自分で指定のパスにリクエストを送ってください。
+
+```sh
+curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
+```
+
+## 警告
+
+プレビューで配信するものとプロジェクトの現在の内容に違いがあれば、次のように警告します。
+
+| 警告                                                                                                                                    | 意味                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `` the build is older than N files of the project (…), and serves them as they were before; build it again with `upwind build` ``       | `.arkor/bundle.json` の書き出し後にプロジェクト内のファイル（ソース、設定、`.env` ファイル、ロックファイル）が変更されています。最大 3 件のファイル名が表示されます。`node_modules`、`.next`、`.upwind`、`.git` などの自動生成されるディレクトリーは数えません。 |
+| `` the <name> Function was built without the runtime cache's host, so every cache read is a miss; build it again with `upwind build` `` | 古い Upwind または通常の `next build` でビルドされています。現在の Upwind で再ビルドしてください。                                                                                                                                                               |
+| `the storage deploy.storage names — … — is bound to stores of the preview's own…`                                                       | ストレージは空の状態で起動します。                                                                                                                                                                                                                               |
+| `the build declares N cron jobs, which a preview fires only with --crons`                                                               | [cron ジョブ](#cron-jobs) を参照してください。                                                                                                                                                                                                                   |
+| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`       | 認証設定でシークレットを指定しない限り、サインインを受け付けません。環境変数か env ファイルでいずれかを設定してください。                                                                                                                                        |
+| `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                            | シークレットから `PORT` を外してください。                                                                                                                                                                                                                       |
+
+## プレビューとデプロイの違い
+
+- **ストレージは空で一時的です**。実行をまたいでデータは残りません。
+- **1 台のマシンでループバックのみ**。`workers.dev` もカスタムドメインも使わず、手前に Cloudflare のエッジネットワークや Cache もありません。
+- **配信前のチェックはありません**。デプロイはチェック合格後に切り替えますが、プレビューはすぐに配信を始め、チェックの失敗を警告で知らせます。
+- **cron ジョブは `--crons` 指定時のみ実行**し、手元のマシンの時計を使います。
+- **ネイティブの Cloudflare Workflows を実行できます**。ビルド成果物から専用の実行 Worker とプロジェクトが宣言した KV、R2、D1 ストアを使って動作し、状態はプレビューを停止するまで保持されます。`upwind deploy` はまだこれらのデプロイに対応していません。
+- **ルートゲートはバインドされません**。ゲートの背後にあるルートへのリクエストには、ゲートが利用できないと応答します。
+- **アカウントのチェックはありません**。デプロイ時に Cloudflare の上限やアカウントと照合する Function のサイズ、Function あたりの変数数、アカウント上の Worker 数、プロジェクト名は検証しません。これらは `upwind deploy --dry-run` で確認してください。
+
+## トラブルシューティング
+
+| メッセージ                                                                                                           | 対処法                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``unknown command `preview`; the commands are `dev` and `build` ``                                                   | インストール済みの `upwind` は `upwind preview` の導入前のバージョンです。`upwind` と `@stayingupwind/adapter` を一緒に同じバージョンに更新してください。 |
+| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | 先にビルドしてください。                                                                                                                                  |
+| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | 別バージョンのアダプターで生成したビルドです。再ビルドしてください。                                                                                      |
+| `something answers on port N already; serve on another with --port`                                                  | ポートを使用しているプロセスを止めるか、`--port` を指定してください。                                                                                     |
+| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | `X` を設定するか、その値を設定した env ファイルを渡してください。                                                                                         |
+| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | Workflow SDK を使うビルドはまだプレビューできません。                                                                                                     |
+| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | 独自の Durable Objects があるビルドはまだプレビューできません。`upwind dev` を使ってください。                                                            |
+| `Native-dependent Functions require a Container-capable host…`                                                       | ビルドに Container が必要な Function が含まれており、プレビューでは配信できません。                                                                       |
+| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | 同じリリースまたはチェックアウトの `upwind` と `@stayingupwind/adapter` を使ってください。                                                                |
+| ページの内容が古い                                                                                                   | プレビューは最後のビルドを配信します。古いビルドについての警告に変更したファイル名が表示されます。再ビルドしてください。                                  |
+| ストレージ SDK がストレージを見つけられずページがエラーになる                                                        | プレビューは `deploy.storage` で指定したストレージだけをバインドします。そこにストアを追加してください。                                                  |
+
+## 関連ページ
+
+::::cards
+:::card{title="Cloudflare にデプロイする" href="/docs/deploy/cloudflare"}
+同じビルドを自分のアカウントにデプロイします。
+:::
+
+:::card{title="CI からデプロイする" href="/docs/deploy/ci"}
+デプロイ前のテストステップとして `upwind preview --check` を実行します。
+:::
+
+:::card{title="開発サーバー" href="/docs/develop/dev-server"}
+`upwind dev` はフロントドアの背後でプロジェクト自身の Next.js 開発サーバーを動かします。
+:::
+
+:::card{title="ビルド出力" href="/docs/concepts/build-output"}
+`.arkor/` の中身とそれぞれの役割を説明します。
+:::
+::::

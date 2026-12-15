@@ -1,0 +1,286 @@
+---
+title: Node.js にデプロイする
+description: '`upwind build --target=node` で単体で動く Node.js サーバーをビルドし、`upwind start` または `node server.mjs` で起動します。プロキシーの背後や Docker、systemd での運用方法も紹介します。'
+sidebar: Node.js
+---
+
+Upwind は Cloudflare のほか、通常の Node.js 向けにもアプリをビルドできます。`upwind build --target=node` はアプリ、追跡した依存関係、Cloudflare にデプロイする場合と同じルーティングとキャッシュのランタイムをまとめ、単体で動くサーバーを `.arkor/node/` に書き出します。起動には `upwind start` を使います。Cloudflare アカウントも Miniflare も `workerd` も不要です。ここでは自分のサーバー、VM、コンテナーで Upwind アプリを運用する方法を説明します。
+
+## 始める前に
+
+- **Node.js 24.10 以降**がビルド環境と実行環境の両方に必要です。`upwind start` は自身を実行しているのと同じ Node.js でサーバーを起動します。
+- ネイティブアドオン（`sharp` など）を使うアプリでは、**ビルド時と実行時の OS と CPU アーキテクチャーをそろえます**。ネイティブアドオンは実行環境の OS、アーキテクチャー、Node.js ABI に合っている必要があります。デプロイ先と同じ環境でビルドしてください。Linux サーバーなら Linux 上かコンテナーイメージ内でビルドします。
+- **Cloudflare 専用の機能を使っていないアプリ**が対象です。[このターゲットで使えない機能](#what-this-target-does-not-provide) を参照してください。
+
+:::prompt{title="このアプリを Node.js 向けにビルドして実行する" description="プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
+この Upwind アプリを Node.js ネイティブサーバーとしてビルドし、動作を確認してください。
+
+1. package.json に起動用スクリプトがなければ `"start": "upwind start"` を追加してください。既存の `dev` と `build` スクリプトは変更しないでください。私が Node 用に別のビルドスクリプトを希望した場合は `"build:node": "upwind build --target=node"` を追加してください。
+2. `upwind build --target=node` を実行してください。最後に `@stayingupwind/adapter: wrote .arkor/node (… prerenders, … static files, … native files)` のような行が表示されるはずです。`native Node deployments do not provide …` で失敗した場合は止めて、プロジェクトが宣言している機能（cron ジョブ、ルートゲート、deploy.storage、deploy.cspNonce、Durable Objects、Containers、Workflows のいずれか）を報告してください。確認なしに削除しないでください。
+3. `upwind start --port 3000` でサーバーをバックグラウンド起動し、`upwind: native server listening on http://…:3000` が表示されたら `http://localhost:3000/` を取得して 200 が返ることを確認してください。SIGTERM でサーバーを停止し、終了コードが 0 であることを確認してください。
+4. .gitignore に `.upwind/` と `.arkor/` が含まれていることを確認してください。
+
+アプリのコードや next.config は変更しないでください。変更したファイル、ビルド結果の要約行、手順 3 のステータスコードを報告してください。
+:::
+
+## ビルドして実行する
+
+:::steps
+1. Node.js 向けにビルドする
+
+   ::pm{type="exec" cmd="upwind build --target=node"}
+
+   ```console nocopy
+   @stayingupwind/adapter: wrote .arkor/node (12 prerenders, 48 static files, 2310 native files)
+   ```
+
+   アダプターで Node ターゲットを選び、プロジェクトの `next build` を実行します。**最初に `.arkor/` 全体を削除**するので、そこにある Cloudflare 用バンドルは消えます。再び Cloudflare 向けにビルドすると、今度は Node 用の成果物が消えます。
+
+2. サーバーを起動する
+
+   ::pm{type="exec" cmd="upwind start"}
+
+   ```console nocopy
+   upwind: native server listening on http://0.0.0.0:3000
+   ```
+
+   `upwind start` は `.arkor/node/manifest.json` を調べて実行可能な成果物であることを確認し、プロジェクトディレクトリーを作業ディレクトリーとして、新しい Node.js プロセスで `.arkor/node/server.mjs` を起動します。`SIGINT` と `SIGTERM` はサーバーに転送し、サーバーと同じ終了コードを返します。
+
+3. スクリプトを追加する
+
+   Cloudflare へのデプロイでは不要なので、`create-upwind` で作成したアプリには `start` スクリプトがありません（[よくある質問](/docs/resources/faq) を参照）。このターゲット用に追加しましょう。
+
+   ```json title="package.json"
+   {
+     "scripts": {
+       "dev": "upwind dev",
+       "build": "upwind build --target=node",
+       "start": "upwind start"
+     }
+   }
+   ```
+:::
+
+フラグを使わずにターゲットを選ぶ方法もあります。ビルド環境で `UPWIND_BUILD_TARGET=node` を設定するか（アダプターを指定して `next build` を直接実行する場合も有効）、独自のアダプターモジュールで `target: 'node'` を指定してアダプターを作成します。`--target` はビルド用に `UPWIND_BUILD_TARGET` を設定するので、既存の環境変数よりフラグが優先されます。アダプターの `target` がフラグや環境変数と一致しないと `@stayingupwind/adapter: target node conflicts with UPWIND_BUILD_TARGET=cloudflare` というエラーでビルドが失敗します。`--target` で指定できるのは `cloudflare`（既定）と `node` だけです。
+
+## ビルドの出力
+
+```text title=".arkor/node/"
+.arkor/node/
+├── server.mjs        # サーバー。`node server.mjs` で起動
+├── cache-worker.mjs  # ランタイムキャッシュ用のワーカースレッド
+├── manifest.json     # 形式 "upwind-node"、バージョン 1、デプロイ ID、ビルド ID、Next.js バージョン
+├── runtime.json      # ランタイムが配信に使うルート、プリレンダリング結果、ファイル
+├── app.cjs           # アプリの Node.js エントリーポイント
+├── function.mjs
+├── edge.cjs          # エッジランタイムのルートとミドルウェア（ある場合）
+├── blobs/            # プリレンダリング済みページと静的ファイルをコンテンツハッシュ別に格納
+└── files/            # 追跡したプロジェクトファイルと node_modules のツリー
+```
+
+- **単体で動作**。`files/` にはプロジェクトと依存パッケージのうち、サーバーに必要な全ファイルがインストール時と同じ配置で入ります。パッケージマネージャーが使う相対シンボリックリンクも保持します。実行時にプロジェクトの `node_modules` は不要で、成果物を別の場所に移して起動できます。
+- **`.env` ファイルは含めません**。`.env` と `.env.*` は成果物にコピーされません。サーバーの起動時に環境変数を渡してください（[環境変数](#environment-variables) を参照）。
+- **画像最適化**。`/_next/image` は `next start` と同じく `sharp` でサイズ変更と再エンコードを行います。ビルド時に、プロジェクトの `next` のオプション依存パッケージである `sharp` と、そのプラットフォーム用バインディング、`libvips` を同じ場所から成果物にコピーします。`sharp` がなければ画像を元のまま配信し、サーバーが一度だけその旨を表示します。
+- **すべてのプリレンダリング結果を同梱**。Cloudflare へのデプロイと違い、後で取得するために成果物から除外するものはありません。
+- **Cloudflare 専用モジュールは使用不可**。サーバーコードでインポートすると `native output imports a Cloudflare-only module: <file>` でビルドが失敗します。
+
+## `upwind start` のオプション
+
+`upwind start [directory]` は `directory/.arkor/node/` にある成果物を起動します。ディレクトリーの既定値はカレントディレクトリーです。
+
+| フラグ                    | 環境変数                         | 既定値                                      | 役割                                                                                                                                                                  |
+| ------------------------- | -------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-p`、`--port <port>`     | `PORT`                           | `3000`                                      | 待ち受けポート。0～65535 の整数で指定します。`0` では空きポートを選び、サーバーが取得した番号を `PORT` に書き戻します。                                               |
+| `-H`、`--hostname <host>` | `UPWIND_NODE_HOSTNAME`           | `0.0.0.0`                                   | バインドするアドレス。`0.0.0.0` は全 IPv4 インターフェースです。同じマシン上のプロキシーの背後では `127.0.0.1` を使います。IPv6 は `[::1]` のように角括弧で囲めます。 |
+| `--origin <url>`          | `UPWIND_NODE_ORIGIN`             | なし                                        | `https://app.example` などの公開オリジン。[リバースプロキシーの背後で動かす](#behind-a-reverse-proxy) を参照してください。                                            |
+| `--cache-dir <dir>`       | `UPWIND_NODE_CACHE_DIR`          | `<project>/.upwind/node-cache`              | ランタイムキャッシュと画像キャッシュの保存先。[キャッシュディレクトリー](#the-cache-directory) を参照してください。                                                   |
+| `--keepAliveTimeout <ms>` | `UPWIND_NODE_KEEP_ALIVE_TIMEOUT` | Node.js の既定値（バッファー込みで約 6 秒） | `next start --keepAliveTimeout` と同様、最後の応答後にアイドル状態の接続を維持する時間。1～2147482647 ミリ秒の整数で指定します。                                      |
+| `--env-file <file>`       |                                  | なし                                        | ファイルの変数をサーバーの環境に読み込みます。複数回指定できます。                                                                                                    |
+| `-h`、`--help`            |                                  |                                             | 使い方を表示します。                                                                                                                                                  |
+| `-v`、`--version`         |                                  |                                             | Upwind のバージョンを表示します。                                                                                                                                     |
+
+フラグの表記は `--keepAliveTimeout` を含めて `next start` と同じです。不正な値はサーバー起動前に拒否されます。
+
+- `a port must be a whole number from 0 to 65535`
+- `a keep-alive timeout must be a whole number of milliseconds from 1 to 2147482647`
+- `--origin must be an HTTP(S) origin without a path or credentials, like https://app.example`（`UPWIND_NODE_ORIGIN` の場合も同様）。シークレットが含まれる可能性があるため値は表示しません。
+
+### 環境変数
+
+サーバーの環境は次の順に構築され、後の指定が優先されます。
+
+1. 指定順に各 `--env-file`
+2. `upwind start` の実行環境
+3. フラグ
+
+```sh
+upwind start --env-file .env.production --port 8080
+```
+
+サーバーはアプリ用に `NODE_ENV=production`、`NEXT_RUNTIME=nodejs`、`NEXT_DEPLOYMENT_ID`（ビルドのデプロイ ID）を設定します。プロジェクトの `.env` ファイルは自動では読まないので、`--env-file` で渡してください。
+
+### ロードバランサーの背後でのキープアライブ
+
+再利用するためにプールした接続をサーバーが閉じる瞬間にクライアントが送信すると、`ECONNRESET` が発生します。アイドル接続を約 6 秒より長く保持するプロキシーやロードバランサーを使う場合、`--keepAliveTimeout` をプロキシーのアイドルタイムアウトより長く設定します。
+
+```sh
+upwind start --keepAliveTimeout 65000
+```
+
+## `upwind` を使わずに実行する
+
+成果物は Node.js だけで動きます。`.arkor/node/` をシンボリックリンクを保持したままディレクトリーごと実行先にコピーし（`cp -a`、`rsync -a`、`tar` など）、`server.mjs` を起動します。
+
+```sh
+PORT=8080 UPWIND_NODE_HOSTNAME=127.0.0.1 UPWIND_NODE_CACHE_DIR=/var/lib/shop/cache node server.mjs
+```
+
+設定には上の表の環境変数 `PORT`、`UPWIND_NODE_HOSTNAME`、`UPWIND_NODE_ORIGIN`、`UPWIND_NODE_CACHE_DIR`、`UPWIND_NODE_KEEP_ALIVE_TIMEOUT` を使います。`server.mjs` はフラグの解析も env ファイルの読み取りも行いません。必要なら Node.js の `--env-file` を使ってください（`node --env-file=.env.production server.mjs`）。
+
+## キャッシュディレクトリー
+
+サーバーはランタイムキャッシュ（ISR ページ、`fetch` キャッシュ、タグ）と最適化済み画像を、成果物の外のディスク上に保存します。成果物自体には書き込みません。
+
+```text title="<cache dir>/"
+<cache dir>/
+├── <deployment id>/  # このビルドのランタイムキャッシュ（SQLite）
+└── images/           # 最適化済み画像。このルートから配信する全ビルドで共有
+```
+
+- **既定の場所**。`upwind start` では `<project>/.upwind/node-cache` です。`node server.mjs` では作業ディレクトリーを基準にした `.upwind/node-cache` ですが、作業ディレクトリーが成果物の中なら、成果物と同じ階層の `.upwind/node-cache` になります。
+- **永続化**。再生成したページや最適化した画像を残すため、再起動をまたいでディレクトリーを保持します。コンテナーではボリュームを使います。
+- **ビルドあたり 1 プロセス**。デプロイのキャッシュは排他的に開くので、同じキャッシュディレクトリーで同じビルドのサーバーを 2 つ起動することはできません。複数プロセスで動かす場合は、それぞれ別の `--cache-dir` を指定します。サーバー間でキャッシュの共有や同期は行いません。
+- **新しいビルドには新しいキャッシュ**。ビルドごとに別の ID の新規デプロイになるため、独立したキャッシュスコープを使い始めます。古いキャッシュはディスクに残ります。
+- **画像**。8 MiB までの最適化済み画像は、クライアントに通知したキャッシュ可能期間だけ保持します。画像ディレクトリーの上限は `next.config` の `images.maximumDiskCacheSize`（`0` なら保存なし）で、既定では保存先ディスクの空き容量の半分です。最終利用が古いものから削除し、1 時間ごとにディレクトリーを確認します。
+
+## リバースプロキシーの背後で動かす
+
+`--origin` を省略すると、サーバーはリクエストの `Host` ヘッダーを使って各 URL を通常の HTTP として組み立てます。TLS を終端するプロキシーの背後ではオリジンが正しくなりません。公開オリジンを渡すと、プロキシーが何を送ってもアプリからはそのオリジンが見えます。
+
+```sh
+upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
+```
+
+オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-next-*`、`x-nextjs-*`、`x-invoke-*`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。そのため、このターゲットではアプリが `X-Forwarded-For` や `X-Real-IP` からクライアントのアドレスを読み取ることはできません。
+
+```nginx title="/etc/nginx/conf.d/app.conf"
+server {
+  listen 443 ssl;
+  server_name app.example;
+  # ssl_certificate と ssl_certificate_key の設定など
+
+  location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+  }
+}
+```
+
+`next start` と同じく、サーバーは gzip 対応クライアントにはレスポンスを gzip 圧縮して返します。プロキシーに圧縮を任せる場合は `next.config` に `compress: false` を指定します。設定はビルドに記録され、既存のビルドを起動すると当時の設定が使われるため、変更後は再ビルドしてください。
+
+不正な形式のリクエストには短い理由をプレーンテキストで添えて `400` を返し、予期しない障害には `500 Internal Server Error` を返します。
+
+## シャットダウン
+
+`SIGINT` または `SIGTERM` を受けるとサーバーは新規接続の受け付けを止め、処理中の応答、ハンドラーの処理、`waitUntil` タスク、キャッシュ書き込みの完了を最大 **30 秒間**待ちます。すべて完了すれば終了コード `0`、期限で打ち切った場合は `1` を返します。クラッシュや時間切れでアプリの処理が中断することがあります。バックグラウンドタスクに永続キューの保証はありません。プロセスマネージャーの停止タイムアウトは 30 秒より長くしてください。
+
+## 本番で運用する
+
+### Docker
+
+ネイティブアドオンがイメージのプラットフォームに合うよう、イメージ内でビルドします。
+
+```dockerfile title="Dockerfile"
+FROM node:24 AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npx upwind build --target=node
+
+FROM node:24-slim
+WORKDIR /srv/app
+COPY --from=build /app/.arkor/node ./
+ENV PORT=3000 UPWIND_NODE_CACHE_DIR=/var/cache/app
+VOLUME /var/cache/app
+EXPOSE 3000
+CMD ["node", "server.mjs"]
+```
+
+インストール手順はパッケージマネージャーに合わせてください。実行ステージに必要なのは Node.js と成果物だけです。シークレットはイメージに含めず、`docker run -e` か `--env-file` で渡します。`sharp` のバインディングが適合するよう、両ステージの Node.js メジャーバージョンと C ライブラリーをそろえる必要があります（例では両方とも Debian ベース）。
+
+### systemd
+
+```ini title="/etc/systemd/system/app.service"
+[Unit]
+Description=app (Upwind on Node.js)
+After=network.target
+
+[Service]
+WorkingDirectory=/srv/app
+ExecStart=/usr/bin/node /srv/app/server.mjs
+Environment=PORT=3000 UPWIND_NODE_HOSTNAME=127.0.0.1 UPWIND_NODE_ORIGIN=https://app.example
+Environment=UPWIND_NODE_CACHE_DIR=/var/cache/app
+EnvironmentFile=/etc/app/secrets.env
+KillSignal=SIGTERM
+TimeoutStopSec=40
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+ここでの `/srv/app` は `.arkor/node/` のコピーです。`TimeoutStopSec` はサーバーが処理完了を待つ 30 秒より長くしています。
+
+## このターゲットで使えない機能
+
+通常の Node.js サーバーでは次の機能を実行する仕組みがないため、Node ターゲットのビルド時に拒否されます。
+
+| 機能                                                           | メッセージ                                                                                                                        |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| cron ジョブ、ルートゲート、`deploy.storage`、`deploy.cspNonce` | `native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`             |
+| Durable Objects、Containers、Cloudflare Workflows              | `native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                     |
+| ホストの計測機能または Workflow World                          | `native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` |
+| Go プロキシー、Go ルートハンドラー                             | `Go Proxy requires the cloudflare target`、`Go Route Handlers require the cloudflare target`                                      |
+
+[ストレージ](/docs/storage/overview) で説明するデータベース、キーバリューストア、バケットは Cloudflare のストレージなので、このターゲットでは使えません。ビルド時にローカルストレージは起動せず、サーバーもバインドしません。定期処理は自前のスケジューラー（systemd タイマー、cron、プラットフォームのジョブなど）からアプリのルートを呼び出してください。
+
+ルーティング、ミドルウェアと `proxy.ts`、ストリーミングと部分的プリレンダリング、Server Actions、React Server Components、ISR とタグの無効化、画像最適化、プロジェクト自身の `instrumentation.ts` には対応しています。
+
+手前に Cloudflare のエッジはなく、サーバー間の連携もありません。ロードバランサーの背後に複数のサーバーを置いても、各サーバーが独自にキャッシュを保持するため、1 台でタグを無効にしても他のサーバーには反映されません。
+
+Node 用の成果物は `upwind deploy` ではデプロイできず（``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``）、`upwind deploy` が Node 用の成果物をビルドすることもありません（``a native Node artifact is started with `upwind start`, not uploaded as Workers``）。
+
+## トラブルシューティング
+
+| メッセージ                                                                                               | 対処法                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``unknown command `start`; the commands are `dev` and `build` ``                                         | インストール済みの `upwind` は `upwind start` の導入前のバージョンです。`upwind` と `@stayingupwind/adapter` を一緒に同じバージョンに更新してください。 |
+| ``no native artifact was found; run `upwind build --target=node` first``                                 | 先に Node 向けにビルドしてください。`.arkor/` に Cloudflare 用ビルドがあっても Node 用の成果物としては使えません。                                      |
+| `unsupported native artifact format`                                                                     | 別バージョンのアダプターが `.arkor/node/manifest.json` を書き出しています。再ビルドしてください。                                                       |
+| `` `--target` must be `cloudflare` or `node` ``                                                          | フラグを修正してください。                                                                                                                              |
+| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                                  | アダプターの `target` と `--target` または `UPWIND_BUILD_TARGET` が一致しません。片方を削除してください。                                               |
+| プロキシーやクライアントで `ECONNRESET`                                                                  | `--keepAliveTimeout` をプロキシーのアイドルタイムアウトより長くしてください。                                                                           |
+| 同じビルドで 2 台目のサーバーが起動しない                                                                | 1 台目がそのビルドのキャッシュを開いています。プロセスごとに別の `--cache-dir` を指定してください。                                                     |
+| `Error: … was compiled against a different Node.js version` またはネイティブバインディングが見つからない | ネイティブアドオンを別のプラットフォームや Node.js バージョンでビルドしています。実行先でビルドしてください。                                           |
+| 画像が原寸で配信される                                                                                   | ビルド時に `next` と同じ場所に `sharp` が見つかりませんでした。プロジェクトにインストールして再ビルドしてください。                                     |
+
+## 関連ページ
+
+::::cards
+:::card{title="Cloudflare にデプロイする" href="/docs/deploy/cloudflare"}
+既定のターゲットです。エッジが手前にあり、自分でサーバーを動かす必要はありません。
+:::
+
+:::card{title="その他のホスト" href="/docs/deploy/other-hosts"}
+`.arkor/` にある Cloudflare 用バンドルを対応するホストに持ち込みます。
+:::
+
+:::card{title="環境変数" href="/docs/develop/environment-variables"}
+アプリが環境から読む値と、その取得元を説明します。
+:::
+
+:::card{title="CLI リファレンス" href="/docs/reference/cli"}
+`upwind` の全コマンドとフラグを紹介します。
+:::
+::::

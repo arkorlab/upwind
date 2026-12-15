@@ -32,6 +32,15 @@ const vercel = process.env['VERCEL'];
 const onVercel = vercel !== undefined && vercel !== '';
 const namedAdapter = process.env['NEXT_ADAPTER_PATH'];
 const environmentNamesAdapter = namedAdapter !== undefined && namedAdapter !== '';
+const installedAdapter = createRequire(import.meta.url).resolve('@stayingupwind/adapter');
+
+// The CLI names the project's own adapter and supplies a cache host. For that pairing only,
+// let the site choose the size range of prerenders the host can serve from bundle storage.
+const cliWithStorage =
+  process.env['UPWIND_BUILD_SPLIT_ROUTING'] === '1' &&
+  namedAdapter === installedAdapter &&
+  Boolean(process.env['UPWIND_CACHE_HOST_MODULE']) &&
+  !process.env['UPWIND_UNSHIPPED_PRERENDER_BODIES'];
 
 /**
  * The documentation is Markdown under `src/content/docs/`, compiled when it is imported: a page is a
@@ -48,9 +57,11 @@ const DOCS_LOADER = {
 };
 
 const config: NextConfig = {
-  ...(onVercel || environmentNamesAdapter
-    ? {}
-    : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+  ...(!onVercel && cliWithStorage
+    ? { adapterPath: fileURLToPath(new URL('scripts/site-adapter.mjs', import.meta.url)) }
+    : onVercel || environmentNamesAdapter
+      ? {}
+      : { adapterPath: installedAdapter }),
   turbopack: {
     rules: {
       // A RegExp, which matches part of the path: Turbopack's project root can be the workspace's,

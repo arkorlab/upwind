@@ -193,14 +193,21 @@ function codeElement(properties) {
   return { type: 'element', tagName: 'docs-code', properties, children: [] };
 }
 
-async function codeProperties({ code, lang, title, highlightLines = new Set(), nocopy = false }) {
+async function codeProperties({
+  code,
+  lang,
+  title,
+  labels,
+  highlightLines = new Set(),
+  nocopy = false,
+}) {
   const highlighted = await highlight(code, lang ?? 'text', highlightLines);
   const terminal = TERMINAL_LANGUAGES.has(highlighted.lang);
   return {
     html: highlighted.html,
     code: copyableCode(code, highlighted.lang),
     lang: highlighted.lang,
-    title: title ?? (terminal ? 'Terminal' : ''),
+    title: title ?? (terminal ? labels.terminal : ''),
     terminal,
     nocopy,
   };
@@ -325,11 +332,43 @@ function quoteLines(text) {
     .join('\n');
 }
 
+const LABELS = {
+  en: {
+    note: 'Note',
+    tip: 'Tip',
+    caution: 'Caution',
+    warning: 'Warning',
+    danger: 'Danger',
+    prompt: 'Prompt',
+    forAgent: 'Prompt for your coding agent',
+    tab: 'Tab',
+    details: 'Details',
+    diagram: 'Diagram',
+    terminal: 'Terminal',
+    read: (url) => `Read ${url} for the full documentation of this step before you start.`,
+  },
+  ja: {
+    note: '注記',
+    tip: 'ヒント',
+    caution: '注意',
+    warning: '警告',
+    danger: '危険',
+    prompt: 'プロンプト',
+    forAgent: 'コーディングエージェント向けプロンプト',
+    tab: 'タブ',
+    details: '詳細',
+    diagram: '図',
+    terminal: 'ターミナル',
+    read: (url) =>
+      `作業を始める前に ${url} を開き、この手順のドキュメントを最後まで読んでください。`,
+  },
+};
+
 /**
  * A directive, written out as plain Markdown for a reader that has never heard of directives: the
  * `.md` copy of a page, `llms-full.txt`, an agent.
  */
-function exportDirective(source, node) {
+function exportDirective(source, node, labels) {
   const first = node.children?.[0];
   const label =
     first?.data?.directiveLabel === true
@@ -346,6 +385,7 @@ function exportDirective(source, node) {
           children[0].position.start.offset,
           children.at(-1).position.end.offset,
           children,
+          labels,
         );
   };
   switch (node.name) {
@@ -354,19 +394,13 @@ function exportDirective(source, node) {
     case 'caution':
     case 'warning':
     case 'danger': {
-      const word = {
-        note: 'Note',
-        tip: 'Tip',
-        caution: 'Caution',
-        warning: 'Warning',
-        danger: 'Danger',
-      }[node.name];
+      const word = labels[node.name];
       const heading = label === undefined ? `**${word}:**` : `**${word}: ${label}**`;
       return quoteLines(`${heading}\n\n${dedent(body())}`);
     }
     case 'prompt': {
-      const title = node.attributes?.title ?? 'Prompt';
-      return `**Prompt for your coding agent — ${title}**\n\n\`\`\`\`text\n${dedent(body())}\n\`\`\`\``;
+      const title = node.attributes?.title ?? labels.prompt;
+      return `**${labels.forAgent} — ${title}**\n\n\`\`\`\`text\n${dedent(body())}\n\`\`\`\``;
     }
     case 'steps':
     case 'cards': {
@@ -380,14 +414,14 @@ function exportDirective(source, node) {
     case 'tabs': {
       return (node.children ?? [])
         .filter((child) => child.type === 'containerDirective' && child.name === 'tab')
-        .map((tab) => exportDirective(source, tab))
+        .map((tab) => exportDirective(source, tab, labels))
         .join('\n\n');
     }
     case 'tab': {
-      return `**${label ?? 'Tab'}**\n\n${dedent(body())}`;
+      return `**${label ?? labels.tab}**\n\n${dedent(body())}`;
     }
     case 'details': {
-      return `**${label ?? 'Details'}**\n\n${dedent(body())}`;
+      return `**${label ?? labels.details}**\n\n${dedent(body())}`;
     }
     case 'pm': {
       const commands = packageManagerCommands('', node);
@@ -401,7 +435,7 @@ function exportDirective(source, node) {
     }
     case 'diagram': {
       const alt = node.attributes?.alt;
-      return alt === undefined ? '' : `*Diagram: ${alt}*`;
+      return alt === undefined ? '' : `*${labels.diagram}: ${alt}*`;
     }
     case 'badge': {
       return `(${label ?? toString(node)})`;
@@ -409,7 +443,7 @@ function exportDirective(source, node) {
     case 'actions': {
       return (node.children ?? [])
         .filter((child) => child.type === 'leafDirective' && child.name === 'button')
-        .map((button) => exportDirective(source, button))
+        .map((button) => exportDirective(source, button, labels))
         .join(' · ');
     }
     case 'button': {
@@ -422,7 +456,7 @@ function exportDirective(source, node) {
 }
 
 /** A stretch of the source with every directive in it written out (`exportDirective`). */
-function exportRange(source, start, end, nodes) {
+function exportRange(source, start, end, nodes, labels) {
   const directives = [];
   const collect = (node) => {
     if (DIRECTIVES.has(node.type) && KNOWN_DIRECTIVES.has(node.name)) {
@@ -443,7 +477,7 @@ function exportRange(source, start, end, nodes) {
     // A directive inside a list item starts at the item's column, and what replaces it has to stay
     // there: every line after the first is indented to the column the directive started at.
     const indent = ' '.repeat(directive.position.start.column - 1);
-    out += exportDirective(source, directive)
+    out += exportDirective(source, directive, labels)
       .split('\n')
       .map((line, index) => (index === 0 || line === '' ? line : `${indent}${line}`))
       .join('\n');
@@ -475,11 +509,14 @@ const KNOWN_DIRECTIVES = new Set([
 ]);
 
 /** Root-relative links to the docs, made absolute for a reader that is not on this site. */
-function absolutizeLinks(markdown, siteUrl) {
-  return markdown.replaceAll(
-    /\]\((\/(?:docs|llms)[^)\s]*)\)/gu,
-    (_, path) => `](${siteUrl}${path})`,
-  );
+function absolutizeLinks(markdown, siteUrl, locale) {
+  return markdown.replaceAll(/\]\((\/(?:docs|llms)[^)\s]*)\)/gu, (_, path) => {
+    const prefix =
+      locale === 'ja' && /^\/docs(?:[/?#]|$)/u.test(path) && !/\.md(?:[?#]|$)/u.test(path)
+        ? '/ja'
+        : '';
+    return `](${siteUrl}${prefix}${path})`;
+  });
 }
 
 /** Block containers, whose children read as separate words rather than one run of text. */
@@ -508,13 +545,37 @@ function plainText(node) {
   return toString(node, { includeImageAlt: false });
 }
 
+// Translations share the English heading IDs. A link stays valid across a language switch
+// and editing Japanese wording never changes an incoming URL.
+function headingText(node) {
+  return toString({
+    ...node,
+    children: node.children.filter(
+      (child) => child.type !== 'textDirective' || child.name !== 'badge',
+    ),
+  }).trim();
+}
+
+/** Resolve the two source trees the same way in the bundler and the documentation check. */
+export function docsFile(relative, siteUrl) {
+  const locale = relative.startsWith('ja/') ? 'ja' : 'en';
+  const original = relative.replace(/^ja\//u, '');
+  const slug = original.replace(/\.md$/u, '').replace(/(?:^|\/)index$/u, '');
+  const filename = locale === 'ja' ? original.replace(/\.md$/u, '.ja.md') : original;
+  return { locale, original, slug, markdownUrl: `${siteUrl}/docs/${filename}` };
+}
+
 /**
  * Compile one page.
  *
  * @param {string} source The Markdown, frontmatter included.
- * @param {{ file: string, siteUrl: string, markdownUrl: string }} options
+ * @param {{ file: string, siteUrl: string, markdownUrl: string, locale?: 'en' | 'ja', englishSource?: string }} options
  */
-export async function compileDocsPage(source, { file, siteUrl, markdownUrl }) {
+export async function compileDocsPage(
+  source,
+  { file, siteUrl, markdownUrl, locale = 'en', englishSource },
+) {
+  const labels = LABELS[locale];
   const processor = unified()
     .use(remarkParse)
     .use(remarkFrontmatter, ['yaml'])
@@ -541,13 +602,31 @@ export async function compileDocsPage(source, { file, siteUrl, markdownUrl }) {
   const exportedBody =
     bodyNodes.length === 0
       ? ''
-      : exportRange(source, bodyNodes[0].position.start.offset, source.length, bodyNodes).trim();
+      : exportRange(
+          source,
+          bodyNodes[0].position.start.offset,
+          source.length,
+          bodyNodes,
+          labels,
+        ).trim();
   const markdown = absolutizeLinks(
     [`# ${frontmatter.title}`, '', `> ${frontmatter.description}`, '', exportedBody, ''].join('\n'),
     siteUrl,
+    locale,
   );
 
   // Headings: ids, the table of contents, and the search sections.
+  const headings = (tree) =>
+    tree.children.filter((node) => node.type === 'heading' && node.depth >= 2 && node.depth <= 4);
+  const original = headings(locale === 'ja' ? processor.parse(englishSource) : mdast);
+  const translated = headings(mdast);
+  if (
+    original.length !== translated.length ||
+    translated.some((node, i) => node.depth !== original[i].depth)
+  ) {
+    fail(file, mdast, 'match the number, order and depth of the English headings');
+  }
+  let headingIndex = 0;
   const slugger = new GithubSlugger();
   const toc = [];
   const sections = [{ id: '', heading: '', text: [] }];
@@ -555,13 +634,8 @@ export async function compileDocsPage(source, { file, siteUrl, markdownUrl }) {
     if (node.type === 'heading' && node.depth >= 2 && node.depth <= 4) {
       // A `:badge[…]` on a heading is a label beside it, not part of its name: it stays out of the
       // id, the table of contents and the search index.
-      const text = toString({
-        ...node,
-        children: node.children.filter(
-          (child) => child.type !== 'textDirective' || child.name !== 'badge',
-        ),
-      }).trim();
-      const id = slugger.slug(text);
+      const text = headingText(node);
+      const id = slugger.slug(headingText(original[headingIndex++]));
       node.data = { ...node.data, hProperties: { ...node.data?.hProperties, id } };
       if (node.depth <= 3) {
         toc.push({ depth: node.depth, id, text });
@@ -584,6 +658,7 @@ export async function compileDocsPage(source, { file, siteUrl, markdownUrl }) {
       pending.push(async () => {
         const properties = await codeProperties({
           code: node.value,
+          labels,
           lang: node.lang ?? 'text',
           title: meta.title,
           highlightLines: meta.highlight,
@@ -620,7 +695,10 @@ export async function compileDocsPage(source, { file, siteUrl, markdownUrl }) {
         const title = takeLabelSource(source, node);
         node.data = {
           hName: 'docs-callout',
-          hProperties: { tone: CALLOUT_TONES[node.name], title: title ?? '' },
+          hProperties: {
+            tone: CALLOUT_TONES[node.name],
+            title: title ?? (node.name === 'warning' ? labels.warning : ''),
+          },
         };
         return undefined;
       }
@@ -628,7 +706,7 @@ export async function compileDocsPage(source, { file, siteUrl, markdownUrl }) {
         if (attributes.title === undefined) {
           fail(file, node, ':::prompt needs title="…"');
         }
-        const prompt = `${sourceOfChildren(source, node).trim()}\n\nRead ${markdownUrl} for the full documentation of this step before you start.`;
+        const prompt = `${sourceOfChildren(source, node).trim()}\n\n${labels.read(markdownUrl)}`;
         node.data = {
           hName: 'docs-prompt',
           hProperties: {
@@ -682,7 +760,7 @@ export async function compileDocsPage(source, { file, siteUrl, markdownUrl }) {
         pending.push(async () => {
           const children = [];
           for (const { manager, command } of panels) {
-            const properties = await codeProperties({ code: command, lang: 'bash' });
+            const properties = await codeProperties({ code: command, lang: 'bash', labels });
             children.push({
               type: 'element',
               tagName: 'docs-tab',
@@ -696,7 +774,7 @@ export async function compileDocsPage(source, { file, siteUrl, markdownUrl }) {
       }
       case 'details': {
         const summary = takeLabelSource(source, node);
-        node.data = { hName: 'docs-details', hProperties: { summary: summary ?? 'Details' } };
+        node.data = { hName: 'docs-details', hProperties: { summary: summary ?? labels.details } };
         return undefined;
       }
       case 'cards': {

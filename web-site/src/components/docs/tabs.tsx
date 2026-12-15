@@ -51,7 +51,7 @@ function subscribe(onChange: () => void): () => void {
 }
 
 function slug(label: string): string {
-  return label.toLowerCase().replaceAll(/[^a-z0-9]+/gu, '-');
+  return label.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, '-');
 }
 
 export function DocsTabs({

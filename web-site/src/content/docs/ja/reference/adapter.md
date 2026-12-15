@@ -1,0 +1,415 @@
+---
+title: アダプターリファレンス
+description: '`@stayingupwind/adapter` の全エクスポートと `createAdapter` の全オプション、Next.js から読み取る情報と内部実装に依存する箇所、ビルド時の検査とその限界、読み取る環境変数を解説します。'
+sidebar: アダプター
+---
+
+`@stayingupwind/adapter` は [Next.js のデプロイアダプター](https://nextjs.org/docs/app/api-reference/adapters)です。`next build` がアプリの構成情報を渡して呼び出すと、アダプターは `.arkor/` 配下にデプロイ用バンドルを書き出します。内容は `bundle.json`、そこに記載されたコンテンツアドレス方式の blob、`@stayingupwind/runtime` 上でアプリのコードを実行する Function です。ビルドに認証情報は不要で、外部サービスも呼び出しません。バンドルのアップロードはホストが担当します。このページはホストやツールの開発者、ビルドをデバッグする方向けです。アプリをデプロイするには[仕組み](/docs/concepts/how-it-works)からご覧ください。
+
+::pm{type="install" pkg="@stayingupwind/adapter" dev}
+
+## アダプターの指定
+
+`upwind build` と `upwind deploy` は `NEXT_ADAPTER_PATH` を通じてアダプターを自動で指定します。`next build` を直接実行する場合は、`next.config` または環境変数で指定します。
+
+```ts title="next.config.ts"
+import { createRequire } from 'node:module';
+
+import type { NextConfig } from 'next';
+
+const config: NextConfig = {
+  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),
+};
+
+export default config;
+```
+
+```sh
+NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter'))") next build
+```
+
+どちらもデフォルトエクスポートが `NextAdapter` のモジュールを指定します。オプションが必要なホストでは、次のような短いモジュールを用意して指定します。
+
+```ts title="host-adapter.mjs"
+import { createAdapter } from '@stayingupwind/adapter';
+
+export default createAdapter({
+  cacheHostModule: '/srv/host/cache-host.mjs',
+  sourceMaps: 'project',
+});
+```
+
+## パッケージ
+
+| エントリーポイント                      | 概要                                                                                                                                           | 型               |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 付属なし         |
+| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts` |
+
+| 項目         | 値                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                                                |
+| Node.js      | `>=24`                                                                                                                                                             |
+| 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
+
+:::caution[メインエントリーには型宣言がありません]
+メインエントリーには JavaScript だけが含まれます。TypeScript モジュールから `createAdapter` をインポートしても型情報は得られないので、ホストのアダプターモジュールは一般に `.mjs` で書きます。
+:::
+
+## エクスポート
+
+| エクスポート                                                                             | 種類            | 説明                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default`                                                                                | `NextAdapter`   | ホスト固有のオプションはなく、環境変数で設定するアダプター（[デフォルトエクスポート](#the-default-export)を参照）                                         |
+| `createAdapter(options?)`                                                                | 関数            | ホストが設定するアダプター。[createAdapter(options)](#createadapteroptions) を参照                                                                        |
+| `AdapterOptions`                                                                         | 型              | `createAdapter` のオプション                                                                                                                              |
+| `OUT_DIR_NAME`                                                                           | `'.arkor'`      | プロジェクト配下の出力ディレクトリー                                                                                                                      |
+| `BUNDLE_FILE`                                                                            | `'bundle.json'` | `OUT_DIR_NAME` 内のバンドルのファイル名                                                                                                                   |
+| `bundleDurableObjects(projectDir, declarations, options?)`                               | 関数            | ローカルツール用に Durable Object クラスをバンドルし、`BundledDurableObject[]`（`declaration`、`source`、`inputs`、`wasmModules`、`trace`、`map?`）を返す |
+| `BundledDurableObject`                                                                   | 型              | バンドルしたクラス 1 件                                                                                                                                   |
+| `UpwindConfig`                                                                           | 型              | `upwind.config.ts` の入力形式                                                                                                                             |
+| `DeployConfig`                                                                           | 型              | 検証済みの `deploy` キー                                                                                                                                  |
+| `readProjectConfig(projectDir, hostConfigFiles?)`                                        | 関数            | ビルド時と同じ方法でプロジェクトの設定ファイルを読み取り、検証する                                                                                        |
+| `RuntimeTarget`                                                                          | 型              | `'cloudflare' \| 'node'`                                                                                                                                  |
+| `bundleCloudflareWorkflows(projectDir, declarations, options?)`                          | 関数            | ローカルツール用に Workflow クラスをバンドルし、ソースと監視対象の入力を返す                                                                              |
+| `buildCloudflareWorkflowFunctions({ projectDir, outDir, declarations, sourceMaps?, … })` | 関数            | Next.js をビルドせずに Workflow 用 Function の blob を `outDir/blobs` 配下に書き出し、`functions`、`declarations`、`sourceMaps`、`dependencies` を返す    |
+| `BundledCloudflareWorkflow`                                                              | 型              | バンドルした Workflow クラス 1 件                                                                                                                         |
+
+どちらのバンドル用ヘルパーでも `options` は `{ outDir?, sourceMaps?, mode?: 'development' | 'production', onSourceFile?(file) }` です。次のリリースからは `hostModules?` も追加されます。これは `buildCloudflareWorkflowFunctions` でも受け付ける `classInstrumentationModules` と同じ絶対パスです。Next.js が表示するアダプターの `name` は `upwind` です。
+
+## デフォルトエクスポート
+
+デフォルトエクスポートは `createAdapter(environmentOptions())` です。アダプターモジュールの読み込み時に、以下のオプションを環境変数から取得します。
+
+| 変数                                         | 設定するオプション                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UPWIND_BUILD_SPLIT_ROUTING=1`               | `functions.splitRouting: true`                                                                                                                                                                                                                                                                                                                |
+| `UPWIND_CACHE_HOST_MODULE`（空でない場合）   | `cacheHostModule`。以下の 3 つはこの変数が設定されている場合のみ読み取る                                                                                                                                                                                                                                                                      |
+| `UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments` | `unshippedOutputs: 'prefetch-segments'`                                                                                                                                                                                                                                                                                                       |
+| `UPWIND_UNSHIPPED_PRERENDER_BODIES`          | 未設定、空、`auto` の場合は `{ minBytes: 16 KiB, maxBytes: 32 MiB, when: 'over-limit' }`（0.5.0 では `minBytes: 1 MiB`）。`large` なら全ビルドで `{ minBytes: 1 MiB, maxBytes: 32 MiB }`。`none` なら設定しない。その他の値では `@stayingupwind/adapter: UPWIND_UNSHIPPED_PRERENDER_BODIES must be auto, large or none, not "<value>"` を送出 |
+| `UPWIND_FUNCTION_LIMIT_BYTES`                | :badge[次のリリース]{tone="next"} `auto` の場合は `limitBytes`（1〜67108864 バイト）。`large` と `none` では検証のみ行う。未設定または空なら設定しない。その他の値では `@stayingupwind/adapter: UPWIND_FUNCTION_LIMIT_BYTES must be a whole number of bytes from 1 to 67108864, not "<value>"` を送出                                         |
+
+Cloudflare 向けに `upwind build` が自動でアダプターを指定する場合（`NEXT_ADAPTER_PATH` を自分で設定していない場合）、`UPWIND_BUILD_SPLIT_ROUTING=1` を設定します。インストール済みのアダプターが `upwind` と同じバージョンなら、`UPWIND_CACHE_HOST_MODULE` で Upwind 自身のキャッシュホストも指定します。異なる場合は `upwind: @stayingupwind/adapter <version> is installed, and this is upwind <version>, so the Functions are built without the runtime cache's host — install the same version of both` という警告を出します。`upwind deploy` は常にキャッシュホストを指定し、`UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments` を設定します。Durable Objects、Cloudflare Workflows、ルートゲート、ターゲットにはそれぞれ専用の変数を使います。[環境変数](#environment-variables)に一覧があります。
+
+## createAdapter(options)
+
+```ts
+function createAdapter(options?: AdapterOptions): NextAdapter;
+```
+
+オプションはすべて省略可能です。何も指定しない場合、バンドルにキャッシュはなく、読み取りは常にキャッシュミスになります。ビルドしたものをそのまま配信し、再検証は行いません。
+
+| オプション                                                      | 型                                                                                             | デフォルト                                     | 説明                                                                                                                                                                     |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `target`                                                        | `'cloudflare' \| 'node'`                                                                       | `UPWIND_BUILD_TARGET`、なければ `'cloudflare'` | ビルド対象のランタイム。`'node'` では Function の代わりに [Node.js サーバー](#the-nodejs-target)を書き出す                                                               |
+| `durableObjects`                                                | `DurableObjectDeclaration[]`                                                                   | `UPWIND_DURABLE_OBJECTS`                       | ホストが登録した Durable Object クラス。クラスごとに独立した Function にビルド。[詳細](#durable-objects)                                                                 |
+| `cloudflareWorkflows`                                           | `CloudflareWorkflowDeclaration[]`                                                              | `UPWIND_CLOUDFLARE_WORKFLOWS`                  | ホストが登録した Cloudflare Workflow クラス。[詳細](#cloudflare-workflows)                                                                                               |
+| `cacheHostModule`                                               | `string`（絶対パス）                                                                           | なし                                           | `arkor:cache-host` の解決先モジュール。アプリ用 Function のランタイムに組み込まれ、キャッシュの読み書きはこれを経由する                                                  |
+| `unshippedOutputs`                                              | `'none' \| 'prefetch-segments'`                                                                | `'none'`                                       | `'prefetch-segments'` はホスト自身がプリフェッチ用セグメントを配信する場合に、全セグメントを記録して本文を同梱しない                                                     |
+| `unshippedPrerenderBodies`                                      | `{ minBytes: number; maxBytes: number; when?: 'always' \| 'over-limit'; limitBytes?: number }` | 未設定                                         | Node.js の App Router で生成が完了した HTML と完全な RSC 本文のうち、指定したバイト数の範囲内（両端を含む）のものを Function から除外。`limitBytes` は次のリリースで追加 |
+| `hostConfigFiles`                                               | `string[]`                                                                                     | `[]`                                           | 追加の設定ファイル名。`upwind.*` の後、`vercel.json` の前に読み取る                                                                                                      |
+| `instrumentationModules`                                        | `string[]`（絶対パス）                                                                         | `[]`                                           | ホストの計測用フック。両方の Function でプロジェクトのフックより先に実行                                                                                                 |
+| `edgeInstrumentationModules`                                    | `string[]`（絶対パス）                                                                         | `[]`                                           | エッジランタイムで安全に使えるホストのフック。`instrumentationModules` からは継承しない                                                                                  |
+| `classInstrumentationModules` :badge[次のリリース]{tone="next"} | `string[]`（絶対パス）                                                                         | `[]`                                           | すべての Durable Object および Workflow の Worker でクラスより先に評価するホストのモジュール。[詳細](#instrumentation)                                                   |
+| `clientInstrumentationSource`                                   | `string`（ソーステキスト）                                                                     | なし                                           | React のハイドレーション前に実行するブラウザー用モジュール。本番ビルドのみ。Next.js 16.3 が必要                                                                          |
+| `workflowWorldModule`                                           | `string`（絶対パス）                                                                           | なし                                           | Workflow SDK が実行情報を保存する World を生成する `createWorld()` をエクスポート                                                                                        |
+| `sourceMaps`                                                    | `boolean \| 'project'`                                                                         | `false`                                        | ソースマップを配信対象外の blob として含める。`'project'` では各 Function のマップをプロジェクト自身のファイルに限定                                                     |
+| `functions.split`                                               | `{ maxMiB: number; maxCodeMiB: number; projects?: 'all' \| 'opted-in' }`                       | なし                                           | アプリのルートを複数の Function に分割するサイズのしきい値。[詳細](#splitting-across-functions)                                                                          |
+| `functions.splitRouting`                                        | `boolean`                                                                                      | `false`                                        | 複数言語を使うアプリで Rust と Go のルートを独立した Function に配置                                                                                                     |
+
+### アダプター作成時のエラー
+
+以下はビルド結果を書き出す前に `createAdapter` 自身が投げる例外です。
+
+| メッセージ                                                                                                                        | 原因                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `@stayingupwind/adapter: target must be cloudflare or node`                                                                       | `target` に別の値を指定                                                               |
+| `@stayingupwind/adapter: UPWIND_BUILD_TARGET must be cloudflare or node`                                                          | 環境変数に別の値を指定                                                                |
+| `@stayingupwind/adapter: target <a> conflicts with UPWIND_BUILD_TARGET=<b>`                                                       | オプションと環境変数の値が一致しない                                                  |
+| `@stayingupwind/adapter: the node target uses its persistent local cache; remove cacheHostModule or select the cloudflare target` | Node.js ターゲットで `cacheHostModule` を指定                                         |
+| `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got <n>`                                      | `maxMiB` が範囲外                                                                     |
+| `@stayingupwind/adapter: functions.split.maxCodeMiB must be more than 0, got <n>`                                                 | `maxCodeMiB` が正の値でない                                                           |
+| `@stayingupwind/adapter: functions.split.projects must be 'all' or 'opted-in', got <value>`                                       | `projects` に別の値を指定                                                             |
+| `@stayingupwind/adapter: unshippedPrerenderBodies requires positive integer minBytes <= maxBytes`                                 | 範囲が不正                                                                            |
+| `@stayingupwind/adapter: unshippedPrerenderBodies.when must be 'always' or 'over-limit', got <value>`                             | `when` に別の値を指定                                                                 |
+| `@stayingupwind/adapter: unshippedPrerenderBodies.limitBytes must be a positive integer of at most 67108864, got <value>`         | `limitBytes` が不正 :badge[次のリリース]{tone="next"}                                 |
+| `@stayingupwind/adapter: unshippedPrerenderBodies.limitBytes requires when: 'over-limit'`                                         | `limitBytes` を指定したが `when` が必要な値ではない :badge[次のリリース]{tone="next"} |
+| `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most <n> (the host's limitBytes), got <n>`             | `maxMiB` が `limitBytes` を超えている :badge[次のリリース]{tone="next"}               |
+| `@stayingupwind/adapter: unshippedPrerenderBodies requires a nonempty cacheHostModule exporting createBundleBlobReader`           | `cacheHostModule` がない                                                              |
+| `@stayingupwind/adapter: edgeInstrumentationModules must be absolute module paths`                                                | 相対パスを指定                                                                        |
+| `@stayingupwind/adapter: classInstrumentationModules must be absolute module paths`                                               | 相対パスを指定 :badge[次のリリース]{tone="next"}                                      |
+
+### target
+
+`'node'` は Function の代わりに単独で動作する Node.js サーバーを `.arkor/node/` にビルドします。[Node.js ターゲット](#the-nodejs-target)を参照してください。オプションと `UPWIND_BUILD_TARGET` を両方設定する場合は同じ値を指定する必要があります。`upwind build --target=node` はこの環境変数を設定します。
+
+### cacheHostModule と同梱対象を調整するオプション
+
+`cacheHostModule` はアプリ用 Function のランタイムに組み込まれ、一緒に圧縮されます。関数名とクラス名は残りますが、変数名と引数名は変更されます。`Function.prototype.toString()` で自身の引数名を読み取るモジュールは動作しなくなります。ミドルウェア用 Function にはこのモジュールを組み込みません。
+
+`unshippedOutputs: 'prefetch-segments'` と `unshippedPrerenderBodies` のどちらでも、ホストモジュールは `createBundleBlobReader`（`@stayingupwind/runtime/bundle-blobs` から取得）をエクスポートする必要があります。Function は同梱されていない本文をこのリーダーで読み取ります。
+
+- **プリフェッチ用セグメント。** Partial Prefetching はプリフェッチ可能なセグメントごとに出力を 1 つ生成します。あるビルドの実測では Function の 37% を占めました。`'prefetch-segments'` を指定するとバンドルには記録しますが（`segmentPath`、`parentOutputId`）、本文を同梱しません。リーダーをエクスポートしないホストはこのプリフェッチに `404` を返し、クライアントはプリフェッチ結果なしでページ遷移します。
+- **プリレンダリングした本文。** 範囲は本文ごとに適用します。小さい本文、再利用可能または処理を保留したシェル、エラードキュメント、Pages Router とエッジランタイムの出力は常に同梱します。デフォルトの `when: 'always'` はすべてのビルドで範囲内の本文をすべて除外します。`when: 'over-limit'` はまず全本文を含めて Function を構成し、アプリ用 Function が 64 MiB の上限を超えた場合に限り、範囲内の大きい本文から順に、すべての Function が上限に収まるまで除外して構成し直します。残りは同梱します。0.5.0 では `'over-limit'` が範囲内の本文をまとめて除外します。すべて除外しても上限に収まらないビルドはサイズ検査のメッセージを出して失敗します。分割ですべての Function が上限に収まるなら本文は残します。未同梱の本文が必要な Function はリーダーを待ち、データがない場合や長さが違う場合は失敗します。ビルド時にはモジュールを実行せずにエクスポートの存在を確認します。
+- **ホスト独自の上限** :badge[次のリリース]{tone="next"}。64 MiB より小さい上限を設けているホストは、`when: 'over-limit'` と一緒に `limitBytes` でサイズを指定します。本文の `minBytes` と `maxBytes`、Function の `limitBytes` はすべてバイト単位です。ビルドがホストの上限を超えると、すべてのアプリ用 Function が収まるまで本文を除外します。サイズ検査の上限は 64 MiB のままなので、`limitBytes` の超過だけでビルドが失敗することはありません。範囲内の本文を除いても収まらない Function は、サイズ削減に役立つ本文を除外してビルドし、警告を出して判断をホストに委ねます。`functions.split.maxMiB` は `limitBytes` 以下にしてください。デフォルトエクスポートでは `UPWIND_FUNCTION_LIMIT_BYTES` から取得します（[デフォルトエクスポート](#the-default-export)）。
+
+### 計測
+
+| オプション                                                      | 実行場所                                                 | 順序と分離                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `instrumentationModules`                                        | 両方の Function、Node.js ランタイム                      | `try` 内でホストの `register` と `onRequestError` を先に実行し、その後プロジェクトの `instrumentation` ファイルを実行                                                                                                                                                                       |
+| `edgeInstrumentationModules`                                    | `edge-light` 条件を使うエッジランタイムのコード          | ホストのフックが先。ホスト側の失敗はログに記録して影響を分離。1 モジュールにまとめる必要があり、追加アセットの出力は不可                                                                                                                                                                    |
+| `classInstrumentationModules` :badge[次のリリース]{tone="next"} | すべての Durable Object と Cloudflare Workflow の Worker | クラスモジュールより前に順番に評価し、各 `register(info)` を isolate ごとに 1 回同期的に呼び出す。`register` の例外はログに記録し、クラス定義は続行。`instrumentationModules` からは継承しない                                                                                              |
+| `clientInstrumentationSource`                                   | ハイドレーション前のブラウザー                           | `.arkor/` 配下に書き出し、Next.js の `instrumentationClientInject` に追記（16.3 以降）。16.2 ではビルド時に ``@stayingupwind/adapter: this Next.js has no `instrumentationClientInject`, which arrived in 16.3; a host that needs `clientInstrumentationSource` needs that release`` を送出 |
+
+クラス用 Worker はそのクラスのコードだけを含むため、`classInstrumentationModules` は Next.js のフックとは独立した仕様です。モジュールは次の関数をエクスポートできます。
+
+```ts
+export function register(info: { kind: string; name: string; env: unknown }): void;
+```
+
+`kind` は `'durable-object'` または `'cloudflare-workflow'`、`name` は登録時の `name`、`env` は `cloudflare:workers` がエクスポートする Worker の環境、つまりクラス自身の `env` にあるバインディングです。ほかの値は渡されないので、必要な場合はモジュール自身が `cloudflare:workers` をインポートします。`register` は Worker のモジュール評価時、全ホストモジュールの評価後かつクラスモジュールのトップレベル実行前に、リクエストの外で実行されます。ここでは Worker が入出力できないため、ホストは受け取った値を後で使うために保持します。戻り値の Promise は待ちません。モジュールの評価中に発生した例外は捕捉されません。モジュールはクラス自身のファイルと同様にバンドルされ、`dependencies.json` に記録されて検査を受けます。省略または空の場合、各クラス用 Worker の内容は 1 バイトも変わりません。
+
+### sourceMaps
+
+`true` または `'project'` は `productionBrowserSourceMaps` と `experimental.serverSourceMaps` を有効にしてマップ付きで Function をビルドし、**静的ファイルからすべての `.map` を移動**します。マップはホストが保存し、どこからも配信しない blob として渡されます。独自の `compiler.runAfterProductionCompile` を通してもマップは保持されます。インデックスマップは平坦化します。`'project'` を指定すると、Function のマップはプロジェクト自身のファイルだけを対象とし、ブラウザー用のマップは全体を保持します。
+
+## アダプターが変更する設定
+
+`modifyConfig` は全フェーズで実行されます。
+
+| フェーズ                 | 変更内容                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 開発サーバー             | 2 つの `beforeFiles` 書き換えルールで `/__upwind` を `UPWIND_DEV_ADDRESS` のアドレス用に予約。変数がなければ（通常の `next dev`）変更なし                                                                                                                                                                                                                                       |
+| 本番ビルド               | `supportsImmutableAssets = true`（コンテンツアドレス方式の `/_next/static/immutable/*`、16.3 以降）                                                                                                                                                                                                                                                                             |
+| 本番ビルド               | `UPWIND_LOCAL_RESOURCES=1` で `cpus` を自分で指定していない場合に `experimental.cpus = 1` を設定。``@stayingupwind/adapter: this build has the project's local storage in it, so its pages are rendered in one process. Set `experimental.cpus` yourself to decide otherwise — a page that reads storage while it prerenders then fails in every process but one.`` と 1 回表示 |
+| 本番ビルド               | 独自にエイリアスを設定していなければ、Workflow SDK 自身の World（`@workflow/world-local`、`@workflow/world-vercel`）を呼び出しを拒否するモジュールに置換                                                                                                                                                                                                                        |
+| 本番ビルド               | 前述のソースマップとクライアント計測                                                                                                                                                                                                                                                                                                                                            |
+| 本番ビルド               | Next.js のデフォルトの対象ブラウザーを使い、独自の Browserslist やエイリアスを設定していない場合、Turbopack のクライアント用ポリフィルを `URL.canParse` のフォールバックに置換                                                                                                                                                                                                  |
+| 本番ビルド（Cloudflare） | Webpack のカスタムサーバー用 `output.chunkFilename` には `server/chunks` 配下の相対 `.js` パスが必要                                                                                                                                                                                                                                                                            |
+| 全フェーズ               | Rust ルートを設定                                                                                                                                                                                                                                                                                                                                                               |
+
+## アダプターの出力
+
+| パス                                                                    | 概要                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.arkor/bundle.json`                                                    | デプロイ用バンドル。[ビルド出力](/docs/concepts/build-output)を参照                                                                                                                                                 |
+| `.arkor/blobs/<sha256>`                                                 | バンドルが参照する全ファイル。内容のハッシュで管理                                                                                                                                                                  |
+| Function（`app`、`middleware`、`workflow`）                             | アプリ用 Function（`app.cjs`、`index.mjs`、必要に応じて `edge.cjs` や `wasm.mjs`、`wasm/<sha256>.wasm`）。アプリにミドルウェアがあればミドルウェア用 Function。Workflow SDK のビルドではワークフロー用 Function     |
+| `app-2`, `app-3`, …                                                     | 分割ビルド（`functions.split`）で 2 つ目以降のアプリ用 Function                                                                                                                                                     |
+| `functions.durableObjects[name]`, `functions.cloudflareWorkflows[name]` | ホストが登録したクラス。クラスごとに独立した Function                                                                                                                                                               |
+| `.arkor/dependencies.json`                                              | Function ごとに、ビルドと各パッケージに由来するファイルとバイト数、外部参照のままの組み込みモジュール、スタブ、適用したパッチと編集回数、動的読み込みと `guardedRequires`、WebAssembly、gzip 圧縮前後のサイズを記録 |
+| `.arkor/node/`                                                          | `node` ターゲットの Node.js サーバー                                                                                                                                                                                |
+
+すべての Function は互換性日付 `2026-09-15`、フラグ `nodejs_compat` と `global_fetch_strictly_public` を指定してアップロードします。そのためアプリ自身のホスト名への `fetch()` もフロントドアを通ります。`NEXT_DEPLOYMENT_ID` が未設定ならビルド時に生成して `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using <id>. Assets will not carry a deployment id.` と警告します。`dpl_…` 形式の ID でなければビルドは失敗します。ビルドの最終行は `@stayingupwind/adapter: wrote .arkor/bundle.json (<n> prerenders, <n> static files, <n> blobs)` です。
+
+## アダプターが Next.js から読み取る情報
+
+アダプターは安定版の Adapter API（`modifyConfig`、`onBuildComplete`）を使います。Next.js 16.5 が出力前に一度呼び出す `getCapabilities`（以前のバージョンでは呼び出されません）には `{ supportsPrerenderMethodBypass: true }` を返します。これにより Next.js は Server Action ヘッダーとマルチパート本文の代わりに、`{ type: 'method', value: 'POST' }` を条件として App Router ページのプリレンダリング結果をバイパスします。プリレンダリング結果を配信するのは `GET` と `HEAD` に限られるので、アダプターはこのメソッド条件をバンドルに含めず、`bypassFor` に `GET` や `HEAD` を指定したビルドを拒否します。ビルドコンテキストから読み取るのは次の項目です。
+
+| コンテキストのフィールド                                                                                                                                              | 出力先                                                                     | 用途                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nextVersion`, `buildId`                                                                                                                                              | `nextVersion`, `buildId`                                                   | デプロイの概要と、再開時の `buildId`                                                                                                         |
+| `projectDir`, `repoRoot`                                                                                                                                              | `projectDir`（相対パス）                                                   | 記録                                                                                                                                         |
+| `distDir`                                                                                                                                                             | —                                                                          | アダプターがマニフェスト、チャンク、フック、`images-manifest.json` に使用。外部の `distDir` は Function 内の `.upwind-build/` 配下にマウント |
+| `config.output`                                                                                                                                                       | —                                                                          | `'export'` ではサーバーコードを含まないバンドルをビルド                                                                                      |
+| `config.basePath`, `trailingSlash`, `skipTrailingSlashRedirect`, `skipProxyUrlNormalize`, `poweredByHeader`, `i18n`                                                   | `config.*`                                                                 | ランタイムのルーティングと、エッジが配信できるシェルの判定                                                                                   |
+| `config.images`（`images-manifest.json` から取得、デフォルトローダーのみ）                                                                                            | `config.images`                                                            | エッジの `/_next/image` が適用する規則                                                                                                       |
+| `routing.*`                                                                                                                                                           | `routing.*` をそのまま使用                                                 | ランタイム（`@next/routing`）、動的マッチャー、ヘッダールール                                                                                |
+| `outputs.appPages`, `appRoutes`, `pages`, `pagesApi`                                                                                                                  | `entrypoints[]`、モジュールはアプリ用 Function に組み込み、`sourcePages[]` | ルートに応答するモジュールの選択                                                                                                             |
+| `outputs.*[].edgeRuntime`, `wasmAssets`                                                                                                                               | —                                                                          | エッジバンドル `edge.cjs` と WebAssembly モジュール                                                                                          |
+| `outputs.middleware` (`filePath`, `assets`, `runtime`, `config.matchers`)                                                                                             | `middleware.matchers[]`、モジュールは両方の Function に組み込み            | エッジがミドルウェアを実行する条件                                                                                                           |
+| `outputs.prerenders[]`: `id`, `pathname`, `route`, `routeType`, `response`, `compute`, `fallback.*`, `parentFallbackMode`, `config.allowHeader`, `config.bypassToken` | 同名。本文と保留状態は blob として保存                                     | ルートに応答するシェルの選択、再開、ドラフトモード、ホストが初期設定する有効期間                                                             |
+| `outputs.prerenders[]`: `config.bypassFor`                                                                                                                            | `bypassFor` からメソッド条件を除外                                         | エッジとランタイムが使用。いずれかの条件を満たすリクエストはプリレンダリング結果を使わずレンダリング                                         |
+| `outputs.prerenders[]`: `parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `partialFallback`                                  | 同名                                                                       | 記録                                                                                                                                         |
+| `config.cacheComponents`, `partialPrefetching`, `expireTime`, `cacheLife`                                                                                             | `config.*`                                                                 | 記録                                                                                                                                         |
+| `config.cacheHandler`, `cacheHandlers`                                                                                                                                | —                                                                          | Function に組み込み、パッチで読み込む                                                                                                        |
+| `outputs.staticFiles[]` と `public/`                                                                                                                                  | `staticFiles[]`                                                            | エッジがストレージから配信                                                                                                                   |
+| `UPWIND_ROUTE_GATES`（環境変数）                                                                                                                                      | `gates`                                                                    | ホスト。[ルートゲート](#route-gates)を参照                                                                                                   |
+
+読み取りも記録もしないフィールドはバンドルに含めません。Next.js 16.4 はデフォルトでルートテーブルを折りたたみます（`experimental.collapseAdapterRoutes`）。バンドルはそのまま保持し、ページ名が必要な箇所で `@stayingupwind/core` が展開します（`pageRoutes`）。バンドルは `aiInference: 1`、`routeBodyPrivacy: 2`、`staticPagesPrivacy: 3` を宣言します。
+
+## アダプターが依存する Next.js の内部実装
+
+Function のビルドでは、API 以外にも Next.js の出力とパッケージの次の部分に依存します。各処理は `src/patches/` 配下の 1 モジュールに対応し、サポート範囲内の各 Next.js で検証して `dependencies.json` に記録します。
+
+| ターゲット                                                                            | 動作                                                                                                                                         |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[turbopack]_runtime.js`（サーバーと SSR）                                            | 計算したパスでのチャンク読み込みを静的な require に変更し、`RUNTIME_ROOT` と `ABSOLUTE_ROOT` を固定（`turbopack-runtime`、`turbopack-root`） |
+| `instrumentation-globals.external.js`                                                 | 動的に計算するフックの require をフックのファイルか空モジュールに置換                                                                        |
+| `load-manifest.external.js`                                                           | ビルド時に評価したマニフェストを JSON として読み込む                                                                                         |
+| Turbopack の WebAssembly ローダー（16.2 ではランタイム、16.3 以降はサーバーチャンク） | ファイルの代わりに公開済みの `WebAssembly.Module` を読み込む（`wasm-loader`、`runtime-wasm-loader`）                                         |
+| `app-render/cache-signal.js` と `next-server/*.runtime.prod.js` 内のコピー            | 保留中のタスクを世代ごとにチェック（`cache-signal-timers`）                                                                                  |
+| `use-cache/use-cache-wrapper.js` とそのコピー                                         | `skipCrossRequestDedupe` の値を `true` にする（`use-cache-cross-request`）                                                                   |
+| `next/dist/compiled/@vercel/og`                                                       | ネイティブのインポートをエッジ向けビルドに変更し、フォントと WebAssembly をモジュール化（`vercel-og`）                                       |
+| `next-server/app-page*.runtime.prod.js`, `fast-set-immediate.external.js`             | プリレンダリング時のタイマーと即時実行タスクにランタイムのタスクスケジューラーを使用（`task-timers`、`fast-immediates`）                     |
+| `require-in-the-middle`, `import-in-the-middle`                                       | 空のモジュールに解決                                                                                                                         |
+| `critters`, `next/dist/compiled/ws`                                                   | 例外を投げるモジュールに解決                                                                                                                 |
+| `next/dist/compiled/jsonwebtoken`、`fast-jwt`（Pages Router のルートがない場合）      | 例外を投げるモジュールに解決                                                                                                                 |
+| `next/dist/compiled/raw-body`                                                         | アダプター自身のコピーに解決                                                                                                                 |
+| ミドルウェア用 Function 内の `app-page-turbo*.runtime.prod.js`                        | ランタイムに同梱された React に解決                                                                                                          |
+| `@opentelemetry/api` とチャンクにコンパイル済みのコピー                               | アプリのもの、なければ Next.js のもの 1 つに統一（`otel-chunks.ts`）                                                                         |
+| `patch-error-inspect.js`                                                              | `source-map` の require を遅延実行                                                                                                           |
+| `AsyncLocalStorage` のバナー                                                          | `app.cjs` と `edge.cjs` の先頭に `globalThis.AsyncLocalStorage ??= require('node:async_hooks').AsyncLocalStorage` を配置                     |
+| `.next/server/edge/chunks/**`                                                         | `edge.cjs` 内のサンクが `assets` の順に評価                                                                                                  |
+| `.next/` 配下の `*.json`、`BUILD_ID`、ルートマニフェスト                              | `.next/...` の名前でテキストモジュールとして同梱                                                                                             |
+| `cloudflare:node` `handleAsNodeRequest`                                               | パッチではなくランタイムの Node.js リクエストブリッジ                                                                                        |
+| Node.js 組み込みモジュール                                                            | ランタイムに委ねる。既知の一覧にないものは検査で失敗                                                                                         |
+
+**バンドル処理。** Rolldown が `app.cjs`（CommonJS、ファイルの読み込み時にパッチを適用）、`index.mjs`（ランタイム、`workerd` と `worker` の条件）、`edge.cjs` をビルドします。3 つとも空白と構文を圧縮します。変数名と引数名を変更するのはランタイムと Next.js、React、`react-dom` 自身のモジュールだけです。ほかのパッケージでは名前を変更せず、関数名とクラス名はどこでも維持します。Rolldown が解決できないインポートが `try` の外にあるとビルドは失敗します。Next.js 16.4 の `experimental.turbopackModuleFragments` では、`const` エクスポートのセッターを、本来投げるはずの `TypeError` を投げる処理に書き換えます。
+
+## ビルド時の検査
+
+バンドルを書き出す前に各 Function を検査します。検査に失敗するとビルドは終了します。
+
+| 検査                | 失敗する条件                                                                                                                                                      | メッセージ                                                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auditFunction`     | `require("vm")` や `runInNewContext` が残っている、`require-in-the-middle` / `import-in-the-middle` の require がある、またはパスを解決するチャンクローダーがある | `@stayingupwind/adapter: the <kind> Function would not run:` に続けて問題ごとに 1 行ずつ表示（例 `a use of node:vm survived bundling (…)`） |
+|                     | ランタイムが提供する一覧にない組み込みモジュール                                                                                                                  | `<name> is imported but not known to be provided by the deployment runtime`                                                                 |
+|                     | Next.js 自身のものを除き、バンドラーが追跡できず `try` でも保護されない読み込み                                                                                   | `a load the bundler could not follow: <load>`                                                                                               |
+| `auditFunctionSize` | 非圧縮で 64 MiB を超えるサーバーバンドル                                                                                                                          | `@stayingupwind/adapter: the <kind> server bundle is <size>, over the 64 MiB limit; its largest modules are …`（サイズの大きい上位 5 件）   |
+| 名前の衝突          | Function が自身のモジュールに使う名前でアプリがファイルを読み取る                                                                                                 | `@stayingupwind/adapter: the application reads <names>, which the <kind> Function carries a module of its own under; rename the file`       |
+
+**検査の限界**
+
+- サイズ制限は 64 MiB だけです。Cloudflare は 2026-09-04 に圧縮後の 3 MB と 10 MB の制限を撤廃したため、`dependencies.json` の gzip サイズは参考値です。上限を大きく下回っていても起動が遅い場合があります。検査では起動時間を測りません。
+- 保護された読み込み（`catch` が通常のコードである `try` 内の `require` や `import()`）は検査を通過します。実行時には Node.js でモジュールが見つからない場合と同様に失敗し、自身の `catch` に移ります。
+- 検査の対象はバンドルです。`eval` 経由のコード、URL を指定した動的な `import()`、ネイティブアドオンが実際に動作することは保証しません。サーバーエントリーに残った Node.js の `.node` アドオンは Workers で読み込めません。依存グラフの検査が失敗したときは、参考情報としてトレースにネイティブアドオンを含むサーバーエントリーも表示します。
+- キャッシュハンドラー自身が実行時に `node:fs` で読み込むファイルは追跡も同梱もしません。
+
+## Node.js ターゲット
+
+`target: 'node'`（または `upwind build --target=node`）を指定すると、ビルド時に `.arkor/node/` を書き出します。内容は `server.mjs`、`manifest.json`（`format: 'upwind-node'`、`v: 1`）、ルーティングとランタイムのコード、ビルド出力、追跡した Node.js の依存関係です。`upwind start` または `node .arkor/node/server.mjs` で実行します。
+
+- ネイティブアドオンと同じ OS とアーキテクチャーなら、ディレクトリーを移動できます。環境変数ファイルはコピーしません。
+- 1 プロセスで動作し、サーバーのキャッシュディレクトリー配下に永続ローカルキャッシュを置きます。Node.js のローダーとネイティブアドオンをそのまま使い、Workers のスタブやサイズ制限は適用されません。
+- **エミュレーション対象外**は Durable Objects、Containers、Cloudflare Workflows、ストレージのバインディング、ルートゲート、スケジュールジョブ、エッジの CSP nonce です。これらが必要なビルドは診断メッセージを出して失敗します。
+- ホストによる計測やホストの Workflow World には対応しません。`cacheHostModule` は拒否されます。分割用の上限は適用されません。
+
+## エッジランタイム、WebAssembly、Workflow SDK
+
+| 機能                                | ビルド方法                                                                                                                                                        | 制限                                                                                                                                                                                              |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime = 'edge'`, `middleware.ts` | 2 つ目のバンドル `edge.cjs` を作り、`NEXT_RUNTIME` を `edge` に固定。各エントリーを初回使用時に評価                                                               | シェルの再開と ISR は非対応（レスポンスキャッシュは動作しない）。`cacheComponents` との併用は Next.js が拒否。ビルド時の警告は `@stayingupwind/adapter: on the deprecated edge runtime: <ids>. …` |
+| WebAssembly                         | 各 `.wasm` を `CompiledWasm` モジュール `wasm/<sha256>.wasm` とし、`wasm.mjs` が `wasm_<hash>`（エッジ）と `__arkorWasm_<sha256>`（Node.js ランタイム）として公開 | Cloudflare は実行時の WebAssembly コンパイルを禁止                                                                                                                                                |
+| Workflow SDK（`workflow` 5 以降）   | QuickJS 上で `/.well-known/workflow/v1/flow` を配信する 3 つ目の Function（未設定時は `WORKFLOW_VM=quickjs`）                                                     | `workflow` が 5 未満ならビルドが失敗。ホストは World（`workflowWorldModule`）と `VERCEL_URL` を提供する。World がないとビルド時に警告                                                             |
+| Webpack (`next build --webpack`)    | Node.js ランタイムの SSR ページと PPR ページ、静的エクスポートに対応                                                                                              | Cloudflare Workers では実験的                                                                                                                                                                     |
+
+## 複数の Function への分割
+
+分割を要求し（`functions.split`）、Function 間でルーティングできるホストだけが対象です。まずアプリを 1 つの Function としてビルドし、サイズを測ります。`maxMiB` と `maxCodeMiB` の範囲内なら 1 つのまま、バージョン 3 のバンドルになります。どちらかを超えると、コードを共有するルートをまとめながら、制限内に収まる最少の Function 数を目指してルートを振り分けます。Pages Router は分割しません。ドキュメント数が最多の先頭の Function が `app`、残りが `app-2`、`app-3`…（最大 32 個）となり、バンドルはバージョン 4 になります。（バージョン 1 と 2 は、ヘッダー参照を 1 パスで処理するようになる前の同じ 2 形式で、アダプターが書き出すのは 3 と 4 です。Durable Objects を使うと 5 と 6、Containers は 7 と 8、Cloudflare Workflows は 9 と 10、ネイティブ Node.js ランタイムが必要なアプリ用 Function は 11 と 12、Go ルートプロキシーは 13 と 14 になります。）
+
+| 規則               | 詳細                                                                                                                                                                              |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `projects`         | `'all'`（デフォルト）は上限を超えた全アプリを分割。`'opted-in'` は設定で `functions.split` を指定したアプリだけを分割                                                             |
+| プロジェクト設定   | `functions.split: false` で無効化。オブジェクトでは上限の引き下げのみ可能。[設定リファレンス](/docs/reference/configuration#functionssplit)を参照                                 |
+| 上限未設定のホスト | プロジェクトが分割を要求すると `@stayingupwind/adapter: <file> asks for functions.split, but this host has no size-based split budgets` と警告                                    |
+| ルーティング       | ホストは `functionFor` で Function を選ぶ。対象ルートを持たない Function は `421` を返す。[エッジと Function 間のプロトコル](/docs/reference/protocol#misdirected-requests)を参照 |
+
+## ホストによる登録
+
+### Durable Objects
+
+`durableObjects: [{ name, module, className, definitionRevision?, container? }]` を指定します。オプションを省略すると、同じ形式の JSON 配列 `UPWIND_DURABLE_OBJECTS` から宣言を読み取ります。
+
+| 項目                 | 型と規則                                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`               | バインディング名。最大 64 文字で `^[A-Za-z_]\w*$` に一致し、`ARKOR_RESOURCES`、`ARKOR_RESOURCE_CHANGES`、`__proto__` は不可。重複不可                              |
+| `module`             | プロジェクトからの相対パス（1〜1024 文字）。先頭の `/`、`\`、`:`、制御文字、空のセグメント、`.`、`..` は不可。シンボリックリンク解決後もプロジェクト内に収まること |
+| `className`          | 名前付きエクスポート。最大 128 文字で `^[A-Za-z_$][\w$]*$` に一致し、`default` は不可                                                                              |
+| `definitionRevision` | 正の整数。そのままバンドルにコピー                                                                                                                                 |
+| `container`          | `{ image: { dockerfile, buildContext? } \| { reference }, instanceType: 'lite' \| 'basic' \| 'standard-1' … 'standard-4', maxInstances: positive integer }`        |
+
+最大 10 件です。宣言が不正なら `@stayingupwind/adapter: invalid Durable Object declarations`（環境変数から取得した場合は末尾に `in UPWIND_DURABLE_OBJECTS` を追加）、モジュールがなければ `@stayingupwind/adapter: <name>: the Durable Object module <module> does not exist or cannot be resolved` でビルドが失敗します。各クラスは `functions.durableObjects[name]` となり、クラスを `UpwindDurableObject` としてエクスポートします。すべての Next.js Function とは別にバンドルします（ここでは `server-only` は空モジュールです）。バンドルのバージョンは 5（分割時は 6）、コンテナーがあれば 7（分割時は 8）です。ホストが SQLite 名前空間を用意してアプリ用 Function にバインドし、[SDK](/docs/reference/sdk) の `durableObject(name)` がその名前空間を返します。[Durable Objects](/docs/storage/durable-objects) と [Containers](/docs/storage/containers) を参照してください。
+
+### Cloudflare Workflows
+
+`cloudflareWorkflows: [{ name, module, className, definitionRevision? }]` を指定します。フィールドの規則は同じですが、`container` はなく、10 件の上限もありません。名前は一意にしてください（`Cloudflare Workflow binding names must be unique`）。クラスは `WorkflowEntrypoint` を継承します。各クラスは `functions.cloudflareWorkflows[name]` となり、メインモジュール `cloudflare-workflow.mjs` が `UpwindCloudflareWorkflow` をエクスポートします。バンドルのバージョンは 9（分割時は 10）です。オプション省略時は `UPWIND_CLOUDFLARE_WORKFLOWS` から読み取ります。宣言が不正なら `@stayingupwind/adapter: invalid Cloudflare Workflow declarations` でビルドが失敗します。[Workflows](/docs/storage/workflows) を参照してください。
+
+### ルートゲート
+
+`UPWIND_ROUTE_GATES` はルート（`basePath` 配下のエントリーポイントの `pathname`、たとえば `/posts/[slug]`）とゲート名（英小文字で始まり、以降は英小文字、数字、ハイフン）を対応付ける JSON オブジェクトです。未設定、空欄、`{}` なら宣言はありません。バンドルには `gates` として含まれます。
+
+存在しないルート、ファイルとして配信するルート、`i18n` またはミドルウェアを使うビルド内のすべてのルート、`next.config` の書き換え先になり得るルート、画像最適化機能が取得する可能性のあるルートを指定すると、ビルドが失敗します。ホストのエッジは対象ルートのリクエストに応答する前に必ずゲートに問い合わせます。仕様の詳細は[ルートゲート](/docs/develop/route-gates)と[エッジと Function 間のプロトコル](/docs/reference/protocol#route-gate-headers)にあります。
+
+## Next.js のバージョン
+
+| 項目                                         | 値                                         |
+| -------------------------------------------- | ------------------------------------------ |
+| ピア依存関係の範囲（`SUPPORTED_NEXT_RANGE`） | `>=16.2.0 <17`                             |
+| ビルド対応                                   | 16.2〜16.5                                 |
+| セキュリティー上の最低バージョン（警告のみ） | `16.4.5`（Canary 版は `16.5.0-canary.39`） |
+
+パッチの適用対象が見つからなくなると、動作しない Function の出荷を防ぐため、ビルドが `PatchError`（`@stayingupwind/adapter: <patch> could not patch <file>: <what it expected and found>; this Next.js version is not supported`）で失敗します。リポジトリーでは `pnpm check:patches`（`--range` または `--canary` を指定）と `pnpm check:matrix` で実際の Next.js リリースに対するサポート範囲を検証します。
+
+16.2 が下限なのは、このバージョンで Adapter API が安定版になったためです。セキュリティー上の最低バージョンを下回る Next.js では、ビルドの最後に新しいリリース名を示す警告が出ます。静的エクスポートでは警告は出ません。ルーティングは Upwind が実装しているため、ルーティング関連のセキュリティー問題にはランタイムで対処します。[GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv) については、ルーティング前にクライアントから届いたクエリーキー `nxtP…` と `nxtI…` をランタイムが削除します。
+
+16.2 のビルドにない項目と、アダプターの対応は次のとおりです。
+
+| 16.2 にない項目              | 動作                                                                        |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `routing.middlewareMatchers` | ミドルウェア出力の `config.matchers` から補完                               |
+| `outputs.prerenders[].route` | 親エントリーポイントから解決。親がないプリレンダリングではビルドが失敗      |
+| プリレンダリングの分類       | 出力から読み取り、ビルド時に 1 回警告                                       |
+| `supportsImmutableAssets`    | `/_next/static/immutable/*` なし。16.2 のデプロイで利用できないのはこれだけ |
+| `config.partialPrefetching`  | 不在として記録                                                              |
+
+## 非対応の機能
+
+- 実行時に `node:fs` でファイルを読み取るキャッシュハンドラー、またはトップレベルの `await` を含む ES モジュールのキャッシュハンドラー
+- エッジランタイムのルートの再検証
+- `partialFallback`（記録のみ）
+- `experimental.runtimeServerDeploymentId`.
+
+## アダプターが扱う Next.js の実験的設定
+
+| 設定                                           | アダプターの処理                                                           |
+| ---------------------------------------------- | -------------------------------------------------------------------------- |
+| `experimental.cpus`                            | ローカルストレージを使うビルドでは、自分で指定しない限り `1` に設定        |
+| `experimental.serverSourceMaps`                | `sourceMaps` を使うと `true` に設定                                        |
+| `experimental.collapseAdapterRoutes` (16.4)    | そのまま読み取り、折りたたんだテーブルをバンドルに含める                   |
+| `experimental.turbopackModuleFragments` (16.4) | Rolldown でバンドルできるように `const` エクスポートのセッターを書き換える |
+| `experimental.runtimeServerDeploymentId`       | 非対応                                                                     |
+| `experimental.adapterPath`（16.2 より前）      | 非対応。アダプターには安定版の `adapterPath` が必要                        |
+
+## 環境変数
+
+| 変数                                | 読み取り時点                      | 効果                                                                          |
+| ----------------------------------- | --------------------------------- | ----------------------------------------------------------------------------- |
+| `NEXT_ADAPTER_PATH`                 | Next.js が読み取り                | アダプターモジュールを指定                                                    |
+| `NEXT_DEPLOYMENT_ID`                | ビルド時                          | バンドルのデプロイ ID（`dpl_…`）。未設定時は警告を出して自動生成              |
+| `UPWIND_DEV_ADDRESS`                | `next dev` の設定時               | `/__upwind` の予約先。`upwind dev` が設定                                     |
+| `UPWIND_LOCAL_RESOURCES`            | ビルド設定時                      | `1` なら 1 プロセスでレンダリング。SDK を参照できるとき `upwind build` が設定 |
+| `CIRCLE_NODE_TOTAL`                 | ビルド設定時                      | `cpus` を自分で指定したか判定する際、Next.js のデフォルト CPU 数として使用    |
+| `UPWIND_DURABLE_OBJECTS`            | ビルド時、`durableObjects` 省略時 | Durable Object 宣言の JSON                                                    |
+| `UPWIND_BUILD_TARGET`               | アダプター作成時                  | `cloudflare` または `node`                                                    |
+| `UPWIND_BUILD_SPLIT_ROUTING`        | アダプター作成時                  | `1` で `functions.splitRouting` を設定                                        |
+| `UPWIND_CACHE_HOST_MODULE`          | アダプター作成時                  | デフォルトエクスポートの `cacheHostModule`                                    |
+| `UPWIND_UNSHIPPED_OUTPUTS`          | アダプター作成時                  | `prefetch-segments`                                                           |
+| `UPWIND_UNSHIPPED_PRERENDER_BODIES` | アダプター作成時                  | `auto`、`large`、`none` のいずれか                                            |
+| `UPWIND_FUNCTION_LIMIT_BYTES`       | アダプター作成時                  | `auto` の場合の `limitBytes`（バイト単位） :badge[次のリリース]{tone="next"}  |
+| `UPWIND_CLOUDFLARE_WORKFLOWS`       | ビルド時                          | Cloudflare Workflow 宣言の JSON                                               |
+| `UPWIND_ROUTE_GATES`                | ビルド時                          | ルートゲートの JSON                                                           |
+| `CARGO_HOME`, `TURBOPACK_GO`        | Rust と Go ルートのビルド時       | Cargo のホームディレクトリーと実行する Go ツールチェーン                      |
+
+`UPWIND_LOCAL_RESOURCES_SAID` と `UPWIND_BUILD_CACHE_HOST_MODULE` は内部用です。[環境変数リファレンス](/docs/reference/environment-variables)を参照してください。
+
+## 関連ページ
+
+::::cards
+:::card{title="ビルド出力" href="/docs/concepts/build-output"}
+バンドルの内容とホストでの読み取り方を説明します。
+:::
+
+:::card{title="エッジと Function 間のプロトコル" href="/docs/reference/protocol"}
+ホストのエッジと Function 間のヘッダーとリクエストを紹介します。
+:::
+
+:::card{title="Next.js のサポート" href="/docs/concepts/nextjs-support"}
+利用できる Next.js の機能と対応リリースをまとめます。
+:::
+
+:::card{title="パッケージ" href="/docs/reference/packages"}
+Upwind の全パッケージと連携の仕組みを説明します。
+:::
+::::

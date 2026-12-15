@@ -175,17 +175,17 @@ Be kind, assume good faith, and keep technical disagreement technical. Harassmen
 
 ## Write documentation
 
-These docs are Markdown files in the repository, one per page, under [`web-site/src/content/docs/`](https://github.com/arkorlab/upwind/tree/main/web-site/src/content/docs). The file's path is the page's address: `develop/websockets.md` is `/docs/develop/websockets`, and `index.md` is `/docs`. Every page has an **Edit this page** link at the bottom that opens its file on GitHub, which is the quickest way to fix a typo.
+These docs are Markdown files in the repository, one per page and language, under [`web-site/src/content/docs/`](https://github.com/arkorlab/upwind/tree/main/web-site/src/content/docs). The file's path is the page's address: `develop/websockets.md` is `/docs/develop/websockets`, and `index.md` is `/docs`. Every page has an **Edit this page** link at the bottom that opens its file on GitHub, which is the quickest way to fix a typo.
 
 The full authoring guide is [`web-site/scripts/docs/README.md`](https://github.com/arkorlab/upwind/blob/main/web-site/scripts/docs/README.md). The essentials follow.
 
 :::prompt{title="Fix or extend a page of the Upwind docs" description="An agent edits one documentation page in an Upwind checkout, checks it with the docs checker, and previews it."}
 In this checkout of the Upwind repository, I want to change the documentation page I name below. The docs are Markdown under `web-site/src/content/docs/`; the authoring rules are in `web-site/scripts/docs/README.md` — read it before editing.
 
-1. Edit only the page I name. Keep its frontmatter (`title`, `description`, optional `sidebar` and `status`). Do not add a `#` heading; the body starts at `##`.
+1. Edit only the page I name. Keep the Japanese translation under `ja/` in sync, with the same heading order and levels. Keep its frontmatter (`title`, `description`, optional `sidebar` and `status`). Do not add a `#` heading; the body starts at `##`.
 2. Every statement must be true of the code: check flags, options, defaults and messages against `packages/*/src` before writing them. Anything that is on `main` but not in the npm release gets `:badge[Next release]{tone="next"}` at the end of its heading, or a sentence saying so.
 3. Link other pages as `/docs/<slug>`, never by relative path. Use `::pm` for commands run with a package manager, and give code blocks of file contents a `title="path"`.
-4. If the page is new, also add its line to `web-site/src/lib/docs/registry.ts` and its slug to `web-site/src/lib/docs/nav.ts`, and nothing else in those files.
+4. If the page is new, add both imports to `web-site/src/lib/docs/registry.ts` and its slug to `web-site/src/lib/docs/nav.ts`, and nothing else in those files.
 5. In `web-site/`, run `node scripts/docs/check.mjs` and fix every problem it reports in the page. If `web-site/node_modules` is missing, run `pnpm install --frozen-lockfile` there first.
 
 Do not change components, other pages, or any file outside `web-site/src/content/docs/` (apart from step 4). Do not commit. Report the diff and the checker's output.
@@ -207,9 +207,9 @@ The first paragraph says what the page is for, and for whom.
 ```
 
 - **No `#` heading.** The title comes from the frontmatter. `##` and `###` headings make the page's "On this page" list.
-- **A new page is three edits:** the file, its line in `web-site/src/lib/docs/registry.ts`, and its slug in `web-site/src/lib/docs/nav.ts`. The order in `nav.ts` is the sidebar's, and that of "Previous" and "Next".
+- **A new page needs both languages:** the English file and its translation under `ja/`, both imports in `web-site/src/lib/docs/registry.ts`, and its slug in `web-site/src/lib/docs/nav.ts`. The order in `nav.ts` is the sidebar's, and that of "Previous" and "Next".
 - **Mark what is not released.** `status: next-release` marks a page about something on `main` but not on npm; `:badge[Next release]{tone="next"}` at the end of a heading marks one section.
-- **Links** between pages are `/docs/<slug>` or `/docs/<slug>#<heading-id>`, where the id is GitHub's slug of the heading. Source code links are `https://github.com/arkorlab/upwind/blob/main/<path>`.
+- **Links** between pages are `/docs/<slug>` or `/docs/<slug>#<heading-id>`, where the id is GitHub's slug of the English heading in both languages. Source code links are `https://github.com/arkorlab/upwind/blob/main/<path>`.
 
 ### What you can write
 
@@ -254,7 +254,7 @@ To see a page as it will look, run the site with Next.js's own dev server:
 pnpm exec next dev
 ```
 
-The site's `pnpm dev` is `upwind dev` from npm; the site reads no storage, so `next dev` serves it as it is too. Open `http://localhost:3000/docs/<slug>`. A page recompiles the moment you save it. `/docs/<slug>.md` shows its Markdown copy — the text agents, `/llms.txt` and `/llms-full.txt` get — and `/ja/docs/<slug>` shows it with Japanese navigation; the body text is the same English.
+The site's `pnpm dev` is `upwind dev` from npm; the site reads no storage, so `next dev` serves it as it is too. Open `http://localhost:3000/docs/<slug>`. A page recompiles the moment you save it. `/docs/<slug>.md` shows its Markdown copy — the text agents, `/llms.txt` and `/llms-full.txt` get — and `/ja/docs/<slug>` shows the translation. Its Markdown is `/docs/<slug>.ja.md`, also used by `/llms.ja.txt` and `/llms-full.ja.txt`.
 
 `pnpm format`, from the repository root, also checks the formatting of the site's files; `pnpm format:write` fixes it.
 

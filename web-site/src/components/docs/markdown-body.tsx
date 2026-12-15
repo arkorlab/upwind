@@ -141,7 +141,7 @@ export function MarkdownBody({
       <div
         tabIndex={0}
         role="region"
-        aria-label="Table"
+        aria-label={chrome.table}
         className="my-6 min-w-0 overflow-x-auto rounded-ui border-ui border-line"
       >
         <table className="w-full border-collapse text-left text-ui-body">{children}</table>
@@ -192,6 +192,7 @@ export function MarkdownBody({
     }: Record<string, unknown> & { children?: ReactNode }) => (
       <Callout
         tone={String(tone ?? 'note')}
+        labels={chrome.callout}
         title={
           title === undefined || title === '' ? undefined : <InlineText text={String(title)} />
         }
@@ -232,7 +233,9 @@ export function MarkdownBody({
       <DocsTabPanel label={String(label ?? '')}>{children}</DocsTabPanel>
     ),
     'docs-details': ({ summary, children }: Record<string, unknown> & { children?: ReactNode }) => (
-      <Details summary={<InlineText text={String(summary ?? 'Details')} />}>{children}</Details>
+      <Details summary={<InlineText text={String(summary ?? chrome.details)} />}>
+        {children}
+      </Details>
     ),
     'docs-cards': ({ children }: { children?: ReactNode }) => <Cards>{children}</Cards>,
     'docs-card': ({
@@ -250,7 +253,7 @@ export function MarkdownBody({
       </Card>
     ),
     'docs-diagram': ({ name, alt }: Record<string, unknown>) => (
-      <Diagram name={String(name ?? '')} alt={String(alt ?? '')} />
+      <Diagram locale={locale} name={String(name ?? '')} alt={String(alt ?? '')} />
     ),
     'docs-actions': ({ children }: { children?: ReactNode }) => <Actions>{children}</Actions>,
     'docs-button': ({

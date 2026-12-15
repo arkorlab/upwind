@@ -25,7 +25,7 @@ import {
   docsMarkdownPath,
   docsPageUrl,
   docsPath,
-  LLMS_TXT_PATH,
+  llmsTxtPath,
 } from '@/lib/docs/paths.ts';
 import { docsSlugs, loadAllDocsPages, loadDocsPage } from '@/lib/docs/registry.ts';
 import type { DocsPage } from '@/lib/docs/types.ts';
@@ -36,8 +36,8 @@ import { ISSUES_URL } from '@/lib/site.ts';
  * A documentation page: the frame (header, sidebar, "On this page"), the page's own Markdown, and
  * the ways out of it — the previous and next page, the file on GitHub, the Markdown for an agent.
  *
- * Every page is prerendered, in both frames: `/docs/…` in English and `/ja/docs/…` with Japanese
- * around the same English text. A slug the registry does not know is a 404.
+ * Every page is prerendered, in both languages, at `/docs/…` and `/ja/docs/…`.
+ * A slug the registry does not know is a 404.
  */
 
 interface DocsParams {
@@ -54,7 +54,7 @@ async function resolve(props: DocsParams) {
   const { locale: raw, slug = [] } = await props.params;
   const locale = resolveLocale(raw);
   const key = slug.join('/');
-  const page = await loadDocsPage(key);
+  const page = await loadDocsPage(key, locale);
   if (page === undefined) {
     notFound();
   }
@@ -64,7 +64,9 @@ async function resolve(props: DocsParams) {
 export async function generateMetadata(props: DocsParams): Promise<Metadata> {
   const { locale, key, page } = await resolve(props);
   const copy = dictionary(locale);
-  const title = key === '' ? `Upwind documentation` : `${page.frontmatter.title} · Upwind docs`;
+  const overviewTitle = locale === 'ja' ? 'Upwind ドキュメント' : 'Upwind documentation';
+  const docsTitle = locale === 'ja' ? 'Upwind ドキュメント' : 'Upwind docs';
+  const title = key === '' ? overviewTitle : `${page.frontmatter.title} · ${docsTitle}`;
   return {
     ...buildPageMetadata({
       locale,
@@ -76,7 +78,7 @@ export async function generateMetadata(props: DocsParams): Promise<Metadata> {
       type: 'article',
     }),
     // The page's Markdown, for a tool that looks for it from the HTML.
-    other: { 'llms-markdown': docsMarkdownPath(key) },
+    other: { 'llms-markdown': docsMarkdownPath(key, locale) },
   };
 }
 
@@ -110,7 +112,10 @@ function StatusNote({
     <p className="mt-ui-stack flex items-start gap-ui-inline rounded-ui border-ui border-line bg-surface px-ui-stack py-ui-related text-ui-body">
       <Icon name="info" className="mt-0.5 size-4" />
       <span>
-        <span className="font-medium">{entry.label}.</span>{' '}
+        <span className="font-medium">
+          {entry.label}
+          {chrome.statusSeparator}
+        </span>{' '}
         <span className="text-muted">{entry.description}</span>
       </span>
     </p>
@@ -120,7 +125,7 @@ function StatusNote({
 export default async function DocsPageRoute(props: DocsParams): Promise<ReactNode> {
   const { locale, key, page } = await resolve(props);
   const chrome = docsChrome(locale);
-  const pages = await loadAllDocsPages();
+  const pages = await loadAllDocsPages(locale);
   const bySlug = new Map(pages.map((entry) => [entry.slug, entry]));
 
   const groups: SidebarGroup[] = DOCS_NAV.map((group) => ({
@@ -153,8 +158,6 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
     ...(key === '' || group === undefined ? [] : [{ label: group.title[locale] }]),
   ];
 
-  const bodyLang = locale === 'en' ? undefined : 'en';
-
   return (
     <>
       <DocsHeader locale={locale} chrome={chrome} sidebar={sidebar} />
@@ -167,16 +170,14 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
             <Breadcrumbs crumbs={crumbs} label={chrome.breadcrumbs} />
             <header className="pb-ui-group">
               <div className="flex flex-wrap items-start justify-between gap-x-ui-group gap-y-ui-stack">
-                <h1
-                  lang={bodyLang}
-                  className="min-w-0 flex-1 basis-80 text-headline font-semibold tracking-tight text-balance"
-                >
+                <h1 className="min-w-0 flex-1 basis-80 text-headline font-semibold tracking-tight text-balance">
                   {page.frontmatter.title}
                 </h1>
                 <PageActions
-                  markdownPath={docsMarkdownPath(key)}
-                  pageUrl={docsPageUrl(key)}
-                  llmsPath={LLMS_TXT_PATH}
+                  locale={locale}
+                  markdownPath={docsMarkdownPath(key, locale)}
+                  pageUrl={docsPageUrl(key, locale)}
+                  llmsPath={llmsTxtPath(locale)}
                   labels={{
                     copyPage: chrome.copyPage,
                     copied: chrome.copied,
@@ -193,20 +194,14 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
                   }}
                 />
               </div>
-              <p lang={bodyLang} className="mt-ui-related text-lead text-pretty text-muted">
+              <p className="mt-ui-related text-lead text-pretty text-muted">
                 <InlineText text={page.frontmatter.description} />
               </p>
               {page.frontmatter.status === undefined ? null : (
                 <StatusNote status={page.frontmatter.status} chrome={chrome} />
               )}
-              {locale === 'en' ? null : (
-                <p className="mt-ui-stack flex items-center gap-ui-inline text-ui-caption text-muted">
-                  <Icon name="languages" className="size-3.5" />
-                  {chrome.untranslated}
-                </p>
-              )}
             </header>
-            <div lang={bodyLang} className="min-w-0">
+            <div className="min-w-0">
               <MarkdownBody tree={page.tree} locale={locale} chrome={chrome} />
             </div>
             <div className="mt-16 flex flex-wrap gap-x-ui-group gap-y-ui-inline text-ui-body text-muted">

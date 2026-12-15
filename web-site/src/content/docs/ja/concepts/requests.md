@@ -1,0 +1,260 @@
+---
+title: リクエストの処理
+description: ブラウザーからエッジ、Function へとリクエストをたどり、静的ファイル、プリレンダリング、Partial Prerendering、ISR、ミドルウェア、Server Actions、画像の扱いと、それぞれの間でやり取りするヘッダーを説明します。
+sidebar: リクエスト
+---
+
+Upwind でデプロイしたアプリには専用サーバーがありません。リクエストはまず**エッジ**に届きます。エッジはストレージから応答できるものをすべて処理し、コードの実行が必要なときだけ **Function** を起動します。このページでは、エッジと Function の判断の順にリクエストを追います。どのページで Function の呼び出しが発生するかを知りたいアプリ開発者と、エッジを構築・運用するホストの開発者が対象です。
+
+::diagram{name="request" alt="ブラウザーからのリクエストがエッジに届くと、エッジは bundle.json のルーティングテーブルを読みます。順に、middleware Function を実行する（リダイレクト、リライト、応答）、ストレージから応答する（静的ファイル、プリレンダリング済みシェル、ISR エントリー）、x-arkor-* ヘッダーを付けて app Function を呼び出す、という処理を必要に応じて行います。app Function は SDK 経由で D1、KV、R2、Workers AI、Durable Objects のバインディングにアクセスします。"}
+
+Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deploy` で動きます。ほかのホストでは、同じ仕様に従ってそのホストが用意したエッジが動きます。
+
+## エッジと Function の役割分担
+
+|                        | エッジ                                                                                                         | Function                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **実体**               | 各デプロイの前段にある Worker                                                                                  | `index.mjs`。`@stayingupwind/runtime` にアプリを組み込んだもの                                         |
+| **読み込むもの**       | ホストが公開した `bundle.json` のルーティングテーブル、プリレンダリング結果、静的ファイル                      | `runtime.json`、Next.js のマニフェスト、アプリのコード                                                 |
+| **応答するもの**       | 静的ファイル、最適化済み画像、プリフェッチセグメント、プリレンダリング済みページとシェル、キャッシュ済みページ | アプリのコードを実行するすべての処理。レンダリング、再開、ルートハンドラー、Server Actions、API ルート |
+| **ミドルウェアの実行** | `middleware` Function を呼び出して実行                                                                         | エッジからリクエストを丸ごと渡された場合に実行                                                         |
+| **キャッシュの扱い**   | ランタイムキャッシュを読む                                                                                     | キャッシュホスト経由で読み書きする                                                                     |
+
+エッジはアプリのコードを実行しません。Function が静的ファイルの配信を担う必要もありません。両者の通信には `x-arkor-*` プロトコルを使います。定義は `@stayingupwind/core` にあります。
+
+## 判定の順序
+
+エッジはまず `classifyRequest`（`@stayingupwind/core` に含まれる関数）でリクエストを分類します。結果は 1 つの分類か、理由付きの `passthrough` です。後者は Function に処理を任せることを意味します。各段階で判定が確定しうるため、順序が重要です。
+
+:::steps
+1. ビルドに含まれるファイルか
+
+   `GET` または `HEAD` で `staticFiles` にあるパス名を要求すると、誰からのリクエストでも**静的ファイル**としてストレージから配信されます。Cookie、クエリーキー、ヘッダーで応答は変わりません。唯一の例外は、`dpl` クエリーでそのファイルをビルドしていないデプロイを指定した場合です。
+
+2. メソッド
+
+   `POST` に `Next-Action` ヘッダーが付いていれば **Server Action** として必ず Function が処理します。それ以外でも `GET` と `HEAD` を除くメソッドは Function に渡します（`method`）。`HEAD` は `GET` と同様に扱い、本文を返しません。`Service-Worker` または `Range` ヘッダーがあるリクエストも Function に渡します（`service-worker`、`range`）。
+
+3. パス
+
+   `/.well-known/…` は Function に渡します（`well-known`）。`/_next/static/` 配下で内容のハッシュを名前に持つものは**不変アセット**の候補です。それ以外の `/_next/` 配下のパスは Function に渡します（`next-internal`）。
+
+4. ルーターのヘッダー
+
+   `RSC: 1` があれば React Server Components のリクエストです。セグメントのプリフェッチ（`Next-Router-Segment-Prefetch`）は後でルートと一緒に検索します。ページのペイロード全体を要求された場合はビルド成果物から返せることがあります。ほかの RSC リクエストはすべて Function が処理します。その他のルーター用ヘッダー（`router-header`）や、クライアントが送るべきでない内部ヘッダー（`internal-header`）がある場合も Function に渡します。
+
+5. リクエストの処理先を決める条件
+
+   ドラフトモードやプレビューの Cookie（`__prerender_bypass`、`__next_preview_data`）、`next-instant-navigation-testing`、エッジの復旧用 Cookie `__arkor_edge_bypass` があると Function に渡します（`bypass-cookie`）。別のデプロイを指定するバージョンずれ防止用の `__vdpl` Cookie（`vdpl-mismatch`）、`_rsc` クエリーがあるのに `RSC: 1` がない場合、`__nextDataReq` または `__prerender_bypass` のクエリーキー、`nxtP` または `nxtI` で始まるクエリーキー（`bypass-query`）、別のデプロイを指定する `dpl` クエリー（`dpl-mismatch`）も同様です。
+
+6. ページ遷移か
+
+   エッジがドキュメントを配信するのは、ブラウザーのトップレベルのページ遷移だけです。`Sec-Fetch-Dest: document`、`Sec-Fetch-Mode: navigate`、HTML を受け付ける `Accept` が条件です。Fetch Metadata がないクローラーの取得や、Firefox がリソースのメタデータ付きで送るプリフェッチも含みます。それ以外（iframe、`fetch()`、メタデータを送らないクライアント）は Function に渡します（`sec-fetch-dest`、`sec-fetch-mode`、`accept`）。シェルは使えませんが、正しく応答できます。
+
+7. ルート
+
+   パスに連続したスラッシュ（`//`）があれば Function が Next.js と同じリダイレクトを返します。それ以外の場合、エッジはビルド時に配信可能と確認できたルートからパス名を探します。Next.js が完全にレンダリングしたページを返すクローラー（`htmlLimitedBots`）は Function に渡します（`bot`、`html-limited-bots`）。配信可能と確認できなかったルートも Function に渡します（`route-not-proved`）。残ったのがエッジで応答できる**ドキュメント**です。
+:::
+
+この流れの中で、エッジがルートに依存する応答を返す前にミドルウェアが動きます。[ミドルウェア](#middleware)をご覧ください。ホストがデプロイのマニフェストを公開していない場合は、すべて Function に渡されます（`no-manifest`）。
+
+## 静的ファイル
+
+静的ファイルには `/_next/static/*`、`public/` の全ファイル、Next.js が出力する小さなファイルが含まれます。各ファイルは SHA-256 を名前とする blob としてストレージに保存され、バンドルに記録された `contentType` を持ちます。
+
+- **不変ファイル**は、Next.js が内容から名前を生成したもの（`immutable: true`）です。無期限にキャッシュでき、デプロイ間で共有できます。アダプターが `supportsImmutableAssets` を有効にするので、Next.js 16.3 以降では `/_next/static/immutable/` 配下に出力されます。
+- **その他のファイル**は `next.config` で指定したヘッダーを付けて配信します。
+- **ミドルウェアがファイルのパスに一致した場合**、エッジはまずミドルウェアを実行し、並行してファイルの読み込みを開始します。別のファイルへのリライト、リダイレクト、リライトのステータスを付けたファイルの返却など、ミドルウェアの結果に従って応答します。
+
+`app` Function には `/404`、`/500`、`/_next/` 以外の小さなファイルも含まれます。自身での検索がミスした場合や、これらのファイルにリライトされた場合に応答できるようにするためです。
+
+## プリレンダリング済みページ
+
+ビルド時に完全にレンダリングされたページでは、プリレンダリング結果の `body` がドキュメント全体です。エッジはそのページへの遷移に対して、プリレンダリング結果の `initialStatus` と `initialHeaders` を使ってストレージから応答し、Function は起動しません。
+
+同じページを React Server Components として要求した場合（クライアント側の遷移）、RSC のプリレンダリング結果から応答します。ルーターによるセグメントのプリフェッチには、そのセグメントのプリレンダリング結果（`segmentPath`）を返します。ホストにセグメントのコピーがない場合、Function が同梱の本文から応答します。
+
+## Partial Prerendering
+
+`cacheComponents` を使うと、ページの静的部分は**シェル**としてプリレンダリングされ、リクエストに依存する部分の処理は保留されます。Upwind ではエッジと Function が処理を分担します。
+
+1. エッジはストレージからシェルをすぐに送ります。閲覧者はコードの実行を待たずに最初の 1 バイトを受け取れます。
+2. エッジは `x-arkor-prerender: <prerender id>` を付けて Function に残りの処理を依頼します。Function は保留状態を読み込み、シェルに含まれない部分だけをレンダリングして、ストリーミングで返します。
+3. エッジは続きの部分を受信するたびにドキュメントに差し込みます。シェルを閲覧者に二重に送ることはありません。
+
+ビルド後にランタイムが再生成したシェルの場合、保留状態はリクエスト本文に含まれます。`x-arkor-resume-state: body` と `x-arkor-resume-state-length` で読み取る範囲を指定します。
+
+シェルの送信後に続きの処理が失敗した場合、ページの復旧スクリプトが `__arkor_edge_bypass` Cookie を有効期間 30 秒で設定し、再読み込みします。この Cookie があるとエッジのシェルを経由せず、Function がページ全体をレンダリングします。Cookie が破棄される環境でもループしないよう、スクリプトは 10 秒以内に再度の読み込みを行いません。
+
+次の場合は再開できません。
+
+- **エッジランタイムのルート**では保留状態なしでレンダリングするため、シェルから再開できません。バンドルには `runtime: "edge"` と記録され、エッジにはシェルの配信が許可されません。再開を要求された Function は `500` と `<route> is on the edge runtime and cannot resume a shell` を返します。
+- **ページ遷移以外のドキュメント要求**（上記の手順 6）には Function が全体を返します。
+
+## ISR とランタイムキャッシュ
+
+`revalidate` を指定したページ、`"use cache"` の結果、キャッシュ対象の `fetch` は、デプロイごとのランタイムキャッシュに保存されます。エッジはページのキャッシュ済み世代があればそれを返します。その世代が古い場合も同じように返し、`x-arkor-regenerate` を付けて Function に再生成を依頼します。
+
+| `x-arkor-regenerate` | 条件                 | Function の処理                                  |
+| -------------------- | -------------------- | ------------------------------------------------ |
+| `background`         | 古い世代を配信した   | 応答後、`waitUntil` で再生成                     |
+| `foreground`         | 有効な世代がない     | レンダリング結果を応答として返し、その後コミット |
+| `detached`           | 再開処理のないページ | すぐに応答して `waitUntil` で再生成              |
+
+`x-arkor-cache-scope`、`x-arkor-cache-entry`、`x-arkor-cache-route` は再生成の対象を指定し、`x-arkor-generation` と `x-arkor-generation-seq` は置き換える世代を指定します。Function はエッジのメトリクス用に `x-arkor-cache-outcome` を返します。同じエントリーのリースを同時に保持できる再生成処理は 1 つだけなので、リクエストが集中しても同じページを二重にレンダリングしません。
+
+エントリー、世代、タグ、キャッシュホストがない場合の挙動は[キャッシュ](/docs/concepts/caching)で説明します。
+
+## ミドルウェア
+
+`proxy.ts`（または非推奨の `middleware.ts`）は 2 回ビルドされ、`app` Function と専用の `middleware` Function に組み込まれます。専用の Function があると、エッジはアプリ全体を起動せずに、応答を決める**前に**ミドルウェアを実行できます。
+
+リクエストが `middleware.matchers` に一致すると、エッジは `middleware` Function を `x-arkor-middleware: 1` 付きで呼び出します。この Function はミドルウェアだけを実行し、Next.js のミドルウェアの応答をそのまま返します。エッジは応答を次の 3 通りに解釈します。
+
+| 結果             | 判定条件                                                           | エッジの処理                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **応答済み**     | リダイレクトまたは完全なレスポンス                                 | そのまま送信                                                                                                                                                          |
+| **続行**         | `x-middleware-next`、または同一オリジンへの `x-middleware-rewrite` | リライトを反映した URL、ミドルウェアが設定したリクエストヘッダー（`x-middleware-override-headers`、`x-middleware-request-*`）、追加するレスポンスヘッダーを使って続行 |
+| **外部リライト** | 別のオリジンへの `x-middleware-rewrite`                            | その URL の内容を取得                                                                                                                                                 |
+
+ミドルウェアが設定した Cookie は `x-middleware-set-cookie` でレンダリング処理に渡されるため、`cookies()` からはクライアントが送信した場合と同様に参照できます。ストレージからのシェルなど、エッジが組み立てるレスポンスにミドルウェアから `cache-control`、`connection`、`content-encoding`、`content-length`、`content-type`、`transfer-encoding` を設定することはできません。本文、エンコード、キャッシュはエッジが管理します。
+
+その後エッジが `app` Function にリクエストを渡す際は、ミドルウェアが二重に動かないように `x-arkor-middleware-done: 1` を送ります。リライトのステータスが 200 以外の場合は `x-arkor-middleware-rewrite-status` で、元の URL は `x-arkor-original-url` で伝えます。エッジがミドルウェアを実行せずにリクエストを渡した場合、`app` Function が自らミドルウェアを実行し、そのために本文を最大 `proxyClientMaxBodySize`（既定で 10 MiB）までバッファリングします。
+
+`middleware` Function は `x-arkor-middleware: 1` がないリクエストにすべて `404` を返します。
+
+## `_next/data`（Pages Router）
+
+Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でページの props を要求します。
+
+- `getStaticProps` があるページでは、ビルド時に JSON がプリレンダリング結果として書き出されており、エッジがストレージから返します。
+- `getServerSideProps` があるページでは、専用のエントリーポイントを Function がレンダリングします。
+- それ以外の `/_next/data` リクエストもすべて Function が処理します。
+
+`routing.shouldNormalizeNextData` は、ルーティング前に `/_next/data` の URL を Next.js と同様にページ自身のパスへ正規化するかを示します。ホームページの出力名は `/index` で、`/` でも提供します。
+
+## `/_next/image`
+
+`next/image` は指定した設定のままです。`/_next/image` にはエッジがバンドルの `config.images` に従って応答します。許可される `sizes`、`formats`、`qualities`、`remotePatterns`、`localPatterns`、`minimumCacheTTL`、`dangerouslyAllowSVG` が対象です。ローカルの画像はストレージから読み、リモートの画像は取得しに行きます。
+
+- **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。
+- **`upwind preview` では**、`deploy.images` は Miniflare の Images バインディングを使います。同じ幅と形式で Miniflare がエンコードします。
+- **`upwind dev` では**、Next.js の開発サーバーが `next dev` と同じように画像を最適化します。
+- **独自の `loader` を使う場合**、`config.images` はバンドルに含まれず、処理はローダーが決めます。
+
+## `next/og`
+
+ビルド時にレンダリングできた Open Graph 画像のルートは、ほかのプリレンダリング結果と同様にストレージから配信されます。動的な画像は Function が描画します。アダプターは `next/og` にパッチを当て、エッジ向けビルドの読み込みを、Function の起動時から初めて画像をレンダリングするリクエストまで遅らせます。また、フォールバック用フォントを外部から取得せず Function から読むようにします。WebAssembly は Function のアップロード時に 1 回だけコンパイルされます。
+
+## エッジランタイムのルート
+
+`export const runtime = 'edge'` を指定したルートと `middleware.ts` は、同じ Function 内の `edge.cjs` にビルドされ、`process.env.NEXT_RUNTIME` は `"edge"` に設定されます。各ルートのコードはそのルートへの最初のリクエスト時に評価されます。
+
+- ビルド時に完了したプリレンダリング結果は引き続きストレージから配信されます。
+- それ以外はリクエストごとに全体をレンダリングします。シェルや再開処理はありません。
+- Next.js のドキュメントどおり、これらのルートでは ISR は使えません。キャッシュ対象の `fetch` では引き続きデプロイのデータキャッシュが使われます。
+- Next.js はルートセグメントの `runtime` 設定を `cacheComponents` が有効な場合に拒否します。そのため、エッジルートと Partial Prerendering を同じアプリで併用できません。
+
+これらのルートのページは常に全体が返されるため、ビルド時に警告としてエッジランタイムの全ルートが表示されます。
+
+## Server Actions
+
+`POST` に `Next-Action` が付いていれば必ず `app` Function に届きます。アクションが `updateTag` を呼ぶか、猶予期間なしで `revalidateTag` を呼ぶと、直ちに無効化されます。Function はレスポンスの `x-arkor-invalidated-tags` に該当タグを列挙し、呼び出し元が再読み込みする前にエッジが保持データを破棄できるようにします。8,192 文字を超えると、全タグを示す `*` が入ります。ホストがリビジョンを管理している場合、`x-arkor-invalidated-revision` は無効化を記録したリビジョンを示します。レスポンスを返す前に、ホストが無効化を記録するのを最長 2 秒待ちます。
+
+Next.js は自分のホスト名に対する `fetch()` を使い、アクションがあるページにそのアクションを転送したり、リダイレクト先ページの RSC ペイロードを取得したりします。すべての Function で `global_fetch_strictly_public` フラグが有効なため、この `fetch()` は `next start` と同様にフロントドアを経由してアプリに届きます。
+
+## ヘッダー、リダイレクト、リライト
+
+`headers`、`redirects`、`rewrites` は `next.config` の設定を Next.js がコンパイルしたまま `routing` に含まれます。ランタイムは Next.js の `@next/routing` でルーティングするため、`next start` と同じ動作になります。
+
+- **リダイレクト**では Next.js が指定したステータスと `Location` を返します。
+- **リライト**先がアプリ内ならそのままたどり、別のオリジンならそのオリジンから内容を取得します。[外部リライトのヘッダー](#headers-on-an-external-rewrite)をご覧ください。
+- **ヘッダールール**は Next.js と同じく、ミドルウェアの実行前にクライアントから届いたままのリクエストに 1 回だけ適用します。エッジがミドルウェアを実行してから渡すリクエストはエッジ自身が判定し（`x-arkor-header-rules-judged`）、Function はどのルールをエッジに任せたかを伝えます。
+- **静的エクスポート**では Next.js と同様にリライトをたどりません。
+
+### 外部リライトのヘッダー :badge[次のリリース]{tone="next"}
+
+別のオリジンへリライトすると、そのオリジンの応答が自分のアプリのアドレスから送られます。リライト先とアプリの両方で同じヘッダーを指定すると、リライト先の値が送られます。`Content-Security-Policy` や `X-Frame-Options` などのセキュリティーヘッダーも対象です。`headers()` ルールや `proxy.ts` からのヘッダーは、リライト先が同名のヘッダーを指定しない場合にだけ送られます。Cookie は両方のものを送ります。
+
+`next start` でもリライト先のヘッダーが優先されるため、そこで独自のポリシーのもとで動く外部ページはここでも同じように動きます。ただし、`next start` がアプリ側から送る情報はより少なく、リライト先が Cookie を設定するとアプリの Cookie を除外します。`next.config` で宣言したリライトでは、アプリ側のヘッダーも Cookie も一切送りません。
+
+:::caution[リライト先は信頼できるオリジンに限定してください]
+リライト先の HTML は、リライト先が送るポリシーのもとで自分のサイトの一部として実行されます。リライト先がより緩いポリシーを送る場合、自分のサイトの `Content-Security-Policy` では制限できません。
+:::
+
+そのようなページにも自分のポリシーを適用したい場合は、ルートハンドラーで対象を取得し、その応答にヘッダーを設定してください。
+
+```ts title="app/partner/route.ts" {6-10}
+export async function GET() {
+  const target = await fetch('https://partner.example/');
+
+  return new Response(target.body, {
+    status: target.status,
+    headers: {
+      'Content-Type': target.headers.get('Content-Type') ?? 'application/octet-stream',
+      'Content-Security-Policy': "default-src 'self'",
+      'X-Frame-Options': 'DENY',
+    },
+  });
+}
+```
+
+例のように新しい `Response` を作ります。`fetch` の結果をそのまま返すとリライト先のヘッダーも引き継がれます。これでアプリ自身の応答になるため、`headers()` ルールや `proxy.ts` の同名ヘッダーがあればハンドラーが設定した値を上書きします。
+
+0.5.0 までは外部リライト時の優先順位が逆で、ランタイムがアプリのヘッダーでリライト先のヘッダーを上書きします。
+
+## `basePath`、`trailingSlash`、`i18n`
+
+これらはバンドルの `config` とルーティングに含まれ、エッジと Function の両方が読みます。
+
+- **`basePath`** の配下に全静的ファイルのパス名が置かれます。ルーティングでは Next.js と同様に取り除いたり戻したりします。エッジは動的ルートのシェルを配信できるかどうかの判定に使います。
+- **`trailingSlash`** と **`skipTrailingSlashRedirect`** は末尾のスラッシュに関するリダイレクトを制御します。ルーティングルールとして処理するのでレンダリングは不要です。静的エクスポートでは `trailingSlash` が各ファイルの配信 URL を決めます。
+- **`i18n`** のロケール検出とロケールプレフィックスは Next.js と同様にルーティングで処理します。`i18n` を使うビルドでは[ルートゲート](/docs/develop/route-gates)を利用できません。
+
+## 複数の Function への分割
+
+ホストが許可し、アプリがホストのサイズ上限を超える場合、ビルド時にアプリのルートを複数の app Function（`app`、`app-2`、…）に分割します。各 Function がルートテーブル全体を持ちます。担当外のルートへのリクエストを受けた Function は、リクエスト本文を読まずに `421 Misdirected Request` を返し、`x-arkor-function` に担当する Function を、`x-arkor-routed` に処理済みのルーティング情報を指定します。エッジは 1 回だけ転送し、2 回目の `421` はたどりません。[大規模なアプリ](/docs/develop/large-apps)をご覧ください。
+
+## `x-arkor-*` ヘッダー
+
+エッジと Function の間で使う専用ヘッダーはすべて `x-arkor-` で始まります。ランタイムがアプリにリクエストを渡す前に、またエッジがクライアントにレスポンスを渡す前にこれらを除去します。概要は次のとおりです。
+
+| ヘッダー                                                                                     | 方向                | 内容                                                         |
+| -------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------ |
+| `x-arkor-middleware`                                                                         | エッジ → middleware | ミドルウェアだけを実行                                       |
+| `x-arkor-middleware-done`                                                                    | エッジ → app        | エッジでミドルウェアを実行済み                               |
+| `x-arkor-middleware-rewrite-status`                                                          | エッジ → app        | ミドルウェアがリライトに付けたステータス                     |
+| `x-arkor-original-url`                                                                       | エッジ → app        | リライト前にクライアントが要求した URL                       |
+| `x-arkor-prerender`、`x-arkor-prerender-escaped`                                             | エッジ → app        | このプリレンダリング結果のシェルから再開                     |
+| `x-arkor-resume-state`、`x-arkor-resume-state-length`                                        | エッジ → app        | 再開用の状態が本文に含まれることと、その長さ                 |
+| `x-arkor-regenerate`                                                                         | エッジ → app        | 再生成の方式（`background`、`foreground`、`detached`）       |
+| `x-arkor-cache-scope`、`x-arkor-cache-entry`、`x-arkor-cache-route`、`x-arkor-cache-upgrade` | エッジ → app        | 再生成の対象                                                 |
+| `x-arkor-generation`、`x-arkor-generation-seq`、`x-arkor-served`                             | エッジ → app        | 再生成で置き換える世代と、エッジが観測した情報               |
+| `x-arkor-scope-revision`                                                                     | エッジ → app        | 遅れた Function が同期できるように示すスコープ内のタグの状態 |
+| `x-arkor-routed`                                                                             | app → エッジ → app  | 転送先を誤ったリクエストで処理済みのルーティング情報         |
+| `x-arkor-cache-outcome`                                                                      | app → エッジ        | メトリクス用の再生成結果                                     |
+| `x-arkor-invalidated-tags`、`x-arkor-invalidated-revision`                                   | app → エッジ        | リクエストが即時に無効化したタグ                             |
+| `x-arkor-function`                                                                           | app → エッジ        | `421` とともに、ルートを持つ Function を指定                 |
+| `x-arkor-ip-country`                                                                         | エッジ → app        | 閲覧者の国。アプリから読めるように残す                       |
+
+このほかに `x-arkor-capture` と `x-arkor-header-rules-*` ヘッダーがあり、次のリリースでは `x-arkor-proxied-answer` が加わります。[プロトコルリファレンス](/docs/reference/protocol)に全ヘッダーの値とルールを記載しています。
+
+## 関連ページ
+
+::::cards
+:::card{title="キャッシュ" href="/docs/concepts/caching"}
+エッジが読み込み、Function が書き込むエントリー、世代、タグ。
+:::
+
+:::card{title="ビルド出力" href="/docs/concepts/build-output"}
+エッジが配信に使う `routing`、`prerenders`、`staticFiles`。
+:::
+
+:::card{title="プロトコルリファレンス" href="/docs/reference/protocol"}
+`x-arkor-*` の全ヘッダーの詳細。
+:::
+
+:::card{title="オブザーバビリティー" href="/docs/develop/observability"}
+開発時と本番でリクエストの処理内容を確認する方法。
+:::
+::::

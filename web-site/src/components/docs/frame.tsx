@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { LanguageSwitcher } from '@/components/language-switcher.tsx';
 import type { Locale } from '@/i18n/locales.ts';
 import type { DocsChrome } from '@/lib/docs/chrome.ts';
-import { docsHref, SEARCH_INDEX_PATH } from '@/lib/docs/paths.ts';
+import { docsHref, searchIndexPath } from '@/lib/docs/paths.ts';
 import { localePath } from '@/lib/routes.ts';
 import { LICENSE_APACHE_URL, LICENSE_MIT_URL, NPM_URL, REPOSITORY_URL } from '@/lib/site.ts';
 
@@ -56,8 +56,9 @@ export function DocsHeader({
         </Link>
         <div className="flex flex-1 justify-end md:justify-center">
           <DocsSearch
+            key={locale}
             locale={locale}
-            indexPath={SEARCH_INDEX_PATH}
+            indexPath={searchIndexPath(locale)}
             labels={{
               search: chrome.search,
               placeholder: chrome.searchPlaceholder,
@@ -70,9 +71,13 @@ export function DocsHeader({
             }}
           />
         </div>
-        <nav aria-label="Site" className="flex shrink-0 items-center gap-1">
+        <nav aria-label={chrome.site} className="flex shrink-0 items-center gap-1">
           <span className="hidden sm:contents">
-            <a href={REPOSITORY_URL} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+            <a
+              href={REPOSITORY_URL}
+              aria-label={chrome.repository}
+              className={buttonClasses({ variant: 'ghost', size: 'sm' })}
+            >
               <GitHubMark />
               <span className="hidden xl:inline">{chrome.repository}</span>
             </a>

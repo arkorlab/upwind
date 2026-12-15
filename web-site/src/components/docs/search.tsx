@@ -57,7 +57,7 @@ function Highlighted({
  * Search, Cloudflare's way: a wide field in the header that opens a dialog, ⌘K or Ctrl+K or `/`
  * from anywhere, results as the reader types, the arrow keys and Enter to choose one.
  *
- * The index is one JSON file (`/docs/search-index.json`), fetched the first time the dialog opens.
+ * The dialog fetches one index on first open. Switching locales remounts it with a new index path.
  */
 export function DocsSearch({
   locale,
@@ -97,7 +97,7 @@ export function DocsSearch({
     return () => {
       removeEventListener('keydown', onKey);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `openDialog` reads refs only
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openDialog reads refs and the index path fixed for this locale
   }, []);
 
   // Whether the index is loading or loaded, as a ref: the shortcut's listener is the first render's,
@@ -208,6 +208,10 @@ export function DocsSearch({
               setSelected(0);
             }}
             onKeyDown={(event) => {
+              // Let the IME use the arrows and Enter to select and confirm a Japanese candidate.
+              if (event.nativeEvent.isComposing) {
+                return;
+              }
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
                 setSelected((value) => Math.min(value + 1, Math.max(results.length - 1, 0)));

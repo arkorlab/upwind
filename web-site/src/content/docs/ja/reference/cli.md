@@ -1,0 +1,457 @@
+---
+title: Upwind CLI
+description: '`upwind` のすべてのコマンド、オプション、デフォルト値、環境変数、メッセージ、終了コードをまとめます。'
+sidebar: CLI
+---
+
+`upwind` は、Upwind のフロントドアの背後で Next.js プロジェクトを実行し、デプロイ用バンドルをビルドして、ローカルでの配信や Cloudflare アカウントへのデプロイを行うコマンドラインツールです。このページでは、CLI が受け付けるすべてのコマンドとオプション、各コマンドが読み取る環境変数、問題発生時のメッセージと終了方法を説明します。実際の手順は[開発サーバー](/docs/develop/dev-server)と [Cloudflare へのデプロイ](/docs/deploy/cloudflare)を参照してください。
+
+## インストールと実行
+
+CLI のパッケージ名は `upwind`、実行ファイル名は `upwind` です。アダプターと一緒にプロジェクトの開発依存関係としてインストールします。`create-upwind` を使えば自動でインストールされます。
+
+::pm{type="install" pkg="upwind @stayingupwind/adapter" dev}
+
+パッケージのスクリプト（`"dev": "upwind dev"`）またはパッケージマネージャーの `exec` から実行します。
+
+::pm{type="exec" cmd="upwind dev"}
+
+| 要件       | 値                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js    | `>=24.10` (`engines.node`)                                                                                                                                                      |
+| Next.js    | プロジェクトにインストール。ピア依存関係の範囲は `>=16.2.0 <17`、アダプターのビルド対応は 16.2〜16.5（[アダプターリファレンス](/docs/reference/adapter#nextjs-versions)を参照） |
+| アダプター | ビルドとデプロイには、CLI と**同じバージョン**の `@stayingupwind/adapter` をプロジェクトにインストール                                                                          |
+
+`upwind` はプロジェクト自身の `next` を実行します。Next.js を同梱していません。
+
+## 書式
+
+```console nocopy
+upwind dev [directory]
+upwind build [directory]
+upwind start [directory]
+upwind preview [directory]
+upwind deploy [directory]
+upwind deployments [directory]
+upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
+upwind destroy [directory] --yes
+```
+
+- **`directory`** はプロジェクトの場所です。デフォルトは現在のディレクトリーで、絶対パスに解決します。各コマンドで最大 1 つ指定でき、2 つ以上指定すると ``upwind: `upwind dev` takes at most one directory, and was given 2`` などのエラーが出ます。
+- **`--`** はオプションの終端です。それ以降は `--help` でもディレクトリーとして扱います。
+- **オプションは厳密に検証します。** 未知のオプションや別のコマンド用のオプションはエラーになります。CLI は `upwind: <message>` に続けて使い方を表示し、`1` で終了します。
+
+## 共通の動作
+
+| 呼び出し方                      | 動作                                                                                                                                                                          | 終了コード |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `upwind`（コマンドなし）        | 使い方を標準出力に表示                                                                                                                                                        | `0`        |
+| `upwind -h`, `upwind --help`    | 使い方を表示。すべてのコマンドで `-h` / `--help` も使用可能                                                                                                                   | `0`        |
+| `upwind -v`, `upwind --version` | CLI のバージョンを表示。`package.json` を読めない場合は `unknown` を表示。すべてのコマンドで `-v` / `--version` も使用可能                                                    | `0`        |
+| `upwind <unknown>`              | 標準エラー出力に ``upwind: unknown command `x`; the commands are `dev`, `build`, `start`, `preview`, `deploy`, `deployments`, `rollback` and `destroy` ``、続いて使い方を表示 | `1`        |
+| 不正なオプション                | 標準エラー出力に `upwind: <message>` と使い方を表示                                                                                                                           | `1`        |
+| その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` を表示                                                                                                                                   | `1`        |
+
+## `upwind dev`
+
+Upwind のフロントドアとプロジェクトの Next.js 開発サーバーを 1 つのポートで動かします。`/__upwind` は Upwind 自身が処理し、このプレフィックスへのリクエストは Next.js に届きません。その他はすべて Next.js に渡され、Turbopack、Fast Refresh、エラーオーバーレイもそのまま使えます。仕組みは[開発サーバー](/docs/develop/dev-server)で説明しています。
+
+```console nocopy
+upwind dev [directory] [-p <port>] [-H <host>] [--remote-ai]
+```
+
+### オプション
+
+| オプション                | 型      | デフォルト               | 説明                                                                                                |
+| ------------------------- | ------- | ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `-p`, `--port <port>`     | 整数    | `$PORT`、なければ `3000` | 待ち受けポート。数字のみで `0`〜`65535`                                                             |
+| `-H`, `--hostname <host>` | string  | `127.0.0.1`              | バインド先アドレス。IPv6 アドレスを囲む角括弧（`[::1]`）は除去                                      |
+| `--remote-ai`             | boolean | オフ                     | `UPWIND_AI_BINDINGS` で宣言した AI バインディングを自分の Cloudflare アカウントの Workers AI に接続 |
+
+`@stayingupwind/auth` のローカルログイン用プロバイダーは、サーバーをループバックアドレスにバインドした場合だけ動作します。[認証リファレンス](/docs/reference/auth#local-development-and-the-stand-in-provider)を参照してください。
+
+### ポートの選択
+
+次のうち最初に見つかった空でない値を使います。
+
+1. `UPWIND_DEV_WORKER_PORT`（内部用。前のワーカープロセスがバインドしたポートを再起動後も維持）
+2. `--port`;
+3. `PORT`;
+4. `3000`.
+
+数字以外を含む値や `65535` を超える値は ``a port has to be a whole number from 0 to 65535, and `x` is not`` というエラーになります。使用中のポートを指定した場合、`upwind dev` は最大 10 回まで次の番号を試し、そのたびに `upwind: port 3000 is in use, trying 3001 instead` のように表示します。
+
+### 表示内容
+
+```console nocopy
+  upwind 0.5.0 dev
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
+
+  ✓ Next.js 16.4.5 ready in 1127ms
+```
+
+次のメッセージが表示されることもあります。
+
+| メッセージ                                                                                                                                                         | タイミング                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `upwind: Next.js X is older than Y, the first release with the newest security fixes…`（または `…the first canary…`）                                              | Next.js が、この Upwind リリースが把握するセキュリティー上の最低バージョンを下回る場合。Upwind はそのまま実行する |
+| `upwind: @stayingupwind/adapter is not installed in this project, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first` | プロジェクトからアダプターを解決できない場合                                                                      |
+| `upwind: could not set this project's authentication up (…)`                                                                                                       | 認証設定はあるがルートまたはシークレットを準備できなかった場合。[認証リファレンス](/docs/reference/auth)を参照    |
+
+### `/__upwind`
+
+| パス               | 応答                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| `/__upwind`        | 実行情報。バージョン、アドレス、プロジェクトディレクトリー、解決したアダプター             |
+| `/__upwind/health` | Next.js の準備が整えば `200`、起動中は `503`。スクリプトからサーバーの起動を待つときに使用 |
+| `/__upwind/auth/…` | アプリに引き渡し、`@stayingupwind/auth` がマウントしたルートが応答                         |
+
+### プロセス構成と終了コード
+
+`upwind dev` は 2 つのプロセスで動きます。監視プロセスが `UPWIND_DEV_WORKER=1` を指定してワーカープロセスを起動し、Next.js から再起動の要求（Next.js の再起動用終了コード `77`）があればワーカーを再起動します。監視プロセスは `SIGINT` と `SIGTERM` を転送します。停止指示から 2000 ミリ秒経っても終了しないワーカーは `SIGKILL` で強制終了します。
+
+| 終了コード | 意味                                                                        |
+| ---------- | --------------------------------------------------------------------------- |
+| `0`        | 手動で停止（Ctrl-C または `SIGTERM`）、または `--help` / `--version` を指定 |
+| `1`        | オプションが不正、または実行中にエラーが発生                                |
+| `128 + n`  | 監視プロセス以外からのシグナル `n` でワーカーが終了                         |
+| その他     | ワーカー自身の終了コード                                                    |
+
+### 環境変数
+
+| 変数                                              | 読み取り・設定   | 効果                                                                                                                          |
+| ------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                            | 読み取り         | デフォルトのポート                                                                                                            |
+| `NEXT_ADAPTER_PATH`                               | 未設定時に設定   | プロジェクトのアダプターを Next.js に指定                                                                                     |
+| `UPWIND_DEV_ADDRESS`                              | 設定             | アダプターが `/__upwind` 用に確保する内部アドレス                                                                             |
+| `UPWIND_AI_BINDINGS`                              | 読み取り         | ローカルで宣言する AI バインディング名の JSON 配列                                                                            |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`   | 読み取り後に削除 | `--remote-ai` を指定した場合のみ。Workers AI の実行アカウントを指定し、プロジェクトのコードを実行する前に両方とも環境から削除 |
+| `UPWIND_AUTH_LOCAL_DEV`                           | 設定             | バインド先がループバック（`127.0.0.0/8` または `::1`）なら `1`、それ以外は `0`                                                |
+| `DOCKER_HOST`, `MINIFLARE_CONTAINER_EGRESS_IMAGE` | 読み取り         | ローカルの Containers の実行場所と外向き通信に使うイメージ                                                                    |
+
+内部変数も含めた一覧は[環境変数リファレンス](/docs/reference/environment-variables)を参照してください。
+
+### 使用例
+
+```sh
+# ローカルネットワークからアクセスできる別のポート
+upwind dev --port 4000 --hostname 0.0.0.0
+
+# 別ディレクトリーのプロジェクト
+upwind dev ./apps/web
+
+# 自分のアカウントの Workers AI を使う（両方の変数が必要）
+CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… UPWIND_AI_BINDINGS='["AI"]' upwind dev --remote-ai
+```
+
+## `upwind build`
+
+デプロイアダプターを指定し、プロジェクトの `next build` を実行します。アダプターは `.arkor/` 配下にデプロイ用バンドルを書き出します。内容は[ビルド出力](/docs/concepts/build-output)を参照してください。
+
+```console nocopy
+upwind build [directory] [--target <cloudflare|node>]
+```
+
+### オプション
+
+| オプション          | 型                     | デフォルト   | 説明                                                                                                                                     |
+| ------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` では移動可能な Node.js サーバーを `.arkor/node/` 配下に書き出し、`upwind start` で配信できる。[Node.js](/docs/deploy/node) を参照 |
+
+ほかの値を指定すると `` `--target` must be `cloudflare` or `node` `` というエラーになります。`--target` を指定しない場合も、環境から `UPWIND_BUILD_TARGET=node` を継承すれば Node.js 向けビルドになります。
+
+### 処理内容
+
+1. プロジェクト内で `@stayingupwind/adapter` を探します。見つからず、Vercel でのビルドでもなければ、``@stayingupwind/adapter is not installed in <dir>, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant`` と表示して停止します。
+2. プロジェクトの `next` パッケージを探します。なければ ``no `next` is installed in <dir> — `upwind build` builds the project's own Next.js, so install it there first`` と表示して停止します。
+3. プロジェクトに[認証設定](/docs/reference/auth)があれば、認証ルートと開発用署名キーを書き出します。
+4. プロジェクトを作業ディレクトリーにして標準入出力を継承し、`node <project's next> build <dir>` を実行します。`SIGINT` と `SIGTERM` はビルドに転送します。
+
+ビルド用の子プロセスには、現在の環境に次の変数を追加して渡します。
+
+| 変数                                                                                                    | 値                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_ADAPTER_PATH`                                                                                     | 解決したアダプター                                                                                                                        |
+| `UPWIND_PROJECT_DIR`、`UPWIND_LOCAL_RESOURCES=1`、`NODE_OPTIONS`（`--import <resources entry>` を追記） | プロジェクトから `@stayingupwind/sdk` を参照できる場合のみ。プリレンダリングにローカルストレージを公開し、ビルド中も SDK を利用可能にする |
+| `UPWIND_AUTH_SECRET`                                                                                    | プロジェクトに認証設定があれば開発用署名キー                                                                                              |
+| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                          | プロジェクト自身のアダプターを使う場合                                                                                                    |
+| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                            | `NEXT_ADAPTER_PATH` またはホストがすでに指定されている場合を除き、Upwind のランタイムキャッシュホスト                                     |
+| `UPWIND_BUILD_TARGET`                                                                                   | `--target` を指定した場合はその値                                                                                                         |
+
+`--target=node` のビルドに渡すのは、この表のうち `NEXT_ADAPTER_PATH`、`UPWIND_AUTH_SECRET`、`UPWIND_BUILD_TARGET` だけです。ストレージ、分割ルーティング、キャッシュホストは使いません。
+
+アダプターと CLI のバージョンが異なる場合はキャッシュホストを除外し、CLI が `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both` という警告を出します。
+
+### Vercel での動作
+
+`VERCEL` に空でない値があり、`NEXT_ADAPTER_PATH` が未設定で、ターゲットが `node` 以外の場合、`upwind build` はアダプターを指定せず、ストレージも公開しません。`NEXT_ADAPTER_PATH=''` を指定して `next build` を実行し、次のように表示します。
+
+```console nocopy
+upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.
+```
+
+[Vercel へのデプロイ](/docs/deploy/vercel)を参照してください。
+
+### 終了コード
+
+`upwind build` はビルド自身の終了コードで終了します。シグナルでビルドが終了した場合は `1` です。`next` またはアダプターがない場合も `1` で終了します。
+
+### 使用例
+
+::pm{type="run" script="build"}
+
+```sh
+# Workers の代わりにネイティブの Node.js サーバーを使う
+upwind build --target=node
+```
+
+## `upwind start`
+
+`upwind build --target=node` が `.arkor/node/` 配下に書き出した Node.js ネイティブの成果物を配信します。Cloudflare アカウントや Workers ランタイムは不要です。[Node.js](/docs/deploy/node) を参照してください。
+
+```console nocopy
+upwind start [directory] [-p <port>] [-H <host>] [--origin <url>] [--cache-dir <dir>] [--keepAliveTimeout <ms>] [--env-file <file>]...
+```
+
+| オプション                | 型               | デフォルト                                                        | 説明                                                                                                     |
+| ------------------------- | ---------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `-p`, `--port <port>`     | 整数             | `$PORT`、なければ `3000`                                          | ポート。`0`〜`65535` の範囲外なら `a port must be a whole number from 0 to 65535`                        |
+| `-H`, `--hostname <host>` | string           | `$UPWIND_NODE_HOSTNAME`、なければ `0.0.0.0`                       | バインド先アドレス。IPv6 アドレスを囲む角括弧は除去                                                      |
+| `--origin <url>`          | URL              | `$UPWIND_NODE_ORIGIN`、なければ未設定                             | 信頼する公開オリジン。`http:` または `https:` のオリジンで、パス、クエリー、ハッシュ、認証情報は含めない |
+| `--cache-dir <dir>`       | パス             | `$UPWIND_NODE_CACHE_DIR`、なければ `<project>/.upwind/node-cache` | 永続ローカルキャッシュのディレクトリー                                                                   |
+| `--keepAliveTimeout <ms>` | 整数             | `$UPWIND_NODE_KEEP_ALIVE_TIMEOUT`、なければ Node.js のデフォルト  | 応答後にアイドル接続を維持する時間。`1`〜`2147482647`                                                    |
+| `--env-file <file>`       | パス、複数指定可 | なし                                                              | サーバー用の変数ファイル。後に指定したファイルが優先                                                     |
+
+**優先順位。** 最初に `--env-file` の変数を読み取り、継承した環境変数がファイルより優先され、フラグが両方に優先されます。不正なオリジンは値を表示せず `--origin must be an HTTP(S) origin without a path or credentials, like https://app.example` と報告します（環境変数の場合は `UPWIND_NODE_ORIGIN must be …`）。
+
+**実行内容。** `.arkor/node/manifest.json` を読み取り、プロジェクトを作業ディレクトリーとして、組み立てた環境で `node .arkor/node/server.mjs` を実行します。マニフェストがない場合は ``no native artifact was found; run `upwind build --target=node` first``、`upwind-node` のバージョン 1 でない場合は `unsupported native artifact format` と表示して停止します。`SIGINT` と `SIGTERM` はサーバーに転送します。
+
+**終了コード。** サーバーの終了コードまたは `1` です。
+
+```sh
+upwind build --target=node
+upwind start --port 8080 --origin https://app.example --env-file .env.production
+```
+
+## `upwind preview`
+
+`upwind build` が書き出したバンドルを、デプロイ時と同じ構成で手元のマシンから配信します。前段にエッジ、その背後にランタイムキャッシュを置き、ビルド済みの Function を Miniflare 上で動かします。ビルドやデプロイは行いません。[ローカルでプレビューする](/docs/deploy/preview)を参照してください。
+
+```console nocopy
+upwind preview [directory] [-p <port>] [--env-file <file>]... [--check | --crons]
+```
+
+| オプション            | 型               | デフォルト                                                       | 説明                                                                                |
+| --------------------- | ---------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `-p`, `--port <port>` | 整数             | `$PORT`、なければ `3000`。`--check` では `0`（任意の空きポート） | ポート。`--check` では `PORT` を読み取らない                                        |
+| `--env-file <file>`   | パス、複数指定可 | なし                                                             | Function 用のシークレット。読み取りと拒否の規則は `upwind deploy` と同じ            |
+| `--check`             | boolean          | オフ                                                             | ビルド結果の全ルートとファイル、`deploy.checks` のパスに 1 回ずつリクエストして停止 |
+| `--crons`             | boolean          | オフ                                                             | 配信中にビルド済みの cron ジョブをスケジュールどおりに実行                          |
+
+`--check` と `--crons` を同時に指定すると、`--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other` というエラーになります。
+
+**動作**
+
+- ループバックインターフェースだけで待ち受けます。
+- すでに応答があるポートは `upwind: something answers on port 3000 already; serve on another with --port` と表示して拒否します。
+- バンドルがなければ ``upwind: .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` `` と表示して停止します。
+- `deploy` と同様に、環境から Cloudflare の認証情報を削除します。
+- 配信中は `upwind: serving <deployment> at <url> (Ctrl-C to stop)` と表示します。`deploy.checks` に指定したパスで失敗した場合は `upwind: <failure>, which a deploy would not switch to` という警告を出します。
+
+**警告。** 次の場合に警告を出します。
+
+- プロジェクトのファイルがビルドより新しい（`the build is older than N files of the project (…)`）
+- ランタイムキャッシュホストなしでビルドされた Function があり、キャッシュの読み取りが常にミスになる
+- `deploy.storage` にストレージの指定がある（プレビューは起動時に空で停止時に消える独自のストレージをバインド）
+- ビルドで cron ジョブを宣言しているのに `--crons` が未指定
+- `--crons` を指定したのにジョブがない
+- ログイン機能があるのに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれにも値がない
+- シークレットに `PORT` が含まれる（Function にはプレビューのポートを渡す）
+
+**cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。
+
+**終了コード。** 手動停止またはチェック成功時は `0` です。チェックの失敗や未完了、バンドルの欠落、ポートの使用中、その他のエラーでは `1` です。起動中にシグナルを受けると `128 + n` で即座に終了します。配信開始後は最初の Ctrl-C で正常に停止し、2 回目で即座に終了します。
+
+```sh
+upwind build
+upwind preview --check          # CI 向け。失敗があれば 1 で終了
+upwind preview --crons --env-file .env.local
+```
+
+## `upwind deploy`
+
+プロジェクトをビルドし、自分の Cloudflare アカウントにデプロイします。前段のエッジ、その背後のランタイムキャッシュ、各デプロイの Function を別々の Worker としてデプロイします。新しいデプロイが応答するとエッジを切り替えます。同じプロジェクトでは、デプロイとロールバックを合わせて一度に 1 件だけ実行できます。[Cloudflare へのデプロイ](/docs/deploy/cloudflare)を参照してください。
+
+```console nocopy
+upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key]
+```
+
+| オプション          | 型                                   | デフォルト                  | 説明                                                                                                                                                 |
+| ------------------- | ------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`         | boolean                              | オフ                        | ビルドし（`--prebuilt` の場合は省略）、計画を表示。アカウントは変更しない。`CLOUDFLARE_API_TOKEN` がなくても動作し、その場合アカウントを読み取らない |
+| `--build-only`      | boolean                              | オフ                        | デプロイ用にビルドして停止。``upwind: built <id>; deploy it with `upwind deploy --prebuilt` `` と表示                                                |
+| `--prebuilt`        | boolean                              | オフ                        | `--build-only` でビルドしたものを再ビルドせずデプロイ                                                                                                |
+| `--env-file <file>` | パス、複数指定可                     | なし                        | ファイル内の全変数を全 Function のシークレットに設定。後のファイルが優先                                                                             |
+| `--keep <n>`        | 整数 `0`〜`50`                       | `deploy.keep`、なければ `5` | ロールバック用に保持する過去のデプロイ数                                                                                                             |
+| `--message <text>`  | 文字列、UTF-16 で 200 コード単位以内 | なし                        | デプロイと一緒に記録し、`upwind deployments` で表示するメモ                                                                                          |
+| `--reset-cache-key` | boolean                              | オフ                        | ランタイムキャッシュに新しいキーを付与                                                                                                               |
+
+引数に関するエラーは次のとおりです。
+
+- `--keep takes a whole number from 0 to 50, and was given X`
+- `--message is N characters, over the 200 kept`
+- `--prebuilt deploys a build and --build-only stops before deploying; give one`
+
+**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。
+
+**シークレット。** `deploy.secrets` の各名前に対応する値をこのプロセスの環境から読み取ります。環境変数は env ファイルに優先します。記載した名前の値がどこにもなければデプロイを停止します。次のシークレットは拒否されます。
+
+- Worker の変数名として無効な名前
+- Cloudflare の認証情報（上記の名前または `CLOUDFLARE_` で始まる名前）
+- デプロイ自身がバインドする名前
+- 5120 バイトを超える値
+
+**表示内容。** まず計画を表示します。
+
+```console nocopy
+upwind: shop, deployment dpl_…
+  Functions: …
+  Workers: up to N for this project, keeping 5 deployments to roll back to
+  storage: DB (d1)
+  secrets: CRON_SECRET, AUTH_SECRET
+  cron jobs: 2, on 2 Cron Triggers of shop-edge; an account holds 5 on Workers Free, 250 on Workers Paid
+  reached at: …
+```
+
+次に警告（`upwind: warning: …`）と、デプロイの停止原因を表示します。
+
+```console nocopy
+upwind: 2 things stop this deployment:
+  - …
+  - …
+```
+
+| 終了コード | タイミング                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`        | デプロイ成功、`--dry-run` で問題なし、または `--build-only` が完了                                                                                                                                                     |
+| `1`        | 何らかの問題、`--dry-run` なしでトークンが未設定（`upwind: a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`）、ビルド結果がない状態で `--prebuilt` を指定、またはバンドルがビルド記録と不一致 |
+| その他     | 失敗したビルドの終了コード                                                                                                                                                                                             |
+
+**デプロイで作成するもの。** プロジェクト名が `shop` の場合を示します。
+
+| リソース                              | 名前                                                                                                                                                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers                               | `shop-edge`、`shop-cache`、`shop-cache-read`、`shop-prefetch`、`shop-agent` に加え、デプロイごとに `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`。`<label>` はデプロイ ID を小文字 25 文字の DNS ラベルで表したもの |
+| KV 名前空間                           | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                     |
+| R2 バケット                           | `shop-artifacts` とロック用バケット `upwind--shop--deploy-lock`                                                                                                                                                         |
+| `deploy.storage` で指定したストレージ | 宣言した D1 データベース、KV 名前空間、R2 バケット                                                                                                                                                                      |
+
+プロジェクト名には `deploy.name` または規則に合わせたパッケージ名（スコープを外して小文字にし、連続する英数字以外の文字をハイフン 1 つに置換して 24 文字に制限）を使います。どちらも使えない場合は ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` と表示してデプロイを停止します。[設定リファレンス](/docs/reference/configuration#deploy)を参照してください。
+
+**アカウントの上限。** デプロイ時には、Cloudflare が公開している Workers Paid の制限に計画が収まるかを確認します。Upwind はアカウントあたり 500 Worker、Worker あたり 128 変数を上限としています。Cloudflare によると、Cron Triggers はアカウントあたり Workers Free で 5 件、Workers Paid で 250 件が上限で、新しいトリガーが実行されるまで最大 15 分かかることがあります。
+
+```sh
+upwind deploy --dry-run
+CLOUDFLARE_API_TOKEN=… upwind deploy --message "Fix checkout" --env-file .env.production
+
+# CI の別々のステップでビルドとデプロイを実行
+upwind deploy --build-only
+upwind deploy --prebuilt
+```
+
+## `upwind deployments`
+
+`upwind deploy` がこのプロジェクトで作成したデプロイを新しい順に表示します。
+
+```console nocopy
+upwind deployments [directory]
+```
+
+受け付けるオプションは `--help` と `--version` だけです。`CLOUDFLARE_API_TOKEN` が必要で、なければ `upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set` と表示して `1` で終了します。各行にデプロイ ID、ステータス、バージョン ID、番号、メッセージを表示します。
+
+```console nocopy
+upwind: shop, 3 deployments on shop-edge
+  dpl_…  <status>  version <version-id> (#3)  Fix checkout
+```
+
+デプロイがなければ `upwind: shop has no deployments on the account` と表示します。成功時は `0`、エラー時は `1` で終了します。
+
+## `upwind rollback`
+
+エッジの配信先を、保持している過去のデプロイに戻します。
+
+```console nocopy
+upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
+```
+
+| オプション          | 型               | デフォルト      | 説明                                                |
+| ------------------- | ---------------- | --------------- | --------------------------------------------------- |
+| `--to <deployment>` | デプロイ ID      | 稼働中の 1 つ前 | 切り替え先のデプロイ。`dpl_` に続けて 21 文字を指定 |
+| `--env-file <file>` | パス、複数指定可 | なし            | 環境変数にない場合の `CRON_SECRET` の取得元         |
+
+`--to` の形式が不正だと `--to takes a deployment's id, dpl_ and 21 more, and was given X` というエラーになります。どちらにも `CRON_SECRET` がないとロールバック時に `upwind: warning: CRON_SECRET is in neither the environment nor an --env-file, so the cron jobs are sent with the one the edge's newest version holds, if it holds one` という警告を出します。`CLOUDFLARE_API_TOKEN` が必要です。終了コードは `0` または `1` です。
+
+```sh
+upwind rollback
+upwind rollback --to dpl_… --env-file .env.production
+```
+
+## `upwind destroy`
+
+サイト、すべてのデプロイ、配信する全ファイルなど、プロジェクト用に `upwind deploy` が作成したものをすべて削除します。
+
+```console nocopy
+upwind destroy [directory] --yes [--include-storage]
+```
+
+| オプション          | 型      | デフォルト | 説明                                                                                                                                                     |
+| ------------------- | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--yes`             | boolean | オフ       | 必須。省略すると `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes` と表示して `1` で終了 |
+| `--include-storage` | boolean | オフ       | `deploy.storage` に指定したストレージも**データごと**削除                                                                                                |
+
+:::danger
+`upwind destroy --yes --include-storage` は D1 データベース、KV 名前空間、R2 バケットをデータごと削除します。元に戻せません。
+:::
+
+`CLOUDFLARE_API_TOKEN` が必要です（`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`）。終了コードは `0` または `1` です。
+
+## 使い方の表示
+
+`upwind --help` が表示する使い方には次のオプションが含まれます。
+
+| オプション                                                                            | コマンド                                 |
+| ------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                           |
+| `--target`                                                                            | `build`                                  |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                  |
+| `--remote-ai`                                                                         | `dev`                                    |
+| `--check`, `--crons`                                                                  | `preview`                                |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                 |
+| `--env-file`                                                                          | `deploy`, `preview`, `start`, `rollback` |
+| `--to`                                                                                | `rollback`                               |
+| `--yes`, `--include-storage`                                                          | `destroy`                                |
+| `-v`, `-h`, `--`                                                                      | すべて                                   |
+
+CLI のソースコードは [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/upwind/blob/main/packages/upwind/src/cli.ts) にあります。
+
+## 関連ページ
+
+::::cards
+:::card{title="開発サーバー" href="/docs/develop/dev-server"}
+`upwind dev` が Next.js の前段でどう動作するか、`/__upwind` が何かを説明します。
+:::
+
+:::card{title="Cloudflare へのデプロイ" href="/docs/deploy/cloudflare"}
+`upwind deploy` の目的別ガイドです。
+:::
+
+:::card{title="設定リファレンス" href="/docs/reference/configuration"}
+`upwind.config.ts` と CLI が読み取る `deploy` ブロックを紹介します。
+:::
+
+:::card{title="環境変数" href="/docs/reference/environment-variables"}
+CLI が読み取る、または設定する全変数をまとめます。
+:::
+::::

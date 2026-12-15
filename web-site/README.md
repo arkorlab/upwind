@@ -1,7 +1,7 @@
 # web-site
 
-[www.stayingupwind.com](https://www.stayingupwind.com) — one page, in English at `/` and Japanese at
-`/ja`.
+[www.stayingupwind.com](https://www.stayingupwind.com) serves the homepage and documentation
+in English at `/` and `/docs`, and in Japanese at `/ja` and `/ja/docs`.
 
 A Next.js application of its own: written by `create-upwind`, built by `upwind build`, and served
 from the deployment bundle that build writes. That is the point of it being here — the adapter the
@@ -49,6 +49,10 @@ These functional checks do not measure production latency.
 
 ## Changing the copy
 
+Documentation pages are Markdown under `src/content/docs/`, with Japanese translations in
+`ja/`. See [Writing the documentation](scripts/docs/README.md) for the translation conventions
+and run `node scripts/docs/check.mjs` to check both languages together.
+
 `src/content/copy.ts` is the interface and `en.ts` / `ja.ts` are the two objects that satisfy it, so
 a string added to one and forgotten in the other is a type error rather than a page that quietly
 falls back to English. Backticks are inline code (`src/components/prose.tsx`); names a reader types —
@@ -71,6 +75,12 @@ Arkor builds `main` from GitHub — root directory `web-site`, `pnpm install --f
 `pnpm build`, and the bundle it serves is `.arkor/`, the name `@stayingupwind/adapter` exports as
 `OUT_DIR_NAME`. Those are settings on Arkor's side, not in this repository: there are no credentials
 here and no workflow that deploys.
+
+Use `pnpm build` for the Upwind bundle. The CLI supplies the cache host that
+[`scripts/site-adapter.mjs`](scripts/site-adapter.mjs) uses to serve prerendered pages from
+bundle storage. Both languages together exceed the Function size limit, so the site lowers
+the threshold for storing page bodies separately from 1 MiB to 128 KiB when needed.
+Run `pnpm exec upwind preview --check` to test the resulting bundle locally.
 
 The canonical host is `www.stayingupwind.com` and the apex redirects to it, so every absolute URL the
 site emits — canonical, hreflang, the sitemap, the Open Graph card — names `www` (`src/lib/site.ts`).

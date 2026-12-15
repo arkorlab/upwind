@@ -1,0 +1,489 @@
+---
+title: トラブルシューティング
+description: '`create-upwind`、`upwind dev`、`upwind build`、アダプター、SDK で問題が起きたときに Upwind が表示するメッセージと、その原因、対処法をまとめます。'
+---
+
+Upwind のメッセージには、何が起きたか、なぜ起きたか、どうすればよいかが書かれています。まずメッセージを読むのがたいてい一番の近道です。このページでは発生する場面ごとにメッセージを実際の出力どおりに掲載し、実際のプロジェクトでよくある原因と対処法を補足します。`<angle brackets>` で囲んだ箇所には実行時の値が入ります。
+
+## 始める前に
+
+調べ始める前に次の 3 点を確認すると、大半の疑問は解決します。
+
+- **どのパッケージが出力したか。** 各メッセージの先頭には出力元を示す `create-upwind:`、`upwind:`（CLI）、`@stayingupwind/adapter:`（`next build` 実行中のアダプター）のいずれかが付きます。`@stayingupwind/sdk` のエラーは `` `db` `` などの使用したアクセサー名か `@stayingupwind/sdk` で始まります。それ以外は Next.js、Node.js、または自分のコードからの出力です。
+- **どのバージョンを使っているか。** `upwind --version` を確認し、プロジェクト内の `upwind`、`@stayingupwind/adapter`、ほかの `@stayingupwind/*` パッケージが同じバージョンか調べてください。混在すると単一のメッセージからは原因を特定できない障害が起こります。各バージョンの内容は[リリース状況](/docs/resources/release-status)をご覧ください。
+- **使っているバージョンにその機能があるか。** このドキュメントは npm 公開版の 0.5.0 を対象とし、:badge[次のリリース]{tone="next"} が付いたページではそれより先に進んだ `main` を説明しています。古いバージョンで手順を試すと「unknown command」、未知のオプション、インポートの解決失敗などのエラーが出ます。0.4.0 のプロジェクトで使えないものは [0.4.0 からの変更点](/docs/resources/release-status#what-changed-from-040)にまとめています。
+
+:::prompt{title="このプロジェクトの Upwind エラーを診断する" description="エージェントが問題を再現し、このページでメッセージを探して、記載された対処法を適用し検証します。"}
+Upwind を使っているこの Next.js プロジェクトで問題が起きています。原因を突き止めて修正してください。
+
+1. `node_modules` 以下にある各 `package.json` から、インストール済みの `upwind`、`@stayingupwind/adapter`、`next`、その他すべての `@stayingupwind/*` パッケージのバージョンを記録してください。Upwind パッケージのバージョンが揃っていなければ、それが原因の可能性が高いので最初に報告してください。
+2. プロジェクトのスクリプトとパッケージマネージャーを使って問題を再現し、出力をすべて記録してください（`dev` スクリプトは `upwind dev`、`build` スクリプトは `upwind build` を実行します）。このプロジェクトで同時に実行する開発サーバーは 1 つだけにし、ビルド前に停止してください。
+3. `create-upwind:`、`upwind:`、`@stayingupwind/adapter:` で始まる行と `@stayingupwind/sdk` に言及するエラーをすべて探してください。各メッセージを実際の文面どおりに掲載している https://www.stayingupwind.com/docs/resources/troubleshooting.ja.md と照合し、記載の対処法を適用してください。
+4. 同じコマンドを再実行してメッセージが消えたことを示してください。ビルドの場合は `.arkor/bundle.json` が書き出されたことも確認してください。
+
+`.upwind/` にはプロジェクトのローカルデータがあります。対処法に削除の指示があり、かつ私に事前に伝えた場合に限り削除してください。私に確認せずにパッケージをアップグレードまたはダウングレードしたり、next.config の `adapterPath` を変更したり、`node_modules` 以下を編集したりしないでください。原因、変更内容、修正を確認できる出力を報告してください。
+:::
+
+## プロジェクトの作成時
+
+ここで紹介するのは `create-upwind` のメッセージです。拒否できるものはすべてファイルを**書き出す前に**拒否するため、拒否された場合は何も残りません。
+
+| メッセージ                                                                                                               | 原因                                                                                                | 対処法                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `create-upwind: <directory> already has something in it (<a>, <b>, …, and <n> more)`                                     | 対象ディレクトリーがすでに存在し、空ではありません。`.DS_Store` と `.git` は数えません              | 別のディレクトリー名を選ぶか、先にディレクトリーを空にします                    |
+| ``create-upwind: `<name>` is empty``                                                                                     | パッケージ名になるディレクトリー名が空です                                                          | ディレクトリー名を指定します                                                    |
+| ``create-upwind: `<name>` is a name npm will not take, whatever is in the directory``                                    | npm が `node_modules` や `favicon.ico` など一部の名前を無条件で拒否します                           | 別の名前にします                                                                |
+| ``create-upwind: `<name>` is longer than npm's 214 characters``                                                          | npm のパッケージ名の長さの上限を超えています                                                        | より短い名前にします                                                            |
+| ``create-upwind: `<name>` has capital letters, which npm does not allow in a package name``                              | ディレクトリー名に大文字があります                                                                  | `My-App` を `my-app` にするなど、小文字を使います                               |
+| ``create-upwind: `<name>` starts with a dot or an underscore, which npm does not allow in a package name``               | 名前が `.` または `_` で始まっています                                                              | 英字か数字で始まる名前にします                                                  |
+| ``create-upwind: `<name>` has characters npm does not allow in a package name (letters, digits, `.`, `-`, `_` and `~`)`` | 名前に空白、`@`、`/` などが含まれています                                                           | メッセージに列挙された文字だけを使います                                        |
+| `create-upwind: only one package manager can be asked for, and <n> were`                                                 | `--use-npm`、`--use-pnpm`、`--use-yarn`、`--use-bun` を複数指定しています                           | 1 つだけ指定するか、すべて省略して `create-upwind` の実行に使ったものを使います |
+| `create-upwind: one directory at most, and <n> were given`                                                               | 位置引数が複数あります。オプションの入力ミスが 2 つ目のディレクトリーとして解釈されることもあります | ディレクトリーは 1 つだけ指定し、各オプションの綴りを確認します                 |
+
+`create-upwind` が知らないオプションは Node.js の引数パーサーが拒否し、Node.js 自身のメッセージに続いて使い方が表示されます。
+
+### インストールに失敗する
+
+```text nocopy
+create-upwind: `pnpm install` failed. The application is written; run `pnpm install` in it once you know why.
+create-upwind: `bun` could not be run; it may not be installed. The application is written; run `bun install` in it once you know why.
+```
+
+**原因。** ファイルの書き出しは完了しましたが、パッケージマネージャーが失敗したか `PATH` にありません。1 つ目はパッケージマネージャー自身の失敗です。直前にその出力があり、多くはネットワークかレジストリーの問題です。2 つ目はコマンド自体を起動できなかった場合で、未インストールのマシンで `--use-bun` や `--use-yarn` を指定したときによく起こります。
+
+**対処法。** パッケージマネージャーの出力を読んで指摘された問題を直し、新しいディレクトリーで自分でインストールを実行します。アプリは完成していて足りないのは `node_modules` だけなので、ほかの手順はやり直さなくて構いません。`--use-*` が未指定なら `create-upwind` は起動に使ったパッケージマネージャー（`pnpm create`、`npm create`、`yarn create`、`bun create`）を使い、判別できない場合は npm を使います。
+
+### 初回コミットがない
+
+**症状。** 結果が `Created my-app with a first commit.` ではなく `Created my-app.` と表示され、`create-upwind` がリポジトリーを作成していません。
+
+**原因。** `create-upwind` がリポジトリーを作成するのは、`git init`、`git add`、初回コミットをすべて完了できるときだけです。対象がすでに Git リポジトリー内にある場合や `.git` を含む場合、`git` が未インストールの場合、コミットが失敗した場合は、通知せずにスキップします。失敗の原因の多くは Git の `user.name` と `user.email` が未設定であることです。コミットに失敗しても空のリポジトリーが残らないよう、作成したリポジトリーは削除されます。`--no-git` で意図的にスキップすることもできます。
+
+**対処法。** Git のユーザー情報（`git config --global user.name …` と `user.email …`）を設定し、`git init`、`git add -A`、`git commit` を自分で実行します。
+
+### `AGENTS.md` について Next.js にアクセスできなかったと表示される
+
+```text nocopy
+AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's
+Next.js could not be reached to write its own. The first `upwind dev` a coding agent runs
+brings it up to date.
+```
+
+エラーではありません。インストール後、`create-upwind` はプロジェクトの Next.js にエージェント向けルールを書き出すよう依頼しますが、Yarn Plug'n'Play ではパッケージが圧縮されており読み取れません。それでもファイルの内容に不足はありません。[コーディングエージェント](/docs/get-started/agents)をご覧ください。
+
+## 開発サーバーの起動時
+
+### バナーの直後に `failed to bridge Next cache module` と表示される
+
+```text nocopy
+upwind: upwind: failed to bridge Next cache module file:///home/you/app/node_modules/@stayingupwind/adapter/dist/index.js: resource-cache-bridge: Next revalidateTag provider was not found
+```
+
+**原因。** `upwind` 0.4.0 の全プロジェクトで発生するバグです。開発サーバーのモジュールフックがアダプター自身のバンドルを Next.js のキャッシュモジュールと誤認します。0.5.0 で修正済みです。
+
+**対処法。** Upwind の全パッケージを 0.5.0 にアップグレードします。回避策としてプロジェクトの `dev` スクリプトを `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` に変更していた場合は `upwind dev` に戻してください。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。
+
+### Next.js がインストールされていない
+
+```text nocopy
+upwind: no `next` is installed in /home/you/app — `upwind dev` runs the project's own Next.js, so install it there first
+```
+
+**原因。** `upwind dev` はプロジェクトディレクトリーを基準に、プロジェクトがインストールした Next.js を解決して実行します。インストールしていないか、モノレポのルートなど対象と異なるディレクトリーで `upwind` を実行したために、見つかりませんでした。
+
+**対処法。** プロジェクトで依存関係をインストールするか、`upwind dev apps/web` のようにプロジェクトのディレクトリーを指定します。`next` がプロジェクトから解決できない場所にインストールされている場合は[モノレポ](/docs/get-started/existing-app#monorepos-and-pnpm)をご覧ください。
+
+`upwind build` で関連するメッセージ ``upwind: the `next` installed in <directory> declares no `next` command`` が表示された場合は、`next` という名前で見つかったパッケージが Next.js とは別物か、破損しています。再インストールしてください。
+
+### オプションが拒否される
+
+```text nocopy
+upwind: Unknown option '--turbopack'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- "--turbopack"
+```
+
+**原因。** `upwind dev` が受け付けるのは `-p`/`--port`、`-H`/`--hostname`、`--remote-ai`、`-v`、`-h` です。それ以外は無視せず拒否します。`next dev` のほかのフラグ（`--turbopack`、`--webpack`、`--experimental-https`、`--inspect`）も拒否されます。`upwind:` に続く文面は Node.js のもので、バージョンによって変わります。その後に使い方が表示され、終了コードは `1` です。
+
+**対処法。** 該当フラグを外します。Turbopack はすでにデフォルトです。Node.js のオプションは `NODE_OPTIONS` で渡してください。
+
+ほかの引数エラーは次のとおりです。
+
+| メッセージ                                                                                                                                    | 対処法                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| ``upwind: a port has to be a whole number from 0 to 65535, and `<value>` is not``                                                             | `--port` に数値を指定するか、`--port` を省略したときに参照される環境変数 `PORT` を修正します                         |
+| `upwind: Option '-p, --port <value>' argument missing`                                                                                        | `--port` に値を指定します                                                                                            |
+| ``upwind: `upwind dev` takes at most one directory, and was given <n>``                                                                       | ディレクトリーを 1 つ指定します。コマンドライン上の余分な単語もディレクトリーに数えられます                          |
+| ``upwind: unknown command `<name>`; the commands are `dev`, `build`, `start`, `preview`, `deploy`, `deployments`, `rollback` and `destroy` `` | 8 個のうち 1 つを使います。0.4.0 では対応する `dev` と `build` だけが表示されます。[後述](#preview-deploy-and-start) |
+
+### ポートが変わる
+
+```text nocopy
+upwind: port 3000 is in use, trying 3001 instead
+```
+
+**原因。** 指定したポートではすでに別のプロセスが待ち受けています。`next dev` と同じく `upwind dev` はポートを 1 つずつ増やして最大 10 回試し、それでも失敗すると Node.js の `EADDRINUSE` エラーで終了します。
+
+**対処法。** 新しいポートでよければ対応は不要です。バナーの `Local:` 行で確認できます。ポートを固定したければ、使用中のプロセス（同じプロジェクトの別の開発サーバーが典型例）を止めるか、`--port` で別のポートを指定します。スクリプトやエージェントは `3000` と決めつけず、バナーか `/__upwind` からアドレスを読んでください。
+
+### Next.js 内で `/__upwind` が予約されない
+
+```text nocopy
+upwind: @stayingupwind/adapter is not installed in this project, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first
+upwind: no address of this socket can be named in a Next.js rewrite, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first
+```
+
+**原因。** `upwind dev` はフロントドアで自ら `/__upwind` に応答し、アプリのリライトがこのパスを使えないように Next.js 自身のルーティングでもアダプターにプレフィックスを予約させます。1 つ目のメッセージは、アダプターが未インストールで予約されていないことを示します。2 つ目は、`--hostname` に渡した IPv6 アドレスなど、Next.js のリライトに記述できないアドレスでサーバーが待ち受けている場合です。
+
+**対処法。** どちらも警告で、サーバーは動作します。1 つ目は `@stayingupwind/adapter` をインストールしてください。これがないと `upwind build` も実行を拒否します。2 つ目は `--hostname` に IPv4 アドレスか名前を指定するか、そのまま使います。[フロントドア](/docs/concepts/front-door)をご覧ください。
+
+### `next.config` を変更してもサーバーが再起動しない
+
+```text nocopy
+upwind: could not read the config file names from Next.js, so a change to next.config will not restart this server
+upwind: cannot watch <path>, so changes to the watched config or class sources will not restart this server (<reason>)
+```
+
+**原因。** `upwind dev` は `next.config` など監視対象のファイルが変わると `upwind: <file> changed; restarting...` を表示して再起動します。1 つ目はそのバージョンの Next.js が設定ファイル名を定義する場所を `upwind dev` が見つけられなかった場合です。2 つ目はファイルシステムが監視を拒否した場合で、多くはシステムの監視ファイル数の上限が原因です。
+
+**対処法。** 設定変更後に手動で開発サーバーを再起動します。Linux で上限が原因と表示される場合は `fs.inotify.max_user_watches` を増やしてください。
+
+### Next.js の内部仕様に対応していない
+
+```text nocopy
+upwind: upwind: this Next.js devtools restart module has an unsupported exit contract
+```
+
+**原因。** `upwind dev` は Next.js の内部モジュールをいくつかフックしており、このバージョンの Next.js でその 1 つが変更されています。上の例は開発用オーバーレイの「restart server」ボタンでプロセスを終了する仕組みです。Next.js の起動時に開発サーバーが停止し、終了コードは `1` です。同種のチェックには `this Next.js router has an unsupported middleware rewrite contract` と `this Next.js <module> has an unsupported WebSocket contract` もあります。
+
+**対処法。** Next.js がこの Upwind リリースの想定より新しいか古い状態です。対応範囲（`>=16.2.0 <17`）の Next.js を使い、新しいマイナーバージョンが出たら Upwind をアップグレードしてください。対応バージョンで起きたら[ご報告ください](https://github.com/arkorlab/upwind/issues/new)。
+
+### 起動時のセキュリティー警告
+
+```text nocopy
+upwind: Next.js 16.4.4 is older than 16.4.5, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/november-2026-security-release
+```
+
+**原因。** インストール済みの Next.js が Upwind の把握する最新のセキュリティーリリース 16.4.5 より古いためです。上のインストール済みバージョンは一例です。
+
+**対処法。** `next` をアップグレードしてください。そのままでもサーバーは動きますが、更新するまで警告が繰り返し表示されます。
+
+## 開発サーバーの実行中
+
+### `/__upwind` が `403`、`404`、`405` を返す
+
+| ステータス | 本文                                                                                         | 原因と対処法                                                                                                                                                                                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `403`      | `{"error":"/__upwind is answered for this machine's own names only","host":…,"forwarded":…}` | リクエストの `Host` か `X-Forwarded-Host` が、IP アドレス、`localhost`、`*.localhost` 形式の名前、`--hostname` に渡した名前のいずれにも該当しません。多くはトンネルやプロキシーが原因です。`localhost` でアクセスするか、該当する名前を `--hostname` で指定します |
+| `404`      | `{"error":"no upwind endpoint at <path>","endpoints":[…]}`                                   | `/__upwind` 以下に該当パスがありません。存在するパス（`/__upwind` と `/__upwind/health`）が本文に表示されます                                                                                                                                                     |
+| `405`      | `{"error":"<METHOD> is not allowed under /__upwind","allow":"GET, HEAD"}`                    | `GET` と `HEAD` だけに応答します                                                                                                                                                                                                                                  |
+
+`/__upwind/health` が `"status": "starting"` とともに `503` を返すのはエラーではありません。Next.js がまだ起動中です。`200` を返すまで繰り返し問い合わせてください。
+
+### 認証に関する警告
+
+プロジェクトで [`@stayingupwind/auth`](/docs/storage/auth) を使う場合に `upwind dev` が表示します。
+
+| メッセージ                                                                                                                                                                                      | 原因と対処法                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``upwind: <config> is an auth config, but this project has no `app` directory — mount it yourself, or give the config a base path of its own and /__upwind/auth stops being upwind's to serve`` | Upwind は認証ルートを App Router のルートとしてマウントします。Pages Router プロジェクトでは自分でマウントしてください                              |
+| ``upwind: <file> is not where Next.js looks for a root file — it reads them from <directory>, which is where `app` or `pages` is. Nothing reads it where it is, upwind included.``              | `auth.ts` は `proxy.ts` と同様に `app` の隣に置きます。プロジェクトルートか、`app` が `src/` にある場合は `src/` に移動してください                 |
+| `upwind: could not set this project's authentication up (<reason>)`                                                                                                                             | ルートのセットアップ中に失敗しました。理由の欄に詳細が表示されます                                                                                  |
+| `upwind: could not write <file>, so /__upwind/auth is served by whatever is there now (<reason>)`                                                                                               | 生成したルートファイルを書き込めませんでした。多くは `app/` の権限の問題です                                                                        |
+| `upwind: could not keep a development auth secret in <file>, so sessions will not survive a restart (<reason>)`                                                                                 | `.upwind/auth/secret` に書き込めませんでした。ログインはできますが、再起動のたびに全員がログアウトします。`.upwind/` に書き込めるか確認してください |
+
+## ローカルストレージと SDK
+
+### 別のプロセスがローカルストレージを使用中
+
+```text nocopy
+upwind: another process (48213) is already using this project's local storage (.upwind/), so nothing is published in this run — a dev server and a build cannot use it at the same time, and neither can two dev servers on the same project. If nothing is using it, delete .upwind/owners/
+```
+
+**原因。** `.upwind/` にあるローカルの D1、KV、R2 のデータを同時に使えるのは 1 プロセスだけです。開発サーバーの実行中も `upwind build` は動きますが、ストレージが使えず `db`、`kv()`、`blob()` は例外を投げます。同じプロジェクトで 2 つ目の `upwind dev` を起動した場合もストレージは使えません。Next.js 16.4 と 16.5 はさらに、`Another next dev server is already running.` と最初のサーバーのアドレスを表示して 2 つ目を停止します。メッセージの数値はストレージを保持しているプロセスの ID です。
+
+**対処法。** もう一方の開発サーバーを止めるか、ビルドの終了を待ってから再起動します。該当プロセスがなくクラッシュで記録だけが残っている場合は、メッセージの指示どおり `.upwind/owners/` を削除します。削除するのはこのディレクトリーだけです。`.upwind/` のほかの部分にはデータがあります。
+
+ストレージランタイム自体が同じ状況を報告することもあります。
+
+```text nocopy
+upwind: another process is already holding this project's local storage (.upwind/), so nothing is published in this one — a dev server and a build cannot hold it at the same time, and neither can two dev servers on the same project
+```
+
+### ローカルストレージが起動できない
+
+```text nocopy
+upwind: could not start this project's local storage (<first line of the error>) — nothing is published, so `db`, `kv()` and `blob()` will find nothing in this run
+```
+
+**原因。** D1、KV、R2 を管理するローカルランタイムの起動に失敗しました。かっこ内はエラーの先頭行です。`.upwind/` ディレクトリーに書き込めないか、ランタイムのバイナリーが対応していないプラットフォームでよく起こります。
+
+**対処法。** エラーが示す原因を解消してください。使えないのはストレージだけで、開発サーバーは配信を続けます。`.upwind/` が破損していて中のデータが不要なら、削除して空のストレージからやり直せます。
+
+:::caution
+`.upwind/` にはローカルのデータベース、KV、blob があります。削除するとそのデータは失われます。`create-upwind` で作成したプロジェクトでは `.gitignore` に登録されているため、リポジトリーからは復元できません。
+:::
+
+### `db` がこの実行で提供されたストレージを見つけられない
+
+```text nocopy
+`db` found no storage published in this run, so there is no D1 database to reach: `upwind dev` and `upwind build` publish a project's storage locally and a deployment's Function publishes its own, so running under a plain `next dev`, a plain `next build` or a test runner is the usual reason to be reading this
+```
+
+ほかの種類では同じメッセージに `kv`、`blob`、`durableObject`、`ai` が表示されます。
+
+**原因。** SDK は `upwind dev`、`upwind build`、またはデプロイ先の Function が提供するストレージを読み取りますが、今回は提供されていません。よくある原因は `next dev` や `next build` の直接実行、テストランナーの実行、ストレージの起動失敗です。上記のメッセージが出ていないか確認してください。
+
+**対処法。** `upwind` を呼び出すプロジェクトの `dev` と `build` スクリプトを実行します。テストではクライアントを注入するなど、別の方法でテスト対象にストレージを提供します。`upwind build` の場合はプロジェクトに `@stayingupwind/sdk` がインストールされていることも確認してください。ビルドがストレージを提供するのは、プロジェクトから SDK を解決できる場合だけです。
+
+### 該当する種類のストレージがない、または複数ある
+
+```text nocopy
+`db` found no D1 database among the storage published in this run, which is UPWIND_KV (kv_namespace), UPWIND_R2 (r2_bucket)
+`db` found 2 D1 databases published — MAIN, ANALYTICS — and will not choose between them: name the one you mean, `d1('MAIN')` from '@stayingupwind/sdk/db'
+```
+
+上のバインディング名は一例です。実際のメッセージには自分のバインディング名が種類とともに列挙されます。
+
+**原因。** `db`、`kv()`、`blob()` などは、同じ種類のバインディングが **1 つだけ**ある場合にそのバインディングに接続します。0 件や複数件では一意に決まりません。
+
+**対処法。** 0 件ならストレージを宣言するか、バインディングの種類を確認します。複数ある場合は `d1('MAIN')`、`kv('NAME')`、`blob('NAME')` のように名前を指定します。提供されていない名前の場合は例外を投げず `undefined` を返すので、確認してください。[ストレージ](/docs/storage/overview)をご覧ください。
+
+### SDK がストレージを読み取れない
+
+```text nocopy
+@stayingupwind/sdk reads version 1 of a project's published storage, and this run published version 2 — the usual reason is `upwind` and `@stayingupwind/sdk` from different releases, so install both from the same one
+```
+
+**原因。** `upwind` が提供したストレージの形式をこの SDK では読めません。実際には `upwind` と `@stayingupwind/sdk` のリリースが異なる場合に起きます。
+
+**対処法。** ほかの `@stayingupwind/*` パッケージも含め、同じリリースのものをインストールします。
+
+## Workers AI と Durable Objects
+
+| メッセージ                                                                                                                                      | 原因と対処法                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available`                                    | 認証情報なしで `--remote-ai` を指定しています。両方の変数を設定するかフラグを外します                                                                                                                 |
+| `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`                            | 認証情報が拒否されたか、トークンで Workers AI を利用できません。トークンの権限を確認します                                                                                                            |
+| `upwind: could not declare local AI bindings (<error>)`                                                                                         | AI バインディングの宣言を読めませんでした。エラーに理由が表示されます                                                                                                                                 |
+| `Workers AI is disabled locally; declare UPWIND_AI_BINDINGS and use upwind dev --remote-ai with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN` | `--remote-ai` なしで起動した開発サーバーで `ai.run()` が投げる例外です。Workers AI は Cloudflare で動くため、ローカル開発では自分のアカウントから利用します。フラグと両方の変数を指定して再起動します |
+| `Workers AI could not connect locally; check CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and permissions, then restart upwind dev --remote-ai`  | 起動時にリモート接続に失敗すると `ai.run()` が例外を投げます。認証情報を修正して再起動します                                                                                                          |
+| `UPWIND_AI_BINDINGS must be a JSON array of binding names`, `UPWIND_AI_BINDINGS contains an invalid or duplicate name: <name>`                  | AI バインディング名を指定する変数の形式が不正です。値を修正します                                                                                                                                     |
+| `AI inference accepts only run(model, inputs)`                                                                                                  | `run` の引数は必ず 2 つにします                                                                                                                                                                       |
+| `Only public Workers AI models are supported`, `Unknown public Workers AI model`                                                                | ローカルで使うモデル名は `@cf/` または `@hf/` で始まる公開 Workers AI モデルである必要があります                                                                                                      |
+| `AI inputs must be a string, object, binary or stream`                                                                                          | 入力は文字列、オブジェクト、バイナリー、ストリームのいずれかにします                                                                                                                                  |
+| `AI inference cannot include private LoRA adapters`, `AI inference cannot access batch requests`                                                | SDK からは `lora`、`request_id`、`requests` を使えません                                                                                                                                              |
+| `upwind: could not prepare a local Durable Object; other local resources remain available:` に続いて理由を表示                                  | 1 つの Durable Object クラスがローカルでビルドまたは起動に失敗しました。D1、KV、R2 は引き続き使えます。よくある原因は次の 2 つです                                                                    |
+| `install @stayingupwind/adapter to run local Durable Objects`                                                                                   | ローカルの Durable Objects はアダプターがバンドルします。アダプターをインストールします                                                                                                               |
+| `the installed adapter does not support Durable Objects; install matching upwind packages`                                                      | アダプターが `upwind` より古いリリースです。両方を同じリリースからインストールします                                                                                                                  |
+
+[Workers AI](/docs/storage/ai) と [Durable Objects](/docs/storage/durable-objects) をご覧ください。
+
+## ビルド時
+
+### `upwind build` が起動しない
+
+```text nocopy
+upwind: @stayingupwind/adapter is not installed in /home/you/app, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant
+```
+
+**原因。** `upwind build` はアダプターを使ってビルドするコマンドですが、アダプターがありません。**対処法。** `upwind` と同じ場所に開発依存関係としてインストールします。
+
+::pm{type="install" pkg="@stayingupwind/adapter" dev}
+
+``upwind: no `next` is installed in <directory> — `upwind build` builds the project's own Next.js, so install it there first`` と ``upwind: `upwind build` takes at most one directory, and was given <n>`` は[開発サーバー](#starting-the-dev-server)の対応するメッセージと同じ意味です。
+
+### パッチが Next.js のバージョンに対応していない
+
+```text nocopy
+PatchError: @stayingupwind/adapter: load-manifest could not patch /home/you/app/node_modules/next/dist/server/load-manifest.external.js: expected the manifest evaluation 1 time(s), found 0; this Next.js version is not supported
+```
+
+一般的な形式は次のとおりです。
+
+```text nocopy
+@stayingupwind/adapter: <patch> could not patch <file>: expected <what> <n> time(s), found <m>; this Next.js version is not supported
+@stayingupwind/adapter: <importer> requires <module>, which Next.js's require hook sends to <path>, and there is no such module; this Next.js version is not supported
+```
+
+**原因。** Next.js の Adapter API だけでは対応できない箇所は、アダプターが Next.js 自身の出力の一部を書き換えます。その際、書き換え対象に厳密な一致を求めます。使用中の Next.js は、アダプターより新しいリリース、canary、対応範囲外のバージョンなどで、アダプターが認識できるどのリリースとも構造が異なります。
+
+**最もよくあるのは Next.js 16.5 と Upwind 0.4.0 の組み合わせ**で、上記の `load-manifest` メッセージが表示されます。0.4.0 のアダプターは、ピア依存関係の範囲上は npm が 16.5 をインストールできますが、16.5 をビルドできません。`create-upwind` 0.4.0 で作成したプロジェクトは `^16.4.2` を指定するため 16.5 が入ります。
+
+**対処法。** 0.4.0 を使っている場合は、16.5 をビルドできる 0.5.0 に Upwind の全パッケージを更新します。[0.4.0 からのアップグレード](/docs/resources/release-status#upgrading-from-040)をご覧ください。それ以外は `>=16.2.0 <17` の範囲の Next.js を使います。範囲内でアダプターも最新版なら、Next.js のバージョンを添えて [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
+
+### Webpack
+
+```text nocopy
+@stayingupwind/adapter: no supported Turbopack or Webpack server runtime found
+@stayingupwind/adapter: found both Turbopack and Webpack server runtimes; clean the build output
+```
+
+**原因。** 1 つ目は、ビルド出力のうちアダプターが探す場所に、どちらのバンドラーのサーバーランタイムもなかった場合です。アダプターが認識しない Next.js で起こります。2 つ目は `.next/` に Turbopack と webpack のビルド出力が混在している場合です。**対処法。** 1 つ目は対応範囲内の Next.js を使い、2 つ目は `.next/` を削除して再ビルドします。サーバーレンダリングするルートの webpack ビルドは実験的機能です。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
+
+0.4.0 でサーバーレンダリングするルートを `next build --webpack` でビルドすると `only Turbopack builds are supported (no server runtime chunk found)` で失敗します。Turbopack でビルドするか、0.5.0 にアップグレードしてください。
+
+### Function を実行できない
+
+```text nocopy
+@stayingupwind/adapter: the app Function would not run:
+  - a use of node:vm survived bundling (<pattern>)
+  - <module> is imported but not known to be provided by the deployment runtime
+  - a load the bundler could not follow: <expression>
+```
+
+**原因。** バンドル後、アダプターは各 Function に Workers で失敗する処理が含まれないか検査します。動かないもののデプロイを防ぐため、その場合はビルドを拒否します。各行が 1 つの問題を示します。
+
+| 問題                                                                          | 意味                                                                                                  |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `a use of node:vm survived bundling`                                          | 実行時にコードをコンパイルする処理があります。Workers は実行時にコードを動的に評価しません            |
+| `a module-loader hook survived bundling`                                      | Node.js のモジュールローダーをフックする処理があります。Function にそのローダーはありません           |
+| `a chunk loader that resolves paths survived bundling`                        | パスを指定してディスクからチャンクを読むローダーがあります。Function にそのようなディスクはありません |
+| `<module> is imported but not known to be provided by the deployment runtime` | バンドルから除外され、Worker ランタイムでも提供されないモジュールです                                 |
+| `a load the bundler could not follow: <expression>`                           | 計算で決まる名前を `require()` に渡しているため、バンドラーが事前に解決できません                     |
+
+**対処法。** どの依存関係がそのコードを取り込むか特定し、置き換えるか利用を避けてください。常駐する Node.js サーバー向けのサーバー専用パッケージであることが多く、計算したパスでファイルを読み込む依存関係には、通常、静的インポートに切り替えるオプションがあります。
+
+### Function が大きすぎる
+
+```text nocopy
+@stayingupwind/adapter: the app server bundle is 70.1 MiB, over the 64.0 MiB limit; its largest modules are <module> (<size>), …
+```
+
+**原因。** アダプターは各 Function のバンドルを非圧縮で 64 MiB 以内に制限します。Cloudflare が明記する Worker のサイズ上限です。メッセージにはサイズの大きい順に上位 5 モジュールが表示されます。上記のサイズは一例です。
+
+`upwind build` や `upwind deploy` でビルドすると、まず[大きなプリレンダリング済みページを順に除外し](/docs/develop/large-apps#large-prerendered-pages)、それでも上限を超えた場合だけ失敗します。`UPWIND_UNSHIPPED_PRERENDER_BODIES=none` の場合は除外しません。
+
+**対処法。** 表示されたモジュールを調べます。誤ってサーバー側でインポートした大きな依存関係、バンドルに含まれるデータファイル、より軽量なエントリーポイントを持つライブラリーなどがないか確認してください。アプリ自体が大きい場合は、対応ホストで `functions.split` を使って[複数の Function に分割します](/docs/develop/large-apps)。
+
+### 設定ファイルのエラー
+
+Upwind は `next.config` の隣にある設定ファイルを 1 つ読みます。`upwind.config.ts`、`upwind.jsonc`、`upwind.json`、`vercel.json`（`crons` だけを読み取ります）の順で最初に見つかったファイルです。エラーはそのファイル名で始まります。
+
+| メッセージ                                                            | 原因と対処法                                                                                                                                                                               |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@stayingupwind/adapter: upwind.config.ts: expected a default export` | 設定を `export default { … }` として、または設定を返す関数としてデフォルトエクスポートします                                                                                               |
+| `@stayingupwind/adapter: upwind.config.ts: <Node.js's error>`         | Node.js 自身の型除去機能で読み込むため、型を取り除くだけで動く TypeScript が必要です。`enum`、名前空間、パラメータープロパティーは使えません。実行中に投げられたエラーもここに表示されます |
+| `@stayingupwind/adapter: upwind.json: <JSON.parse's error>`           | 有効な JSON ではありません。コメントや末尾のカンマを使うには `upwind.jsonc` にします                                                                                                       |
+| `@stayingupwind/adapter: upwind.jsonc: <error> at offset <n>; …`      | 指定された文字位置に構文エラーがあります                                                                                                                                                   |
+| `@stayingupwind/adapter: <file>: <path>: <problem>; …`                | 値の型か構造が違います。`crons.0.schedule` のようにパスで該当箇所が示されます                                                                                                              |
+
+未知のキーは無視され、エラーにはなりません。[設定](/docs/reference/configuration)をご覧ください。
+
+### cron ジョブのエラー
+
+| メッセージ                                                                                                                                       | 対処法                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid cron expression "<expression>": expected 5 fields, found <n>`                                                                           | 分、時、日、月、曜日の 5 フィールドを記述します。秒と年は含めません                                                                       |
+| `invalid cron expression "<expression>": expected printable ASCII with spaces between the fields`                                                | タブ、改行、ASCII 以外の文字を取り除きます                                                                                                |
+| `invalid cron expression "<expression>": <field>: <a>-<b> is outside <min>-<max>`                                                                | 各フィールドを範囲内に収めます。分は `0-59`、時は `0-23`、日は `1-31`、月は `1-12`、曜日は `0-6` です                                     |
+| `invalid cron expression "<expression>": <field>: "<text>" is not a number`, `… is not a value or a range`, `… is not a step`, `… is not a term` | 数値、`*`、範囲 `a-b`、間隔 `*/n` または `a-b/n`、リスト `a,b` を使います。`MON` や `JAN` などの名前、`@daily` などの省略記法は使えません |
+| `invalid cron expression "<expression>": <field>: the range <a>-<b> ends before it begins`                                                       | 小さい値から大きい値の順に書きます                                                                                                        |
+| `invalid cron expression "<expression>": day of month and day of week cannot both name days; one of them must be "*"`                            | 日と曜日のどちらか一方だけを絞り、もう一方は `*` にします                                                                                 |
+| `expected a path beginning with "/"`, `expected a path, not a protocol-relative URL`                                                             | cron ジョブの `path` には `/api/cron/daily` のような 512 文字以内のアプリ上のパスを指定します                                             |
+| `<path> is scheduled twice on "<schedule>"`                                                                                                      | 重複しているジョブを削除します                                                                                                            |
+
+プロジェクトで宣言できる cron ジョブは最大 100 件です。[スケジュール実行](/docs/storage/scheduled-work)をご覧ください。
+
+### その他のビルドエラー
+
+| メッセージ                                                                                                                                                                                                               | 原因と対処法                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| ``@stayingupwind/adapter: the build's output (`distDir`, <dir>) is outside the project (<project>); …``                                                                                                                  | `distDir` がプロジェクトディレクトリーの外にあります。内側に置いてください                               |
+| `@stayingupwind/adapter: the application reads <file>, which the app Function carries a module of its own under; rename the file`                                                                                        | アプリが読むファイルと Function 自身が持つモジュールのパスが同じです。ファイル名を変更します             |
+| `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`                                                                                                                                | `NEXT_DEPLOYMENT_ID` に別の値が設定されています。設定を解除するとアダプターが ID を生成します            |
+| `@stayingupwind/adapter: <option> names <file>, which is not there to bundle into the Function`                                                                                                                          | `cacheHandler` または `cacheHandlers` のエントリーが存在しないファイルを指定しています。パスを修正します |
+| トップレベルの `await` を使う ES モジュールとして書いたキャッシュハンドラーをバンドラーが拒否する                                                                                                                        | Function のバンドルは CommonJS です。`await` を関数内に移します                                          |
+| ``@stayingupwind/adapter: `workflow` <version> runs workflows on `node:vm`, which workerd does not implement; 5.0.0 is the first release with an engine that runs there (QuickJS). Upgrade `workflow` and build again.`` | Workflow SDK を 5.x 以降にアップグレードします                                                           |
+| ``@stayingupwind/adapter: this build carries the Workflow SDK's routes, but `workflow` cannot be resolved from <project>``                                                                                               | プロジェクトに `workflow` をインストールします                                                           |
+| `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got <n>`, `functions.split.maxCodeMiB must be more than 0, got <n>`                                                                  | 設定ファイル内の値を修正します                                                                           |
+| ``@stayingupwind/adapter: this Next.js has no `instrumentationClientInject`, which arrived in 16.3; …``                                                                                                                  | クライアント計装を挿入するホストには Next.js 16.3 以降が必要です。`next` をアップグレードします          |
+
+### ビルドが失敗しない警告
+
+アダプターが通常とは異なる処理を説明しています。一度は目を通しておきましょう。どれもビルドを止めることはありません。
+
+| 警告                                                                                                                                                      | 意味                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.`                                              | ローカルビルドでは毎回表示されます。`NEXT_DEPLOYMENT_ID` はホストが設定するため、自分で指定する必要はありません                                                           |
+| `@stayingupwind/adapter: Next.js <version> is older than <floor>, the first release with the newest Next.js security fixes that this adapter knows of. …` | `next` をアップグレードして再ビルドします。デプロイ先で動くのはインストールした Next.js です                                                                              |
+| `@stayingupwind/adapter: on the deprecated edge runtime: <routes>. …`                                                                                     | 該当ルートはエッジランタイムで動きます。ページはシェルの先行配信なしで全体を返します                                                                                      |
+| `@stayingupwind/adapter: Next.js <version> does not classify its prerenders, which Next.js 16.3 is the first to do. …`                                    | Next.js 16.2 では `/_next/static/immutable/*` が無効です。使うには 16.3 以降に更新します                                                                                  |
+| `@stayingupwind/adapter: this build configures its own cache handler: <handler>.`                                                                         | 独自の `cacheHandler` または `cacheHandlers` が Function にバンドルされ、各 isolate で動きます。[キャッシュ](/docs/concepts/caching)を参照                                |
+| `@stayingupwind/adapter: this build has the project's local storage in it, so its pages are rendered in one process. …`                                   | `upwind build` がローカルストレージを提供しているため、`experimental.cpus` を自分で指定しない限り 1 プロセスでプリレンダリングします                                      |
+| `@stayingupwind/adapter: <file> asks for functions.split, which this host does not offer: every route stays in one Function`                              | 分割の可否はホストが決めます。ビルドは 1 つの Function で引き続き機能します                                                                                               |
+| `@stayingupwind/adapter: this build uses the Workflow SDK (<package>), and the host named no World for it …`                                              | ワークフローの実行には状態を保存する World が必要です。ホストが指定するか、計装フックで `setWorld()` を使って設定します。どちらもなければ実行のたびに開始時点で失敗します |
+
+ビルドが成功すると最後に `@stayingupwind/adapter: wrote .arkor/bundle.json (<n> prerenders, <n> static files, <n> blobs)` のような行が表示されます。
+
+## Vercel 上での実行時
+
+```text nocopy
+upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.
+```
+
+**原因。** `upwind build` が Vercel 上で実行されました。ここでは Vercel がビルドを担当するため、アダプターを指定せず、Vercel 独自の出力が書き出されます。
+
+**対処法。** Vercel 上で `next.config` がアダプターを指定していなければ対応不要です。指定している場合（通常は `adapterPath` の行）は Upwind アダプターがビルドを引き継ぎ、Vercel がデプロイ対象を見つけられません。[Vercel へのデプロイ](/docs/deploy/vercel)のように `VERCEL` に応じた条件を付けてください。
+
+## リクエスト時
+
+| エラー                                                                                                                                                    | 原因と対処法                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `experimental.optimizeCss is not supported on this platform`                                                                                              | `experimental.optimizeCss` はビルド済みのスタイルシートをディスクから読みます。Function にはそのディスクがないため、初めて必要になるレンダリングで失敗します。無効にしてください                         |
+| `node:vm.<name> cannot run on workerd, which evaluates no code at run time; the Workflow SDK's workflows run on its QuickJS engine (WORKFLOW_VM=quickjs)` | Function 内で `node:vm` に到達した処理があります。Workflow SDK では QuickJS エンジンが Workers 上で動きます                                                                                              |
+| `upwind dev` では正常なページやルートがデプロイ先で `500` を返す                                                                                          | ホスト上の Function のログを確認します。書き込み可能なディスク、常駐プロセス、ネイティブモジュールに依存するコードは開発中に動いても Function では動きません。[ランタイム](/docs/develop/runtimes)を参照 |
+
+## プレビュー、デプロイ、起動
+
+0.4.0 では `upwind preview`、`deploy`、`deployments`、`rollback`、`destroy`、`start` がまだないため、実行前に失敗します。
+
+```text nocopy
+upwind: unknown command `deploy`; the commands are `dev` and `build`
+```
+
+Upwind の全パッケージを 0.5.0 にアップグレードしてください。これらのコマンドが出力するメッセージは次のとおりです。
+
+| メッセージ                                                                                                                | 原因と対処法                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``upwind: .arkor/bundle.json is not in <directory>; build the project first, with `upwind build` ``                       | `upwind preview` はビルド済みの内容を配信するだけです。先にビルドしてください                                                                                                                                 |
+| `upwind: something answers on port <port> already; serve on another with --port`                                          | `upwind preview` は自動で別のポートに移りません。`--port` を指定します                                                                                                                                        |
+| `upwind: a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`                                        | `CLOUDFLARE_API_TOKEN` を設定します。`rollback` と `destroy` でも文面は違いますが同じ意味のメッセージが出ます                                                                                                 |
+| ``upwind: --prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first`` | `--prebuilt` がデプロイするはずの以前の `--build-only` の結果がありません。先にビルドするか `--prebuilt` を外します                                                                                           |
+| ``.arkor/bundle.json is not in <directory>; build first (`upwind deploy --build-only`), or deploy without --prebuilt``    | `--prebuilt` は以前の `--build-only` の結果をデプロイします。先にビルドするか `--prebuilt` を外します                                                                                                         |
+| `--prebuilt deploys a build and --build-only stops before deploying; give one`                                            | どちらか一方だけを指定します                                                                                                                                                                                  |
+| `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`                 | どちらか一方だけを指定します                                                                                                                                                                                  |
+| `--keep takes a whole number from 0 to <max>, and was given <value>`                                                      | 値を修正します                                                                                                                                                                                                |
+| `--to takes a deployment's id, dpl_ and 21 more, and was given <value>`                                                   | `upwind deployments` に表示されるデプロイ ID を指定します                                                                                                                                                     |
+| ``no native artifact was found; run `upwind build --target=node` first``                                                  | `upwind start` は Node.js ビルドを配信します。先にビルドしてください                                                                                                                                          |
+| ``a native Node artifact is started with `upwind start`, not uploaded as Workers``                                        | `upwind deploy` は Workers ビルドをデプロイしますが、環境変数 `UPWIND_BUILD_TARGET=node` でネイティブビルドが指定されています。設定を解除してください。`--target=node` のビルドは `upwind start` で実行します |
+
+[プレビュー](/docs/deploy/preview)、[Cloudflare へのデプロイ](/docs/deploy/cloudflare)、[Node.js](/docs/deploy/node) をご覧ください。
+
+## まだ解決しない場合
+
+次の情報を添えて [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
+
+- `upwind --version` の出力と、`next` および全 `@stayingupwind/*` パッケージのバージョン
+- 実行したコマンドと、`upwind:` および `@stayingupwind/adapter:` の全行を含む出力の全文
+- 関係しそうなアプリの構成。ルーター、`runtime = 'edge'` のルート、独自のキャッシュハンドラー、モノレポ、pnpm 以外のパッケージマネージャーなど
+
+プロジェクトがまだ扱ったことのないビルドの報告は特に役立ちます。セキュリティー上の問題は[コントリビューション](/docs/resources/contributing#report-a-security-issue)に従って非公開で報告してください。
+
+## 関連ページ
+
+::::cards
+:::card{title="よくある質問" href="/docs/resources/faq"}
+使い始めによくある質問に簡潔に答えます。
+:::
+
+:::card{title="リリース状況" href="/docs/resources/release-status"}
+インストールしたバージョンに含まれるものを確認できます。
+:::
+
+:::card{title="開発サーバー" href="/docs/develop/dev-server"}
+`upwind dev` の動作とすべてのフラグを説明します。
+:::
+
+:::card{title="ビルド出力" href="/docs/concepts/build-output"}
+`.arkor/` の内容と、その理由を説明します。
+:::
+::::

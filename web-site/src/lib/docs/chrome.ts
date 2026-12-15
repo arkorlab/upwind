@@ -1,12 +1,11 @@
 import type { Locale } from '@/i18n/locales.ts';
 
-/**
- * Every word the documentation's frame puts on a screen: the header, the sidebar, the buttons. The
- * pages themselves are written in English; on the Japanese side the frame is Japanese and the page
- * says, once, that its text is not translated yet.
- */
+/** Labels for the documentation frame and the components embedded in a page. */
 export interface DocsChrome {
   readonly docs: string;
+  readonly site: string;
+  readonly table: string;
+  readonly details: string;
   readonly skipToContent: string;
   readonly home: string;
   readonly menu: string;
@@ -50,7 +49,7 @@ export interface DocsChrome {
   readonly showPrompt: string;
   readonly promptEyebrow: string;
   readonly promptDefaultDescription: string;
-  readonly untranslated: string;
+  readonly statusSeparator: string;
   readonly status: Record<string, { readonly label: string; readonly description: string }>;
   readonly callout: Record<'note' | 'tip' | 'caution' | 'danger', string>;
   readonly footer: string;
@@ -58,6 +57,9 @@ export interface DocsChrome {
 
 const en: DocsChrome = {
   docs: 'Docs',
+  site: 'Site',
+  table: 'Table',
+  details: 'Details',
   skipToContent: 'Skip to content',
   home: 'Upwind home',
   menu: 'Menu',
@@ -101,7 +103,7 @@ const en: DocsChrome = {
   promptEyebrow: 'Hand this to your coding agent',
   promptDefaultDescription:
     'Paste into Claude Code, Codex, Cursor or any coding agent working in your project.',
-  untranslated: 'This page has not been translated yet; its text is in English.',
+  statusSeparator: '.',
   status: {
     'next-release': {
       label: 'Next release',
@@ -123,6 +125,9 @@ const en: DocsChrome = {
 
 const ja: DocsChrome = {
   docs: 'ドキュメント',
+  site: 'サイト',
+  table: '表',
+  details: '詳細',
   skipToContent: '本文へスキップ',
   home: 'Upwind ホーム',
   menu: 'メニュー',
@@ -139,7 +144,7 @@ const ja: DocsChrome = {
   searchHint: 'タイトル・見出し・本文を検索します。↑ ↓ で移動、Enter で開きます。',
   closeSearch: '検索を閉じる',
   theme: 'ダークとライトを切り替える',
-  repository: 'GitHub',
+  repository: 'リポジトリー',
   previous: '前へ',
   next: '次へ',
   editPage: 'このページを編集',
@@ -158,7 +163,7 @@ const ja: DocsChrome = {
   openInClaude: 'Claude で開く',
   openInChatGpt: 'ChatGPT で開く',
   openInDescription: 'このページについて質問する',
-  llmsTxt: 'llms.txt',
+  llmsTxt: 'llms.ja.txt',
   llmsTxtDescription: 'エージェント向けの全ページ索引',
   copyPrompt: 'プロンプトをコピー',
   promptCopied: 'コピーしました',
@@ -166,12 +171,12 @@ const ja: DocsChrome = {
   promptEyebrow: 'コーディングエージェントに任せる',
   promptDefaultDescription:
     'Claude Code、Codex、Cursor など、プロジェクトで動いているコーディングエージェントに貼り付けてください。',
-  untranslated: 'このページはまだ翻訳されていません。本文は英語です。',
+  statusSeparator: '。',
   status: {
     'next-release': {
       label: '次のリリース',
       description:
-        'リポジトリにはあり、npm のリリース（Upwind 0.5.0）にはまだ含まれていません。次のリリースで入ります。',
+        'リポジトリーにはありますが、npm のリリース（Upwind 0.5.0）にはまだ含まれていません。次のリリースで利用できるようになります。',
     },
     experimental: {
       label: '実験的',

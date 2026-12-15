@@ -1,5 +1,8 @@
+import { defaultLocale, type Locale } from '@/i18n/locales.ts';
+import { SITE_URL } from '@/lib/site.ts';
+
 import { DOCS_NAV } from './nav.ts';
-import { docsMarkdownUrl } from './paths.ts';
+import { docsMarkdownUrl, llmsFullTxtPath } from './paths.ts';
 import { loadAllDocsPages } from './registry.ts';
 import type { DocsPage } from './types.ts';
 
@@ -8,53 +11,91 @@ import type { DocsPage } from './types.ts';
  * format llmstxt.org describes, and `/llms-full.txt`, every page's Markdown in one file.
  */
 
-const SUMMARY =
-  "Upwind is the open-source deployment adapter and runtime for Next.js: your own `next build`, through Next.js's official Adapter API, writes one deployment bundle (`.arkor/`) that runs on Cloudflare Workers, on a plain Node.js server, or on any host that implements the bundle's documented schema. No fork, no rewrite: the app stays plain Next.js.";
+const copy = {
+  en: {
+    title: 'Upwind documentation',
+    summary:
+      "Upwind is the open-source deployment adapter and runtime for Next.js: your own `next build`, through Next.js's official Adapter API, writes one deployment bundle (`.arkor/`) that runs on Cloudflare Workers, on a plain Node.js server, or on any host that implements the bundle's documented schema. No fork, no rewrite: the app stays plain Next.js.",
+    notes: [
+      'Every page below is plain Markdown; the same page with navigation is at the URL without `.md`.',
+      'Features marked "Next release" are in the repository but not in the npm release (Upwind 0.5.0) yet.',
+      'Commands use pnpm. With npm, Yarn or Bun, see the package-manager notes on each page.',
+    ],
+    nextRelease: ' (next release)',
+    optional: 'Optional',
+    fullLink: 'Every page in one file',
+    fullDescription: 'the whole documentation as one Markdown file.',
+  },
+  ja: {
+    title: 'Upwind ドキュメント',
+    summary:
+      'Upwind は Next.js 向けのオープンソースのデプロイアダプターとランタイムです。いつもの `next build` が Next.js 公式の Adapter API を通じて 1 つのデプロイ用バンドル（`.arkor/`）を生成します。Cloudflare Workers、通常の Node.js サーバー、または公開されているバンドルのスキーマを実装したホストで動作します。フォークも書き換えも不要で、アプリは通常の Next.js のままです。',
+    notes: [
+      '以下の各ページはプレーンな Markdown です。ナビゲーション付きで開くには、URL の `/docs/` を `/ja/docs/` に置き換え、末尾の `.ja.md` を外してください。概要は `/ja/docs` です。',
+      '「次のリリース」とある機能はリポジトリーにありますが、npm のリリース（Upwind 0.5.0）にはまだ含まれていません。',
+      'コマンド例は pnpm を使います。npm、Yarn、Bun を使う場合は各ページのパッケージマネージャーに関する注記をご覧ください。',
+    ],
+    nextRelease: '（次のリリース）',
+    optional: '補足',
+    fullLink: '全ページをまとめて読む',
+    fullDescription: 'ドキュメント全体を 1 つの Markdown ファイルにまとめています。',
+  },
+};
 
-const NOTES = [
-  'Every page below is plain Markdown; the same page with navigation is at the URL without `.md`.',
-  'Features marked "Next release" are in the repository but not in the npm release (Upwind 0.5.0) yet.',
-  'Commands use pnpm. With npm, Yarn or Bun, see the package-manager notes on each page.',
-];
-
-async function pagesBySlug(): Promise<Map<string, DocsPage>> {
-  const pages = await loadAllDocsPages();
+async function pagesBySlug(locale: Locale): Promise<Map<string, DocsPage>> {
+  const pages = await loadAllDocsPages(locale);
   return new Map(pages.map((page) => [page.slug, page]));
 }
 
-export async function llmsTxt(): Promise<string> {
-  const pages = await pagesBySlug();
-  const lines = ['# Upwind', '', `> ${SUMMARY}`, '', ...NOTES.map((note) => `- ${note}`), ''];
+export async function llmsTxt(locale: Locale = defaultLocale): Promise<string> {
+  const pages = await pagesBySlug(locale);
+  const text = copy[locale];
+  const lines = [
+    '# Upwind',
+    '',
+    `> ${text.summary}`,
+    '',
+    ...text.notes.map((note) => `- ${note}`),
+    '',
+  ];
   for (const group of DOCS_NAV) {
-    lines.push(`## ${group.title.en}`, '');
+    lines.push(`## ${group.title[locale]}`, '');
     for (const slug of group.pages) {
       const page = pages.get(slug);
       if (page !== undefined) {
-        const status = page.frontmatter.status === 'next-release' ? ' (next release)' : '';
+        const status = page.frontmatter.status === 'next-release' ? text.nextRelease : '';
         lines.push(
-          `- [${page.frontmatter.title}](${docsMarkdownUrl(slug)})${status}: ${page.frontmatter.description}`,
+          `- [${page.frontmatter.title}](${docsMarkdownUrl(slug, locale)})${status}: ${page.frontmatter.description}`,
         );
       }
     }
     lines.push('');
   }
   lines.push(
-    '## Optional',
+    `## ${text.optional}`,
     '',
-    `- [Every page in one file](https://www.stayingupwind.com/llms-full.txt): the whole documentation as one Markdown file.`,
+    `- [${text.fullLink}](${SITE_URL}${llmsFullTxtPath(locale)}): ${text.fullDescription}`,
     '',
   );
   return lines.join('\n');
 }
 
-export async function llmsFullTxt(): Promise<string> {
-  const pages = await pagesBySlug();
-  const parts = ['# Upwind documentation', '', `> ${SUMMARY}`, ''];
+export async function llmsFullTxt(locale: Locale = defaultLocale): Promise<string> {
+  const pages = await pagesBySlug(locale);
+  const text = copy[locale];
+  const parts = [`# ${text.title}`, '', `> ${text.summary}`, ''];
   for (const group of DOCS_NAV) {
     for (const slug of group.pages) {
       const page = pages.get(slug);
       if (page !== undefined) {
-        parts.push('---', '', `<!-- ${docsMarkdownUrl(slug)} -->`, '', page.markdown.trim(), '');
+        parts.push(
+          '---',
+          '',
+          `<!-- ${docsMarkdownUrl(slug, locale)} -->`,
+          '',
+          page.markdown.trim(),
+          '',
+        );
       }
     }
   }

@@ -1,0 +1,276 @@
+---
+title: ランタイムと互換性
+sidebar: ランタイム
+description: ビルド後のサーバーコードが動く環境（`nodejs_compat` を有効にした Cloudflare Workers）、インポート可能なもの、エッジランタイムと WebAssembly の扱い、デプロイ後の問題を事前に検出してビルドを止める検査を説明します。
+---
+
+Cloudflare にデプロイすると、アプリのサーバーコードは Node.js を離れて **Function** の中で動きます。これはアダプターが `next build` の出力から作る Cloudflare Worker で、Node.js 互換機能を有効にした Cloudflare の `workerd` ランタイム上で実行されます。ほとんどの Next.js アプリで違いは意識せずに済みます。このページでは、Function で使えるものと使えないもの、500 エラーになるコードをビルド時に見つける仕組みを紹介します。
+
+## 始める前に
+
+- [Upwind の仕組み](/docs/concepts/how-it-works)をまだ読んでいなければ、まずご覧ください。このページで扱う `app` Function と `middleware` Function について説明しています。
+- `upwind build` でビルドできるプロジェクトを用意してください。このページで紹介するチェックは、すべてビルドの最後に実行されます。
+
+:::prompt{title="アプリのランタイム互換性を確認する" description="Upwind プロジェクトで使っているコーディングエージェントに貼り付けてください。アプリをビルドし、アダプターの検査結果を読んで、Cloudflare Workers で実行できないものを報告します。"}
+この Next.js アプリのサーバーコードが Upwind の Cloudflare 上の Function で動くかを確認し、動かないものを報告してください。
+
+1. プロジェクトの `build` スクリプトを、既存のパッケージマネージャーで実行してください。`@stayingupwind/adapter: the app Function would not run:` または `@stayingupwind/adapter: the middleware Function would not run:` で始まるメッセージで失敗した場合、列挙された問題をすべて報告に転記してください。
+2. ビルドに成功したら `.arkor/dependencies.json` を開き、各 Function の非圧縮サイズ（MiB 単位、上限は 64 MiB）、サイズが大きい順に上位 5 パッケージ、`externals` の全エントリー、`dynamicRequires` の全エントリーを列挙してください。
+3. サーバーコード（`app/`、`pages/api/`、`proxy.ts`／`middleware.ts`、`instrumentation.ts` と、それらがインポートするコード）から `require('vm')`、`node:vm`、`eval(`、`new Function(`、`process.dlopen`、`.node` のインポート、`export const runtime = 'edge'` を探してください。
+4. 問題ごとに、原因のファイルとパッケージを示し、このページの対処方法を提案してください。ライブラリーの WebAssembly 版や純粋な JavaScript 版の利用、任意の読み込みを `try`／`catch` で囲む処理、リクエスト処理の外への移動、Node.js ターゲットの利用が候補です。
+
+報告だけを行い、コード、依存関係、設定は変更しないでください。
+:::
+
+## Workers ランタイム
+
+アダプターがビルドする Function（`app`、`middleware`、分割ビルドでの `app-2` 以降）はすべて同じ設定でアップロードされます。
+
+| 設定                           | 値           | 理由                                                                                                                                                                                                                                          |
+| ------------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 互換日付                       | `2026-09-15` | Cloudflare が既定値を変えてもデプロイの挙動が変わらないよう固定                                                                                                                                                                               |
+| `nodejs_compat`                | 有効         | Node.js 組み込みモジュール（`node:buffer`、`node:crypto`、`node:stream`、`node:async_hooks` など）と `process` を提供                                                                                                                         |
+| `global_fetch_strictly_public` | 有効         | 自分のホスト名への `fetch()` が `next start` と同様にフロントドアを経由してアプリに届く。無効だと Next.js 自身へのリクエスト（ページに転送する Server Action、リダイレクト後の RSC ペイロード）がゾーンのオリジンに届き、`522` で失敗するため |
+
+このフラグはゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。[Go ルートまたは Go プロキシー](/docs/develop/go)を提供する Function では `enable_request_signal` も、Go プロキシーではさらに `request_signal_passthrough` も有効になります。
+
+### ランタイムが提供するもの
+
+- **Web API**。`fetch`、`Request`、`Response`、`Headers`、`URL`、ストリーム、`crypto.subtle`、`TextEncoder`、`structuredClone`、`WebSocketPair`。
+- **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時には動作確認済みのものだけを許可します（[提供が確認できないインポート](#unknown-imports)を参照）。
+- **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
+- **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。
+- **`/bundle` のファイルシステム**。ここは `process.cwd()` でもあります。サーバーコードが `node:fs` で読み込むファイルのうち、`next build` がトレースしたものだけを保持します（後述）。読み取り専用のデータで、書き込めるディスクはありません。
+
+### ランタイムが提供しないもの
+
+- **ネイティブアドオン。** Worker は `.node` ファイルを `process.dlopen` で読み込めません。[Node.js のネイティブアドオン](#native-nodejs-addons)をご覧ください。
+- **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。バンドルに `vm` が残っているとビルドは失敗します。[ビルド時の検査](#the-build-time-audits)をご覧ください。
+- **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。[WebAssembly](#webassembly) をご覧ください。
+- **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。
+- **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
+
+### ライブラリーが参照するグローバル値
+
+1 つの isolate で多数のリクエストを同時に処理するため、ライブラリーがグローバルから読み取る次の 2 つの値は処理中のリクエストに応じて返します。
+
+| グローバル値                                      | 参照元                                                 | 内容                                                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `Symbol.for('@vercel/request-context')`           | `track()`（`@vercel/analytics/server` に含まれる関数） | リクエストのヘッダー、URL、`waitUntil`                                                                                                   |
+| `Symbol.for('__SENTRY_SAFE_RANDOM_ID_WRAPPER__')` | Sentry の Next.js SDK                                  | 乱数と時刻の読み取りを実行する仕組み。Next.js のプリレンダリング中でも読み取りだけをその外で実行し、プリレンダリングが中断されるのを回避 |
+
+## サーバーコードが読むファイル
+
+Function のコードはバンドル済みなので、`require` や `import` はファイルシステムにアクセスしません。一方、**データ**として `node:fs` 経由でファイルを読む場合はファイルシステムを使います。
+
+```ts title="app/terms/page.tsx"
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+export default function Terms() {
+  const text = readFileSync(path.join(process.cwd(), 'content/terms.md'), 'utf8');
+  return <article>{text}</article>;
+}
+```
+
+`next build` はこの読み取りをトレースし、`content/terms.md` をページのファイル一覧に追加します。アダプターはこのファイルを Function とともに `/bundle/content/terms.md` にアップロードします。ここは `process.cwd()` を起点とするパスです。`new URL('./data.json', import.meta.url)` で参照するファイルも同様に同梱されます。
+
+- **トレースされたファイルだけが同梱されます。** Next.js が静的に特定できないパスはトレースされません。`outputFileTracingIncludes` を `next.config` に指定して追加してください。
+- **コードファイルはデータとして同梱されません**（`.js`、`.ts`、`.mjs`、`.wasm`、`.node`、`.map` など）。パッケージ内のファイルと `next build` が生成したファイルも同様です。
+- **モジュール名とファイル名が衝突する場合**、ビルドは次のエラーで失敗します。`@stayingupwind/adapter: the application reads X, which the app Function carries a module of its own under; rename the file`
+
+### Function に同梱する型宣言
+
+Twoslash、ドキュメントのレンダラー、プレイグラウンドなど、応答時に TypeScript を実行するサーバーコードではリクエスト時に `.d.ts` ファイルが必要です。`outputFileTracingIncludes` でトレースした型宣言は、各パッケージのトレース済み `package.json` とともに、TypeScript が `/bundle` から検索するときの名前で同梱されます。
+
+```ts title="next.config.ts"
+const config: NextConfig = {
+  outputFileTracingIncludes: {
+    '/playground': [
+      './node_modules/@types/react/**/*.d.ts',
+      './node_modules/@types/react/package.json',
+    ],
+  },
+};
+```
+
+- **pnpm のリンクをたどります。** pnpm がストアに保存し `node_modules` にリンクするパッケージは `node_modules/<name>` に置きます。その依存関係は TypeScript が親ディレクトリーをたどって見つけられる位置に置きます。
+- **トレースに記載されたものだけを保持します。** トレースにないファイルは追加されません。
+- **仕様上の対象外。** npm でインストールしたパッケージは元のパスに残るため、入れ子のアプリ独自の `node_modules` には `/bundle` から到達できません。npm のエイリアス、リポジトリー外へのリンク、`typescript` 自体をインポートする同梱パッケージ、プロジェクトの型ルートから解決する `/// <reference types>`、再配置したパッケージの外へ向かう相対参照（`../shared/types.d.ts`）も対象外です。[アダプターの README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) に全 15 ケースを記載しています。
+
+## エッジランタイム
+
+Next.js は `export const runtime = 'edge'` を指定したルートと、非推奨の `middleware.ts` を Node.js ランタイムのルートとは別の方法でビルドします。アダプターはこれらを同じ Function の 2 つ目のバンドル `edge.cjs` にまとめ、`process.env.NEXT_RUNTIME` を `"edge"` に設定します。各エントリーのコードは、初めてそれを必要とするリクエストで評価されます。対象ルートがないデプロイには `edge.cjs` はありません。
+
+ビルド時には該当する全ルートが表示されます。
+
+```text nocopy
+@stayingupwind/adapter: on the deprecated edge runtime: /api/og, /legacy. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.
+```
+
+Next.js のエッジ用テンプレートの仕様により、次の動作になります。
+
+- **Partial Prerendering のシェルはありません。** エッジのページはリクエストごとに全体をレンダリングします。ビルド時に完了したプリレンダリング結果は引き続きビルド成果物から配信されます。
+- **ISR は使えません。** レスポンスキャッシュが動かないため、Next.js のエッジランタイムのドキュメントどおり、ルートセグメントの `revalidate` は参照されません。エッジルートでもキャッシュ対象の `fetch` はデータキャッシュを使います。
+- **`cacheComponents` と併用できません。** Next.js はセグメント設定の `runtime` を `cacheComponents` が有効な場合に拒否します。
+- **`proxy.ts` と `middleware.ts` は同じハンドラーを使います。** 違うのはコードの置き場所だけです。
+
+エッジコード内で `process` から Node.js 固有の値（`process.version`、`process.platform`）を読み取ると、Next.js のエッジサンドボックスと同じく `undefined` が返ります。このため `process.version` で分岐するコードはエッジ向けの処理を実行します。計算されたプロパティーでの読み取り（`process['version']`）では Function の値が見えます。
+
+新しいルートには既定の Node.js ランタイムをおすすめします。同じ Worker で動作し、シェル、ISR、キャッシュを利用できます。
+
+## WebAssembly
+
+`.wasm` ファイルをインポートすると独立したモジュールとして同梱され、Function をアップロードするときに Cloudflare がコンパイルします。
+
+```ts title="app/api/add/route.ts"
+import wasm from './add.wasm?module';
+
+export async function GET() {
+  const { exports } = await WebAssembly.instantiate(wasm);
+  return Response.json({ sum: (exports.add as (a: number, b: number) => number)(2, 3) });
+}
+```
+
+TypeScript は `.wasm` のインポートを認識せず、Next.js にも型宣言がないため、`next build` の型チェックで拒否されます。プロジェクトに一度だけ次の宣言を追加してください。
+
+```ts title="wasm.d.ts"
+declare module '*.wasm?module' {
+  const module: WebAssembly.Module;
+  export default module;
+}
+```
+
+- **アップロード時に 1 回だけコンパイルします。** ルートが待ち受けるのは作成済みの `WebAssembly.Module` です。リクエスト時に読み込みやコンパイルは発生せず、使わない WebAssembly のコストを負担することもありません。
+- **Turbopack がコンパイルする両方の形式を使えます。** `?module` を付けると `WebAssembly.Module` を取得し、通常のインポートではインスタンス化されます。Node.js ランタイムでもエッジランタイムでも同様です。
+- **モジュール名はハッシュで決まります**（`wasm/<sha256>.wasm`）。いくつのルートでインポートしても、同じファイルは 1 つのモジュールになります。
+- **トレースされるだけで読み込まれない `.wasm` は同梱されません。** `@vercel/og` は Next.js のメタデータをインポートする全ページのトレースに 1.4 MiB の WebAssembly を追加しますが、同梱されるのは画像を描画する場合だけです。
+
+`.wasm` のバイト列をデータとして同梱して `WebAssembly.compile()` を呼び出す方法は使えません。Workers はモジュールとしてアップロードされていない WebAssembly のコンパイルを拒否します。
+
+## Node.js のネイティブアドオン
+
+ビルドツールだけが使うネイティブパッケージ（CSS コンパイラーやビルド時の画像最適化ツール）は、Node.js のビルドプロセスで動き、Workers 側の対応は不要です。注意が必要なのは、**サーバーコードに残る**ネイティブパッケージです。Workers は `.node` アドオンを読み込めません。
+
+アダプターはネイティブモジュールの読み込みが残ることを検出すると、app Function を **Node Container** 用の成果物としてビルドします。独立したルートは Workers に残り、静的ファイルとプリレンダリング結果は引き続きエッジが配信します。
+
+Node Container 用の成果物には Containers を実行できるホストが必要で、`upwind` CLI からはまだデプロイできません。
+
+- `upwind deploy` は次のメッセージで拒否します。`Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
+- `upwind preview` は次のメッセージで拒否します。`app requires a native Node Container, which this local stack does not run`
+- `proxy.ts` または `middleware.ts` にネイティブアドオンがあると、ビルドは次のエラーで失敗します。`Native Node.js addons are unsupported in the middleware Function; automatic Container placement is limited to app Functions`
+
+判定は厳密です。`.node` の直接読み込み、既知のファイルを指定した `process.dlopen`、`bindings` と `node-gyp-build` のローダーを認識し、不明な動的読み込みは拒否します。成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0、ビルドマシンの Node.js は 24.22.1、24.22.3、26.13.0、26.13.1 に限られます。次のリリースで Next.js 16.5.1 と Node.js 24.24.0、26.15.0 が加わります。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
+
+**現時点でネイティブアドオンに依存するアプリには Node.js ターゲットを使ってください。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。この場合、ネイティブアドオンはサーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
+
+## ルートごとに必要な実行環境
+
+| ルートで使うもの                             | 実行環境                                                                                  |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 通常の Node.js ランタイム向けサーバーコード  | Workers                                                                                   |
+| `export const runtime = 'edge'`              | Workers の `edge.cjs` 内。全体をレンダリング                                              |
+| WebAssembly                                  | Workers                                                                                   |
+| WebSocket へのアップグレード                 | Workers。[WebSocket](/docs/develop/websockets) を参照                                     |
+| Rust または Go のルートハンドラー            | Workers の専用 Function。[Rust](/docs/develop/rust) と [Go](/docs/develop/go) を参照      |
+| Durable Object から使う Cloudflare Container | Workers から SDK 経由でコンテナーにアクセス。[コンテナー](/docs/storage/containers)を参照 |
+| リクエスト時のネイティブ `.node` アドオン    | Node.js ターゲット、または Containers に対応したホスト                                    |
+| `node:vm`、`eval`、`new Function`            | Workers では実行不可。コードを書き換えるか Node.js ターゲットを利用                       |
+
+## ビルド時の検査
+
+`next build` の後、アダプターは各 Function をバンドルして検査します。起動時やリクエスト時に Function が失敗する要因を検出すると、アップロード前に理由を示して**ビルドを失敗させます**。各 Function の全バンドル（`app.cjs`、`edge.cjs`）に同じルールを適用します。
+
+```text nocopy
+@stayingupwind/adapter: the app Function would not run:
+  - a use of node:vm survived bundling (/require\(["'`](?:node:)?vm["'`]\)/u)
+  - pg-native is imported but not known to be provided by the deployment runtime
+  - a load the bundler could not follow: node_modules/foo/index.js:12: require(name)
+```
+
+### サイズ上限
+
+| 対象                      | 上限                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| 1 つの Function（非圧縮） | **64 MiB**。Cloudflare の全プラン共通                                                  |
+| 圧縮後のサイズ            | 参考値のみ。Cloudflare は 2026-09-04 に圧縮後 3 MB（Free）と 10 MB（Paid）の上限を撤廃 |
+
+上限を超えるとビルドは失敗し、サイズの大きい順に 5 つのモジュールが表示されます。
+
+```text nocopy
+@stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app.cjs (52.0 MiB), …
+```
+
+上限を十分に下回る場合でも、バンドルを小さくする価値があります。isolate の起動時に全コードがコンパイルされ、その分だけ最初のリクエストが待たされるためです。サイズへの対処は[大規模なアプリ](/docs/develop/large-apps)をご覧ください。
+
+### 提供が確認できないインポート
+
+外部モジュールとして残すもの（バンドルせず実行時にインポートするもの）は、ランタイムが提供すると確認できている以下のモジュールに限られます。
+
+- **Node.js 組み込みモジュール**（`node:` の有無は問いません）。`assert`、`assert/strict`、`async_hooks`、`buffer`、`child_process`、`console`、`constants`、`crypto`、`dgram`、`diagnostics_channel`、`dns`、`events`、`fs`、`fs/promises`、`http`、`http2`、`https`、`inspector`、`module`、`net`、`os`、`path`、`path/posix`、`perf_hooks`、`punycode`、`querystring`、`readline`、`sqlite`、`stream`、`stream/promises`、`stream/web`、`string_decoder`、`timers`、`timers/promises`、`tls`、`tty`、`url`、`util`、`util/types`、`worker_threads`、`zlib`。
+- **Cloudflare のモジュール**。`cloudflare:email`、`cloudflare:node`、`cloudflare:sockets`、`cloudflare:workers`、`cloudflare:workflows`。
+
+それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。この一覧は、実際に使われる箇所で動作を確認できたものです。新たなインポートはリクエストが失敗する前にビルド時に確認できます。
+
+### `vm` とローダーフック
+
+次のものがバンドルに残ると、Function が起動または応答できないため、ビルド時に検出します。
+
+| 検出対象                                                 | メッセージ                               |
+| -------------------------------------------------------- | ---------------------------------------- |
+| `require("vm")`, `require("node:vm")`, `runInNewContext` | `a use of node:vm survived bundling`     |
+| `require-in-the-middle`, `import-in-the-middle`          | `a module-loader hook survived bundling` |
+
+対象はコードだけです。本文や例の中でこれらの名前に言及するページはビルドできます。0.5.0 以前では拒否されます。
+
+ローダーフックの多くは APM やトレース SDK の Node.js 自動計測に由来します。`instrumentation.ts` で手動設定かエッジ対応の設定を使ってください。[ログとエラー](/docs/develop/observability)をご覧ください。
+
+### バンドラーが追跡できない読み込み
+
+`require()` や `import()` で実行時に計算する名前はバンドルできないため、Function にそのモジュールが含まれません。通常は `a load the bundler could not follow: <file>:<line>: <code>` で失敗します。任意の依存関係を読み込むときのように `try`／`catch` の中にあれば、モジュールが存在しない場合の処理がすでにあるため、ビルドは記録だけして続行します。
+
+```ts
+let speedup: typeof import('fast-path') | undefined;
+try {
+  speedup = require('fast-path'); // 任意の依存関係。Function に含まれない場合も処理済み
+} catch {}
+```
+
+### 確認先
+
+`.arkor/dependencies.json` には各 Function の非圧縮と gzip 圧縮後のサイズ、同梱されたパッケージとファイルごとのバイト数、`externals`、`dynamicRequires`、`guardedRequires` が記録されます。レビューしやすく差分も追いやすい形式なので、依存関係による Function のサイズ増加をプルリクエストで確認できます。
+
+## バンドラー
+
+|                        | バンドラー                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------- |
+| `upwind dev`           | Turbopack                                                                             |
+| `upwind build`         | Turbopack                                                                             |
+| `next build --webpack` | Webpack。静的エクスポートと、Workers 上の Node.js ランタイムでの SSR と PPR（実験的） |
+
+`upwind build` は `--webpack` を受け付けません。webpack でビルドするには `adapterPath` を `next.config` に残し、`next build --webpack` を直接実行してください。
+
+## Next.js と Node.js のバージョン
+
+- **Next.js 16.2 以降の 16.x**（`>=16.2.0 <17`）。Adapter API は 16.2 で安定版になりました。配信できるものは [Next.js の対応状況](/docs/concepts/nextjs-support)をご覧ください。
+- **ビルドには Node.js 24 以降**（アダプターの指定は `>=24`、`upwind` CLI は `>=24.10`）。Node.js 26 でも動きます。Function が実行するのは手元の Node.js ではなく `workerd` です。
+
+## 関連ページ
+
+::::cards
+:::card{title="大規模なアプリ" href="/docs/develop/large-apps"}
+Function がサイズ上限を超えたときの対処方法。
+:::
+
+:::card{title="ビルド出力" href="/docs/concepts/build-output"}
+Function、`bundle.json`、`dependencies.json` の詳細。
+:::
+
+:::card{title="Node.js にデプロイする" href="/docs/deploy/node"}
+ネイティブアドオンと `vm` が使える通常の Node.js サーバー。
+:::
+
+:::card{title="ログとエラー" href="/docs/develop/observability"}
+計測コード、ソースマップ、Function のログ出力。
+:::
+::::

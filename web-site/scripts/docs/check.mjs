@@ -16,7 +16,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { compileDocsPage } from './compile.mjs';
+import { compileDocsPage, docsFile } from './compile.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CONTENT = path.join(ROOT, 'src/content/docs');
@@ -31,15 +31,6 @@ async function walk(directory) {
     }),
   );
   return files.flat();
-}
-
-function slugOf(file) {
-  return path
-    .relative(CONTENT, file)
-    .split(path.sep)
-    .join('/')
-    .replace(/\.md$/u, '')
-    .replace(/(?:^|\/)index$/u, '');
 }
 
 function quoted(source) {
@@ -62,15 +53,19 @@ const diagrams = new Set(
   ].map((match) => match[1]),
 );
 
-const pages = new Map();
+const pages = { en: new Map(), ja: new Map() };
 for (const file of files) {
-  const slug = slugOf(file);
+  const relative = path.relative(CONTENT, file).split(path.sep).join('/');
+  const { slug, locale, markdownUrl, original } = docsFile(relative, SITE_URL);
   const source = await readFile(file, 'utf8');
   try {
     const page = await compileDocsPage(source, {
       file: path.relative(ROOT, file),
       siteUrl: SITE_URL,
-      markdownUrl: `${SITE_URL}/docs/${slug === '' ? 'index' : slug}.md`,
+      markdownUrl,
+      locale,
+      englishSource:
+        locale === 'ja' ? await readFile(path.join(CONTENT, original), 'utf8') : undefined,
     });
     const ids = new Set();
     const collect = (node) => {
@@ -82,7 +77,7 @@ for (const file of files) {
       }
     };
     collect(page.tree);
-    pages.set(slug, { file, source, page, ids });
+    pages[locale].set(slug, { file, source, page, ids });
   } catch (error) {
     problem(error instanceof Error ? error.message : String(error));
   }
@@ -94,51 +89,59 @@ for (const file of files) {
   }
 }
 for (const slug of new Set([...registry, ...nav])) {
-  if (!files.some((file) => slugOf(file) === slug)) {
-    problem(`"${slug}" is named in registry.ts or nav.ts but has no file`);
+  const { en, ja } = pages;
+  if (!en.has(slug) || !ja.has(slug)) {
+    problem(`"${slug}" needs both an English page and its Japanese translation`);
+  } else if (en.get(slug).page.frontmatter.status !== ja.get(slug).page.frontmatter.status) {
+    problem(`"${slug}" has different release status across translations`);
   }
 }
 
-for (const [slug, { file, source, ids }] of pages) {
-  const relative = path.relative(ROOT, file);
-  const lines = source.split('\n');
-  lines.forEach((line, index) => {
-    for (const match of line.matchAll(/(?:\]\(|href=")(\/docs[^)"\s]*|#[^)"\s]+)/gu)) {
-      const target = match[1];
-      if (target.startsWith('#')) {
-        if (!ids.has(decodeURIComponent(target.slice(1)))) {
-          problem(`${relative}:${index + 1}: no heading "${target}" on this page`);
+function checkLinks(entries) {
+  for (const [slug, { file, source, ids }] of entries) {
+    const relative = path.relative(ROOT, file);
+    const lines = source.split('\n');
+    lines.forEach((line, index) => {
+      for (const match of line.matchAll(/(?:\]\(|href=")(\/docs[^)"\s]*|#[^)"\s]+)/gu)) {
+        const target = match[1];
+        if (target.startsWith('#')) {
+          if (!ids.has(decodeURIComponent(target.slice(1)))) {
+            problem(`${relative}:${index + 1}: no heading "${target}" on this page`);
+          }
+          continue;
         }
-        continue;
+        if (/\.md(?:#|$)/u.test(target)) {
+          continue;
+        }
+        const [pathname, fragment] = target.split('#');
+        const linked = pathname.replace(/^\/docs\/?/u, '').replace(/\/$/u, '');
+        const entry = entries.get(linked);
+        if (entry === undefined) {
+          problem(`${relative}:${index + 1}: no page at ${pathname}`);
+        } else if (
+          fragment !== undefined &&
+          fragment !== '' &&
+          !entry.ids.has(decodeURIComponent(fragment))
+        ) {
+          problem(`${relative}:${index + 1}: ${pathname} has no heading "#${fragment}"`);
+        }
       }
-      if (/\.md(?:#|$)/u.test(target)) {
-        continue;
+      for (const match of line.matchAll(/::diagram\{[^}]*name="([^"]*)"/gu)) {
+        if (!diagrams.has(match[1])) {
+          problem(
+            `${relative}:${index + 1}: no diagram named "${match[1]}" (there are: ${[...diagrams].join(', ')})`,
+          );
+        }
       }
-      const [pathname, fragment] = target.split('#');
-      const linked = pathname.replace(/^\/docs\/?/u, '').replace(/\/$/u, '');
-      const entry = pages.get(linked);
-      if (entry === undefined) {
-        problem(`${relative}:${index + 1}: no page at ${pathname}`);
-      } else if (
-        fragment !== undefined &&
-        fragment !== '' &&
-        !entry.ids.has(decodeURIComponent(fragment))
-      ) {
-        problem(`${relative}:${index + 1}: ${pathname} has no heading "#${fragment}"`);
-      }
+    });
+    if (slug !== '' && !source.includes('\n## ')) {
+      problem(`${relative}: has no ## heading`);
     }
-    for (const match of line.matchAll(/::diagram\{[^}]*name="([^"]*)"/gu)) {
-      if (!diagrams.has(match[1])) {
-        problem(
-          `${relative}:${index + 1}: no diagram named "${match[1]}" (there are: ${[...diagrams].join(', ')})`,
-        );
-      }
-    }
-  });
-  if (slug !== '' && !source.includes('\n## ')) {
-    problem(`${relative}: has no ## heading`);
   }
 }
+
+checkLinks(pages.en);
+checkLinks(pages.ja);
 
 if (problems.length > 0) {
   console.error(problems.map((message) => `✗ ${message}`).join('\n'));
