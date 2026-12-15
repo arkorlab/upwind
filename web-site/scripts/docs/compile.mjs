@@ -509,7 +509,12 @@ const KNOWN_DIRECTIVES = new Set([
 ]);
 
 /** Root-relative links to the docs, made absolute for a reader that is not on this site. */
-function absolutizeLinks(markdown, siteUrl, locale) {
+function absolutizeLinks(markdown, siteUrl, locale, pageUrl) {
+  // A stand-alone Markdown renderer derives IDs from the translated headings. Only the site
+  // assigns the original English IDs, so point Japanese fragment links at that page.
+  if (locale === 'ja') {
+    markdown = markdown.replaceAll(/\]\((#[^)\s]+)\)/gu, (_, id) => `](${pageUrl}${id})`);
+  }
   return markdown.replaceAll(/\]\((\/(?:docs|llms)[^)\s]*)\)/gu, (_, path) => {
     const prefix =
       locale === 'ja' && /^\/docs(?:[/?#]|$)/u.test(path) && !/\.md(?:[?#]|$)/u.test(path)
@@ -562,18 +567,19 @@ export function docsFile(relative, siteUrl) {
   const original = relative.replace(/^ja\//u, '');
   const slug = original.replace(/\.md$/u, '').replace(/(?:^|\/)index$/u, '');
   const filename = locale === 'ja' ? original.replace(/\.md$/u, '.ja.md') : original;
-  return { locale, original, slug, markdownUrl: `${siteUrl}/docs/${filename}` };
+  const pageUrl = `${siteUrl}${locale === 'ja' ? '/ja' : ''}/docs${slug === '' ? '' : `/${slug}`}`;
+  return { locale, original, slug, pageUrl, markdownUrl: `${siteUrl}/docs/${filename}` };
 }
 
 /**
  * Compile one page.
  *
  * @param {string} source The Markdown, frontmatter included.
- * @param {{ file: string, siteUrl: string, markdownUrl: string, locale?: 'en' | 'ja', englishSource?: string }} options
+ * @param {{ file: string, siteUrl: string, pageUrl: string, markdownUrl: string, locale?: 'en' | 'ja', englishSource?: string }} options
  */
 export async function compileDocsPage(
   source,
-  { file, siteUrl, markdownUrl, locale = 'en', englishSource },
+  { file, siteUrl, pageUrl, markdownUrl, locale = 'en', englishSource },
 ) {
   const labels = LABELS[locale];
   const processor = unified()
@@ -613,6 +619,7 @@ export async function compileDocsPage(
     [`# ${frontmatter.title}`, '', `> ${frontmatter.description}`, '', exportedBody, ''].join('\n'),
     siteUrl,
     locale,
+    pageUrl,
   );
 
   // Headings: ids, the table of contents, and the search sections.

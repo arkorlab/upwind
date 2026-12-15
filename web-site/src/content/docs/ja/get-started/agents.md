@@ -196,7 +196,7 @@ Markdown 版は `text/markdown` で配信され、ページの内容を省かず
 
 ### `/llms.ja.txt` と `/llms-full.ja.txt`
 
-- **[`/llms.ja.txt`](https://www.stayingupwind.com/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 3 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の「補足」セクションから全文ファイルに移動できます。
+- **[`/llms.ja.txt`](https://www.stayingupwind.com/llms.ja.txt)** は [llmstxt.org](https://llmstxt.org) 形式のドキュメント索引です。Upwind の概要と 3 つの注意事項に続き、サイドバーのグループごとに各ページの Markdown 版へのリンクと 1 行の説明を載せています。npm リリースにまだ含まれない機能のページには「次のリリース」が付きます。最後の `## Optional` セクションに全文ファイルへのリンクがあります。読み込める量が限られている場合、クライアントはこのセクションを省略できます。
 - **[`/llms-full.ja.txt`](https://www.stayingupwind.com/llms-full.ja.txt)** は全ページの Markdown をサイドバー順に 1 ファイルにまとめたものです。各ページは `---` の行と、Markdown 版のアドレスを示す HTML コメント `<!-- https://www.stayingupwind.com/docs/<slug>.ja.md -->` で始まります。
 
 必要なページをエージェント自身に探させるときは `/llms.ja.txt`、すべて一度に読ませるときは `/llms-full.ja.txt` を渡してください。英語版の索引と全文はそれぞれ `/llms.txt` と `/llms-full.txt` です。

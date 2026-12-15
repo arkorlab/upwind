@@ -56,17 +56,21 @@ const diagrams = new Set(
 const pages = { en: new Map(), ja: new Map() };
 for (const file of files) {
   const relative = path.relative(CONTENT, file).split(path.sep).join('/');
-  const { slug, locale, markdownUrl, original } = docsFile(relative, SITE_URL);
+  const { slug, locale, pageUrl, markdownUrl, original } = docsFile(relative, SITE_URL);
   const source = await readFile(file, 'utf8');
   try {
     const page = await compileDocsPage(source, {
       file: path.relative(ROOT, file),
       siteUrl: SITE_URL,
+      pageUrl,
       markdownUrl,
       locale,
       englishSource:
         locale === 'ja' ? await readFile(path.join(CONTENT, original), 'utf8') : undefined,
     });
+    if (locale === 'ja' && page.markdown.includes('](#')) {
+      problem(`${relative}: Japanese Markdown section links need the page URL`);
+    }
     const ids = new Set();
     const collect = (node) => {
       if (typeof node.properties?.id === 'string') {

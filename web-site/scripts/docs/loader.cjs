@@ -26,7 +26,7 @@ module.exports = function docsLoader(source) {
   const version = statSync(COMPILER).mtimeMs;
   import(`${pathToFileURL(COMPILER).href}?v=${version}`)
     .then(async ({ compileDocsPage, docsFile }) => {
-      const { slug, locale, original, markdownUrl } = docsFile(relative, options.siteUrl);
+      const { slug, locale, original, pageUrl, markdownUrl } = docsFile(relative, options.siteUrl);
       let englishSource;
       if (locale === 'ja') {
         const englishFile = path.join(options.contentDir, original);
@@ -36,6 +36,7 @@ module.exports = function docsLoader(source) {
       const page = await compileDocsPage(source, {
         file: `${options.repositoryPath}/${relative}`,
         siteUrl: options.siteUrl,
+        pageUrl,
         markdownUrl,
         locale,
         englishSource,

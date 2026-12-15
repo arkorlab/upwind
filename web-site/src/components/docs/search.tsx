@@ -209,7 +209,8 @@ export function DocsSearch({
             }}
             onKeyDown={(event) => {
               // Let the IME use the arrows and Enter to select and confirm a Japanese candidate.
-              if (event.nativeEvent.isComposing) {
+              // Safari can clear isComposing before delivering the confirmation key (229).
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
                 return;
               }
               if (event.key === 'ArrowDown') {

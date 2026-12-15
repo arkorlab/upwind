@@ -22,7 +22,6 @@ const copy = {
       'Commands use pnpm. With npm, Yarn or Bun, see the package-manager notes on each page.',
     ],
     nextRelease: ' (next release)',
-    optional: 'Optional',
     fullLink: 'Every page in one file',
     fullDescription: 'the whole documentation as one Markdown file.',
   },
@@ -36,7 +35,6 @@ const copy = {
       'コマンド例は pnpm を使います。npm、Yarn、Bun を使う場合は各ページのパッケージマネージャーに関する注記をご覧ください。',
     ],
     nextRelease: '（次のリリース）',
-    optional: '補足',
     fullLink: '全ページをまとめて読む',
     fullDescription: 'ドキュメント全体を 1 つの Markdown ファイルにまとめています。',
   },
@@ -72,7 +70,8 @@ export async function llmsTxt(locale: Locale = defaultLocale): Promise<string> {
     lines.push('');
   }
   lines.push(
-    `## ${text.optional}`,
+    // llmstxt.org reserves this exact heading for links a client may skip.
+    '## Optional',
     '',
     `- [${text.fullLink}](${SITE_URL}${llmsFullTxtPath(locale)}): ${text.fullDescription}`,
     '',
