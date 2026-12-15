@@ -16,6 +16,7 @@ import {
 const pool = `
 import { once } from 'node:events';
 import threads from 'node:worker_threads';
+import { existsSync } from 'node:fs';
 const worker = new threads.Worker('./worker.mjs', {
   env: { ...process.env, ${PRERENDER_WORKER_ENV}: '', TEST_POOL: process.argv[2] },
 });
@@ -25,8 +26,28 @@ const exit = once(worker, 'exit');
 const jest = process.argv[2] !== 'next';
 worker.postMessage(jest ? [2, false] : [2]);
 if (jest) setTimeout(() => worker.terminate(), 500).unref();
+// Next 16.4 starts the final static export without awaiting the first pool.
+if (process.argv[2] === 'jest') {
+  const next = new threads.Worker('./export.mjs', {
+    env: { ...process.env, ${PRERENDER_WORKER_ENV}: '' },
+  });
+  const [result] = await once(next, 'message');
+  await exit;
+  const ownsStorage = existsSync('.upwind/owners/' + process.pid);
+  const stopped = once(next, 'exit');
+  next.postMessage([2, false]);
+  await stopped;
+  if (result !== 'ready' || !ownsStorage) throw new Error('Overlapping storage owners');
+}
 await exit;
 console.log(value);
+`;
+
+const exporter = `
+import { parentPort } from 'node:worker_threads';
+import { existsSync } from 'node:fs';
+const kv = globalThis[Symbol.for('upwind.resources')].resources.UPWIND_KV.binding;
+parentPort.postMessage(existsSync('stopped') ? await kv.get('test') : 'overlap');
 `;
 
 const worker = `
@@ -59,6 +80,7 @@ describe.skipIf(process.env['UPWIND_BUN_INTEGRATION'] !== '1')('prerendering und
       try {
         await writeFile(path.join(cwd, 'pool.mjs'), pool);
         await writeFile(path.join(cwd, 'worker.mjs'), worker);
+        await writeFile(path.join(cwd, 'export.mjs'), exporter);
         const { stdout } = await promisify(execFile)(
           'bun',
           ['--preload', fileURLToPath(localResourcesEntry()), 'pool.mjs', kind],

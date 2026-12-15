@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { isMainThread, type MessagePort, workerData } from 'node:worker_threads';
 
 import { PRERENDER_WORKER_ENV, PROJECT_DIR_ENV } from './entry-path.ts';
@@ -14,6 +15,15 @@ if (isMainThread && process.versions['bun'] !== undefined) {
   process.env[PRERENDER_WORKER_ENV] !== undefined &&
   process.env['UPWIND_BUILD_TARGET'] !== 'node'
 ) {
+  const storagePort =
+    isMainThread || process.versions['bun'] === undefined
+      ? undefined
+      : (workerData as { upwindStorage: MessagePort }).upwindStorage;
+  if (storagePort !== undefined) {
+    // A queued worker can be shut down before it ever takes storage.
+    const command: unknown = (await once(storagePort, 'message'))[0];
+    if (command !== 'start') process.exit(0);
+  }
   const { getOrStartLocalResources } = await import('./shared.ts');
   const { installNextResourceCacheLoader } = await import('./next-cache-loader.ts');
   installNextResourceCacheLoader();
@@ -23,11 +33,10 @@ if (isMainThread && process.versions['bun'] !== undefined) {
     answersSignals: false,
     mode: 'production',
   });
-  if (!isMainThread && process.versions['bun'] !== undefined) {
+  if (storagePort !== undefined) {
     const { disposeOnWorkerEnd } = await import('./bun-workers.ts');
-    const { upwindStorage } = workerData as { upwindStorage: MessagePort };
     const { holdsLocalStorageClaim } = await import('./local.ts');
-    disposeOnWorkerEnd(upwindStorage, async () => {
+    disposeOnWorkerEnd(storagePort, async () => {
       try {
         await resources.dispose();
       } finally {

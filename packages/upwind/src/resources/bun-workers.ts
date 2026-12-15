@@ -51,6 +51,9 @@ function closeStorage(port: MessagePort): Promise<void> {
 
 /** Runs only in the short-lived Bun next build process for a project with local storage. */
 export function installBunResourcePreload(): void {
+  // Next 16.4 can start a final export pool before the previous one exits.
+  // A single worker per pool still shares the build PID across those pools.
+  const queue = new Set<MessagePort>();
   threads.Worker = class extends threads.Worker {
     readonly #storage?: MessagePort;
     #closing?: Promise<void>;
@@ -72,9 +75,17 @@ export function installBunResourcePreload(): void {
         transferList: [...(prepared?.transferList ?? []), port2],
       });
       this.#storage = port1;
+      queue.add(port1);
       this.once('exit', () => {
+        const [owner] = queue;
+        queue.delete(port1);
         port1.close();
+        if (owner === port1) {
+          const [next] = queue;
+          next?.postMessage('start');
+        }
       });
+      if (queue.size === 1) port1.postMessage('start');
     }
 
     async #end(
