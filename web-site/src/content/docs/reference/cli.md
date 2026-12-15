@@ -84,7 +84,7 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 

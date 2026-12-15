@@ -12,7 +12,7 @@ This guide creates a new Next.js 16 app with Upwind already wired in, runs it lo
 - **No account.** Creating, running and building an app calls no service and needs no credentials.
 
 :::prompt{title="Create an Upwind app and check it works" description="Paste into a coding agent in the folder where the new app should go."}
-Create a new Next.js app wired to Upwind 0.5.0 and check that it works.
+Create a new Next.js app wired to Upwind 0.6.0 and check that it works.
 
 1. Run `pnpm create upwind my-app` (use `npm create upwind@latest my-app`, `yarn create upwind my-app` or `bun create upwind my-app` if this machine uses another package manager). Node.js must be 24.10 or later; stop and tell me if it is not.
 2. Start the dev server with the `dev` script in the background, wait until `http://localhost:3000/__upwind/health` answers 200, then fetch `http://localhost:3000/` and confirm it answers 200. Stop the dev server.
@@ -37,7 +37,7 @@ Create a new Next.js app wired to Upwind 0.5.0 and check that it works.
    ```
 
    ```console nocopy
-     upwind 0.5.0 dev
+     upwind 0.6.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -114,8 +114,8 @@ my-app
 └── README.md
 ```
 
-- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.1` for `next` in 0.5.0.
-- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.5.0`), so what scaffolds the project and what runs it start out as the same release.
+- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.1` for `next` in 0.6.0.
+- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.6.0`), so what scaffolds the project and what runs it start out as the same release.
 - There is no ESLint, no `src/` directory and no component library.
 - There is no `start` script, on purpose: a Cloudflare deployment needs no server of yours. See [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script)
 

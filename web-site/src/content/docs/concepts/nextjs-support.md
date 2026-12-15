@@ -79,7 +79,7 @@ What each minor release changes for Upwind.
 - **Agent files.** From 16.4, Next.js no longer writes `CLAUDE.md`. `upwind dev` calls 16.4's own `syncAgentRulesForDev`, as `next dev` does: it writes the rules block only when an agent is running, and takes it out when `agentRules` is `false`.
 - **16.4.5** is the security floor, and was the only 16.x release of its fixes: none was made for 16.3 or 16.2. See [Security releases](#security-releases).
 - **16.4.2** keeps the Pages Router API template's route module private. The `external-pages-api-dist` patch handles that for a build whose `distDir` is outside the project directory.
-- **Native Functions**, which run a Function that needs a native Node.js addon as a Node.js container, accept only the published bytes of Next.js 16.4.3 to 16.4.6 and 16.5.0, and in the next release 16.5.1. Any other version is refused with `Unproved Next.js client manifest version or package identity; refusing native publication`.
+- **Native Functions**, which run a Function that needs a native Node.js addon as a Node.js container, accept only the published bytes of Next.js 16.4.3 to 16.4.6, 16.5.0 and 16.5.1. Any other version is refused with `Unproved Next.js client manifest version or package identity; refusing native publication`.
 
 ### 16.5
 
@@ -337,7 +337,7 @@ Upgrade this project's Next.js to the newest 16.x release and confirm that the U
 1. Find the package manager from the lockfile (pnpm-lock.yaml, package-lock.json, yarn.lock or bun.lock). Use it for every command.
 2. Record the current version: run `next --version` through the package manager, and note the `next` entry in package.json.
 3. Check that `upwind` and `@stayingupwind/adapter` are in devDependencies. Their supported range is `>=16.2.0 <17`. Do not install Next.js 17 or any canary.
-4. Install the newest 16.x: `next@16`. If `@stayingupwind/adapter` is 0.4.0, stop and tell me to upgrade Upwind first: 0.4.0 cannot build 16.5. If the build has Native Functions — a Function that loads a native Node.js addon — install only a version they accept: on 0.5.0, 16.4.3 to 16.4.6 or 16.5.0. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
+4. Install the newest 16.x: `next@16`. If `@stayingupwind/adapter` is 0.4.0, stop and tell me to upgrade Upwind first: 0.4.0 cannot build 16.5. If the build has Native Functions — a Function that loads a native Node.js addon — install only a version they accept: on 0.5.0, 16.4.3 to 16.4.6 or 16.5.0; on 0.6.0, 16.5.1 as well. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
 5. Run the project's build script (normally `upwind build`). It must finish without an error.
 6. In the build output, look for warnings that start with `@stayingupwind/adapter:`. Report any security-floor warning ("is older than … the first release with the newest Next.js security fixes") and any "does not classify its prerenders" warning.
 7. Run `jq -r .nextVersion .arkor/bundle.json` and confirm it prints the new version.

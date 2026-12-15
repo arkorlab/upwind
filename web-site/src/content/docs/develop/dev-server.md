@@ -35,7 +35,7 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -135,7 +135,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -164,7 +164,7 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
+  "upwind": "0.6.0",
   "next": "16.4.5",
   "ready": true,
   "address": "http://127.0.0.1:3000",

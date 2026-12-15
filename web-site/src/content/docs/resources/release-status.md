@@ -1,27 +1,27 @@
 ---
 title: Release status
-description: What is in the npm release, Upwind 0.5.0, what changed from 0.4.0 area by area, how versions work before 1.0, how a release is made and verified, and how to try `main` before the next one.
+description: What is in the npm release, Upwind 0.6.0, what changed from 0.5.0, what changed from 0.4.0 area by area, how versions work before 1.0, how a release is made and verified, and how to try `main` before the next one.
 ---
 
 Upwind is developed in the open on `main`, and released to npm from it. This page tells you what `npm install` gives you today, what changed from the release before it, and how to tell which version a project has, so you can tell whether a page, a README section or an agent's suggestion applies to it.
 
-Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What has landed on `main` since 0.5.0 is marked that way, and everything else this documentation describes is in 0.5.0.
+Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What lands on `main` after 0.6.0 is marked that way until the release that ships it, and everything else this documentation describes is in 0.6.0.
 
 ## The current release
 
 | Package                  | npm version | Published  |
 | ------------------------ | ----------- | ---------- |
-| `upwind`                 | `0.5.0`     | 2026-12-10 |
-| `create-upwind`          | `0.5.0`     | 2026-12-10 |
-| `@stayingupwind/adapter` | `0.5.0`     | 2026-12-10 |
-| `@stayingupwind/runtime` | `0.5.0`     | 2026-12-10 |
-| `@stayingupwind/core`    | `0.5.0`     | 2026-12-10 |
-| `@stayingupwind/sdk`     | `0.5.0`     | 2026-12-10 |
-| `@stayingupwind/auth`    | `0.5.0`     | 2026-12-10 |
+| `upwind`                 | `0.6.0`     | 2026-12-14 |
+| `create-upwind`          | `0.6.0`     | 2026-12-14 |
+| `@stayingupwind/adapter` | `0.6.0`     | 2026-12-14 |
+| `@stayingupwind/runtime` | `0.6.0`     | 2026-12-14 |
+| `@stayingupwind/core`    | `0.6.0`     | 2026-12-14 |
+| `@stayingupwind/sdk`     | `0.6.0`     | 2026-12-14 |
+| `@stayingupwind/auth`    | `0.6.0`     | 2026-12-14 |
 
 Five more packages live in the repository and are **not published**: `@stayingupwind/cache`, `@stayingupwind/deploy`, `@stayingupwind/edge`, `@stayingupwind/host` and `@stayingupwind/local`. Their manifests say `private`, and a release leaves them out until each is ready to be published for the first time. The `upwind` CLI bundles what it needs of them, so `upwind preview` and `upwind deploy` will not ask you to install them. See [Packages](/docs/reference/packages) for what each one does.
 
-The version in the repository's `package.json` files reads `0.5.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
+The version in the repository's `package.json` files reads `0.6.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
 
 ## Check what you have
 
@@ -29,18 +29,18 @@ Ask the CLI:
 
 ::pm{type="exec" cmd="upwind --version"}
 
-It prints the bare version, `0.5.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
+It prints the bare version, `0.6.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
+  "upwind": "0.6.0",
   "next": "16.5.1",
   ...
 }
 ```
 
-`upwind --help` lists the commands your version has: all eight on 0.5.0, and on 0.4.0 only two, `upwind dev [directory]` and `upwind build [directory]`.
+`upwind --help` lists the commands your version has: all eight on 0.5.0 and later, and on 0.4.0 only two, `upwind dev [directory]` and `upwind build [directory]`.
 
 :::prompt{title="Check this project against Upwind's release status" description="An agent reads the installed versions and tells you what in the project, or in a plan, needs a newer Upwind than it has."}
 This Next.js project uses Upwind. Find out which Upwind features it can use with what it has installed.
@@ -48,15 +48,34 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 1. Read the installed versions of `upwind`, `@stayingupwind/adapter`, and, if present, `@stayingupwind/sdk` and `@stayingupwind/auth`, from their `package.json` under `node_modules` (not the ranges in the project's package.json). Also run `upwind --version` with this project's package manager (for example `pnpm exec upwind --version` or `npx upwind --version`).
 2. Report whether these packages are all on the same version. If they are not, say which differ.
 3. If the installed version is older than 0.5.0, search the project for anything that needs 0.5.0: scripts in package.json that run `upwind preview`, `upwind deploy`, `upwind deployments`, `upwind rollback`, `upwind destroy`, `upwind start` or `upwind build --target=node`; imports of `@stayingupwind/sdk/workflow`, `/service`, `/logs`, `/errors` or `/websocket`, or of `upwind/websocket-dev` or `@stayingupwind/adapter/project-config`; a `deploy` section in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`; `app/**/route.rs`, `app/**/route.go` or `proxy.go` files.
-   Whatever the installed version, also search for what no release has yet, which this documentation marks "Next release": an import of `setErrorFilter` from `@stayingupwind/sdk/errors`, or `captureException` called with a second argument or from server code.
-4. For each finding, say what it is, where it is, and whether it needs Upwind 0.5.0 or the next release.
+   If it is older than 0.6.0, also search for what 0.6.0 added: an import of `setErrorFilter` from `@stayingupwind/sdk/errors`, or `captureException` called with a second argument or from server code. And look for rewrites to another origin, in `next.config`, `proxy.ts` or `middleware.ts`: from 0.6.0 such a page keeps the target's own headers where the app names the same ones, so say which rewritten pages rely on the app's own `Content-Security-Policy` or `X-Frame-Options`.
+4. For each finding, say what it is, where it is, and whether it needs Upwind 0.5.0 or 0.6.0.
 
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::
 
+## What changed from 0.5.0
+
+0.6.0 keeps 0.5.0's bundle versions and manifest schema, so a host that serves 0.5.0's output can serve 0.6.0's. The external-rewrite change below also needs an edge that reads `x-arkor-proxied-answer`: `upwind deploy` and `upwind preview` 0.6.0 bring one, and an edge built from 0.5.0 keeps 0.5.0's behaviour. Upgrade every Upwind package together, as [Versioning](#versioning) says, and build again.
+
+### Read this before you upgrade
+
+**An external rewrite now sends the target's own headers where your app and the target both name one**, as `next start` does. A header from a `headers()` rule or from `proxy.ts` is sent only where the target names none. Up to 0.5.0, your app's header replaced the target's. If a rewritten page relied on your app's `Content-Security-Policy` or `X-Frame-Options`, fetch the target in a Route Handler and set the headers there, forwarding the cookies a session needs; [Headers on an external rewrite](/docs/concepts/requests#headers-on-an-external-rewrite) shows how.
+
+### Also in 0.6.0
+
+| Area             | What changed                                                                                                                                                                                                                                                                                   |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Building         | The audit reads a Function's code, not its text, so a page that names `require("vm")` or `runInNewContext` builds. Over 64 MiB, the build leaves page bodies out largest first, from 16 KiB, as many as it takes — [Large prerendered pages](/docs/develop/large-apps#large-prerendered-pages) |
+| Local runtime    | Miniflare 5.20261208.1, whose `ws` is 8.23.1. 0.5.0's Miniflare pins 8.21.0, which has a high-severity advisory                                                                                                                                                                                |
+| Errors           | `captureException(error, { tags })` from browser or server code, and `setErrorFilter` — [Logs and errors](/docs/develop/observability#report-caught-exceptions)                                                                                                                                |
+| Routing          | A Proxy's `Link` ahead of the page's own preloads, a middleware's `Link` in place of a rule's, your app's own `x-next-*` request headers passed on, `/_next/image` under `images.path`, and `htmlLimitedBots` judged in any case and at any length                                             |
+| Native Functions | Next.js 16.5.1, and Node.js 24.24.0 and 26.15.0                                                                                                                                                                                                                                                |
+| For hosts        | `classInstrumentationModules`, `unshippedPrerenderBodies.limitBytes` and `UPWIND_FUNCTION_LIMIT_BYTES`, and the `x-arkor-proxied-answer` header — [Adapter](/docs/reference/adapter), [Protocol](/docs/reference/protocol)                                                                     |
+
 ## What changed from 0.4.0
 
-Each table below is one area. **0.4.0** is the release before this one. **0.5.0** is what npm serves today. Read them before you upgrade a project from 0.4.0, together with [Upgrading from 0.4.0](#upgrading-from-040) below.
+Each table below is one area. **0.4.0** is two releases back, and **0.5.0** is what the release after it changed; what the 0.5.0 column says holds for 0.6.0 too — except that `create-upwind` 0.6.0 writes `^0.6.0`, and where [What changed from 0.5.0](#what-changed-from-050) says otherwise. Read them before you upgrade a project from 0.4.0, together with [Upgrading from 0.4.0](#upgrading-from-040) below.
 
 ### Commands
 
@@ -232,7 +251,7 @@ The bundle's own version is what a host reads to know the shape it is serving; s
 
   The version numbers here are an example.
 
-`create-upwind` writes `upwind` and `@stayingupwind/adapter` with caret ranges of its own version, `^0.5.0`. Before 1.0, npm reads `^0.5.0` as `>=0.5.0 <0.6.0`, so an install never moves a project to the next minor version on its own; you upgrade on purpose. When you do, upgrade every `upwind` and `@stayingupwind/*` package in the project together:
+`create-upwind` writes `upwind` and `@stayingupwind/adapter` with caret ranges of its own version, `^0.6.0`. Before 1.0, npm reads `^0.6.0` as `>=0.6.0 <0.7.0`, so an install never moves a project to the next minor version on its own; you upgrade on purpose. When you do, upgrade every `upwind` and `@stayingupwind/*` package in the project together:
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 
@@ -258,8 +277,8 @@ Releases are made by maintainers, and every step is in the repository: [`CONTRIB
 2. **A maintainer pushes a signed tag** named `v` and the version, from `main`:
 
    ```sh
-   git tag -s v0.5.0 -m v0.5.0
-   git push origin v0.5.0
+   git tag -s v0.6.0 -m v0.6.0
+   git push origin v0.6.0
    ```
 
 3. **The workflow verifies the tag.** It refuses a tag that is not signed by a key in [`.github/release-signers.asc`](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc), that does not stand on `main`, or that names a version the packages do not. It also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes.

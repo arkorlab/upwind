@@ -28,7 +28,7 @@ A new app made with `create-upwind` already has `upwind` and `@stayingupwind/ada
 
 ## Versions
 
-Every package is at **0.5.0**. Versions move in lockstep: one pull request bumps every package to the same version, and one signed tag, `v` and that version, on `main` releases them all, published through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
+Every package is at **0.6.0**. Versions move in lockstep: one pull request bumps every package to the same version, and one signed tag, `v` and that version, on `main` releases them all, published through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
 
 A private package is left out of a release until it is ready to be published for the first time.
 

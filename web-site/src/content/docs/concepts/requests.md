@@ -172,7 +172,7 @@ Next.js forwards an action to the page that has it, and fetches the RSC payload 
 - **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. The edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
 - **A static export** follows no rewrites, as under Next.js.
 
-### Headers on an external rewrite :badge[Next release]{tone="next"}
+### Headers on an external rewrite
 
 A rewrite to another origin sends that origin's answer from your app's own address. When the target and your app both name a header, the target's is sent. That includes security headers such as `Content-Security-Policy` and `X-Frame-Options`. A header from a `headers()` rule or from your `proxy.ts` is sent only where the target names none. Cookies from both sides are sent.
 
@@ -199,7 +199,7 @@ export async function GET() {
 }
 ```
 
-Build a new `Response`, as here: returning what `fetch` gave you passes the target's headers on. The answer is now your app's own, so a `headers()` rule or a `proxy.ts` header of the same name replaces the one the handler set.
+The handler above sends the target none of the visitor's cookies and passes on none it sets: if the page needs a session, forward the `Cookie` header in the `fetch` and copy each `Set-Cookie` onto the answer. Build a new `Response`, as here: returning what `fetch` gave you passes the target's headers on. The answer is now your app's own, so a `headers()` rule or a `proxy.ts` header of the same name replaces the one the handler set.
 
 Up to 0.5.0, the runtime does the reverse on an external rewrite: your app's header replaces the target's.
 
@@ -237,7 +237,7 @@ Every header between the edge and a Function starts with `x-arkor-`. The runtime
 | `x-arkor-function`                                                                           | app → edge        | With `421`: the Function that holds the route                         |
 | `x-arkor-ip-country`                                                                         | edge → app        | The visitor's country, left for your app to read                      |
 
-There are also `x-arkor-capture` and the `x-arkor-header-rules-*` headers, and, in the next release, `x-arkor-proxied-answer`. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
+There are also `x-arkor-capture` and the `x-arkor-header-rules-*` headers, and `x-arkor-proxied-answer`. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
 
 ## Related
 

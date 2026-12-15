@@ -45,7 +45,7 @@ Next.js を Vercel にデプロイすると、何もしなくても動きます�
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.5.0** で、`upwind dev`、`build`、`preview`、`deploy`、`deployments`、`rollback`、`destroy`、`start` の 8 つのコマンドがすべて使えます。各リリースの内容と 1.0 までのバージョンの扱いは、[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)に記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
+> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.6.0** で、`upwind dev`、`build`、`preview`、`deploy`、`deployments`、`rollback`、`destroy`、`start` の 8 つのコマンドがすべて使えます。各リリースの内容と 1.0 までのバージョンの扱いは、[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)に記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## 仕組み
 
