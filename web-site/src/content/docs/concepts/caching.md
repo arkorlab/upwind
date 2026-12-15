@@ -122,6 +122,8 @@ Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout
 
 An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
 
+The edge checks for new invalidations behind a request, not before its first byte: an isolate looks at most every 250 ms, and what it learns applies once the look lands, which may be after the request that began it has been answered. So for a few seconds after an invalidation, a request that reaches an isolate that has not looked since may still be answered with the page as it was. A client that needs its own write back at once should take it from the response of the Server Action that made it, which is never answered from before it.
+
 An invalidation that takes effect at once is also listed on the response, in `x-arkor-invalidated-tags`, so the edge stops serving what it holds before the caller reloads. The response waits until the host has recorded the invalidation, for at most two seconds.
 
 ### Limits
