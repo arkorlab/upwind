@@ -82,7 +82,9 @@ document from `GET /wind`, and the time zone the browser reports. The relay refu
 country again on every request.
 
 **Unset, it measures nothing.** It needs two variables at build time — `NEXT_PUBLIC_*` values are
-written into the code by `next build` — on Arkor and on Vercel alike:
+written into the code by `next build` — on the host that serves `www.stayingupwind.com`, which is
+Arkor. A build anywhere else, such as Vercel's of the same commit, needs neither: without them it
+measures nothing, and with them its visitors would only be marked as internal traffic.
 
 | Variable                            | Value                                                                  |
 | ----------------------------------- | ---------------------------------------------------------------------- |
