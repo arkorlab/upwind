@@ -1,0 +1,200 @@
+/**
+ * Who this site does not measure: a visitor in the European Union, or anywhere whose law holds
+ * analytics to the same rule as the Union's.
+ *
+ * The site asks nobody for consent — there is no banner — so a visitor whose law would require one
+ * is not measured at all: the analytics library is never downloaded, no request goes to PostHog,
+ * and nothing is written to the browser. That is a stronger promise than PostHog's own opt-out,
+ * which still loads the library and still asks for feature flags (`/docs/privacy/data-collection`,
+ * "Opting out doesn't affect: Feature flags").
+ *
+ * Two signals decide it, and either one is enough to leave a visitor out:
+ *
+ * - **The country the host observed** for the request (`visitorCountry`), which is where the
+ *   visitor's connection comes from. The site asks for it once per document (`app/wind/route.ts`),
+ *   and the relay refuses an excluded country again on every request it would forward.
+ * - **The time zone the browser reports** (`timeZoneExcluded`), which is where the visitor's
+ *   device says it is. It covers what the first cannot see: a host that names no country (local
+ *   development, a host that is neither Arkor nor Vercel), and a visitor in the Union whose
+ *   connection leaves from somewhere else.
+ *
+ * Both lists are exact rather than `Europe/*`: Türkiye, Ukraine, Serbia and the other European
+ * countries outside these regimes are measured like anywhere else.
+ */
+
+/**
+ * ISO 3166-1 alpha-2, as Cloudflare and Vercel spell a country.
+ *
+ * - The 27 member states of the Union, and the outermost regions of it that carry codes of their
+ *   own (French Guiana, Guadeloupe, Martinique, Réunion, Mayotte, Saint-Martin, Åland).
+ * - The rest of the European Economic Area, where the GDPR applies as it does in the Union.
+ * - The United Kingdom and its Crown Dependencies and Gibraltar (the UK GDPR and the laws modelled
+ *   on it), and Switzerland (the revised Federal Act on Data Protection).
+ * - `T1`, Cloudflare's code for a Tor exit: a connection that could come from anywhere, the Union
+ *   included.
+ */
+const EXCLUDED_COUNTRIES: ReadonlySet<string> = new Set([
+  // European Union
+  'AT',
+  'BE',
+  'BG',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IT',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+  // …its outermost regions and autonomous parts with codes of their own
+  'AX',
+  'GF',
+  'GP',
+  'MF',
+  'MQ',
+  'RE',
+  'YT',
+  // European Economic Area
+  'IS',
+  'LI',
+  'NO',
+  // The United Kingdom, its Crown Dependencies and Gibraltar; Switzerland
+  'GB',
+  'GG',
+  'GI',
+  'IM',
+  'JE',
+  'CH',
+  // A Tor exit
+  'T1',
+]);
+
+/**
+ * The IANA time zones of the same places, with the older names a browser may still report.
+ *
+ * A browser reports one name for a zone, but which one depends on its copy of the time zone
+ * database: `Europe/Amsterdam` and `Europe/Brussels` are one zone in IANA's current data and two in
+ * CLDR's. Every spelling is listed, so neither answer slips through.
+ */
+const EXCLUDED_TIME_ZONES: ReadonlySet<string> = new Set([
+  // European Union
+  'Europe/Amsterdam',
+  'Europe/Athens',
+  'Europe/Berlin',
+  'Europe/Bratislava',
+  'Europe/Brussels',
+  'Europe/Bucharest',
+  'Europe/Budapest',
+  'Europe/Busingen',
+  'Europe/Copenhagen',
+  'Europe/Dublin',
+  'Europe/Helsinki',
+  'Europe/Lisbon',
+  'Europe/Ljubljana',
+  'Europe/Luxembourg',
+  'Europe/Madrid',
+  'Europe/Malta',
+  'Europe/Mariehamn',
+  'Europe/Nicosia',
+  'Europe/Paris',
+  'Europe/Prague',
+  'Europe/Riga',
+  'Europe/Rome',
+  'Europe/Sofia',
+  'Europe/Stockholm',
+  'Europe/Tallinn',
+  'Europe/Vienna',
+  'Europe/Vilnius',
+  'Europe/Warsaw',
+  'Europe/Zagreb',
+  'Africa/Ceuta',
+  'Asia/Famagusta',
+  'Asia/Nicosia',
+  'Atlantic/Azores',
+  'Atlantic/Canary',
+  'Atlantic/Madeira',
+  // …its outermost regions
+  'America/Cayenne',
+  'America/Guadeloupe',
+  'America/Marigot',
+  'America/Martinique',
+  'Indian/Mayotte',
+  'Indian/Reunion',
+  // European Economic Area
+  'Arctic/Longyearbyen',
+  'Atlantic/Reykjavik',
+  'Europe/Oslo',
+  'Europe/Vaduz',
+  // The United Kingdom, its Crown Dependencies and Gibraltar; Switzerland
+  'Europe/Belfast',
+  'Europe/Gibraltar',
+  'Europe/Guernsey',
+  'Europe/Isle_of_Man',
+  'Europe/Jersey',
+  'Europe/London',
+  'Europe/Zurich',
+  // Old names the database still carries for the same places
+  'CET',
+  'EET',
+  'Eire',
+  'GB',
+  'GB-Eire',
+  'Iceland',
+  'MET',
+  'Poland',
+  'Portugal',
+  'WET',
+]);
+
+/**
+ * The headers a host writes the visitor's country in, most specific first.
+ *
+ * - `x-arkor-ip-country` is Arkor's: its edge reads Cloudflare's `request.cf.country`, takes every
+ *   `x-arkor-*` and `cf-*` header a client sent off the request, and writes this one itself.
+ * - `x-vercel-ip-country` is Vercel's, which builds this site from the same commit.
+ * - `cf-ipcountry` is Cloudflare's own, for this site behind Cloudflare without Arkor in front.
+ */
+const COUNTRY_HEADERS = ['x-arkor-ip-country', 'x-vercel-ip-country', 'cf-ipcountry'] as const;
+
+/** What the host's country says about a visitor. */
+export type RegionVerdict = 'measure' | 'exclude' | 'unknown';
+
+/** The visitor's country as the host observed it, or `undefined` when it named none it knew. */
+export function visitorCountry(headers: Headers): string | undefined {
+  for (const name of COUNTRY_HEADERS) {
+    const value = headers.get(name)?.trim().toUpperCase();
+    // `XX` is Cloudflare's "no country": as good as no header at all.
+    if (value !== undefined && /^[A-Z][A-Z0-9]$/u.test(value) && value !== 'XX') {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+export function verdictForCountry(country: string | undefined): RegionVerdict {
+  if (country === undefined) {
+    return 'unknown';
+  }
+  return EXCLUDED_COUNTRIES.has(country) ? 'exclude' : 'measure';
+}
+
+/** Whether a browser's reported time zone places it where this site does not measure. */
+export function timeZoneExcluded(timeZone: string | undefined): boolean {
+  return timeZone !== undefined && EXCLUDED_TIME_ZONES.has(timeZone);
+}

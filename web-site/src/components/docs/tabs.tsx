@@ -11,6 +11,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { track } from '@/lib/analytics/client.ts';
+
 import { cx } from './cx.ts';
 
 /**
@@ -76,7 +78,15 @@ export function DocsTabs({
   const active = synced !== null && labels.includes(synced) ? synced : local;
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
 
+  const packageManager = sync === 'package-manager';
+
   function choose(label: string): void {
+    if (label !== active) {
+      track('docs:tab_click', {
+        tab_label: label,
+        tab_group: packageManager ? 'package-manager' : 'content',
+      });
+    }
     setLocal(label);
     if (sync !== undefined && sync !== '') {
       try {
@@ -107,7 +117,6 @@ export function DocsTabs({
     }
   }
 
-  const packageManager = sync === 'package-manager';
   return (
     <div
       data-docs-tabs={packageManager ? 'package-manager' : 'content'}

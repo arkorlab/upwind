@@ -2,6 +2,8 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { track } from '@/lib/analytics/client.ts';
+
 import { cx } from './cx.ts';
 import { Icon, type IconName } from './icon.tsx';
 import { useCopyFeedback } from './use-copy-feedback.ts';
@@ -80,8 +82,11 @@ export function PageActions({
     };
   }, [manualStatus]);
 
-  function copyPage(): void {
+  function copyPage(method: 'button' | 'menu'): void {
     setOpen(false);
+    const done = (copied: boolean): void => {
+      track('docs:page_copy', { copy_method: method, is_success: copied });
+    };
     const text = fetch(markdownPath).then(async (response) => {
       if (!response.ok) {
         throw new Error(`${response.status}`);
@@ -95,16 +100,24 @@ export function PageActions({
       navigator.clipboard.write([item]).then(
         () => {
           setManualStatus('copied');
+          done(true);
         },
         () => {
           setManualStatus('failed');
+          done(false);
         },
       );
       return;
     }
-    text.then(copy, () => {
-      setManualStatus('failed');
-    });
+    text.then(
+      (value) => {
+        copy(value, done);
+      },
+      () => {
+        setManualStatus('failed');
+        done(false);
+      },
+    );
   }
 
   const current = manualStatus === 'idle' ? status : manualStatus;
@@ -140,8 +153,14 @@ export function PageActions({
   const control =
     'inline-flex h-8 items-center gap-ui-inline border-ui border-border bg-bg text-ui-label font-medium transition-colors hover:bg-subtle';
   return (
-    <div ref={root} className="relative inline-flex">
-      <button type="button" onClick={copyPage} className={cx(control, 'rounded-l-ui px-3')}>
+    <div ref={root} data-track-placement="page_actions" className="relative inline-flex">
+      <button
+        type="button"
+        onClick={() => {
+          copyPage('button');
+        }}
+        className={cx(control, 'rounded-l-ui px-3')}
+      >
         <Icon name={current === 'copied' ? 'check' : 'copy'} className="size-3.5" />
         <span aria-live="polite">{word}</span>
       </button>
@@ -151,6 +170,9 @@ export function PageActions({
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => {
+          if (!open) {
+            track('docs:page_actions_view', {});
+          }
           setOpen((value) => !value);
         }}
         className={cx(control, '-ml-px rounded-r-ui px-2')}
@@ -166,7 +188,9 @@ export function PageActions({
           <button
             type="button"
             role="menuitem"
-            onClick={copyPage}
+            onClick={() => {
+              copyPage('menu');
+            }}
             className="flex w-full items-start gap-ui-related rounded-inset px-2 py-2 text-left hover:bg-subtle"
           >
             <Icon name="copy" className="mt-0.5 size-4 text-muted" />

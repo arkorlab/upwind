@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
+import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
@@ -74,7 +75,7 @@ function Terms({ items }: { readonly items: readonly Term[] }) {
 
 function Hero({ copy }: { readonly copy: Copy }): ReactNode {
   return (
-    <section className="pt-14 sm:pt-20">
+    <section data-track-section="hero" className="pt-14 sm:pt-20">
       <h1 className="tracking-tight">
         <span className="block font-mono text-sm font-semibold">Upwind</span>
         <span className="mt-5 block text-3xl/[1.15] font-semibold text-balance sm:text-4xl/[1.1]">
@@ -85,7 +86,14 @@ function Hero({ copy }: { readonly copy: Copy }): ReactNode {
         <Prose>{copy.hero.body}</Prose>
       </p>
       <p className="mt-10 text-sm text-muted">{copy.hero.commandCaption}</p>
-      <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-subtle px-4 py-3">
+      {/*
+        `data-track-copy`: a reader who copies the command has done what the page asks of them
+        (`landing:create_command_copy`). There is no copy button; it is copied by selecting it.
+      */}
+      <pre
+        data-track-copy="create_command"
+        className="mt-2 overflow-x-auto rounded-md border border-border bg-subtle px-4 py-3"
+      >
         <code className="font-mono text-sm">{CREATE_COMMAND}</code>
       </pre>
       <p className="mt-2 text-sm text-muted">{copy.hero.commandNote}</p>
@@ -111,7 +119,7 @@ function Hero({ copy }: { readonly copy: Copy }): ReactNode {
 
 function Bundle({ copy }: { readonly copy: Copy }): ReactNode {
   return (
-    <section aria-labelledby="bundle-title" className={SECTION}>
+    <section aria-labelledby="bundle-title" data-track-section="bundle" className={SECTION}>
       <h2 id="bundle-title" className={SECTION_TITLE}>
         {copy.bundle.title}
       </h2>
@@ -128,7 +136,7 @@ function Bundle({ copy }: { readonly copy: Copy }): ReactNode {
 
 function Development({ copy }: { readonly copy: Copy }): ReactNode {
   return (
-    <section aria-labelledby="dev-title" className={SECTION}>
+    <section aria-labelledby="dev-title" data-track-section="dev" className={SECTION}>
       <h2 id="dev-title" className={SECTION_TITLE}>
         {copy.dev.title}
       </h2>
@@ -145,7 +153,7 @@ function Development({ copy }: { readonly copy: Copy }): ReactNode {
 
 function Serves({ copy }: { readonly copy: Copy }): ReactNode {
   return (
-    <section aria-labelledby="serves-title" className={SECTION}>
+    <section aria-labelledby="serves-title" data-track-section="serves" className={SECTION}>
       <h2 id="serves-title" className={SECTION_TITLE}>
         {copy.serves.title}
       </h2>
@@ -165,7 +173,7 @@ function Serves({ copy }: { readonly copy: Copy }): ReactNode {
 
 function Packages({ copy }: { readonly copy: Copy }): ReactNode {
   return (
-    <section aria-labelledby="packages-title" className={SECTION}>
+    <section aria-labelledby="packages-title" data-track-section="packages" className={SECTION}>
       <h2 id="packages-title" className={SECTION_TITLE}>
         {copy.packages.title}
       </h2>
@@ -199,7 +207,7 @@ function Packages({ copy }: { readonly copy: Copy }): ReactNode {
 function Status({ copy }: { readonly copy: Copy }): ReactNode {
   const { licence } = copy.status;
   return (
-    <section aria-labelledby="status-title" className={SECTION}>
+    <section aria-labelledby="status-title" data-track-section="status" className={SECTION}>
       <h2 id="status-title" className={SECTION_TITLE}>
         {copy.status.title}
       </h2>
@@ -276,6 +284,7 @@ export default async function Home(props: {
         <Status copy={copy} />
       </main>
       <SiteFooter locale={locale} copy={copy} />
+      <LandingSectionViews locale={locale} />
     </>
   );
 }

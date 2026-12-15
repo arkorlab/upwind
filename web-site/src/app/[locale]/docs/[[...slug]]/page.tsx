@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 
+import { ArticleEndView } from '@/components/analytics/article-end-view.tsx';
 import {
   Breadcrumbs,
   DocsFooter,
@@ -159,7 +160,10 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
     <>
       <DocsHeader locale={locale} chrome={chrome} sidebar={sidebar} />
       <div id="top" className={`${FRAME} flex flex-1 gap-ui-gutter-desktop`}>
-        <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-64 shrink-0 overflow-y-auto py-ui-section pr-ui-inline lg:block">
+        <aside
+          data-track-placement="sidebar"
+          className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-64 shrink-0 overflow-y-auto py-ui-section pr-ui-inline lg:block"
+        >
           {sidebar}
         </aside>
         <main id="content" className="flex min-w-0 flex-1 gap-ui-gutter-desktop py-ui-reading">
@@ -206,10 +210,14 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
                 </p>
               )}
             </header>
-            <div lang={bodyLang} className="min-w-0">
+            <div lang={bodyLang} data-track-placement="docs_content" className="min-w-0">
               <MarkdownBody tree={page.tree} locale={locale} chrome={chrome} />
             </div>
-            <div className="mt-16 flex flex-wrap gap-x-ui-group gap-y-ui-inline text-ui-body text-muted">
+            <ArticleEndView slug={key} />
+            <div
+              data-track-placement="docs_page_footer"
+              className="mt-16 flex flex-wrap gap-x-ui-group gap-y-ui-inline text-ui-body text-muted"
+            >
               <a
                 href={docsEditUrl(page.source)}
                 className="inline-flex items-center gap-ui-inline hover:text-fg"
@@ -228,7 +236,10 @@ export default async function DocsPageRoute(props: DocsParams): Promise<ReactNod
               labels={{ previous: chrome.previous, next: chrome.next }}
             />
           </article>
-          <aside className="sticky top-14 hidden max-h-[calc(100dvh-3.5rem)] w-56 shrink-0 self-start overflow-y-auto py-ui-inline xl:block">
+          <aside
+            data-track-placement="toc"
+            className="sticky top-14 hidden max-h-[calc(100dvh-3.5rem)] w-56 shrink-0 self-start overflow-y-auto py-ui-inline xl:block"
+          >
             <Toc entries={page.toc} label={chrome.onThisPage} backToTop={chrome.backToTop} />
           </aside>
         </main>

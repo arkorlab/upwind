@@ -1,0 +1,130 @@
+import { POSTHOG_HOSTS, RELAY_PATH } from '@/lib/analytics/config.ts';
+import { verdictForCountry, visitorCountry } from '@/lib/analytics/region.ts';
+
+/**
+ * `/wind/*`: the reverse proxy to PostHog. The browser sends its events, its flag and config
+ * requests, and its requests for the SDK's own scripts here, to this site's origin, and this
+ * forwards each to PostHog and hands back the answer (`/docs/advanced/proxy`).
+ *
+ * A route handler rather than a `rewrites()` entry, because what PostHog's checklist for a proxy
+ * asks (`/docs/advanced/proxy/proxy-reference`) is a list of headers to keep and headers to drop,
+ * which a rewrite cannot say:
+ *
+ * - `/static/*` and `/array/*` go to the assets host, everything else to the ingestion host, with
+ *   the path and query as the SDK wrote them — trailing slash included, since `/e/` and `/flags/`
+ *   are PostHog's paths and `next.config.ts` keeps Next.js from redirecting them.
+ * - Forwarded: the body, `Content-Type`, `Content-Encoding`, `User-Agent`, every `PostHog-*` header,
+ *   and an `Authorization` that carries a PostHog key. Not forwarded: cookies, or anything else.
+ * - `X-Forwarded-For` is the visitor's address, so PostHog places the visitor and not this server.
+ * - Answered: PostHog's status, body, `Content-Type`, `Retry-After` and caching headers. A body
+ *   `fetch` has already decoded goes out without the `Content-Encoding` it no longer has.
+ *
+ * And one thing PostHog's checklist does not: a request from a country this site does not measure
+ * is refused rather than forwarded (`lib/analytics/region.ts`). The browser never sends one — it
+ * asks first — so this is the server keeping the same promise if it does.
+ */
+
+export const dynamic = 'force-dynamic';
+
+const FORWARDED_REQUEST_HEADERS = ['content-type', 'content-encoding', 'user-agent', 'accept'];
+
+const RETURNED_RESPONSE_HEADERS = [
+  'content-type',
+  'cache-control',
+  'expires',
+  'etag',
+  'last-modified',
+  'retry-after',
+];
+
+/** A PostHog key: a project token, a project secret key, or a personal API key. */
+const POSTHOG_AUTHORIZATION = /^Bearer ph[csx]_/u;
+
+const NOT_STORED = 'private, no-store';
+
+function upstreamUrl(request: Request): URL | undefined {
+  const incoming = new URL(request.url);
+  if (!incoming.pathname.startsWith(`${RELAY_PATH}/`)) {
+    return undefined;
+  }
+  const path = incoming.pathname.slice(RELAY_PATH.length);
+  const assets = path.startsWith('/static/') || path.startsWith('/array/');
+  // The path is set on a URL that already has its host, never parsed against one: `//elsewhere/…`
+  // must stay a path on PostHog's host rather than become a host of its own.
+  const target = new URL(assets ? POSTHOG_HOSTS.assets : POSTHOG_HOSTS.api);
+  target.pathname = path;
+  target.search = incoming.search;
+  return target;
+}
+
+function forwardedHeaders(incoming: Headers): Headers {
+  const headers = new Headers();
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const value = incoming.get(name);
+    if (value !== null) {
+      headers.set(name, value);
+    }
+  }
+  for (const [name, value] of incoming) {
+    if (name.startsWith('posthog-')) {
+      headers.set(name, value);
+    }
+  }
+  const authorization = incoming.get('authorization');
+  if (authorization !== null && POSTHOG_AUTHORIZATION.test(authorization)) {
+    headers.set('authorization', authorization);
+  }
+  // The first address is the client's: each proxy on the way appends its own after it.
+  const client = incoming.get('x-forwarded-for')?.split(',')[0]?.trim();
+  if (client !== undefined && client !== '') {
+    headers.set('x-forwarded-for', client);
+  }
+  return headers;
+}
+
+function returnedHeaders(upstream: Headers): Headers {
+  const headers = new Headers();
+  for (const name of RETURNED_RESPONSE_HEADERS) {
+    const value = upstream.get(name);
+    if (value !== null) {
+      headers.set(name, value);
+    }
+  }
+  // An answer PostHog said nothing about caching — an event's, a flag's — is this visitor's alone.
+  if (!headers.has('cache-control')) {
+    headers.set('cache-control', NOT_STORED);
+  }
+  return headers;
+}
+
+async function relay(request: Request): Promise<Response> {
+  if (verdictForCountry(visitorCountry(request.headers)) === 'exclude') {
+    return new Response(null, { status: 403, headers: { 'cache-control': NOT_STORED } });
+  }
+  const target = upstreamUrl(request);
+  if (target === undefined) {
+    return new Response(null, { status: 404, headers: { 'cache-control': NOT_STORED } });
+  }
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+  let upstream: Response;
+  try {
+    upstream = await fetch(target, {
+      method: request.method,
+      headers: forwardedHeaders(request.headers),
+      // Read whole: a replay's batch is a few hundred kilobytes, and a buffered body is one every
+      // runtime this site runs on can send.
+      body: hasBody ? await request.arrayBuffer() : undefined,
+      redirect: 'manual',
+      cache: 'no-store',
+    });
+  } catch {
+    return new Response(null, { status: 502, headers: { 'cache-control': NOT_STORED } });
+  }
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: returnedHeaders(upstream.headers),
+  });
+}
+
+export const GET = relay;
+export const POST = relay;

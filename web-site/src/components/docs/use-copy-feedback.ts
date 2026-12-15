@@ -8,8 +8,11 @@ export type CopyStatus = 'idle' | 'copied' | 'failed';
 
 export interface CopyFeedback {
   readonly status: CopyStatus;
-  /** Starts the write; the status reports how it went and returns to idle on its own. */
-  readonly copy: (text: string) => void;
+  /**
+   * Starts the write; the status reports how it went and returns to idle on its own. `onDone` hears
+   * the outcome too, once: whether the clipboard took the text.
+   */
+  readonly copy: (text: string, onDone?: (copied: boolean) => void) => void;
 }
 
 /**
@@ -33,14 +36,17 @@ export function useCopyFeedback(): CopyFeedback {
     };
   }, [status]);
 
-  function copy(text: string): void {
+  function copy(text: string, onDone?: (copied: boolean) => void): void {
     startTransition(async () => {
+      let copied = false;
       try {
         await navigator.clipboard.writeText(text);
+        copied = true;
         setStatus('copied');
       } catch {
         setStatus('failed');
       }
+      onDone?.(copied);
     });
   }
 

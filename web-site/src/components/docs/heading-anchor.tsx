@@ -2,6 +2,8 @@
 
 import type { ReactNode } from 'react';
 
+import { track } from '@/lib/analytics/client.ts';
+
 import { Icon } from './icon.tsx';
 import { useCopyFeedback } from './use-copy-feedback.ts';
 
@@ -23,7 +25,9 @@ export function HeadingAnchor({
     <a
       href={`#${id}`}
       onClick={() => {
-        copy(`${location.origin}${location.pathname}#${id}`);
+        copy(`${location.origin}${location.pathname}#${id}`, (copied) => {
+          track('docs:heading_link_copy', { heading_id: id, is_success: copied });
+        });
       }}
       aria-label={label}
       className="ml-2 inline-flex translate-y-[0.1em] text-muted no-underline opacity-0 group-hover/heading:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
