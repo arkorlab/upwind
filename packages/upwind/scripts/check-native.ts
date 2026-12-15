@@ -85,11 +85,12 @@ async function copyFixture(out: string): Promise<string> {
 }
 
 async function runServer(
+  runtime: string,
   command: readonly string[],
   cwd: string,
   env: Record<string, string>,
 ): Promise<Running> {
-  const child = spawn(process.execPath, [...command], {
+  const child = spawn(runtime, [...command], {
     cwd,
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -356,7 +357,7 @@ async function ppr(site: URL, release: () => void): Promise<void> {
   assert.ok(received.includes('<p>native-dynamic</p>'));
 }
 
-async function probe(out: string, source: string | undefined): Promise<void> {
+async function probe(out: string, source: string | undefined, runtime: string): Promise<void> {
   const deployed = path.join(out, 'deployed');
   const native = path.join(deployed, '.arkor/node');
   if (source !== undefined) {
@@ -438,7 +439,7 @@ async function probe(out: string, source: string | undefined): Promise<void> {
   };
   const children = new Set<Running>();
   try {
-    const first = await runServer([path.join(native, 'server.mjs')], deployed, env);
+    const first = await runServer(runtime, [path.join(native, 'server.mjs')], deployed, env);
     children.add(first);
     await basicRoutes(first.site, actionMarker);
     await ownPort(first.site);
@@ -473,7 +474,7 @@ async function probe(out: string, source: string | undefined): Promise<void> {
     await stopped(first);
     assert.equal(await readFile(afterMarker, 'utf8'), 'native-after-completed');
     state.value = 'three';
-    const second = await runServer([path.join(native, 'server.mjs')], deployed, env);
+    const second = await runServer(runtime, [path.join(native, 'server.mjs')], deployed, env);
     children.add(second);
     assert.equal(await cached(second.site), 'two', 'use cache must survive a restart');
     await keptAcrossRestart(second.site, madeImage);
@@ -485,21 +486,10 @@ async function probe(out: string, source: string | undefined): Promise<void> {
     );
     second.child.kill('SIGTERM');
     await stopped(second);
-    const cli = await runServer(
-      [
-        cliOf(installed),
-        'start',
-        deployed,
-        '--port',
-        '0',
-        '--hostname',
-        '127.0.0.1',
-        '--cache-dir',
-        path.join(out, 'cache'),
-      ],
-      deployed,
-      env,
-    );
+    const bind = ['--port', '0', '--hostname', '127.0.0.1'];
+    const cache = ['--cache-dir', env.UPWIND_NODE_CACHE_DIR];
+    const command = [cliOf(installed), 'start', deployed, ...bind, ...cache];
+    const cli = await runServer(runtime, command, deployed, env);
     children.add(cli);
     assert.ok((await (await get(cli.site, '/')).text()).includes(HOME_MARKER));
     await ownPort(cli.site);
@@ -521,13 +511,19 @@ async function probe(out: string, source: string | undefined): Promise<void> {
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { out: { type: 'string' }, 'probe-only': { type: 'boolean' } },
+    options: {
+      out: { type: 'string' },
+      'probe-only': { type: 'boolean' },
+      bun: { type: 'boolean' },
+    },
     strict: true,
   });
   if (values.out === undefined) throw new Error('usage: check-native.ts --out <directory>');
   const out = path.resolve(values.out);
+  // Keep the test driver on Node so both runtimes receive identical HTTP requests.
+  const runtime = values.bun === true ? 'bun' : process.execPath;
   if (values['probe-only'] === true) {
-    await probe(out, undefined);
+    await probe(out, undefined, runtime);
     return;
   }
   process.env['NEXT_TELEMETRY_DISABLED'] = '1';
@@ -536,9 +532,9 @@ async function main(): Promise<void> {
   await packAll(out);
   const source = await copyFixture(out);
   succeed('npm', ['install', '--no-audit', '--no-fund'], source);
-  succeed(process.execPath, [cliOf(source), 'build', source, '--target=node'], source);
+  succeed(runtime, [cliOf(source), 'build', source, '--target=node'], source);
   say('probing only the relocated native artifact');
-  await probe(out, source);
+  await probe(out, source, runtime);
   say('routing, native dependencies, PPR, invalidation, persistence and shutdown passed');
 }
 

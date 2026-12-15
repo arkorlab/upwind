@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
@@ -127,7 +128,9 @@ function storageEnv(projectDir: string): Record<string, string> {
     [PROJECT_DIR_ENV]: projectDir,
     // Read by the adapter, in the child, while Next.js loads the config.
     [UPWIND_LOCAL_RESOURCES_ENV]: '1',
-    NODE_OPTIONS: nodeOptionsWith(localResourcesEntry()),
+    ...(process.versions['bun'] === undefined && {
+      NODE_OPTIONS: nodeOptionsWith(localResourcesEntry()),
+    }),
   };
 }
 
@@ -298,9 +301,11 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   // `AUTH_SECRET` never reads it; one that does not is rendering a development application, and
   // rendering it with a key that survives to the next build is what makes that useful at all.
   const authEnv = await prepareAuth(options.projectDir);
-  // The same Node that is running this, so the command is reached without a shebang, a PATH lookup or
-  // a shell.
-  const child = spawn(process.execPath, [command, 'build', options.projectDir], {
+  const preload =
+    process.versions['bun'] !== undefined && adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] === '1'
+      ? ['--preload', fileURLToPath(localResourcesEntry())]
+      : [];
+  const child = spawn(process.execPath, [...preload, command, 'build', options.projectDir], {
     cwd: options.projectDir,
     env: {
       ...inherited,

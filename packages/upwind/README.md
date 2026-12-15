@@ -83,6 +83,10 @@ pnpm add -D upwind
 pnpm upwind dev
 ```
 
+To run the development server on Bun, use `bun --bun upwind dev`. This experimental mode
+uses Bun's CommonJS loader for Next.js development hooks. Fast Refresh and WebSocket
+routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
+
 `upwind` alone is enough to serve an application and to answer `/__upwind`. A project that also has
 `@stayingupwind/adapter` installed — which is what builds the deployment — gets the second half of the
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
@@ -247,6 +251,18 @@ way. A build whose environment names an adapter (`NEXT_ADAPTER_PATH`) or a host
 another version than `upwind` is built without the host, and says so: the host is `upwind`'s own,
 made for the runtime of its version.
 
+### Experimental Bun builds
+
+Run `bun --bun upwind build` for the default Cloudflare target. The adapter uses Next.js
+worker threads because forked workers can stall while collecting page data. When the
+TypeScript compiler API is available, Next.js uses it for type checking because Bun can
+lose output from the detached compiler process.
+
+For Cloudflare builds that use local storage, the CLI loads the storage runtime before
+prerendering. Bun threads share a process ID, so the adapter uses a single rendering
+worker even if `experimental.cpus` specifies more. This keeps the local database under
+one writer.
+
 ## Native Node.js
 
 ```bash
@@ -257,6 +273,10 @@ upwind start [directory] --port 3000 --hostname 0.0.0.0
 The native target emits `.arkor/node/` and runs on Node.js 24.10 or later. An explicit adapter
 `target` conflicting with the CLI's target fails the build. Cloudflare remains the default.
 Node builds neither start local Cloudflare storage nor include Workers-only compatibility patches.
+
+For an experimental native build with Bun, run `bun --bun upwind build --target=node`
+and then `bun --bun upwind start` or `bun .arkor/node/server.mjs`. Use Node.js for raw
+TypeScript dependencies that require Node's strip-only syntax validation.
 
 `start` accepts `-p, --port` (`PORT`, otherwise 3000), `-H, --hostname` (otherwise `0.0.0.0`),
 `--origin`, `--cache-dir`, `--keepAliveTimeout`, and repeated `--env-file` arguments.
@@ -307,10 +327,9 @@ Two consequences worth knowing before you meet them.
 - **A plain `next build` publishes no storage.** It still produces the same bundle, with the adapter
   named in `next.config`; what it cannot do is prerender a page that reads storage, and
   `@stayingupwind/sdk` says exactly that when it happens.
-- **Pages are collected by one worker rather than several** for a project that has the reader
-  installed, which a large application will notice. `experimental.cpus` is yours to set if you would
-  rather decide it yourself; a build that renders in several processes is one where all but the first
-  find the storage taken.
+- **One worker collects pages** when the project has the storage reader installed. On Node.js
+  you can override the count with `experimental.cpus`, but only the first process can access
+  the storage. On Bun the adapter always uses one rendering worker for this build.
 
 Neither applies to a project that never reads storage: without `@stayingupwind/sdk` installed, a
 build is exactly what it was.
