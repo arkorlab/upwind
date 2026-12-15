@@ -193,6 +193,19 @@ describe('owned runtime caller inventory', () => {
     expect(proof.callers.some((caller) => caller.file === own.shared)).toBe(true);
   });
 
+  it.each([String.raw`.next\server\pages\_app.js`, '.next/server/pages/_app.js'] as const)(
+    'owns the shared file under a trace key written with %s separators',
+    async (logical) => {
+      const own = await fixture(directory);
+      const proof = await certifyNodeManifestRuntimeCallers({
+        ...own.input,
+        entryTraces: [{ id: '/post', assets: { [logical]: own.shared } }],
+      });
+
+      expect(proof.callers.some((caller) => caller.file === own.shared)).toBe(true);
+    },
+  );
+
   it('uses declared root-relative ../ keys for an external distDir', async () => {
     const own = await fixture(directory);
     const rootDir = path.join(directory, 'project');
