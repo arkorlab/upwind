@@ -261,7 +261,10 @@ lose output from the detached compiler process.
 For Cloudflare builds that use local storage, the CLI loads the storage runtime before
 prerendering. Bun threads share a process ID, so the adapter uses a single rendering
 worker even if `experimental.cpus` specifies more. This keeps the local database under
-one writer.
+one writer. Custom adapters that enable worker threads must also set `experimental.cpus`
+to `1` and `experimental.memoryBasedWorkersCount` to `false` for local storage. The CLI
+rejects concurrent prerender threads and waits for an exiting pool to release storage
+before the final static export starts using it.
 
 ## Native Node.js
 

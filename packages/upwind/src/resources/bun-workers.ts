@@ -54,6 +54,7 @@ export function installBunResourcePreload(): void {
   // Next 16.4 can start a final export pool before the previous one exits.
   // A single worker per pool still shares the build PID across those pools.
   const queue = new Set<MessagePort>();
+  let active: MessagePort | undefined;
   threads.Worker = class extends threads.Worker {
     readonly #storage?: MessagePort;
     #closing?: Promise<void>;
@@ -63,6 +64,14 @@ export function installBunResourcePreload(): void {
       if (prepared === options) {
         super(file, options);
         return;
+      }
+      // A custom adapter can bypass the single-worker setting. If the first
+      // worker still accepts jobs, Next needs both results before sending END.
+      // Only queue behind a worker that has already started shutting down.
+      if (active !== undefined) {
+        throw new Error(
+          'upwind: local storage on Bun requires a single prerender worker. Set experimental.cpus to 1 and experimental.memoryBasedWorkersCount to false in your Next.js adapter.',
+        );
       }
       // Neither Next pool uses workerData for prerender threads.
       const { port1, port2 } = new threads.MessageChannel();
@@ -75,8 +84,10 @@ export function installBunResourcePreload(): void {
         transferList: [...(prepared?.transferList ?? []), port2],
       });
       this.#storage = port1;
+      active = port1;
       queue.add(port1);
       this.once('exit', () => {
+        if (active === port1) active = undefined;
         const [owner] = queue;
         queue.delete(port1);
         port1.close();
@@ -103,11 +114,13 @@ export function installBunResourcePreload(): void {
         return;
       }
       if (this.#closing !== undefined) return;
+      if (active === this.#storage) active = undefined;
       this.#closing = this.#end(this.#storage, value, transfer);
     }
 
     override async terminate(): Promise<number> {
       if (this.#storage !== undefined) {
+        if (active === this.#storage) active = undefined;
         this.#closing ??= closeStorage(this.#storage);
         await this.#closing;
       }

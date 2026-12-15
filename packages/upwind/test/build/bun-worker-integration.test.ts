@@ -14,12 +14,20 @@ import {
 } from '../../src/resources/entry-path.ts';
 
 const pool = `
+import { throws } from 'node:assert/strict';
 import { once } from 'node:events';
 import threads from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 const worker = new threads.Worker('./worker.mjs', {
   env: { ...process.env, ${PRERENDER_WORKER_ENV}: '', TEST_POOL: process.argv[2] },
 });
+if (process.argv[2] === 'jest') {
+  // A custom adapter can ask Jest to serve two jobs at once. A second
+  // thread cannot wait for END, since both jobs must finish before END.
+  throws(() => new threads.Worker('./export.mjs', {
+    env: { ...process.env, ${PRERENDER_WORKER_ENV}: '' },
+  }), /requires a single prerender worker/);
+}
 const [value] = await once(worker, 'message');
 const exit = once(worker, 'exit');
 // Next 16.4 forces termination 500ms after END. Next 16.5 exits on END.
