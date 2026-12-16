@@ -41,7 +41,7 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.2 ready in 1127ms
 ```
 
 The first three lines are printed as soon as the port is bound, before Next.js has compiled anything. The two lines after them are Next.js's own, printed as it loads `next.config`. The `✓ Next.js … ready` line follows once Next.js has prepared. Until then, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
@@ -141,7 +141,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.2 ready in 1127ms
 ```
 
 - **The version line** is Upwind's own version.
@@ -165,7 +165,7 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 $ curl -s localhost:3000/__upwind
 {
   "upwind": "0.6.0",
-  "next": "16.4.5",
+  "next": "16.5.2",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",

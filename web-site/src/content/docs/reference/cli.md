@@ -88,7 +88,7 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.2 ready in 1127ms
 ```
 
 It may also print these lines:
