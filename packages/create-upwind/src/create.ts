@@ -1,5 +1,7 @@
 import path from 'node:path';
 
+import { activeTelemetry, note } from '@stayingupwind/telemetry';
+
 import { refreshAgentRules, writeAgentRules } from './agents.ts';
 import type { CreateRequest } from './args.ts';
 import { initRepository } from './git.ts';
@@ -90,18 +92,29 @@ function printNextSteps(options: {
 }
 
 export async function create(request: CreateRequest): Promise<void> {
+  note({
+    directory_given: request.directory !== undefined,
+    install: request.install,
+    git: request.git,
+    agents_md: request.agentsMd,
+    package_manager_asked: request.packageManager,
+  });
   const directory = request.directory ?? (await askDirectory(DEFAULT_DIRECTORY));
+  note({ directory_is_default: directory === DEFAULT_DIRECTORY });
   const target = path.resolve(directory);
   const name = path.basename(target);
   const problem = nameProblem(name);
   if (problem !== undefined) {
+    note({ stage: 'refused-name' });
     throw new Error(`\`${name}\` ${problem}`);
   }
   const conflicts = await conflictsIn(target);
   if (conflicts.length > 0) {
+    note({ stage: 'conflicts', conflict_count: conflicts.length });
     refuseConflicts(target, conflicts);
   }
   const manager = request.packageManager ?? detectPackageManager();
+  note({ package_manager_used: manager, stage: 'writing' });
   console.log(`Creating ${name} in ${target}`);
   await copyTemplate(target);
   await retellReadme(target, manager);
@@ -111,13 +124,17 @@ export async function create(request: CreateRequest): Promise<void> {
   }
   if (request.install) {
     console.log('');
+    note({ stage: 'installing' });
+    const installStartedAt = Date.now();
     await install(manager, target);
+    note({ install_ms: Date.now() - installStartedAt });
     if (request.agentsMd) {
       // The Next.js that just arrived may word its agent rules differently from the one this release
       // was built against, and from 16.5 keeps the upgrade-reminder block beside them, which this
       // release's text does not carry. It is the one the project will run, so it writes both
       // (`agents.ts`).
       const asked = await refreshAgentRules(target);
+      note({ agent_rules_refreshed: asked });
       if (!asked) {
         // Said rather than swallowed, because the commonest reason is a whole package manager — a
         // Yarn Plug'n'Play install keeps its packages zipped where this process cannot read them —
@@ -134,5 +151,8 @@ export async function create(request: CreateRequest): Promise<void> {
     }
   }
   const committed = request.git && (await initRepository(target));
+  // The application as it was written — its Next.js, its manager's lockfile — on what is reported.
+  activeTelemetry()?.project(target);
+  note({ stage: 'created', committed });
   printNextSteps({ target, manager, committed, installed: request.install });
 }

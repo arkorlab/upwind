@@ -96,6 +96,7 @@ pnpm create upwind [directory]
       --use-pnpm      Install with pnpm
       --use-yarn      Install with yarn
       --use-bun       Install with bun
+      --no-telemetry  Send no anonymous usage data for this run
   -v, --version       Print create-upwind's version
   -h, --help          Print the usage
       --              Everything after this is the directory, even `--help`
@@ -108,6 +109,11 @@ Asked from something that is not a terminal (a script, a CI job, `< /dev/null`) 
 The install runs with the package manager this was started from — `pnpm create` installs with pnpm,
 `npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise. The
 first commit comes after the install, so the lockfile is in it.
+
+Like `upwind`, it reports anonymous usage data — the options it was given, how long the install
+took, whether it succeeded — unless `--no-telemetry`, `UPWIND_TELEMETRY_DISABLED=1`,
+`DO_NOT_TRACK=1` or `upwind telemetry disable` says not to.
+[What is collected](../../docs/telemetry.md).
 
 ## Licence
 

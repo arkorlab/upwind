@@ -25,6 +25,8 @@ export interface CreateRequest {
   readonly agentsMd: boolean;
   /** The manager to install with, or nothing to use the one this was started from. */
   readonly packageManager: PackageManager | undefined;
+  /** Report this run's anonymous usage data, which `--no-telemetry` turns off for it. */
+  readonly telemetry: boolean;
 }
 
 /** At most one `--use-*`: two would be a question about which, and there is no good answer. */
@@ -53,6 +55,7 @@ export function parseCreateRequest(args: readonly string[]): CreateRequest {
       git: { type: 'boolean', default: true },
       help: { type: 'boolean', short: 'h' },
       'skip-install': { type: 'boolean' },
+      telemetry: { type: 'boolean', default: true },
       'use-bun': { type: 'boolean' },
       'use-npm': { type: 'boolean' },
       'use-pnpm': { type: 'boolean' },
@@ -74,5 +77,6 @@ export function parseCreateRequest(args: readonly string[]): CreateRequest {
     git: values.git,
     agentsMd: values['agents-md'],
     packageManager: answer === undefined ? packageManagerOf(values) : undefined,
+    telemetry: values.telemetry,
   };
 }

@@ -714,6 +714,7 @@ jobs:
           NEXT_ENABLE_ADAPTER: 1
           NEXT_EXTERNAL_TESTS_FILTERS: ${{ needs.plan.outputs.population == 'skipped' && format('{0}/deploy-results/skipped-manifest.json', runner.temp) || 'test/deploy-tests-manifest.json' }}
           NEXT_TELEMETRY_DISABLED: 1
+          UPWIND_TELEMETRY_DISABLED: 1
           IS_TURBOPACK_TEST: 1
           NEXT_TEST_JOB: 1
           # As the listing above has it, so that the two select the same suites.

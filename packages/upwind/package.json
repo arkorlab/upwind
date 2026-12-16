@@ -53,6 +53,7 @@
     "@stayingupwind/edge": "workspace:*",
     "@stayingupwind/host": "workspace:*",
     "@stayingupwind/local": "workspace:*",
+    "@stayingupwind/telemetry": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "next": "catalog:",

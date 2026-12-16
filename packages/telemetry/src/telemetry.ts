@@ -1,0 +1,306 @@
+import { randomUUID } from 'node:crypto';
+
+import { type Consent, consentOf, isSet } from './consent.ts';
+import { environmentProperties } from './environment.ts';
+import {
+  batchBodies,
+  batchUrl,
+  type CapturedEvent,
+  POSTHOG_HOST,
+  POSTHOG_PROJECT_KEY,
+  sendDetached,
+} from './posthog.ts';
+import { projectProperties } from './project.ts';
+import type { Properties } from './properties.ts';
+import { exceptionList } from './redact.ts';
+import {
+  readState,
+  stateDirectory,
+  statePath,
+  type TelemetryState,
+  withAnonymousId,
+  writeState,
+} from './state.ts';
+
+/**
+ * One run's telemetry: the events a command captures, and their delivery when it ends.
+ *
+ * A run records three kinds of event. `command started` as the command is understood; `command
+ * completed` as the process exits, with how long it ran, what it exited with and everything the
+ * command noted along the way (`note`); and `$exception`, PostHog's own, for an error a command
+ * failed with. A run that never completes — a machine switched off under it — is the started event
+ * with no completion after it, which is itself something worth counting.
+ *
+ * Nothing waits for delivery (`sendDetached`), and nothing here throws: every method of a run that
+ * records nothing is a method that does nothing, so a command calls them without asking first.
+ */
+
+export type Tool = 'upwind' | 'create-upwind';
+
+/** Where a run's events go. */
+export type Delivery = 'posthog' | 'debug' | 'off';
+
+export interface TelemetryOptions {
+  readonly tool: Tool;
+  readonly version: string | undefined;
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  /** The run's own arguments asked for no telemetry (`create-upwind --no-telemetry`). */
+  readonly refusedByFlag?: boolean | undefined;
+  /** Overrides for a test: what is sent where, and when it is. */
+  readonly key?: string | undefined;
+  readonly host?: string | undefined;
+  readonly deliver?: ((events: readonly CapturedEvent[]) => void) | undefined;
+  readonly print?: ((text: string) => void) | undefined;
+  readonly now?: (() => number) | undefined;
+  readonly onExit?: ((listener: (code: number) => void) => void) | undefined;
+  /** Whether this runs from this repository's TypeScript rather than from a published release. */
+  readonly fromSources?: boolean | undefined;
+}
+
+export interface Telemetry {
+  readonly consent: Consent;
+  readonly delivery: Delivery;
+  /** The random ID this machine's events go by, where anything is recorded. */
+  readonly anonymousId: string | undefined;
+  /** The file `upwind telemetry` reads and writes. */
+  readonly statePath: string;
+  /** The command this run is, and what was asked of it; records `command started`. */
+  start: (command: string, properties?: Properties) => void;
+  /** Properties for `command completed`, merged over what was noted before. */
+  note: (properties: Properties) => void;
+  /** The project the command runs in, on every event from here on. */
+  project: (projectDir: string) => void;
+  capture: (event: string, properties?: Properties) => void;
+  captureException: (error: unknown, properties?: Properties) => void;
+  /** Deliver what was captured so far, for a command that will run for a long time yet. */
+  flush: () => void;
+  /** Record `command completed` and deliver everything; called by the `exit` event. */
+  finish: (exitCode: number) => void;
+}
+
+export const DOCS_URL = 'https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md';
+
+/** What the first run on a machine prints, before anything is sent from it. */
+function noticeOf(tool: Tool): string {
+  const forRun = tool === 'create-upwind' ? ', `--no-telemetry` for one run,' : '';
+  return `Attention: ${tool} collects anonymous telemetry about how it is used — which commands run, how
+long they take, whether they succeed, and on what kind of machine and project — and never the
+contents of a project or anything that names you. It helps decide what to fix and build next.
+Turn it off with \`upwind telemetry disable\`${forRun} or UPWIND_TELEMETRY_DISABLED=1 or DO_NOT_TRACK=1.
+${DOCS_URL}
+`;
+}
+
+function deliveryOf(consent: Consent, env: NodeJS.ProcessEnv, fromSources: boolean): Delivery {
+  const debug = isSet(env['UPWIND_TELEMETRY_DEBUG']);
+  // Debug mode shows what would be sent and sends nothing, so it is also how a release that names no
+  // project yet is checked before it does.
+  const permitted = consent.enabled || (debug && consent.by === 'unconfigured');
+  if (!permitted) {
+    return 'off';
+  }
+  if (debug) {
+    return 'debug';
+  }
+  // A run from this repository's sources is upwind's own development, its CI, or a fixture built
+  // against the workspace: none of it is anyone using upwind.
+  return fromSources ? 'off' : 'posthog';
+}
+
+function printEvents(print: (text: string) => void, events: readonly CapturedEvent[]): void {
+  for (const event of events) {
+    print(
+      `[upwind telemetry] ${event.event} ${JSON.stringify({ distinct_id: event.distinctId, timestamp: event.timestamp, ...event.properties }, null, 2)}\n`,
+    );
+  }
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
+}
+
+function anonymousIdentity(
+  delivery: Delivery,
+  file: string,
+  state: TelemetryState,
+): { readonly id: string | undefined; readonly created: boolean; readonly persisted: boolean } {
+  if (delivery === 'off') {
+    return { id: undefined, created: false, persisted: false };
+  }
+  const identity = withAnonymousId(file, state);
+  return {
+    id: identity.state.anonymousId,
+    created: identity.created,
+    persisted: identity.persisted,
+  };
+}
+
+/** Print the notice the first time anything is sent from this machine, and remember that it was. */
+function announce(
+  tool: Tool,
+  delivery: Delivery,
+  file: string,
+  output: { readonly print: (text: string) => void; readonly now: () => number },
+): void {
+  if (delivery !== 'posthog') {
+    return;
+  }
+  const state = readState(file);
+  if (state.notifiedAt !== undefined) {
+    return;
+  }
+  output.print(`${noticeOf(tool)}\n`);
+  writeState(file, { ...state, notifiedAt: new Date(output.now()).toISOString() });
+}
+
+export function createTelemetry(options: TelemetryOptions): Telemetry {
+  const env = options.env ?? process.env;
+  const key = options.key ?? POSTHOG_PROJECT_KEY;
+  const host = options.host ?? POSTHOG_HOST;
+  const now = options.now ?? Date.now;
+  const print =
+    options.print ??
+    ((text: string): void => {
+      process.stderr.write(text);
+    });
+  const file = statePath(stateDirectory(env));
+  const consent = consentOf({
+    env,
+    state: readState(file),
+    refusedByFlag: options.refusedByFlag,
+    configured: key !== '',
+  });
+  const delivery = deliveryOf(consent, env, options.fromSources ?? import.meta.url.endsWith('.ts'));
+  const identity = anonymousIdentity(delivery, file, readState(file));
+  const deliver =
+    options.deliver ??
+    ((events: readonly CapturedEvent[]): void => {
+      if (delivery === 'debug') {
+        printEvents(print, events);
+        return;
+      }
+      for (const body of batchBodies(key, events)) {
+        sendDetached(batchUrl(host), body, env);
+      }
+    });
+
+  const runId = randomUUID();
+  const queue: CapturedEvent[] = [];
+  let common: Properties = {};
+  let noted: Properties = {};
+  let command: string | undefined;
+  let startedAt: number | undefined;
+  let failedWith: string | undefined;
+  let finished = false;
+
+  const recording = (): boolean => delivery !== 'off' && identity.id !== undefined;
+
+  const ensureCommon = (): Properties => {
+    if (Object.keys(common).length === 0) {
+      common = {
+        tool: options.tool,
+        tool_version: options.version,
+        $lib: options.tool,
+        $lib_version: options.version,
+        // Nobody is identified, so PostHog keeps no person profile for these events.
+        $process_person_profile: false,
+        run_id: runId,
+        is_first_run: identity.created,
+        persistent_id: identity.persisted,
+        ...environmentProperties(env),
+      };
+    }
+    return common;
+  };
+
+  const capture = (event: string, properties: Properties = {}): void => {
+    if (!recording() || identity.id === undefined) {
+      return;
+    }
+    try {
+      queue.push({
+        event,
+        distinctId: identity.id,
+        timestamp: new Date(now()).toISOString(),
+        properties: { ...ensureCommon(), command, ...properties },
+      });
+    } catch {
+      // A property that could not be read is an event lost, not a command broken.
+    }
+  };
+
+  const flush = (): void => {
+    if (queue.length === 0) {
+      return;
+    }
+    const events = queue.splice(0);
+    try {
+      deliver(events);
+    } catch {
+      // Delivery is best effort, from the first line to the last.
+    }
+  };
+
+  const finish = (exitCode: number): void => {
+    if (finished || command === undefined) {
+      flush();
+      return;
+    }
+    finished = true;
+    capture('command completed', {
+      ...noted,
+      exit_code: exitCode,
+      success: exitCode === 0 && failedWith === undefined,
+      error_type: failedWith,
+      duration_ms: startedAt === undefined ? undefined : now() - startedAt,
+    });
+    flush();
+  };
+
+  return {
+    consent,
+    delivery,
+    anonymousId: identity.id,
+    statePath: file,
+    start: (name, properties = {}) => {
+      if (command !== undefined || !recording()) {
+        return;
+      }
+      announce(options.tool, delivery, file, { print, now });
+      command = name;
+      startedAt = now();
+      noted = { ...properties };
+      capture('command started', properties);
+      const onExit =
+        options.onExit ??
+        ((listener: (code: number) => void): void => {
+          process.once('exit', listener);
+        });
+      onExit(finish);
+    },
+    note: (properties) => {
+      noted = { ...noted, ...properties };
+    },
+    project: (projectDir) => {
+      if (!recording() || identity.id === undefined) {
+        return;
+      }
+      try {
+        common = { ...ensureCommon(), ...projectProperties(projectDir, identity.id) };
+      } catch {
+        // What could not be read about the project is left out.
+      }
+    },
+    capture,
+    captureException: (error, properties = {}) => {
+      failedWith ??= errorName(error);
+      capture('$exception', {
+        ...properties,
+        $exception_list: exceptionList(error, true) as unknown as Properties[string],
+        $exception_level: 'error',
+      });
+    },
+    flush,
+    finish,
+  };
+}

@@ -9,6 +9,7 @@ import {
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
 } from '@stayingupwind/core/paas';
+import { note } from '@stayingupwind/telemetry';
 
 import { prepareAuth } from '../auth/prepare.ts';
 import { cacheHostModuleFor } from '../deploy/cache-host.ts';
@@ -17,6 +18,7 @@ import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/ad
 import { resolveFromProject } from '../dev/next-app.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
+import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
 
 /**
@@ -176,7 +178,15 @@ export interface BuildRun {
  * `upwind build`: the build, and then this process ends as the build did.
  */
 export async function runBuild(options: BuildOptions): Promise<never> {
-  process.exit(await spawnBuild(options));
+  const code = await spawnBuild(options);
+  if (code === 0) {
+    // What the build wrote, counted, for this run's telemetry: nothing where no run is reported.
+    await noteBuildOutput(
+      options.projectDir,
+      (options.target ?? process.env['UPWIND_BUILD_TARGET']) === 'node',
+    );
+  }
+  process.exit(code);
 }
 
 /**
@@ -298,6 +308,18 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   // `AUTH_SECRET` never reads it; one that does not is rendering a development application, and
   // rendering it with a key that survives to the next build is what makes that useful at all.
   const authEnv = await prepareAuth(options.projectDir);
+  note({
+    build_target: target ?? 'cloudflare',
+    for_deploy: run.forDeploy === true,
+    vercel_build: vercel,
+    adapter_from_env: (process.env[ADAPTER_PATH_ENV] ?? '') !== '',
+    storage_published: adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] !== undefined,
+    cache_host_bundled: adapterEnv[UPWIND_CACHE_HOST_MODULE_ENV] !== undefined,
+    split_routing: adapterEnv[UPWIND_BUILD_SPLIT_ROUTING_ENV] !== undefined,
+    auth_secret_prepared: Object.keys(authEnv).length > 0,
+    has_node_options: (inherited['NODE_OPTIONS'] ?? '').trim() !== '',
+  });
+  const nextStartedAt = Date.now();
   // The same Node that is running this, so the command is reached without a shebang, a PATH lookup or
   // a shell.
   const child = spawn(process.execPath, [command, 'build', options.projectDir], {
@@ -329,6 +351,11 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
     // `events.once` rejects if the child emits `error` instead: a command that never started is a
     // failure of this one.
     await once(child, 'exit');
+    note({
+      next_build_ms: Date.now() - nextStartedAt,
+      next_build_exit_code: child.exitCode,
+      next_build_signal: child.signalCode,
+    });
     // A build that ended on a signal chose no code of its own, and produced nothing: a failure.
     return child.exitCode ?? 1;
   } finally {

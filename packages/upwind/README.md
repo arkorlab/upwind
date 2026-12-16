@@ -584,6 +584,7 @@ upwind deploy [directory]
 upwind deployments [directory]
 upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
 upwind destroy [directory] --yes
+upwind telemetry [status|enable|disable]
 
   -p, --port <port>      Port to listen on, `dev`, `preview` and `start` (default: $PORT, else 3000)
   -H, --hostname <host>  Hostname to bind, `dev` (default: 127.0.0.1) and `start`
@@ -617,6 +618,10 @@ preview` refuses one, as `next start` does. `next dev`'s other flags —
 ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag to a production
 build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
 SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
+
+`upwind telemetry` says whether this machine reports anonymous usage data, and `upwind telemetry
+disable` turns it off for `upwind` and `create-upwind` both; `UPWIND_TELEMETRY_DISABLED=1` or
+`DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](../../docs/telemetry.md).
 
 ## Licence
 

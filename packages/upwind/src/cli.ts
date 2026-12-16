@@ -1,8 +1,11 @@
 #!/usr/bin/env node
+import { captureException, flush, note, startTelemetry } from '@stayingupwind/telemetry';
+
 import type { DevRequest } from './args.ts';
 import type { BuildRequest } from './build/args.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
 import { ownVersion } from './manifest.ts';
+import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
 /**
  * `upwind` — the command in front of a Next.js application.
@@ -35,6 +38,7 @@ Usage
   upwind deployments [directory]
   upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
   upwind destroy [directory] --yes
+  upwind telemetry [status|enable|disable]
 
 Options
   -p, --port <port>      Port to listen on, \`dev\`, \`preview\` and \`start\` (default: $PORT, else 3000)
@@ -86,9 +90,14 @@ CLOUDFLARE_ACCOUNT_ID from the environment, and the project's \`deploy\` setting
 upwind.config.ts. \`upwind deployments\` lists the deployments it made, \`upwind rollback\` gives
 the edge back to one of them, and \`upwind destroy\` deletes everything it made. One deploy or
 rollback of a project runs at a time.
+
+\`upwind telemetry\` says whether upwind reports anonymous usage data, and turns it off or on for
+this machine; UPWIND_TELEMETRY_DISABLED=1 or DO_NOT_TRACK=1 turns it off wherever they are set.
 `;
 
 function fail(message: string): never {
+  // A usage error is a command not understood, which is worth counting; what was typed is not sent.
+  note({ usage_error: true });
   console.error(`upwind: ${message}`);
   console.error(`\n${USAGE}`);
   process.exit(1);
@@ -119,6 +128,8 @@ async function build(rest: readonly string[]): Promise<void> {
     await answer(request.answer);
     return;
   }
+  noteProject(request.options.projectDir);
+  note({ target: request.options.target ?? 'cloudflare' });
   const { runBuild } = await import('./build/run.ts');
   await runBuild(request.options);
 }
@@ -130,6 +141,18 @@ async function start(rest: readonly string[]): Promise<void> {
     await answer(request.answer);
     return;
   }
+  const { options } = request;
+  noteProject(options.projectDir);
+  note({
+    env_file_count: options.envFiles.length,
+    has_port: options.port !== undefined,
+    has_hostname: options.hostname !== undefined,
+    has_origin: options.origin !== undefined,
+    has_cache_dir: options.cacheDir !== undefined,
+    has_keep_alive_timeout: options.keepAliveTimeout !== undefined,
+  });
+  // A server, which runs until it is stopped: counted as started now, not only once it stops.
+  flush();
   const { runStart } = await import('./start/command.ts');
   process.exitCode = await runStart(request.options);
 }
@@ -148,6 +171,17 @@ async function preview(rest: readonly string[]): Promise<void> {
   if (request.answer !== undefined) {
     await answer(request.answer);
     return;
+  }
+  const { options } = request;
+  noteProject(options.projectDir);
+  note({
+    check: options.check,
+    crons: options.crons,
+    port: options.port,
+    env_file_count: options.envFiles.length,
+  });
+  if (!options.check) {
+    flush();
   }
   const { runPreview } = await import('./preview/command.ts');
   // Ended rather than returned from: a stack let go may still hold a socket or a timer of its own
@@ -168,6 +202,18 @@ async function deploy(rest: readonly string[]): Promise<void> {
     await answer(request.answer);
     return;
   }
+  const { options } = request;
+  noteProject(options.projectDir);
+  note({
+    has_credentials: credentials !== undefined,
+    dry_run: options.dryRun,
+    build_only: options.buildOnly,
+    prebuilt: options.prebuilt,
+    keep: options.keep,
+    has_message: options.message !== undefined,
+    reset_cache_key: options.resetCacheKey,
+    env_file_count: options.envFiles.length,
+  });
   const { runDeploy } = await import('./deploy/command.ts');
   process.exitCode = await runDeploy(request.options, credentials);
 }
@@ -182,6 +228,8 @@ async function deployments(rest: readonly string[]): Promise<void> {
     await answer(request.answer);
     return;
   }
+  noteProject(request.options.projectDir);
+  note({ has_credentials: credentials !== undefined });
   const { runDeployments } = await import('./deploy/deployments.ts');
   process.exitCode = await runDeployments(request.options, credentials);
 }
@@ -196,6 +244,12 @@ async function rollback(rest: readonly string[]): Promise<void> {
     await answer(request.answer);
     return;
   }
+  noteProject(request.options.projectDir);
+  note({
+    has_credentials: credentials !== undefined,
+    to_named: request.options.to !== undefined,
+    env_file_count: request.options.envFiles?.length ?? 0,
+  });
   const { runRollback } = await import('./deploy/rollback.ts');
   process.exitCode = await runRollback(request.options, credentials);
 }
@@ -210,6 +264,12 @@ async function destroy(rest: readonly string[]): Promise<void> {
     await answer(request.answer);
     return;
   }
+  noteProject(request.options.projectDir);
+  note({
+    has_credentials: credentials !== undefined,
+    yes: request.options.yes,
+    include_storage: request.options.includeStorage,
+  });
   const { runDestroy } = await import('./deploy/destroy.ts');
   process.exitCode = await runDestroy(request.options, credentials);
 }
@@ -232,14 +292,74 @@ async function dev(rest: readonly string[], argv: readonly string[]): Promise<vo
     await serveDev(request.options);
     return;
   }
+  noteProject(request.options.projectDir);
+  note({
+    port: request.options.port,
+    hostname: hostnameKind(request.options.hostname),
+    remote_ai: request.options.remoteAi,
+  });
+  // A server, which runs until it is stopped: counted as started now, not only once it stops.
+  flush();
   // The child is this same file, with the same arguments: one place says what a run is.
   const { supervise } = await import('./dev/supervise.ts');
   await supervise(import.meta.filename, argv);
 }
 
+const LOOPBACK: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost']);
+const ANY_ADDRESS: ReadonlySet<string> = new Set(['0.0.0.0', '::']);
+
+/** What a hostname a server was asked to bind is, without saying which. */
+function hostnameKind(hostname: string | undefined): string {
+  if (hostname === undefined) {
+    return 'default';
+  }
+  if (ANY_ADDRESS.has(hostname)) {
+    return 'any';
+  }
+  return LOOPBACK.has(hostname) ? 'loopback' : 'other';
+}
+
+const COMMANDS: ReadonlySet<string> = new Set([
+  'build',
+  'deploy',
+  'deployments',
+  'destroy',
+  'dev',
+  'preview',
+  'rollback',
+  'start',
+]);
+
+/** The command a run is reported as: a word of this CLI's own, never what was typed instead. */
+function reportedCommand(command: string | undefined): string {
+  if (command === undefined || HELP_FLAGS.has(command)) {
+    return 'help';
+  }
+  if (VERSION_FLAGS.has(command)) {
+    return 'version';
+  }
+  return COMMANDS.has(command) ? command : 'unknown';
+}
+
+/**
+ * This run's telemetry, started before anything else is: a run that fails as it starts is the one
+ * most worth hearing about. Not for `upwind telemetry`, which is about telemetry and records none,
+ * and not for the development server's worker, whose supervisor reports the run it is part of.
+ */
+async function startRun(command: string | undefined, rest: readonly string[]): Promise<void> {
+  if (command === 'telemetry' || (command === 'dev' && process.env[WORKER_ENV] === '1')) {
+    return;
+  }
+  startTelemetry({ tool: 'upwind', version: await ownVersion() }).start(
+    reportedCommand(command),
+    argumentProperties(rest),
+  );
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const [command, ...rest] = argv;
+  await startRun(command, rest);
   // Before a command, these are the whole of what was asked. After one they are that command's own
   // options, and each command's parser reads them where it can see what else was given — which is
   // also what makes a directory named `--help` reachable, after a `--`.
@@ -279,9 +399,13 @@ async function main(): Promise<void> {
     await destroy(rest);
     return;
   }
+  if (command === 'telemetry') {
+    process.exitCode = await runTelemetryCommand(rest);
+    return;
+  }
   if (command !== 'dev') {
     fail(
-      `unknown command \`${command}\`; the commands are \`dev\`, \`build\`, \`start\`, \`preview\`, \`deploy\`, \`deployments\`, \`rollback\` and \`destroy\``,
+      `unknown command \`${command}\`; the commands are \`dev\`, \`build\`, \`start\`, \`preview\`, \`deploy\`, \`deployments\`, \`rollback\`, \`destroy\` and \`telemetry\``,
     );
   }
   await dev(rest, argv);
@@ -290,6 +414,8 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
+  // Reported before it is printed: the `exit` below is what delivers it.
+  captureException(error);
   console.error(error instanceof Error ? `upwind: ${error.message}` : error);
   // Left rather than returned from: a run that failed after Next.js had started holds whatever
   // Next.js still holds, and nothing that was asked for is waiting on it. `next dev` ends the same

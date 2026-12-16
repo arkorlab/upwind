@@ -16,6 +16,7 @@ import {
   startStack,
   type StackOptions,
 } from '@stayingupwind/local';
+import { note } from '@stayingupwind/telemetry';
 
 import { authLayout } from '../auth/layout.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
@@ -334,6 +335,13 @@ async function check(stackOptions: StackOptions, settings: PreviewSettings): Pro
     for (const { path: asked, reason } of failures) {
       console.error(`upwind: ${asked}: ${reason}`);
     }
+    note({
+      checked,
+      check_failures: failures.length,
+      check_skipped: skipped.length,
+      deploy_checks: settings.checks.length,
+      deploy_check_failures: paths.length,
+    });
     console.log(
       `upwind: ${stack.deploymentId}: ${String(checked - failures.length)} of ${String(checked)} answered as deployed; ${String(settings.checks.length - paths.length)} of ${String(settings.checks.length)} deploy.checks answered`,
     );
@@ -353,6 +361,7 @@ async function check(stackOptions: StackOptions, settings: PreviewSettings): Pro
 export async function runPreview(options: PreviewOptions, io: PreviewIo = {}): Promise<number> {
   const build = await readBuild(options.projectDir);
   if (build === undefined) {
+    note({ stage: 'no-build' });
     console.error(
       `upwind: ${BUNDLE_PATH} is not in ${options.projectDir}; build the project first, with \`upwind build\``,
     );
@@ -374,6 +383,14 @@ export async function runPreview(options: PreviewOptions, io: PreviewIo = {}): P
     return 1;
   }
   const warnings = await warningsOf(options, build, settings, secrets);
+  note({
+    warning_count: warnings.length,
+    secret_count: secrets.size,
+    storage_count: settings.storage.length,
+    hostname_count: settings.hostnames.length,
+    cron_count: build.bundle.crons?.length ?? 0,
+    next_version_built: build.bundle.nextVersion,
+  });
   for (const warning of warnings) {
     console.warn(`upwind: ${warning}`);
   }

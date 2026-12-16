@@ -684,6 +684,14 @@ It is Next.js's own, word for word: the block that tells a coding agent this Nex
 
 </details>
 
+## Telemetry
+
+`upwind` and `create-upwind` send anonymous usage data to PostHog — which commands run, how long
+they take, whether they succeed, and on what kind of machine and project — and never your code or
+anything that names you or your project. Turn it off with `upwind telemetry disable`,
+`UPWIND_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1`; see exactly what is sent with
+`UPWIND_TELEMETRY_DEBUG=1`. [docs/telemetry.md](docs/telemetry.md) lists every field.
+
 ## Contributing
 
 Issues, questions and pull requests are all welcome — rough ones included. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout of the repository, the style, and how a release is made.

@@ -681,6 +681,10 @@ Next.js が用意した内容をそのまま使っています。このファイ
 
 </details>
 
+## テレメトリー
+
+`upwind` と `create-upwind` は、匿名の利用データを PostHog に送信します。送るのは、どのコマンドが実行されたか、どれだけ時間がかかったか、成功したか、そしてどのようなマシンとプロジェクトで実行されたかで、コードの中身やあなた・プロジェクトを特定できる情報は一切送りません。`upwind telemetry disable`、`UPWIND_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1` のいずれかで無効にできます。`UPWIND_TELEMETRY_DEBUG=1` を付けると、実際に送られる内容を送信せずに表示します。収集する項目の一覧は [docs/telemetry.md](docs/telemetry.md) にあります。
+
 ## コントリビュート
 
 Issue での報告や質問、プルリクエストを歓迎します。途中段階の提案でも構いません。リポジトリーの構成、コーディングスタイル、リリース手順は [CONTRIBUTING.md](CONTRIBUTING.md)（英語）を参照してください。

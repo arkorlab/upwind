@@ -1,3 +1,6 @@
+import { note } from '@stayingupwind/telemetry';
+
+import { noteBuildOutput } from '../telemetry.ts';
 import { type AccountView, readAccount, resolveAccount } from './account.ts';
 import type { DeployOptions } from './args.ts';
 import { buildForDeploy, readBuildNote } from './build.ts';
@@ -218,6 +221,38 @@ async function scopeOf(
   return { client, accountId: await resolveAccount(client, credentials.accountId) };
 }
 
+/** How a deploy's configuration is shaped, by counts and switches rather than by any of its names. */
+function noteSettings(settings: DeploySettings): void {
+  const storage: Record<string, number> = {};
+  for (const binding of settings.storage) {
+    storage[binding.kind] = (storage[binding.kind] ?? 0) + 1;
+  }
+  note({
+    has_config_file: settings.file !== undefined,
+    workers_dev: settings.workersDev,
+    hostname_count: settings.hostnames.length,
+    keep_resolved: settings.keep,
+    storage_kinds: storage,
+    secret_count: settings.secrets.length,
+    images: settings.images,
+    check_count: settings.checks.length,
+    csp_nonce: settings.cspNonce === undefined ? 'off' : settings.cspNonce.mode,
+    logs: settings.logs,
+  });
+}
+
+/** The size of what a deploy would make. */
+function notePlan(plan: Preflight): void {
+  note({
+    function_count: plan.functions.length,
+    projected_workers: plan.projectedWorkers,
+    problem_count: plan.problems.length,
+    warning_count: plan.warnings.length,
+    cron_count: plan.bundle.crons?.length ?? 0,
+    next_version_built: plan.bundle.nextVersion,
+  });
+}
+
 /** What `upwind deploy` exits with. */
 export async function runDeploy(
   options: DeployOptions,
@@ -225,10 +260,15 @@ export async function runDeploy(
   io: DeployIo = {},
 ): Promise<number> {
   const settings = await readDeploySettings(options.projectDir, { keep: options.keep });
+  noteSettings(settings);
+  const buildStartedAt = Date.now();
   const stopped = await buildToDeploy(options);
+  note({ build_ms: options.prebuilt ? undefined : Date.now() - buildStartedAt });
   if (stopped !== undefined) {
+    note({ stage: stopped === 0 ? 'built' : 'build-failed' });
     return stopped;
   }
+  await noteBuildOutput(options.projectDir, false);
   const secrets = await readSecrets({
     files: options.envFiles,
     names: settings.secrets,
@@ -236,10 +276,13 @@ export async function runDeploy(
     reserved: reservedNames(settings.storage),
   });
   const plan = await preflight({ projectDir: options.projectDir, settings, secrets });
+  notePlan(plan);
   if (!(await isNotedBuild(options, plan))) {
+    note({ stage: 'stale-build' });
     return 1;
   }
   if (plan.problems.length > 0) {
+    note({ stage: 'refused-locally' });
     describePlan({
       plan,
       settings,
@@ -266,14 +309,25 @@ export async function runDeploy(
         ? []
         : [...account.problems, ...capacityProblems(plan, settings, account)]),
     ];
+    if (account !== undefined) {
+      note({
+        account_workers: account.workers,
+        account_project_workers: account.projectWorkers.length,
+        first_deployment: account.live === undefined,
+        account_problem_count: account.problems.length,
+      });
+    }
     if (problems.length > 0) {
+      note({ stage: 'refused-by-account' });
       reportProblems(problems);
       return 1;
     }
     if (options.dryRun) {
+      note({ stage: 'dry-run' });
       return 0;
     }
     if (scope === undefined || account === undefined) {
+      note({ stage: 'no-credentials' });
       console.error(
         'upwind: a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set',
       );
@@ -287,7 +341,9 @@ export async function runDeploy(
   }
   // The deploy acquires exclusion before reading the view checked above, and keeps it through
   // provisioning, activation and retention, including the agent's cleanup.
-  return deployToAccount(
+  const deployStartedAt = Date.now();
+  note({ stage: 'deploying' });
+  const deployed = await deployToAccount(
     {
       scope,
       settings,
@@ -299,4 +355,9 @@ export async function runDeploy(
     },
     inspect,
   );
+  note({
+    deploy_ms: Date.now() - deployStartedAt,
+    ...(deployed === 0 && { stage: 'deployed' }),
+  });
+  return deployed;
 }

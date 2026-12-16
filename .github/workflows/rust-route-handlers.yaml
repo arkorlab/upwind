@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 40
     env:
       NEXT_TELEMETRY_DISABLED: '1'
+      UPWIND_TELEMETRY_DISABLED: '1'
       RUSTUP_TOOLCHAIN: '1.100.1'
       WASM_BINDGEN_VERSION: '0.2.130'
     steps:
