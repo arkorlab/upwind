@@ -12,6 +12,7 @@ import { gzipSync } from 'node:zlib';
 
 import { cliOf, packAll, succeed } from './check-deploy-build.ts';
 import { actionRedirects, formAction } from './check-native-actions.ts';
+import { headOfStream, ownPort } from './check-native-answers.ts';
 
 /** Published packages and a relocated Node-only artifact, with no account or remote deployment. */
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -157,13 +158,6 @@ async function post(site: URL, pathname: string): Promise<void> {
     HTTP_OK,
     `${pathname} returned ${String(response.status)}: ${body}`,
   );
-}
-
-/** The port the application reads as its own: the one the server bound, though it was asked for 0. */
-async function ownPort(site: URL): Promise<void> {
-  const response = await get(site, '/api/port');
-  const data = (await response.json()) as { readonly port: string | null };
-  assert.equal(data.port, site.port, 'PORT must name the port the server bound');
 }
 
 async function cached(site: URL): Promise<string> {
@@ -427,6 +421,7 @@ async function probe(out: string, source: string | undefined): Promise<void> {
     await basicRoutes(first.site, actionMarker);
     await ownPort(first.site);
     await actionRedirects(first.site, control);
+    await headOfStream(first.site);
     await rewrites(first.site);
     const madeImage = await images(first.site, installed);
     await ppr(first.site, () => {

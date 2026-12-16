@@ -1,5 +1,6 @@
 import type { AppModule, EdgeModule, NodeHandler, WebHandler } from './app-module.ts';
 import { admitting } from './cache/fetch-patch.ts';
+import { releasingHeadBodies } from './head-bodies.ts';
 import { asMiddleware } from './middleware-scope.ts';
 import { joinedWithinRequests } from './response-cache-joins.ts';
 
@@ -302,7 +303,7 @@ function deferredNode(load: AppModule['entries'][string], id: string): NodeHandl
         // eager lookup would retry it; only successful modules stay.
         const module = await evaluated(load, id, context.waitUntil);
         joinedWithinRequests(module);
-        const handler = module.handler as NodeHandler;
+        const handler = releasingHeadBodies(module);
         // Kept for later renders only while it is what a lookup is handed: the module of an
         // evaluation a later one superseded serves the render that awaited it, and no other.
         if (standsFor(load, module)) {
@@ -352,7 +353,7 @@ export async function nodeHandlerOf(
   }
   const module = await evaluated(load, id, tables.waitUntil);
   joinedWithinRequests(module);
-  return admitting('app', module.handler as NodeHandler);
+  return admitting('app', releasingHeadBodies(module));
 }
 
 /**
