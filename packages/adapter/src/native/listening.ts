@@ -1,5 +1,16 @@
 import type { AddressInfo } from 'node:net';
 
+/** The addresses that say every interface, where a server is asked at the loopback of their family. */
+const LOOPBACK_OF: ReadonlyMap<string, string> = new Map([
+  ['0.0.0.0', '127.0.0.1'],
+  ['::', '::1'],
+]);
+
+function urlOf(address: string, port: number): string {
+  const host = address.includes(':') ? `[${address}]` : address;
+  return `http://${host}:${String(port)}`;
+}
+
 /**
  * The server's own address once it listens: the URL it says it serves on, and the port it bound
  * written back to `PORT`, as `next start` writes it (`server/lib/start-server.js`). Asked for port
@@ -8,15 +19,27 @@ import type { AddressInfo } from 'node:net';
  * fetch one's own route during a render — would otherwise read the `0` it was started with, and fetch
  * nothing. A port asked for by number is written back as it was.
  *
- * `__NEXT_PRIVATE_ORIGIN`, which `next start` writes beside it, is left alone: the one reader the
- * server runs, the Server Actions handler, falls back to the request's own `initURL`, which the runtime
- * gives every render as the client asked it; the loopback address in its place would send a forwarded
- * action past whatever origin the server is published at (`UPWIND_NODE_ORIGIN`).
+ * `__NEXT_PRIVATE_ORIGIN`, which `next start` writes beside it, is written where the server was given
+ * no public origin (`UPWIND_NODE_ORIGIN`). The one reader the server runs, the Server Actions handler,
+ * asks it for the page an action redirects to and for an action another page holds, and falls back to
+ * the request's own `initURL` — which, with no origin given, is the `Host` the client sent. That is
+ * whatever host the client names, and those requests carry what only the application may read: the
+ * preview mode id among it, where the action invalidated something (GHSA-fr5h-rqp8-mj6g is the same
+ * fault in Next.js's own server). With an origin given, `initURL` is on that origin, and the loopback
+ * address in its place would send them past whatever the server is published behind.
  */
-export function listeningOn(address: AddressInfo, env: Record<string, string | undefined>): string {
+export function listeningOn(
+  address: AddressInfo,
+  env: Record<string, string | undefined>,
+  publicOrigin?: URL,
+): string {
   env['PORT'] = String(address.port);
-  const host = address.address.includes(':') ? `[${address.address}]` : address.address;
-  return `http://${host}:${String(address.port)}`;
+  if (publicOrigin === undefined) {
+    const own = urlOf(LOOPBACK_OF.get(address.address) ?? address.address, address.port);
+    // Without the port 80 a URL leaves out, as the runtime reads the origin of each request.
+    env['__NEXT_PRIVATE_ORIGIN'] = URL.parse(own)?.origin ?? own;
+  }
+  return urlOf(address.address, address.port);
 }
 
 /**
