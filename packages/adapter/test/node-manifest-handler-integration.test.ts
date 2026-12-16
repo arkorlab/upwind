@@ -83,6 +83,8 @@ describe('private Pages handler source integration', () => {
       'next-16.5.0-public-pages-server-minification-off',
       'next-16.5.1-public-pages-handler',
       'next-16.5.1-public-pages-server-minification-off',
+      'next-16.5.2-public-pages-handler',
+      'next-16.5.2-public-pages-server-minification-off',
     ]);
     expect(
       NODE_MANIFEST_HANDLER_PROFILES.every((profile) => {
@@ -307,7 +309,7 @@ describe('private Pages handler source integration', () => {
     );
   });
 
-  it.each(['16.5.1'] as const)(
+  it.each(['16.5.1', '16.5.2'] as const)(
     'reads a %s package against its own references alone, though others pin the same handler',
     async (version) => {
       const own = await pending(directory);
@@ -332,6 +334,8 @@ describe('private Pages handler source integration', () => {
         '16.5.0',
         '16.5.1',
         '16.5.1',
+        '16.5.2',
+        '16.5.2',
       ]);
       // Only the handler context reads the package as that release. It holds 16.4.3's handler, so
       // the release's first reference is checked up to that pin, its last, and no other reference is.
