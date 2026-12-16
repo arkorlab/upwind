@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -963,6 +963,63 @@ describe('collectStaticFiles', () => {
     await expect(
       readFile(path.join(dir, 'blobs', files[1]?.blob.sha256 ?? ''), 'utf8'),
     ).resolves.toBe('hi');
+  });
+
+  /** What an earlier `distDir` left in `public/`, or a link there into this build. */
+  it.each([
+    'build/prerender-manifest.json',
+    'build/server/server-reference-manifest.json',
+    'build/server/server-reference-manifest.js',
+    'build/cache/.rscinfo',
+    'build/cache/.previewinfo',
+  ])('serves no file of a build that holds its keys: public/%s', async (name) => {
+    const file = path.join(dir, 'public', name);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, '{}');
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+    const context = (
+      config: Partial<BuildContext['config']>,
+      staticFiles: BuildContext['outputs']['staticFiles'],
+    ): BuildContext =>
+      ({ projectDir: dir, config, outputs: outputs({ staticFiles }) }) as unknown as BuildContext;
+
+    await expect(collectStaticFiles(context({}, []), blobs)).rejects.toThrow(
+      'is private output of `next build`',
+    );
+
+    // An export copies `public/` into what it hands over.
+    const copied = path.join(dir, 'out', name);
+
+    await expect(
+      collectStaticFiles(
+        context({ output: 'export' }, [
+          {
+            id: name,
+            filePath: copied,
+            pathname: `/${name}`,
+            type: AdapterOutputType.STATIC_FILE,
+            immutableHash: undefined,
+          },
+        ]),
+        blobs,
+      ),
+    ).rejects.toThrow('is private output of `next build`');
+  });
+
+  it('serves none under the name of a link either', async () => {
+    const target = path.join(dir, '.next', 'prerender-manifest.json');
+    await mkdir(path.dirname(target));
+    await mkdir(path.join(dir, 'public'));
+    await writeFile(target, '{}');
+    await symlink(target, path.join(dir, 'public', 'data.json'));
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+    const context = { projectDir: dir, config: {}, outputs: outputs({}) };
+
+    await expect(collectStaticFiles(context as unknown as BuildContext, blobs)).rejects.toThrow(
+      'data.json is private output of `next build`',
+    );
   });
 
   it('offers the home page under the URL it is asked for as well as the name Next.js gave it', async () => {
