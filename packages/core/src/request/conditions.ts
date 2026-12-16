@@ -186,8 +186,9 @@ function wholeValueMatches(condition: RouteHas, value: string | undefined): bool
   if (condition.value === undefined || condition.value === '') {
     return true;
   }
-  const { whole } = patternsOf(condition, condition.value);
-  if (whole === undefined) {
+  const { whole, part } = patternsOf(condition, condition.value);
+  // A pattern that compiles only inside the group this closes it in (`public)|(?:private`) is none.
+  if (whole === undefined || part === undefined) {
     return false;
   }
   assertAffordable(whole, value);
