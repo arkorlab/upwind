@@ -222,6 +222,32 @@ describe('a redirect of next.config ahead of the middleware', () => {
     expect(proxy).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * The router compares a value with the pattern's own text as well: the question is not asked with a
+   * text a request can carry, or it would claim a redirect the routing that follows does not hold, and
+   * the request would go on without the middleware.
+   */
+  it.each([String.raw`^(?:v\d+)$`, String.raw`v\d+`])(
+    'runs the middleware for a request that carries the pattern itself: %s',
+    async (carried) => {
+      vi.mocked(getStore).mockReturnValue(
+        deployment([
+          {
+            ...REDIRECT,
+            has: [{ type: 'header', key: 'x-plan', value: String.raw`v\d+` }],
+          },
+        ]),
+      );
+      proxy.mockResolvedValueOnce(Response.json({ denied: true }, { status: 401 }));
+
+      const response = await handle('/order/redirect', { 'x-plan': carried });
+
+      expect(response.status).toBe(401);
+      expect(proxy).toHaveBeenCalledTimes(1);
+      expect(invokeNodeHandler).not.toHaveBeenCalled();
+    },
+  );
+
   it('passes the query through a redirect the router answers after the middleware let it on', async () => {
     vi.mocked(getStore).mockReturnValue(
       deployment([{ ...REDIRECT, has: [{ type: 'header', key: 'x-plan', value: 'pro' }] }]),

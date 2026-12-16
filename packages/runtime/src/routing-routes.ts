@@ -1,5 +1,6 @@
 import type { Route as RoutingRoute } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
+import { wholeValuePattern } from '@stayingupwind/core/request';
 
 /** The bundle's routes carry optional fields as `undefined`; the router wants them absent. */
 export function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
@@ -12,6 +13,39 @@ export function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
     if (route.status !== undefined) out.status = route.status;
     return out;
   });
+}
+
+/**
+ * A condition's pattern as the router meets it with a whole value alone. The router tries a part of a
+ * value as well, and then the pattern's own text against it (`matchesCondition`): closed at both ends
+ * and no more, `public` would still be met by a request that carries `^(?:public)$` itself. So the text
+ * ends in a lone surrogate, which no header, cookie or query value decodes to, inside a look-ahead
+ * that holds at the end of any value.
+ */
+export function wholeValueOnly(pattern: string): string {
+  return `${wholeValuePattern(pattern)}(?!\u{D800})`;
+}
+
+/**
+ * A middleware's matchers as the router takes them, each `missing` condition met by a whole value
+ * alone (`wholeValueOnly`): met by a part of one, it would pass the middleware over where Next.js's
+ * own server runs it. The edge judges them the same (`matcherConditionsHold`).
+ */
+export function matcherRoutes(matchers: readonly Route[]): RoutingRoute[] {
+  return routingRoutes(
+    matchers.map((matcher) => {
+      return matcher.missing === undefined
+        ? matcher
+        : {
+            ...matcher,
+            missing: matcher.missing.map((condition) => {
+              return condition.value === undefined
+                ? condition
+                : { ...condition, value: wholeValueOnly(condition.value) };
+            }),
+          };
+    }),
+  );
 }
 
 function routingHas(

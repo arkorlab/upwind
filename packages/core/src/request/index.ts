@@ -40,7 +40,7 @@ export {
   removeSharedCacheOverrides,
   unsharedUnlessPublic,
 } from './cache-control.ts';
-export { anyConditionHolds } from './conditions.ts';
+export { anyConditionHolds, wholeValuePattern } from './conditions.ts';
 export { listsTag } from './entity-tags.ts';
 export { httpDateMs } from './http-date.ts';
 export {

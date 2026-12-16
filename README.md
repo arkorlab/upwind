@@ -484,8 +484,9 @@ Omitting the matcher runs the Proxy on every eligible path. For a conditional ma
 a small JavaScript handler checks `Has` and `Missing` on candidate paths before invoking Go.
 Apps without a Go Proxy keep their existing Workers and routing.
 
-When a query key appears more than once, a matcher with a `Value` tests its last value,
-as in Next.js. Go's `r.URL.Query().Get` and JavaScript's `URLSearchParams.get` read the first.
+When a query key appears more than once, a matcher tests every value, as Next.js does from 16.5.2
+([GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh)): `Has` holds when any
+value matches, and `Missing` finds the key only when every value matches. An empty value never matches.
 For authorization that depends on a query parameter, match the path and check all values
 inside the Proxy so the authorization check runs for every request to that path.
 

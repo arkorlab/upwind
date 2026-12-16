@@ -3,7 +3,7 @@ import { isPagesDataRequestPath, type Route } from '@stayingupwind/core/bundle';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 
 import { redirects } from './rewritten-path.ts';
-import { routingRoutes } from './routing-routes.ts';
+import { routingRoutes, wholeValueOnly } from './routing-routes.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -91,8 +91,8 @@ function compiled(source: string): RegExp | undefined {
  * A `has` condition as Next.js's router judges it: its value against the whole of the request's
  * (`new RegExp(`^${value}$`)`, in `matchHas`). `@next/routing` tries the whole value first and then
  * any part of it (`fallbackRegex`, in `matchesCondition`), so `x-plan: trial-pro` meets a condition
- * of `pro` there and not in Next.js. Asked with the value anchored, the router holds the redirect only
- * where both would: a condition the router alone meets leaves the middleware to run, as the router
+ * of `pro` there and not in Next.js. Asked for the whole value alone (`wholeValueOnly`), the router holds
+ * the redirect only where both would: a condition the router alone meets leaves the middleware to run, as the router
  * runs it. A `missing` condition is left as the router judges it, which finds it met wherever Next.js
  * does: where the router's is not met, Next.js's is not either. So is a value that is no pattern,
  * which the router compares as it is written. Either way, a redirect held here is held by the
@@ -102,7 +102,7 @@ function anchored(has: NonNullable<RoutingRoute['has']>[number]): typeof has {
   const { value } = has;
   return value === undefined || value === '' || compiled(value) === undefined
     ? has
-    : { ...has, value: `^(?:${value})$` };
+    : { ...has, value: wholeValueOnly(value) };
 }
 
 function aheadFrom(routes: readonly Route[]): Ahead {
