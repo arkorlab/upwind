@@ -21,22 +21,61 @@ import { ownVersion } from './manifest.ts';
  * shape of the arguments a command was given, the project it ran in, and what a build produced —
  * and `upwind telemetry`, which is how a developer sees and changes all of it.
  *
- * Arguments are reported by the names of the flags and never by their values: `--message` is
- * worth knowing about, and what a deployment was noted as is not this project's business.
+ * Arguments are reported by the names of the flags this CLI defines and never by their values:
+ * `--message` is worth knowing about, and what a deployment was noted as is not this project's
+ * business. A flag it does not define is counted and not named, since what was typed there could be
+ * anything — a value given to the wrong command, a typo of a secret.
  */
 
-/** The flags a command was given, by name, and how many arguments there were in all. */
+/** Every flag any command defines, as it is spelled on a command line. */
+const KNOWN_FLAGS: ReadonlySet<string> = new Set([
+  '--build-only',
+  '--cache-dir',
+  '--check',
+  '--crons',
+  '--dry-run',
+  '--env-file',
+  '--help',
+  '--hostname',
+  '--include-storage',
+  '--keep',
+  '--keepAliveTimeout',
+  '--message',
+  '--origin',
+  '--port',
+  '--prebuilt',
+  '--remote-ai',
+  '--reset-cache-key',
+  '--target',
+  '--to',
+  '--version',
+  '--yes',
+  '-H',
+  '-h',
+  '-p',
+  '-v',
+]);
+
+/** A flag's name: `--port=3000` is `--port`, and `-p3000` is `-p`. */
+function flagName(arg: string): string {
+  if (!arg.startsWith('--')) {
+    return arg.slice(0, 2);
+  }
+  const equals = arg.indexOf('=');
+  return equals === -1 ? arg : arg.slice(0, equals);
+}
+
+/** The flags a command was given, by name where this CLI defines them, and how many there were. */
 export function argumentProperties(args: readonly string[]): Properties {
   const end = args.indexOf('--');
   const options = end === -1 ? args : args.slice(0, end);
-  const flags = options
+  const named = options
     .filter((arg) => arg.startsWith('-') && arg !== '-')
-    .map((arg) => {
-      const equals = arg.indexOf('=');
-      return equals === -1 ? arg : arg.slice(0, equals);
-    });
+    .map((arg) => flagName(arg));
+  const known = named.filter((name) => KNOWN_FLAGS.has(name));
   return {
-    flags: [...new Set(flags)].toSorted((a, b) => a.localeCompare(b)),
+    flags: [...new Set(known)].toSorted((a, b) => a.localeCompare(b)),
+    unknown_flag_count: named.length - known.length,
     argument_count: args.length,
   };
 }

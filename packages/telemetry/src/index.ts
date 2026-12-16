@@ -16,7 +16,7 @@ export { agentOf, ciOf, packageManagerOf } from './environment.ts';
 export { batchBodies, type CapturedEvent, POSTHOG_HOST, POSTHOG_PROJECT_KEY } from './posthog.ts';
 export { normalizeRemote, projectIdOf, projectProperties } from './project.ts';
 export { defined, type Properties, type Value } from './properties.ts';
-export { exceptionList, framesOf, redactMessage } from './redact.ts';
+export { errorType, exceptionList, framesOf } from './errors.ts';
 export { readState, stateDirectory, statePath, type TelemetryState, writeState } from './state.ts';
 export {
   createTelemetry,

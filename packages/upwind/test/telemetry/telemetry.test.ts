@@ -26,8 +26,16 @@ describe('what the CLI reports of a run', () => {
 
   it('reports flags by name, never their values or what follows `--`', () => {
     expect(
-      argumentProperties(['app', '--message=secret release', '--port', '4000', '--', '--help']),
-    ).toStrictEqual({ flags: ['--message', '--port'], argument_count: 6 });
+      argumentProperties(['app', '--message=secret release', '-p4000', '--', '--help']),
+    ).toStrictEqual({ flags: ['--message', '-p'], unknown_flag_count: 0, argument_count: 5 });
+  });
+
+  it('counts a flag it does not define without naming it', () => {
+    expect(argumentProperties(['--acme-prod-token=x', '--dry-run'])).toStrictEqual({
+      flags: ['--dry-run'],
+      unknown_flag_count: 1,
+      argument_count: 2,
+    });
   });
 
   it('counts what a build wrote, and says so when it wrote nothing', async () => {

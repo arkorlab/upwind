@@ -88,6 +88,37 @@ const SENDER = [
 ].join('\n');
 
 /**
+ * The variables a request from the sender needs: a proxy and its exceptions, which Node.js's `fetch`
+ * follows when `NODE_USE_ENV_PROXY` asks it to; the certificates a proxy that inspects traffic is
+ * trusted by; and, on Windows, the system's own directories, without which it opens no socket.
+ * Compared without regard to case, which is how Windows names them.
+ */
+const SENDER_VARIABLES: ReadonlySet<string> = new Set([
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'NODE_EXTRA_CA_CERTS',
+  'NODE_USE_ENV_PROXY',
+  'NODE_USE_SYSTEM_CA',
+  'SSL_CERT_DIR',
+  'SSL_CERT_FILE',
+  'SYSTEMROOT',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'WINDIR',
+]);
+
+export function senderEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && SENDER_VARIABLES.has(entry[0].toUpperCase()),
+    ),
+  );
+}
+
+/**
  * Hand a body to a process of its own, and return at once.
  *
  * Detached and unreferenced, so that this process can end — and it usually is ending: most commands
@@ -96,20 +127,23 @@ const SENDER = [
  * synchronous; what that process then does is not this one's to wait for. A build that ended in
  * a second is not made a second longer by being counted.
  *
- * The sender is given this environment, for a proxy it names, without `NODE_OPTIONS`: what a project
- * asks every Node.js it starts to load — a loader, an `--import`, a debugger — is not for this.
+ * The sender is given only what a request needs from this environment (`senderEnv`), and not the
+ * rest: a secret a project keeps in its environment has no business in a process that talks to
+ * PostHog, and `NODE_OPTIONS` — a loader, an `--import`, a debugger a project asks every Node.js to
+ * load — is not for this one either.
  */
 export function sendDetached(
   url: string,
   body: string,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
-  const childEnv: NodeJS.ProcessEnv = {
-    ...env,
+  // Typed as a process's environment, which a project's types may say always has `NODE_ENV`: the
+  // sender's has none, and needs none.
+  const childEnv = {
+    ...senderEnv(env),
     UPWIND_TELEMETRY_URL: url,
     UPWIND_TELEMETRY_BODY: body,
-  };
-  Reflect.deleteProperty(childEnv, 'NODE_OPTIONS');
+  } as unknown as NodeJS.ProcessEnv;
   try {
     const child = spawn(process.execPath, ['--no-warnings', '-e', SENDER], {
       detached: true,

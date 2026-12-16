@@ -5,8 +5,10 @@ commands run, how long they take, whether they succeed, and on what kind of mach
 It is what tells us which Next.js releases, platforms and features people actually use, where a
 command is slow, and which failures are common enough to fix first.
 
-It is **on by default**, it is **never** the contents of your project or anything that names you,
-and it is **off with one command**.
+It is **on by default**, it is **never** the contents of your project or anything that names you
+or it, and it is **off with one command**. What it collects is the kind of thing
+[Next.js's own telemetry](https://nextjs.org/telemetry) collects, and no more: every value is a
+version, a count, a duration, a yes or no, or one of a fixed list of names.
 
 ## Turning it off
 
@@ -47,19 +49,21 @@ Every event carries:
   not derived from anything about the machine or you. A run that cannot keep it says so
   (`persistent_id: false`) and gets a new one.
 - **A random ID for the run**, so its events can be read together.
-- **The machine, in general terms**: operating system, its release and architecture; Node.js (or
-  Bun, or Deno) and its version; the number of CPUs, their model name, and the memory rounded to a
-  GiB; whether it runs in a container, WSL or Codespaces; locale and time zone; whether stdout and
-  stdin are terminals, and the terminal program's name (`TERM_PROGRAM`).
+- **The machine, in general terms**, as Next.js describes it: operating system, its release and
+  architecture; Node.js (or Bun, or Deno) and its version; the number of CPUs, their model name,
+  and the memory rounded to a GiB; whether it runs in a container, WSL or Codespaces; and whether
+  it was run at a terminal.
 - **What ran it**: whether it is CI and which service (GitHub Actions, Vercel, Cloudflare…); whether
   a coding agent ran it and which (Claude Code, Cursor, Codex…, by the variables each sets — the
-  same rules Next.js's own telemetry uses); the package manager and its version, from
-  `npm_config_user_agent`; and the name of the package script it was run from, such as `dev`.
+  same rules Next.js's own telemetry uses — or `other`); the package manager (`npm`, `pnpm`,
+  `yarn`, `bun`, `deno` or `other`) and its version; and whether it was started from a package
+  script or a package runner such as `npx`.
 
 Each command records `command started` and `command completed`. The latter adds:
 
 - **The command** (`dev`, `build`, `create`…), the **names** of the flags it was given (`--port`,
-  never `3000`; `--message`, never the message), and how many arguments there were.
+  never `3000`; `--message`, never the message), and how many arguments there were. A flag the
+  command does not define is counted and not named.
 - **How it ended**: its exit code, how long it ran, whether it was a usage error, and the kind of
   error it failed with.
 - **What it did**, by counts and switches. For `build`: the target; how long `next build` took and
@@ -70,8 +74,8 @@ Each command records `command started` and `command completed`. The latter adds:
   `dev`: how long until the server was listening, how many times it restarted, and how it stopped.
   For `preview`: how many paths `--check` asked and how many failed. For `deploy`: the number of
   hostnames, secrets, checks and storage bindings of each kind; the number of Functions and Workers
-  the deployment makes; the number of Workers on the account; how long the build and the deploy
-  took, and the stage a deploy stopped at. For `create-upwind`: the options it was given, the
+  the deployment makes, and how many of the project's Workers are on the account already; how long
+  the build and the deploy took, and the stage a deploy stopped at. For `create-upwind`: the options it was given, the
   package manager it installed with, how long the install took, and whether the first commit was
   made.
 
@@ -81,37 +85,43 @@ Once a command knows the project it runs in, its events also carry:
   of the project's directory — salted with this machine's random ID. Runs in one project can be
   counted together; nobody can tell which project it is, even by guessing and hashing the guess.
 - **The installed versions** of `next`, `react`, `react-dom`, `typescript` and upwind's own
-  packages, and the **declared ranges** of a fixed list of well-known public packages (Tailwind
-  CSS, Better Auth, Drizzle, Prisma, Zod and the like) and of upwind's own. No other dependency is
-  named: only the number of dependencies is counted.
-- **How the project is laid out**, by which well-known files exist: `app/` or `pages/`, `src/`,
-  `public/`; which `next.config` and `upwind.config` files, middleware or proxy, and
-  instrumentation; `tsconfig.json`, `vercel.json`, a Wrangler config, a `Dockerfile`, `AGENTS.md`;
-  which of the standard `.env` files exist (never what is in them); the lockfile's package manager;
-  whether it is in a monorepo or a Git repository; and whether the repository is on GitHub, GitLab,
-  Bitbucket, Codeberg or Azure DevOps — or simply `other`.
+  packages, and whether the project depends on any of a fixed list of public packages whose use
+  decides how upwind has to serve it — Tailwind CSS, Better Auth, Drizzle, Prisma, the Workflow
+  SDK, Sentry, next-intl, Vercel Analytics — with the range it declares. A range that names a
+  place (`file:`, `link:`, a Git URL) is reported as `local` or `other`, never as itself. No other
+  dependency is named: only the number of dependencies is counted.
+- **How the project is laid out**, by which well-known files exist: `app/` or `pages/`, `src/`;
+  which `next.config` and `upwind.config` files, middleware or proxy, and instrumentation;
+  `tsconfig.json`, `vercel.json`, a Wrangler config, `AGENTS.md`; whether upwind has built it; the
+  lockfile's package manager; and whether it is in a monorepo.
 
-When a command fails, an `$exception` event carries the error's kind, its message and the frames of
-its stack, for PostHog's error tracking. Before it leaves the machine, every path in it becomes
-`<path>` — except the part from `node_modules/` on, which is published code — and every URL,
-e-mail address, long hexadecimal ID and anything shaped like a credential is replaced by what it
-is. Frames outside a published package keep only the file's name.
+The list of fields is fixed by tests in `packages/telemetry`, so a field cannot be added without
+this page changing too.
+
+When a command fails, an `$exception` event carries the error's kind (`TypeError`, or `OtherError`
+for a class with a name of its own), a Node.js error code such as `ENOENT`, and the frames of its
+stack that are public code — upwind's own, Next.js's and React's — for PostHog's error tracking.
+**Never its message**: an error is written about your project, and no filter can be trusted to take
+every name out of it. A frame from your own code, or from any other package, is left out entirely.
 
 ## What is never collected
 
-The contents of any file. Your source code, routes, page names or environment variables' values.
-Paths, hostnames, user names, project or package names, Git remotes, Cloudflare account IDs,
-deployment names or messages. The values of any flag. Nothing is sent from `upwind telemetry`
-itself.
+The contents of any file, error messages, or anything else written in free text. Your source code,
+routes, page or file names, environment variables or which `.env` files you have. Paths, hostnames,
+user names, project or package names of your own, Git remotes or where they are hosted, Cloudflare
+account IDs or anything else about your account beyond this project's Workers, deployment names or
+messages. The values of any flag. Your locale or time zone. Nothing is sent from
+`upwind telemetry` itself.
 
-PostHog receives each request from your IP address, as any server does, and by default uses it to
-estimate a country and city; the events themselves do not create person profiles
-(`$process_person_profile: false`).
+PostHog receives each request from your IP address, as any server does. Every event asks it not to
+look up a location from it (`$geoip_disable: true`), and the project the events go to discards
+client IP addresses. The events do not create person profiles (`$process_person_profile: false`).
 
 ## How it is sent
 
 Events are kept in memory while a command runs and handed, as it exits, to a detached Node.js
-process that makes one HTTPS request to PostHog and gives up after ten seconds. A command never
+process that makes one HTTPS request to PostHog and gives up after ten seconds. That process is
+given only the proxy and certificate settings a request needs, not the rest of your environment. A command never
 waits for it, and a failure to send is silently dropped. A long-running command (`dev`, `preview`,
 `start`) also sends its `command started` event as soon as it begins.
 

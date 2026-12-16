@@ -6,8 +6,9 @@ import type { Properties } from './properties.ts';
 
 /**
  * What an event says about the project a command ran in: which Next.js and React it runs, which of
- * the packages upwind knows of it depends on, which of Next.js's routers it uses, and how it is
- * configured — by the names of the files that configure it, never by anything in them.
+ * the packages upwind has to work beside it depends on, which of Next.js's routers it uses, and how
+ * it is configured — by which of the well-known files that configure it exist, never by anything
+ * in them. Every name reported is one of a fixed list; a project's own names never are.
  *
  * The project itself is named by a one-way hash (`projectIdOf`), salted with this machine's random
  * ID, so that runs in the same project can be counted together without any of them saying which
@@ -17,18 +18,19 @@ import type { Properties } from './properties.ts';
  * left out, never an error in the command that asked.
  */
 
-/** The dependencies whose presence, and declared range, an event reports by name. */
+/**
+ * The public dependencies whose presence, and declared range, an event reports by name: the
+ * framework, and the packages whose use decides whether upwind serves a project as it should — its
+ * storage and auth, the Workflow SDK, instrumentation, middleware-heavy i18n, Vercel-only features.
+ */
 const KNOWN_DEPENDENCIES: ReadonlySet<string> = new Set([
-  '@biomejs/biome',
   '@prisma/client',
   '@sentry/nextjs',
   '@vercel/analytics',
   'better-auth',
   'drizzle-orm',
-  'eslint',
   'next',
   'next-intl',
-  'oxlint',
   'prisma',
   'react',
   'react-dom',
@@ -36,7 +38,6 @@ const KNOWN_DEPENDENCIES: ReadonlySet<string> = new Set([
   'typescript',
   'upwind',
   'workflow',
-  'zod',
 ]);
 
 /** Every package of upwind's own is reported, whatever it is: they are this project's. */
@@ -95,16 +96,6 @@ const CONFIG_FILES = {
     'src/instrumentation.js',
   ],
 } as const;
-
-const ENV_FILES: readonly string[] = [
-  '.env',
-  '.env.local',
-  '.env.development',
-  '.env.development.local',
-  '.env.production',
-  '.env.production.local',
-  '.dev.vars',
-];
 
 /** How far up a lockfile or a repository is looked for before giving up. */
 const MAX_ANCESTORS = 12;
@@ -167,8 +158,11 @@ function dependencyTable(manifest: Record<string, unknown>, field: string): Reco
   );
 }
 
-/** The `origin` remote of the repository the project is in, from its `.git/config`. */
-function originOf(projectDir: string): { readonly url: string | undefined; readonly git: boolean } {
+/**
+ * The `origin` remote of the repository the project is in, from its `.git/config`. Read only to be
+ * hashed into the project's ID (`projectIdOf`); never reported, not even in part.
+ */
+function originOf(projectDir: string): string | undefined {
   for (const at of ancestors(projectDir)) {
     if (!fileIn(at, '.git')) {
       continue;
@@ -177,15 +171,12 @@ function originOf(projectDir: string): { readonly url: string | undefined; reado
     try {
       config = readFileSync(path.join(at, '.git', 'config'), 'utf8');
     } catch {
-      // A worktree or a submodule, whose `.git` is a file naming the real one. A repository still.
-      return { url: undefined, git: true };
+      // A worktree or a submodule, whose `.git` is a file naming the real one: hashed by its place.
+      return undefined;
     }
     const lines = config.split(/\r?\n/u);
     const section = lines.findIndex((line) => line.trim() === '[remote "origin"]');
-    if (section === -1) {
-      return { url: undefined, git: true };
-    }
-    const following = lines.slice(section + 1);
+    const following = section === -1 ? [] : lines.slice(section + 1);
     for (const line of following) {
       const trimmed = line.trim();
       if (trimmed.startsWith('[')) {
@@ -193,12 +184,12 @@ function originOf(projectDir: string): { readonly url: string | undefined; reado
       }
       const [key, ...value] = trimmed.split('=');
       if (key?.trim() === 'url') {
-        return { url: value.join('=').trim(), git: true };
+        return value.join('=').trim();
       }
     }
-    return { url: undefined, git: true };
+    return undefined;
   }
-  return { url: undefined, git: false };
+  return undefined;
 }
 
 /**
@@ -228,24 +219,24 @@ export function normalizeRemote(url: string): string {
   return rest.toLowerCase();
 }
 
-/** The public hosts a repository is named by; any other is `other`, since its name is someone's. */
-const PUBLIC_GIT_HOSTS: ReadonlySet<string> = new Set([
-  'bitbucket.org',
-  'codeberg.org',
-  'dev.azure.com',
-  'github.com',
-  'gitlab.com',
-  'ssh.dev.azure.com',
-]);
+/** A range as npm writes one: `16.5.1`, `^19.3.1`, `>=6 <7`, `latest`, `canary`. */
+const RANGE = /^[\w<=>^|~ *.+-]{1,64}$/u;
 
-function gitHostOf(url: string): string {
-  const [host = ''] = normalizeRemote(url).split('/', 1);
-  return PUBLIC_GIT_HOSTS.has(host) ? host : 'other';
+/**
+ * A declared range, where it is one; what kind of thing it is, where it is something else. A
+ * `file:`, `link:` or Git dependency names a place, and a place is the project's.
+ */
+function rangeKind(range: string): string {
+  if (range.startsWith('workspace:')) return 'workspace';
+  if (range.startsWith('catalog:')) return 'catalog';
+  if (range.startsWith('npm:')) return 'alias';
+  if (['file:', 'link:', 'portal:'].some((prefix) => range.startsWith(prefix))) return 'local';
+  return RANGE.test(range) ? range : 'other';
 }
 
 /** A project's name in events: a salted hash of its repository, or of where it is on this machine. */
 export function projectIdOf(projectDir: string, salt: string): string {
-  const origin = originOf(projectDir).url;
+  const origin = originOf(projectDir);
   const raw = origin === undefined ? path.resolve(projectDir) : normalizeRemote(origin);
   return createHash('sha256').update(`${salt}:${raw}`).digest('hex').slice(0, PROJECT_ID_LENGTH);
 }
@@ -272,7 +263,7 @@ function manifestProperties(projectDir: string): Properties {
     dependency_count: Object.keys(dependencies).length,
     dev_dependency_count: Object.keys(devDependencies).length,
     known_dependencies: known,
-    declared_versions: Object.fromEntries(known.map((name) => [name, all[name]])),
+    declared_versions: Object.fromEntries(known.map((name) => [name, rangeKind(all[name] ?? '')])),
     has_workspaces: manifest['workspaces'] !== undefined,
     // Whether the project's own scripts run upwind, or Next.js directly, for which commands.
     scripts_use_upwind: scriptValues.some((value) => /\bupwind\b/u.test(value)),
@@ -286,7 +277,6 @@ function layoutProperties(projectDir: string): Properties {
     has_src_dir: srcDir,
     has_app_router: fileIn(projectDir, 'app') || (srcDir && fileIn(projectDir, 'src/app')),
     has_pages_router: fileIn(projectDir, 'pages') || (srcDir && fileIn(projectDir, 'src/pages')),
-    has_public_dir: fileIn(projectDir, 'public'),
     next_config: firstOf(projectDir, CONFIG_FILES.next),
     upwind_config: firstOf(projectDir, CONFIG_FILES.upwind),
     middleware_file: firstOf(projectDir, CONFIG_FILES.middleware),
@@ -298,9 +288,6 @@ function layoutProperties(projectDir: string): Properties {
       fileIn(projectDir, 'wrangler.json') ||
       fileIn(projectDir, 'wrangler.jsonc'),
     has_agents_md: fileIn(projectDir, 'AGENTS.md'),
-    has_claude_md: fileIn(projectDir, 'CLAUDE.md'),
-    has_dockerfile: fileIn(projectDir, 'Dockerfile'),
-    env_files: ENV_FILES.filter((name) => fileIn(projectDir, name)),
     has_built_bundle: fileIn(projectDir, '.arkor/bundle.json'),
     has_native_artifact: fileIn(projectDir, '.arkor/node/manifest.json'),
   };
@@ -338,7 +325,6 @@ function workspaceProperties(projectDir: string): Properties {
 
 /** Everything an event says about the project in `projectDir`. */
 export function projectProperties(projectDir: string, salt: string): Properties {
-  const origin = originOf(projectDir);
   const installed = Object.fromEntries(
     INSTALLED.map((name) => [name, installedVersion(projectDir, name)]).filter(
       (entry): entry is [string, string] => entry[1] !== undefined,
@@ -346,9 +332,6 @@ export function projectProperties(projectDir: string, salt: string): Properties 
   );
   return {
     project_id: projectIdOf(projectDir, salt),
-    in_git_repository: origin.git,
-    has_git_remote: origin.url !== undefined,
-    git_host: origin.url === undefined ? undefined : gitHostOf(origin.url),
     next_version: installed['next'],
     react_version: installed['react'],
     installed_versions: installed,

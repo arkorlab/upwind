@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 import { describe, expect, it } from 'vitest';
 
-import { batchUrl, sendDetached } from '../src/posthog.ts';
+import { batchUrl, sendDetached, senderEnv } from '../src/posthog.ts';
 
 async function bodyOf(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -37,6 +37,23 @@ describe('sendDetached', () => {
       path: '/batch/',
       type: 'application/json',
       body: '{"batch":[]}',
+    });
+  });
+
+  it('hands the sender a proxy and its certificates, and none of the project’s secrets', () => {
+    expect(
+      senderEnv({
+        https_proxy: 'http://proxy:8080',
+        NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
+        SystemRoot: 'C:\\Windows',
+        STRIPE_SECRET_KEY: 'sk_live_x',
+        NODE_OPTIONS: '--import ./loader.mjs',
+        HOME: '/home/ada',
+      }),
+    ).toStrictEqual({
+      https_proxy: 'http://proxy:8080',
+      NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
+      SystemRoot: 'C:\\Windows',
     });
   });
 });

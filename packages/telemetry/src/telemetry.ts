@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { type Consent, consentOf, isSet } from './consent.ts';
 import { environmentProperties } from './environment.ts';
+import { errorType, exceptionList } from './errors.ts';
 import {
   batchBodies,
   batchUrl,
@@ -12,7 +13,6 @@ import {
 } from './posthog.ts';
 import { projectProperties } from './project.ts';
 import type { Properties } from './properties.ts';
-import { exceptionList } from './redact.ts';
 import {
   readState,
   stateDirectory,
@@ -115,10 +115,6 @@ function printEvents(print: (text: string) => void, events: readonly CapturedEve
   }
 }
 
-function errorName(error: unknown): string {
-  return error instanceof Error ? error.name : typeof error;
-}
-
 function anonymousIdentity(
   delivery: Delivery,
   file: string,
@@ -202,8 +198,10 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
         tool_version: options.version,
         $lib: options.tool,
         $lib_version: options.version,
-        // Nobody is identified, so PostHog keeps no person profile for these events.
+        // Nobody is identified, so PostHog keeps no person profile for these events, and no
+        // location is looked up from the address a request came from.
         $process_person_profile: false,
+        $geoip_disable: true,
         run_id: runId,
         is_first_run: identity.created,
         persistent_id: identity.persisted,
@@ -293,7 +291,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
     },
     capture,
     captureException: (error, properties = {}) => {
-      failedWith ??= errorName(error);
+      failedWith ??= errorType(error);
       capture('$exception', {
         ...properties,
         $exception_list: exceptionList(error, true) as unknown as Properties[string],

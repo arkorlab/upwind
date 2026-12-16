@@ -39,7 +39,12 @@ describe('project', () => {
             '@stayingupwind/sdk': '^0.6.0',
             'acme-internal-lib': '1.0.0',
           },
-          devDependencies: { upwind: '^0.6.0', typescript: '6.0.3' },
+          devDependencies: {
+            upwind: '^0.6.0',
+            typescript: '6.0.3',
+            tailwindcss: 'file:../acme-vendor/tailwindcss',
+            'better-auth': 'github:acme/better-auth-fork',
+          },
         }),
       );
       await put('node_modules/next/package.json', JSON.stringify({ version: '16.5.1' }));
@@ -62,18 +67,31 @@ describe('project', () => {
         react_version: '19.3.1',
         module_type: 'module',
         dependency_count: 4,
-        dev_dependency_count: 2,
-        known_dependencies: ['@stayingupwind/sdk', 'next', 'react', 'typescript', 'upwind'],
+        dev_dependency_count: 4,
+        known_dependencies: [
+          '@stayingupwind/sdk',
+          'better-auth',
+          'next',
+          'react',
+          'tailwindcss',
+          'typescript',
+          'upwind',
+        ],
+        declared_versions: {
+          '@stayingupwind/sdk': '^0.6.0',
+          'better-auth': 'other',
+          next: '16.5.1',
+          react: '19.3.1',
+          tailwindcss: 'local',
+          typescript: '6.0.3',
+          upwind: '^0.6.0',
+        },
         scripts_use_upwind: true,
         has_app_router: true,
         has_pages_router: false,
         upwind_config: 'upwind.config.ts',
         next_config: 'next.config.ts',
         lockfile: 'pnpm',
-        env_files: ['.env.local'],
-        in_git_repository: true,
-        has_git_remote: true,
-        git_host: 'github.com',
       });
 
       const sent = JSON.stringify(properties);
@@ -83,14 +101,35 @@ describe('project', () => {
       expect(sent).not.toContain(temp.root);
     });
 
-    it('names a self-hosted repository only as another host', async () => {
-      await mkdir(path.join(temp.root, '.git'));
-      await put(
-        '.git/config',
-        '[remote "origin"]\n\turl = https://git.acme.internal/web/site.git\n',
+    it('reports exactly the fields docs/telemetry.md lists, and no others', () => {
+      // A field added here is a field to add to the documentation, and to argue for there.
+      expect(
+        Object.keys(projectProperties(temp.root, 'salt')).toSorted((a, b) => a.localeCompare(b)),
+      ).toStrictEqual(
+        [
+          'project_id',
+          'next_version',
+          'react_version',
+          'installed_versions',
+          'has_package_json',
+          'has_src_dir',
+          'has_app_router',
+          'has_pages_router',
+          'next_config',
+          'upwind_config',
+          'middleware_file',
+          'instrumentation_file',
+          'has_tsconfig',
+          'has_vercel_json',
+          'has_wrangler_config',
+          'has_agents_md',
+          'has_built_bundle',
+          'has_native_artifact',
+          'lockfile',
+          'lockfile_depth',
+          'in_monorepo',
+        ].toSorted((a, b) => a.localeCompare(b)),
       );
-
-      expect(projectProperties(temp.root, 'salt')['git_host']).toBe('other');
     });
 
     it('says what it can of a directory with nothing in it', () => {

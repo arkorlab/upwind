@@ -177,7 +177,6 @@ async function preview(rest: readonly string[]): Promise<void> {
   note({
     check: options.check,
     crons: options.crons,
-    port: options.port,
     env_file_count: options.envFiles.length,
   });
   if (!options.check) {
@@ -294,7 +293,6 @@ async function dev(rest: readonly string[], argv: readonly string[]): Promise<vo
   }
   noteProject(request.options.projectDir);
   note({
-    port: request.options.port,
     hostname: hostnameKind(request.options.hostname),
     remote_ai: request.options.remoteAi,
   });

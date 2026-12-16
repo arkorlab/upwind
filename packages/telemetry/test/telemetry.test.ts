@@ -88,6 +88,7 @@ describe('telemetry', () => {
         success: true,
         is_first_run: true,
         $process_person_profile: false,
+        $geoip_disable: true,
       });
       expect(completed?.['duration_ms']).toBeGreaterThan(0);
       expect(batch[0]?.distinctId).toBe(telemetry.anonymousId);
@@ -121,7 +122,8 @@ describe('telemetry', () => {
       const [batch = []] = run.delivered;
       const exception = batch.find((event) => event.event === '$exception');
 
-      expect(JSON.stringify(exception)).toContain('could not read <path>');
+      expect(JSON.stringify(exception)).not.toContain('could not read');
+      expect(JSON.stringify(exception)).not.toContain('acme');
       expect(JSON.stringify(exception)).not.toContain('ada');
       expect(batch.at(-1)?.properties).toMatchObject({
         exit_code: 1,

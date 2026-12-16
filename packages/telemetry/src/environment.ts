@@ -4,12 +4,13 @@ import os from 'node:os';
 import type { Properties } from './properties.ts';
 
 /**
- * What every event says about where it was sent from: the machine, the Node.js, the CI service or
- * the coding agent that ran the command, and the package manager that started it.
+ * What every event says about where it was sent from: the machine in the terms Next.js's own
+ * telemetry uses (operating system and release, architecture, CPUs and memory, container, WSL, CI),
+ * the Node.js, the coding agent that ran the command, and the package manager that started it.
  *
- * Nothing here names anyone. No hostname, no username, no path, and no value of any variable except
- * the few that are themselves names of products (`TERM_PROGRAM`, a package manager's user agent).
- * What a variable *is set* is read; what it is set *to* is not, unless the list below says so.
+ * Nothing here names anyone, and nothing here is free text: no hostname, username, path, locale or
+ * time zone, and no value of any variable except where the value is matched against a list of
+ * products and reported as one of them, or as `other`.
  */
 
 /** A CI service, by the variable it always sets, most specific first. */
@@ -75,20 +76,44 @@ const AGENTS: readonly (readonly [(env: NodeJS.ProcessEnv) => boolean, string])[
   [anyOf('COPILOT_MODEL', 'COPILOT_ALLOW_ALL', 'COPILOT_GITHUB_TOKEN'), 'github-copilot'],
 ];
 
+/** The agents `AI_AGENT` is matched against, longest name first so `cursor-cli` is not `cursor`. */
+const AGENT_NAMES: readonly string[] = [
+  'github-copilot',
+  'augment-cli',
+  'antigravity',
+  'cursor-cli',
+  'opencode',
+  'cowork',
+  'claude',
+  'cursor',
+  'gemini',
+  'replit',
+  'codex',
+  'devin',
+  'v0',
+];
+
 /**
  * The coding agent that ran the command, by the variables each sets for the commands it runs —
  * the same rules Next.js's own telemetry reads (`next/dist/telemetry/agent-name`), so the two can be
- * compared. `AI_AGENT` is the convention an agent can use to name itself.
+ * compared. `AI_AGENT` is the convention an agent can use to name itself, and it is free text: it is
+ * reported as the known agent it names, or as `other`.
  */
 export function agentOf(env: NodeJS.ProcessEnv): string | undefined {
-  const named = env['AI_AGENT']?.trim();
+  const named = env['AI_AGENT']?.trim().toLowerCase();
   if (named !== undefined && named !== '') {
-    return named === 'github-copilot-cli' ? 'github-copilot' : named;
+    return AGENT_NAMES.find((name) => named.includes(name)) ?? 'other';
   }
   return AGENTS.find(([says]) => says(env))?.[1];
 }
 
-/** `pnpm/12.4.1 npm/? node/v26.1.0 linux x64` — which manager started this, and its version. */
+const PACKAGE_MANAGERS: ReadonlySet<string> = new Set(['bun', 'deno', 'npm', 'pnpm', 'yarn']);
+const VERSION = /^\d+\.\d+\.\d+[\w.+-]{0,32}$/u;
+
+/**
+ * `pnpm/12.4.1 npm/? node/v26.1.0 linux x64` — which manager started this, and its version: one of
+ * the managers there are, or `other`, and a version only where it reads as one.
+ */
 export function packageManagerOf(env: NodeJS.ProcessEnv): {
   readonly name: string | undefined;
   readonly version: string | undefined;
@@ -98,8 +123,11 @@ export function packageManagerOf(env: NodeJS.ProcessEnv): {
     return { name: undefined, version: undefined };
   }
   const [first = ''] = agent.split(' ', 1);
-  const [name, version] = first.split('/', 2);
-  return { name: name === '' ? undefined : name, version };
+  const [name = '', version = ''] = first.split('/', 2);
+  if (!PACKAGE_MANAGERS.has(name)) {
+    return { name: 'other', version: undefined };
+  }
+  return { name, version: VERSION.test(version) ? version : undefined };
 }
 
 /** PostHog's own names for an operating system, so its built-in breakdowns read them. */
@@ -140,18 +168,6 @@ function runtimeOf(): { readonly name: string; readonly version: string } {
   return { name: 'node', version: versions.node };
 }
 
-function intlSettings(): {
-  readonly locale: string | undefined;
-  readonly timeZone: string | undefined;
-} {
-  try {
-    const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-    return { locale, timeZone };
-  } catch {
-    return { locale: undefined, timeZone: undefined };
-  }
-}
-
 const BYTES_PER_GIB = 1_073_741_824;
 
 /** Every event's description of where it was sent from. */
@@ -160,7 +176,6 @@ export function environmentProperties(env: NodeJS.ProcessEnv): Properties {
   const runtime = runtimeOf();
   const ci = ciOf(env);
   const manager = packageManagerOf(env);
-  const intl = intlSettings();
   const release = os.release();
   const [cpu] = os.cpus();
   return {
@@ -169,7 +184,6 @@ export function environmentProperties(env: NodeJS.ProcessEnv): Properties {
     platform,
     arch: process.arch,
     os_release: release,
-    os_type: os.type(),
     runtime: runtime.name,
     runtime_version: runtime.version,
     node_version: process.versions.node,
@@ -182,18 +196,14 @@ export function environmentProperties(env: NodeJS.ProcessEnv): Properties {
     is_container: inContainer(platform),
     is_wsl: platform === 'linux' && release.toLowerCase().includes('microsoft'),
     is_codespaces: (env['CODESPACES'] ?? '') !== '',
+    // Typed at a terminal, or run by a script, a CI job or an agent.
     is_tty: process.stdout.isTTY,
-    is_stdin_tty: process.stdin.isTTY,
     ai_agent: agentOf(env),
     is_ai_agent: agentOf(env) !== undefined,
-    terminal: env['TERM_PROGRAM'],
-    locale: intl.locale,
-    timezone: intl.timeZone,
     package_manager: manager.name,
     package_manager_version: manager.version,
-    // Run as a package script (`pnpm dev`), and which: the script's name, which is the project's
-    // word for the command and nothing else about it.
-    package_script: env['npm_lifecycle_event'],
+    // Run from a package script (`pnpm dev`), or by a package runner (`npx`, `npm create`).
+    via_package_script: (env['npm_lifecycle_event'] ?? '') !== '',
     via_npx: env['npm_command'] === 'exec',
   };
 }

@@ -49,13 +49,37 @@ function fail(message: string, withUsage: boolean): never {
 }
 
 /** The flags a run was given, by name: what was asked of it, and none of what it was told. */
-function flagsOf(args: readonly string[]): string[] {
+/** Every flag this command defines; any other is counted, and not named. */
+const KNOWN_FLAGS: ReadonlySet<string> = new Set([
+  '--agents-md',
+  '--git',
+  '--help',
+  '--no-agents-md',
+  '--no-git',
+  '--no-telemetry',
+  '--skip-install',
+  '--telemetry',
+  '--use-bun',
+  '--use-npm',
+  '--use-pnpm',
+  '--use-yarn',
+  '--version',
+  '-h',
+  '-v',
+]);
+
+/** The flags a run was given, by name where they are this command's, and how many were not. */
+function flagsOf(args: readonly string[]): { readonly known: string[]; readonly unknown: number } {
   const end = args.indexOf('--');
   const options = end === -1 ? args : args.slice(0, end);
   const names = options
     .filter((arg) => arg.startsWith('-'))
-    .map((arg) => arg.split('=', 1)[0] ?? arg);
-  return [...new Set(names)].toSorted((a, b) => a.localeCompare(b));
+    .map((arg) => (arg.startsWith('--') ? (arg.split('=', 1)[0] ?? arg) : arg.slice(0, 2)));
+  const known = names.filter((name) => KNOWN_FLAGS.has(name));
+  return {
+    known: [...new Set(known)].toSorted((a, b) => a.localeCompare(b)),
+    unknown: names.length - known.length,
+  };
 }
 
 /** This run's telemetry, unless its own arguments said not to — even ones it could not parse. */
@@ -67,9 +91,14 @@ async function startRun(
   const telemetry = startTelemetry({
     tool: 'create-upwind',
     version: await ownVersion(),
-    refusedByFlag: request === undefined ? flags.includes('--no-telemetry') : !request.telemetry,
+    refusedByFlag:
+      request === undefined ? flags.known.includes('--no-telemetry') : !request.telemetry,
   });
-  telemetry.start(request?.answer ?? 'create', { flags, argument_count: args.length });
+  telemetry.start(request?.answer ?? 'create', {
+    flags: flags.known,
+    unknown_flag_count: flags.unknown,
+    argument_count: args.length,
+  });
 }
 
 async function main(): Promise<void> {

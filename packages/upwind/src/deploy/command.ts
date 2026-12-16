@@ -311,7 +311,6 @@ export async function runDeploy(
     ];
     if (account !== undefined) {
       note({
-        account_workers: account.workers,
         account_project_workers: account.projectWorkers.length,
         first_deployment: account.live === undefined,
         account_problem_count: account.problems.length,

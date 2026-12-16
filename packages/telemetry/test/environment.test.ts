@@ -62,7 +62,8 @@ describe('the environment', () => {
   it('names the coding agent that ran the command', () => {
     expect(agentOf({ CLAUDECODE: '1' })).toBe('claude');
     expect(agentOf({ CURSOR_AGENT: '1' })).toBe('cursor-cli');
-    expect(agentOf({ AI_AGENT: 'my-agent' })).toBe('my-agent');
+    expect(agentOf({ AI_AGENT: 'claude-code_2-1-348_agent' })).toBe('claude');
+    expect(agentOf({ AI_AGENT: 'acme-internal-bot' })).toBe('other');
     expect(agentOf({})).toBeUndefined();
   });
 
@@ -71,12 +72,50 @@ describe('the environment', () => {
       packageManagerOf({ npm_config_user_agent: 'pnpm/12.4.1 npm/? node/v26.1.0 linux x64' }),
     ).toStrictEqual({ name: 'pnpm', version: '12.4.1' });
     expect(packageManagerOf({})).toStrictEqual({ name: undefined, version: undefined });
+    expect(packageManagerOf({ npm_config_user_agent: 'acme-tool/secret' })).toStrictEqual({
+      name: 'other',
+      version: undefined,
+    });
   });
 
   it('says nothing that names the machine', () => {
     const properties = JSON.stringify(environmentProperties({ USER: 'ada', HOSTNAME: 'adas-mac' }));
 
     expect(properties).not.toContain('ada');
+  });
+
+  it('reports exactly the fields docs/telemetry.md lists, and no others', () => {
+    // A field added here is a field to add to the documentation, and to argue for there.
+    expect(
+      Object.keys(environmentProperties({})).toSorted((a, b) => a.localeCompare(b)),
+    ).toStrictEqual(
+      [
+        '$os',
+        '$os_version',
+        'platform',
+        'arch',
+        'os_release',
+        'runtime',
+        'runtime_version',
+        'node_version',
+        'node_major',
+        'cpu_count',
+        'cpu_model',
+        'memory_gb',
+        'is_ci',
+        'ci_provider',
+        'is_container',
+        'is_wsl',
+        'is_codespaces',
+        'is_tty',
+        'ai_agent',
+        'is_ai_agent',
+        'package_manager',
+        'package_manager_version',
+        'via_package_script',
+        'via_npx',
+      ].toSorted((a, b) => a.localeCompare(b)),
+    );
   });
 
   it('keeps its state where each platform keeps configuration', () => {
