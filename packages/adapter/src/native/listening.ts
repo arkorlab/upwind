@@ -35,10 +35,9 @@ export function listeningOn(
 ): string {
   env['PORT'] = String(address.port);
   if (publicOrigin === undefined) {
-    env['__NEXT_PRIVATE_ORIGIN'] = urlOf(
-      LOOPBACK_OF.get(address.address) ?? address.address,
-      address.port,
-    );
+    const own = urlOf(LOOPBACK_OF.get(address.address) ?? address.address, address.port);
+    // Without the port 80 a URL leaves out, as the runtime reads the origin of each request.
+    env['__NEXT_PRIVATE_ORIGIN'] = URL.parse(own)?.origin ?? own;
   }
   return urlOf(address.address, address.port);
 }
