@@ -79,10 +79,10 @@ const KEY_FILES: ReadonlySet<string> = new Set([
 
 /**
  * Refuse to serve a file of a build that holds its keys, wherever it came from: a build that an
- * earlier `distDir` left in `public/`, or a link there into this one.
+ * earlier `distDir` left in `public/`, or a link there into this one, whatever the link is called.
  */
 export function refuseKeyFile(file: string): void {
-  if (KEY_FILES.has(path.basename(file))) {
+  if ([file, realPath(file)].some((name) => KEY_FILES.has(path.basename(name)))) {
     throw new AuditError(
       `@stayingupwind/adapter: ${file} is private output of \`next build\`, which holds the build's keys, and would be served. Remove the build it belongs to from ${PUBLIC_DIR}/`,
     );

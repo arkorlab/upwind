@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -1005,6 +1005,21 @@ describe('collectStaticFiles', () => {
         blobs,
       ),
     ).rejects.toThrow('is private output of `next build`');
+  });
+
+  it('serves none under the name of a link either', async () => {
+    const target = path.join(dir, '.next', 'prerender-manifest.json');
+    await mkdir(path.dirname(target));
+    await mkdir(path.join(dir, 'public'));
+    await writeFile(target, '{}');
+    await symlink(target, path.join(dir, 'public', 'data.json'));
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+    const context = { projectDir: dir, config: {}, outputs: outputs({}) };
+
+    await expect(collectStaticFiles(context as unknown as BuildContext, blobs)).rejects.toThrow(
+      'data.json is private output of `next build`',
+    );
   });
 
   it('offers the home page under the URL it is asked for as well as the name Next.js gave it', async () => {
