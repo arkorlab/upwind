@@ -685,7 +685,12 @@ class ServerTest(unittest.TestCase):
             url = f"http://example.com{path}"
         if url is not None:
             sent[server.REQUEST_URL_HEADER] = url
-        connection.request(method, path, body=body, headers=sent)
+        try:
+            connection.request(method, path, body=body, headers=sent)
+        except (BrokenPipeError, ConnectionResetError):
+            # A server that refuses a body answers before it has read it, and closes: what is left to
+            # send finds no one, and the answer is there to read.
+            pass
         response = connection.getresponse()
         data = response.read()
         connection.close()
