@@ -22,6 +22,79 @@ A reading is one of four:
 - **The environment.** The target's runtime cannot run the application, or no deployment can run it
   as it is written.
 
+## Next.js 16.5.2
+
+The security release of 2026-12-15 (commit `48b4194cf6864e85853d656e8f0a12ad090726bc`), 16.5.1 with
+eight advisories' fixes, and the supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) from
+here. Read over the whole manifest under Node.js 24, on `cloudflare` (run
+[49805473284](https://github.com/arkorlab/upwind/actions/runs/49805473284)) and on `node`
+([49792639553](https://github.com/arkorlab/upwind/actions/runs/49792639553)), and over the suites it adds
+or changes under Node.js 26, on both
+([49805483333](https://github.com/arkorlab/upwind/actions/runs/49805483333) and
+[49805490860](https://github.com/arkorlab/upwind/actions/runs/49805490860)), at adapter commit
+`cae9d6f1`, which carries upwind's own fixes for the same advisories.
+
+It holds the readings of [16.5.1 and 16.5.0](#nextjs-1651-and-1650) for the suites it leaves byte for
+byte; the harness they run under (`test/lib`) is 16.5.1's too. Every failure in those runs answered to one
+of them, but for one suite, read below, and the two of
+[native addons on Cloudflare](#native-addons-at-1652).
+
+Of the suites read, 16.5.2 rewrites two, and [Google's tag manager](#googles-tag-manager) is not carried
+to it: `third-parties/basic` and `third-parties/index` now answer Google's scripts with a stub of their
+own (vercel/next.js#103153), so what Google answers no longer reaches them, and "renders GTM" is to
+pass. `metadata-streaming-cache-components-wildcard-bots`, which is read
+([below](#prefetches-under-a-wildcard-bot-list)), is as it was: its directory changes by another suite
+alone.
+
+Of the suites 16.5.2 adds or changes, one has a reading,
+[`image-optimizer-sanitize-exif`](#an-avif-passed-on-by-the-image-cdn); every case the others ran passed.
+All of them are in the deploy manifest but `third-parties/index`, which it excludes:
+
+- New, for the advisories and what came with them: `distdir-private-artifacts`, `head-stream-cancel`,
+  `image-optimizer-sanitize-exif`, `og-nested-svg`, `og-renderer`, `prefetch-cross-origin`,
+  `repeated-query-matchers` and `server-action-redirect-header-leak`, each under `test/e2e/app-dir`.
+  The first and the last have no case a deployed run takes: each is gated `!deploy`, or `vercel`.
+- Changed: `test/e2e/app-dir/metadata-streaming-cache-components`' custom-bots suite (a longer bot
+  pattern), `test/e2e/app-dir/native-go-config` (a repeated query key), `test/e2e/app-dir/native-proxy-go`
+  (its fixture's `go.mod`), `test/e2e/app-dir/non-root-project-monorepo` (how a deployed run checks a
+  path), both `third-parties` suites, and the suites of `test/e2e/image-optimizer` that share its
+  `util.ts` (a TIFF is now served as it is).
+
+The copies of what Next.js skips in deploy mode are taken from 16.5.2 (`src/population.ts`). Eleven of
+the twelve suites' directories are as 16.5.1 had them; `non-root-project-monorepo`'s cases now hand the
+URL they read to a function of the suite that asserts on it, and the copy does the same. They have not been
+run at 16.5.2.
+
+### An AVIF passed on by the image CDN
+
+`image-optimizer-sanitize-exif` (1 of 10, "optimizes avif with cyclic EXIF and preserves orientation"), on
+`node` under either Node.js. Deployed, the case expects an AVIF source to come back as `image/avif`, as
+Vercel's image CDN passes one on (the test's own comment says so). The server answers the `image/webp` the
+request asks for, as `next start` does, and as the same case expects where it is not deployed. The judge
+reads only that assertion, at line 27.
+
+The suite's images have an EXIF whose directories lead back to one another, which held upwind's own
+optimizer for longer than the 5 s each request is given until #695: 8 of the 10 cases failed without it
+(run [49741263936](https://github.com/arkorlab/upwind/actions/runs/49741263936)), and the other nine pass
+with it.
+
+### Cyclic EXIF in Miniflare's Images
+
+`image-optimizer-sanitize-exif`, on `cloudflare` under either Node.js: the request gave up on the server
+after the suite's 5 s, in all 10 cases under Node.js 24 and in 8 under 26. This target transforms an image
+with Miniflare's stand-in for Cloudflare Images, which hands `sharp` the source as it came. Its first call
+alone, `sharp(source).metadata()`, took 8.7 s for the suite's first image, a JPEG of 2.7 KB, on its own and
+with nothing of upwind's around it. What is asked meanwhile waits with it, so which cases fail is a matter
+of time, and the judge reads any case of the suite that fails with that error alone. The suite measures
+nothing of the adapter on this target, and says nothing of Cloudflare Images itself.
+
+### Native addons at 16.5.2
+
+`prerender-native-module` (3 of 3) and `turbopack-reports` (1 of 1), on `cloudflare`, as at
+[16.5.0](#native-addons-at-165): the build refuses both suites' Function, since the native Node path does
+not take 16.5.2 yet (#691). They have no reading for that, and fail their shards until it does. On `node`
+`turbopack-reports` and `prerender-native-module` pass.
+
 ## Next.js 16.5.1 and 16.5.0
 
 One record holds both releases. 16.5.1 (commit `22ab07987c4de8e903097dd651c3a8ee99816a2a`) is a
@@ -89,8 +162,8 @@ Not read again:
 The readings new at 16.5, below, name no Node.js: none of their causes depends on it, and each held
 under both.
 
-The supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) is 16.5.1 from here. The
-copies of what Next.js skips in deploy mode are taken from it (`src/population.ts`): six of their
+The supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) was 16.5.1 from here until
+[16.5.2](#nextjs-1652). The copies of what Next.js skips in deploy mode were taken from it: six of their
 suites' directories are as 16.4.5 had them, and of the other six only two change what is copied.
 
 ### `proxy-normalization-config`

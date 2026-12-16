@@ -12,11 +12,18 @@ import {
 import {
   anyConditionHolds,
   conditionsHold,
+  matcherConditionsHold,
   mayHoldForDocument,
 } from '../src/request/conditions.ts';
 import { ROUTER_REQUEST_HEADERS } from '../src/request/constants.ts';
 
 const url = new URL('https://app.example.test/page?preview=1');
+
+const NO_HEADERS = new Headers();
+
+function askedWith(query: string): URL {
+  return new URL(`https://app.example.test/page${query}`);
+}
 
 /** What Next.js emits as a PPR route's `bypassFor`: any one of these skips the cache. */
 const bypassFor: RouteHas[] = [
@@ -96,6 +103,141 @@ describe('route conditions', () => {
       );
     },
   );
+
+  /**
+   * GHSA-v3w4-h9c5-whmh: what a middleware guards may read any value of a key the request repeats,
+   * so its matcher is held to all of them. Every row is asked in both orders where it matters: one
+   * value alone, the first or the last, decided it before.
+   */
+  describe("a query key the request repeats, in a middleware's matcher", () => {
+    const named: RouteHas = { type: 'query', key: 'resource', value: 'private' };
+    const open: RouteHas = { type: 'query', key: 'resource', value: 'public' };
+
+    it.each([
+      { query: '', has: false, missing: true },
+      { query: '?other=private', has: false, missing: true },
+      { query: '?resource=private', has: true, missing: true },
+      { query: '?resource=public', has: false, missing: false },
+      { query: '?resource=private&resource=public', has: true, missing: true },
+      { query: '?resource=public&resource=private', has: true, missing: true },
+      { query: '?resource=public&resource=private&resource=public', has: true, missing: true },
+      { query: '?resource=public&resource=public', has: false, missing: false },
+      { query: '?resource=public&resource=', has: false, missing: true },
+      { query: '?resource=&resource=public', has: false, missing: true },
+      // One key, however either occurrence of it is spelled, and whatever is between them.
+      { query: '?resource=public&%72esourc%65=private', has: true, missing: true },
+      { query: '?%72esource=private&x=1&resource=public', has: true, missing: true },
+      { query: '?resource=public&resource=%70rivate', has: true, missing: true },
+      // Another key than the one asked for: a query key's case is its own.
+      { query: '?resource=public&Resource=private', has: false, missing: false },
+    ])('is read by every value: $query', ({ query, has, missing }) => {
+      expect(matcherConditionsHold({ has: [named] }, askedWith(query), NO_HEADERS)).toBe(has);
+      expect(matcherConditionsHold({ missing: [open] }, askedWith(query), NO_HEADERS)).toBe(
+        missing,
+      );
+    });
+
+    /** The table Next.js's own routers are held to (`prepare-destination.test.ts`). */
+    it.each([
+      { query: '?skip=', any: false, every: false },
+      { query: '?skip', any: false, every: false },
+      { query: '?skip=1', any: true, every: true },
+      { query: '?skip=&skip=', any: false, every: false },
+      { query: '?skip&skip', any: false, every: false },
+      { query: '?skip=&skip=1', any: true, every: false },
+      { query: '?skip=1&skip=', any: true, every: false },
+      { query: '?skip=1&skip=2', any: true, every: true },
+    ])('counts an empty value as an absent one: $query', ({ query, any, every }) => {
+      for (const condition of [
+        { type: 'query', key: 'skip' },
+        { type: 'query', key: 'skip', value: '.*' },
+      ] satisfies RouteHas[]) {
+        expect(matcherConditionsHold({ has: [condition] }, askedWith(query), NO_HEADERS)).toBe(any);
+        expect(matcherConditionsHold({ missing: [condition] }, askedWith(query), NO_HEADERS)).toBe(
+          !every,
+        );
+      }
+    });
+
+    /** As Next.js's own server matches a condition; `@next/routing` takes a part of a value too. */
+    it.each([
+      { query: '?resource=public-draft', missing: true },
+      { query: '?resource=notpublic', missing: true },
+      { query: '?resource=public&resource=public-draft', missing: true },
+    ])('finds a key asked to be missing by a whole value alone: $query', ({ query, missing }) => {
+      expect(matcherConditionsHold({ missing: [open] }, askedWith(query), NO_HEADERS)).toBe(
+        missing,
+      );
+      expect(matcherConditionsHold({ has: [open] }, askedWith(query), NO_HEADERS)).toBe(true);
+    });
+
+    it('matches a pattern with a group against each value', () => {
+      const grouped: RouteHas = { type: 'query', key: 'role', value: '^(?<role>admin|owner)$' };
+
+      for (const query of ['?role=user&role=owner', '?role=owner&role=user']) {
+        expect(matcherConditionsHold({ has: [grouped] }, askedWith(query), NO_HEADERS)).toBe(true);
+        expect(matcherConditionsHold({ missing: [grouped] }, askedWith(query), NO_HEADERS)).toBe(
+          true,
+        );
+      }
+
+      const all = askedWith('?role=admin&role=owner');
+
+      expect(matcherConditionsHold({ missing: [grouped] }, all, NO_HEADERS)).toBe(false);
+    });
+
+    it('holds each condition of a matcher by a value of its own', () => {
+      const both = { has: [named, open] };
+
+      expect(
+        matcherConditionsHold(both, askedWith('?resource=public&resource=private'), NO_HEADERS),
+      ).toBe(true);
+      expect(matcherConditionsHold(both, askedWith('?resource=private'), NO_HEADERS)).toBe(false);
+    });
+
+    it('reads a header, a cookie and the host as a rule does', () => {
+      const conditions: RouteHas[] = [
+        { type: 'header', key: 'x-role', value: 'admin' },
+        { type: 'cookie', key: 'role', value: '^admin$' },
+        { type: 'host', value: String.raw`app\.example\.test` },
+      ];
+      const headers = new Headers({ 'x-role': 'admin', cookie: 'role=user; role=admin' });
+
+      for (const condition of conditions) {
+        for (const given of [headers, NO_HEADERS]) {
+          const rule = { has: [condition] };
+          const lacking = { missing: [condition] };
+
+          expect(matcherConditionsHold(rule, url, given)).toBe(conditionsHold(rule, url, given));
+          expect(matcherConditionsHold(lacking, url, given)).toBe(
+            conditionsHold(lacking, url, given),
+          );
+        }
+      }
+    });
+
+    it('parses no query of a request that has none', () => {
+      const bare = askedWith('');
+      const parsed = vi.spyOn(bare, 'searchParams', 'get');
+
+      expect(matcherConditionsHold({ has: [named], missing: [open] }, bare, NO_HEADERS)).toBe(
+        false,
+      );
+      expect(parsed).not.toHaveBeenCalled();
+    });
+  });
+
+  /** As `@next/routing` reads it for the same rule, in the application's own Function. */
+  it('reads a repeated query key by its first value for every other rule', () => {
+    const named: RouteHas = { type: 'query', key: 'resource', value: 'private' };
+    const first = askedWith('?resource=private&resource=public');
+    const last = askedWith('?resource=public&resource=private');
+
+    expect(conditionsHold({ has: [named] }, first, NO_HEADERS)).toBe(true);
+    expect(conditionsHold({ has: [named] }, last, NO_HEADERS)).toBe(false);
+    expect(conditionsHold({ missing: [named] }, first, NO_HEADERS)).toBe(false);
+    expect(conditionsHold({ missing: [named] }, last, NO_HEADERS)).toBe(true);
+  });
 
   /**
    * The substring attempt is the expensive one — it is tried from every position, where the

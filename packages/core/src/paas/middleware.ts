@@ -1,6 +1,6 @@
 import type { MiddlewareMatcher } from '../manifest/schema.ts';
 import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
-import { conditionsHold } from '../request/conditions.ts';
+import { matcherConditionsHold } from '../request/conditions.ts';
 import { matcherHolds } from './payload-matcher.ts';
 
 /**
@@ -252,7 +252,7 @@ function matchesAny(
     if (!matcherHolds(patternOf(compiled), pathname)) {
       return false;
     }
-    return conditionsHold(compiled.rule, url, headers);
+    return matcherConditionsHold(compiled.rule, url, headers);
   });
 }
 
@@ -270,8 +270,9 @@ function decodedPathname(pathname: string): string | undefined {
 
 /**
  * Whether the application's middleware would run for this request: any matcher whose pattern the
- * pathname matches, and whose `has` conditions all hold and `missing` conditions all fail. The
- * patterns are the ones Next.js compiled for its own router, matched as it matches them.
+ * pathname matches, and whose `has` conditions all hold and `missing` conditions all fail, a query
+ * key the request repeats read by every value of it (`matcherConditionsHold`). The patterns are the
+ * ones Next.js compiled for its own router, matched as it matches them.
  *
  * A matcher is written as a path reads (`/vercel copy.svg`), and a request carries it escaped
  * (`/vercel%20copy.svg`), so a pathname that matches none as it came is tried again decoded, as

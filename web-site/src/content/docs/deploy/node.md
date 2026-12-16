@@ -163,6 +163,8 @@ upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 
 With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-next-*`, `x-nextjs-*`, `x-invoke-*`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
 
+**A Server Action's own requests.** :badge[Next release]{tone="next"} Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
+
 ```nginx title="/etc/nginx/conf.d/app.conf"
 server {
   listen 443 ssl;
