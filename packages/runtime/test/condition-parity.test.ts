@@ -3,7 +3,7 @@ import { headerRulesFor } from '@stayingupwind/core/manifest';
 import { middlewareApplies } from '@stayingupwind/core/paas';
 import { describe, expect, it } from 'vitest';
 
-import { matcherRoutes } from '../src/routing-routes.ts';
+import { matcherRoutes, wholeValueOnly } from '../src/routing-routes.ts';
 
 interface Example {
   readonly condition: RouteHas;
@@ -173,5 +173,14 @@ describe("a missing condition of a middleware's matcher, in the Function and at 
     expect(
       middlewareApplies([matcher], new URL('https://app.example.test/page'), new Headers(headers)),
     ).toBe(runs);
+  });
+
+  /** The router compares a value with this text too, so the text must be one no request arrives with. */
+  it('is judged by a pattern whose own text neither a query nor a header can carry', () => {
+    const text = wholeValueOnly('public');
+    const sent = new URLSearchParams({ plan: text }).toString();
+
+    expect(new URLSearchParams(sent).get('plan')).not.toBe(text);
+    expect(() => new Headers({ 'x-plan': text })).toThrow(TypeError);
   });
 });
