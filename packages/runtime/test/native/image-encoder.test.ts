@@ -11,6 +11,17 @@ import {
   loadSharp,
   type Sharp,
 } from '../../src/native/image-encoder.ts';
+import {
+  crowdedPng,
+  cyclingTiff,
+  exifSegment,
+  jpegWith,
+  plainTiff,
+  pngChunks,
+  pngOf,
+  pngWith,
+  webpWith,
+} from './image-sources.ts';
 
 /**
  * The native target's encoder: `sharp`, loaded as Next.js loads it — from where `next` is installed,
@@ -50,6 +61,12 @@ describe('the native image encoder', () => {
   interface Encoder {
     toBuffer(): Promise<Uint8Array>;
   }
+  interface Made {
+    png(): Encoder;
+    webp(): Encoder;
+    jpeg(): Encoder;
+    tiff(): Encoder;
+  }
   interface Maker {
     (options: {
       readonly create: {
@@ -58,7 +75,7 @@ describe('the native image encoder', () => {
         readonly channels: 3;
         readonly background: string;
       };
-    }): { png(): Encoder; webp(): Encoder };
+    }): Made;
     (
       frames: readonly Uint8Array[],
       options: { readonly join: { readonly animated: true } },
@@ -79,7 +96,7 @@ describe('the native image encoder', () => {
     make = sharp as unknown as Maker;
   });
 
-  function solid(width: number, background = '#ff0000'): { png(): Encoder; webp(): Encoder } {
+  function solid(width: number, background = '#ff0000'): Made {
     return make({ create: { width, height: width, channels: 3, background } });
   }
 
@@ -161,6 +178,119 @@ describe('the native image encoder', () => {
     );
 
     warn.mockRestore();
+  });
+
+  /** `sharp`, with what it was handed to read. */
+  function watched(): { readonly sharp: Sharp; readonly read: readonly Uint8Array[] } {
+    const read: Uint8Array[] = [];
+    const reading = (bytes: Uint8Array) => {
+      read.push(bytes);
+      return sharp(bytes);
+    };
+    return { sharp: Object.assign(reading, sharp), read };
+  }
+
+  it('hands no decoder a PNG with a side longer than a JPEG’s can be', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // The failure is said; the test reads that it was.
+    });
+    const encoder = watched();
+    const sizes = [
+      { width: 65_536, height: 1 },
+      { width: 1, height: 65_536 },
+      { width: 32_000_000, height: 2 },
+    ];
+
+    for (const size of sizes) {
+      const input = { bytes: pngOf(size), upstreamType: 'image/png', params: PARAMS };
+
+      await expect(encodeImageWith(encoder.sharp, input)).resolves.toStrictEqual({
+        kind: 'failed',
+      });
+    }
+
+    expect(encoder.read).toStrictEqual([]);
+    expect(warn).toHaveBeenCalledTimes(sizes.length);
+    expect(warn).toHaveBeenLastCalledWith(
+      expect.stringContaining('Invalid PNG width: 32000000 pixels'),
+    );
+
+    warn.mockRestore();
+  });
+
+  it('refuses a PNG of too many chunks, and encodes one whose image data is in many', async () => {
+    const encoder = watched();
+    const crowded = crowdedPng(1000);
+    const split = pngOf({ width: 1, height: 1 }, [], [pngChunks('IDAT', 10_000)]);
+
+    await expect(
+      encodeImageWith(encoder.sharp, { bytes: crowded, upstreamType: 'image/png', params: PARAMS }),
+    ).resolves.toStrictEqual({ kind: 'refused', message: 'Invalid PNG: too many chunks' });
+    expect(encoder.read).toStrictEqual([]);
+    await expect(encoded(split, 'image/png')).resolves.toHaveProperty('width', 1);
+  });
+
+  it('hands every decoder an image’s orientation and nothing else of its EXIF', async () => {
+    const cycling = cyclingTiff(6);
+    const plain = plainTiff(6, cycling.length);
+    const jpeg = await solid(8).jpeg().toBuffer();
+    const sources = [
+      ['image/jpeg', (tiff: Buffer) => jpegWith(jpeg, exifSegment(tiff))],
+      ['image/png', pngWith],
+      ['image/webp', webpWith],
+    ] as const;
+
+    for (const [upstreamType, imageOf] of sources) {
+      const read: Uint8Array[] = [];
+      // Handed nothing to open: one that read a source as it came would not be done with it.
+      const closed = (bytes: Uint8Array): never => {
+        read.push(bytes);
+        throw new Error('not opened');
+      };
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+        // Nothing was encoded, which is said.
+      });
+      const source = imageOf(cycling);
+
+      await encodeImageWith(Object.assign(closed, sharp), {
+        bytes: source,
+        upstreamType,
+        params: PARAMS,
+      });
+
+      // A WebP is read for its frames first, and both times as it was made safe to read.
+      expect(read).toHaveLength(upstreamType === 'image/webp' ? 2 : 1);
+
+      for (const bytes of read) expect(Buffer.from(bytes)).toStrictEqual(imageOf(plain));
+
+      expect(source).toStrictEqual(imageOf(cycling));
+
+      warn.mockRestore();
+    }
+  });
+
+  it('turns an image as the EXIF it was rebuilt with says', async () => {
+    const source = await make({
+      create: { width: 40, height: 20, channels: 3, background: '#ff0000' },
+    })
+      .jpeg()
+      .toBuffer();
+
+    // A quarter turn, so what is 40 wide comes out 20 wide. Of an EXIF that points nowhere: one that
+    // points back at itself, were it ever handed on, would hold this suite where no timeout ends it.
+    const turned = jpegWith(source, exifSegment(plainTiff(6, 34)));
+
+    await expect(encoded(turned, 'image/jpeg')).resolves.toStrictEqual({
+      contentType: 'image/jpeg',
+      format: 'jpeg',
+      width: 20,
+    });
+  });
+
+  it('opens no TIFF, whoever asks this `sharp` to', async () => {
+    const tiff = await solid(8).tiff().toBuffer();
+
+    await expect(make(tiff).metadata()).rejects.toThrow('unsupported image format');
   });
 
   it('has nothing to say where there is no encoder: the source goes out as it is', () => {
