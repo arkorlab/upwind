@@ -1,14 +1,15 @@
 /**
  * The readings of Next.js 16.5.0, 16.5.1 and 16.5.2 (`REVIEWED.md`): those of 16.4.5 read again, and
  * those 16.5 adds. One record holds the first two, since 16.5.1 changes no suite read here and none of
- * what Next.js serves but its native Go routes. 16.5.2, the security release of 2026-12-15, has not
- * been run yet: it holds the record for the suites it leaves byte for byte, and nothing for the two it
- * rewrites (`readingsAt1652`). `reviewed.ts` holds them beside every other release's.
+ * what Next.js serves but its native Go routes. 16.5.2, the security release of 2026-12-15, holds it
+ * for the suites it leaves byte for byte, not for the two it rewrites, and adds the one of images whose
+ * EXIF leads back to itself (`readingsAt1652`). `reviewed.ts` holds them beside every other release's.
  *
- * Read from both targets: at 16.5.1 over the whole manifest under Node.js 24 (runs 48827780527 and
- * 48827785317) and 26 (48840616511 and 48840642097), and over what Next.js skips in deploy mode under
- * both (48840629773 and 48840651811); at 16.5.0 over the whole manifest under Node.js 24 (48249978161
- * and 48249982945).
+ * Read from both targets: at 16.5.2 over the whole manifest under Node.js 24 (runs 49805473284 and
+ * 49792639553), and over the suites it adds or changes under 26 (49805483333 and 49805490860); at
+ * 16.5.1 over the whole manifest under 24 (48827780527 and 48827785317) and 26 (48840616511 and
+ * 48840642097), and over what Next.js skips in deploy mode under both (48840629773 and 48840651811);
+ * at 16.5.0 over the whole manifest under 24 (48249978161 and 48249982945).
  */
 
 import { FETCHED_AGAIN_16_5 } from './reviewed-app-static.ts';

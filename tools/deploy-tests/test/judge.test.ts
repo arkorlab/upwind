@@ -537,10 +537,26 @@ const RECORDED_CASES: Readonly<Record<string, readonly string[]>> = {
     ],
 };
 
+const EXIF_SUITE =
+  'test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts';
+const EXIF_AVIF =
+  'image-optimizer-sanitize-exif optimizes avif with cyclic EXIF and preserves orientation';
+/** From run 49792639553, job 153415107438, and run 49805490860, job 153450450131, alike. */
+const AVIF_NOT_PASSED_ON = `Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: "image/avif"
+Received: "image/webp"
+    at toBe (${AT}/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts:27:49)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)`;
+/** Every case that failed on Cloudflare in runs 49805473284 and 49805483333. */
+const GAVE_UP = 'TimeoutError: The operation was aborted due to timeout';
+
 /** What a record's cases failed with at 16.5, where their assertions moved from where 16.4 has them. */
 const RECORDED_AT_16_5: Readonly<Record<string, readonly string[]>> = {
   'a-fetch-keyed-by-its-tags': [sameValueAt(169)],
   'a-cache-handler-of-the-applications-own': [sameValueAt(191)],
+  'an-avif-passed-on-by-the-image-cdn': [AVIF_NOT_PASSED_ON],
+  'cyclic-exif-in-miniflares-images': [GAVE_UP],
 };
 
 /** What a reviewed case was read from: Jest's refusal for a deploy gate, else what was recorded. */
@@ -981,9 +997,10 @@ describe('the readings of 16.5', () => {
     const kept = REVIEWED.filter(
       ({ next, suite }) => next.version === '16.5.1' && !rewritten.has(suite),
     );
+    const held = at1652.filter(({ suite }) => suite !== EXIF_SUITE);
 
-    expect(at1652).not.toHaveLength(0);
-    expect(at1652).toStrictEqual(kept.map((entry) => ({ ...entry, next: RELEASE_16_5_2 })));
+    expect(held).not.toHaveLength(0);
+    expect(held).toStrictEqual(kept.map((entry) => ({ ...entry, next: RELEASE_16_5_2 })));
 
     // 16.5.2's suites answer Google's scripts themselves, so the wait read at 16.5.1 has no reading.
     const lane = { ...NODE_24, passed: ['@next/third-parties basic usage renders GA'] };
@@ -995,6 +1012,39 @@ describe('the readings of 16.5', () => {
     );
 
     expect(read.unexplained).toHaveLength(1);
+  });
+
+  it('read the images of cyclic EXIF at 16.5.2 alone, each target by its own failure', () => {
+    const other = 'image-optimizer-sanitize-exif optimizes png with cyclic EXIF';
+    const at1652 = { release: RELEASE_16_5_2 };
+
+    for (const node of ['24', '26'] as const) {
+      const onNode = { target: 'node', node, ...at1652 } as const;
+      const onCloudflare = { target: 'cloudflare', node, ...at1652 } as const;
+
+      for (const [name, message, where] of [
+        [EXIF_AVIF, AVIF_NOT_PASSED_ON, onNode],
+        [EXIF_AVIF, GAVE_UP, onCloudflare],
+        [other, GAVE_UP, onCloudflare],
+      ] as const) {
+        expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toStrictEqual([]);
+        expect(
+          judgedAt1650(EXIF_SUITE, name, [message], { ...where, release: RELEASE_16_5_1 })
+            .unexplained,
+        ).toHaveLength(1);
+      }
+
+      // The server's own optimizer held by an image is a failure of it, and so is another answer.
+      for (const [name, message, where] of [
+        [EXIF_AVIF, GAVE_UP, onNode],
+        [other, GAVE_UP, onNode],
+        [EXIF_AVIF, AVIF_NOT_PASSED_ON.replace('image/webp', 'image/jpeg'), onNode],
+        [EXIF_AVIF, AVIF_NOT_PASSED_ON, onCloudflare],
+        [other, `${GAVE_UP}\n    at fetch (node:internal/deps/undici/undici:1:1)`, onCloudflare],
+      ] as const) {
+        expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toHaveLength(1);
+      }
+    }
   });
 
   it("read Google's tag manager only where the same suite's Google Analytics passed", () => {

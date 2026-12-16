@@ -20,8 +20,7 @@ function imageFailureAt(
     if (!message.startsWith(prefix)) return false;
     const [frame] = message.slice(prefix.length).split('\n', 1);
     return (
-      frame?.startsWith(`    at ${matcher} (`) === true &&
-      frame.endsWith(`/${suite}:${position})`)
+      frame?.startsWith(`    at ${matcher} (`) === true && frame.endsWith(`/${suite}:${position})`)
     );
   };
 }
@@ -83,17 +82,26 @@ const BOTH_LANES = ['24', '26'] as const;
  */
 export const IMAGE_CDN_16_5 = IMAGE_CDN.map((group) => ({ ...group, nodes: BOTH_LANES }));
 
+/** All a case says where `fetch` gave up on the server: `AbortSignal.timeout`'s error, with no stack. */
+const GAVE_UP = 'TimeoutError: The operation was aborted due to timeout';
+
 /**
- * 16.5.2's suite of images whose EXIF leads back to itself: deployed, it expects of an AVIF what
- * Vercel's image CDN does, which is to pass one on as it is. Both targets answer the WebP the request
- * asks for, as `next start` does and as the case expects where it is not deployed.
+ * 16.5.2's suite of images whose EXIF leads back to itself, which gives each request 5 s.
+ *
+ * On `node` one case fails: deployed, it expects of an AVIF what Vercel's image CDN does, which is to
+ * pass it on as it is. The server answers the WebP the request asks for, as `next start` does and as
+ * the case itself expects where it is not deployed.
+ *
+ * On `cloudflare` the suite says nothing of the adapter: Miniflare stands in for Cloudflare Images, and
+ * hands `sharp` each source as it came, so one of them holds it past the 5 s, and with it what is asked
+ * next. Read for every case, since which ones are asked meanwhile is a matter of time.
  */
 export const IMAGE_CDN_16_5_2 = [
   {
     reading: 'vercel',
-    record: 'an-avif-passed-on-by-the-image-optimizer',
+    record: 'an-avif-passed-on-by-the-image-cdn',
     targets: ['node'],
-    nodes: ['24'],
+    nodes: BOTH_LANES,
     symptom: imageFailureAt(
       [
         'Error: expect(received).toBe(expected) // Object.is equality',
@@ -110,5 +118,13 @@ export const IMAGE_CDN_16_5_2 = [
         'image-optimizer-sanitize-exif optimizes avif with cyclic EXIF and preserves orientation',
       ],
     },
+  },
+  {
+    reading: 'environment',
+    record: 'cyclic-exif-in-miniflares-images',
+    targets: ['cloudflare'],
+    nodes: BOTH_LANES,
+    symptom: (message: string): boolean => message === GAVE_UP,
+    cases: { [EXIF_SUITE]: ['*'] },
   },
 ] as const;
