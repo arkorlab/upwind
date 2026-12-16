@@ -237,6 +237,38 @@ describe('native public boundary', () => {
     }
   });
 
+  it.each([
+    ['never settles', () => Promise.withResolvers<undefined>().promise],
+    ['is refused', () => Promise.reject(new Error('cannot be cancelled'))],
+  ])('answers HEAD where cancelling the body it leaves unsent %s', async (_how, cancel) => {
+    const asked: unknown[] = [];
+    const failed: unknown[] = [];
+    const server = createServer((req, res) => {
+      const body = new ReadableStream<Uint8Array>({
+        cancel(reason) {
+          asked.push(reason);
+          return cancel();
+        },
+      });
+      const response = new Response(body, { headers: { 'x-answered': 'yes' } });
+      void writeNativeResponse(req, res, response).catch((error: unknown) => {
+        failed.push(error);
+        res.destroy(error instanceof Error ? error : undefined);
+      });
+    });
+    const url = await listening(server);
+    try {
+      const response = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+
+      expect(response.headers.get('x-answered')).toBe('yes');
+      await expect(response.text()).resolves.toBe('');
+      expect(asked).toHaveLength(1);
+      expect(failed).toStrictEqual([]);
+    } finally {
+      await close(server);
+    }
+  });
+
   it('returns the representation bytes without automatic decompression', async () => {
     const bytes = Uint8Array.from([0x1f, 0x8b, 0x08, 0]);
     const server = createServer((req, res) => {
