@@ -284,7 +284,10 @@ Routing, middleware/proxy, PPR streaming, Server Actions, RSC, ISR and tag inval
 runtime. `/_next/image` resizes and re-encodes with `sharp`, as `next start` does: the build copies
 it, with its platform binding and `libvips`, from beside the project's `next` (of which it is an
 optional dependency) into the artifact. Without it, images are served as their sources are, and the
-server says so once. Transformations are not cached yet. Responses are gzip-compressed as `next start`
+server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever
+supported release the project has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as
+its source is; a PNG with more than 1,000 chunks ahead of its image data is refused; and of an
+image's EXIF only the orientation is read. Transformations are not cached yet. Responses are gzip-compressed as `next start`
 compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,
 Cloudflare Workflows, hosted Workflow Worlds, route gates, host cron jobs, and edge CSP nonce handling
 are unavailable on this target and are rejected when declared. Project instrumentation remains

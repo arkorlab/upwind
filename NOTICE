@@ -14,8 +14,8 @@ license above, and all rights in it are reserved. Neither license grants
 permission to use the Arkor name or Oddphin, beyond what describing the origin
 of this product requires.
 
-This product contains text from Next.js (https://github.com/vercel/next.js), used
-under the MIT license:
+This product contains text and code from Next.js
+(https://github.com/vercel/next.js), used under the MIT license:
 
   Copyright (c) 2025 Vercel, Inc.
 
@@ -26,5 +26,8 @@ under the MIT license:
     unchanged at v16.4.6, with the branches they take when deployed resolved to
     the other side, which the deploy tests run against deployments
     (tools/deploy-tests/supplements).
+  * The checks an image is put through before the native server decodes it,
+    ported from Next.js's server/image-optimizer at v16.5.2
+    (packages/runtime/src/native/image-exif.ts and image-png.ts).
 
 The MIT license text is in LICENSE-MIT.
