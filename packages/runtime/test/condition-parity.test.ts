@@ -161,6 +161,8 @@ describe("a missing condition of a middleware's matcher, in the Function and at 
     { condition: choice, plan: 'not-open', runs: true },
     { condition: { ...word, value: 'public.*' }, plan: 'public-draft', runs: false },
     { condition: { type: 'header', key: 'x-plan' } as const, plan: 'any', runs: false },
+    // An empty pattern asks only that the header is there, as in Next.js's own server.
+    { condition: { ...word, value: '' }, plan: 'any', runs: false },
   ])('$condition.value runs the middleware for $plan: $runs', async ({ condition, plan, runs }) => {
     const headers = { 'x-plan': plan };
     const matcher = conditioned({ sourceRegex: '^/page$' }, { condition }, true);

@@ -29,7 +29,8 @@ export function wholeValueOnly(pattern: string): string {
 /**
  * A middleware's matchers as the router takes them, each `missing` condition met by a whole value
  * alone (`wholeValueOnly`): met by a part of one, it would pass the middleware over where Next.js's
- * own server runs it. The edge judges them the same (`matcherConditionsHold`).
+ * own server runs it. An empty pattern stays as it is, which any value meets in both. The edge judges
+ * them the same (`matcherConditionsHold`).
  */
 export function matcherRoutes(matchers: readonly Route[]): RoutingRoute[] {
   return routingRoutes(
@@ -39,7 +40,7 @@ export function matcherRoutes(matchers: readonly Route[]): RoutingRoute[] {
         : {
             ...matcher,
             missing: matcher.missing.map((condition) => {
-              return condition.value === undefined
+              return condition.value === undefined || condition.value === ''
                 ? condition
                 : { ...condition, value: wholeValueOnly(condition.value) };
             }),
