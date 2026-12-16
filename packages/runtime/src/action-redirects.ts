@@ -35,13 +35,14 @@ type Fetch = typeof globalThis.fetch;
 type FetchInput = Parameters<Fetch>[0];
 
 /** Whether a Server Action's handler makes this `fetch`: of the application itself, as it marks it. */
-export function madeByAction(init: RequestInit | undefined): init is RequestInit {
-  const next: unknown = init === undefined ? undefined : Reflect.get(init, 'next');
+export function madeByAction(init: RequestInit | null | undefined): init is RequestInit {
+  // An application may say it has no options with `null`, which `fetch` takes as it takes `undefined`.
+  const next: unknown = init === undefined || init === null ? undefined : Reflect.get(init, 'next');
   return typeof next === 'object' && next !== null && Reflect.get(next, 'internal') === 1;
 }
 
 /** Whether it makes it for the page an action redirected to, redirects and all. */
-function followsActionRedirect(init: RequestInit | undefined): init is RequestInit {
+function followsActionRedirect(init: RequestInit | null | undefined): init is RequestInit {
   return madeByAction(init) && init.method === 'GET' && init.redirect === undefined;
 }
 
