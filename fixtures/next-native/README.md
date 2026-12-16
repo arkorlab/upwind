@@ -11,4 +11,5 @@ reads, which names the port the server bound although it was started with `0`. E
 and PUT uploads, decoded gzip responses, and multiple cookies. A small HTTP control server
 holds PPR's dynamic boundary until the shell was received; this checks ordering without a latency
 benchmark. Other controlled values exercise ISR and `use cache` invalidation and persistence across
-server restarts. An `after()` callback is released during SIGTERM to verify graceful shutdown.
+server restarts. A `HEAD` of a streaming route handler that exports only `GET` must have the body made
+for it cancelled. An `after()` callback is released during SIGTERM to verify graceful shutdown.
