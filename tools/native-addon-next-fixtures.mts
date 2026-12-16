@@ -145,7 +145,7 @@ interface ReleasedFixture extends Fixture {
 /**
  * 16.5.0 changed these files of both fixtures: an error message of the `bindings` stand-in, the
  * addon's current-isolate read Node 26 needs, and the build approval's form in pnpm's workspace.
- * 16.5.1 publishes both fixture trees as 16.5.0 does.
+ * 16.5.1 and 16.5.2 publish both fixture trees as 16.5.0 does.
  */
 const CHANGED_16_5 = {
   'bindings/index.js': 'd8b0867382e70b5f2e9e6b279e1c403138f0e801',
@@ -177,7 +177,7 @@ const FIXTURES: Readonly<Record<string, ReleasedFixture>> = {
       'pnpm-workspace.yaml': '68e8462f659082028ecf628c03a4b6f7bc32ae8a',
       'users.json': 'f683b73c83219124be7ca5d5c27d0bf4aa62afd2',
     },
-    changed: { '16.5.0': CHANGED_16_5, '16.5.1': CHANGED_16_5 },
+    changed: { '16.5.0': CHANGED_16_5, '16.5.1': CHANGED_16_5, '16.5.2': CHANGED_16_5 },
     excluded: [],
     dependencies: {},
     added: {},
@@ -203,6 +203,7 @@ const FIXTURES: Readonly<Record<string, ReleasedFixture>> = {
     changed: {
       '16.5.0': CHANGED_16_5_APP_ROUTER,
       '16.5.1': CHANGED_16_5_APP_ROUTER,
+      '16.5.2': CHANGED_16_5_APP_ROUTER,
     },
     // The suite's own test sits beside the app; Next.js's type check would read its Jest globals.
     excluded: ['turbopack-reports.test.ts'],
