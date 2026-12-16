@@ -3,10 +3,11 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withActionRedirectsOnOrigin } from '../src/action-redirects.ts';
 import { withSupportedCacheModes } from '../src/fetch-cache-mode.ts';
+import { withOwnRequests } from '../src/native/own-requests.ts';
 import { askedByAction } from './action-request.ts';
 import { bundleInlineWorker } from './inline-worker.ts';
 
@@ -224,6 +225,24 @@ describe('the redirects Next.js follows for a Server Action', () => {
     expect(response.redirected).toBe(true);
     expect(external.asked).toHaveLength(1);
   });
+
+  it.each([undefined, null])(
+    'leave a fetch given %s for its options as it was asked',
+    async (init) => {
+      const beneath = vi.fn<typeof fetch>(() => Promise.resolve(new Response(PAYLOAD)));
+      const given = init as RequestInit | undefined;
+
+      for (const wrapped of [
+        withActionRedirectsOnOrigin(beneath),
+        withOwnRequests(beneath, () => application.origin),
+      ]) {
+        const response = await wrapped(application.origin, given);
+
+        await expect(response.text()).resolves.toBe(PAYLOAD);
+        expect(beneath).toHaveBeenLastCalledWith(application.origin, init);
+      }
+    },
+  );
 
   it('keep what the runtime hung on the fetch beneath', () => {
     const beneath = withSupportedCacheModes(fetch);
