@@ -182,7 +182,8 @@ function wholeValueMatches(condition: RouteHas, value: string | undefined): bool
   if (value === undefined) {
     return false;
   }
-  if (condition.value === undefined) {
+  // An empty pattern asks for none, as Next.js reads one (`matchHas`): that the value is there is enough.
+  if (condition.value === undefined || condition.value === '') {
     return true;
   }
   const { whole } = patternsOf(condition, condition.value);
