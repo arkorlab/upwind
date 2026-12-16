@@ -3,6 +3,8 @@ import os from 'node:os';
 import { UPWIND_LOCAL_RESOURCES_ENV } from '@stayingupwind/core/paas';
 import type { NextAdapter } from 'next';
 
+import { refusePublicDistDir } from './build-paths.ts';
+import { orDefault } from './collect.ts';
 import { keepMapsThrough } from './kept-maps.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 
@@ -73,5 +75,16 @@ export function configureBuildSourceMaps(config: BuildConfig, sourceMaps: Source
   const kept = keepMapsThrough(compiler?.runAfterProductionCompile);
   if (compiler !== undefined && kept !== undefined) {
     compiler.runAfterProductionCompile = kept;
+  }
+}
+
+/**
+ * Refuse a `distDir` in the served `public/` (`refusePublicDistDir`) before the build empties the
+ * directory and writes to it. Not a static export's, which is where the finished site goes: its
+ * build is written to `.next`.
+ */
+export function refusePublicBuild(config: BuildConfig, projectDir: string): void {
+  if (config.output !== 'export') {
+    refusePublicDistDir(projectDir, orDefault(config.distDir, '.next'));
   }
 }

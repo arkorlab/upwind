@@ -60,6 +60,16 @@ async function withRecordedBuildDir<T>(dir: string, run: () => T): Promise<T> {
 }
 
 describe('modifyConfig', () => {
+  /** Before the build empties the directory, and whichever Next.js runs it. */
+  it.each(['./public', 'public/../public', 'public/build'])(
+    'refuses to build into the served public/: %s',
+    async (distDir) => {
+      await expect(modify({ distDir })).rejects.toThrow('distDir must not be public/ or inside it');
+      // An export's is where the finished site goes; its build is written to `.next`.
+      await expect(modify({ distDir, output: 'export' })).resolves.toMatchObject({ distDir });
+    },
+  );
+
   it('asks for content-addressed immutable assets', async () => {
     expect((await modify({})).supportsImmutableAssets).toBe(true);
   });

@@ -91,6 +91,13 @@ bundle or adds a request-time file lookup. The external mount's name is reserved
 an output that is the project or its ancestor, overlaps `.arkor/`, or supplies data through a
 symlink escaping its output is refused before deployment.
 
+An output that is `public/`, or inside it, however it is spelled or linked, is refused before Next.js
+writes to it, on every supported release: every file of `public/` is served, and the build's server
+code and keys would be with it. A static export is not asked this, as its `distDir` is where the
+finished site goes. A file of a build that holds its keys (`server-reference-manifest.json`,
+`prerender-manifest.json`, and their twins in the build's cache) is refused wherever it would be
+served from, as when an earlier `distDir` left a build in `public/`.
+
 The Pages API template keeps its route module private in Next.js 16.4.2. For external outputs alone,
 the adapter rewrites that runtime's constructor to use the mount before any manifest is read;
 ordinary outputs skip this rewrite and its record. The build refuses an unknown constructor shape or

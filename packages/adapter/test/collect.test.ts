@@ -965,6 +965,48 @@ describe('collectStaticFiles', () => {
     ).resolves.toBe('hi');
   });
 
+  /** What an earlier `distDir` left in `public/`, or a link there into this build. */
+  it.each([
+    'build/prerender-manifest.json',
+    'build/server/server-reference-manifest.json',
+    'build/server/server-reference-manifest.js',
+    'build/cache/.rscinfo',
+    'build/cache/.previewinfo',
+  ])('serves no file of a build that holds its keys: public/%s', async (name) => {
+    const file = path.join(dir, 'public', name);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, '{}');
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+    const context = (
+      config: Partial<BuildContext['config']>,
+      staticFiles: BuildContext['outputs']['staticFiles'],
+    ): BuildContext =>
+      ({ projectDir: dir, config, outputs: outputs({ staticFiles }) }) as unknown as BuildContext;
+
+    await expect(collectStaticFiles(context({}, []), blobs)).rejects.toThrow(
+      'is private output of `next build`',
+    );
+
+    // An export copies `public/` into what it hands over.
+    const copied = path.join(dir, 'out', name);
+
+    await expect(
+      collectStaticFiles(
+        context({ output: 'export' }, [
+          {
+            id: name,
+            filePath: copied,
+            pathname: `/${name}`,
+            type: AdapterOutputType.STATIC_FILE,
+            immutableHash: undefined,
+          },
+        ]),
+        blobs,
+      ),
+    ).rejects.toThrow('is private output of `next build`');
+  });
+
   it('offers the home page under the URL it is asked for as well as the name Next.js gave it', async () => {
     const document = path.join(dir, 'index.html');
     await writeFile(document, '<!DOCTYPE html>');
