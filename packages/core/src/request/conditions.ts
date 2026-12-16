@@ -7,7 +7,10 @@ import { assertAffordable } from './pattern-budget.ts';
  * the way its router evaluates them: a condition names a header, cookie, query key or host, and
  * optionally a pattern its value must match. Keep these semantics aligned with @next/routing:
  * empty headers and query values are absent, duplicate cookies use their last value, and a
- * pattern tries a whole-value match before falling back to a substring match.
+ * pattern tries a whole-value match before falling back to a substring match. A query key a request
+ * repeats is read by its first value for a rule (`conditionsHold`), and by every one of its values
+ * for a middleware's matcher (`matcherConditionsHold`), whose `missing` conditions are held to the
+ * whole value.
  */
 
 /**
@@ -98,11 +101,16 @@ function compiledOrUndefined(source: string): RegExp | undefined {
   }
 }
 
+/** A condition's pattern as one only a whole value matches. */
+export function wholeValuePattern(pattern: string): string {
+  return `^(?:${pattern})$`;
+}
+
 function patternsOf(condition: RouteHas, pattern: string): ConditionPatterns {
   let patterns = conditionPatterns.get(condition);
   if (patterns === undefined) {
     patterns = {
-      whole: compiledOrUndefined(`^(?:${pattern})$`),
+      whole: compiledOrUndefined(wholeValuePattern(pattern)),
       part: compiledOrUndefined(pattern),
     };
     conditionPatterns.set(condition, patterns);
@@ -110,8 +118,8 @@ function patternsOf(condition: RouteHas, pattern: string): ConditionPatterns {
   return patterns;
 }
 
-function conditionMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
-  const value = conditionValue(condition, url, headers);
+/** Whether a condition holds for `value`, which is what the request carries where it names. */
+function valueMatches(condition: RouteHas, value: string | undefined): boolean {
   if (value === undefined) {
     return false;
   }
@@ -151,6 +159,54 @@ function patternHolds(pattern: RegExp, value: string): boolean {
   }
 }
 
+function conditionMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
+  return valueMatches(condition, conditionValue(condition, url, headers));
+}
+
+const NO_VALUES: readonly string[] = [];
+
+/** Every value the request gives a condition's query key, in order, the empty ones included. */
+function queryValues(condition: RouteHas, url: URL): readonly string[] {
+  return url.search === '' ? NO_VALUES : url.searchParams.getAll(condition.key ?? '');
+}
+
+/** A matcher's `has` condition: of a query key, one any of its values meets. */
+function anyValueMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
+  return condition.type === 'query'
+    ? queryValues(condition, url).some((value) => valueMatches(condition, nonemptyValue(value)))
+    : conditionMatches(condition, url, headers);
+}
+
+/** Whether a condition's pattern matches the whole of `value`, and not only a part of it. */
+function wholeValueMatches(condition: RouteHas, value: string | undefined): boolean {
+  if (value === undefined) {
+    return false;
+  }
+  if (condition.value === undefined) {
+    return true;
+  }
+  const { whole } = patternsOf(condition, condition.value);
+  if (whole === undefined) {
+    return false;
+  }
+  assertAffordable(whole, value);
+  return patternHolds(whole, value);
+}
+
+/**
+ * A matcher's `missing` condition: a query key is found only where every value of it meets it, and
+ * a value meets it only as a whole.
+ */
+function everyValueMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
+  if (condition.type !== 'query') {
+    return wholeValueMatches(condition, conditionValue(condition, url, headers));
+  }
+  const values = queryValues(condition, url);
+  return (
+    values.length > 0 && values.every((value) => wholeValueMatches(condition, nonemptyValue(value)))
+  );
+}
+
 export interface Conditioned {
   readonly has?: readonly RouteHas[] | undefined;
   readonly missing?: readonly RouteHas[] | undefined;
@@ -169,11 +225,43 @@ export function anyConditionHolds(
   return conditions.some((condition) => conditionMatches(condition, url, headers));
 }
 
-/** Every `has` condition holds and every `missing` condition fails, as Next.js requires of both. */
+/**
+ * Every `has` condition holds and every `missing` condition fails, as Next.js requires of both.
+ *
+ * For a rule of the application's routing: a redirect, a rewrite, a header rule, a dynamic route. A
+ * query key the request repeats is read by its first value, as `@next/routing` reads it for the same
+ * rule in the application's Function (`checkHasConditions`), so that the two take the request the
+ * same way. Not for a middleware's matcher (`matcherConditionsHold`).
+ */
 export function conditionsHold(rule: Conditioned, url: URL, headers: Headers): boolean {
   const has = (rule.has ?? []).every((condition) => conditionMatches(condition, url, headers));
   const missing = (rule.missing ?? []).every(
     (condition) => !conditionMatches(condition, url, headers),
+  );
+  return has && missing;
+}
+
+/**
+ * `conditionsHold` for a middleware's matcher, which reads every value of a query key the request
+ * repeats, as Next.js does from 16.5.2 (GHSA-v3w4-h9c5-whmh): a `has` condition holds where any of
+ * them meets it, and a `missing` one finds the key only where all of them do. An empty value is an
+ * absent one, and meets neither.
+ *
+ * The code a middleware guards may read the first value, the last or all of them, so the middleware
+ * runs wherever any of them asks for it and is passed over only where every one of them allows it.
+ * Read so whichever Next.js the application is built with: an earlier release tests one value, and
+ * which one differs between its own server and `@next/routing`.
+ *
+ * For the same reason a `missing` condition's pattern has to match the whole of a value, as Next.js's
+ * own server has it (`matchHas`): `@next/routing` takes a part of one too, so that
+ * `missing: { value: 'public' }` would pass the middleware over for `?resource=public-draft`. The
+ * Function hands its router the pattern closed at both ends (`matcherRoutes`). A `has` condition
+ * keeps the router's reading, which runs the middleware for more requests and never for fewer.
+ */
+export function matcherConditionsHold(rule: Conditioned, url: URL, headers: Headers): boolean {
+  const has = (rule.has ?? []).every((condition) => anyValueMatches(condition, url, headers));
+  const missing = (rule.missing ?? []).every(
+    (condition) => !everyValueMatches(condition, url, headers),
   );
   return has && missing;
 }

@@ -74,6 +74,8 @@ interface Ahead {
    * URL is the router's to say, and it is asked about every request.
    */
   readonly patterns: readonly (RegExp | undefined)[] | undefined;
+  /** The query keys those rules' conditions name (`readsApart`). */
+  readonly queryKeys: readonly string[];
 }
 
 const aheadOf = new WeakMap<Store, { readonly all: Ahead; readonly ownLeftOut: Ahead }>();
@@ -121,7 +123,10 @@ function aheadFrom(routes: readonly Route[]): Ahead {
   const patterns = claiming.every((route) => redirects(route))
     ? claiming.map((route) => compiled(route.sourceRegex))
     : undefined;
-  return { rules, patterns };
+  const queryKeys = rules.flatMap(({ has = [], missing = [] }) =>
+    [...has, ...missing].flatMap(({ type, key }) => (type === 'query' ? [key] : [])),
+  );
+  return { rules, patterns, queryKeys: [...new Set(queryKeys)] };
 }
 
 /** The rules ahead of the middleware routing is handed for a request routed at `url`. */
@@ -175,6 +180,18 @@ function mayBeClaimed(ahead: Ahead, pathname: string): boolean {
   );
 }
 
+/**
+ * Whether the request repeats a query key a rule ahead of the middleware asks for: the router reads
+ * such a key by its first value (`checkHasConditions`), and Next.js by its last (`matchHas`), so a
+ * redirect the one holds is not known to be one the other does. The middleware runs then, as the
+ * router runs it.
+ */
+function readsApart(ahead: Ahead, url: URL): boolean {
+  return (
+    url.search !== '' && ahead.queryKeys.some((key) => url.searchParams.getAll(key).length > 1)
+  );
+}
+
 /** What routing was handed for the request whose middleware it is about to invoke. */
 export interface RoutedWith {
   /** The URL it was handed (`localizedDataUrl` where it put a data request under a locale). */
@@ -195,7 +212,8 @@ export interface RoutedWith {
  * stop of this kind.
  *
  * Not asked where the deployment has no such rule, nor where none of their patterns can hold for the
- * path the router matched them on (`mayBeClaimed`): the middleware runs then, as the router runs it.
+ * path the router matched them on (`mayBeClaimed`), nor where the request repeats a query key one of
+ * them asks for (`readsApart`): the middleware runs then, as the router runs it.
  */
 export async function claimedAhead(
   store: Store,
@@ -208,7 +226,7 @@ export async function claimedAhead(
     return false;
   }
   const pathname = matchedPathname(store, routed.url, handed);
-  if (pathname === undefined || !mayBeClaimed(ahead, pathname)) {
+  if (pathname === undefined || !mayBeClaimed(ahead, pathname) || readsApart(ahead, routed.url)) {
     return false;
   }
   const { config, buildId, routing } = store.manifest;

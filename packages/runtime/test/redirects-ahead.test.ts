@@ -222,6 +222,31 @@ describe('a redirect of next.config ahead of the middleware', () => {
     expect(proxy).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * The router reads a query key the request repeats by its first value, and Next.js by its last
+   * (`matchHas`): neither is known to hold a redirect the other does, and the middleware is not left
+   * out for it.
+   */
+  it.each([
+    { has: [{ type: 'query' as const, key: 'plan', value: 'pro' }] },
+    { missing: [{ type: 'query' as const, key: 'plan', value: 'free' }] },
+  ])('runs the middleware where the request repeats a query key of %j', async (conditions) => {
+    vi.mocked(getStore).mockReturnValue(deployment([{ ...REDIRECT, ...conditions }]));
+
+    for (const query of ['?plan=pro&plan=free', '?plan=free&plan=pro', '?plan=pro&%70lan=free']) {
+      const repeated = await handle(`/order/redirect${query}`);
+
+      expect(repeated.status).toBe(202);
+    }
+
+    expect(proxy).toHaveBeenCalledTimes(3);
+
+    const single = await handle('/order/redirect?plan=pro&other=1&other=2');
+
+    expect(single.status).toBe(307);
+    expect(proxy).toHaveBeenCalledTimes(3);
+  });
+
   it('passes the query through a redirect the router answers after the middleware let it on', async () => {
     vi.mocked(getStore).mockReturnValue(
       deployment([{ ...REDIRECT, has: [{ type: 'header', key: 'x-plan', value: 'pro' }] }]),

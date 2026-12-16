@@ -1,5 +1,6 @@
 import type { Route as RoutingRoute } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
+import { wholeValuePattern } from '@stayingupwind/core/request';
 
 /** The bundle's routes carry optional fields as `undefined`; the router wants them absent. */
 export function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
@@ -12,6 +13,28 @@ export function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
     if (route.status !== undefined) out.status = route.status;
     return out;
   });
+}
+
+/**
+ * A middleware's matchers as the router takes them, each `missing` condition's pattern closed at
+ * both ends: the router falls back to matching a part of a value, and would pass the middleware over
+ * where Next.js's own server runs it. The edge judges them the same (`matcherConditionsHold`).
+ */
+export function matcherRoutes(matchers: readonly Route[]): RoutingRoute[] {
+  return routingRoutes(
+    matchers.map((matcher) => {
+      return matcher.missing === undefined
+        ? matcher
+        : {
+            ...matcher,
+            missing: matcher.missing.map((condition) => {
+              return condition.value === undefined
+                ? condition
+                : { ...condition, value: wholeValuePattern(condition.value) };
+            }),
+          };
+    }),
+  );
 }
 
 function routingHas(

@@ -37,7 +37,7 @@ import {
 } from './rewritten-path.ts';
 import { appRouteParameters, routeQuery, spelledParameters } from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
-import { routingRoutes } from './routing-routes.ts';
+import { matcherRoutes, routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
@@ -181,7 +181,7 @@ export function routingTables(
       : routing.beforeMiddleware;
   return {
     beforeMiddleware: marked(ahead, BEFORE_MIDDLEWARE),
-    middlewareMatchers: skipMiddleware ? [] : routingRoutes(routing.middlewareMatchers),
+    middlewareMatchers: skipMiddleware ? [] : matcherRoutes(routing.middlewareMatchers),
     beforeFiles: marked(routing.beforeFiles, BEFORE_FILES),
     afterFiles: marked(routing.afterFiles, AFTER_FILES),
     dynamicRoutes: routingRoutes(store.dynamicRoutes),
