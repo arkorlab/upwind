@@ -1070,15 +1070,15 @@ against a Next.js older than `SECURITY_FLOOR` (`@stayingupwind/core/next`, the n
 carrying security fixes that this release of upwind knows of, and for a canary numbered past it
 `SECURITY_CANARY_FLOOR`, the first canary carrying the same fixes) ends with a warning naming it,
 and `upwind dev` says the same thing under its own version line. What answers a request is the
-Next.js the project installed, and the fixes of Next.js's own code that matter to a deployment — how
-`use cache` keys what it stores, and what the Edge adapter and the Node response writer leave on an
-answer — are ones no rewrite here could supply. A development run is exposed to one more, which is
-why `upwind dev` says it too: it optimizes `/_next/image` itself, where a deployment answers that
-path without Next.js in it. A
+Next.js the project installed, and the fixes of Next.js's own code that matter to a deployment —
+where a Server Action's redirect takes the request's headers, whether a `HEAD` request ends the
+stream a Route Handler began, and which origin a link is prefetched from — are ones no rewrite here
+supplies. A development run is exposed to one more, which is why `upwind dev` says it too: it
+optimizes `/_next/image` itself, where a deployment answers that path without Next.js in it. A
 project that has to stay on 16.2 keeps a deployment that works and is told what it is;
 `check-patches.ts` holds the floor to being inside the range, and nothing can tell either of them
-that a newer security release exists. A static export is warned for nothing: it carries no Next.js
-server code.
+that a newer security release exists. A static export is told of the prefetch alone: it carries no
+Next.js server code, and does carry the client that prefetches.
 
 Routing is the other side of that line. A deployment's requests are routed by upwind — its edge,
 and its runtime through the `@next/routing` upwind ships with — rather than by Next.js's own server,

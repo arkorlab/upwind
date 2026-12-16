@@ -10,9 +10,9 @@ import { order, releaseOf } from './releases.ts';
  */
 
 /**
- * The newest Next.js release carrying security fixes that this release of upwind knows of: 16.4.5,
- * Next.js's security release of 2026-11-03, which is the only 16 release of those fixes — none was
- * made for 16.3 or 16.2, and the other, 15.5.29, is outside the adapter's range.
+ * The newest Next.js release carrying security fixes that this release of upwind knows of: 16.5.2,
+ * Next.js's security release of 2026-12-15, which is the only 16 release of those fixes — none was
+ * made for 16.4, 16.3 or 16.2, and the other, 15.5.31, is outside the adapter's range.
  *
  * Not a bound of the range the adapter supports (`SUPPORTED_NEXT_RANGE`, `@stayingupwind/adapter`'s
  * `patches/versions.ts`), and not a version anything here refuses. That range's floor is where the
@@ -21,39 +21,46 @@ import { order, releaseOf } from './releases.ts';
  * than by a build that will not run. So the range admits releases with advisories against them, and
  * what a build and a development run do about it is say so.
  *
- * What a deployment is told to go and get is in Next.js's own code, which travels into a Function
- * whole: how `use cache` keys what it stores, and what the Edge adapter and the Node response writer
- * leave on an answer. A development run has one of its own that only it is exposed to: the image
- * optimizer, which `upwind dev` hands a request that a deployment answers itself. Where the same
- * advisories reach code of upwind's own, upwind fixes that code, whatever Next.js a project has.
+ * What a deployment is told to go and get is in Next.js's own code. The server's travels into a
+ * Function whole: which hosts a Server Action's redirect is followed to with the request's headers
+ * (GHSA-4f2j-f7g9-g3gf), and whether a `HEAD` request ends the stream a Route Handler began
+ * (GHSA-88fg-wmqf-r2vf). The client's travels to the browser, from a static export as well: which
+ * origin a link is prefetched from (GHSA-v7pf-f7p7-pj9g). A development run has one of its own that
+ * only it is exposed to: the image optimizer, which `upwind dev` hands a request that a deployment
+ * answers itself (GHSA-8887-pcm3-cj28, GHSA-7v27-pfr2-q832). Two more are the build's own: a
+ * `distDir` inside a directory the application serves (GHSA-rq6j-fh97-5944), and the certificates
+ * Turbopack fetches a font under (GHSA-ccxq-p9j9-rxm5). Where the same advisories reach code of
+ * upwind's own, as the Proxy's matchers on a repeated query key do (GHSA-v3w4-h9c5-whmh), upwind
+ * fixes that code, whatever Next.js a project has.
  *
  * **This moves with every Next.js release that carries security fixes**, and that is the one thing
  * here nobody is told. `packages/adapter/scripts/check-patches.ts` holds it to being inside the
  * adapter's range, which catches a floor no build could be judged against; no check anywhere knows
  * that a newer release exists.
  */
-export const SECURITY_FLOOR = '16.4.5';
+export const SECURITY_FLOOR = '16.5.2';
 
 /**
  * Where the release above is written up, for a warning to send a reader to. It names the release
  * `SECURITY_FLOOR` is, so it moves when that moves: a floor raised past the advisory it points at
  * would send a reader to the fixes they already have.
  */
-export const SECURITY_RELEASE_URL = 'https://nextjs.org/blog/november-2026-security-release';
+export const SECURITY_RELEASE_URL = 'https://nextjs.org/blog/december-2026-security-release';
 
 /**
- * The first canary carrying the fixes `SECURITY_FLOOR` carries: 16.5.0-canary.39, the first with
- * all seven (vercel/next.js#101103 to #101109).
+ * The first canary carrying the fixes `SECURITY_FLOOR` carries: 16.6.0-canary.21, the first with
+ * the twelve changes that release made, its eight advisories' fixes (vercel/next.js#103385 to
+ * #103396).
  *
- * A canary is numbered as the minor it leads to, so 16.5.0-canary.0 to .38 are numbered past
- * `SECURITY_FLOOR` and are still not past its fixes: the last of them was published on 2026-11-03,
- * hours before 16.4.5 itself. A canary of this one's minor is held to this rather than to the
+ * A canary is numbered as the minor it leads to, so 16.6.0-canary.0 to .20 are numbered past
+ * `SECURITY_FLOOR` and are still not past its fixes: the last of them was published on 2026-12-15,
+ * hours before 16.5.2 itself. A canary of this one's minor is held to this rather than to the
  * floor; a canary of an earlier minor is judged by the release it is numbered as, which is under the
  * floor; and one of a later minor is cut after this one, so after the fixes as well.
  *
  * Moves with `SECURITY_FLOOR`, to the first canary that carries the next release's fixes.
  */
-export const SECURITY_CANARY_FLOOR = '16.5.0-canary.39';
+export const SECURITY_CANARY_FLOOR = '16.6.0-canary.21';
 
 /** The release or canary a version is held to and falls short of: what a warning names. */
 export interface SecurityFloor {
@@ -67,7 +74,7 @@ export interface SecurityFloor {
  *
  * A canary of `SECURITY_CANARY_FLOOR`'s release is held to that canary. Any other prerelease is
  * judged by the release it is numbered as, since that is the version it is about to be:
- * `16.4.0-canary.N` is under the floor, and an `rc` of 16.5.0 comes after its canaries. A version
+ * `16.5.0-canary.N` is under the floor, and an `rc` of 16.6.0 comes after its canaries. A version
  * this cannot read is not called old either — a warning nobody can act on is worse than no warning
  * at all.
  */

@@ -44,7 +44,7 @@ After a build, the version is also in the bundle:
 
 ```console
 $ jq -r .nextVersion .arkor/bundle.json
-16.5.1
+16.5.2
 ```
 
 ## Release by release
@@ -77,7 +77,7 @@ What each minor release changes for Upwind.
 - **A missing client reference manifest** is `{}` before 16.4 and `undefined` from 16.4. The `load-manifest` patch, which replaces Next.js's `node:vm` evaluation of the manifests, keeps each release's answer.
 - **Immutable assets in a static export.** Before 16.4, Next.js turns `supportsImmutableAssets` off for a static export after the adapter has asked for it. The adapter then recognizes the build's immutable assets from the build's own routing rule instead.
 - **Agent files.** From 16.4, Next.js no longer writes `CLAUDE.md`. `upwind dev` calls 16.4's own `syncAgentRulesForDev`, as `next dev` does: it writes the rules block only when an agent is running, and takes it out when `agentRules` is `false`.
-- **16.4.5** is the security floor, and was the only 16.x release of its fixes: none was made for 16.3 or 16.2. See [Security releases](#security-releases).
+- **16.4.5** is the security floor of the 0.6.0 release, and was the only 16.x release of its fixes: none was made for 16.3 or 16.2. The next release's floor is a 16.5 one. See [Security releases](#security-releases).
 - **16.4.2** keeps the Pages Router API template's route module private. The `external-pages-api-dist` patch handles that for a build whose `distDir` is outside the project directory.
 - **Native Functions**, which run a Function that needs a native Node.js addon as a Node.js container, accept only the published bytes of Next.js 16.4.3 to 16.4.6, 16.5.0 and 16.5.1. Any other version is refused with `Unproved Next.js client manifest version or package identity; refusing native publication`.
 
@@ -92,8 +92,9 @@ What each minor release changes for Upwind.
   ```
 
 - **Agent files.** 16.5's `next dev` keeps a second managed block, telling an agent to follow the upgrade reminders Next.js prints. `upwind dev` calls `syncAgentUpgradeForDev` after `syncAgentRulesForDev`, as `next dev` does.
-- **Canaries.** The security floor for 16.5 canaries is `16.5.0-canary.39`.
-- The repository builds and tests against 16.5.1.
+- **16.5.2** is the security floor of the next release, and the only 16.x release of its fixes: none was made for 16.4, 16.3 or 16.2.
+- **Canaries.** 0.6.0 holds 16.5 canaries to `16.5.0-canary.39`. The next release holds every one of them to 16.5.2, and 16.6 canaries to `16.6.0-canary.21`.
+- The repository builds and tests against 16.5.2.
 
 ## What a build before 16.3 does not carry
 
@@ -201,34 +202,36 @@ The range admits Next.js releases with known vulnerabilities, because its floor 
 
 It warns against a **security floor**: the newest Next.js release with security fixes that this release of Upwind knows of.
 
-| Security floor | Canary floor       | Advisory linked                                          |
-| -------------- | ------------------ | -------------------------------------------------------- |
-| 16.4.5         | `16.5.0-canary.39` | `https://nextjs.org/blog/november-2026-security-release` |
+|                 | 0.6.0                                                    | Next release                                             |
+| --------------- | -------------------------------------------------------- | -------------------------------------------------------- |
+| Security floor  | 16.4.5                                                   | 16.5.2                                                   |
+| Canary floor    | `16.5.0-canary.39`                                       | `16.6.0-canary.21`                                       |
+| Advisory linked | `https://nextjs.org/blog/november-2026-security-release` | `https://nextjs.org/blog/december-2026-security-release` |
 
 How a version is judged:
 
 - A release below the floor gets the warning.
-- A canary of the canary floor's own release (`16.5.0-canary.N`) is held to the canary floor. A canary numbered past the floor was not necessarily built after the fixes.
-- Any other prerelease is judged as the release it is numbered as: `16.4.0-canary.N` is below 16.4.5.
+- A canary of the canary floor's own release (`16.5.0-canary.N` in 0.6.0, `16.6.0-canary.N` in the next release) is held to the canary floor. A canary numbered past the floor was not necessarily built after the fixes.
+- Any other prerelease is judged as the release it is numbered as: `16.4.0-canary.N` is below 16.4.5, and `16.5.0-canary.N` below 16.5.2.
 - A version Upwind cannot read gets no warning.
 
 Where the warning appears:
 
-- **At the end of a build**, from the adapter:
+- **At the end of a build**, from the adapter. In the next release:
 
   ```txt
-  @stayingupwind/adapter: Next.js 16.4.4 is older than 16.4.5, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: how it keys what `use cache` stores, and what its Edge adapter and Node response writer leave on an answer, travel into the Function, and nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/november-2026-security-release
+  @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
   ```
 
-  A static export is never warned: it carries no Next.js server code.
+  0.6.0 says it of 16.4.5, and never to a static export, which carries no Next.js server code. The next release warns a static export too, since one of 16.5.2's fixes is in the client code an export carries: a prefetch of a path that begins `//` left the site's origin ([GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)).
 
 - **In `upwind dev`**, on the line after the banner's `✓ Next.js <version> ready` line. A development run optimizes `/_next/image` itself, where a deployment answers that path without Next.js, so it is exposed to one more class of advisory:
 
   ```txt
-  upwind: Next.js 16.4.4 is older than 16.4.5, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/november-2026-security-release
+  upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
   ```
 
-The fixes that matter to a deployment are inside Next.js's own code, which travels into the Function whole. No patch could supply them. Upgrade Next.js.
+The fixes that matter to a deployment are inside Next.js's own code, which travels into the Function, and to the browser, whole. No patch could supply them. Upgrade Next.js.
 
 The floor moves with every Next.js security release, and only a new Upwind release moves it. A build cannot know that a newer security release exists, so the absence of a warning does not mean you are up to date.
 
@@ -337,7 +340,7 @@ Upgrade this project's Next.js to the newest 16.x release and confirm that the U
 1. Find the package manager from the lockfile (pnpm-lock.yaml, package-lock.json, yarn.lock or bun.lock). Use it for every command.
 2. Record the current version: run `next --version` through the package manager, and note the `next` entry in package.json.
 3. Check that `upwind` and `@stayingupwind/adapter` are in devDependencies. Their supported range is `>=16.2.0 <17`. Do not install Next.js 17 or any canary.
-4. Install the newest 16.x: `next@16`. If `@stayingupwind/adapter` is 0.4.0, stop and tell me to upgrade Upwind first: 0.4.0 cannot build 16.5. If the build has Native Functions — a Function that loads a native Node.js addon — install only a version they accept: on 0.5.0, 16.4.3 to 16.4.6 or 16.5.0; on 0.6.0, 16.5.1 as well. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
+4. Install the newest 16.x: `next@16`. If `@stayingupwind/adapter` is 0.4.0, stop and tell me to upgrade Upwind first: 0.4.0 cannot build 16.5. If the build has Native Functions — a Function that loads a native Node.js addon — install only a version they accept: on 0.5.0, 16.4.3 to 16.4.6 or 16.5.0; on 0.6.0, 16.5.1 as well. If the project has a Go Proxy (`proxy.go`), install 16.5.1, the newest that 0.5.0 and 0.6.0 build one with. If the project has `eslint-config-next` or other `@next/*` packages, move them to the same version. If Next.js's peer dependencies ask for newer `react` and `react-dom`, upgrade those to what it asks for. Pin the exact Next.js version in package.json, without `^` or `~`.
 5. Run the project's build script (normally `upwind build`). It must finish without an error.
 6. In the build output, look for warnings that start with `@stayingupwind/adapter:`. Report any security-floor warning ("is older than … the first release with the newest Next.js security fixes") and any "does not classify its prerenders" warning.
 7. Run `jq -r .nextVersion .arkor/bundle.json` and confirm it prints the new version.
