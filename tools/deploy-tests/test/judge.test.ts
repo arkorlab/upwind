@@ -917,6 +917,7 @@ function streamCancelVerdict(progressing: string, messages: string[] = []): Verd
 
 const RELEASE_16_5_0 = { version: '16.5.0', commit: '62f94d4a9a8fc30e79a6295413cfeba462ab75ac' };
 const RELEASE_16_5_1 = { version: '16.5.1', commit: '22ab07987c4de8e903097dd651c3a8ee99816a2a' };
+const RELEASE_16_5_2 = { version: '16.5.2', commit: '48b4194cf6864e85853d656e8f0a12ad090726bc' };
 const OTEL_SUITE = 'test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts';
 const SPAN_END_SUITE = 'test/e2e/app-dir/otel-span-end/otel-span-end.test.ts';
 const SPAN_END_METRICS =
@@ -969,6 +970,31 @@ describe('the readings of 16.5', () => {
 
       expect(judgedAlone(elsewhere, target, message).unexplained).toHaveLength(1);
     }
+  });
+
+  it('hold for 16.5.2 but for the suites it rewrites, and for no other commit', () => {
+    const at1652 = REVIEWED.filter(({ next }) => next.version === '16.5.2');
+    const rewritten = new Set([
+      'test/e2e/app-dir/third-parties/basic.test.ts',
+      'test/e2e/third-parties/index.test.ts',
+    ]);
+    const kept = REVIEWED.filter(
+      ({ next, suite }) => next.version === '16.5.1' && !rewritten.has(suite),
+    );
+
+    expect(at1652).not.toHaveLength(0);
+    expect(at1652).toStrictEqual(kept.map((entry) => ({ ...entry, next: RELEASE_16_5_2 })));
+
+    // 16.5.2's suites answer Google's scripts themselves, so the wait read at 16.5.1 has no reading.
+    const lane = { ...NODE_24, passed: ['@next/third-parties basic usage renders GA'] };
+    const read = judgedAt1650(
+      'test/e2e/app-dir/third-parties/basic.test.ts',
+      '@next/third-parties basic usage renders GTM',
+      [tagManagerAt('app-dir/third-parties/basic', 44, 41)],
+      { ...lane, release: RELEASE_16_5_2 },
+    );
+
+    expect(read.unexplained).toHaveLength(1);
   });
 
   it("read Google's tag manager only where the same suite's Google Analytics passed", () => {

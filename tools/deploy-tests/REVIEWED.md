@@ -22,6 +22,39 @@ A reading is one of four:
 - **The environment.** The target's runtime cannot run the application, or no deployment can run it
   as it is written.
 
+## Next.js 16.5.2
+
+Not run yet: no run at 16.5.2 (commit `48b4194cf6864e85853d656e8f0a12ad090726bc`) has been read. It is
+the security release of 2026-12-15 on 16.5.1, with eight advisories' fixes, and it is the supported
+release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) from here. It holds the readings of
+[16.5.1 and 16.5.0](#nextjs-1651-and-1650) from the sources alone, and only for the suites it leaves
+byte for byte; the harness they run under (`test/lib`) is 16.5.1's too. The judge still holds each case
+to the failure recorded, so one that fails in another way at 16.5.2 fails its shard.
+
+Of the suites read, 16.5.2 rewrites two, and [Google's tag manager](#googles-tag-manager) is not carried
+to it: `third-parties/basic` and `third-parties/index` now answer Google's scripts with a stub of their
+own (vercel/next.js#103153), so what Google answers no longer reaches them, and "renders GTM" is to
+pass. `metadata-streaming-cache-components-wildcard-bots`, which is read
+([below](#prefetches-under-a-wildcard-bot-list)), is as it was: its directory changes by another suite
+alone.
+
+The suites 16.5.2 adds or changes have no reading, and the first run is to say how they answer. All of
+them are in the deploy manifest but `third-parties/index`, which it excludes:
+
+- New, for the advisories and what came with them: `distdir-private-artifacts`, `head-stream-cancel`,
+  `image-optimizer-sanitize-exif`, `og-nested-svg`, `og-renderer`, `prefetch-cross-origin`,
+  `repeated-query-matchers` and `server-action-redirect-header-leak`, each under `test/e2e/app-dir`.
+  The first and the last have no case a deployed run takes: each is gated `!deploy`, or `vercel`.
+- Changed: `test/e2e/app-dir/metadata-streaming-cache-components`' custom-bots suite (a longer bot
+  pattern), `test/e2e/app-dir/native-go-config` (a repeated query key), `test/e2e/app-dir/native-proxy-go`
+  (its fixture's `go.mod`), `test/e2e/app-dir/non-root-project-monorepo` (how a deployed run checks a
+  path), both `third-parties` suites, and the suites of `test/e2e/image-optimizer` that share its
+  `util.ts` (a TIFF is now served as it is).
+
+The copies of what Next.js skips in deploy mode are taken from 16.5.2 (`src/population.ts`). Eleven of
+the twelve suites' directories are as 16.5.1 had them; `non-root-project-monorepo`'s cases now hand the
+URL they read to a function of the suite that asserts on it, and the copy does the same.
+
 ## Next.js 16.5.1 and 16.5.0
 
 One record holds both releases. 16.5.1 (commit `22ab07987c4de8e903097dd651c3a8ee99816a2a`) is a
@@ -89,8 +122,8 @@ Not read again:
 The readings new at 16.5, below, name no Node.js: none of their causes depends on it, and each held
 under both.
 
-The supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) is 16.5.1 from here. The
-copies of what Next.js skips in deploy mode are taken from it (`src/population.ts`): six of their
+The supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) was 16.5.1 from here until
+[16.5.2](#nextjs-1652). The copies of what Next.js skips in deploy mode were taken from it: six of their
 suites' directories are as 16.4.5 had them, and of the other six only two change what is copied.
 
 ### `proxy-normalization-config`

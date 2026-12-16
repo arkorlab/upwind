@@ -8,7 +8,13 @@
  * rather than taken for the same thing.
  */
 
-import { NEXT_16_5_0, NEXT_16_5_1, readingsAt165 } from './reviewed-16-5.ts';
+import {
+  NEXT_16_5_0,
+  NEXT_16_5_1,
+  NEXT_16_5_2,
+  readingsAt165,
+  readingsAt1652,
+} from './reviewed-16-5.ts';
 import { FETCHED_AGAIN_16_4 } from './reviewed-app-static.ts';
 import { IMAGE_CDN_16_4_5 } from './reviewed-images.ts';
 import { GOOGLE_TAG_MANAGER } from './reviewed-third-parties.ts';
@@ -535,6 +541,9 @@ const AT_16_4_5: readonly Group[] = [...AT_16_4_4, ...IMAGE_CDN_16_4_5, ...GOOGL
  */
 const AT_16_4_6: readonly Group[] = AT_16_4_5;
 
+/** The readings of 16.5 (`reviewed-16-5.ts`). */
+const AT_16_5: readonly Group[] = readingsAt165(AT_16_4_5);
+
 export const REVIEWED: readonly ReviewedCase[] = [
   ...entriesOf(
     { version: '16.4.3', commit: '29bbeab09981148ade186e8599ecdede15abc281' },
@@ -553,6 +562,8 @@ export const REVIEWED: readonly ReviewedCase[] = [
     AT_16_4_6,
   ),
   // One record for both: 16.5.1 changes none of the suites read.
-  ...entriesOf(NEXT_16_5_0, readingsAt165(AT_16_4_5)),
-  ...entriesOf(NEXT_16_5_1, readingsAt165(AT_16_4_5)),
+  ...entriesOf(NEXT_16_5_0, AT_16_5),
+  ...entriesOf(NEXT_16_5_1, AT_16_5),
+  // And for 16.5.2, but for the suites it rewrites.
+  ...entriesOf(NEXT_16_5_2, readingsAt1652(AT_16_5)),
 ];

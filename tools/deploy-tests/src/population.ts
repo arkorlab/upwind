@@ -102,13 +102,13 @@ export interface Supplement {
 }
 
 /**
- * The release every copy below is held to: the supported one (`NIGHTLY_NEXTJS_REF`). Six of the
- * copied suites' directories are as 16.4.5, the release before, had them. Of the other six, two change
- * what is copied: the route one of cached-navigations' cases navigates to, and how
- * non-root-project-monorepo is set up. The other four add cases beside those copied, or pages to their
- * fixtures. 16.5.0 has all twelve as 16.5.1 does.
+ * The release every copy below is held to: the supported one (`NIGHTLY_NEXTJS_REF`). Eleven of the
+ * copied suites' directories are as 16.5.1, the release before, and 16.5.0 had them. 16.5.2 changes
+ * non-root-project-monorepo's: its cases hand the URL the page rendered to a function of the suite
+ * that asserts on it, rather than comparing it with one the suite built, and where the suite is
+ * deployed that function asks for the end of the path alone.
  */
-const NEXT_16_5_1 = { version: '16.5.1', commit: '22ab07987c4de8e903097dd651c3a8ee99816a2a' };
+const NEXT_16_5_2 = { version: '16.5.2', commit: '48b4194cf6864e85853d656e8f0a12ad090726bc' };
 
 /**
  * The copies, by upstream suite: of the cases Next.js's suites register otherwise or not at all when
@@ -119,7 +119,7 @@ const NEXT_16_5_1 = { version: '16.5.1', commit: '22ab07987c4de8e903097dd651c3a8
  */
 export const SUPPLEMENTS: readonly Supplement[] = [
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/app-middleware/app-middleware.test.ts',
     tree: 'c0642bdfe643943c33dde98358f4ac104674d710',
     source: 'app-dir/app-middleware/app-middleware.supplement.ts',
@@ -127,7 +127,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     cases: ['app-dir with middleware should not incorrectly treat a Location header as a rewrite'],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts',
     tree: 'c19f21219de2239b1526e7e60567225e10d74e92',
     source: 'app-dir/app-middleware-proxy/app-middleware-proxy.supplement.ts',
@@ -135,7 +135,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     cases: ['app-dir with proxy should not incorrectly treat a Location header as a rewrite'],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts',
     tree: 'f62e8cd3bb49de99baa6e42e20997491dd5899b1',
     source: 'app-dir/segment-cache/cached-navigations/cached-navigations.supplement.ts',
@@ -146,7 +146,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     ],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/not-found-non-document/not-found-non-document.test.ts',
     tree: 'd856230a3ffe36d621dd888731d0ed0ca67018cd',
     source: 'app-dir/not-found-non-document/not-found-non-document.supplement.ts',
@@ -157,7 +157,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     ],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/use-cache-route-handler-only/use-cache-route-handler-only.test.ts',
     tree: '8112824a9c7cf16dabe8c692081e0cb15b703560',
     source: 'app-dir/use-cache-route-handler-only/use-cache-route-handler-only.supplement.ts',
@@ -165,7 +165,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     cases: ['use-cache-route-handler-only refreshes cached data after tag revalidation'],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/app-root-params-getters/use-cache.test.ts',
     tree: '3dce3f43f41b5b11317ba4b29b7ee202733fadc8',
     source: 'app-dir/app-root-params-getters/use-cache.supplement.ts',
@@ -175,7 +175,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     ],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/segment-cache/prefetch-runtime/prefetch-runtime.test.ts',
     tree: 'bc19b01fb3d8bfa2a6d2e0ddce693e940beb2ce2',
     source: 'app-dir/segment-cache/prefetch-runtime/prefetch-runtime.supplement.ts',
@@ -187,7 +187,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     ],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts',
     tree: 'c9955e5195b45988c49bc9d59e590e0e53e21c06',
     source: 'app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.supplement.ts',
@@ -197,7 +197,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     ],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream:
       'test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts',
     tree: 'c615f87fcbdbc5d61ab108aa64b38651d1ecfeab',
@@ -207,7 +207,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     cases: PRERENDER_MATRIX_CASES,
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream:
       'test/e2e/app-dir/partial-fallback-shell-upgrade/partial-fallback-shell-upgrade.test.ts',
     tree: 'bfd678e721b4221eb628a4283205870a6ffa0504',
@@ -220,9 +220,9 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     ],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/non-root-project-monorepo/non-root-project-monorepo.test.ts',
-    tree: 'b4a2e8b8625fb262e5b1d8ceac6c871ed88b6c11',
+    tree: '60c86d6003d31a8226cee27b54dad91c6903ce80',
     source: 'app-dir/non-root-project-monorepo/non-root-project-monorepo.supplement.ts',
     file: 'test/e2e/app-dir/non-root-project-monorepo/non-root-project-monorepo.skipped-in-deploy.test.ts',
     cases: [
@@ -233,7 +233,7 @@ export const SUPPLEMENTS: readonly Supplement[] = [
     ],
   },
   {
-    next: NEXT_16_5_1,
+    next: NEXT_16_5_2,
     upstream: 'test/e2e/app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.test.ts',
     tree: 'f0fcc5b59fdfb76506585aa1738023b79f10f67c',
     source: 'app-dir/avif-svg-signature-confusion/avif-svg-signature-confusion.supplement.ts',

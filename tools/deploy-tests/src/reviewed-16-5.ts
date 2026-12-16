@@ -1,7 +1,9 @@
 /**
- * The readings of Next.js 16.5.0 and 16.5.1 (`REVIEWED.md`): those of 16.4.5 read again, and those
- * 16.5 adds. One record holds both releases, since 16.5.1 changes no suite read here and none of what
- * Next.js serves but its native Go routes. `reviewed.ts` holds them beside every other release's.
+ * The readings of Next.js 16.5.0, 16.5.1 and 16.5.2 (`REVIEWED.md`): those of 16.4.5 read again, and
+ * those 16.5 adds. One record holds the first two, since 16.5.1 changes no suite read here and none of
+ * what Next.js serves but its native Go routes. 16.5.2, the security release of 2026-12-15, has not
+ * been run yet: it holds the record for the suites it leaves byte for byte, and nothing for the two it
+ * rewrites (`readingsAt1652`). `reviewed.ts` holds them beside every other release's.
  *
  * Read from both targets: at 16.5.1 over the whole manifest under Node.js 24 (runs 48827780527 and
  * 48827785317) and 26 (48840616511 and 48840642097), and over what Next.js skips in deploy mode under
@@ -27,6 +29,10 @@ export const NEXT_16_5_0 = {
 export const NEXT_16_5_1 = {
   version: '16.5.1',
   commit: '22ab07987c4de8e903097dd651c3a8ee99816a2a',
+};
+export const NEXT_16_5_2 = {
+  version: '16.5.2',
+  commit: '48b4194cf6864e85853d656e8f0a12ad090726bc',
 };
 
 /**
@@ -149,6 +155,12 @@ const ADDED = [
   ...FETCHED_AGAIN_16_5,
 ] as const;
 
+/**
+ * The records whose suites 16.5.2 rewrites: both `third-parties` suites answer Google's scripts
+ * themselves there (vercel/next.js#103153), so what Google answers no longer reaches them.
+ */
+const REWRITTEN_AT_16_5_2: ReadonlySet<string> = new Set(['googles-tag-manager']);
+
 /** A reading 16.5 holds to beside those of 16.4.5. */
 type OfItsOwn = (typeof IMAGE_CDN_16_5)[number] | (typeof ADDED)[number];
 
@@ -160,4 +172,14 @@ export function readingsAt165<Group extends { readonly record: string }>(
   at1645: readonly Group[],
 ): readonly (Group | OfItsOwn)[] {
   return [...at1645.filter(({ record }) => CARRIED_OVER.has(record)), ...IMAGE_CDN_16_5, ...ADDED];
+}
+
+/**
+ * The readings of 16.5.2: those of 16.5 (`at165`) whose suites, and the harness that runs them, it
+ * leaves byte for byte. They are held from the sources alone, as no run at 16.5.2 has been read.
+ */
+export function readingsAt1652<Group extends { readonly record: string }>(
+  at165: readonly Group[],
+): readonly Group[] {
+  return at165.filter(({ record }) => !REWRITTEN_AT_16_5_2.has(record));
 }

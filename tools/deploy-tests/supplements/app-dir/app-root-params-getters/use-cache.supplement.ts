@@ -2,7 +2,7 @@
 // Copyright (c) 2025 Vercel, Inc.
 //
 // From test/e2e/app-dir/app-root-params-getters/use-cache.test.ts
-// at 22ab07987c4de8e903097dd651c3a8ee99816a2a (v16.5.1).
+// at 48b4194cf6864e85853d656e8f0a12ad090726bc (v16.5.2).
 //
 // Run by upwind's deploy tests among what Next.js skips in deploy mode
 // (tools/deploy-tests/README.md).
