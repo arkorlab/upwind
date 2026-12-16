@@ -12,7 +12,7 @@
  */
 
 import { FETCHED_AGAIN_16_5 } from './reviewed-app-static.ts';
-import { IMAGE_CDN_16_5 } from './reviewed-images.ts';
+import { IMAGE_CDN_16_5, IMAGE_CDN_16_5_2 } from './reviewed-images.ts';
 import {
   headerMissing,
   inOrder,
@@ -176,10 +176,10 @@ export function readingsAt165<Group extends { readonly record: string }>(
 
 /**
  * The readings of 16.5.2: those of 16.5 (`at165`) whose suites, and the harness that runs them, it
- * leaves byte for byte. They are held from the sources alone, as no run at 16.5.2 has been read.
+ * leaves byte for byte, and what it adds.
  */
 export function readingsAt1652<Group extends { readonly record: string }>(
   at165: readonly Group[],
-): readonly Group[] {
-  return at165.filter(({ record }) => !REWRITTEN_AT_16_5_2.has(record));
+): readonly (Group | (typeof IMAGE_CDN_16_5_2)[number])[] {
+  return [...at165.filter(({ record }) => !REWRITTEN_AT_16_5_2.has(record)), ...IMAGE_CDN_16_5_2];
 }
