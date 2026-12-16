@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 import { cliOf, packAll, succeed } from './check-deploy-build.ts';
+import { actionRedirects, formAction } from './check-native-actions.ts';
 
 /** Published packages and a relocated Node-only artifact, with no account or remote deployment. */
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -20,7 +21,6 @@ const REQUEST_MS = 20_000;
 /** How often a kept image is asked for again, until it is answered from what was kept. */
 const KEPT_POLL_MS = 100;
 const HTTP_OK = 200;
-const HTTP_SEE_OTHER = 303;
 const HTTP_NOT_MODIFIED = 304;
 /** The width `/_next/image` is asked for the fixture's `native.png`, one of the default sizes. */
 const NATIVE_IMAGE_WIDTH = 64;
@@ -308,23 +308,7 @@ async function basicRoutes(site: URL, actionMarker: string): Promise<void> {
     child: 'native-child',
     png: '89504e470d0a1a0a',
   });
-  const formPage = await (await get(site, '/actions')).text();
-  const action = /name="(\$ACTION_ID_[^"]+)"/u.exec(formPage)?.[1];
-  assert.ok(action !== undefined && action !== '', 'the form must carry a compiled Server Action');
-  const form = new FormData();
-  form.set(action, '');
-  form.set('value', 'native-action-completed');
-  const submitted = await fetch(new URL('/actions', site), {
-    method: 'POST',
-    body: form,
-    redirect: 'manual',
-    headers: { origin: site.origin },
-    signal: AbortSignal.timeout(REQUEST_MS),
-  });
-  await submitted.body?.cancel();
-  assert.equal(submitted.status, HTTP_SEE_OTHER);
-  assert.equal(new URL(submitted.headers.get('location') ?? '', site).pathname, '/action-done');
-  assert.equal(await readFile(actionMarker, 'utf8'), 'native-action-completed');
+  await formAction(site, actionMarker);
 }
 
 async function ppr(site: URL, release: () => void): Promise<void> {
@@ -442,6 +426,7 @@ async function probe(out: string, source: string | undefined): Promise<void> {
     children.add(first);
     await basicRoutes(first.site, actionMarker);
     await ownPort(first.site);
+    await actionRedirects(first.site, control);
     await rewrites(first.site);
     const madeImage = await images(first.site, installed);
     await ppr(first.site, () => {

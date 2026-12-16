@@ -269,6 +269,8 @@ open longer, set it above the proxy's idle timeout. Existing environment variabl
 win over environment files; a later file wins over an earlier one. With `--origin`, the application
 sees that public origin even behind a TLS-terminating proxy. Client forwarding and internal control
 headers are removed at the public boundary. Without it, the direct HTTP request's Host is used.
+A Server Action's own requests for the page it redirects to then go to the address the server bound,
+whatever that Host names.
 
 The artifact can be relocated and started with `node server.mjs`. For direct execution set `PORT`,
 `UPWIND_NODE_HOSTNAME`, `UPWIND_NODE_ORIGIN`, `UPWIND_NODE_CACHE_DIR`, or `UPWIND_NODE_KEEP_ALIVE_TIMEOUT`

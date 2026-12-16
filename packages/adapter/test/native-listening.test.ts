@@ -53,6 +53,29 @@ describe('the native server once it listens', () => {
     );
     expect(env['PORT']).toBe('3000');
   });
+
+  /** Next.js's Server Actions ask it for the page an action redirects to (`__NEXT_PRIVATE_ORIGIN`). */
+  it.each([
+    { address: '0.0.0.0', family: 'IPv4', origin: 'http://127.0.0.1:3000' },
+    { address: '::', family: 'IPv6', origin: 'http://[::1]:3000' },
+    { address: '10.0.0.5', family: 'IPv4', origin: 'http://10.0.0.5:3000' },
+  ])('has Next.js reach it at $origin, not at the Host a client sends', ({ origin, ...bound }) => {
+    const env: Record<string, string | undefined> = {};
+    listeningOn({ ...bound, port: 3000 }, env);
+
+    expect(env['__NEXT_PRIVATE_ORIGIN']).toBe(origin);
+  });
+
+  it('leaves Next.js the public origin where the server was given one', () => {
+    const env: Record<string, string | undefined> = {};
+    listeningOn(
+      { address: '0.0.0.0', family: 'IPv4', port: 3000 },
+      env,
+      new URL('https://app.example'),
+    );
+
+    expect(env).not.toHaveProperty('__NEXT_PRIVATE_ORIGIN');
+  });
 });
 
 /** `UPWIND_NODE_KEEP_ALIVE_TIMEOUT`, which `upwind start --keepAliveTimeout` sets. */

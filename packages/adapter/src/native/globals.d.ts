@@ -1,4 +1,6 @@
 declare module 'arkor:native-function' {
+  import type { IncomingHttpHeaders } from 'node:http';
+
   const entry: {
     fetch(
       request: Request,
@@ -11,5 +13,7 @@ declare module 'arkor:native-function' {
   export function configureImageCache(
     options: { readonly directory: string; readonly maxBytes?: number | undefined } | undefined,
   ): void;
+  /** The host a request of the server's own is for (`runtime/src/native/own-requests.ts`). */
+  export function ownRequestHost(headers: IncomingHttpHeaders): string | undefined;
   export default entry;
 }
