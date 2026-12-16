@@ -16,9 +16,20 @@ export function routingRoutes(routes: readonly Route[]): RoutingRoute[] {
 }
 
 /**
- * A middleware's matchers as the router takes them, each `missing` condition's pattern closed at
- * both ends: the router falls back to matching a part of a value, and would pass the middleware over
- * where Next.js's own server runs it. The edge judges them the same (`matcherConditionsHold`).
+ * A condition's pattern as the router meets it with a whole value alone. The router tries a part of a
+ * value as well, and then the pattern's own text against it (`matchesCondition`): closed at both ends
+ * and no more, `public` would still be met by a request that carries `^(?:public)$` itself. So the text
+ * ends in a lone surrogate, which no header, cookie or query value decodes to, inside a look-ahead
+ * that holds at the end of any value.
+ */
+export function wholeValueOnly(pattern: string): string {
+  return `${wholeValuePattern(pattern)}(?!\u{D800})`;
+}
+
+/**
+ * A middleware's matchers as the router takes them, each `missing` condition met by a whole value
+ * alone (`wholeValueOnly`): met by a part of one, it would pass the middleware over where Next.js's
+ * own server runs it. The edge judges them the same (`matcherConditionsHold`).
  */
 export function matcherRoutes(matchers: readonly Route[]): RoutingRoute[] {
   return routingRoutes(
@@ -30,7 +41,7 @@ export function matcherRoutes(matchers: readonly Route[]): RoutingRoute[] {
             missing: matcher.missing.map((condition) => {
               return condition.value === undefined
                 ? condition
-                : { ...condition, value: wholeValuePattern(condition.value) };
+                : { ...condition, value: wholeValueOnly(condition.value) };
             }),
           };
     }),

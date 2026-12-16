@@ -223,29 +223,30 @@ describe('a redirect of next.config ahead of the middleware', () => {
   });
 
   /**
-   * The router reads a query key the request repeats by its first value, and Next.js by its last
-   * (`matchHas`): neither is known to hold a redirect the other does, and the middleware is not left
-   * out for it.
+   * The router compares a value with the pattern's own text as well: the question is not asked with a
+   * text a request can carry, or it would claim a redirect the routing that follows does not hold, and
+   * the request would go on without the middleware.
    */
-  it.each([
-    { has: [{ type: 'query' as const, key: 'plan', value: 'pro' }] },
-    { missing: [{ type: 'query' as const, key: 'plan', value: 'free' }] },
-  ])('runs the middleware where the request repeats a query key of %j', async (conditions) => {
-    vi.mocked(getStore).mockReturnValue(deployment([{ ...REDIRECT, ...conditions }]));
+  it.each([String.raw`^(?:v\d+)$`, String.raw`v\d+`])(
+    'runs the middleware for a request that carries the pattern itself: %s',
+    async (carried) => {
+      vi.mocked(getStore).mockReturnValue(
+        deployment([
+          {
+            ...REDIRECT,
+            has: [{ type: 'header', key: 'x-plan', value: String.raw`v\d+` }],
+          },
+        ]),
+      );
+      proxy.mockResolvedValueOnce(Response.json({ denied: true }, { status: 401 }));
 
-    for (const query of ['?plan=pro&plan=free', '?plan=free&plan=pro', '?plan=pro&%70lan=free']) {
-      const repeated = await handle(`/order/redirect${query}`);
+      const response = await handle('/order/redirect', { 'x-plan': carried });
 
-      expect(repeated.status).toBe(202);
-    }
-
-    expect(proxy).toHaveBeenCalledTimes(3);
-
-    const single = await handle('/order/redirect?plan=pro&other=1&other=2');
-
-    expect(single.status).toBe(307);
-    expect(proxy).toHaveBeenCalledTimes(3);
-  });
+      expect(response.status).toBe(401);
+      expect(proxy).toHaveBeenCalledTimes(1);
+      expect(invokeNodeHandler).not.toHaveBeenCalled();
+    },
+  );
 
   it('passes the query through a redirect the router answers after the middleware let it on', async () => {
     vi.mocked(getStore).mockReturnValue(

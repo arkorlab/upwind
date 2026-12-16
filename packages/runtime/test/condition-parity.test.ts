@@ -154,6 +154,10 @@ describe("a missing condition of a middleware's matcher, in the Function and at 
     { condition: word, plan: 'notpublic', runs: true },
     { condition: choice, plan: 'open', runs: false },
     { condition: choice, plan: 'public-draft', runs: true },
+    // The pattern's own text, which the router compares a value with besides.
+    { condition: word, plan: '^(?:public)$', runs: true },
+    { condition: choice, plan: 'public|open', runs: true },
+    { condition: choice, plan: '^(?:public|open)$', runs: true },
     { condition: choice, plan: 'not-open', runs: true },
     { condition: { ...word, value: 'public.*' }, plan: 'public-draft', runs: false },
     { condition: { type: 'header', key: 'x-plan' } as const, plan: 'any', runs: false },
