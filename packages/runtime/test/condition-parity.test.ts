@@ -158,6 +158,12 @@ describe("a missing condition of a middleware's matcher, in the Function and at 
     { condition: word, plan: '^(?:public)$', runs: true },
     { condition: choice, plan: 'public|open', runs: true },
     { condition: choice, plan: '^(?:public|open)$', runs: true },
+    // No pattern by itself, and one once it is closed in a group.
+    ...['public', 'public-draft', 'private', 'public)|(?:private', '(?!)'].map((plan) => ({
+      condition: { ...word, value: 'public)|(?:private' },
+      plan,
+      runs: true,
+    })),
     { condition: choice, plan: 'not-open', runs: true },
     { condition: { ...word, value: 'public.*' }, plan: 'public-draft', runs: false },
     { condition: { type: 'header', key: 'x-plan' } as const, plan: 'any', runs: false },
