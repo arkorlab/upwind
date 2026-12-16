@@ -23,7 +23,9 @@ export type EncodedImage =
   /** To go out as it is, as the optimizer passes on an animation. */
   | { readonly kind: 'as-is' }
   /** The encoder failed: the source stands in, for the shortest lifetime the configuration allows. */
-  | { readonly kind: 'failed' };
+  | { readonly kind: 'failed' }
+  /** Nothing to answer with but a refusal, in the optimizer's words: its source is no image to serve. */
+  | { readonly kind: 'refused'; readonly message: string };
 
 /**
  * The source resized and re-encoded for the request, or `undefined` where there is no encoder to

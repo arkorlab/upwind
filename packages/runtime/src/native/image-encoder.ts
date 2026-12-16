@@ -11,6 +11,8 @@ import type {
   ImageEncoder,
   ImageValidator,
 } from '../image-encoder.ts';
+import { sanitizeExif } from './image-exif.ts';
+import { hasTooManyChunks, isAnimatedPng, undecodablePng } from './image-png.ts';
 
 /**
  * An image resized and re-encoded on the native target, which has no edge in front of it to do it
@@ -19,6 +21,11 @@ import type {
  * (`outputImageType`) — with the encoder Next.js's own optimizer uses, `sharp`, set up and driven as
  * `next start` drives it (`server/image-optimizer/transform.js`: `getSharp`, `optimizeImage`,
  * `imageOptimizerTransform`), where the edge leaves the work to Cloudflare Images.
+ *
+ * The decoder runs in the server's own process, on bytes anyone may have written. So what it is handed
+ * is what Next.js 16.5.2 hands it, whichever release the application has — this is the server's
+ * optimizer, not the application's: no TIFF (`BYPASS_IMAGE_TYPES`), no PNG of more chunks or longer
+ * sides than a real one has (`image-png.ts`), and no EXIF but an orientation (`image-exif.ts`).
  *
  * `sharp` is the application's, resolved as Next.js resolves it, from where `next` is installed: it
  * is an optional dependency of Next.js, so an application that can optimize images under
@@ -65,7 +72,8 @@ const SHARP_WEBP_QUALITY = 80;
 /** Of the machine's threads, the share `sharp` is left to use, as Next.js leaves it in production. */
 const CONCURRENCY_DIVISOR = 2;
 /**
- * The loaders `sharp` may use: the formats the optimizer reads, and none of `libvips`'s others.
+ * The loaders `sharp` may use: the formats the optimizer reads, and none of `libvips`'s others. Not
+ * TIFF's, which the optimizer passes on as it is (GHSA-8887-pcm3-cj28).
  * SVG's among them, as Next.js has it, although the optimizer never encodes an SVG: a block is the
  * whole process's, and `next/og` renders its image through the same `sharp`, from an SVG, after the
  * optimizer has loaded it (`og-api`). What keeps an SVG from the encoder is its type, judged by
@@ -78,47 +86,14 @@ const LOADERS = [
   'VipsForeignLoadNsgif',
   'VipsForeignLoadPng',
   'VipsForeignLoadSvg',
-  'VipsForeignLoadTiff',
   'VipsForeignLoadWebp',
 ];
-/** The formats an animation can come in, which the optimizer passes on as it is (`ANIMATABLE_TYPES`). */
-const ANIMATABLE: ReadonlySet<string> = new Set([GIF, PNG, WEBP]);
-const PNG_SIGNATURE_BYTES = 8;
-const PNG_CHUNK_HEADER_BYTES = 8;
-const PNG_CHUNK_CRC_BYTES = 4;
-/** A PNG chunk's type: an animation's control, and the image data. */
-const PNG_ANIMATION_CONTROL = 'acTL';
-const PNG_IMAGE_DATA = 'IDAT';
+/** The formats whose animations `libvips` counts the frames of; of a PNG it reads the first alone. */
+const FRAMED: ReadonlySet<string> = new Set([GIF, WEBP]);
 
-/** Whether the chunk type at `at` is `type`, its four ASCII bytes. */
-function chunkIs(bytes: Uint8Array, at: number, type: string): boolean {
-  for (let index = 0; index < type.length; index += 1) {
-    if (bytes[at + index] !== type.codePointAt(index)) return false;
-  }
-  return true;
-}
-
-/**
- * Whether a PNG is an animation: an `acTL` chunk ahead of its image data, as the APNG format
- * places one. `libvips` reads the first frame of one alone, so `sharp` cannot say.
- */
-function isAnimatedPng(bytes: Uint8Array): boolean {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let at = PNG_SIGNATURE_BYTES; at + PNG_CHUNK_HEADER_BYTES <= bytes.byteLength;) {
-    const typeAt = at + PNG_CHUNK_HEADER_BYTES / 2;
-    if (chunkIs(bytes, typeAt, PNG_ANIMATION_CONTROL)) return true;
-    if (chunkIs(bytes, typeAt, PNG_IMAGE_DATA)) return false;
-    at += PNG_CHUNK_HEADER_BYTES + view.getUint32(at) + PNG_CHUNK_CRC_BYTES;
-  }
-  return false;
-}
-
-/** Whether the source is an animation, which the optimizer passes on as it is (`isAnimated`). */
-async function isAnimated(sharp: Sharp, bytes: Uint8Array, type: string): Promise<boolean> {
-  if (!ANIMATABLE.has(type)) return false;
-  if (type === PNG) return isAnimatedPng(bytes);
+/** Whether a GIF or a WebP is an animation, by its frames as `libvips` counts them. */
+async function hasFrames(sharp: Sharp, bytes: Uint8Array): Promise<boolean> {
   try {
-    // A GIF's or WebP's frames, as `libvips` counts them.
     const { pages } = await sharp(bytes).metadata();
     return pages !== undefined && pages > 1;
   } catch {
@@ -213,10 +188,38 @@ async function transformed(
       contentType: format,
     };
   } catch (error) {
-    // As Next.js falls back when its encoder fails: the source itself, for its minimum lifetime.
-    warn('image transformation failed', { detail: detailOf(error) });
-    return { kind: 'failed' };
+    return failed(detailOf(error));
   }
+}
+
+/** As Next.js falls back when its encoder fails: the source itself, for its minimum lifetime. */
+function failed(detail: string): EncodedImage {
+  warn('image transformation failed', { detail });
+  return { kind: 'failed' };
+}
+
+/** What a PNG comes to before any decoder is handed it; nothing where one is to be. */
+function judgedPng(bytes: Uint8Array): EncodedImage | undefined {
+  if (hasTooManyChunks(bytes)) {
+    return { kind: 'refused', message: 'Invalid PNG: too many chunks' };
+  }
+  // An animation goes out as it is, whatever its size (`isAnimated`, ahead of the encoder).
+  if (isAnimatedPng(bytes)) return { kind: 'as-is' };
+  const undecodable = undecodablePng(bytes);
+  return undecodable === undefined ? undefined : failed(undecodable);
+}
+
+async function encodedWith(sharp: Sharp, input: EncodeImageInput): Promise<EncodedImage> {
+  const { bytes, upstreamType } = input;
+  const judged = upstreamType === PNG ? judgedPng(bytes) : undefined;
+  if (judged !== undefined) return judged;
+  // A copy: the source goes out as it came where it is not encoded, under its own entity tag. Ahead
+  // of anything `sharp` is asked, as it reads an image's EXIF to say how many frames it has.
+  const readable = Buffer.from(bytes);
+  await sanitizeExif(readable);
+  // The optimizer passes an animation on as it is (`ANIMATABLE_TYPES`).
+  if (FRAMED.has(upstreamType) && (await hasFrames(sharp, readable))) return { kind: 'as-is' };
+  return await transformed(sharp, { ...input, bytes: readable });
 }
 
 /** With `sharp` given: what a test drives, and what the module's own `encodeImage` is. */
@@ -225,10 +228,7 @@ export function encodeImageWith(
   input: EncodeImageInput,
 ): Promise<EncodedImage> | undefined {
   if (sharp === null) return undefined;
-  return (async (): Promise<EncodedImage> => {
-    if (await isAnimated(sharp, input.bytes, input.upstreamType)) return { kind: 'as-is' };
-    return await transformed(sharp, input);
-  })();
+  return encodedWith(sharp, input);
 }
 
 /** Whether there is an encoder to make an image with, as `encodeImage` would find it. */

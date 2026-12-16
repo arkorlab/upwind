@@ -7,3 +7,14 @@ This product is licensed under either of
   * MIT license (LICENSE-MIT)
 
 at your option.
+
+This product contains code from Next.js (https://github.com/vercel/next.js), used
+under the MIT license:
+
+  Copyright (c) 2025 Vercel, Inc.
+
+  * The checks an image is put through before the native server decodes it,
+    ported from Next.js's server/image-optimizer at v16.5.2
+    (@stayingupwind/runtime, whose sources the native server is built from).
+
+The MIT license text is in LICENSE-MIT.
