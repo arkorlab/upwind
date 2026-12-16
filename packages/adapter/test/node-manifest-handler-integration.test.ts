@@ -307,40 +307,43 @@ describe('private Pages handler source integration', () => {
     );
   });
 
-  it('reads a 16.5.1 package against 16.5.1’s references, not 16.5.0’s, which pin the same handler', async () => {
-    const own = await pending(directory);
-    const latest = releases.NATIVE_NEXT_RELEASES.at(-1);
-    const original = releases.nativeNextReleaseAt;
-    const handler = 'dist/server/route-modules/pages/pages-handler.js';
-    const sharing = NODE_MANIFEST_HANDLER_PROFILES.filter((profile) => {
-      return profile.sources.some(
-        (pin) => pin.relative === handler && pin.sha256 === latest?.source(handler),
+  it.each(['16.5.1'] as const)(
+    'reads a %s package against its own references alone, though others pin the same handler',
+    async (version) => {
+      const own = await pending(directory);
+      const release = releases.NATIVE_NEXT_RELEASES.find((item) => item.version === version);
+      const original = releases.nativeNextReleaseAt;
+      const handler = 'dist/server/route-modules/pages/pages-handler.js';
+      const sharing = NODE_MANIFEST_HANDLER_PROFILES.filter((profile) => {
+        return profile.sources.some(
+          (pin) => pin.relative === handler && pin.sha256 === release?.source(handler),
+        );
+      });
+      const first = sharing.find((item) => nodeManifestHandlerProfileRelease(item) === version);
+      assert(release !== undefined, 'Expected the release');
+      assert(first !== undefined, 'Expected a reference compiled with the release');
+      vi.spyOn(releases, 'nativeNextReleaseAt').mockImplementation((root) =>
+        root === own.own.root ? release : original(root),
       );
-    });
-    const first = sharing[2];
-    assert(latest?.version === '16.5.1', 'Expected 16.5.1 as the newest release');
-    assert(first !== undefined, 'Expected a reference compiled with 16.5.1');
-    vi.spyOn(releases, 'nativeNextReleaseAt').mockImplementation((root) =>
-      root === own.own.root ? latest : original(root),
-    );
-    const checked = vi.spyOn(handlerSources, 'checkedNodeManifestHandlerPin');
+      const checked = vi.spyOn(handlerSources, 'checkedNodeManifestHandlerPin');
 
-    expect(sharing.map((profile) => nodeManifestHandlerProfileRelease(profile))).toStrictEqual([
-      '16.5.0',
-      '16.5.0',
-      '16.5.1',
-      '16.5.1',
-    ]);
-    // Only the handler context reads the package as 16.5.1. It holds 16.4.3's handler, so 16.5.1's
-    // first reference is checked up to that pin, its last, and no other reference is.
-    await expect(proveNodeManifests(own.input, own.own.graph)).rejects.toThrow(
-      'Unproved Pages handler source bytes changed; refusing helper member',
-    );
-    expect(first.sources.at(-1)?.relative).toBe(handler);
-    expect(checked.mock.calls.map(([, pin]) => first.sources.indexOf(pin))).toStrictEqual(
-      first.sources.map((_, index) => index),
-    );
-  });
+      expect(sharing.map((profile) => nodeManifestHandlerProfileRelease(profile))).toStrictEqual([
+        '16.5.0',
+        '16.5.0',
+        '16.5.1',
+        '16.5.1',
+      ]);
+      // Only the handler context reads the package as that release. It holds 16.4.3's handler, so
+      // the release's first reference is checked up to that pin, its last, and no other reference is.
+      await expect(proveNodeManifests(own.input, own.own.graph)).rejects.toThrow(
+        'Unproved Pages handler source bytes changed; refusing helper member',
+      );
+      expect(first.sources.at(-1)?.relative).toBe(handler);
+      expect(checked.mock.calls.map(([, pin]) => first.sources.indexOf(pin))).toStrictEqual(
+        first.sources.map((_, index) => index),
+      );
+    },
+  );
 
   it('refuses an unqualified compiled getHandler even when its complete actual route chain is present', async () => {
     const own = await pagesConjunctionChainFixture(directory);

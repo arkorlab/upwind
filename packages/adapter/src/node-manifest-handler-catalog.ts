@@ -18,7 +18,7 @@ import type { NativeNextRelease } from './node-next-release.ts';
 
 /**
  * The handler module. Each release pins its own bytes (`node-next-release.ts`): 16.4.3 to 16.4.6
- * publish one module, and 16.5.0 and 16.5.1 another. A reference applies only to the release it was
+ * publish one module, and 16.5.0 to 16.5.2 another. A reference applies only to the release it was
  * compiled with (`nodeManifestHandlerProfileRelease`), and only where that release's bytes are the
  * ones it pins.
  */
@@ -56,7 +56,7 @@ function immutable<T>(value: T): T {
 }
 /**
  * Each reference with the release it was compiled with. A later release may publish an earlier
- * one's handler module, as 16.4.4 to 16.4.6 do 16.4.3's and 16.5.1 does 16.5.0's, while the
+ * one's handler module, as 16.4.4 to 16.4.6 do 16.4.3's and 16.5.1 and 16.5.2 do 16.5.0's, while the
  * handler group compiled from it carries the release's own version; so a reference applies to its
  * own release alone, never to another that publishes the same module.
  */

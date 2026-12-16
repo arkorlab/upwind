@@ -11,8 +11,9 @@ It also builds a module context with a factory (`f`), and its chunk loader first
 runtime is byte for byte 16.4.3's (`../node-runtime/async-module.txt`), and `nodejs_runtime.rs`
 inserts it at the same position.
 
-Next.js 16.5.1 (`22ab07987c4de8e903097dd651c3a8ee99816a2a`) keeps this runtime: its
-`turbopack-ecmascript-runtime` crate and the runtime snapshots are the same trees as 16.5.0's.
+Next.js 16.5.1 (`22ab07987c4de8e903097dd651c3a8ee99816a2a`) and 16.5.2
+(`48b4194cf6864e85853d656e8f0a12ad090726bc`) keep this runtime: their `turbopack-ecmascript-runtime`
+crate and the runtime snapshots are the same trees as 16.5.0's.
 
 The fixtures are never evaluated. Next.js is Copyright Vercel, Inc.; these
 sources are licensed under the MIT license:

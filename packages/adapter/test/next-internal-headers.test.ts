@@ -12,7 +12,14 @@ import { describe, expect, it } from 'vitest';
  */
 
 const require = createRequire(import.meta.url);
-const RELEASES = ['next', 'next-16-4-3', 'next-16-4-6', 'next-16-5-0', 'next-16-5-1'];
+const RELEASES = [
+  'next',
+  'next-16-4-3',
+  'next-16-4-6',
+  'next-16-5-0',
+  'next-16-5-1',
+  'next-16-5-2',
+];
 const NAMED = /["'`](x-next-[a-z0-9-]+)["'`]/gu;
 const INTERNAL_PREFIX = 'x-next-internal-';
 

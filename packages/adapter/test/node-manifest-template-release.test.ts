@@ -17,13 +17,14 @@ import {
 const require = createRequire(import.meta.url);
 /**
  * 16.4.3, whose route templates and imports 16.4.4 to 16.4.6 publish alike, and 16.5.0, whose 16.5.1
- * publishes alike.
+ * and 16.5.2 publish alike.
  */
 const ROOTS = {
   '16.4.3': path.dirname(require.resolve('next-16-4-3/package.json')),
   '16.4.6': path.dirname(require.resolve('next-16-4-6/package.json')),
   '16.5.0': path.dirname(require.resolve('next-16-5-0/package.json')),
   '16.5.1': path.dirname(require.resolve('next-16-5-1/package.json')),
+  '16.5.2': path.dirname(require.resolve('next-16-5-2/package.json')),
 } as const;
 const TEMPLATES = ['dist/build/templates/app-route.js', 'dist/build/templates/pages-api.js'];
 const IMPORTS = ['dist/server/route-kind.js', 'dist/server/route-modules/pages/pages-handler.js'];
@@ -56,6 +57,7 @@ describe('route templates and their imports, by the release the package is', () 
 
       expect(sha256(ROOTS['16.4.6'], relative)).toBe(older);
       expect(sha256(ROOTS['16.5.1'], relative)).toBe(newer);
+      expect(sha256(ROOTS['16.5.2'], relative)).toBe(newer);
       expect(newer).not.toBe(older);
       expect(reviewedNextSource(relative, ROOTS['16.5.0'], undefined)).not.toBe(older);
       expect(reviewedNextSource(relative, ROOTS['16.4.3'], undefined)).not.toBe(newer);
