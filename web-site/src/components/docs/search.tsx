@@ -149,6 +149,8 @@ export function DocsSearch({
   // Whether a result was chosen since the dialog last opened: closing without one is a search that
   // did not find what it was for (`docs:search_dialog_cancel`).
   const chose = useRef(false);
+  // Whether the dialog is on screen: results looked at are results in an open dialog.
+  const [open, setOpen] = useState(false);
 
   function openDialog(trigger: 'button' | 'keyboard_shortcut'): void {
     if (dialog.current?.open === true) {
@@ -156,6 +158,7 @@ export function DocsSearch({
       return;
     }
     dialog.current?.showModal();
+    setOpen(true);
     chose.current = false;
     track('docs:search_dialog_view', { search_trigger: trigger });
     load();
@@ -168,13 +171,14 @@ export function DocsSearch({
     [state, query],
   );
 
-  // A query the reader stopped typing at, once each: what was looked for, and whether anything was
-  // found for it.
+  // A query the reader stopped typing at with the results in front of them, once each: what was
+  // looked for, and whether anything was found for it. Closing the dialog first, or an index that
+  // arrives once it is closed, is not looking at the results: the timer goes with the dialog.
   const lastSettled = useRef('');
   const ready = state.status === 'ready';
   useEffect(() => {
     const settled = capturedQuery(query);
-    if (!ready || settled === '' || settled === lastSettled.current) {
+    if (!open || !ready || settled === '' || settled === lastSettled.current) {
       return undefined;
     }
     const timer = setTimeout(() => {
@@ -187,7 +191,7 @@ export function DocsSearch({
     return () => {
       clearTimeout(timer);
     };
-  }, [query, ready, results.length]);
+  }, [open, query, ready, results.length]);
 
   function hrefOf(index: number): string | undefined {
     const result = results[index];
@@ -238,6 +242,7 @@ export function DocsSearch({
         // Its results are links, captured as search results rather than as any other link.
         data-track-ignore
         onClose={() => {
+          setOpen(false);
           const settled = capturedQuery(query);
           if (!chose.current && settled !== '') {
             track('docs:search_dialog_cancel', {

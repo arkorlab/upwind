@@ -24,7 +24,8 @@
  *   pools many into one. Person profiles stay `identified_only`: anonymous events, which are the
  *   cheaper kind and are what web analytics, funnels and paths run on.
  * - **Events captured before the SDK is ready are not lost**, and do not overtake its first
- *   pageview: `track()` queues them, and the queue is sent once the pageview has been.
+ *   pageview: `track()` queues them, with the page each happened on, and the queue is sent once
+ *   the pageview has been.
  * - **Internal traffic is marked** (`/docs/product-analytics/best-practices`, "Filter out internal
  *   users"): a visitor on any host but the site's own is an internal or test user.
  */
@@ -48,6 +49,29 @@ interface Pending {
   readonly name: AnalyticsEventName;
   readonly properties: object;
   readonly options: CaptureOptions | undefined;
+  /** Where the event happened, which by the time it is sent may not be where the reader is. */
+  readonly page: PageProperties;
+}
+
+/**
+ * The URL properties the SDK gives an event, as they were when it happened. The SDK reads them from
+ * the address bar when it captures, so an event that waited in the queue across a client-side
+ * navigation would otherwise be put on the page the reader went to. Properties a capture is given
+ * win over the ones the SDK reads, and `withSiteContext` reads its area and page from these.
+ */
+interface PageProperties {
+  readonly $current_url: string;
+  readonly $host: string;
+  readonly $pathname: string;
+}
+
+function currentPage(): PageProperties {
+  return {
+    // Without the fragment, as the SDK's own are (`disable_capture_url_hashes`).
+    $current_url: `${location.origin}${location.pathname}${location.search}`,
+    $host: location.host,
+    $pathname: location.pathname,
+  };
 }
 
 /**
@@ -93,7 +117,7 @@ export function track<Name extends AnalyticsEventName>(
     return;
   }
   if (queue.length < QUEUE_LIMIT) {
-    queue.push({ name, properties, options });
+    queue.push({ name, properties, options, page: currentPage() });
   }
 }
 
@@ -198,7 +222,7 @@ async function start(): Promise<void> {
     clearTimeout(timer);
     status = 'on';
     for (const pending of queue.splice(0)) {
-      posthog.capture(pending.name, pending.properties, pending.options);
+      posthog.capture(pending.name, { ...pending.properties, ...pending.page }, pending.options);
     }
   };
   unsubscribe = posthog.on('eventCaptured', (captured: CaptureResult) => {

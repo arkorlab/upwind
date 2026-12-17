@@ -61,8 +61,9 @@ export type OutboundTarget =
 
 export interface AnalyticsEvents {
   /**
-   * A landing-page section came into view: its top crossed into the upper part of the window.
-   * Once per section per page view, so a funnel of the six in order shows where readers stop.
+   * A landing-page section was reached: it, or a section below it, crossed the middle of the
+   * window or was half on screen. Once per section per page view, always top to bottom, so a funnel
+   * of the six in order shows where readers stop.
    */
   'landing:section_view': {
     readonly section_name: LandingSection;

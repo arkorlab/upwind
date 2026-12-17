@@ -4,51 +4,63 @@ import { useEffect } from 'react';
 
 import type { Locale } from '@/i18n/locales.ts';
 import { track } from '@/lib/analytics/client.ts';
-import { LANDING_SECTIONS, type LandingSection } from '@/lib/analytics/events.ts';
+import { LANDING_SECTIONS } from '@/lib/analytics/events.ts';
 
 /**
  * `landing:section_view` for each section of the landing page the reader reaches, once each per
  * page view: the six of them in order are a funnel, and its steps are where readers stop reading.
  *
- * A section is reached when half of it is on screen, or — for one taller than half the window — when
- * it fills half the window. Sections are found by `data-track-section`, which the page puts on each.
- * Renders nothing.
+ * A section is reached when it crosses the middle of the window, or when half of it is on screen.
+ * The first holds for a section of any height, however tall: it does not depend on how much of the
+ * section fits, which for one taller than the window may never be a given share of it. The second
+ * holds for the last, short sections, whose top a reader at the end of the page may never scroll as
+ * high as the middle.
+ *
+ * Reaching a section reaches every section above it too, in order: a reader who jumped to the end
+ * has passed them. So the events always arrive top to bottom, and the funnel counts how far down
+ * readers got rather than which sections an observer happened to see. Sections are found by
+ * `data-track-section`, which the page puts on each. Renders nothing.
  */
 export function LandingSectionViews({ locale }: { readonly locale: Locale }): null {
   useEffect(() => {
-    const seen = new Set<LandingSection>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const reached = entries
-          .filter(
-            (entry) =>
-              entry.isIntersecting &&
-              (entry.intersectionRatio >= 0.5 ||
-                entry.intersectionRect.height >= (entry.rootBounds?.height ?? innerHeight) / 2),
-          )
-          .map((entry) => {
-            const name = entry.target.getAttribute('data-track-section');
-            return LANDING_SECTIONS.find((section) => section === name);
-          })
-          .filter((name): name is LandingSection => name !== undefined && !seen.has(name))
-          // Two sections reached at once are captured in the order a reader meets them.
-          .sort((a, b) => LANDING_SECTIONS.indexOf(a) - LANDING_SECTIONS.indexOf(b));
-        for (const name of reached) {
-          seen.add(name);
-          track('landing:section_view', {
-            section_name: name,
-            section_index: LANDING_SECTIONS.indexOf(name) + 1,
-            section_count: LANDING_SECTIONS.length,
-          });
+    let reached = 0;
+    function reach(target: Element): void {
+      const name = target.getAttribute('data-track-section');
+      const depth = LANDING_SECTIONS.findIndex((section) => section === name) + 1;
+      const from = reached;
+      if (depth <= from) {
+        return;
+      }
+      reached = depth;
+      for (const [offset, section] of LANDING_SECTIONS.slice(from, depth).entries()) {
+        track('landing:section_view', {
+          section_name: section,
+          section_index: from + offset + 1,
+          section_count: LANDING_SECTIONS.length,
+        });
+      }
+    }
+    function onEntries(entries: readonly IntersectionObserverEntry[]): void {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          reach(entry.target);
         }
-      },
-      { threshold: [0, 0.25, 0.5, 0.75, 1] },
-    );
+      }
+    }
+    const observers = [
+      // A band across the middle of the window: a section is in it once it crosses the middle.
+      new IntersectionObserver(onEntries, { rootMargin: '-49% 0px -49% 0px' }),
+      new IntersectionObserver(onEntries, { threshold: 0.5 }),
+    ];
     for (const element of document.querySelectorAll('[data-track-section]')) {
-      observer.observe(element);
+      for (const observer of observers) {
+        observer.observe(element);
+      }
     }
     return () => {
-      observer.disconnect();
+      for (const observer of observers) {
+        observer.disconnect();
+      }
     };
     // The page in the other language is another page view, though React may keep this instance.
   }, [locale]);
