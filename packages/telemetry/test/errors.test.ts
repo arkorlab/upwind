@@ -102,14 +102,25 @@ describe('exceptionList', () => {
     expect(exceptionList(throwing, true)[0]?.stacktrace.frames).toStrictEqual([]);
   });
 
-  it('does not name a class someone else named, or pass on a code that is a sentence', () => {
+  it('does not name a class or a code someone else named', () => {
     class AcmeBillingError extends Error {
       override name = 'AcmeBillingError';
     }
-    const error = Object.assign(new AcmeBillingError('x'), { code: 'card declined for Ada' });
+    const sentence = Object.assign(new AcmeBillingError('x'), { code: 'card declined for Ada' });
+    const named = Object.assign(new Error('x'), { code: 'ACME_PRIVATE_BILLING' });
 
-    expect(errorType(error)).toBe('OtherError');
-    expect(exceptionList(error, true)[0]?.code).toBeUndefined();
+    expect(errorType(sentence)).toBe('OtherError');
+    expect(exceptionList(sentence, true)[0]?.code).toBe('other');
+    expect(exceptionList(named, true)[0]).toMatchObject({ code: 'other', value: 'Error (other)' });
+    expect(JSON.stringify(exceptionList(named, true))).not.toContain('ACME');
+  });
+
+  it('reports the codes Node.js and its resolver define', () => {
+    for (const code of ['ENOENT', 'EACCES', 'ENOTFOUND', 'ERR_MODULE_NOT_FOUND']) {
+      const error = Object.assign(new Error('x'), { code });
+
+      expect(exceptionList(error, true)[0]?.code).toBe(code);
+    }
   });
 
   it('describes a thrown value that is not an error by its type alone', () => {

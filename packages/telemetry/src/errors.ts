@@ -1,3 +1,5 @@
+import os from 'node:os';
+
 /**
  * What of an error leaves the machine: its kind, the Node.js code it carries, and the frames of its
  * stack that are public code — upwind's own, and Next.js's and React's — and nothing else.
@@ -46,8 +48,48 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set([
   'ZodError',
 ]);
 
-/** `ENOENT`, `ERR_MODULE_NOT_FOUND`: a code Node.js or a library defines, not a sentence. */
-const CODE = /^[A-Z][\dA-Z_]{1,63}$/u;
+/**
+ * The codes an error is reported with: the system's own (`ENOENT`, `EACCES`, as Node.js lists them),
+ * the resolver's, and a fixed list of Node.js's and undici's that a command meets. Not every code that
+ * looks like one: a library or a project can name its own errors anything (`ACME_PRIVATE_BILLING`),
+ * and any other code is reported as `other`.
+ */
+const KNOWN_CODES: ReadonlySet<string> = new Set([
+  ...Object.keys(os.constants.errno),
+  'EAI_AGAIN',
+  'EAI_FAIL',
+  'EAI_NONAME',
+  'ENOTFOUND',
+  'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+  'ERR_FS_EISDIR',
+  'ERR_FS_FILE_TOO_LARGE',
+  'ERR_IMPORT_ATTRIBUTE_MISSING',
+  'ERR_INTERNAL_ASSERTION',
+  'ERR_INVALID_ARG_TYPE',
+  'ERR_INVALID_ARG_VALUE',
+  'ERR_INVALID_PACKAGE_CONFIG',
+  'ERR_INVALID_PACKAGE_TARGET',
+  'ERR_INVALID_STATE',
+  'ERR_INVALID_URL',
+  'ERR_MODULE_NOT_FOUND',
+  'ERR_OUT_OF_RANGE',
+  'ERR_PACKAGE_PATH_NOT_EXPORTED',
+  'ERR_PARSE_ARGS_INVALID_OPTION_VALUE',
+  'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL',
+  'ERR_PARSE_ARGS_UNKNOWN_OPTION',
+  'ERR_REQUIRE_ASYNC_MODULE',
+  'ERR_REQUIRE_ESM',
+  'ERR_SOCKET_TIMEOUT',
+  'ERR_STREAM_PREMATURE_CLOSE',
+  'ERR_UNHANDLED_ERROR',
+  'ERR_UNKNOWN_FILE_EXTENSION',
+  'ERR_UNSUPPORTED_DIR_IMPORT',
+  'ERR_UNSUPPORTED_ESM_URL_SCHEME',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
 
 const NODE_MODULES = 'node_modules/';
 
@@ -190,6 +232,11 @@ export interface ExceptionEntry {
   readonly stacktrace: { readonly type: 'raw'; readonly frames: readonly Frame[] };
 }
 
+/** A code, where it is one of the known ones; `other` for any code someone else named. */
+function knownCode(code: string): string {
+  return KNOWN_CODES.has(code) ? code : 'other';
+}
+
 /** An error's kind, where it is one JavaScript or Node.js defines. */
 export function errorType(error: unknown): string {
   if (!(error instanceof Error)) {
@@ -210,7 +257,7 @@ function entryOf(error: unknown, handled: boolean): ExceptionEntry {
     };
   }
   const raw = (error as Error & { readonly code?: unknown }).code;
-  const code = typeof raw === 'string' && CODE.test(raw) ? raw : undefined;
+  const code = typeof raw === 'string' ? knownCode(raw) : undefined;
   const header = headerOf(error);
   return {
     type,

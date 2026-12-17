@@ -107,7 +107,7 @@ The list of fields is fixed by tests in `packages/telemetry`, so a field cannot 
 this page changing too.
 
 When a command fails, an `$exception` event carries the error's kind (`TypeError`, or `OtherError`
-for a class with a name of its own), a Node.js error code such as `ENOENT`, and the frames of its
+for a class with a name of its own), a Node.js error code such as `ENOENT` (one of the codes Node.js defines, or `other`), and the frames of its
 stack that are public code — upwind's own, Next.js's and React's — for PostHog's error tracking.
 **Never its message**: an error is written about your project, and no filter can be trusted to take
 every name out of it. Frames are read only from below the error's own first line, so a message can
