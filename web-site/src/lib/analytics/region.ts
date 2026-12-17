@@ -8,15 +8,17 @@
  * which still loads the library and still asks for feature flags (`/docs/privacy/data-collection`,
  * "Opting out doesn't affect: Feature flags").
  *
- * Two signals decide it, and either one is enough to leave a visitor out:
+ * Two signals decide it, and a visitor is measured only when both say yes:
  *
  * - **The country the host observed** for the request (`visitorCountry`), which is where the
- *   visitor's connection comes from. The site asks for it once per document (`app/wind/route.ts`),
- *   and the relay refuses an excluded country again on every request it would forward.
+ *   visitor's connection comes from. It has to be a country the host knows and this site measures:
+ *   a host that names none is a no (`verdictAllows`). The site asks for it once per document
+ *   (`app/wind/route.ts`), and the relay asks again on every request it would forward.
  * - **The time zone the browser reports** (`timeZoneExcluded`), which is where the visitor's
- *   device says it is. It covers what the first cannot see: a host that names no country (local
- *   development, a host that is neither Arkor nor Vercel), and a visitor in the Union whose
- *   connection leaves from somewhere else.
+ *   device says it is: a visitor in the Union whose connection leaves from somewhere else.
+ *
+ * That is as far as a site can know where a visitor is. A device set to another zone, behind a
+ * connection from another country, is measured as being where both of them say.
  *
  * Both lists are exact rather than `Europe/*`: Türkiye, Ukraine, Serbia and the other European
  * countries outside these regimes are measured like anywhere else.
@@ -192,6 +194,20 @@ export function verdictForCountry(country: string | undefined): RegionVerdict {
     return 'unknown';
   }
   return EXCLUDED_COUNTRIES.has(country) ? 'exclude' : 'measure';
+}
+
+/**
+ * Whether a verdict lets a request be measured. Only a country the host knows and this site
+ * measures does. A country the host does not know is a no: this site has not asked for consent, so
+ * it measures a visitor only where it knows it may.
+ *
+ * Except under the development server (`upwind dev`), which names no country and whose visitor is
+ * the developer, whom every insight leaves out anyway (`TEST_HOSTNAME`). Read from `NODE_ENV`,
+ * which Next.js writes into the browser's code and the server's alike: what a request says about
+ * its own host — the URL a route handler is given — is not something a privacy rule can rest on.
+ */
+export function verdictAllows(verdict: RegionVerdict): boolean {
+  return verdict === 'measure' || (verdict === 'unknown' && process.env.NODE_ENV === 'development');
 }
 
 /** Whether a browser's reported time zone places it where this site does not measure. */

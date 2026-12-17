@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
-import { track } from '@/lib/analytics/client.ts';
+import { currentPage, track } from '@/lib/analytics/client.ts';
 
 import { cx } from './cx.ts';
 import { Icon, type IconName } from './icon.tsx';
@@ -84,8 +84,10 @@ export function PageActions({
 
   function copyPage(method: 'button' | 'menu'): void {
     setOpen(false);
+    // The page that was copied, whichever page the Markdown and the clipboard answer on.
+    const page = currentPage();
     const done = (copied: boolean): void => {
-      track('docs:page_copy', { copy_method: method, is_success: copied });
+      track('docs:page_copy', { copy_method: method, is_success: copied }, undefined, page);
     };
     const text = fetch(markdownPath).then(async (response) => {
       if (!response.ok) {

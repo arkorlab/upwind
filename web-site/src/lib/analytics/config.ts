@@ -19,23 +19,45 @@ const CONFIGURED_HOST: string = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? '';
 
 const DEFAULT_HOST = 'https://us.i.posthog.com';
 
+/** A hostname that names this machine, where plain HTTP never crosses a network. */
+function isLoopbackHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname === '127.0.0.1' ||
+    hostname === '[::1]'
+  );
+}
+
+export interface PostHogHosts {
+  readonly api: string;
+  readonly assets: string;
+  readonly ui: string;
+}
+
 /**
  * PostHog Cloud's hosts for a region, from its ingestion host: events and flags go to
  * `<region>.i.posthog.com`, the SDK's own scripts and remote config come from
  * `<region>-assets.i.posthog.com`, and the app — the toolbar, links to a recording — is
  * `<region>.posthog.com` (`/docs/advanced/proxy/proxy-reference`). A host that is not PostHog
  * Cloud's is a self-hosted instance, which answers all three itself.
+ *
+ * `undefined` for a host the relay may not send visitors' events to, which turns analytics off
+ * rather than sending them somewhere else: one that is not a URL, or one reached in plain text over
+ * a network. `http:` is for a PostHog on this machine only (`isLoopbackHostname`).
  */
-function hostsOf(configured: string): {
-  readonly api: string;
-  readonly assets: string;
-  readonly ui: string;
-} {
+function hostsOf(configured: string): PostHogHosts | undefined {
   let url: URL;
   try {
     url = new URL(configured === '' ? DEFAULT_HOST : configured);
   } catch {
-    url = new URL(DEFAULT_HOST);
+    return undefined;
+  }
+  if (
+    url.protocol !== 'https:' &&
+    !(url.protocol === 'http:' && isLoopbackHostname(url.hostname))
+  ) {
+    return undefined;
   }
   const cloud = /^([a-z]+)\.i\.posthog\.com$/u.exec(url.hostname)?.[1];
   if (cloud === undefined) {
@@ -48,7 +70,13 @@ function hostsOf(configured: string): {
   };
 }
 
-export const POSTHOG_HOSTS = hostsOf(CONFIGURED_HOST);
+export const POSTHOG_HOSTS: PostHogHosts | undefined = hostsOf(CONFIGURED_HOST);
+
+/**
+ * Whether this build measures at all: a token, and a host it may send to. When it does not, the
+ * browser loads nothing and the relay forwards nothing (`app/wind/[...path]/route.ts`).
+ */
+export const ANALYTICS_ENABLED: boolean = POSTHOG_TOKEN !== '' && POSTHOG_HOSTS !== undefined;
 
 /**
  * The path the browser sends everything to: this site's own origin, so a blocker that refuses

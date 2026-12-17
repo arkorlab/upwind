@@ -1,5 +1,10 @@
-import { POSTHOG_HOSTS, RELAY_PATH } from '@/lib/analytics/config.ts';
-import { verdictForCountry, visitorCountry } from '@/lib/analytics/region.ts';
+import {
+  POSTHOG_HOSTS,
+  POSTHOG_TOKEN,
+  type PostHogHosts,
+  RELAY_PATH,
+} from '@/lib/analytics/config.ts';
+import { verdictAllows, verdictForCountry, visitorCountry } from '@/lib/analytics/region.ts';
 
 /**
  * `/wind/*`: the reverse proxy to PostHog. The browser sends its events, its flag and config
@@ -20,9 +25,11 @@ import { verdictForCountry, visitorCountry } from '@/lib/analytics/region.ts';
  * - Answered: PostHog's status, body, `Content-Type`, `Retry-After` and caching headers. A body
  *   `fetch` has already decoded goes out without the `Content-Encoding` it no longer has.
  *
- * And one thing PostHog's checklist does not: a request from a country this site does not measure
- * is refused rather than forwarded (`lib/analytics/region.ts`). The browser never sends one — it
- * asks first — so this is the server keeping the same promise if it does.
+ * And what PostHog's checklist does not: a request the browser would not have made is refused rather
+ * than forwarded. One from a country this site does not measure, or one the host names no country
+ * for (`verdictAllows`): the browser asks first and sends neither, so this is the server keeping the
+ * same promise if one comes anyway. And every request, on a build that measures nothing (no token,
+ * or no host it may send to): the relay is the integration's as much as the browser's is.
  */
 
 export const dynamic = 'force-dynamic';
@@ -88,7 +95,7 @@ async function boundedBody(request: Request): Promise<Uint8Array<ArrayBuffer> | 
   return body;
 }
 
-function upstreamUrl(request: Request): URL | undefined {
+function upstreamUrl(request: Request, hosts: PostHogHosts): URL | undefined {
   const incoming = new URL(request.url);
   if (!incoming.pathname.startsWith(`${RELAY_PATH}/`)) {
     return undefined;
@@ -97,7 +104,7 @@ function upstreamUrl(request: Request): URL | undefined {
   const assets = path.startsWith('/static/') || path.startsWith('/array/');
   // The path is set on a URL that already has its host, never parsed against one: `//elsewhere/…`
   // must stay a path on PostHog's host rather than become a host of its own.
-  const target = new URL(assets ? POSTHOG_HOSTS.assets : POSTHOG_HOSTS.api);
+  const target = new URL(assets ? hosts.assets : hosts.api);
   target.pathname = path;
   target.search = incoming.search;
   return target;
@@ -144,10 +151,13 @@ function returnedHeaders(upstream: Headers): Headers {
 }
 
 async function relay(request: Request): Promise<Response> {
-  if (verdictForCountry(visitorCountry(request.headers)) === 'exclude') {
+  if (POSTHOG_TOKEN === '' || POSTHOG_HOSTS === undefined) {
+    return new Response(null, { status: 404, headers: { 'cache-control': NOT_STORED } });
+  }
+  if (!verdictAllows(verdictForCountry(visitorCountry(request.headers)))) {
     return new Response(null, { status: 403, headers: { 'cache-control': NOT_STORED } });
   }
-  const target = upstreamUrl(request);
+  const target = upstreamUrl(request, POSTHOG_HOSTS);
   if (target === undefined) {
     return new Response(null, { status: 404, headers: { 'cache-control': NOT_STORED } });
   }

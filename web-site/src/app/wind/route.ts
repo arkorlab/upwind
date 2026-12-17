@@ -10,7 +10,7 @@ import { verdictForCountry, visitorCountry } from '@/lib/analytics/region.ts';
  * which would make every page one visitor's (`middleware.ts`, `rememberLocale`).
  *
  * `unknown` is a host that named no country — `upwind dev`, a host that is neither Arkor nor Vercel
- * — and leaves the decision to the browser's time zone.
+ * — which the browser takes as a no, except under `upwind dev` (`verdictAllows`).
  */
 
 export const dynamic = 'force-dynamic';

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-import { track } from '@/lib/analytics/client.ts';
+import { currentPage, track } from '@/lib/analytics/client.ts';
 
 import { Icon } from './icon.tsx';
 import { useCopyFeedback } from './use-copy-feedback.ts';
@@ -25,8 +25,9 @@ export function HeadingAnchor({
     <a
       href={`#${id}`}
       onClick={() => {
+        const page = currentPage();
         copy(`${location.origin}${location.pathname}#${id}`, (copied) => {
-          track('docs:heading_link_copy', { heading_id: id, is_success: copied });
+          track('docs:heading_link_copy', { heading_id: id, is_success: copied }, undefined, page);
         });
       }}
       aria-label={label}

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-import { track } from '@/lib/analytics/client.ts';
+import { currentPage, type PageProperties, track } from '@/lib/analytics/client.ts';
 import type { AnalyticsEvents } from '@/lib/analytics/events.ts';
 
 import { buttonClasses, type ButtonSize, type ButtonVariant } from './button.ts';
@@ -31,12 +31,12 @@ export type CopyTracking =
       readonly properties: Omit<AnalyticsEvents['docs:prompt_copy'], 'is_success'>;
     };
 
-function trackCopy(tracking: CopyTracking, copied: boolean): void {
+function trackCopy(tracking: CopyTracking, copied: boolean, page: PageProperties): void {
   // One branch per event, so that each pairs a name with its own properties for the type checker.
   if (tracking.event === 'docs:code_block_copy') {
-    track(tracking.event, { ...tracking.properties, is_success: copied });
+    track(tracking.event, { ...tracking.properties, is_success: copied }, undefined, page);
   } else {
-    track(tracking.event, { ...tracking.properties, is_success: copied });
+    track(tracking.event, { ...tracking.properties, is_success: copied }, undefined, page);
   }
 }
 
@@ -71,12 +71,14 @@ export function CopyButton({
     <button
       type="button"
       onClick={() => {
+        // The page the copy was made on, whichever page the clipboard answers on.
+        const page = currentPage();
         copy(
           value,
           tracking === undefined
             ? undefined
             : (copied) => {
-                trackCopy(tracking, copied);
+                trackCopy(tracking, copied, page);
               },
         );
       }}

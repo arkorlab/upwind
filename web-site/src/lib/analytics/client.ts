@@ -33,6 +33,7 @@
 import type { CaptureOptions, CaptureResult, PostHog, PostHogConfig } from 'posthog-js';
 
 import {
+  ANALYTICS_ENABLED,
   POSTHOG_DEFAULTS,
   POSTHOG_HOSTS,
   POSTHOG_TOKEN,
@@ -43,7 +44,7 @@ import {
 import { siteContext } from './context.ts';
 import type { AnalyticsEventName, AnalyticsEvents } from './events.ts';
 import { classifyOutbound, placementOf } from './links.ts';
-import { type RegionVerdict, timeZoneExcluded } from './region.ts';
+import { timeZoneExcluded, verdictAllows } from './region.ts';
 
 interface Pending {
   readonly name: AnalyticsEventName;
@@ -59,13 +60,14 @@ interface Pending {
  * navigation would otherwise be put on the page the reader went to. Properties a capture is given
  * win over the ones the SDK reads, and `withSiteContext` reads its area and page from these.
  */
-interface PageProperties {
+export interface PageProperties {
   readonly $current_url: string;
   readonly $host: string;
   readonly $pathname: string;
 }
 
-function currentPage(): PageProperties {
+/** The page the reader is on now, to hand to a `track()` that will be called later (`track`). */
+export function currentPage(): PageProperties {
   return {
     // Without the fragment, as the SDK's own are (`disable_capture_url_hashes`).
     $current_url: `${location.origin}${location.pathname}${location.search}`,
@@ -90,12 +92,6 @@ const queue: Pending[] = [];
 /** More than a reader could do before the SDK starts; a bound, should something loop. */
 const QUEUE_LIMIT = 100;
 
-/**
- * How long the queue waits for the SDK's first pageview before it is sent anyway: a pageview the
- * SDK will not send — a user agent it takes for a bot drops everything — must not hold the rest.
- */
-const PAGEVIEW_WAIT_MS = 3000;
-
 /** For a capture the page may unload right after: sent at once, by a request that outlives it. */
 const UNLOADING: CaptureOptions = { transport: 'sendBeacon', send_instantly: true };
 
@@ -103,21 +99,26 @@ const UNLOADING: CaptureOptions = { transport: 'sendBeacon', send_instantly: tru
  * Capture one of the site's own events (`events.ts`). Safe to call from anywhere in the browser, at
  * any time: before PostHog has started it waits for it, and for a visitor who is not measured it
  * does nothing.
+ *
+ * `page` is where the action happened, for one whose outcome arrives later — a copy, once the
+ * clipboard has answered — and the reader may have moved on by then. Take it with `currentPage()`
+ * when the action starts. Left out, the event is put on the page the reader is on now.
  */
 export function track<Name extends AnalyticsEventName>(
   name: Name,
   properties: AnalyticsEvents[Name],
   options?: CaptureOptions,
+  page?: PageProperties,
 ): void {
   if (status === 'off') {
     return;
   }
   if (status === 'on' && client !== undefined) {
-    client.capture(name, properties, options);
+    client.capture(name, page === undefined ? properties : { ...properties, ...page }, options);
     return;
   }
   if (queue.length < QUEUE_LIMIT) {
-    queue.push({ name, properties, options, page: currentPage() });
+    queue.push({ name, properties, options, page: page ?? currentPage() });
   }
 }
 
@@ -126,7 +127,7 @@ export function startAnalytics(): void {
   if (status !== 'idle') {
     return;
   }
-  if (POSTHOG_TOKEN === '' || timeZoneExcluded(browserTimeZone())) {
+  if (!ANALYTICS_ENABLED || timeZoneExcluded(browserTimeZone())) {
     stop();
     return;
   }
@@ -165,8 +166,9 @@ function browserTimeZone(): string | undefined {
 }
 
 /**
- * The host's answer (`app/wind/route.ts`). A country it does not know is left to the time zone,
- * which has already been read and has already said yes.
+ * The host's answer (`app/wind/route.ts`), which the time zone has already let through. A country
+ * the host does not know is a no, as no answer at all is: this site has not asked for consent, so
+ * it measures a visitor only where it knows it may. Except under `upwind dev` (`verdictAllows`).
  */
 async function measurable(): Promise<boolean> {
   const response = await fetch(REGION_CHECK_PATH, {
@@ -180,14 +182,13 @@ async function measurable(): Promise<boolean> {
   const body: unknown = await response.json();
   const verdict: unknown =
     typeof body === 'object' && body !== null && 'verdict' in body ? body.verdict : undefined;
-  return MEASURED_VERDICTS.has(verdict);
+  return (verdict === 'measure' || verdict === 'unknown') && verdictAllows(verdict);
 }
-
-const MEASURED_VERDICTS: ReadonlySet<unknown> = new Set<RegionVerdict>(['measure', 'unknown']);
 
 const CONFIG: Partial<PostHogConfig> = {
   api_host: RELAY_PATH,
-  ui_host: POSTHOG_HOSTS.ui,
+  // Defined whenever this runs: without hosts, `ANALYTICS_ENABLED` is false and nothing starts.
+  ui_host: POSTHOG_HOSTS?.ui ?? null,
   defaults: POSTHOG_DEFAULTS,
   // No sign-in: every visitor is anonymous, and stays a profile-less, anonymous-event visitor.
   person_profiles: 'identified_only',
@@ -210,16 +211,16 @@ async function start(): Promise<void> {
   posthog.init(POSTHOG_TOKEN, CONFIG);
   client = posthog;
 
-  // The SDK captures its first pageview a moment after `init`, after `loaded` has run. What this
-  // site queued meanwhile goes after it, so that a funnel that starts at the pageview sees it.
+  // The SDK captures its first pageview a moment after `init`, after `loaded` has run — or, in a
+  // tab opened in the background, once the tab is first shown. What this site queued meanwhile goes
+  // after it, so that a funnel that starts at the pageview sees it. A pageview the SDK never sends —
+  // a user agent it takes for a bot, which drops everything — leaves the queue unsent with it.
   let unsubscribe: (() => void) | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const release = (): void => {
     if (status !== 'starting') {
       return;
     }
     unsubscribe?.();
-    clearTimeout(timer);
     status = 'on';
     for (const pending of queue.splice(0)) {
       posthog.capture(pending.name, { ...pending.properties, ...pending.page }, pending.options);
@@ -231,7 +232,6 @@ async function start(): Promise<void> {
       setTimeout(release, 0);
     }
   });
-  timer = setTimeout(release, PAGEVIEW_WAIT_MS);
 }
 
 /** `before_send`: the page's area, language and documentation page, on every event (`context.ts`). */
