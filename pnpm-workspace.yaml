@@ -12,6 +12,9 @@ packages:
 # floor: this is the version the repository builds and typechecks against.
 # `SUPPORTED_NEXT_RANGE` (`packages/adapter/src/patches/versions.ts`) is the range itself, and
 # `packages/adapter/scripts/check-patches.ts` is what holds every release in it to the patches.
+# The router is every application's, whichever release it builds with, so a security fix in it is
+# taken here first: 16.5.2 tests every value of a repeated query key in a middleware's matcher
+# (GHSA-v3w4-h9c5-whmh).
 catalog:
   # Cloudflare's own types for the storage objects `@stayingupwind/sdk` hands an application. They
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
@@ -22,7 +25,7 @@ catalog:
   # IDs are on, which a bundler does not compose through until they are one list (`flattened`).
   '@jridgewell/sourcemap-codec': 1.6.0
   '@jridgewell/trace-mapping': 0.3.31
-  '@next/routing': 16.5.1
+  '@next/routing': 16.5.2
   # The AST Rolldown's `this.parse` hands a plugin: the version Rolldown itself depends on.
   '@oxc-project/types': 0.158.0
   # The runtime's suites check that its random-safe request context keeps Sentry's own random

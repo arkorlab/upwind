@@ -484,8 +484,8 @@ matcher を省略するとすべての対象パスで Proxy が動きます。`H
 対象パスで小さな JavaScript ハンドラーが条件を評価し、一致時だけ Go を呼びます。
 Go Proxy を使わないアプリには従来の Worker と配信経路を使います。
 
-同じクエリキーが複数回現れると、Next.js の仕様に従い、`Value` を指定した matcher は最後の値を判定します。
-Go の `r.URL.Query().Get` と JavaScript の `URLSearchParams.get` が返すのは先頭の値です。
+同じクエリキーが複数回現れると、Next.js 16.5.2 以降と同じく（[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh)）、matcher はすべての値を判定します。
+`Has` はいずれかの値が一致すれば成立し、`Missing` はすべての値が一致したときだけキーが存在するとみなします。空の値は一致しません。
 クエリを使って認可する場合はパスを matcher に指定し、そのパスへの全リクエストについて Proxy 内で各値を検証してください。
 
 Go Proxy が `Location` ヘッダー付きの `300 Multiple Choices` を返すと、Next.js の Adapter API が生成する
