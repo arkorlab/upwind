@@ -88,20 +88,36 @@ function stringOrUndefined(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** The state in the file, or an empty one where there is no file or it is not one this reads. */
-export function readState(file: string): TelemetryState {
-  let parsed: unknown;
+/**
+ * The developer's choice lives in a file of its own, beside the state: `upwind telemetry enable` and
+ * `disable` write it, and nothing else does. Every other write — an identity made on a first run, a
+ * notice printed — goes to the state file and cannot carry the choice with it, so no command
+ * running at the same moment, however stale its view of things, can undo a refusal.
+ */
+const CHOICE_NAME = 'choice.json';
+
+export function choicePath(file: string): string {
+  return path.join(path.dirname(file), CHOICE_NAME);
+}
+
+/** A JSON file's object, or nothing where it is not there or not one. */
+function readRecord(file: string): Record<string, unknown> | undefined {
   try {
-    parsed = JSON.parse(readFileSync(file, 'utf8'));
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : undefined;
   } catch {
-    return {};
+    return undefined;
   }
-  if (typeof parsed !== 'object' || parsed === null) {
-    return {};
-  }
-  const record = parsed as Record<string, unknown>;
+}
+
+/** The state and the choice, as they are now; nothing for what is not there or not readable. */
+export function readState(file: string): TelemetryState {
+  const record = readRecord(file) ?? {};
+  const choice = readRecord(choicePath(file))?.['enabled'];
   return {
-    enabled: typeof record['enabled'] === 'boolean' ? record['enabled'] : undefined,
+    enabled: typeof choice === 'boolean' ? choice : undefined,
     anonymousId: stringOrUndefined(record['anonymousId']),
     projectSalt: stringOrUndefined(record['projectSalt']),
     notifiedAt: stringOrUndefined(record['notifiedAt']),
@@ -179,7 +195,38 @@ function acquire(lock: string): boolean {
 }
 
 /**
- * Change the state as it is now, under the lock, and replace the file with the result. What the
+ * Replace a file whole with this JSON: written to a sibling owner-only, then renamed over it, which
+ * keeps the mode. A reader sees the old file or the new one, never half of either, and a write that
+ * fails leaves the old one.
+ */
+function replaceFile(file: string, value: unknown): boolean {
+  const temporary = `${file}.${String(process.pid)}.${randomUUID()}.tmp`;
+  try {
+    mkdirSync(path.dirname(file), { recursive: true, mode: PRIVATE_DIRECTORY });
+    writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: PRIVATE_FILE,
+    });
+    renameSync(temporary, file);
+    return true;
+  } catch {
+    removeQuietly(temporary);
+    return false;
+  }
+}
+
+/**
+ * Save the developer's choice. No lock: the choice is one value, written whole, and the last command
+ * a developer ran is the one they meant.
+ */
+export function saveChoice(file: string, enabled: boolean): boolean {
+  return replaceFile(choicePath(file), { enabled });
+}
+
+/**
+ * Change the state as it is now, under the lock, and replace the file with the result. The lock keeps
+ * two first runs from making two identities; what it protects is never the choice, which is not in
+ * this file, so a lock taken over wrongly costs at most an ID. What the
  * change returns is what was written, or nothing where nothing could be: no lock, no directory, a
  * disk that refused the write — in which case the file is as it was.
  */
@@ -196,18 +243,16 @@ export function updateState(
   if (!acquire(lock)) {
     return undefined;
   }
-  const temporary = `${file}.${String(process.pid)}.${randomUUID()}.tmp`;
   try {
     const next = change(readState(file));
-    // Created owner-only, and the rename keeps the mode: every replacement stays private.
-    writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, {
-      encoding: 'utf8',
-      mode: PRIVATE_FILE,
-    });
-    renameSync(temporary, file);
-    return next;
+    // The choice is never written here, whatever the change returned (`CHOICE_NAME`).
+    const written = {
+      anonymousId: next.anonymousId,
+      projectSalt: next.projectSalt,
+      notifiedAt: next.notifiedAt,
+    };
+    return replaceFile(file, written) ? written : undefined;
   } catch {
-    removeQuietly(temporary);
     return undefined;
   } finally {
     removeQuietly(lock);
@@ -224,10 +269,7 @@ export interface Identity {
   readonly persisted: boolean;
 }
 
-/**
- * This machine's identity, made and saved the first time it is asked for. Made under the lock and
- * merged into the file as it is then, so that a refusal saved a moment before survives it.
- */
+/** This machine's identity, made and saved the first time it is asked for, under the lock. */
 export function ensureIdentity(file: string): Identity {
   const known = readState(file);
   if (known.anonymousId !== undefined && known.projectSalt !== undefined) {

@@ -184,10 +184,8 @@ describe('telemetry', () => {
       const run = harness();
       const telemetry = createTelemetry(run.options);
       telemetry.start('dev');
-      const file = path.join(temp.directory, 'telemetry.json');
-      const saved = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
       // `upwind telemetry disable`, in another terminal, while the server runs.
-      await writeFile(file, JSON.stringify({ ...saved, enabled: false }));
+      await writeFile(path.join(temp.directory, 'choice.json'), JSON.stringify({ enabled: false }));
       run.exit(0);
 
       expect(run.delivered).toStrictEqual([]);
@@ -236,10 +234,7 @@ describe('telemetry', () => {
     });
 
     it('honours the choice saved by `upwind telemetry disable`', async () => {
-      await writeFile(
-        path.join(temp.directory, 'telemetry.json'),
-        JSON.stringify({ enabled: false }),
-      );
+      await writeFile(path.join(temp.directory, 'choice.json'), JSON.stringify({ enabled: false }));
       const run = harness();
       const telemetry = createTelemetry(run.options);
       telemetry.start('dev');

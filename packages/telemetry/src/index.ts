@@ -24,8 +24,10 @@ export {
 export { defined, type Properties, type Value } from './properties.ts';
 export { errorType, exceptionList, framesOf } from './errors.ts';
 export {
+  choicePath,
   ensureIdentity,
   readState,
+  saveChoice,
   stateDirectory,
   statePath,
   type TelemetryState,

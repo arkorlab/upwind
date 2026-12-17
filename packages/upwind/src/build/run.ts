@@ -158,6 +158,18 @@ function isVercelsOwnBuild(): boolean {
 }
 
 /**
+ * The target a build was asked for, for its telemetry: one of the two there are, `default` where none
+ * was asked for, and `other` for anything else — `UPWIND_BUILD_TARGET` is read before the adapter
+ * refuses what it does not know, and what it said is not reported.
+ */
+export function targetKind(target: string | undefined): string {
+  if (target === undefined) {
+    return 'default';
+  }
+  return target === 'node' || target === 'cloudflare' ? target : 'other';
+}
+
+/**
  * How a build is run, where it is not `upwind build`'s own: `upwind deploy` builds the same way,
  * with three differences it asks for here.
  */
@@ -309,7 +321,7 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   note({
     // What was asked for, and `default` where nothing was: the adapter's own configuration can
     // still choose a target inside the build. What it produced is `build_output`.
-    build_target: target ?? 'default',
+    build_target: targetKind(target),
     for_deploy: run.forDeploy === true,
     vercel_build: vercel,
     adapter_from_env: (process.env[ADAPTER_PATH_ENV] ?? '') !== '',

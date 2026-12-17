@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { targetKind } from '../../src/build/run.ts';
 import {
   argumentProperties,
   bundleProperties,
@@ -48,6 +49,13 @@ describe('what the CLI reports of a run', () => {
       unknown_flag_count: 1,
       argument_count: 2,
     });
+  });
+
+  it('reports the build target asked for as one of the targets there are, never as typed', () => {
+    expect(targetKind(undefined)).toBe('default');
+    expect(targetKind('node')).toBe('node');
+    expect(targetKind('cloudflare')).toBe('cloudflare');
+    expect(targetKind('acme-secret-target')).toBe('other');
   });
 
   it('counts what a build wrote, and says so when it wrote nothing', async () => {
@@ -125,7 +133,7 @@ describe('what the CLI reports of a run', () => {
     vi.spyOn(console, 'log').mockImplementation((text: string) => {
       printed.push(text);
     });
-    const file = path.join(temp.directory, 'telemetry.json');
+    const file = path.join(temp.directory, 'choice.json');
 
     await expect(runTelemetryCommand(['disable'])).resolves.toBe(0);
     expect(JSON.parse(await readFile(file, 'utf8'))).toStrictEqual({ enabled: false });

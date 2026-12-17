@@ -22,15 +22,15 @@ Any one of these is enough:
 | `create-upwind --no-telemetry` | That one run of the scaffolder                                                             |
 
 `upwind telemetry` (or `upwind telemetry status`) says whether it is on, and why not if it is not.
-The choice is kept in `telemetry.json` under `$XDG_CONFIG_HOME/upwind`, else `~/.config/upwind` on
+The choice is kept in `choice.json` under `$XDG_CONFIG_HOME/upwind`, else `~/.config/upwind` on
 Linux, `~/Library/Preferences/upwind` on macOS and `%APPDATA%\upwind` on Windows;
 `UPWIND_TELEMETRY_CONFIG_DIR` moves it.
 
 Once telemetry is off nothing is recorded, nothing is written and nothing is sent — not even an
 event saying that it was turned off. That includes a command already running when you turn it off,
 such as a `upwind dev` left open in another terminal: it checks again before it sends anything, and
-drops what it had. The choice is saved under a lock and the file replaced whole, so two commands
-running at once cannot undo it.
+drops what it had. The choice has a file of its own, which nothing but `upwind telemetry enable` and
+`disable` writes, so no other command running at the same time can undo it.
 
 ## Seeing what is sent
 

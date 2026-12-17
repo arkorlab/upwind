@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ensureIdentity, readState, statePath, updateState } from '../src/state.ts';
+import { ensureIdentity, readState, saveChoice, statePath, updateState } from '../src/state.ts';
 
 describe('the state file', () => {
   const temp = { file: '' };
@@ -27,35 +27,39 @@ describe('the state file', () => {
     expect(first.projectSalt).not.toBe(first.anonymousId);
   });
 
-  it('keeps a refusal saved by another command while this one makes its identity', async () => {
-    // What the other command saved, after this one last looked: the identity is merged into it.
-    await writeFile(temp.file, JSON.stringify({ enabled: false }));
+  it('keeps a refusal saved by another command while this one makes its identity', () => {
+    saveChoice(temp.file, false);
     ensureIdentity(temp.file);
 
     expect(readState(temp.file)).toMatchObject({ enabled: false });
   });
 
+  it('cannot undo a refusal with an automatic write, however stale its view', () => {
+    // Another command read the state before telemetry was turned off, and writes now — even past a
+    // lock it took over wrongly. What it writes is not where the choice is.
+    const stale = readState(temp.file);
+    saveChoice(temp.file, false);
+    updateState(temp.file, () => ({ ...stale, enabled: true, anonymousId: 'a' }));
+
+    expect(readState(temp.file)).toMatchObject({ enabled: false, anonymousId: 'a' });
+  });
+
   it('changes the file as it is at that moment, and replaces it whole', async () => {
     updateState(temp.file, (current) => ({ ...current, anonymousId: 'a' }));
-    updateState(temp.file, (current) => ({ ...current, enabled: false }));
+    updateState(temp.file, (current) => ({ ...current, notifiedAt: 'then' }));
 
     expect(JSON.parse(await readFile(temp.file, 'utf8'))).toStrictEqual({
       anonymousId: 'a',
-      enabled: false,
+      notifiedAt: 'then',
     });
   });
 
   it('leaves the file as it was when another command holds the lock', async () => {
-    await writeFile(temp.file, JSON.stringify({ enabled: false }));
+    await writeFile(temp.file, JSON.stringify({ anonymousId: 'a' }));
     await writeFile(`${temp.file}.lock`, '');
 
-    expect(updateState(temp.file, (current) => ({ ...current, enabled: true }))).toBeUndefined();
-    expect(readState(temp.file)).toStrictEqual({
-      enabled: false,
-      anonymousId: undefined,
-      projectSalt: undefined,
-      notifiedAt: undefined,
-    });
+    expect(updateState(temp.file, () => ({ anonymousId: 'b' }))).toBeUndefined();
+    expect(readState(temp.file)).toMatchObject({ anonymousId: 'a' });
   });
 
   it('takes over a lock a killed command left behind', async () => {
@@ -63,8 +67,10 @@ describe('the state file', () => {
     const longAgo = new Date(Date.now() - 60_000);
     await utimes(`${temp.file}.lock`, longAgo, longAgo);
 
-    expect(updateState(temp.file, (current) => ({ ...current, enabled: false }))).toStrictEqual({
-      enabled: false,
+    expect(updateState(temp.file, (current) => ({ ...current, anonymousId: 'a' }))).toStrictEqual({
+      anonymousId: 'a',
+      projectSalt: undefined,
+      notifiedAt: undefined,
     });
   });
 
@@ -77,7 +83,7 @@ describe('the state file', () => {
     await utimes(`${temp.file}.lock`, longAgo, longAgo);
     const startedAt = Date.now();
 
-    expect(updateState(temp.file, (current) => ({ ...current, enabled: false }))).toBeUndefined();
+    expect(updateState(temp.file, (current) => ({ ...current, anonymousId: 'a' }))).toBeUndefined();
     expect(Date.now() - startedAt).toBeLessThan(1000);
   });
 

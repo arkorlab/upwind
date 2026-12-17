@@ -9,9 +9,10 @@ import {
   isVersion,
   note,
   type Properties,
+  choicePath,
+  saveChoice,
   stateDirectory,
   statePath,
-  updateState,
 } from '@stayingupwind/telemetry';
 
 import { ownVersion } from './manifest.ts';
@@ -323,10 +324,10 @@ export async function runTelemetryCommand(args: readonly string[]): Promise<numb
   const file = statePath(stateDirectory(process.env));
   if (action !== 'status') {
     const enabled = action === 'enable';
-    // Made to the file as it is now, under its lock: an identity another command is saving at the
-    // same moment is kept, and this choice is not lost to it.
-    if (updateState(file, (current) => ({ ...current, enabled })) === undefined) {
-      console.error(`upwind: could not write ${file}`);
+    // To a file of its own, which no other command writes: nothing running at the same moment can
+    // undo it.
+    if (!saveChoice(file, enabled)) {
+      console.error(`upwind: could not write ${choicePath(file)}`);
       return 1;
     }
     console.log(`upwind: telemetry is ${enabled ? 'enabled' : 'disabled'} on this machine.`);
@@ -334,7 +335,7 @@ export async function runTelemetryCommand(args: readonly string[]): Promise<numb
   // What a run would decide now, asked of a run that delivers nothing and never finishes. Not for a
   // machine that has just said no: deciding would be nothing to say, and nothing to write.
   if (action === 'disable') {
-    console.log(`Nothing more is sent from here. Saved in ${file}.`);
+    console.log(`Nothing more is sent from here. Saved in ${choicePath(file)}.`);
     return 0;
   }
   const now = createTelemetry({
@@ -356,6 +357,6 @@ export async function runTelemetryCommand(args: readonly string[]): Promise<numb
   } else {
     console.log(`upwind: telemetry is disabled: ${describeRefusal(now.consent.by)}.`);
   }
-  console.log(`Saved in ${file}. Read what is collected at ${DOCS_URL}`);
+  console.log(`The choice is kept in ${choicePath(file)}. Read what is collected at ${DOCS_URL}`);
   return 0;
 }
