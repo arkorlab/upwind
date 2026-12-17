@@ -14,12 +14,13 @@ import {
 } from '../../src/resources/entry-path.ts';
 
 const pool = `
-import { throws } from 'node:assert/strict';
+import { rejects, throws } from 'node:assert/strict';
 import { once } from 'node:events';
 import threads from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 const worker = new threads.Worker('./worker.mjs', {
   env: { ...process.env, ${PRERENDER_WORKER_ENV}: '', TEST_POOL: process.argv[2] },
+  preload: process.argv[2] === 'startup' ? ['./stall.mjs'] : [],
 });
 if (process.argv[2] === 'jest') {
   // A custom adapter can ask Jest to serve two jobs at once. A second
@@ -35,17 +36,26 @@ const jest = process.argv[2] !== 'next';
 worker.postMessage(jest ? [2, false] : [2]);
 if (jest) setTimeout(() => worker.terminate(), 500).unref();
 // Next 16.4 starts the final static export without awaiting the first pool.
-if (process.argv[2] === 'jest') {
+if (jest) {
   const next = new threads.Worker('./export.mjs', {
     env: { ...process.env, ${PRERENDER_WORKER_ENV}: '' },
   });
-  const [result] = await once(next, 'message');
-  await exit;
-  const ownsStorage = existsSync('.upwind/owners/' + process.pid);
-  const stopped = once(next, 'exit');
-  next.postMessage([2, false]);
-  await stopped;
-  if (result !== 'ready' || !ownsStorage) throw new Error('Overlapping storage owners');
+  if (process.argv[2] !== 'jest') {
+    // Neither interrupted startup nor the fallback exit hook authorized a handoff.
+    await rejects(once(next, 'message'), /could not confirm.*storage/);
+    await exit;
+    throws(() => new threads.Worker('./export.mjs', {
+      env: { ...process.env, ${PRERENDER_WORKER_ENV}: '' },
+    }), /could not confirm.*storage/);
+  } else {
+    const [result] = await once(next, 'message');
+    await exit;
+    const ownsStorage = existsSync('.upwind/owners/' + process.pid);
+    const stopped = once(next, 'exit');
+    next.postMessage([2, false]);
+    await stopped;
+    if (result !== 'ready' || !ownsStorage) throw new Error('Overlapping storage owners');
+  }
 }
 await exit;
 console.log(value);
@@ -56,6 +66,25 @@ import { parentPort } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 const kv = globalThis[Symbol.for('upwind.resources')].resources.UPWIND_KV.binding;
 parentPort.postMessage(existsSync('stopped') ? await kv.get('test') : 'overlap');
+`;
+
+// Hold startup after workerd has opened storage, before the app can run.
+const stall = `
+import { parentPort } from 'node:worker_threads';
+import { writeFileSync } from 'node:fs';
+const { Miniflare } = await import(${JSON.stringify(import.meta.resolve('miniflare'))});
+const get = Miniflare.prototype.getKVNamespace;
+const dispose = Miniflare.prototype.dispose;
+Miniflare.prototype.getKVNamespace = async function (...args) {
+  const kv = await get.apply(this, args);
+  await kv.put('test', 'ready');
+  parentPort.postMessage(await kv.get('test'));
+  await new Promise(() => {});
+};
+Miniflare.prototype.dispose = async function (...args) {
+  await dispose.apply(this, args);
+  writeFileSync('stopped', 'yes');
+};
 `;
 
 const worker = `
@@ -81,14 +110,15 @@ parentPort.postMessage(await kv.get('test'));
 `;
 
 describe.skipIf(process.env['UPWIND_BUN_INTEGRATION'] !== '1')('prerendering under Bun', () => {
-  it.each(['jest', 'next', 'timeout'])(
-    'publishes KV and releases the claim on slow worker shutdown (%s)',
+  it.each(['jest', 'next', 'timeout', 'startup'])(
+    'releases the claim and only hands off storage after confirmed shutdown (%s)',
     async (kind) => {
       const cwd = await mkdtemp(path.join(tmpdir(), 'upwind bun worker '));
       try {
         await writeFile(path.join(cwd, 'pool.mjs'), pool);
         await writeFile(path.join(cwd, 'worker.mjs'), worker);
         await writeFile(path.join(cwd, 'export.mjs'), exporter);
+        await writeFile(path.join(cwd, 'stall.mjs'), stall);
         const { stdout } = await promisify(execFile)(
           'bun',
           ['--preload', fileURLToPath(localResourcesEntry()), 'pool.mjs', kind],

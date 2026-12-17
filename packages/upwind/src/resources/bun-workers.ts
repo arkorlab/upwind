@@ -30,6 +30,8 @@ export function withResourcePreload(options?: BunWorkerOptions): BunWorkerOption
 // waits for an async parentPort listener. Dispose first on a separate port.
 const CHILD_MESSAGE_END = 2;
 const CLOSE_TIMEOUT_MS = 3000;
+export const STORAGE_HANDOFF_ERROR =
+  'upwind: could not confirm release of local storage by the previous Bun prerender worker.';
 
 function closeStorage(port: MessagePort): Promise<void> {
   return new Promise((resolve) => {
@@ -53,8 +55,11 @@ function closeStorage(port: MessagePort): Promise<void> {
 export function installBunResourcePreload(): void {
   // Next 16.4 can start a final export pool before the previous one exits.
   // A single worker per pool still shares the build PID across those pools.
-  const queue = new Set<MessagePort>();
+  // Only one thread can still accept jobs. It may have to wait for the
+  // previous pool's owner, even though that owner no longer accepts jobs.
+  let owner: MessagePort | undefined;
   let active: MessagePort | undefined;
+  let handoffFailed = false;
   threads.Worker = class extends threads.Worker {
     readonly #storage?: MessagePort;
     #closing?: Promise<void>;
@@ -65,6 +70,7 @@ export function installBunResourcePreload(): void {
         super(file, options);
         return;
       }
+      if (handoffFailed) throw new Error(STORAGE_HANDOFF_ERROR);
       // A custom adapter can bypass the single-worker setting. If the first
       // worker still accepts jobs, Next needs both results before sending END.
       // Only queue behind a worker that has already started shutting down.
@@ -85,18 +91,24 @@ export function installBunResourcePreload(): void {
       });
       this.#storage = port1;
       active = port1;
-      queue.add(port1);
+      // Only this thread's explicit acknowledgement proves it stopped storage.
+      // A timeout, a closed port or thread exit can all precede workerd shutdown.
+      let released = false;
+      port1.once('message', (reply: unknown) => {
+        released = reply === 'closed';
+      });
       this.once('exit', () => {
         if (active === port1) active = undefined;
-        const [owner] = queue;
-        queue.delete(port1);
         port1.close();
-        if (owner === port1) {
-          const [next] = queue;
-          next?.postMessage('start');
-        }
+        if (owner !== port1) return;
+        handoffFailed = !released;
+        owner = released ? active : undefined;
+        active?.postMessage(released ? 'start' : 'failed');
       });
-      if (queue.size === 1) port1.postMessage('start');
+      if (owner === undefined) {
+        owner = port1;
+        port1.postMessage('start');
+      }
     }
 
     async #end(
@@ -133,10 +145,11 @@ export function disposeOnWorkerEnd(port: MessagePort, dispose: () => Promise<voi
   async function close(): Promise<void> {
     try {
       await dispose();
+      port.postMessage('closed');
     } catch (error) {
       console.warn('upwind: failed to close prerender resources', error);
+      port.postMessage('failed');
     } finally {
-      port.postMessage('closed');
       port.close();
     }
   }
