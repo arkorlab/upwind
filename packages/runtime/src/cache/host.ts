@@ -12,6 +12,9 @@ import type { ScopeRevision } from '@stayingupwind/core/paas';
 
 import type { PAGES_FALLBACK_PRIVACY } from './static-pages.ts';
 
+/** How far a later value is asked for (`CacheHost.getNewerData`): anywhere, where it is left out. */
+export type DataReach = 'data-center';
+
 /**
  * The cache a deployment's Function takes part in, as this runtime speaks to it.
  *
@@ -104,9 +107,17 @@ export interface CacheHost {
    * host keeps one nearer than `getData` reaches, or nothing: what `readNewerRecord` is to a
    * record. Asked only of a value the runtime found stale or expired — a miss is `getData`'s to
    * answer from the same — and asked again past the one it answers where that one stands no better
-   * than stale, once: a host can answer with the nearest it keeps first. Optional.
+   * than stale, once: a host can answer with the nearest it keeps first.
+   *
+   * With `reach` at `data-center`, only where the Function's own data center holds one, and nothing
+   * further off is asked: for a value that may be served as it stands, past its `revalidate` alone,
+   * whose read is not to wait on more. Optional.
    */
-  getNewerData?(request: DataReadRequest, than: number): Promise<DataRead | undefined>;
+  getNewerData?(
+    request: DataReadRequest,
+    than: number,
+    reach?: DataReach,
+  ): Promise<DataRead | undefined>;
 
   /** Store one value of the data cache. */
   setData(request: DataWriteRequest): Promise<DataWritten>;

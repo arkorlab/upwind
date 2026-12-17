@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 
 import { fromBase64, toBase64, withDeadline } from '@stayingupwind/core/util';
 
-import type { DataEntryMetadata, DataRead, DataReadRequest, DataWritten } from './host.ts';
+import type {
+  DataEntryMetadata,
+  DataReach,
+  DataRead,
+  DataReadRequest,
+  DataWritten,
+} from './host.ts';
 import type { CacheRuntime, DataHold, DataMemo, DataState } from './runtime.ts';
 import type { Turn } from './turns.ts';
 
@@ -84,8 +90,9 @@ export async function readData(runtime: CacheRuntime, request: DataReadRequest):
   // and the revision floor: a read that answers after either moved is not remembered.
   const current = (): boolean => liveState(runtime, stateKey) === state && state.epoch === epoch;
   const answer = await runtime.host.getData(request);
-  if (!current() || (answer !== undefined && answer.dependencyRevision < state.revision)) {
-    return currentOrMissing(runtime, key);
+  if (!current()) return currentOrMissing(runtime, key);
+  if (answer !== undefined && answer.dependencyRevision < state.revision) {
+    return behindTheFloor(runtime, request, key, answer.dependencyRevision);
   }
   // Observe ordering before a potentially slow artifact read, even if its bytes are missing.
   if (answer !== undefined) state.revision = answer.dependencyRevision;
@@ -104,6 +111,27 @@ export async function readData(runtime: CacheRuntime, request: DataReadRequest):
   }
   runtime.dataMemo.set(key, memo);
   return memo;
+}
+
+/**
+ * What a read of the key finds where the host answered it from before its floor, at `than`: what the
+ * isolate remembers of it by now, or the later value the Function's data center holds
+ * (`readNewerData`), or none.
+ *
+ * A host whose reads are cached goes on answering with the value a later one replaced for longer
+ * than the isolate remembers the later one it took in its place (`LaterData.keep`). Taken for a
+ * miss, that answer had the value computed again in front of every render until the host caught up.
+ */
+async function behindTheFloor(
+  runtime: CacheRuntime,
+  request: DataReadRequest,
+  key: string,
+  than: number,
+): Promise<DataMemo> {
+  const remembered = runtime.dataMemo.get(key);
+  if (remembered !== undefined) return remembered;
+  const later = await readNewerData(runtime, request, than, { reach: 'data-center' });
+  return later?.keep() === true ? later.memo : currentOrMissing(runtime, key);
 }
 
 /**
@@ -129,6 +157,8 @@ export interface LaterAsk {
   readonly probing?: boolean;
   /** Past a value the read judged expired, not stale: it is waited for longer. */
   readonly expired?: boolean;
+  /** How far the host asks for it (`CacheHost.getNewerData`): anywhere, where it is left out. */
+  readonly reach?: DataReach | undefined;
 }
 
 /** A value later than the one a read judged, read whole, and how to keep it once it is taken. */
@@ -160,7 +190,7 @@ export async function readNewerData(
   runtime: CacheRuntime,
   request: DataReadRequest,
   than: number,
-  { probing = false, expired = false }: LaterAsk = {},
+  { probing = false, expired = false, reach }: LaterAsk = {},
 ): Promise<LaterData | undefined> {
   const { host } = runtime;
   if (host.getNewerData === undefined) {
@@ -172,7 +202,7 @@ export async function readNewerData(
   const epoch = state.epoch;
   const current = (): boolean => liveState(runtime, stateKey) === state && state.epoch === epoch;
   const read = async (): Promise<LaterData['memo'] | undefined> => {
-    const answer = await host.getNewerData?.(request, than);
+    const answer = await host.getNewerData?.(request, than, reach);
     if (answer === undefined || answer.dependencyRevision <= than) {
       return undefined;
     }
