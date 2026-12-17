@@ -183,8 +183,8 @@ bump lands there before anything is published. Once the bump is on `main`:
 ```bash
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted.
-git tag -s v0.6.0 -m v0.6.0
-git push origin v0.6.0
+git tag -s v0.6.1 -m v0.6.1
+git push origin v0.6.1
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`
