@@ -122,7 +122,9 @@ export async function laterIfAny(
       ? undefined
       : { later, judged: { held: value, validity: again } };
   };
-  const first = await laterThan(read, false);
+  // Past a value that is an answer as it stands, the key's floor is not to move for a later one that
+  // is then not taken: the reads after this one would miss what the host goes on answering with.
+  const first = await laterThan(read, weighing.reach !== undefined);
   if (first === undefined) {
     return read;
   }
@@ -147,9 +149,12 @@ const IN_DATA_CENTER_WITHIN_MS = 50;
  * host whose reads are cached goes on hiding behind the value it replaced. Without it, each isolate
  * of the data center would serve the old value once more, and compute it again itself.
  *
- * Nothing further off is asked, and no more than `IN_DATA_CENTER_WITHIN_MS` waited: the value read
- * is an answer already, and the render it is for may not have sent its first byte. A later value
- * that comes after that is remembered for the reads after this one.
+ * It is asked for nowhere further off, and no more than `IN_DATA_CENTER_WITHIN_MS` waited — its tags
+ * brought up to date within that too, as any value's are: the value read is an answer already, and
+ * the render it is for may not have sent its first byte. A later value that comes after that is
+ * remembered for the reads after this one. Where a write overtook the look and left nothing to
+ * answer with, the value read is still served, as it would have been with no look: a miss there
+ * would have it computed again in front of the render.
  */
 async function laterInDataCenter(
   runtime: CacheRuntime,

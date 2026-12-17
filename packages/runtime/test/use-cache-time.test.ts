@@ -439,6 +439,23 @@ describe('production use cache lifetime', () => {
     },
   );
 
+  it('goes on serving the age-stale remote entry where the later one cannot be read whole', async () => {
+    // Kept apart from the entry, where `readArtifact` fails.
+    const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>().mockResolvedValue({
+      ...value('B', 2, NOW, 'remote'),
+      value: { kind: 'ref', artifactId: 'gone' },
+    });
+    const { read, getData } = scenario(newer, 'remote');
+
+    await expect(read()).resolves.toBe('A');
+
+    // Read of the host again: what it answers is no miss for a later value nobody could take.
+    past.ms = HOLD_MS + 1;
+
+    await expect(read()).resolves.toBe('A');
+    expect(getData).toHaveBeenCalledTimes(2);
+  });
+
   it('waits 50 ms at most for the data center’s later entry, and remembers one that comes after', async () => {
     const answered = Promise.withResolvers<DataRead | undefined>();
     const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>(() => answered.promise);
