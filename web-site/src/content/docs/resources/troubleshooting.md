@@ -162,7 +162,7 @@ upwind: upwind: this Next.js devtools restart module has an unsupported exit con
 upwind: Next.js 16.4.4 is older than 16.4.5, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/november-2026-security-release
 ```
 
-**Cause.** The installed Next.js predates the newest security release Upwind knows of, 16.4.5. The installed version above is an example.
+**Cause.** The installed Next.js predates the newest security release Upwind knows of: 16.4.5 in 0.6.0, 16.5.2 in the next release. The installed version above is an example.
 
 **Fix.** Upgrade `next`. The server runs either way; the warning repeats until you do.
 

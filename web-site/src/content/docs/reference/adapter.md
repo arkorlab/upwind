@@ -334,15 +334,15 @@ The build fails for a route it does not have, a route shipped as a file, any rou
 
 ## Next.js versions
 
-| Item                                | Value                                      |
-| ----------------------------------- | ------------------------------------------ |
-| Peer range (`SUPPORTED_NEXT_RANGE`) | `>=16.2.0 <17`                             |
-| Builds                              | 16.2 to 16.5                               |
-| Security floor (warning only)       | `16.4.5` (`16.5.0-canary.39` for canaries) |
+| Item                                | Value                                                                                                       |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Peer range (`SUPPORTED_NEXT_RANGE`) | `>=16.2.0 <17`                                                                                              |
+| Builds                              | 16.2 to 16.5                                                                                                |
+| Security floor (warning only)       | `16.4.5` (`16.5.0-canary.39` for canaries); in the next release, `16.5.2` (`16.6.0-canary.21` for canaries) |
 
 A patch that no longer finds its target fails the build with a `PatchError` — `@stayingupwind/adapter: <patch> could not patch <file>: <what it expected and found>; this Next.js version is not supported` — rather than shipping a Function that would not run. `pnpm check:patches` (with `--range` or `--canary`) and `pnpm check:matrix` hold the range to real Next.js releases in the repository.
 
-16.2 is the floor because that is where the Adapter API became stable. A build against a Next.js below the security floor ends with a warning naming the newer release; a static export is never warned. Routing is Upwind's own, so routing advisories are fixed in the runtime: for [GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv), the runtime strips client-sent `nxtP…` and `nxtI…` query keys before routing.
+16.2 is the floor because that is where the Adapter API became stable. A build against a Next.js below the security floor ends with a warning naming the newer release; 0.6.0 never warns a static export, and the next release does. Routing is Upwind's own, so routing advisories are fixed in the runtime: for [GHSA-492v-c6pp-mqqv](https://github.com/vercel/next.js/security/advisories/GHSA-492v-c6pp-mqqv), the runtime strips client-sent `nxtP…` and `nxtI…` query keys before routing.
 
 What a 16.2 build lacks, and what the adapter does instead:
 

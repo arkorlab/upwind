@@ -4,7 +4,7 @@ import path from 'node:path';
 
 /** A published Next.js release whose native sources the SDK qualifies, by their exact bytes. */
 export interface NativeNextRelease {
-  readonly version: '16.4.3' | '16.4.4' | '16.4.5' | '16.4.6' | '16.5.0' | '16.5.1';
+  readonly version: '16.4.3' | '16.4.4' | '16.4.5' | '16.4.6' | '16.5.0' | '16.5.1' | '16.5.2';
   /** The published `package.json`, by its exact bytes. */
   readonly packageJsonSha256: string;
   /**
@@ -63,7 +63,7 @@ const SOURCES_16_4 = [
   'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1',
 ] as const;
 
-/** The `LATER_PATHS` bytes 16.5.0 and 16.5.1 publish. */
+/** The `LATER_PATHS` bytes 16.5.0 to 16.5.2 publish. */
 const SOURCES_16_5 = [
   '6d33d27a41c5984c2268e1f22d280415f25286529a8a3ee978b44ca759ae73e7',
   '2f7ebf3a38e316737a2858e6f975ce5509ca9c89314b5b3ad45c3ff6d0e0bda6',
@@ -98,11 +98,15 @@ function defineRelease(
   });
 }
 
-// Exact published next@16.4.3 to next@16.4.6, next@16.5.0 and next@16.5.1 sources, from their
+// Exact published next@16.4.3 to next@16.4.6 and next@16.5.0 to next@16.5.2 sources, from their
 // integrity-verified registry packages. 16.4.5 publishes the Pages runtimes as 16.4.4 does, and
 // 16.4.6 publishes the page template and the Pages runtimes as 16.4.5 does. 16.5.0 publishes every
 // one of them anew. 16.5.1 publishes every one as 16.5.0 does but the four App Router page
-// runtimes, whose only change is the version string each embeds twice.
+// runtimes, whose only change is the version string each embeds twice. 16.5.2 publishes the page
+// template and the `LATER_PATHS` as 16.5.1 does, and the twelve runtimes anew: the matcher of a
+// rewrite's conditions in each gains a mode that tests every value of a repeated query key, which no
+// runtime asks for, and the App Router page ones follow a Server Action's redirects one by one, to
+// keep the forwarded headers on their own origin, and build a prefetch's URL on the page's origin.
 export const NATIVE_NEXT_RELEASES: readonly NativeNextRelease[] = Object.freeze([
   defineRelease('16.4.3', 'b67bad7944d603b27dd2d2719b57203fd3b3e5c147b2efa6dea5ceb135274caf', [
     '0a6a5c726f95e2df2600b2fd6d71e37fd72f936f8f4dc5b94fa38d40fcd62a6b',
@@ -201,6 +205,26 @@ export const NATIVE_NEXT_RELEASES: readonly NativeNextRelease[] = Object.freeze(
       '9613f12904a20b86489ea73b011b4b40985b2a6c90353f39108169ab596c122f',
       'bb28310e986afbb83eb95963d0959e6cfb37514839692b2d82e9d8f33015ac1c',
       'cb11b7ae8e9f874f631ab721f0011fb9d79f00705dc85bf2e97b3f8c56e77368',
+    ],
+    SOURCES_16_5,
+  ),
+  defineRelease(
+    '16.5.2',
+    'eae8089b05dbfc794edfb1eae38fd5a354aa281e6473527a7e5e4960e9a934d0',
+    [
+      'c66a5ed99109b1613495f5cddd57610c31df2d33df20faddd61106ae987111fe',
+      '0c1794da8ad20e4d8ed596882b58978336d8c5c5aeae351d2c95a25b8e7ff4a5',
+      '17ddfd575f5858a6c7964f47364ed7b9de49ef1fc47fdbba25b4fcee6c7e82e9',
+      '0f9d9342d537d9f0ec1ff7473e0762ae6978e3ddf399f2593996888166c5f8f3',
+      '73352942a8c6ba8a5ed6264ccc7895fb6ee102150d307f0add42d3f4755677b1',
+      '017ae17cf777346db79ced91696b07bcf077011cd45c42b782c2ebb4c834f7e5',
+      '0696b382a374c6bbfdf9442bdd2ca53f5b62d4da69d424835d13eec96c572cb2',
+      'a77354a38c3a13ddd3ae0dfbe6fc6d56650df05a1d749adf072e92243dad118d',
+      '48eca067dd5b67658226ae3029f0028b920e4e7db2ac0cbfc4c0b224be813c82',
+      'db4990b327d5a5a07d32f3f34200586a7a1b3282ff800c28510aa12a677f3111',
+      '029d30982f966b3ae8055a3ae7ec58dab843aad548ae11c68e9703c0a89965db',
+      '545f0161fde58c65022e6c6a6398ede8dc2ddb2b6ef755768a78d85c34c72675',
+      'e5fcc026dc6d782c1751ddfc01271d48474ba64a99e9fa2b2fbec87e5025efd1',
     ],
     SOURCES_16_5,
   ),

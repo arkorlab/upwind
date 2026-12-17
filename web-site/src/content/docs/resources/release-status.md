@@ -35,7 +35,7 @@ It prints the bare version, `0.6.0`. A running dev server says the same in the `
 $ curl -s localhost:3000/__upwind
 {
   "upwind": "0.6.0",
-  "next": "16.5.1",
+  "next": "16.5.2",
   ...
 }
 ```
