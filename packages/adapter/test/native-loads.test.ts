@@ -297,7 +297,7 @@ describe('retained native capability proof', () => {
   });
 
   // Each release's fixture as it publishes it: 16.5.0 reworded the stand-in's missing-binary error,
-  // and 16.5.1 publishes 16.5.0's.
+  // and 16.5.1 and 16.5.2 publish 16.5.0's.
   const fixtureBindings = [
     ['16.4', 'fd4a2e414af0b19ae18ef43baed3eaa37a918db5'],
     ['16.5', 'd8b0867382e70b5f2e9e6b279e1c403138f0e801'],

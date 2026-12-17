@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         node: [24.24.0, 26.15.0]
-        next: ['16.4.3', '16.4.4', '16.4.5', '16.4.6', '16.5.0', '16.5.1']
+        next: ['16.4.3', '16.4.4', '16.4.5', '16.4.6', '16.5.0', '16.5.1', '16.5.2']
         include:
           - next: '16.4.3'
             next-commit: 29bbeab09981148ade186e8599ecdede15abc281
@@ -35,11 +35,13 @@ jobs:
             next-commit: 62f94d4a9a8fc30e79a6295413cfeba462ab75ac
           - next: '16.5.1'
             next-commit: 22ab07987c4de8e903097dd651c3a8ee99816a2a
+          - next: '16.5.2'
+            next-commit: 48b4194cf6864e85853d656e8f0a12ad090726bc
     env:
       # The official fixtures build with this release; the SDK's own tests pin theirs.
       UPWIND_NATIVE_NEXT: ${{ matrix.next }}
       # Release-independent checks run once per Node.js version, in the newest release's leg.
-      RELEASE_INDEPENDENT: ${{ matrix.next == '16.5.1' }}
+      RELEASE_INDEPENDENT: ${{ matrix.next == '16.5.2' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -65,7 +67,7 @@ jobs:
         run: pnpm exec vitest run --project adapter packages/adapter/test/node-jwt-guard-integration.test.ts
         env:
           UPWIND_NATIVE_FUNCTION_INTEGRATION: '1'
-      - name: Verify the fixed Node fast-jwt evaluation guard (Next.js 16.4.4 to 16.5.1)
+      - name: Verify the fixed Node fast-jwt evaluation guard (Next.js 16.4.4 to 16.5.2)
         if: env.RELEASE_INDEPENDENT == 'true'
         run: pnpm exec vitest run --project adapter packages/adapter/test/node-fast-jwt-guard-integration.test.ts
         env:

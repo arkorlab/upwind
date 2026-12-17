@@ -43,7 +43,7 @@ Create a new Next.js app wired to Upwind 0.6.0 and check that it works.
 
      Applying modifyConfig from upwind
    ✓ Running next.config.ts took 30ms
-     ✓ Next.js 16.5.1 ready in 1188ms
+     ✓ Next.js 16.5.2 ready in 1188ms
    ```
 
    `pnpm dev` runs `upwind dev`, which starts **your project's own Next.js dev server** — the same Turbopack, Fast Refresh and error overlay — behind a thin front door on the same port. "Applying modifyConfig from upwind" is Next.js loading the adapter that `next.config.ts` names.
@@ -72,7 +72,7 @@ pnpm build
 ```
 
 ```console nocopy
-▲ Next.js 16.5.1 (Turbopack)
+▲ Next.js 16.5.2 (Turbopack)
   Applying modifyConfig from upwind
   …
   Running onBuildComplete from upwind

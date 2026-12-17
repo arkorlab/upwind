@@ -280,6 +280,39 @@ describe('middlewareApplies', () => {
     ).toBe(false);
   });
 
+  /** GHSA-v3w4-h9c5-whmh: a second value of the key passes no request by the middleware. */
+  it('runs the middleware where any value of a repeated query key asks for it', () => {
+    const having = [
+      {
+        sourceRegex: '^/api$',
+        has: [{ type: 'query' as const, key: 'resource', value: 'private' }],
+      },
+    ];
+    const lacking = [
+      {
+        sourceRegex: '^/api$',
+        missing: [{ type: 'query' as const, key: 'resource', value: 'public' }],
+      },
+    ];
+    const runs = (matcher: typeof having | typeof lacking, query: string): boolean =>
+      middlewareApplies(matcher, new URL(`https://app.example.app/api${query}`), new Headers());
+
+    for (const query of [
+      '?resource=private&resource=public',
+      '?resource=public&resource=private',
+      '?resource=public&%72esource=private',
+    ]) {
+      expect(runs(having, query)).toBe(true);
+      expect(runs(lacking, query)).toBe(true);
+    }
+
+    // Every value allows the middleware to be passed over: it is.
+    expect(runs(having, '?resource=public&resource=public')).toBe(false);
+    expect(runs(lacking, '?resource=public&resource=public')).toBe(false);
+    expect(runs(having, '')).toBe(false);
+    expect(runs(lacking, '')).toBe(true);
+  });
+
   it('honours has conditions on headers, cookies, queries and hosts', () => {
     const conditioned = [
       {

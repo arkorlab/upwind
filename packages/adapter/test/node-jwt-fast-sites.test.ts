@@ -30,6 +30,7 @@ const ROOTS = {
   '16.4.6': path.dirname(require.resolve('next-16-4-6/package.json')),
   '16.5.0': path.dirname(require.resolve('next-16-5-0/package.json')),
   '16.5.1': path.dirname(require.resolve('next-16-5-1/package.json')),
+  '16.5.2': path.dirname(require.resolve('next-16-5-2/package.json')),
 } as const;
 const FILE = path.join(ROOTS['16.4.4'], 'dist/compiled/fast-jwt/index.js');
 const CODE = readFileSync(FILE, 'utf8');
