@@ -31,14 +31,17 @@ const ROUTE = {
 const PAGE = '/[locale]/docs/[[...slug]]';
 const ORIGIN = 'https://site.example';
 
-/** A prerender of `template`: a class the build keeps for some of its values, a member, or its own. */
-function prerenderOf(pathname: string, template: string) {
+/**
+ * A prerender of `template`: a class the build keeps for some of its values, a member, or its own —
+ * each in a group of its own, as the build writes them, whose document is its shortest pathname.
+ */
+function prerenderOf(pathname: string, template: string, groupId = 1) {
   return {
     id: pathname,
     pathname,
     route: template,
     parentOutputId: template,
-    groupId: 1,
+    groupId,
     routeType: 'page' as const,
   };
 }
@@ -55,7 +58,9 @@ function manifestOf(
       poweredByHeader: true,
     },
     entrypoints: [{ id: template, kind: 'app-page', pathname: template }],
-    prerenders: [...prerendered, template].map((pathname) => prerenderOf(pathname, template)),
+    prerenders: [...prerendered, template].map((pathname, index) =>
+      prerenderOf(pathname, template, index + 1),
+    ),
     staticFiles: [],
   };
 }

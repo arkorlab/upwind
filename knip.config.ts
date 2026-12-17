@@ -18,10 +18,12 @@ const config: KnipConfig = {
       // CI invokes the pinned official native fixture control directly.
       entry: ['tools/native-addon-next-ci.mts'],
     },
-    // Native host templates are bundled by path; their Function import is generated per build.
+    // The native server and the Rust route's Webpack loader are loaded by generated paths.
+    // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
+    // it writes, not by a module of its own.
     'packages/adapter': {
-      entry: ['src/native/server.ts'],
-      ignoreDependencies: ['arkor'],
+      entry: ['src/native/server.ts', 'src/rust-routes/webpack-wasm-loader.mjs'],
+      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres'],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement
     // as the SDK below, and named here for the same reason.
@@ -102,6 +104,7 @@ const config: KnipConfig = {
     'fixtures/**',
     'web-site/**',
     'examples/next-go/**',
+    'examples/next-rust/**',
     // Pinned public compiler inputs are copied into an isolated CI project with its own install.
     'tools/native-pages-handler-profile/fixture/**',
     // Cases copied out of Next.js's own suite, which the deploy tests write into its checkout.

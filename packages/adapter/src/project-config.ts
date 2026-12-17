@@ -5,6 +5,9 @@ import { pathToFileURL } from 'node:url';
 import {
   type DocumentRewriteHint,
   documentRewriteHintSchema,
+  documentRewriteHintsSchema,
+  exclusiveRewriteHints,
+  rewriteHintConflict,
   rewriteHintsOf,
   rootRewriteHintSchema,
 } from '@stayingupwind/core/bundle';
@@ -80,6 +83,7 @@ export interface ProjectConfig {
   readonly crons: readonly CronJob[];
   readonly rootRewriteHint?: string | undefined;
   readonly documentRewriteHint?: DocumentRewriteHint | undefined;
+  readonly documentRewriteHints?: DocumentRewriteHint[] | undefined;
   /** Read from this adapter's own files and a host's, never from `vercel.json`. */
   readonly split?: ProjectSplit | undefined;
   /**
@@ -199,12 +203,15 @@ const deploySchema = z
 /** What `upwind deploy` reads of a project's configuration, as `deploySchema` reads it. */
 export type DeployConfig = z.infer<typeof deploySchema>;
 
-const upwindConfigSchema = projectConfigSchema.extend({
-  rootRewriteHint: rootRewriteHintSchema.optional(),
-  documentRewriteHint: documentRewriteHintSchema.optional(),
-  functions: functionsSchema.optional(),
-  deploy: deploySchema.optional(),
-});
+const upwindConfigSchema = projectConfigSchema
+  .extend({
+    rootRewriteHint: rootRewriteHintSchema.optional(),
+    documentRewriteHint: documentRewriteHintSchema.optional(),
+    documentRewriteHints: documentRewriteHintsSchema.optional(),
+    functions: functionsSchema.optional(),
+    deploy: deploySchema.optional(),
+  })
+  .refine(exclusiveRewriteHints, rewriteHintConflict);
 
 /**
  * The shape a project's own configuration is written in — `upwind.config.ts`, `upwind.jsonc`,

@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { REVIEWED } from '../src/reviewed.ts';
+
 /* eslint-disable sonarjs/no-os-command-from-path -- integration fixtures run the installed Git, GPG, and Bash using only private temporary files. */
 
 /** `count` different projects of a host, as `ADAPTER_TEST_PROJECT_IDS` lists them. */
@@ -394,6 +396,15 @@ describe('workflow security', () => {
     },
   );
 
+  it('defaults a dispatch to the release the nights run, which the reviewed cases read', () => {
+    const nightly = workflowSetting('NIGHTLY_NEXTJS_REF');
+
+    expect(deployTestsWorkflow()).toContain(
+      `        default: '${nightly}'\n        type: string\n`,
+    );
+    expect(REVIEWED.some(({ next }) => `v${next.version}` === nightly)).toBe(true);
+  });
+
   it('runs what the supported release skips in deploy mode on both local targets, on its own schedule', () => {
     const result = plan('ignored', {
       EVENT: 'schedule',
@@ -672,6 +683,57 @@ describe('workflow security', () => {
     expect(readFileSync(result.output, 'utf8')).toContain(
       `total=${String(most)}\nparallel=${String(most)}\nconcurrency=1\n`,
     );
+  });
+
+  /** What the deploy hook tells a build for `target` of the host's limit, handed `limit`. */
+  function limitTold(target: string, limit: string): string {
+    const hook = readFileSync(
+      path.join(repository, 'tools/deploy-tests/scripts/e2e-deploy.sh'),
+      'utf8',
+    );
+    const start = hook.indexOf('case "$target" in\n  host)\n');
+    const end = hook.indexOf('\nesac\n', start);
+    if (start === -1 || end === -1) {
+      throw new Error('the deploy hook tells a build nothing by target');
+    }
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        `set -euo pipefail\n${hook.slice(start, end)}\nesac\nprintf '%s' "\${UPWIND_FUNCTION_LIMIT_BYTES-unset}"`,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env['PATH'],
+          target,
+          cache: 'hosted',
+          adapter_dir: repository,
+          ADAPTER_TEST_FUNCTION_LIMIT_BYTES: limit,
+        },
+      },
+    );
+    if (result.status !== 0 || result.stderr !== '') {
+      throw new Error(`the deploy hook failed for ${target}: ${result.stderr}`);
+    }
+    return result.stdout;
+  }
+
+  it('tells a host’s builds the most the host takes a Worker at, and the runner’s nothing', () => {
+    const limit = workflowSetting('HOST_FUNCTION_LIMIT_BYTES');
+    const workflow = deployTestsWorkflow();
+    const suite = workflow.slice(workflow.indexOf('      - name: Run the suite\n'));
+    const step = suite.slice(0, suite.indexOf('\n      - name: ', 1));
+
+    // 60 MiB: the host refused a Worker of 62.4 MiB, which the platform's 64 MiB let a build make.
+    expect(Number(limit)).toBe(60 * 1024 * 1024);
+    expect(step).toMatch(
+      /^ {10}ADAPTER_TEST_FUNCTION_LIMIT_BYTES: \$\{\{ matrix\.target == 'host' && env\.HOST_FUNCTION_LIMIT_BYTES \|\| '' \}\}$/mu,
+    );
+    expect(limitTold('host', limit)).toBe(limit);
+    expect(limitTold('host', '')).toBe('unset');
+    expect(limitTold('cloudflare', limit)).toBe('unset');
+    expect(limitTold('node', limit)).toBe('unset');
   });
 
   it('pins every downstream release checkout to the verification output', () => {

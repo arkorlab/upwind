@@ -8,6 +8,7 @@ import {
   DEPLOYMENT_ID_REQUEST_HEADER,
   HOP_BY_HOP_HEADERS,
   INTERNAL_REQUEST_HEADER_PREFIXES,
+  NEXT_INTERNAL_REQUEST_HEADERS,
   INTERNAL_REQUEST_HEADERS,
   ROUTER_REQUEST_HEADERS,
   RSC_CACHE_BUSTING_QUERY,
@@ -158,6 +159,7 @@ function protocolCondition(condition: RouteHas, requestClass: WitnessClass = 'do
       return (
         PROTOCOL_HEADER_KEYS.has(name) ||
         ROUTER_REQUEST_HEADERS.includes(name) ||
+        NEXT_INTERNAL_REQUEST_HEADERS.includes(name) ||
         INTERNAL_REQUEST_HEADER_PREFIXES.some((prefix) => name.startsWith(prefix))
       );
     }

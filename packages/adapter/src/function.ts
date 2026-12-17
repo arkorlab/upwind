@@ -14,7 +14,7 @@ import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
 import { appEntrySource } from './app-entry.ts';
-import { type BlobStore, contentTypeFor } from './blobs.ts';
+import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildPaths } from './build-paths.ts';
 import {
   auditTracedFiles,
@@ -31,6 +31,7 @@ import {
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { bundleEdge, type EdgeEntry } from './edge.ts';
+import { forbiddenInChunks } from './forbidden-code.ts';
 import { functionSize } from './function-size.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import type { KeptMaps } from './kept-maps.ts';
@@ -48,6 +49,7 @@ import {
   FUNCTION_BANNER,
 } from './patches/index.ts';
 import { bundleRuntimeModule } from './runtime-bundle.ts';
+import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import {
   carriesMaps,
   codeModules,
@@ -82,7 +84,6 @@ export const FUNCTION_COMPATIBILITY_FLAGS: readonly WorkerCompatibilityFlag[] = 
 
 const RUNTIME_MODULE = 'index.mjs';
 const RUNTIME_MANIFEST_MODULE = 'runtime.json';
-const BLOB_MODULE_PREFIX = 'blobs/';
 
 export interface EntryModule {
   /** Key the runtime asks for (`/[locale]`, `/api/auth/[...all]`, `/_middleware`). */
@@ -99,6 +100,8 @@ export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
 export interface BuildFunctionInput {
   readonly goRoutes?: boolean | undefined;
+  readonly pythonRoutes?: boolean | undefined;
+  readonly rustStatusFiles?: RustStatusFiles | undefined;
   readonly goProxy?: boolean | undefined;
   readonly kind: FunctionKind;
   /**
@@ -176,11 +179,6 @@ export function middlewareManifest<T extends Readonly<Record<keyof ManifestHead,
   return manifestHead(manifest);
 }
 
-/** Module name a blob is shipped under; the runtime reads it back at `/bundle/blobs/<sha256>`. */
-function blobModuleName(sha256: string): string {
-  return `${BLOB_MODULE_PREFIX}${sha256}`;
-}
-
 function runtimeEntry(): string {
   return fileURLToPath(import.meta.resolve('@stayingupwind/runtime/function'));
 }
@@ -234,6 +232,7 @@ async function bundleApp(
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
       dynamicLoads: dynamicLoadsInChunk(chunk),
+      forbidden: forbiddenInChunks([chunk]),
     },
     linked: sinks.linked,
     native: await native.retained(chunk),
@@ -313,6 +312,8 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     name: nameOf(input),
     workflowSdk: input.workflowSdk === true,
     goRoutes: input.goRoutes === true,
+    pythonRoutes: input.pythonRoutes === true,
+    rustStatusFiles: input.rustStatusFiles,
     goProxy: input.goProxy === true,
     modules: codeModules(nameOf(input)),
     edge: input.edgeEntries.length > 0,

@@ -353,6 +353,24 @@ describe("the build's generation of a route", () => {
     expect(page.input.generation.headers).toStrictEqual({ 'content-type': 'text/csv' });
   });
 
+  /**
+   * Next.js 16.5 marks a document that went out without its metadata (`x-next-prelude-metadata: 0`),
+   * which a deployment that serves the agents `htmlLimitedBots` names the stored document reads to
+   * withhold it from them: the build's record keeps it, as the shell replays it. A record seeded
+   * before it was kept does not, and the edge and the Function read the build's own headers for it.
+   */
+  it('keeps the mark of a document that went out without its metadata, as its shell replays it', async () => {
+    const marked = await seeded({
+      ...rootPrerender(),
+      initialHeaders: { 'content-type': 'text/html', 'x-next-prelude-metadata': '0' },
+    });
+
+    expect(marked.input.generation.headers).toStrictEqual({
+      'content-type': 'text/html',
+      'x-next-prelude-metadata': '0',
+    });
+  });
+
   it('records where a redirect the build wrote leads, which a shell has no place for', async () => {
     const moved = await seeded({
       ...staticPrerender(),

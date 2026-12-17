@@ -1086,8 +1086,8 @@ describe('a request answered with a stale value', () => {
     await expect(settledWithin(Promise.allSettled(kept))).resolves.not.toBe('still waiting');
   });
 
-  /** Native production use-cache handlers miss past revalidate, including shared storage. */
-  it.each(['default', 'remote'] as const)(
+  /** Next.js's own default handler misses past revalidate in production, and so does this one's. */
+  it.each(['default'] as const)(
     'misses a %s use-cache value past revalidate without holding background work',
     async (kind) => {
       const runtime = await agedRuntime(kind);
@@ -1112,6 +1112,36 @@ describe('a request answered with a stale value', () => {
       await expect(settledWithin(Promise.allSettled(kept))).resolves.not.toBe('still waiting');
     },
   );
+
+  /**
+   * The remote handler keeps a value past its revalidate until its expire, as a deployment's on
+   * Vercel does: it is served stale, and the request kept going until its revalidation has set it.
+   */
+  it('serves a remote use-cache value past revalidate stale, kept going until it is set again', async () => {
+    const runtime = await agedRuntime('remote');
+    configureCacheHandlers(runtime);
+    const handler = useCacheHandler('remote');
+    const kept: Promise<unknown>[] = [];
+    const context = requestKeeping(runtime, kept);
+
+    const aged = await withRequestContext(context, () => handler.get('feed', []));
+
+    expect(aged).toMatchObject({ revalidate: -1 });
+
+    await aged?.value.cancel();
+
+    await expect(settledWithin(Promise.allSettled(kept))).resolves.toBe('still waiting');
+
+    const revalidated = Promise.resolve(useCacheEntry(Date.now()));
+    await withRequestContext(context, () => handler.set('feed', revalidated));
+    const fresh = await withRequestContext(context, () => handler.get('feed', []));
+
+    expect(fresh).toMatchObject({ revalidate: 60 });
+
+    await fresh?.value.cancel();
+
+    await expect(settledWithin(Promise.allSettled(kept))).resolves.not.toBe('still waiting');
+  });
 
   /** As `IncrementalCache` judges a value's age: by the call's `revalidate` where it gives one. */
   it.each([

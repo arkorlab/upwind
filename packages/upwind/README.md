@@ -88,11 +88,11 @@ pnpm upwind dev
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.4.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  upwind 0.6.0 dev
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
-  ✓ Next.js 16.4.6 ready in 1127ms
+  ✓ Next.js 16.5.2 ready in 1127ms
 ```
 
 A deployment has an edge in front of it, and the platform's own paths are the edge's to serve. Under
@@ -121,12 +121,16 @@ everything the old one loaded, so `upwind dev` is two processes — a supervisor
 serves. Exit code 77 means "start me again"; that is Next.js's own `RESTART_EXIT_CODE`, and both a
 change to `next.config` and the error overlay's restart button leave with it.
 
-The third thing that parent does is write `AGENTS.md` (and, before Next.js 16.4, a `CLAUDE.md`
-beside it). Run by an AI coding agent against a project whose agent-rules block is missing or out of
-date, `next dev` writes the current one — the block that says this major is not the Next.js the
-agent was trained on. `upwind dev` asks the project's own Next.js to do exactly that, so the files
-say what that Next.js says, and `agentRules: false` in `next.config` turns it off here as it does
-there.
+The third thing that parent does is keep `AGENTS.md` (and, before Next.js 16.4, a `CLAUDE.md`
+beside it) the way `next dev` keeps it. `next dev` maintains blocks of its own there: the agent-rules
+block, which says this major is not the Next.js the agent was trained on, and from 16.5 a second one,
+telling an agent to follow the upgrade reminders Next.js prints. When each is written is the
+release's call — 16.3 and 16.4 write the rules block only when an AI coding agent runs the server,
+16.5 on every run — and `upwind dev` does not make it: it has the project's own Next.js keep them,
+from 16.4 by calling the very functions `next dev` calls, in the same order and with the same
+switches, so the file ends up as that release's `next dev` would leave it. `agentRules: false` and
+`experimental.agentUpgrade: false` in `next.config` take the blocks out here as they do there; on
+16.3, which never takes the rules block out, `agentRules: false` stops it being written.
 
 The banner says one more thing when it has to: a project whose Next.js is older than the newest
 release carrying security fixes is told so, right under the version line. `upwind` and
@@ -177,16 +181,19 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.4.0",
-  "next": "16.4.6",
+  "upwind": "0.6.0",
+  "next": "16.5.2",
   "ready": true,
-  "address": "http://localhost:3000",
+  "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
   "startedAt": "2026-09-26T08:22:21.884Z",
   "readyInMs": 1127,
-  "endpoints": ["/__upwind", "/__upwind/health"]
+  "endpoints": [
+    "/__upwind",
+    "/__upwind/health"
+  ]
 }
 ```
 
@@ -262,6 +269,9 @@ open longer, set it above the proxy's idle timeout. Existing environment variabl
 win over environment files; a later file wins over an earlier one. With `--origin`, the application
 sees that public origin even behind a TLS-terminating proxy. Client forwarding and internal control
 headers are removed at the public boundary. Without it, the direct HTTP request's Host is used.
+A Server Action's own requests, for the page it redirects to or for an action another page holds,
+then go to the address the server bound, whatever that Host names. They do not pass the proxy in
+front of the server, as they do not with `next start`; with `--origin` they go to that origin.
 
 The artifact can be relocated and started with `node server.mjs`. For direct execution set `PORT`,
 `UPWIND_NODE_HOSTNAME`, `UPWIND_NODE_ORIGIN`, `UPWIND_NODE_CACHE_DIR`, or `UPWIND_NODE_KEEP_ALIVE_TIMEOUT`
@@ -277,7 +287,11 @@ Routing, middleware/proxy, PPR streaming, Server Actions, RSC, ISR and tag inval
 runtime. `/_next/image` resizes and re-encodes with `sharp`, as `next start` does: the build copies
 it, with its platform binding and `libvips`, from beside the project's `next` (of which it is an
 optional dependency) into the artifact. Without it, images are served as their sources are, and the
-server says so once. Transformations are not cached yet. Cloudflare storage, Durable Objects, Containers,
+server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever
+supported release the project has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as
+its source is; a PNG with more than 1,000 chunks ahead of its image data is refused; and of an
+image's EXIF only the orientation is read. Transformations are not cached yet. Responses are gzip-compressed as `next start`
+compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,
 Cloudflare Workflows, hosted Workflow Worlds, route gates, host cron jobs, and edge CSP nonce handling
 are unavailable on this target and are rejected when declared. Project instrumentation remains
 available. This target does not connect a Cloudflare edge to a Node origin or coordinate caches
@@ -611,9 +625,9 @@ upwind destroy [directory] --yes
 Under `upwind dev`, a port already in use moves up, up to ten times, as `next dev` does; `upwind
 preview` refuses one, as `next start` does. `next dev`'s other flags —
 `--experimental-https`, `--inspect`, `--turbopack`, `--webpack` — are refused rather than quietly
-ignored; the bundler is Next.js's own default, which is Turbopack, and which is the only one
-`@stayingupwind/adapter` can build. `next build`'s own flags are not forwarded either: a project that
-needs one runs `next build` itself, with the `next.config` above.
+ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag to a production
+build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
+SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
 
 ## Licence
 

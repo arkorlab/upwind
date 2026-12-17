@@ -5,7 +5,9 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
 import { PLATFORM_REQUEST_HEADERS } from '@stayingupwind/core/paas';
 import { handedOnAsSent, PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
+import { releaseStream } from '@stayingupwind/core/util';
 
+import { compressAnswer, compressor } from './compression.ts';
 import { nativeBody } from './request-body.ts';
 
 const HOP_HEADERS = new Set([
@@ -95,11 +97,20 @@ export function nativeRequest(
   return new Request(`${origin.origin}${target}`, init);
 }
 
-/** Commit headers before reading the body. A PPR shell never waits for the deferred render. */
+export interface NativeResponseOptions {
+  /** Compress as `next start` does (`compression.ts`); off where `next.config` sets `compress: false`. */
+  readonly compress?: boolean;
+}
+
+/**
+ * Commit headers before reading the body. A PPR shell never waits for the deferred render, and a
+ * compressed one is flushed chunk by chunk as it is read (`compressor`).
+ */
 export async function writeNativeResponse(
   req: IncomingMessage,
   res: ServerResponse,
   response: Response,
+  options: NativeResponseOptions = {},
 ): Promise<void> {
   const nominated = new Set(
     (response.headers.get('connection') ?? '').split(',').map((name) => name.trim().toLowerCase()),
@@ -112,11 +123,16 @@ export async function writeNativeResponse(
   }
   const cookies = response.headers.getSetCookie();
   if (cookies.length > 0) res.setHeader('set-cookie', cookies);
-  if (req.method === 'HEAD' || BODYLESS.has(response.status) || response.body === null) {
-    await response.body?.cancel();
+  const bodiless = req.method === 'HEAD' || BODYLESS.has(response.status) || response.body === null;
+  const coding = options.compress === true ? compressAnswer(req, res, !bodiless) : undefined;
+  if (bodiless) {
+    // Not awaited: a body that never acknowledges the cancel must not hold the headers back, nor one
+    // that refuses it fail them.
+    releaseStream(response.body, 'no body to send');
     res.end();
     return;
   }
   res.flushHeaders();
-  await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), res);
+  const body = Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>);
+  await (coding === undefined ? pipeline(body, res) : pipeline(body, compressor(coding), res));
 }

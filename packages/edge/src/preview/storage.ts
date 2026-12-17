@@ -25,28 +25,32 @@ export type HoldRefresh = (work: Promise<void>) => void;
  * reads ahead of its middleware need (`keptReadsOut`).
  */
 const keptReads = new WeakMap<ExecutionContext, { out: number }>();
+const keptOwners = new WeakMap<AbortSignal, ExecutionContext>();
 
 /** Keep `work` past the request's answer, counted among its reads still out until it ends. */
-export function heldBehind(ctx: ExecutionContext): HoldRefresh {
+export function heldBehind(ctx: ExecutionContext, owner?: AbortSignal): HoldRefresh {
   return (work: Promise<void>): void => {
     const kept = keptReads.get(ctx) ?? { out: 0 };
     keptReads.set(ctx, kept);
     kept.out += 1;
+    if (owner !== undefined) keptOwners.set(owner, ctx);
     ctx.waitUntil(
       (async () => {
         try {
           await work;
         } finally {
           kept.out -= 1;
+          if (owner !== undefined) keptOwners.delete(owner);
         }
       })(),
     );
   };
 }
 
-/** Whether reads the request keeps past its answer are still out (`heldBehind`). */
-export function keptReadsOut(ctx: ExecutionContext): boolean {
-  return (keptReads.get(ctx)?.out ?? 0) > 0;
+// A tier read already reserves room for its own native KV lookup. Every other kept read counts.
+export function keptReadsOut(ctx: ExecutionContext, owner?: AbortSignal): boolean {
+  const reserved = owner !== undefined && keptOwners.get(owner) === ctx ? 1 : 0;
+  return (keptReads.get(ctx)?.out ?? 0) > reserved;
 }
 
 /**

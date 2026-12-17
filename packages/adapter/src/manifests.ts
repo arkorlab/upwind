@@ -1,8 +1,10 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { runInNewContext } from 'node:vm';
+import { compileFunction, runInNewContext } from 'node:vm';
 
 import { buildPaths, type BuildPaths } from './build-paths.ts';
+import { evaluatesInFunction } from './patches/load-manifest.ts';
 
 /**
  * The files Next.js's route modules read from disk at request time, as `(name, contents)` pairs
@@ -44,26 +46,63 @@ async function walk(dir: string): Promise<string[]> {
 }
 
 /**
- * A client reference manifest is a script that assigns into `globalThis.__RSC_MANIFEST`. Next.js
- * evaluates it at request time with `node:vm`, in a fresh context that holds only
- * `process.env.NEXT_DEPLOYMENT_ID`, and reads the manifest back off that context. The adapter
- * runs the very same evaluation here, at build time, with the deployment id the Function will be
- * given, and ships the whole context as JSON: the patched loader assigns it into its own
- * context instead of evaluating (see `patches/load-manifest.ts`). Nothing about the script's
- * shape is assumed — Turbopack has more than one template — only that its result is JSON.
+ * How Next.js evaluates a client reference manifest at request time, which has changed once.
+ * Before 16.5, `runInNewContext`: the script runs in a fresh context that holds only
+ * `process.env.NEXT_DEPLOYMENT_ID`, and what Next.js reads back is that whole context, `process`
+ * included. From 16.5, `compileFunction`: the script is the body of a function whose `globalThis`
+ * is an empty object and whose `process` holds the deployment id alone, and what Next.js reads back
+ * is that object, with no `process` on it unless the script put one there.
  */
-export function evaluateManifestScript(source: string, deploymentId: string, file: string): string {
+export type ManifestEvaluation = 'compileFunction' | 'runInNewContext';
+
+const EVALUATOR = 'next/dist/server/load-manifest.external.js';
+
+/**
+ * Which of the two the Next.js this project installed does, read once a build off the same file,
+ * and by the same test, the `load-manifest` patch reads to choose its rewrite: what the build ships
+ * is then what the patched loader in the Function expects to assign.
+ */
+export async function manifestEvaluationOf(projectDir: string): Promise<ManifestEvaluation> {
+  const evaluator = createRequire(path.join(projectDir, 'package.json')).resolve(EVALUATOR);
+  return evaluatesInFunction(await readFile(evaluator, 'utf8'))
+    ? 'compileFunction'
+    : 'runInNewContext';
+}
+
+/**
+ * A client reference manifest is a script that assigns into `globalThis.__RSC_MANIFEST`. Next.js
+ * evaluates it at request time with `node:vm`, the way `evaluation` names, and reads the manifest
+ * back off what that evaluation returns. The adapter runs the very same evaluation here, at build
+ * time, with the deployment id the Function will be given, and ships what it returns as JSON: the
+ * patched loader takes it in place of evaluating (see `patches/load-manifest.ts`). Nothing about
+ * the script's shape is assumed — Turbopack has more than one template — only that its result is
+ * JSON.
+ */
+export function evaluateManifestScript(
+  source: string,
+  deploymentId: string,
+  file: string,
+  evaluation: ManifestEvaluation,
+): string {
   if (source.length === 0) {
     // What Next.js itself throws for an empty manifest (E328).
     throw new Error(`@stayingupwind/adapter: manifest file is empty: ${file}`);
   }
-  const contextObject: Record<string, unknown> = {
-    process: { env: { NEXT_DEPLOYMENT_ID: deploymentId } },
-  };
-  // eslint-disable-next-line sonarjs/code-eval -- the evaluation Next.js does at request time, done once here
-  runInNewContext(source, contextObject, { filename: file });
-  assertJson(contextObject, file, '');
-  return JSON.stringify(contextObject);
+  const environment = { env: { NEXT_DEPLOYMENT_ID: deploymentId } };
+  let evaluated: Record<string, unknown>;
+  if (evaluation === 'compileFunction') {
+    evaluated = {};
+    const run = compileFunction(source, ['globalThis', 'process'], {
+      filename: file,
+    }) as (manifestGlobal: Record<string, unknown>, nodeProcess: typeof environment) => void;
+    run(evaluated, environment);
+  } else {
+    evaluated = { process: environment };
+    // eslint-disable-next-line sonarjs/code-eval -- the evaluation Next.js does at request time, done once here
+    runInNewContext(source, evaluated, { filename: file });
+  }
+  assertJson(evaluated, file, '');
+  return JSON.stringify(evaluated);
 }
 
 const PLAIN_OBJECT = '[object Object]';
@@ -71,8 +110,9 @@ const PLAIN_OBJECT = '[object Object]';
 /**
  * Fail on anything JSON would drop or alter — `undefined`, a function, a symbol, a bigint, an
  * infinite number, a `Date`, a `Map`, a cycle — rather than ship a manifest that differs from
- * what Next.js would have read. Values come from another realm, so their prototypes cannot be
- * compared with this one's; the tag `Object.prototype.toString` gives is realm-independent.
+ * what Next.js would have read. Values from `runInNewContext` come from another realm, so their
+ * prototypes cannot be compared with this one's; the tag `Object.prototype.toString` gives is
+ * realm-independent.
  */
 function assertJson(value: unknown, file: string, at: string, seen = new Set<unknown>()): void {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
@@ -146,6 +186,7 @@ async function routeManifestModule(
   paths: BuildPaths,
   file: string,
   deploymentId: string,
+  evaluation: ManifestEvaluation,
 ): Promise<TextModule | undefined> {
   if (file.endsWith('react-loadable-manifest.json')) {
     return {
@@ -159,7 +200,7 @@ async function routeManifestModule(
     const source = await readFile(file, 'utf8');
     return {
       name,
-      contents: evaluateManifestScript(source, deploymentId, file),
+      contents: evaluateManifestScript(source, deploymentId, file, evaluation),
       routeFile: file,
     };
   }
@@ -168,13 +209,17 @@ async function routeManifestModule(
 
 /**
  * Everything under `distDir` a route module may `readFileSync`. `deploymentId` is what the
- * Function's `process.env.NEXT_DEPLOYMENT_ID` will be: the manifests are evaluated with it.
+ * Function's `process.env.NEXT_DEPLOYMENT_ID` will be: the manifests are evaluated with it, the way
+ * `evaluation` says the installed Next.js does (`manifestEvaluationOf`).
  */
 export async function collectManifests(
   projectDir: string,
   distDir: string,
   deploymentId: string,
+  // How the installed Next.js evaluates a manifest, asked of it here when the caller has not.
+  evaluation?: ManifestEvaluation,
 ): Promise<TextModule[]> {
+  const form = evaluation ?? (await manifestEvaluationOf(projectDir));
   const paths = buildPaths(projectDir, distDir);
   const files: string[] = [];
   const buildId = path.join(distDir, 'BUILD_ID');
@@ -193,7 +238,7 @@ export async function collectManifests(
     }
     const routeFiles = await walk(routeDir);
     for (const file of routeFiles) {
-      const module = await routeManifestModule(paths, file, deploymentId);
+      const module = await routeManifestModule(paths, file, deploymentId, form);
       if (module !== undefined) {
         modules.push(module);
       }

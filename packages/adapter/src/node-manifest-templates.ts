@@ -24,16 +24,17 @@ import {
   type NodeManifestPagesDefinition,
 } from './node-manifest-pages-definitions.ts';
 import type { NodeManifestTemplateHelperImport } from './node-manifest-template-helpers.ts';
+import { protectedTemplateImport, reviewedNextSource } from './node-manifest-template-release.ts';
 
 const MAX_TEMPLATE_BYTES = 131_072;
 const PAGE_TEMPLATE_SHA = '74447861b9e7809dbac55efc1cb6b6c6365b2f8ea290679c7493b8f08f56990a';
-const ROUTE_TEMPLATE_SHA = '01ee442c7e37226e4721aff08f74f95808ac9c83a277c6c7878104bfe2efc985';
 const PAGE_MODULE = 'dist/server/route-modules/pages/module.compiled.js';
 const ROUTE_MODULE = 'dist/server/route-modules/app-route/module.compiled.js';
 const PAGE_MODULE_SHA = 'b88d690f8f1f34d7458d6f7424dee20aab425252f62f2b60d15740ac0808037f';
 const ROUTE_MODULE_SHA = 'aeab4882c08e62a742aa67daa0d4a434b3330f389c38ffdf4262b6143c80b5ed';
 const API_MODULE = 'dist/server/route-modules/pages-api/module.compiled.js';
 const API_MODULE_SHA = '0203c76f81559286e5c80c7ef070fe7ceb325a0a7f13528e44e6b6acec208d36';
+// The Pages template is the same bytes in every release; the others are each release's own.
 const TEMPLATE_PROFILES = {
   pages: {
     module: PAGE_MODULE,
@@ -44,13 +45,13 @@ const TEMPLATE_PROFILES = {
   'app-route': {
     module: ROUTE_MODULE,
     moduleSha: ROUTE_MODULE_SHA,
-    templateSha: ROUTE_TEMPLATE_SHA,
+    templateSha: undefined,
     constructorName: 'AppRouteRouteModule',
   },
   'pages-api': {
     module: API_MODULE,
     moduleSha: API_MODULE_SHA,
-    templateSha: 'a1943f62ef5d5a7c0093c560600484bd3029c047bd72e83803e36171dc6d8ac0',
+    templateSha: undefined,
     constructorName: 'PagesAPIRouteModule',
   },
 } as const;
@@ -58,11 +59,6 @@ const PROTECTED_DEPENDENCIES: ReadonlyMap<string, string> = new Map([
   [
     'dist/server/request-meta.js',
     'd91bfe6253f61ada12eb73650589cee8e8cd3eb038c35e0550d242bb6c31803d',
-  ],
-  ['dist/server/route-kind.js', '4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea'],
-  [
-    'dist/server/route-modules/pages/pages-handler.js',
-    'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1',
   ],
   [API_MODULE, API_MODULE_SHA],
   [PAGE_MODULE, PAGE_MODULE_SHA],
@@ -126,12 +122,13 @@ async function templateOf(input: NodeManifestTemplateInput): Promise<Template> {
   const module = classes[0];
   if (module === undefined || classes.length !== 1) refuse('constructor identity');
   const root = module.root;
-  const file = await realpath(path.join(root, 'dist/build/templates', `${input.route.kind}.js`));
+  const relativeTemplate = `dist/build/templates/${input.route.kind}.js`;
+  const file = await realpath(path.join(root, relativeTemplate));
   if (beneath(root, file) === undefined) refuse('template source path');
   const info = await stat(file);
   if (!info.isFile() || info.size > MAX_TEMPLATE_BYTES) refuse('template source bounds');
   const bytes = await readFile(file);
-  const expectedTemplate = profile.templateSha;
+  const expectedTemplate = reviewedNextSource(relativeTemplate, root, profile.templateSha);
   if (bytes.length !== info.size || digest(bytes) !== expectedTemplate)
     refuse('template source identity');
   return { file, root, code: bytes.toString('utf8') };
@@ -175,7 +172,7 @@ function canonicalNextImport(
       refuse('constructor profile');
     return `next:${constructor.module}`;
   }
-  const expected = PROTECTED_DEPENDENCIES.get(relative);
+  const expected = protectedTemplateImport(relative, context.template.root, PROTECTED_DEPENDENCIES);
   if (expected !== undefined && sha256 !== expected && !context.expected)
     refuse('changed protected dependency');
   return `next:${relative}`;

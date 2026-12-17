@@ -4,6 +4,13 @@ import path from 'node:path';
 import { sha256Hex } from '@stayingupwind/core/artifact';
 import type { BlobRef } from '@stayingupwind/core/bundle';
 
+const BLOB_MODULE_PREFIX = 'blobs/';
+
+/** Module name a blob is shipped under; the runtime reads it back at `/bundle/blobs/<sha256>`. */
+export function blobModuleName(sha256: string): string {
+  return `${BLOB_MODULE_PREFIX}${sha256}`;
+}
+
 /**
  * Content-addressed files under `<outDir>/blobs/<sha256>`. Writing the same bytes twice costs one
  * hash and no second write, so a shell that several routes share is stored once. The bytes are

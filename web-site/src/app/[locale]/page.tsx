@@ -76,7 +76,7 @@ function Hero({ copy }: { readonly copy: Copy }): ReactNode {
   return (
     <section className="pt-14 sm:pt-20">
       <h1 className="tracking-tight">
-        <span className="block font-mono text-sm font-semibold">upwind</span>
+        <span className="block font-mono text-sm font-semibold">Upwind</span>
         <span className="mt-5 block text-3xl/[1.15] font-semibold text-balance sm:text-4xl/[1.1]">
           {copy.hero.tagline}
         </span>
@@ -275,7 +275,7 @@ export default async function Home(props: {
         <Packages copy={copy} />
         <Status copy={copy} />
       </main>
-      <SiteFooter copy={copy} />
+      <SiteFooter locale={locale} copy={copy} />
     </>
   );
 }

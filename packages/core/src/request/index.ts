@@ -1,9 +1,13 @@
 export { acceptsHtml, negotiateContentEncoding } from './accept.ts';
 export { hasRouteBodyControlHeader } from './route-bodies.ts';
 export {
+  anyBypassHolds,
   bypassForHolds,
   compiledBoundedHtmlLimitedBots,
+  defersMetadata,
+  isNextOwnList,
   judgesHtmlLimitedBots,
+  judgesHtmlLimitedBotsPattern,
   MAX_TESTED_USER_AGENT_LENGTH,
   NEXT_HTML_LIMITED_BOTS,
   passesOnEveryAgent,
@@ -36,7 +40,7 @@ export {
   removeSharedCacheOverrides,
   unsharedUnlessPublic,
 } from './cache-control.ts';
-export { anyConditionHolds } from './conditions.ts';
+export { anyConditionHolds, wholeValuePattern } from './conditions.ts';
 export { listsTag } from './entity-tags.ts';
 export { httpDateMs } from './http-date.ts';
 export {

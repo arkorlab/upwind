@@ -55,7 +55,7 @@ export interface NodeManifestRuntimeCohort {
   /** Owned callers only; these are not protected route or normalization terminals. */
   readonly boots: readonly BootIdentity[];
   readonly lookupEdges: readonly LookupEdge[];
-  /** Whether every runtime installs a chunk's leading strict factory table (16.4.3's). */
+  /** Whether every runtime installs a chunk's leading strict factory table (16.4.3's, 16.5.0's). */
   readonly strictFactoryTables: boolean;
 }
 const CERTIFIED = new WeakSet<NodeManifestRuntimeCohort>();
@@ -176,9 +176,9 @@ function installedTables(graph: NodeManifestTurbopackBootGraph): readonly string
 }
 
 /**
- * Beside a runtime that installs no strict factory table (16.4.4's), no table it installs leads
- * with one: only the chunks its graphs install, never a lookup-only chunk or another CommonJS
- * source that looks like one.
+ * Beside a runtime that installs no strict factory table (16.4.4's to 16.4.6's), no table it
+ * installs leads with one: only the chunks its graphs install, never a lookup-only chunk or another
+ * CommonJS source that looks like one.
  */
 function flatTables(
   strict: boolean,

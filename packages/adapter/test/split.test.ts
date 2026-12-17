@@ -12,7 +12,7 @@ import {
   carriesBlob,
   checkSplitOptions,
   everyFunction,
-  isolateGoRoutes,
+  isolateWasmRoutes,
   manifestsOf,
   placedEntrypoints,
   placementsOf,
@@ -55,13 +55,14 @@ function blob(routes: string[]): ShippedBlob {
 }
 
 describe('the budgets a build splits on', () => {
-  it('isolates Go on capable hosts before size-budget opt-in and respects a project opt-out', () => {
+  it('isolates Go and Rust on capable hosts before size-budget opt-in and respects a project opt-out', () => {
     const host = { split: { ...HOST, projects: 'opted-in' as const } };
 
-    expect(isolateGoRoutes(host, undefined)).toBe(true);
-    expect(isolateGoRoutes(host, false)).toBe(false);
-    expect(isolateGoRoutes({ splitRouting: true }, undefined)).toBe(true);
-    expect(isolateGoRoutes(undefined, true)).toBe(false);
+    expect(isolateWasmRoutes(host, undefined)).toBe(true);
+    expect(isolateWasmRoutes(host, true)).toBe(true);
+    expect(isolateWasmRoutes(host, false)).toBe(false);
+    expect(isolateWasmRoutes({ splitRouting: true }, undefined)).toBe(true);
+    expect(isolateWasmRoutes(undefined, true)).toBe(false);
   });
 
   it('are none where the host offers no split, whatever the project asks', () => {

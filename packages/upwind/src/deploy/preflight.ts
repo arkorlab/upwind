@@ -48,6 +48,11 @@ export function workerCliFunction(spec: FunctionSpec): WorkerFunctionSpec {
 }
 
 export function assertWorkerCliBundle(bundle: DeploymentBundle): void {
+  if (bundle.functions.python !== undefined) {
+    throw new Error(
+      'Python Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.',
+    );
+  }
   for (const [, spec] of appFunctions(bundle)) workerCliFunction(spec);
 }
 

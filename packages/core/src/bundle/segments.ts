@@ -1,5 +1,6 @@
 import { namesPagesDataPrefix } from '../manifest/pages-data-prefix.ts';
 import { mayHoldForDocument } from '../request/conditions.ts';
+import { primaryPrerenders } from './documents.ts';
 import { pagesDataPathnameUnder } from './pages-data.ts';
 import { BuildPatternBudget } from './pattern-budget.ts';
 import type { BuildPatternMatcher } from './pattern-matcher.ts';
@@ -8,7 +9,6 @@ import {
   beforeFilesPhases,
   edgeServablePrerenders,
   headerPhases,
-  primaryPrerenders,
   reproducesDynamicRouting,
   type ServableOptions,
 } from './serving.ts';

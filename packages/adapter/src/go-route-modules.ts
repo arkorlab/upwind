@@ -11,6 +11,8 @@ import {
   type GoRouteSource,
 } from './go-routes/compiler.ts';
 import { adapterRoot } from './native/adapter-root.ts';
+import { compiledRustSourcePages } from './rust-routes/compiled-pages.ts';
+import { withWebpackRustAssets } from './rust-routes/webpack-assets.ts';
 
 interface GoInputs {
   readonly routes: readonly GoRouteSource[];
@@ -90,13 +92,14 @@ export async function collectWorkerEntrypoints(
   ctx: BuildContext,
   outputs: BuildContext['outputs'],
   outDir: string,
+  bundler?: 'webpack' | 'turbopack',
 ): Promise<ReturnType<typeof collectEntrypoints> & { goRoutes?: true; goProxy?: GoProxyModule }> {
   const middleware = outputs.middleware;
   let goProxy: GoProxyModule | undefined;
   if (middleware?.runtime === 'go') {
-    if (!['16.5.0', '16.5.0-rc.5', '16.5.0-rc.6'].includes(ctx.nextVersion)) {
+    if (!['16.5.0', '16.5.0-rc.5', '16.5.0-rc.6', '16.5.1', '16.5.2'].includes(ctx.nextVersion)) {
       throw new Error(
-        `@stayingupwind/adapter: Go Proxy requires Next.js 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found ${ctx.nextVersion}`,
+        `@stayingupwind/adapter: Go Proxy requires Next.js 16.5.2, 16.5.1, 16.5.0, 16.5.0-rc.6, or 16.5.0-rc.5; found ${ctx.nextVersion}`,
       );
     }
     const built = await buildGoModules({ routes: [], proxy: middleware }, ctx, outDir);
@@ -111,7 +114,7 @@ export async function collectWorkerEntrypoints(
   const routes = outputs.appRoutes.filter(
     (route): route is GoRouteOutput => route.runtime === 'go',
   );
-  if (goProxy === undefined && routes.length === 0) return collectEntrypoints(outputs);
+  const rust = await compiledRustSourcePages(ctx.distDir, outputs.appRoutes, bundler);
   const app =
     routes.length === 0
       ? undefined
@@ -120,8 +123,11 @@ export async function collectWorkerEntrypoints(
           ctx,
           outDir,
         );
+  const collected = collectEntrypoints(outputs, app?.entries, rust);
   return {
-    ...collectEntrypoints(outputs, app?.entries),
+    ...(bundler === 'webpack' && rust.size > 0
+      ? withWebpackRustAssets(collected, ctx.distDir)
+      : collected),
     ...(app !== undefined && { goRoutes: true }),
     ...(goProxy !== undefined && { goProxy }),
   };

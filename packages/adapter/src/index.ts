@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -14,25 +14,23 @@ import {
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
-import { SECURITY_RELEASE_URL, securityFloorOf } from '@stayingupwind/core/next';
 import type { AdapterOutput, NextAdapter } from 'next';
 
-import {
-  type AppFunctions,
-  appFunctionsOf,
-  type FunctionsContext,
-  reportSplit,
-} from './app-functions.ts';
+import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
   type BuildConfig,
   configureBuildSourceMaps,
+  refusePublicBuild,
   renderInOneProcessForStorage,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
+import { bundleFunctions } from './bundle-functions.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
+import { declaredCapabilities } from './capabilities.ts';
+import { checkedHostModules } from './class-instrumentation.ts';
 import {
   type BuildContext,
   bundleRouting,
@@ -43,6 +41,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from './collect.ts';
+import { externalizeDatabaseDrivers } from './database-pools.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
   checkedEdgeInstrumentationModules,
@@ -51,9 +50,8 @@ import {
 import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
-import { exists } from './fs.ts';
 import { dependencyRecord } from './function-report.ts';
-import { type BuiltFunction, middlewareManifest } from './function.ts';
+import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
 import {
   buildPlacedMiddleware,
@@ -69,16 +67,23 @@ import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
+import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
+import { configureRustRoutes } from './rust-routes/development.ts';
+import { rustStatusFilesOf } from './rust-routes/status-files.ts';
+import { securityNotice } from './security-notice.ts';
+import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import {
   buildSplitBudget,
   checkSplitOptions,
   type FunctionRoutingOptions,
-  isolateGoRoutes,
+  isolateWasmRoutes,
 } from './split.ts';
+import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type TracedFile, tracedFiles } from './traced-files.ts';
+import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
   buildWorkflowFunction,
@@ -151,20 +156,6 @@ function filesRead(
   };
 }
 
-/**
- * Which bundler built the server is only of interest where the Function carries the server's
- * code; a static export carries none, so the check that would refuse a webpack build is the wrong
- * question to ask of one.
- */
-async function refuseOtherBundlers(distDir: string, exported: boolean): Promise<void> {
-  const runtimeChunk = path.join(distDir, 'server', 'chunks', 'ssr', '[turbopack]_runtime.js');
-  if (!exported && !(await exists(runtimeChunk))) {
-    throw new Error(
-      '@stayingupwind/adapter: only Turbopack builds are supported (no server runtime chunk found)',
-    );
-  }
-}
-
 /** The build's own directory, emptied: what this build writes is all that is ever in it. */
 async function emptyOutDir(projectDir: string): Promise<string> {
   const outDir = path.join(projectDir, OUT_DIR_NAME);
@@ -177,6 +168,7 @@ async function onBuildComplete(
   ctx: BuildContext,
   options: AdapterOptions,
   edgeHosts: readonly string[],
+  botPrerenders: boolean,
 ): Promise<void> {
   const exported = isStaticExport(ctx.config);
   if (!exported) {
@@ -192,7 +184,7 @@ async function onBuildComplete(
   const blobs = new BlobStore(outDir);
   await blobs.init();
 
-  await refuseOtherBundlers(ctx.distDir, exported);
+  const bundler = await serverBundler(ctx.distDir, exported);
   // The Workflow SDK's flow route, when the project uses the SDK: built into a Function of its own,
   // and nowhere else (`workflow-function.ts`).
   const workflow = await workflowBuildOf(ctx, {
@@ -212,8 +204,11 @@ async function onBuildComplete(
   // has no route module in the Function, and the middleware Function has none either, so nothing
   // there would ever read one: shipping them would be bytes in a Function that never opens them.
   const manifests = exported ? [] : await collectManifests(ctx.projectDir, ctx.distDir, id);
-  const collected = await collectWorkerEntrypoints(ctx, workflow.outputs, outDir);
+  const collected = await collectWorkerEntrypoints(ctx, workflow.outputs, outDir, bundler);
   const { entrypoints, sourcePages, edgeEntries } = collected;
+  // The project's Python Functions, which a host runs beside the app Functions: their routes are
+  // no module of an app Function's, so they join the manifest's and nothing the Functions build.
+  const python = await pythonBuildOf(ctx, { outDir, exported, blobs });
   const { prerenders, ...pageBodies } = await collectPageBodies({
     outputs: ctx.outputs,
     blobs,
@@ -232,11 +227,16 @@ async function onBuildComplete(
   // What came through the build's `runAfterProductionCompile`, for every part of this build that
   // looks for a chunk's map (`kept-maps.ts`).
   const keptMaps = carriesMaps(options.sourceMaps) ? await readKeptMaps(ctx.distDir) : undefined;
-  const { files: staticFiles, sourceMaps: clientMaps } = await collectStaticFiles(
+  const { files: allFiles, sourceMaps: clientMaps } = await collectStaticFiles(
     ctx,
     blobs,
     carriesMaps(options.sourceMaps),
     keptMaps,
+  );
+  const { staticFiles, rustStatusFiles, fallbackFiles } = rustStatusFilesOf(
+    entrypoints,
+    allFiles,
+    ctx.config.basePath,
   );
   const middleware = middlewareOutput(ctx.outputs);
   const hasGoProxy = middleware?.runtime === 'go';
@@ -274,10 +274,10 @@ async function onBuildComplete(
     deploymentId: id,
     nextVersion: ctx.nextVersion,
     buildId: ctx.buildId,
-    config: bundleConfig(ctx.config, await imagesConfig(ctx)),
+    config: bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders),
     routing,
     ...(bypassToken !== undefined && { bypassToken }),
-    entrypoints,
+    entrypoints: withPythonRoutes(entrypoints, python, { prerenders, files: allFiles }),
     ...middlewareFields(middleware, matchers, placement),
     prerenders,
     // What it carries, and what a rewrite may land on that it reads from the host instead.
@@ -302,6 +302,7 @@ async function onBuildComplete(
   });
   const context: FunctionsContext = {
     ctx,
+    bundler,
     outDir,
     blobs,
     cacheHostModule: options.cacheHostModule,
@@ -313,12 +314,14 @@ async function onBuildComplete(
     cacheHandlers,
     middleware: placement.app,
     hasGoProxy,
+    pythonRoutes: python !== undefined,
     ...collected,
-    isolateGoRoutes: isolateGoRoutes(options.functions, projectConfig.split),
+    isolateWasmRoutes: isolateWasmRoutes(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,
-    staticBlobs: await staticBlobsOf(shippedStatic, outDir),
+    rustStatusFiles,
+    staticBlobs: await staticBlobsOf([...shippedStatic, ...fallbackFiles], outDir),
     files,
     workflowSdk: workflow.flow !== undefined,
     previewData: ctx.outputs.pages.length > 0 || ctx.outputs.pagesApi.length > 0,
@@ -394,7 +397,7 @@ async function onBuildComplete(
     // a bundle without them is a bundle without the field rather than one with an empty list.
     ...(sourceMaps.length > 0 && { sourceMaps }),
     functions: {
-      ...bundleFunctions(functions.built, placedMiddleware.middleware),
+      ...bundleFunctions(functions.built, placedMiddleware.middleware, python),
       ...placedMiddleware.guestFunction,
       ...workflowParts.functions,
       ...objects.functions,
@@ -427,45 +430,6 @@ async function onBuildComplete(
 }
 
 /**
- * The blobs of the files a Function answers itself (`travelsWithFunction`), once each, in the order
- * the files come in. Every app Function carries all of them — including one that is a prerendered
- * body byte for byte, which a Function holding none of that body's routes would otherwise lack; each
- * Function carries a digest once (`distinct`).
- */
-async function staticBlobsOf(
-  files: readonly { readonly blob: { readonly sha256: string } }[],
-  outDir: string,
-): Promise<{ sha256: string; bytes: Uint8Array }[]> {
-  const blobs = new Map<string, { sha256: string; bytes: Uint8Array }>();
-  for (const { blob } of files) {
-    if (blobs.has(blob.sha256)) {
-      continue;
-    }
-    const bytes = await readFile(path.join(outDir, 'blobs', blob.sha256));
-    blobs.set(blob.sha256, { sha256: blob.sha256, bytes: new Uint8Array(bytes) });
-  }
-  return [...blobs.values()];
-}
-
-/** The bundle's Functions: the first app Function, the middleware's, and the rest of a split. */
-function bundleFunctions(
-  built: AppFunctions<unknown>['built'],
-  middleware: BuiltFunction | undefined,
-): DeploymentBundle['functions'] {
-  const [first, ...rest] = built;
-  if (first === undefined) {
-    throw new Error('@stayingupwind/adapter: the build made no app Function');
-  }
-  return {
-    app: first.built.spec,
-    ...(middleware !== undefined && { middleware: middleware.spec }),
-    ...(rest.length > 0 && {
-      split: Object.fromEntries(rest.map((each) => [each.name, each.built.spec])),
-    }),
-  };
-}
-
-/**
  * What a reader of the build is told once it is written, rather than in the middle of it.
  *
  * A page on the edge runtime renders with no postponed state, so nothing of it can be served ahead
@@ -480,9 +444,8 @@ function bundleFunctions(
  * And a Next.js older than the newest release that carried security fixes (`SECURITY_FLOOR`, or
  * `SECURITY_CANARY_FLOOR` for a canary numbered past it; `@stayingupwind/core/next`) is said here
  * rather than refused, because the range this adapter
- * supports is a claim about what its rewrites still find and not a judgement about advisories. A
- * static export is the one build this says nothing to: it carries no Next.js server code for a fix
- * inside Next.js to be missing from.
+ * supports is a claim about what its rewrites still find and not a judgement about advisories
+ * (`securityNotice`).
  */
 function reportWhatTravels(
   bundle: DeploymentBundle,
@@ -503,11 +466,9 @@ function reportWhatTravels(
       `@stayingupwind/adapter: Next.js ${nextVersion} does not classify its prerenders, which Next.js 16.3 is the first to do. This deployment's ${String(bundle.prerenders.length)} prerenders are read as their outputs describe them instead; \`/_next/static/immutable/*\` is off, since 16.2 does not offer it.`,
     );
   }
-  const floor = exported ? undefined : securityFloorOf(nextVersion);
-  if (floor !== undefined) {
-    console.warn(
-      `@stayingupwind/adapter: Next.js ${nextVersion} is older than ${floor.version}, the first ${floor.canary ? 'canary' : 'release'} with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: how it keys what \`use cache\` stores, and what its Edge adapter and Node response writer leave on an answer, travel into the Function, and nothing here stands in for them. Upgrade and build again — ${SECURITY_RELEASE_URL}`,
-    );
+  const notice = securityNotice(nextVersion, exported);
+  if (notice !== undefined) {
+    console.warn(notice);
   }
 }
 
@@ -588,12 +549,18 @@ export interface AdapterOptions {
    * build lays its app Functions out with every body in them, as if the option were unset — and
    * a build within the size limit (`MAX_FUNCTION_BYTES`) is then exactly that build: the same
    * modules, the same runtime, no body left to the reader. Only when one of them is past the limit
-   * are they laid out again from the same `next build` output, with the range applied as the
-   * default `'always'` applies it to every build, and audited again: a build that is still past
-   * the limit fails as it would have without the option. The build log says how many bodies, and
-   * how many bytes, were left out. A split (`functions.split`) that brings every Function under
-   * the limit leaves the bodies where they are. The host module is required here as well, since
-   * which builds will need its reader is only known once each has been weighed.
+   * are they laid out again from the same `next build` output, without the largest bodies in the
+   * range: as many as it takes for every Function to fit, and the rest of the range is shipped. They
+   * are audited again, and a build that the whole range does not bring under the limit fails as it
+   * would have without the option. The build log says how many bodies, and how many bytes, were left
+   * out. A split (`functions.split`) that brings every Function under the limit leaves the bodies
+   * where they are. The host module is required here as well, since which builds will need its reader
+   * is only known once each has been weighed.
+   *
+   * A host that takes a Function only at less than that limit names its own in `limitBytes`, and
+   * bodies are left out until every Function fits that instead. It never fails a build the size
+   * limit does not: where the range is not enough for it, the Functions are built without what
+   * helps, and the host judges them. `functions.split.maxMiB` may not be more than it.
    */
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies | undefined;
   /**
@@ -622,6 +589,24 @@ export interface AdapterOptions {
    * or registration shape is refused rather than silently omitting the project's hook.
    */
   readonly edgeInstrumentationModules?: readonly string[] | undefined;
+  /**
+   * Modules of the host's own, as absolute paths, evaluated in every class Worker — each
+   * `durableObjects` and `cloudflareWorkflows` registration's — before the class module is.
+   *
+   * A class Worker carries the class's code alone, with no instrumentation hook of Next.js's to
+   * compose with, so this is a contract of its own (`class-instrumentation.ts`): a module may export
+   * `register(info)`, which is called synchronously, once per isolate, as the Worker's modules are
+   * evaluated and before the class is defined, with `{ kind, name, env }` — `'durable-object'` or
+   * `'cloudflare-workflow'`, the registration's name, and the Worker's `env` as `cloudflare:workers`
+   * exports it. Nothing else is passed; a module that needs more imports `cloudflare:workers` itself,
+   * which the class bundle leaves to workerd. A `register` that throws is logged and the class is
+   * defined as it would have been; a module that throws as it is evaluated is not caught.
+   *
+   * Explicitly opted into: `instrumentationModules` are Node.js hooks of Next.js's, and are never
+   * bundled into a class Worker. Left out or empty, every class Worker is byte for byte what it was.
+   */
+  // eslint-disable-next-line unicorn/no-keyword-prefix -- The option's public name, as `className` is a registration's.
+  readonly classInstrumentationModules?: readonly string[] | undefined;
   /**
    * A module of the host's own, as source, run in the browser before React hydrates.
    *
@@ -670,7 +655,7 @@ export interface AdapterOptions {
   /**
    * How the application's routes are spread across app Functions.
    *
-   * A host with split routing places a mixed application's Go routes in a dedicated Worker.
+   * A host with split routing places a mixed application's Rust and Go routes in separate Workers.
    * `split` additionally lets a large application run as several Workers by size: the build makes
    * the one Function and weighs it, and when it is past `maxMiB` — or its code is past
    * `maxCodeMiB`, which is what a Function's start is spent compiling — it plans the routes into as
@@ -739,14 +724,27 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       '@stayingupwind/adapter: the node target uses its persistent local cache; remove cacheHostModule or select the cloudflare target',
     );
   }
-  checkSplitOptions(options.functions?.split);
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
+  checkSplitOptions(options.functions?.split, options.unshippedPrerenderBodies?.limitBytes);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
+  // Refused here, before any build runs, rather than once the class Workers are bundled.
+  checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
+  // What `getCapabilities` answered, for `onBuildComplete` to hold the build's outputs to.
+  const capabilities = declaredCapabilities();
   return {
     name: 'upwind',
+    // Asked once by Next.js 16.5, after `modifyConfig` and before it writes the outputs, and read
+    // only as it returns: an answer that is a promise says nothing. A release before it never asks.
+    // `supportsPrerenderMethodBypass` has an App Router page's prerender bypassed on `POST` in place
+    // of a Server Action's header and a multipart body, a condition the bundle leaves out
+    // (`carriedBypassFor`): no prerender is served to anything but a read, on either target.
+    // `supportsHtmlLimitedBotPrerenders` has the list's user-agent condition left out instead, where
+    // the edge and the runtime can judge the list themselves (`servesBotsFromPrerenders`).
+    getCapabilities: ({ config }) => capabilities.declare(config),
     async modifyConfig(config, context) {
       const { phase } = context;
       const projectDir = projectDirOf(context);
+      await configureRustRoutes(config, phase, projectDir);
       if (phase === 'phase-development-server') {
         // `/__upwind` belongs to `upwind dev`, which is in front of this server. See `dev-prefix.ts`
         // for why a front door that already holds the path still wants the reservation, and why
@@ -761,6 +759,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           config.rewrites = reserved;
         }
       } else if (phase === 'phase-production-build') {
+        refusePublicBuild(config, projectDir);
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
@@ -771,9 +770,14 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // `immutableByBuild`).
         config.supportsImmutableAssets = true;
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
-        if (target === 'cloudflare') renderInOneProcessForStorage(config);
+        if (target === 'cloudflare') {
+          checkCustomWebpackChunks(config);
+          renderInOneProcessForStorage(config);
+        }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
+        // postgres.js reaches the Function's bundler, which serves its clients per request.
+        if (target === 'cloudflare') externalizeDatabaseDrivers(config);
         configureBuildSourceMaps(config, options.sourceMaps);
         if (options.clientInstrumentationSource !== undefined) {
           await injectClientInstrumentation(
@@ -786,12 +790,14 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       return config;
     },
     async onBuildComplete(ctx) {
+      const botPrerenders = capabilities.botPrerendersOf(ctx);
       if (target === 'node') {
+        await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');
-        await emitNativeDeployment(ctx, options);
+        await emitNativeDeployment(ctx, { ...options, botPrerenders });
         return;
       }
-      await onBuildComplete(ctx, options, edgeHosts);
+      await onBuildComplete(ctx, options, edgeHosts, botPrerenders);
     },
   };
 }

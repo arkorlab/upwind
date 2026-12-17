@@ -114,7 +114,9 @@ export async function create(request: CreateRequest): Promise<void> {
     await install(manager, target);
     if (request.agentsMd) {
       // The Next.js that just arrived may word its agent rules differently from the one this release
-      // was built against, and it is the one the project will run (`agents.ts`).
+      // was built against, and from 16.5 keeps the upgrade-reminder block beside them, which this
+      // release's text does not carry. It is the one the project will run, so it writes both
+      // (`agents.ts`).
       const asked = await refreshAgentRules(target);
       if (!asked) {
         // Said rather than swallowed, because the commonest reason is a whole package manager — a
@@ -126,9 +128,8 @@ export async function create(request: CreateRequest): Promise<void> {
           "AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's",
         );
         console.log(
-          'Next.js could not be reached to write its own. The first `upwind dev` a coding agent runs',
+          'Next.js could not be reached to write its own. The first `upwind dev` brings it up to date.',
         );
-        console.log('brings it up to date.');
       }
     }
   }

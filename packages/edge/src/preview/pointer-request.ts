@@ -14,6 +14,7 @@ import type { HostCredentials } from '@stayingupwind/host/credentials';
 import type { EdgePointer } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from '../bindings.ts';
+import { discardUnclaimedRecord } from '../cache/document-record-prefetch.ts';
 import { classificationReadsCredentials } from '../classification-credentials.ts';
 import type { EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
@@ -157,6 +158,7 @@ export interface PointerRequest {
   readonly pointer: EdgePointer;
   /** Optional local copy for the deployment the host has admitted this request to. */
   readonly manifestCopy?: ManifestCopy | undefined;
+  readonly documentRecordHint?: RoutingInput['documentRecordHint'];
   /** The host's native handler entry, for cumulative document timings (`RequestTimings`). */
   readonly requestStartedAt?: number | undefined;
   /** How long the pointer's lookup took (`RequestTimings`). */
@@ -180,6 +182,14 @@ export async function servePointerRequest(
   reads?: PointerReads,
 ): Promise<Response> {
   const { request, url, env, ctx, runtime, host, pointer } = input;
+  let documentRecordHint = input.documentRecordHint;
+  if (
+    documentRecordHint !== undefined &&
+    (url.search !== '' || pointer.hasGates === true || pointer.requiresGate === true)
+  ) {
+    discardUnclaimedRecord(documentRecordHint);
+    documentRecordHint = undefined;
+  }
   const manifestStarted = runtime.now();
   const { policyLookup, manifestLookup } = reads ?? startReads(input);
   const answeredPolicy = (async () => {
@@ -259,6 +269,7 @@ export async function servePointerRequest(
     state,
     timings,
     servedAgain: input.servedAgain,
+    documentRecordHint,
     observePassthrough: input.observePassthrough,
   };
   const routing: DeferredRoutingInput = {

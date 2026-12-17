@@ -11,9 +11,12 @@ export function sourceInput(input: RoutedInput, source: Request): RoutedInput {
     ...input,
     request: source,
     initURL: source.url,
+    metadataWithheld: undefined,
     middlewareRan: undefined,
     middlewareHeaders: undefined,
     askedHeaders: undefined,
+    bodySplit: undefined,
+    handedOffBodyLength: undefined,
     rewriteStatus: undefined,
     routingHeaders: undefined,
   };

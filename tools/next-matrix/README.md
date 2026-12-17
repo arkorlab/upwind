@@ -8,8 +8,14 @@ appears in `.arkor/dependencies.json`, and the outputs that fixture exists to pr
 
 The external-output fixture also starts the built Function in Miniflare and requests its dynamic
 App Router page. Its client component requires the carried client-reference manifest, so this
-checks the lazy entry, bundled code and VFS mount together. Pull-request CI runs this one fixture
-with the installed Next.js version; the full version matrix remains separate.
+checks the lazy entry, bundled code and VFS mount together.
+
+The `next-webpack` fixture builds with `next build --webpack`. Miniflare requests a Pages SSR page,
+an App Router handler and a Pages API handler that each load a lazy server chunk, and a PPR page.
+Two visitors receive the build's shell bytes followed by HTML containing their own request header.
+During the first request, the dynamic component waits for a fetch that the test intercepts.
+The test reads the complete shell from the response stream before letting the fetch return.
+Pull-request CI runs both fixtures with the installed Next.js version.
 
 The instrumentation fixtures compile Edge middleware, an Edge route and a Node route with host
 hooks, both with and without the project's own hook. Miniflare verifies awaited, once-only

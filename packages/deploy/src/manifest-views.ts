@@ -152,9 +152,13 @@ function projectedManifest(
     changed ||= next !== route;
     routes[key] = next;
   }
-  if (routerView(kind) && manifest.documentRewriteHint !== undefined) {
+  if (
+    routerView(kind) &&
+    (manifest.documentRewriteHint !== undefined || manifest.documentRewriteHints !== undefined)
+  ) {
     const projected = { ...manifest, routes };
     delete projected.documentRewriteHint;
+    delete projected.documentRewriteHints;
     return projected;
   }
   return changed ? { ...manifest, routes } : undefined;

@@ -13,7 +13,8 @@ const installed: { buffer: Record<string, unknown> | undefined } = { buffer: und
 
 /** Trusted pre-app setup only. Never replace a supplied export or accept a changed installation. */
 export function initializeNodeSlowBuffer(buffer: Record<string, unknown>): void {
-  if (process.versions.node !== '26.13.0' && process.versions.node !== '26.13.1') return;
+  const version = process.versions.node;
+  if (version !== '26.13.0' && version !== '26.13.1' && version !== '26.15.0') return;
   const descriptor = Object.getOwnPropertyDescriptor(buffer, 'SlowBuffer');
   if (installed.buffer === buffer) {
     if (

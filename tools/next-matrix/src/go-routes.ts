@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { get, type IncomingMessage } from 'node:http';
-import { connect } from 'node:net';
 import path from 'node:path';
 import { buffer } from 'node:stream/consumers';
-import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 
 import { type DeploymentBundle, PRIMARY_FUNCTION } from '@stayingupwind/core/bundle';
@@ -13,6 +11,7 @@ import { logLines } from './failure-log.ts';
 import { functionWorker } from './function-worker.ts';
 import { verifyGoMultipart } from './go-routes-multipart.ts';
 import { withNativeGoApp } from './go-routes-native.ts';
+import { cancellationLogged, disconnectAfterFlush } from './stream-cancellation.ts';
 import { workerSpec } from './worker-function.ts';
 
 const OK = 200;
@@ -21,8 +20,7 @@ const NO_CONTENT = 204;
 const METHOD_NOT_ALLOWED = 405;
 const NOT_FOUND = 404;
 const TIMEOUT_MS = 15_000;
-const LOG_POLL_MS = 25;
-const CANCEL_TIMEOUT_MS = 5000;
+const CANCEL_MARKER = 'go-stream-observed-cancellation';
 const MAX_BYTE = 255;
 const PAYLOAD = Uint8Array.of(0, MAX_BYTE, 1, 2);
 const PLAIN = '/api/plain';
@@ -52,33 +50,6 @@ async function verifyGzip(origin: URL, pathname: string): Promise<void> {
   assert.equal(response.headers['content-encoding'], 'gzip', pathname);
   const compressed = await buffer(response);
   assert.equal(gunzipSync(compressed).toString(), 'first\nlast\n', pathname);
-}
-
-/** A TCP reset after a flush is an unambiguous disconnect. A FIN can be a client half-close. */
-async function disconnectAfterFlush(origin: URL): Promise<void> {
-  const socket = connect({
-    host: origin.hostname,
-    port: Number(origin.port),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  socket.write(
-    `GET ${PREFIX}/api/stream?cancel=1 HTTP/1.1\r\nHost: ${origin.host}\r\nAccept-Encoding: identity\r\n\r\n`,
-  );
-  socket.setEncoding('utf8');
-  let received = '';
-  try {
-    for await (const chunk of socket) {
-      received += String(chunk);
-      if (!received.includes('first\n')) continue;
-      assert.match(received, /^HTTP\/1\.1 200 /u);
-      assert.ok(!received.includes('cancellation timeout'));
-      socket.resetAndDestroy();
-      return;
-    }
-    assert.fail('Go stream ended before its first flush');
-  } finally {
-    socket.destroy();
-  }
 }
 
 function item(id: string, pathname: string, query: string, origin: URL) {
@@ -229,18 +200,10 @@ export async function singleGoRoutesHold(
     const origin = await runtime.unsafeGetDirectURL('go-routes');
     await verify(origin);
     await verifyHeaderBytes(origin);
-    await cancellationLogged(log.lines);
+    await cancellationLogged(log.lines, CANCEL_MARKER);
     return [];
   } finally {
     await runtime.dispose();
-  }
-}
-
-async function cancellationLogged(lines: readonly string[]): Promise<void> {
-  const until = Date.now() + CANCEL_TIMEOUT_MS;
-  while (lines.every((line) => !line.includes('go-stream-observed-cancellation'))) {
-    assert.ok(Date.now() < until, 'Go did not observe cancellation of the response stream');
-    await delay(LOG_POLL_MS);
   }
 }
 
@@ -290,7 +253,7 @@ export async function goRoutesHold(
       true,
     );
     assert.equal(await handedOff.text(), 'hello');
-    await cancellationLogged(lines);
+    await cancellationLogged(lines, CANCEL_MARKER);
     return [];
   } finally {
     await stack.dispose();

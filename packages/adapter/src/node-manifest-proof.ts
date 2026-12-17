@@ -33,7 +33,21 @@ const MAX_PACKAGE_BYTES = 65_536;
 const STATEMENTS_WITH_DEPLOYMENT_SUFFIX = 3;
 const MANIFEST_SUFFIX = '_client-reference-manifest.js';
 const EVALUATOR = 'dist/server/load-manifest.external.js';
-const EVALUATOR_SHA = '6e88909558245f1e1e95d97de869a9210f58995e4e19fdba62c25adf8e43d826';
+type VmOperation = 'runInNewContext' | 'compileFunction';
+/**
+ * The one VM operation each reviewed evaluator performs, by its bytes, which each release pins
+ * (`node-next-release.ts`). 16.4.3 to 16.4.6 run a manifest in a new context. 16.5.0 compiles it
+ * as the body of a function whose `globalThis` and `process` are its two parameters, and calls it
+ * in the current realm; the manifests it runs are proved to name no other global
+ * (`assertClientReferenceManifest`), so neither form reaches the process's own.
+ */
+const EVALUATOR_OPERATIONS: ReadonlyMap<string, VmOperation> = new Map([
+  ['6e88909558245f1e1e95d97de869a9210f58995e4e19fdba62c25adf8e43d826', 'runInNewContext'],
+  ['a7071389606aca50db97afd855c3161581a7f88ede49c8a24c0cc0fd85c63437', 'compileFunction'],
+]);
+const VM_OPERATIONS: readonly VmOperation[] = ['runInNewContext', 'compileFunction'];
+/** `compileFunction(code, parameters, options)`. */
+const COMPILE_ARGUMENTS = 3;
 export interface ManifestProofFile {
   readonly file: string;
   readonly sha256: string;
@@ -203,7 +217,9 @@ export function assertClientReferenceManifest(source: string, page: string): voi
   }
 }
 
-async function packageSource(root: string): Promise<ManifestProofFile> {
+async function packageSource(
+  root: string,
+): Promise<{ readonly file: ManifestProofFile; readonly release: NativeNextRelease }> {
   const file = await realpath(path.join(root, 'package.json'));
   if (path.dirname(file) !== root) refuse('package identity');
   const bytes = await boundedSource(file, MAX_PACKAGE_BYTES);
@@ -223,7 +239,7 @@ async function packageSource(root: string): Promise<ManifestProofFile> {
       : undefined;
   if (release === undefined) refuse('version or package identity');
   await releaseSources(root, release);
-  return { file, sha256: sha256(bytes) };
+  return { file: { file, sha256: sha256(bytes) }, release };
 }
 
 /**
@@ -286,7 +302,49 @@ async function proveScripts(
   return [...files.values()];
 }
 
-function isVmCall(node: Node): boolean {
+function isStringArray(node: unknown, values: readonly string[]): boolean {
+  if (!isNode(node) || node.type !== 'ArrayExpression') return false;
+  const elements = listOf(node, 'elements');
+  return (
+    elements.length === values.length &&
+    elements.every(
+      (element, index) =>
+        isNode(element) && element.type === 'Literal' && element['value'] === values[index],
+    )
+  );
+}
+
+/** `{ filename: <identifier> }`, the one option 16.5.0's evaluator passes `compileFunction`. */
+function isFilenameOption(node: unknown): boolean {
+  if (!isNode(node) || node.type !== 'ObjectExpression') return false;
+  const properties = listOf(node, 'properties');
+  const property = properties[0];
+  return (
+    properties.length === 1 &&
+    isNode(property) &&
+    property.type === 'Property' &&
+    property['kind'] === 'init' &&
+    property['computed'] !== true &&
+    property['method'] !== true &&
+    property['shorthand'] !== true &&
+    isIdentifier(property['key'], 'filename') &&
+    isIdentifier(property['value'])
+  );
+}
+
+function isVmArguments(args: readonly unknown[], operation: VmOperation): boolean {
+  if (operation === 'runInNewContext')
+    return args.length === 2 && args.every((argument) => isIdentifier(argument));
+  const [content, parameters, options] = args;
+  return (
+    args.length === COMPILE_ARGUMENTS &&
+    isIdentifier(content) &&
+    isStringArray(parameters, ['globalThis', 'process']) &&
+    isFilenameOption(options)
+  );
+}
+
+function isVmCall(node: Node, operation: VmOperation): boolean {
   if (node.type !== 'CallExpression') return false;
   const callee = node['callee'];
   const expressions =
@@ -304,15 +362,13 @@ function isVmCall(node: Node): boolean {
       return false;
   }
   const member = expressions.at(-1);
-  const args = listOf(node, 'arguments');
   return (
     isNode(member) &&
     member.type === 'MemberExpression' &&
     member['computed'] !== true &&
     isIdentifier(member['object']) &&
-    isIdentifier(member['property'], 'runInNewContext') &&
-    args.length === 2 &&
-    args.every((argument) => isIdentifier(argument))
+    isIdentifier(member['property'], operation) &&
+    isVmArguments(listOf(node, 'arguments'), operation)
   );
 }
 
@@ -323,25 +379,27 @@ function childNodes(node: Node): Node[] {
   });
 }
 
-function vmOperations(program: Node): Node[] {
+function vmOperations(program: Node, operation: VmOperation): Node[] {
   const pending = [program];
   const operations: Node[] = [];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (isVmCall(node)) operations.push(node);
+    if (isVmCall(node, operation)) operations.push(node);
     for (const child of childNodes(node)) pending.push(child);
   }
   return operations;
 }
 
-function inspectedEvaluator(code: string): string {
+function inspectedEvaluator(code: string, kind: VmOperation): string {
   const program: unknown = parseAst(code);
   if (!isNode(program)) refuse('retained evaluator program');
-  const operations = vmOperations(program);
+  const operations = vmOperations(program, kind);
   if (operations.length > 1) refuse('extra retained VM operation');
   const operation = operations[0];
   if (operation === undefined) return code;
   // Only the separate refusal inspection sees this placeholder. Rolldown's code and every
   // physical source remain original; all other loader/compiler operations are still inspected.
+  // 16.5.0's placeholder is the compiled function its evaluator then calls with the manifest's
+  // own `globalThis` and `process` objects.
   return `${code.slice(0, operation.start)}undefined${code.slice(operation.end)}`;
 }
 
@@ -360,20 +418,44 @@ function mergeRouteSources(
   }
 }
 
-/** Certify the one reviewed VM operation over sealed, owned, generated client-manifest data. */
-export async function proveNodeManifests(
-  input: ManifestProofInput,
-  graph: ManifestModuleGraph,
-): Promise<NodeManifestProof> {
-  const evaluators = [...graph.sources].filter(([id, source]) => {
+/** Retained evaluators, and only those whose rendered code still performs a VM operation. */
+function retainedEvaluators(graph: ManifestModuleGraph) {
+  return [...graph.sources].filter(([id, source]) => {
     if (!graph.retained.has(id) || !posix(source.file).endsWith(`/${EVALUATOR}`)) return false;
     if (graph.rendered === undefined) return true;
     const code = graph.rendered.get(id);
     if (code === undefined) return false;
     const program: unknown = parseAst(code);
-    return isNode(program) && vmOperations(program).length > 0;
+    return isNode(program) && VM_OPERATIONS.some((kind) => vmOperations(program, kind).length > 0);
   });
-  const approved = new Set<string>();
+}
+
+/**
+ * The one VM operation of a retained evaluator, whose bytes are those of the release its package
+ * is, never another release's reviewed copy, and that package's own metadata.
+ */
+async function certifiedEvaluator(evaluator: ManifestProofFile): Promise<{
+  readonly operation: VmOperation;
+  readonly root: string;
+  readonly metadata: ManifestProofFile;
+}> {
+  const evaluatorBytes = await boundedSource(evaluator.file, MAX_MANIFEST_BYTES);
+  const operation = EVALUATOR_OPERATIONS.get(evaluator.sha256);
+  if (operation === undefined || sha256(evaluatorBytes) !== evaluator.sha256)
+    refuse('evaluator identity');
+  const root = path.resolve(path.dirname(evaluator.file), '../..');
+  const { file: metadata, release } = await packageSource(root);
+  if (release.source(EVALUATOR) !== evaluator.sha256) refuse('evaluator identity');
+  return { operation, root, metadata };
+}
+
+/** Certify the one reviewed VM operation over sealed, owned, generated client-manifest data. */
+export async function proveNodeManifests(
+  input: ManifestProofInput,
+  graph: ManifestModuleGraph,
+): Promise<NodeManifestProof> {
+  const evaluators = retainedEvaluators(graph);
+  const approved = new Map<string, VmOperation>();
   const files = new Map<string, ManifestProofFile>();
   const codeSources = new Map<string, ManifestProofFile>();
   const compilerSources = new Map<string, ManifestProofFile>();
@@ -381,11 +463,7 @@ export async function proveNodeManifests(
   const routeBindings: NodeRouteRewriteApprovalBinding[] = [];
   const pages = new Set<string>();
   for (const [id, evaluator] of evaluators) {
-    const evaluatorBytes = await boundedSource(evaluator.file, MAX_MANIFEST_BYTES);
-    if (evaluator.sha256 !== EVALUATOR_SHA || sha256(evaluatorBytes) !== evaluator.sha256)
-      refuse('evaluator identity');
-    const root = path.resolve(path.dirname(evaluator.file), '../..');
-    const metadata = await packageSource(root);
+    const { operation, root, metadata } = await certifiedEvaluator(evaluator);
     const consumers = await proveManifestConsumerGraph(input, graph, { id, root });
     for (const page of consumers.pages) pages.add(page);
     for (const source of consumers.files) {
@@ -403,7 +481,7 @@ export async function proveNodeManifests(
     files.set(evaluator.file, evaluator);
     codeSources.set(evaluator.file, evaluator);
     files.set(metadata.file, metadata);
-    approved.add(id);
+    approved.set(id, operation);
   }
   if (approved.size > 0) {
     const scripts = await proveScripts(input, pages);
@@ -421,6 +499,9 @@ export async function proveNodeManifests(
     approvedRouteSources: Object.freeze([...routeSources.values()]),
     routeRewriteApprovals: approvals,
     ...(normalization !== undefined && { normalization }),
-    inspectionCode: (file, code) => (approved.has(file) ? inspectedEvaluator(code) : code),
+    inspectionCode: (file, code) => {
+      const operation = approved.get(file);
+      return operation === undefined ? code : inspectedEvaluator(code, operation);
+    },
   };
 }

@@ -1,13 +1,9 @@
 packages: []
+# Next.js's releases are exempt from pnpm's one-day cooldown, as they are in this repository's own
+# workspace: a security release is the one case where waiting is the larger risk.
 minimumReleaseAgeExclude:
-  - '@next/env@16.5.0-rc.5'
-  - '@next/swc-darwin-arm64@16.5.0-rc.5'
-  - '@next/swc-darwin-x64@16.5.0-rc.5'
-  - '@next/swc-linux-arm64-gnu@16.5.0-rc.5'
-  - '@next/swc-linux-arm64-musl@16.5.0-rc.5'
-  - '@next/swc-linux-x64-gnu@16.5.0-rc.5'
-  - '@next/swc-linux-x64-musl@16.5.0-rc.5'
-  - '@next/swc-win32-arm64-msvc@16.5.0-rc.5'
-  - '@next/swc-win32-x64-msvc@16.5.0-rc.5'
-  - next@16.5.0-rc.5
+  - next
+  - '@next/*'
+# Keep the Go SDK at the path used by go.mod on every platform.
+nodeLinker: hoisted
 verifyDepsBeforeRun: false

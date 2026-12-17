@@ -57,10 +57,10 @@ export async function connectRemoteAi(
   auth: Parameters<RemoteAiFactory>[0],
   suppliedStart?: RemoteAiStart,
 ): Promise<RemoteAiSession> {
-  // Wrangler's published declaration references an unpublished internal type. Keep the audited
-  // session contract explicit until its declarations are independently consumable.
-  const start =
-    suppliedStart ?? ((await import('wrangler')).startRemoteProxySession as RemoteAiStart);
+  // `RemoteAiStart` stays the audited session contract: Wrangler's own declaration of
+  // `startRemoteProxySession` is assignable to it since 4.173, and a Wrangler whose is not fails
+  // the type check here rather than a remote session at run time.
+  const start: RemoteAiStart = suppliedStart ?? (await import('wrangler')).startRemoteProxySession;
   const account = { accountId: auth.accountId, apiToken: { apiToken: auth.apiToken } };
   return start(
     { [RAW_AI]: { type: 'ai', remote: true } },

@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Vercel, Inc.
 //
 // From test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts
-// at 4e5335a00314be7fbb2aace5e9be56a88e64e5a8 (v16.4.5).
+// at 48b4194cf6864e85853d656e8f0a12ad090726bc (v16.5.2).
 //
 // Run by upwind's deploy tests among what Next.js skips in deploy mode
 // (tools/deploy-tests/README.md).

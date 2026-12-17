@@ -1,5 +1,6 @@
 import { jsLiteral } from '../codegen.ts';
 import { type Patch, Rewrite } from './types.ts';
+import { type WasmFactory, wasmFactories } from './wasm-loader-factories.ts';
 
 /**
  * Turbopack's WebAssembly loader for the Node.js runtime reads the module off disk:
@@ -26,6 +27,8 @@ import { type Patch, Rewrite } from './types.ts';
  * both exports call it and an inlined anonymous expression when only one does, so a rewrite of
  * the helper's own text refused every build that imported a `.wasm` one way rather than both.
  * What is left of the loader is unreferenced — nothing exports it — and the bundler drops it.
+ * From 16.5 the registration holds the two functions themselves rather than their names (see
+ * `LOADER_ENTRY`), and replacing it replaces them with it.
  *
  * Unlike the other patches this one cannot name its file: Turbopack puts the loader in whichever
  * chunk first needed it, so it is found by `marker` instead. No one string of the loader's will do
@@ -40,7 +43,7 @@ const NAME = 'wasm-loader';
 const TARGET = /\/server\/chunks\/.*\.js$/u;
 
 /** The `Content-Type` the loader gives the response it builds around the file it read. */
-const READS_A_FILE = /"content-type":\s*"application\/wasm"/gu;
+const READS_A_FILE = /"content-type":\s*"application\/wasm"/u;
 /** What only a module reading a `.wasm` off disk as a stream has, on top of the `Content-Type`. */
 const FILE_READ_MARKS = ['createReadStream', '.toWeb('];
 /**
@@ -49,8 +52,9 @@ const FILE_READ_MARKS = ['createReadStream', '.toWeb('];
  * through as well (`e.r(…)`). An application module that streams a `.wasm` of its own has the rest
  * of a file read, and no reason to know where Turbopack's runtime is.
  */
-const RUNTIME_ROOT_RESOLVE = /\((?<context>[\w$]+)\.w,\s*[\w$]+\)/u;
-/** What a module of a chunk ends with: its registration. One between two places parts modules. */
+const CONTEXT_REQUIRE = /(?<![\w$.])[\w$]+\.r\(/gu;
+const RUNTIME_ROOT_RESOLVE = /\([\w$]+\.w,\s*[\w$]+\)/gu;
+/** The registration that publishes the names of a loader factory. */
 const REGISTRATION = '.s([';
 /** How far from its file read the loader module's registration and functions may be. */
 const LOADER_SPAN = 2048;
@@ -61,9 +65,35 @@ const LOADER_SPAN = 2048;
  * mangles the names — `.s(["A",0,s,"P",0,t])` — and the module that imports the loader asks for
  * `A` rather than `compileModule`, so the names are kept and what changes is the function each one
  * registers.
+ *
+ * From 16.5 a build minifies each module on its own before it puts it in a chunk
+ * (vercel/next.js#102520), and the minifier writes a function used in one place into that place.
+ * So what each name registers is the function itself rather than a local declared ahead of it —
+ * `.s(["A",0,async function(a){…compileStreaming(c)},"P",0,async function(a,c){…}])` — and where
+ * a build imports one export only, the file read that function alone calls may be written into it
+ * as well, which puts the read inside the registration rather than ahead of it. An entry's value
+ * is read as either: a local, or a function written out, up to the brace that closes its body
+ * (`closingOf`). Each is held to what the loader's are, and the whole registration, functions and
+ * all, is what gets replaced.
  */
-const LOADER_EXPORTS = /^\.s\(\[(?:"[\w$]+",0,[\w$]+,?){1,2}\]\)/u;
-const LOADER_ENTRY = /"(?<name>[\w$]+)",0,(?<local>[\w$]+)/gu;
+const LOADER_ENTRY = /"(?<name>[\w$]+)",0,/uy;
+const LOADER_LOCAL = /[\w$]+/uy;
+/**
+ * `async function(a,c){`, or the arrow a minifier could as well write it as — `async(a,c)=>{`,
+ * `async a=>{`: a function written into the registration, up to the brace its body opens with.
+ * The loader's parameters are plain names; a function whose are not is not read.
+ */
+const LOADER_FUNCTIONS: readonly RegExp[] = [
+  /(?:async\s+)?function\s*\((?<parameters>[\w$,\s]*)\)\s*\{/uy,
+  /async\s*\((?<parameters>[\w$,\s]*)\)\s*=>\s*\{/uy,
+  /async\s+(?<parameters>[\w$]+)\s*=>\s*\{/uy,
+];
+/** The bracket each opening one is closed by. */
+const CLOSERS: ReadonlyMap<string, string> = new Map([
+  ['(', ')'],
+  ['[', ']'],
+  ['{', '}'],
+]);
 
 type LoaderRole = 'compileModule' | 'instantiate';
 
@@ -89,17 +119,42 @@ interface LoaderRegistration {
   readonly exports: readonly { readonly name: string; readonly role: LoaderRole }[];
 }
 
+/** What a registration's entry registers: a local's name, or a function written out. */
+type EntryValue =
+  | { readonly local: string }
+  | { readonly parameters: number; readonly body: string };
+
+/** A registration of one or two entries, from its `.s([` at `at` to just after its `])`. */
+interface Registration {
+  readonly at: number;
+  readonly end: number;
+  readonly entries: readonly { readonly name: string; readonly value: EntryValue }[];
+}
+
 /** An export name the loader's own source gave, which says which function it is. */
 function isRole(name: string): name is LoaderRole {
   return Object.hasOwn(REPLACEMENTS, name);
 }
 
+/** How many names a parameter list holds. */
+function parameterCount(list: string): number {
+  return list.split(',').filter((parameter) => parameter.trim() !== '').length;
+}
+
+/**
+ * The loader role of a function of `parameters` parameters whose text is `text`. `instantiate`
+ * takes the imports as well as the path and calls `WebAssembly.instantiateStreaming`;
+ * `compileModule` takes the path alone and calls `WebAssembly.compileStreaming`.
+ */
+function roleBy(parameters: number, text: string): LoaderRole | undefined {
+  const role = ROLE_BY_ARITY[parameters];
+  return role !== undefined && text.includes(STREAMING_CALL[role]) ? role : undefined;
+}
+
 /**
  * The loader role of the function `local` declares before `before`, if it declares one in the same
  * module: a local of one letter is everybody's, and the nearest `function s(` back from a
- * registration is another module's wherever a registration stands between the two. `instantiate`
- * takes the imports as well as the path and calls `WebAssembly.instantiateStreaming`;
- * `compileModule` takes the path alone and calls `WebAssembly.compileStreaming`.
+ * registration is another module's wherever a registration stands between the two.
  */
 function roleOf(source: string, local: string, before: number): LoaderRole | undefined {
   const declaration = `function ${local}(`;
@@ -112,53 +167,162 @@ function roleOf(source: string, local: string, before: number): LoaderRole | und
   if (close === -1 || close > before) {
     return undefined;
   }
-  const parameters = source
-    .slice(open, close)
-    .split(',')
-    .filter((parameter) => parameter.trim() !== '').length;
-  const role = ROLE_BY_ARITY[parameters];
-  return role !== undefined && source.slice(close, before).includes(STREAMING_CALL[role])
-    ? role
-    : undefined;
+  return roleBy(parameterCount(source.slice(open, close)), source.slice(close, before));
 }
 
 /**
- * The loader's registration, where the file read at `read` is the loader's.
- *
- * Read off the module the read is in and nothing else in the chunk. The registration is the first
- * after the read, which is the one that ends its module; the rest of a file read is in that module
- * too, its path resolved against Turbopack's runtime root (`RUNTIME_ROOT_RESOLVE`); and each export
- * the registration names is one of the loader's functions — by its name where the build kept the
- * name, and by what the function is where the build mangled it (`roleOf`).
- * Another module's export of the same name, or of a function of the same letter, belongs to a
- * module this never looks at, so it is never what gets rewritten.
+ * The loader role of what an entry registers: the function its local declares in the module
+ * (`roleOf`), or the function written out in the registration, read the same way off its own
+ * parameters and its own body.
  */
-function loaderAt(source: string, read: number): LoaderRegistration | undefined {
-  const at = source.indexOf(REGISTRATION, read);
-  if (at === -1 || at - read > LOADER_SPAN) {
+function roleOfValue(source: string, value: EntryValue, at: number): LoaderRole | undefined {
+  return 'local' in value ? roleOf(source, value.local, at) : roleBy(value.parameters, value.body);
+}
+
+/** `pattern`, a sticky one, matched where `at` is and nowhere else. */
+function matchAt(pattern: RegExp, source: string, at: number): RegExpExecArray | null {
+  pattern.lastIndex = at;
+  return pattern.exec(source);
+}
+
+/** Where the string literal whose quote is at `open` ends, if before `limit`. */
+function stringEnd(source: string, open: number, limit: number): number | undefined {
+  const quote = source.charAt(open);
+  let index = open + 1;
+  while (index < limit) {
+    const char = source.charAt(index);
+    if (char === quote) {
+      return index;
+    }
+    // An escape is passed over whole, so an escaped quote does not end the string.
+    index += char === '\\' ? 2 : 1;
+  }
+  return undefined;
+}
+
+/**
+ * Where the bracket at `open` is closed, if before `limit`: brackets counted, and a string's text
+ * passed over, escapes and all, so a `}` in one closes nothing. What a count could be wrong about
+ * is not read through — a template literal, where the `}` of a `${…}` in its text closes what the
+ * `${` opened, and a `/`, which may begin a regular expression holding any bracket — and neither is
+ * a bracket closed by the wrong one. The loader's functions have none of these, and a function
+ * that does is not taken for one of them.
+ */
+function closingOf(source: string, open: number, limit: number): number | undefined {
+  const awaited: string[] = [];
+  let index = open;
+  while (index < limit) {
+    const char = source.charAt(index);
+    const closer = CLOSERS.get(char);
+    if (char === '"' || char === "'") {
+      const end = stringEnd(source, index, limit);
+      if (end === undefined) {
+        return undefined;
+      }
+      index = end;
+    } else if (char === '`' || char === '/') {
+      return undefined;
+    } else if (closer !== undefined) {
+      awaited.push(closer);
+    } else if (char === ')' || char === ']' || char === '}') {
+      if (awaited.pop() !== char) {
+        return undefined;
+      }
+      if (awaited.length === 0) {
+        return index;
+      }
+    }
+    index += 1;
+  }
+  return undefined;
+}
+
+/** The value of the entry that starts at `at`, and where it ends, if it is one this reads. */
+function valueAt(
+  source: string,
+  at: number,
+  limit: number,
+): { readonly value: EntryValue; readonly end: number } | undefined {
+  const head = LOADER_FUNCTIONS.map((pattern) => matchAt(pattern, source, at)).find(
+    (match) => match !== null,
+  );
+  if (head === undefined) {
+    const local = matchAt(LOADER_LOCAL, source, at)?.[0];
+    return local === undefined ? undefined : { value: { local }, end: at + local.length };
+  }
+  const list = head.groups?.['parameters'];
+  const open = at + head[0].length - 1;
+  const close = closingOf(source, open, limit);
+  if (list === undefined || close === undefined) {
     return undefined;
   }
-  const own = source.slice(Math.max(0, source.lastIndexOf(REGISTRATION, read)), at);
-  if (FILE_READ_MARKS.some((mark) => !own.includes(mark))) {
-    return undefined;
-  }
-  const context = RUNTIME_ROOT_RESOLVE.exec(own)?.groups?.['context'];
-  if (context === undefined || !own.includes(`${context}.r(`)) {
-    return undefined;
-  }
-  const found = LOADER_EXPORTS.exec(source.slice(at, at + LOADER_SPAN));
-  if (found === null) {
-    return undefined;
-  }
-  const exports: { name: string; role: LoaderRole }[] = [];
-  const entries = [...found[0].matchAll(LOADER_ENTRY)];
-  for (const entry of entries) {
-    const name = entry.groups?.['name'];
-    const local = entry.groups?.['local'];
-    if (name === undefined || local === undefined) {
+  return {
+    value: { parameters: parameterCount(list), body: source.slice(open + 1, close) },
+    end: close + 1,
+  };
+}
+
+/**
+ * The registration whose `.s([` is at `at`, where it is the loader's shape: one or two entries,
+ * each a name and a local or a function written out, ended by `])` within `LOADER_SPAN` of where
+ * it starts. Anything else is not read rather than guessed at: a third entry, a value of another
+ * kind, a function this cannot find the end of — and a registration with another inside it, which
+ * Turbopack does not write and which would overlap it where the two were spliced.
+ */
+function registrationAt(source: string, at: number): Registration | undefined {
+  const limit = Math.min(source.length, at + LOADER_SPAN);
+  const entries: { name: string; value: EntryValue }[] = [];
+  let next = at + REGISTRATION.length;
+  while (entries.length < 2) {
+    const entry = matchAt(LOADER_ENTRY, source, next);
+    const name = entry?.groups?.['name'];
+    const found = entry === null ? undefined : valueAt(source, next + entry[0].length, limit);
+    if (name === undefined || found === undefined) {
       return undefined;
     }
-    const role = isRole(name) ? name : roleOf(source, local, at);
+    entries.push({ name, value: found.value });
+    next = source.startsWith(',', found.end) ? found.end + 1 : found.end;
+    if (source.startsWith('])', next)) {
+      const end = next + '])'.length;
+      return end > limit || source.slice(at + REGISTRATION.length, end).includes(REGISTRATION)
+        ? undefined
+        : { at, end, entries };
+    }
+    if (next === found.end) {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function hasContextCall(source: string, pattern: RegExp, prefix: string): boolean {
+  for (const [call] of source.matchAll(pattern)) {
+    if (call.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+/** All evidence for a loader, including its local function declarations, belongs to the
+ * factory that registers these exports. A neighboring module may export a value without
+ * registering any names, or use the same minified locals for entirely different purposes. */
+function loaderAt(chunk: string, factory: WasmFactory): LoaderRegistration | undefined {
+  const source = chunk.slice(factory.start, factory.end);
+  const at = factory.registration - factory.start;
+  if (!source.startsWith(REGISTRATION, at)) return undefined;
+  const registration = registrationAt(source, at);
+  if (registration === undefined) return undefined;
+  const { end } = registration;
+  const own = source.slice(0, end);
+  if (
+    !READS_A_FILE.test(own.slice(Math.max(0, at - LOADER_SPAN))) ||
+    FILE_READ_MARKS.some((mark) => !own.includes(mark)) ||
+    !hasContextCall(own, CONTEXT_REQUIRE, `${factory.context}.r(`) ||
+    !hasContextCall(own, RUNTIME_ROOT_RESOLVE, `(${factory.context}.w,`)
+  )
+    return undefined;
+  const exports: { name: string; role: LoaderRole }[] = [];
+  for (const { name, value } of registration.entries) {
+    const role = isRole(name) ? name : roleOfValue(source, value, at);
     if (role === undefined) {
       return undefined;
     }
@@ -169,19 +333,22 @@ function loaderAt(source: string, read: number): LoaderRegistration | undefined 
   if (new Set(exports.map((one) => one.role)).size !== exports.length) {
     return undefined;
   }
-  return { at, text: found[0], exports };
+  return { at: factory.registration, text: source.slice(at, end), exports };
 }
 
 /** Each copy of the loader a chunk carries, in the order they stand in it. */
 function loaderRegistrations(source: string): LoaderRegistration[] {
-  const found = new Map<number, LoaderRegistration>();
-  for (const read of source.matchAll(READS_A_FILE)) {
-    const registration = loaderAt(source, read.index);
-    if (registration !== undefined) {
-      found.set(registration.at, registration);
-    }
+  if (
+    !source.includes('"application/wasm"') ||
+    FILE_READ_MARKS.some((mark) => !source.includes(mark))
+  )
+    return [];
+  const found: LoaderRegistration[] = [];
+  for (const factory of wasmFactories(source)) {
+    const registration = loaderAt(source, factory);
+    if (registration !== undefined) found.push(registration);
   }
-  return [...found.values()];
+  return found;
 }
 
 /**

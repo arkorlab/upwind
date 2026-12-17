@@ -1,4 +1,5 @@
 import { GO_PROXY_BINDING } from '../paas/go-proxy.ts';
+import { PYTHON_BINDING } from '../paas/python.ts';
 import {
   CLOUDFLARE_WORKFLOW_BUNDLE_VERSION,
   CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
@@ -25,6 +26,13 @@ export function workerClassIssues(bundle: DeploymentBundle): string[] {
       (bundle.cloudflareWorkflows ?? []).some(({ name }) => name === GO_PROXY_BINDING))
   ) {
     issues.push(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
+  }
+  if (
+    bundle.functions.python !== undefined &&
+    (objects.has(PYTHON_BINDING) ||
+      (bundle.cloudflareWorkflows ?? []).some(({ name }) => name === PYTHON_BINDING))
+  ) {
+    issues.push(`Python Functions require the reserved binding ${PYTHON_BINDING}`);
   }
   return issues;
 }

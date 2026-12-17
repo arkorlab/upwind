@@ -228,6 +228,9 @@ export function deploymentFunctions(
       `${bundle.deploymentId} has Durable Objects of its own (${[...objects].join(', ')}), and a local stack runs none for it`,
     );
   }
+  if (bundle.functions.python !== undefined) {
+    throw new Error('The Python Functions run in a container, which this local stack does not run');
+  }
   const blobs = path.join(bundleDir, 'blobs');
   const workflows = cloudflareWorkflowWorkers(blobs, bundle, bindings, functionWorker);
   const appBindings = workflows?.bindings ?? bindings;

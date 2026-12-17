@@ -294,7 +294,7 @@ async function profile(root: string): Promise<Applied[]> {
   for (const patch of PATCHES) {
     for (const file of files) {
       const name = `/node_modules/next/${path.relative(root, file).split(path.sep).join('/')}`;
-      if (!patch.target.test(name)) {
+      if (!patch.target.test(name) || patch.matchesFile?.(name, CONTEXT) === false) {
         continue;
       }
       const source = await readFile(file, 'utf8');
