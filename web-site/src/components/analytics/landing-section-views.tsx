@@ -6,6 +6,9 @@ import type { Locale } from '@/i18n/locales.ts';
 import { track } from '@/lib/analytics/client.ts';
 import { LANDING_SECTIONS } from '@/lib/analytics/events.ts';
 
+/** The share of a section on screen that counts as having reached it. */
+const HALF = 0.5;
+
 /**
  * `landing:section_view` for each section of the landing page the reader reaches, once each per
  * page view: the six of them in order are a funnel, and its steps are where readers stop reading.
@@ -40,17 +43,31 @@ export function LandingSectionViews({ locale }: { readonly locale: Locale }): nu
         });
       }
     }
-    function onEntries(entries: readonly IntersectionObserverEntry[]): void {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          reach(entry.target);
+    /** The entries for which `holds` is true reach their sections. */
+    function reachWhere(
+      holds: (entry: IntersectionObserverEntry) => boolean,
+    ): IntersectionObserverCallback {
+      return (entries) => {
+        for (const entry of entries) {
+          if (holds(entry)) {
+            reach(entry.target);
+          }
         }
-      }
+      };
     }
     const observers = [
       // A band across the middle of the window: a section is in it once it crosses the middle.
-      new IntersectionObserver(onEntries, { rootMargin: '-49% 0px -49% 0px' }),
-      new IntersectionObserver(onEntries, { threshold: 0.5 }),
+      new IntersectionObserver(
+        reachWhere((entry) => entry.isIntersecting),
+        { rootMargin: '-49% 0px -49% 0px' },
+      ),
+      // Half on screen, read from the ratio itself. `isIntersecting` says only that some of the
+      // section is on screen, and an observer reports every section once as it starts, whatever
+      // its thresholds: a sliver at the bottom of the window would be read as reached.
+      new IntersectionObserver(
+        reachWhere((entry) => entry.intersectionRatio >= HALF),
+        { threshold: HALF },
+      ),
     ];
     for (const element of document.querySelectorAll('[data-track-section]')) {
       for (const observer of observers) {
