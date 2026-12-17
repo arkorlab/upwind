@@ -92,8 +92,12 @@ export interface CacheHost {
    */
   readNewerRecord?(entryId: string, than: number): Promise<Uint8Array | undefined>;
 
-  /** The bytes of an artifact by id: a value too large to have travelled inline. */
-  readArtifact(artifactId: string): Promise<Uint8Array | undefined>;
+  /**
+   * The bytes of an artifact by id: a value too large to have travelled inline. With `reach` at
+   * `data-center`, only where the isolate or its data center already holds them, as `getNewerData`
+   * asks no further for the value they belong to.
+   */
+  readArtifact(artifactId: string, reach?: DataReach): Promise<Uint8Array | undefined>;
 
   /**
    * One value of the data cache, or nothing when the host holds none under that key. A host that

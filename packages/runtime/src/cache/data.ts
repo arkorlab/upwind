@@ -56,13 +56,21 @@ function currentOrMissing(runtime: CacheRuntime, key: string): DataMemo {
   return runtime.dataMemo.get(key) ?? { kind: 'missing' };
 }
 
-async function withBytes(runtime: CacheRuntime, response: DataRead): Promise<DataMemo> {
+async function withBytes(
+  runtime: CacheRuntime,
+  response: DataRead,
+  reach?: DataReach,
+): Promise<DataMemo> {
   if (response.value.kind === 'inline') {
     // Not `Uint8Array.from` over what `atob` makes, which collected every byte into a list of
     // numbers first, several times the size of the value it was decoding (`fromBase64`).
     return { kind: 'found', response, bytes: fromBase64(response.value.base64) };
   }
-  const bytes = await runtime.host.readArtifact(response.value.artifactId);
+  const { artifactId } = response.value;
+  // Its bytes are asked no further than the value was (`LaterAsk.reach`).
+  const bytes = await (reach === undefined
+    ? runtime.host.readArtifact(artifactId)
+    : runtime.host.readArtifact(artifactId, reach));
   return bytes === undefined ? { kind: 'missing' } : { kind: 'found', response, bytes };
 }
 
@@ -130,7 +138,12 @@ async function behindTheFloor(
 ): Promise<DataMemo> {
   const remembered = runtime.dataMemo.get(key);
   if (remembered !== undefined) return remembered;
-  const later = await readNewerData(runtime, request, than, { reach: 'data-center' });
+  // Only a later value kept moves the floor: it is already past `than`, and the read is no worse
+  // than a miss, as it was, for a later one whose bytes are not there.
+  const later = await readNewerData(runtime, request, than, {
+    probing: true,
+    reach: 'data-center',
+  });
   return later?.keep() === true ? later.memo : currentOrMissing(runtime, key);
 }
 
@@ -153,11 +166,17 @@ const EXPIRED_NEWER_DATA_DEADLINE_MS = 500;
 
 /** How a later value is asked for (`readNewerData`). */
 export interface LaterAsk {
-  /** Past one already taken: the key's floor moves only once the later value is kept. */
+  /**
+   * Past one already taken, or one the key's floor is already past: the floor moves only once the
+   * later value is kept.
+   */
   readonly probing?: boolean;
   /** Past a value the read judged expired, not stale: it is waited for longer. */
   readonly expired?: boolean;
-  /** How far the host asks for it (`CacheHost.getNewerData`): anywhere, where it is left out. */
+  /**
+   * How far the host asks for it (`CacheHost.getNewerData`), and for its bytes where they are stored
+   * apart (`CacheHost.readArtifact`): anywhere, where it is left out.
+   */
   readonly reach?: DataReach | undefined;
 }
 
@@ -212,7 +231,7 @@ export async function readNewerData(
     if (!probing && current()) {
       state.revision = Math.max(state.revision, answer.dependencyRevision);
     }
-    const memo = await withBytes(runtime, answer);
+    const memo = await withBytes(runtime, answer, reach);
     return memo.kind === 'found' ? memo : undefined;
   };
   let memo: LaterData['memo'] | undefined;

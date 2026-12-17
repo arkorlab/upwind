@@ -516,8 +516,8 @@ class GatewayHost implements CacheHost {
     return await this.#records?.find(entryId, than);
   }
 
-  readArtifact(artifactId: string): Promise<Uint8Array | undefined> {
-    return this.#gateway.readArtifact(artifactId);
+  readArtifact(artifactId: string, reach?: DataReach): Promise<Uint8Array | undefined> {
+    return this.#gateway.readArtifact(artifactId, reach);
   }
 
   /** The value KV answers with, or where it has none, the data center's copy of one written. */

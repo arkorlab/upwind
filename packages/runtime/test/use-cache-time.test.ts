@@ -68,6 +68,7 @@ function scenario(
     generationId: 'generation-3',
     revision: 3,
   });
+  const readArtifact = vi.fn<CacheHost['readArtifact']>(unasked);
   const host: CacheHost = {
     startAttempt: unasked,
     uploadArtifact: unasked,
@@ -75,7 +76,7 @@ function scenario(
     commit: unasked,
     fail: unasked,
     readRecord: unasked,
-    readArtifact: unasked,
+    readArtifact,
     getData,
     ...(newer !== undefined && { getNewerData: newer }),
     setData,
@@ -129,7 +130,7 @@ function scenario(
     await Promise.all(requests.splice(0).map((context) => context.writes.landed(0)));
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { handler, read, request, getData, setData, endResponses };
+  return { handler, read, request, getData, setData, readArtifact, endResponses };
 }
 
 describe('production use cache lifetime', () => {
@@ -445,7 +446,7 @@ describe('production use cache lifetime', () => {
       ...value('B', 2, NOW, 'remote'),
       value: { kind: 'ref', artifactId: 'gone' },
     });
-    const { read, getData } = scenario(newer, 'remote');
+    const { read, getData, readArtifact } = scenario(newer, 'remote');
 
     await expect(read()).resolves.toBe('A');
 
@@ -454,6 +455,11 @@ describe('production use cache lifetime', () => {
 
     await expect(read()).resolves.toBe('A');
     expect(getData).toHaveBeenCalledTimes(2);
+    // Its bytes asked no further than the value was, by each read.
+    expect(readArtifact.mock.calls).toStrictEqual([
+      ['gone', 'data-center'],
+      ['gone', 'data-center'],
+    ]);
   });
 
   it('waits 50 ms at most for the data center’s later entry, and remembers one that comes after', async () => {
@@ -518,6 +524,39 @@ describe('production use cache lifetime', () => {
       expect(newer.mock.calls.at(-1)?.slice(1)).toStrictEqual([1, 'data-center']);
     },
   );
+
+  it('keeps the floor it had where the later entry found past it cannot be read whole', async () => {
+    const written = value('B', 2, NOW, 'remote');
+    const later = { ...written, entry: { ...written.entry, revalidate: 20 } };
+    // Kept apart from the entry, where `readArtifact` fails.
+    const unread: DataRead = {
+      ...value('C', 3, NOW, 'remote'),
+      value: { kind: 'ref', artifactId: 'gone' },
+    };
+    const newer = vi
+      .fn<NonNullable<CacheHost['getNewerData']>>()
+      .mockResolvedValueOnce(later)
+      .mockResolvedValue(unread);
+    const { handler, request, getData, readArtifact } = scenario(newer, 'remote');
+    const body = async (): Promise<string | undefined> => {
+      const entry = await request(NOW + past.ms).run(() => handler.get(KEY, []));
+      return entry === undefined ? undefined : new Response(entry.value).text();
+    };
+
+    await expect(body()).resolves.toBe('B');
+
+    past.ms = HOLD_MS + 1;
+
+    // From before the floor, with nothing later to take: the miss it was.
+    await expect(body()).resolves.toBeUndefined();
+
+    // The host has caught up with the value taken. One nobody could read is no reason to refuse it.
+    getData.mockResolvedValue(later);
+
+    await expect(body()).resolves.toBe('B');
+    expect(newer).toHaveBeenCalledTimes(2);
+    expect(readArtifact.mock.calls).toStrictEqual([['gone', 'data-center']]);
+  });
 
   it('asks past the data center for a remote entry a tag made stale, as before', async () => {
     const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>().mockResolvedValue(undefined);
