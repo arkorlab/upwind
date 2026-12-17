@@ -4,12 +4,12 @@ sidebar: Large apps
 description: What happens when an app outgrows one Function — the 64 MiB limit, splitting routes across several Functions where a host offers it, and what you control with `functions.split`.
 ---
 
-By default, all of your app's server code is one Function, `app`: one Cloudflare Worker that can answer every route. A Worker has a size limit, and every byte of its code is compiled when an isolate starts. An app whose routes between them outgrow one Function can be built as several instead, each holding the routes that share their code. This page explains when that happens, how routes are placed, what decides it, and what you control.
+**With the default adapter, neither `upwind build` nor `upwind deploy` splits an app by size.** JavaScript routes that run on Workers share one app Function, `app`. If it would exceed 64 MiB uncompressed, the build first tries [leaving large prerendered page bodies in bundle storage](#large-prerendered-pages). If it still exceeds the limit, the build fails.
 
 ## Before you begin
 
 - **Know how big your Function is.** Run your build and read `.arkor/dependencies.json` (below). Most apps are far inside the limit and never need this page.
-- **Know who builds and serves your bundle.** Splitting is something the **host** offers. `upwind build` offers no size budgets, so it never splits an app by size. A host that builds with its own adapter configuration can.
+- **Check who builds and serves your bundle.** Splitting by size requires a host that [sets size budgets](#what-the-host-sets) and routes requests between Workers. Your project's `functions.split` setting alone cannot enable it.
 
 :::prompt{title="Find out why the app Function is large" description="Paste into a coding agent in your Upwind project. It builds the app, reads the size record, and reports what makes the Function large, with suggestions. It changes nothing."}
 Find out how large this app's Upwind Functions are and what makes them large.
@@ -31,11 +31,13 @@ Do not change any code, dependency or configuration: report only.
 | Compressed size             | no limit   | Cloudflare removed its 3 MB and 10 MB compressed limits on 2026-09-04. It is still recorded, for reference. |
 | App Functions in one bundle | **32**     | Upwind's own ceiling on a split.                                                                            |
 
-The build weighs each Function after bundling it. Over the limit, it fails and names the five heaviest modules:
+The adapter checks the final size of each Function. If any Function exceeds 64 MiB, the build fails and the error names up to five of its largest modules.
 
 ```text nocopy
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are …
 ```
+
+`upwind deploy` also checks the finished bundle before upload, including with `--prebuilt`. It refuses an oversized Function with `the <name> Function is <bytes> bytes, over the 67108864 a Worker may be`.
 
 A build that fits writes `.arkor/dependencies.json`, which records each Function's size uncompressed and gzipped, the packages and files that went into it with their bytes, and, for a split build, the plan. It is meant to be read in review: a dependency that grows a Function shows up in the diff.
 
@@ -43,46 +45,47 @@ Size matters below the limit too. Every byte of code is compiled when an isolate
 
 ## What decides whether routes are split
 
-Two parties have a say. The **host** offers the split and sets the budgets. The **project** can turn it off or tighten it.
+The **host** sets the budgets that trigger a split. The **project** can opt in, opt out or lower those budgets. A split can still leave a Function over the 64 MiB limit.
 
-| Host                                                       | Budgets                                | Your app                                                                                                                                            |
-| ---------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind build`, `upwind deploy`                            | None                                   | Always one `app` Function for JavaScript routes. Over 64 MiB, the build fails if [leaving large pages out](#large-prerendered-pages) is not enough. |
-| A host that sets `createAdapter({ functions: { split } })` | `maxMiB` (at most 64) and `maxCodeMiB` | Split when past either budget, on the host's terms and yours.                                                                                       |
+| Host                                                        | Budgets                   | Your app                                                                                |
+| ----------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| `upwind build` and `upwind deploy` with the default adapter | None                      | JavaScript routes that run on Workers stay together, even with `functions.split: true`. |
+| A host that sets `createAdapter({ functions: { split } })`  | `maxMiB` and `maxCodeMiB` | The adapter tries to split eligible projects by route when either budget is exceeded.   |
 
-`upwind build` also places [Rust](/docs/develop/rust) and [Go](/docs/develop/go) Route Handlers in Functions of their own, apart from your JavaScript routes. That separation is by language, not by size, and needs no budgets.
+Both commands enable `functions.splitRouting` with the default adapter. In a mixed app, [Rust](/docs/develop/rust) and [Go](/docs/develop/go) Route Handlers can therefore get their own Functions regardless of size. Set `functions.split` to `false` in your project to keep them with the JavaScript routes.
 
 ### What the host sets
 
-A host that can route each request to the right Function configures its adapter with:
+Since `@stayingupwind/adapter` **0.4.0**, a host that can [route between Functions](#how-requests-reach-the-right-function) can set `functions.split` in its [adapter module](/docs/deploy/other-hosts#build-options-for-hosts). Both budgets are required and have no defaults. This example asks the adapter to split above 24 MiB in total or 16 MiB of code.
 
-| Option       | Type                              | What it does                                                                                        |
-| ------------ | --------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `maxMiB`     | number, more than 0, at most 64   | What one Function may weigh in all.                                                                 |
-| `maxCodeMiB` | number, more than 0               | How much of that may be code: what an isolate's start is spent compiling.                           |
-| `projects`   | `'all'` (default) or `'opted-in'` | Split every app past the budgets, or only apps whose own configuration asks with `functions.split`. |
+```js title="host-adapter.mjs"
+import { createAdapter } from '@stayingupwind/adapter';
+
+export default createAdapter({
+  functions: { split: { maxMiB: 24, maxCodeMiB: 16 } },
+});
+```
+
+| Option       | Type                              | What it does                                                                              |
+| ------------ | --------------------------------- | ----------------------------------------------------------------------------------------- |
+| `maxMiB`     | number, more than 0, at most 64   | Total size in MiB. Must also fit the host's `unshippedPrerenderBodies.limitBytes` if set. |
+| `maxCodeMiB` | number, more than 0               | Size in MiB of the code an isolate compiles at startup.                                   |
+| `projects`   | `'all'` (default) or `'opted-in'` | `'all'` includes projects unless they opt out. `'opted-in'` requires `true` or an object. |
 
 A bad value fails when the adapter is created, before any build output is written: for example `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got 80`.
 
 ### What you set
 
-`functions.split` in your project's configuration file (`upwind.jsonc`, `upwind.config.ts` or `upwind.json`, never `vercel.json`):
+Set `functions.split` in `upwind.config.ts`, `upwind.jsonc` or `upwind.json`. The adapter ignores `functions` in `vercel.json`.
 
-| Value                              | Effect                                                                                                                                                       |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| absent                             | The host's budgets, if it splits every project (`projects: 'all'`). No split under `'opted-in'`.                                                             |
-| `false`                            | Never split: every route stays in one Function, whatever it weighs.                                                                                          |
-| `true`                             | Split on the host's budgets. Under `'opted-in'`, this is the opt-in.                                                                                         |
-| `{ "maxMiB": n, "maxCodeMiB": n }` | Split on tighter budgets of your own. Each is a positive number. The smaller of yours and the host's wins, so you can tighten a budget but never loosen one. |
+| Value                              | Effect                                                                                                                      |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| absent                             | Use the host's budgets under `projects: 'all'`. Under `'opted-in'`, skip size-based splitting.                              |
+| `false`                            | Disable size-based splitting. Rust and Go routes also stay in the main app Function.                                        |
+| `true`                             | Opt in with the host's budgets.                                                                                             |
+| `{ "maxMiB": n, "maxCodeMiB": n }` | Opt in and lower either budget. Both fields are optional and must be positive if set. The lower value wins for each budget. |
 
-```jsonc title="upwind.jsonc"
-{
-  // Smaller Functions start faster: split at 24 MiB, or 16 MiB of code
-  "functions": { "split": { "maxMiB": 24, "maxCodeMiB": 16 } },
-}
-```
-
-When you ask for a split and the host offers no budgets, nothing is split, and the build says so:
+With no host budgets, `true` or an object produces a warning. The build continues without splitting by size.
 
 ```text nocopy
 @stayingupwind/adapter: upwind.jsonc asks for functions.split, but this host has no size-based split budgets
@@ -94,7 +97,7 @@ When you ask for a split and the host offers no budgets, nothing is split, and t
 
 ### When
 
-The app is built as one Function first, exactly as it would be otherwise, and weighed. Within both budgets, that one Function is the build, and the bundle is what it would have been without the option. Past either budget, the routes are split, where they can be. An app whose routes are one unit, or whose plan comes to one Function, stays one Function over the budgets, and the build says so:
+When a host sets budgets and the project is eligible, the adapter first builds the JavaScript routes together. If the Function exceeds either budget, the adapter tries to group the routes into smaller Functions. If the routes form a single unit or the plan still calls for one Function, the adapter keeps them together and warns.
 
 ```text nocopy
 @stayingupwind/adapter: this application is past the budgets for one Function, and its routes cannot be split any further: they stay in one
@@ -133,13 +136,13 @@ A Function handed a request for a route it does not hold answers `421 Misdirecte
 
 ## Large prerendered pages
 
-Prerendered pages travel inside the Function that answers them, so a site with large generated pages can grow a Function past 64 MiB with little code. A build run by `upwind build` or `upwind deploy` handles that case without a split:
+Prerendered pages travel inside the Function that answers them, so a site with large generated pages can grow a Function past 64 MiB with little code. By default, `upwind build` and `upwind deploy` handle this with a cache host that can read page bodies from bundle storage.
 
-- The build lays the Functions out with every page body in them first. **A build within 64 MiB is exactly that build.**
-- Only when an app Function would be over the limit does it lay them out again, without its largest **completed** page bodies (HTML and whole RSC payloads of App Router pages on the Node.js runtime). It leaves out **the largest first, and only as many as it takes** for every Function to fit. The build log says how many bodies and bytes were left out.
+- The build first includes every page body. If each Function fits within 64 MiB, the bodies stay there.
+- If an app Function would exceed the limit, the adapter leaves eligible **completed** page bodies in bundle storage, **largest first**, until the Functions fit. These bodies include HTML and whole RSC payloads of App Router pages on the Node.js runtime. The build log reports the number of bodies and bytes left out.
 - When a Function has to answer with a body that was left out, it reads the body from the bundle's storage, one read per answer. A `HEAD` request reads nothing.
 - Only bodies from **16 KiB to 32 MiB** can be left out. Smaller bodies, Partial Prerendering shells, error pages, Pages Router and edge-runtime outputs always stay in the Function.
-- A build that would still be over the limit without all of those bodies fails as it would have.
+- If a Function still exceeds 64 MiB after the adapter excludes all eligible bodies, the build fails.
 
 `UPWIND_UNSHIPPED_PRERENDER_BODIES` changes this for one build:
 
@@ -153,7 +156,9 @@ Prerendered pages travel inside the Function that answers them, so a site with l
 UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 ```
 
-A project whose `next.config` names an adapter module of its own configures this there, and the variable does not apply to it.
+With `auto`, a host can set [`UPWIND_FUNCTION_LIMIT_BYTES`](/docs/reference/environment-variables) to start leaving bodies out at a lower size. This sets no split budgets. If the Function still exceeds the host's limit but fits within 64 MiB, the adapter warns and leaves the decision to the host.
+
+The default adapter reads these variables. A host with its own adapter module configures [`unshippedPrerenderBodies`](/docs/reference/adapter#createadapteroptions) in that module.
 
 ## Making a Function smaller
 

@@ -168,14 +168,16 @@ Who fires them depends on where the app runs: `upwind deploy` sets them as Cloud
 
 ### `functions.split`
 
-Whether the app's routes may be split across several Functions when the app is too large for one. Only meaningful where the host offers size budgets; Upwind's own build does not, so for most projects this key changes nothing. [Large applications](/docs/develop/large-apps) explains the split.
+A project can request a split by size only when the [host sets budgets](/docs/develop/large-apps#what-the-host-sets). The default adapter used by `upwind build` and `upwind deploy` sets none. With that adapter, `true` or an object produces a warning and the build continues without splitting by size.
 
-| Value                              | Effect                                                                                                                                                                       |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| absent                             | The host decides.                                                                                                                                                            |
-| `false`                            | Never split: every route stays in one Function, whatever it weighs.                                                                                                          |
-| `true`                             | Split on the host's own budgets.                                                                                                                                             |
-| `{ "maxMiB": n, "maxCodeMiB": n }` | Split on budgets of your own, each a positive number of MiB. They can only tighten the host's, never loosen them. Both fields are optional; any other field fails the build. |
+| Value                              | Effect                                                                                                                     |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| absent                             | Use the host's budgets under `projects: 'all'` (the default). Under `'opted-in'`, skip size-based splitting.               |
+| `false`                            | Disable size-based splitting and keep Rust and Go routes in the main app Function.                                         |
+| `true`                             | Opt in with the host's budgets.                                                                                            |
+| `{ "maxMiB": n, "maxCodeMiB": n }` | Opt in and optionally lower either host budget. Both fields take positive numbers of MiB. Any other field fails the build. |
+
+On a host that offers size-based splitting, this project requests at most 24 MiB in total and 16 MiB of code per Function. A lower host budget still applies.
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

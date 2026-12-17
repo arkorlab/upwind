@@ -66,7 +66,7 @@ export default {
 
 What limits `keep`:
 
-- **Workers.** A project holds up to `functions × (keep + 2) + 5` Workers, and an account at most 500. A large app split into several Functions multiplies quickly; a deploy refuses a `keep` the account cannot hold.
+- **Workers.** A project holds up to `functions × (keep + 2) + 5` Workers, and an account at most 500. Each Function in the bundle adds one Worker per deployment. A deploy refuses a `keep` the account cannot hold.
 - **Cloudflare's 100 versions.** Cloudflare keeps the newest 100 versions of the edge for a deployment to choose from. Nothing older can be rolled back to, whatever `keep` says.
 - **Files are never deleted.** Every deployment's files stay in the `<name>-artifacts` bucket, because what one deployment's pages ask for may be another's too. The bucket grows with every deploy; it is deleted only by `upwind destroy`.
 
