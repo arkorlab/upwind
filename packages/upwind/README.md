@@ -621,7 +621,7 @@ SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm e
 
 `upwind telemetry` says whether this machine reports anonymous usage data, and `upwind telemetry
 disable` turns it off for `upwind` and `create-upwind` both; `UPWIND_TELEMETRY_DISABLED=1` or
-`DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](../../docs/telemetry.md).
+`DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
 
 ## Licence
 

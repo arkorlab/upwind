@@ -178,13 +178,11 @@ export interface BuildRun {
  * `upwind build`: the build, and then this process ends as the build did.
  */
 export async function runBuild(options: BuildOptions): Promise<never> {
+  const startedAt = Date.now();
   const code = await spawnBuild(options);
   if (code === 0) {
     // What the build wrote, counted, for this run's telemetry: nothing where no run is reported.
-    await noteBuildOutput(
-      options.projectDir,
-      (options.target ?? process.env['UPWIND_BUILD_TARGET']) === 'node',
-    );
+    await noteBuildOutput(options.projectDir, startedAt);
   }
   process.exit(code);
 }

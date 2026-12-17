@@ -86,6 +86,23 @@ function publicFile(
   };
 }
 
+/**
+ * A frame's function, by its own name alone. V8 writes a method as `Receiver.method [as alias]`, and
+ * the receiver's type and the property it was reached through can be the caller's — a class of the
+ * project's, called into public code — so both are left out.
+ */
+function functionName(written: string): string {
+  let name = written.startsWith('async ') ? written.slice('async '.length) : written;
+  const alias = name.indexOf(' [as ');
+  if (alias !== -1) {
+    name = name.slice(0, alias);
+  }
+  if (name.startsWith('new ')) {
+    return 'new';
+  }
+  return name.split('.').at(-1) ?? name;
+}
+
 /** `    at name (file:1:2)`, `    at file:1:2` and `    at async name (file:1:2)`, read by hand. */
 function parseFrame(line: string): Frame | undefined {
   const trimmed = line.trim();
@@ -111,7 +128,7 @@ function parseFrame(line: string): Frame | undefined {
   return {
     platform: 'custom',
     lang: 'javascript',
-    function: name.startsWith('async ') ? name.slice('async '.length) : name,
+    function: functionName(name),
     filename: file.filename,
     lineno: numbered ? row : undefined,
     colno: numbered ? column : undefined,
@@ -120,17 +137,44 @@ function parseFrame(line: string): Frame | undefined {
   };
 }
 
-/** The public frames of a stack, outermost first and the failing one last, as PostHog orders them. */
-export function framesOf(stack: string | undefined): Frame[] {
-  if (stack === undefined) {
+/**
+ * The public frames of a stack, outermost first and the failing one last, as PostHog orders them.
+ *
+ * Only what follows the error's own header is read: V8 writes `Name: message` above the frames, and
+ * a message can have lines of its own, shaped like frames or not. A stack that does not begin with
+ * that header — one a formatter of someone else's wrote, or whose message changed after it was
+ * written — gives no frames at all, rather than frames that might be the message. So does a stack
+ * that is not a string, which `Error.prepareStackTrace` is free to make it.
+ */
+export function framesOf(stack: unknown, header: string): Frame[] {
+  if (typeof stack !== 'string' || !stack.startsWith(`${header}\n`)) {
     return [];
   }
   const frames = stack
+    .slice(header.length + 1)
     .split('\n')
     .map((line) => parseFrame(line))
     .filter((frame): frame is Frame => frame !== undefined)
     .slice(0, MAX_FRAMES);
   return frames.toReversed();
+}
+
+/** What V8 writes above an error's frames: `Error.prototype.toString` of it. */
+function headerOf(error: Error): string | undefined {
+  try {
+    return Error.prototype.toString.call(error);
+  } catch {
+    return undefined;
+  }
+}
+
+/** An error's stack, or nothing where reading it throws. */
+function stackOf(error: Error): unknown {
+  try {
+    return error.stack;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface ExceptionEntry {
@@ -167,12 +211,16 @@ function entryOf(error: unknown, handled: boolean): ExceptionEntry {
   }
   const raw = (error as Error & { readonly code?: unknown }).code;
   const code = typeof raw === 'string' && CODE.test(raw) ? raw : undefined;
+  const header = headerOf(error);
   return {
     type,
     value: code === undefined ? type : `${type} (${code})`,
     code,
     mechanism: { type: 'generic', handled, synthetic: false },
-    stacktrace: { type: 'raw', frames: framesOf(error.stack) },
+    stacktrace: {
+      type: 'raw',
+      frames: header === undefined ? [] : framesOf(stackOf(error), header),
+    },
   };
 }
 

@@ -1,6 +1,6 @@
 import { note } from '@stayingupwind/telemetry';
 
-import { noteBuildOutput } from '../telemetry.ts';
+import { noteBundle } from '../telemetry.ts';
 import { type AccountView, readAccount, resolveAccount } from './account.ts';
 import type { DeployOptions } from './args.ts';
 import { buildForDeploy, readBuildNote } from './build.ts';
@@ -249,7 +249,6 @@ function notePlan(plan: Preflight): void {
     problem_count: plan.problems.length,
     warning_count: plan.warnings.length,
     cron_count: plan.bundle.crons?.length ?? 0,
-    next_version_built: plan.bundle.nextVersion,
   });
 }
 
@@ -268,7 +267,7 @@ export async function runDeploy(
     note({ stage: stopped === 0 ? 'built' : 'build-failed' });
     return stopped;
   }
-  await noteBuildOutput(options.projectDir, false);
+  await noteBundle(options.projectDir);
   const secrets = await readSecrets({
     files: options.envFiles,
     names: settings.secrets,

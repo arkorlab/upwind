@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { captureException, note, startTelemetry } from '@stayingupwind/telemetry';
 
-import { type CreateRequest, parseCreateRequest } from './args.ts';
+import { type CreateRequest, flagsOf, parseCreateRequest } from './args.ts';
 import { create } from './create.ts';
 import { ownVersion } from './version.ts';
 
@@ -46,40 +46,6 @@ function fail(message: string, withUsage: boolean): never {
     console.error(`\n${USAGE}`);
   }
   process.exit(1);
-}
-
-/** The flags a run was given, by name: what was asked of it, and none of what it was told. */
-/** Every flag this command defines; any other is counted, and not named. */
-const KNOWN_FLAGS: ReadonlySet<string> = new Set([
-  '--agents-md',
-  '--git',
-  '--help',
-  '--no-agents-md',
-  '--no-git',
-  '--no-telemetry',
-  '--skip-install',
-  '--telemetry',
-  '--use-bun',
-  '--use-npm',
-  '--use-pnpm',
-  '--use-yarn',
-  '--version',
-  '-h',
-  '-v',
-]);
-
-/** The flags a run was given, by name where they are this command's, and how many were not. */
-function flagsOf(args: readonly string[]): { readonly known: string[]; readonly unknown: number } {
-  const end = args.indexOf('--');
-  const options = end === -1 ? args : args.slice(0, end);
-  const names = options
-    .filter((arg) => arg.startsWith('-'))
-    .map((arg) => (arg.startsWith('--') ? (arg.split('=', 1)[0] ?? arg) : arg.slice(0, 2)));
-  const known = names.filter((name) => KNOWN_FLAGS.has(name));
-  return {
-    known: [...new Set(known)].toSorted((a, b) => a.localeCompare(b)),
-    unknown: names.length - known.length,
-  };
 }
 
 /** This run's telemetry, unless its own arguments said not to — even ones it could not parse. */

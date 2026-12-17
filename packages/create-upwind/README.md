@@ -113,7 +113,7 @@ first commit comes after the install, so the lockfile is in it.
 Like `upwind`, it reports anonymous usage data — the options it was given, how long the install
 took, whether it succeeded — unless `--no-telemetry`, `UPWIND_TELEMETRY_DISABLED=1`,
 `DO_NOT_TRACK=1` or `upwind telemetry disable` says not to.
-[What is collected](../../docs/telemetry.md).
+[What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
 
 ## Licence
 

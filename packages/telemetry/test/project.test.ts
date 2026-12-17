@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { normalizeRemote, projectIdOf, projectProperties } from '../src/project.ts';
+import { normalizeRemote, projectIdOf, projectProperties, rangeKind } from '../src/project.ts';
 
 /** Each test's own project directory. */
 const temp = { root: '' };
@@ -15,6 +15,43 @@ async function put(relative: string, contents: string): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, contents);
 }
+
+/** What every project reports, with or without a manifest. */
+const EMPTY_PROJECT_FIELDS: readonly string[] = [
+  'project_id',
+  'next_version',
+  'react_version',
+  'installed_versions',
+  'has_package_json',
+  'has_src_dir',
+  'has_app_router',
+  'has_pages_router',
+  'next_config',
+  'upwind_config',
+  'middleware_file',
+  'instrumentation_file',
+  'has_tsconfig',
+  'has_vercel_json',
+  'has_wrangler_config',
+  'has_agents_md',
+  'has_built_bundle',
+  'has_native_artifact',
+  'lockfile',
+  'lockfile_depth',
+  'in_monorepo',
+];
+
+/** And what a project with a `package.json` reports besides. */
+const MANIFEST_FIELDS: readonly string[] = [
+  'module_type',
+  'dependency_count',
+  'dev_dependency_count',
+  'known_dependencies',
+  'declared_versions',
+  'has_workspaces',
+  'scripts_use_upwind',
+  'scripts_use_next',
+];
 
 describe('project', () => {
   beforeEach(async () => {
@@ -37,7 +74,9 @@ describe('project', () => {
             next: '16.5.1',
             react: '19.3.1',
             '@stayingupwind/sdk': '^0.6.0',
+            '@stayingupwind/acme-private-service': 'file:./internal',
             'acme-internal-lib': '1.0.0',
+            'next-intl': 'acme-secret-preview',
           },
           devDependencies: {
             upwind: '^0.6.0',
@@ -49,6 +88,10 @@ describe('project', () => {
       );
       await put('node_modules/next/package.json', JSON.stringify({ version: '16.5.1' }));
       await put('node_modules/react/package.json', JSON.stringify({ version: '19.3.1' }));
+      await put(
+        'node_modules/typescript/package.json',
+        JSON.stringify({ version: '6.0.3-acme-patched' }),
+      );
       await put('app/page.tsx', '');
       await put('upwind.config.ts', '');
       await put('next.config.ts', '');
@@ -66,12 +109,13 @@ describe('project', () => {
         next_version: '16.5.1',
         react_version: '19.3.1',
         module_type: 'module',
-        dependency_count: 4,
+        dependency_count: 6,
         dev_dependency_count: 4,
         known_dependencies: [
           '@stayingupwind/sdk',
           'better-auth',
           'next',
+          'next-intl',
           'react',
           'tailwindcss',
           'typescript',
@@ -81,11 +125,13 @@ describe('project', () => {
           '@stayingupwind/sdk': '^0.6.0',
           'better-auth': 'other',
           next: '16.5.1',
+          'next-intl': 'other',
           react: '19.3.1',
           tailwindcss: 'local',
           typescript: '6.0.3',
           upwind: '^0.6.0',
         },
+        installed_versions: { next: '16.5.1', react: '19.3.1', typescript: 'other' },
         scripts_use_upwind: true,
         has_app_router: true,
         has_pages_router: false,
@@ -96,6 +142,10 @@ describe('project', () => {
 
       const sent = JSON.stringify(properties);
 
+      // A populated project reports the same fields as an empty one, and the manifest's own few.
+      expect(Object.keys(properties).toSorted((a, b) => a.localeCompare(b))).toStrictEqual(
+        [...EMPTY_PROJECT_FIELDS, ...MANIFEST_FIELDS].toSorted((a, b) => a.localeCompare(b)),
+      );
       expect(sent).not.toContain('acme');
       expect(sent).not.toContain('SECRET');
       expect(sent).not.toContain(temp.root);
@@ -105,31 +155,7 @@ describe('project', () => {
       // A field added here is a field to add to the documentation, and to argue for there.
       expect(
         Object.keys(projectProperties(temp.root, 'salt')).toSorted((a, b) => a.localeCompare(b)),
-      ).toStrictEqual(
-        [
-          'project_id',
-          'next_version',
-          'react_version',
-          'installed_versions',
-          'has_package_json',
-          'has_src_dir',
-          'has_app_router',
-          'has_pages_router',
-          'next_config',
-          'upwind_config',
-          'middleware_file',
-          'instrumentation_file',
-          'has_tsconfig',
-          'has_vercel_json',
-          'has_wrangler_config',
-          'has_agents_md',
-          'has_built_bundle',
-          'has_native_artifact',
-          'lockfile',
-          'lockfile_depth',
-          'in_monorepo',
-        ].toSorted((a, b) => a.localeCompare(b)),
-      );
+      ).toStrictEqual([...EMPTY_PROJECT_FIELDS].toSorted((a, b) => a.localeCompare(b)));
     });
 
     it('says what it can of a directory with nothing in it', () => {
@@ -157,5 +183,34 @@ describe('project', () => {
       );
       expect(normalizeRemote('ssh://git@github.com/acme/site')).toBe('github.com/acme/site');
     });
+  });
+});
+
+describe('rangeKind', () => {
+  it('reports a range made of versions, or a public tag, as itself', () => {
+    for (const range of [
+      '16.5.1',
+      '^19.3.1',
+      '>=6 <7',
+      '1 - 2',
+      '^15 || ^16',
+      '16.5.0-canary.3',
+      '19.x',
+      '*',
+      'latest',
+      'canary',
+    ]) {
+      expect(rangeKind(range)).toBe(range);
+    }
+  });
+
+  it('reports anything else by what kind of thing it is, never as itself', () => {
+    expect(rangeKind('acme-private-preview')).toBe('other');
+    expect(rangeKind('1.0.0-acme-launch')).toBe('other');
+    expect(rangeKind('github:acme/fork')).toBe('other');
+    expect(rangeKind('https://acme.example/pkg.tgz')).toBe('other');
+    expect(rangeKind('file:../vendor')).toBe('local');
+    expect(rangeKind('workspace:*')).toBe('workspace');
+    expect(rangeKind('npm:acme-fork@1')).toBe('alias');
   });
 });

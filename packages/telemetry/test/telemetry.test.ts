@@ -57,6 +57,23 @@ describe('telemetry', () => {
   }
 
   describe('a run', () => {
+    it('hashes a project with a secret no event carries', async () => {
+      await writeFile(path.join(temp.directory, 'package.json'), JSON.stringify({}));
+      const run = harness();
+      const telemetry = createTelemetry(run.options);
+      telemetry.start('build');
+      telemetry.project(temp.directory);
+      run.exit(0);
+      const saved = JSON.parse(
+        await readFile(path.join(temp.directory, 'telemetry.json'), 'utf8'),
+      ) as { readonly projectSalt: string; readonly anonymousId: string };
+      const sent = JSON.stringify(run.delivered);
+
+      expect(saved.projectSalt).not.toBe(saved.anonymousId);
+      expect(sent).toContain(saved.anonymousId);
+      expect(sent).not.toContain(saved.projectSalt);
+    });
+
     it('records the command when it starts and when it ends, and delivers once at exit', () => {
       const run = harness();
       const telemetry = createTelemetry(run.options);
@@ -163,6 +180,42 @@ describe('telemetry', () => {
   });
 
   describe('opting out', () => {
+    it('stops a run under way when telemetry is turned off before it ends', async () => {
+      const run = harness();
+      const telemetry = createTelemetry(run.options);
+      telemetry.start('dev');
+      const file = path.join(temp.directory, 'telemetry.json');
+      const saved = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+      // `upwind telemetry disable`, in another terminal, while the server runs.
+      await writeFile(file, JSON.stringify({ ...saved, enabled: false }));
+      run.exit(0);
+
+      expect(run.delivered).toStrictEqual([]);
+    });
+
+    it('never touches an error when nothing is recorded, and never throws when something is', () => {
+      const awkward = new Error('x');
+      Object.defineProperty(awkward, 'stack', {
+        get: () => {
+          throw new Error('a formatter that throws');
+        },
+      });
+      const off = createTelemetry(
+        harness({ env: { UPWIND_TELEMETRY_CONFIG_DIR: temp.directory, DO_NOT_TRACK: '1' } })
+          .options,
+      );
+      const on = harness();
+      const recording = createTelemetry(on.options);
+      recording.start('deploy');
+
+      expect(() => {
+        off.captureException(awkward);
+      }).not.toThrow();
+      expect(() => {
+        recording.captureException(awkward);
+      }).not.toThrow();
+    });
+
     it('records nothing, writes nothing and says nothing once telemetry is turned off', async () => {
       for (const env of [{ DO_NOT_TRACK: '1' }, { UPWIND_TELEMETRY_DISABLED: '1' }]) {
         const run = harness({ env: { UPWIND_TELEMETRY_CONFIG_DIR: temp.directory, ...env } });

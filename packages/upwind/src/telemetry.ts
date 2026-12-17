@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -6,15 +6,19 @@ import {
   createTelemetry,
   describeRefusal,
   DOCS_URL,
+  isVersion,
   note,
   type Properties,
-  readState,
   stateDirectory,
   statePath,
-  writeState,
+  updateState,
 } from '@stayingupwind/telemetry';
 
 import { ownVersion } from './manifest.ts';
+
+/** What a build writes: a Workers bundle, or a native Node.js artifact. */
+const BUNDLE_FILE = '.arkor/bundle.json';
+const NATIVE_FILE = '.arkor/node/manifest.json';
 
 /**
  * What the CLI reports about itself, beyond what the telemetry package reports of every run: the
@@ -57,12 +61,27 @@ const KNOWN_FLAGS: ReadonlySet<string> = new Set([
 ]);
 
 /** A flag's name: `--port=3000` is `--port`, and `-p3000` is `-p`. */
-function flagName(arg: string): string {
-  if (!arg.startsWith('--')) {
-    return arg.slice(0, 2);
+/** The short flags whose value can follow them in the same word: `-p3000`, `-H0.0.0.0`. */
+const VALUE_FLAGS: ReadonlySet<string> = new Set(['-H', '-p']);
+
+/**
+ * A word's flags by name: `--port=3000` is `--port`, `-hv` is `-h` and `-v`, and `-p3000` is `-p`
+ * and its value.
+ */
+function flagNames(arg: string): string[] {
+  if (arg.startsWith('--')) {
+    const equals = arg.indexOf('=');
+    return [equals === -1 ? arg : arg.slice(0, equals)];
   }
-  const equals = arg.indexOf('=');
-  return equals === -1 ? arg : arg.slice(0, equals);
+  const names: string[] = [];
+  for (const letter of arg.slice(1)) {
+    const name = `-${letter}`;
+    names.push(name);
+    if (VALUE_FLAGS.has(name)) {
+      break;
+    }
+  }
+  return names;
 }
 
 /** The flags a command was given, by name where this CLI defines them, and how many there were. */
@@ -71,7 +90,7 @@ export function argumentProperties(args: readonly string[]): Properties {
   const options = end === -1 ? args : args.slice(0, end);
   const named = options
     .filter((arg) => arg.startsWith('-') && arg !== '-')
-    .map((arg) => flagName(arg));
+    .flatMap((arg) => flagNames(arg));
   const known = named.filter((name) => KNOWN_FLAGS.has(name));
   return {
     flags: [...new Set(known)].toSorted((a, b) => a.localeCompare(b)),
@@ -111,26 +130,61 @@ async function readRecord(file: string): Promise<Record<string, unknown> | undef
   }
 }
 
-/** How many of a list's entries say each value of one of their fields. */
-function tally(list: unknown, field: string, absent: string): Record<string, number> {
+/**
+ * The values a bundle's fields can take, as `@stayingupwind/core`'s schema defines them. A bundle is a
+ * file anyone can edit, and read here before anything validates it, so a value outside these is
+ * counted as `other` rather than reported as whatever it says.
+ */
+const ENTRYPOINT_RUNTIMES: ReadonlySet<string> = new Set(['edge', 'go', 'python']);
+const ENTRYPOINT_KINDS: ReadonlySet<string> = new Set([
+  'app-page',
+  'app-route',
+  'pages',
+  'pages-api',
+]);
+const SOURCE_LANGUAGES: ReadonlySet<string> = new Set(['rust']);
+const MIDDLEWARE_RUNTIMES: ReadonlySet<string> = new Set(['go']);
+const NATIVE_FORMATS: ReadonlySet<string> = new Set(['upwind-node']);
+
+/** A value, where it is one of the known ones; `other`, where it is something else. */
+function fixedValue(value: unknown, values: ReadonlySet<string>): string {
+  return typeof value === 'string' && values.has(value) ? value : 'other';
+}
+
+/** How many of a list's entries say each known value of one of their fields. */
+function tally(
+  list: unknown,
+  field: string,
+  values: ReadonlySet<string>,
+  absent: string,
+): Record<string, number> {
   const counts: Record<string, number> = {};
   if (!Array.isArray(list)) {
     return counts;
   }
   for (const entry of list) {
     const value = record(entry)[field];
-    const key = typeof value === 'string' ? value : absent;
+    const key = value === undefined ? absent : fixedValue(value, values);
     counts[key] = (counts[key] ?? 0) + 1;
   }
   return counts;
 }
 
+/** Middleware that names no runtime is the edge's. */
 function middlewareRuntime(middleware: unknown): string | undefined {
   if (middleware === undefined) {
     return undefined;
   }
   const runtime = record(middleware)['runtime'];
-  return typeof runtime === 'string' ? runtime : 'edge';
+  return runtime === undefined ? 'edge' : fixedValue(runtime, MIDDLEWARE_RUNTIMES);
+}
+
+/** A version a file says, where it is one; `other`, where it says something else. */
+function versionIn(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  return isVersion(value) ? value : 'other';
 }
 
 /**
@@ -139,7 +193,7 @@ function middlewareRuntime(middleware: unknown): string | undefined {
  * a count of what is there is worth having from a bundle the schema would refuse, too.
  */
 export async function bundleProperties(projectDir: string): Promise<Properties> {
-  const bundle = await readRecord(path.join(projectDir, '.arkor/bundle.json'));
+  const bundle = await readRecord(path.join(projectDir, BUNDLE_FILE));
   if (bundle === undefined) {
     return { bundle_written: false };
   }
@@ -148,13 +202,17 @@ export async function bundleProperties(projectDir: string): Promise<Properties> 
   return {
     bundle_written: true,
     bundle_version: typeof bundle['v'] === 'number' ? bundle['v'] : undefined,
-    bundle_next_version:
-      typeof bundle['nextVersion'] === 'string' ? bundle['nextVersion'] : undefined,
+    bundle_next_version: versionIn(bundle['nextVersion']),
     entrypoint_count: count(bundle['entrypoints']),
     // An entrypoint that names no runtime is Node.js's, and one that names no language JavaScript's.
-    entrypoint_runtimes: tally(bundle['entrypoints'], 'runtime', 'nodejs'),
-    entrypoint_kinds: tally(bundle['entrypoints'], 'kind', 'unknown'),
-    entrypoint_languages: tally(bundle['entrypoints'], 'sourceLanguage', 'javascript'),
+    entrypoint_runtimes: tally(bundle['entrypoints'], 'runtime', ENTRYPOINT_RUNTIMES, 'nodejs'),
+    entrypoint_kinds: tally(bundle['entrypoints'], 'kind', ENTRYPOINT_KINDS, 'other'),
+    entrypoint_languages: tally(
+      bundle['entrypoints'],
+      'sourceLanguage',
+      SOURCE_LANGUAGES,
+      'javascript',
+    ),
     source_page_count: count(bundle['sourcePages']),
     prerender_count: count(bundle['prerenders']),
     static_file_count: count(staticFiles),
@@ -178,23 +236,65 @@ export async function bundleProperties(projectDir: string): Promise<Properties> 
 
 /** What `upwind build --target=node` produced: whether it wrote an artifact, and of what format. */
 export async function nativeArtifactProperties(projectDir: string): Promise<Properties> {
-  const manifest = await readRecord(path.join(projectDir, '.arkor/node/manifest.json'));
+  const manifest = await readRecord(path.join(projectDir, NATIVE_FILE));
   if (manifest === undefined) {
     return { native_artifact_written: false };
   }
   return {
     native_artifact_written: true,
-    native_artifact_format: typeof manifest['format'] === 'string' ? manifest['format'] : undefined,
+    native_artifact_format: fixedValue(manifest['format'], NATIVE_FORMATS),
     native_artifact_version: typeof manifest['v'] === 'number' ? manifest['v'] : undefined,
   };
 }
 
-/** A build's result, noted for the command that ran it. */
-export async function noteBuildOutput(projectDir: string, native: boolean): Promise<void> {
-  if (activeTelemetry() === undefined) {
+/** Whether anything this run notes will be reported: nothing is read for a run that reports none. */
+function reporting(): boolean {
+  const telemetry = activeTelemetry();
+  return telemetry !== undefined && telemetry.delivery !== 'off';
+}
+
+/** Some filesystems keep a file's time to the second or two; a build is longer than that. */
+const MTIME_SLACK_MS = 2000;
+
+async function modifiedAt(file: string): Promise<number> {
+  try {
+    return (await stat(file)).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * What a build wrote, noted for the command that ran it — judged by what the build wrote, not by
+ * what it was asked for: an adapter's own configuration can choose the native target inside the
+ * build, where this process never hears of it. Whichever artifact the build wrote since it began
+ * is the one it produced.
+ */
+export async function noteBuildOutput(projectDir: string, since: number): Promise<void> {
+  if (!reporting()) {
     return;
   }
-  note(native ? await nativeArtifactProperties(projectDir) : await bundleProperties(projectDir));
+  const [bundle, native] = await Promise.all([
+    modifiedAt(path.join(projectDir, BUNDLE_FILE)),
+    modifiedAt(path.join(projectDir, NATIVE_FILE)),
+  ]);
+  const after = since - MTIME_SLACK_MS;
+  if (native >= after && native >= bundle) {
+    note({ build_output: 'node', ...(await nativeArtifactProperties(projectDir)) });
+    return;
+  }
+  if (bundle >= after) {
+    note({ build_output: 'cloudflare', ...(await bundleProperties(projectDir)) });
+    return;
+  }
+  note({ build_output: 'none' });
+}
+
+/** The bundle a deploy is about to deploy, counted, for a run that reports. */
+export async function noteBundle(projectDir: string): Promise<void> {
+  if (reporting()) {
+    note(await bundleProperties(projectDir));
+  }
 }
 
 const TELEMETRY_USAGE = `Usage
@@ -223,7 +323,9 @@ export async function runTelemetryCommand(args: readonly string[]): Promise<numb
   const file = statePath(stateDirectory(process.env));
   if (action !== 'status') {
     const enabled = action === 'enable';
-    if (!writeState(file, { ...readState(file), enabled })) {
+    // Made to the file as it is now, under its lock: an identity another command is saving at the
+    // same moment is kept, and this choice is not lost to it.
+    if (updateState(file, (current) => ({ ...current, enabled })) === undefined) {
       console.error(`upwind: could not write ${file}`);
       return 1;
     }

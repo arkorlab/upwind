@@ -30,6 +30,18 @@ describe('what the CLI reports of a run', () => {
     ).toStrictEqual({ flags: ['--message', '-p'], unknown_flag_count: 0, argument_count: 5 });
   });
 
+  it('reports a cluster of short flags as each of them, and a value glued to its flag as neither', () => {
+    expect(argumentProperties(['-hv'])).toMatchObject({
+      flags: ['-h', '-v'],
+      unknown_flag_count: 0,
+    });
+    expect(argumentProperties(['-H0.0.0.0'])).toMatchObject({
+      flags: ['-H'],
+      unknown_flag_count: 0,
+    });
+    expect(argumentProperties(['-vx'])).toMatchObject({ flags: ['-v'], unknown_flag_count: 1 });
+  });
+
   it('counts a flag it does not define without naming it', () => {
     expect(argumentProperties(['--acme-prod-token=x', '--dry-run'])).toStrictEqual({
       flags: ['--dry-run'],
@@ -54,6 +66,12 @@ describe('what the CLI reports of a run', () => {
           { kind: 'app-page', pathname: '/' },
           { kind: 'app-route', pathname: '/api/go', runtime: 'go' },
           { kind: 'app-route', pathname: '/api/rs', sourceLanguage: 'rust' },
+          {
+            kind: 'acme-kind',
+            pathname: '/x',
+            runtime: 'private-customer-name',
+            sourceLanguage: 'cobol',
+          },
         ],
         prerenders: [{}, {}],
         staticFiles: [{}],
@@ -67,10 +85,10 @@ describe('what the CLI reports of a run', () => {
       bundle_written: true,
       bundle_version: 14,
       bundle_next_version: '16.5.1',
-      entrypoint_count: 3,
-      entrypoint_runtimes: { nodejs: 2, go: 1 },
-      entrypoint_kinds: { 'app-page': 1, 'app-route': 2 },
-      entrypoint_languages: { javascript: 2, rust: 1 },
+      entrypoint_count: 4,
+      entrypoint_runtimes: { nodejs: 2, go: 1, other: 1 },
+      entrypoint_kinds: { 'app-page': 1, 'app-route': 2, other: 1 },
+      entrypoint_languages: { javascript: 2, rust: 1, other: 1 },
       prerender_count: 2,
       static_file_count: 1,
       cron_count: 1,

@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { errorType, exceptionList, framesOf } from '../src/errors.ts';
+import { errorType, exceptionList, type Frame, framesOf } from '../src/errors.ts';
+
+/** An error whose stack is exactly `lines`, below the header V8 would write for it. */
+function errorWithStack(message: string, lines: readonly string[]): Error {
+  const error = new Error(message);
+  Object.defineProperty(error, 'stack', {
+    value: [Error.prototype.toString.call(error), ...lines].join('\n'),
+  });
+  return error;
+}
+
+/** What a test reads of a frame: its function, file, line and whether it is upwind's. */
+function summary(frame: Frame): readonly unknown[] {
+  return [frame.function, frame.filename, frame.lineno, frame.in_app];
+}
 
 describe('framesOf', () => {
   it('keeps the frames of public code and leaves out every other', () => {
@@ -13,17 +27,41 @@ describe('framesOf', () => {
       '    at node:internal/process/task_queues:95:5',
     ].join('\n');
 
-    expect(
-      framesOf(stack).map((frame) => [frame.function, frame.filename, frame.lineno, frame.in_app]),
-    ).toStrictEqual([
+    expect(framesOf(stack, 'Error: boom').map((frame) => summary(frame))).toStrictEqual([
       ['<anonymous>', 'node:internal/process/task_queues', 95, false],
       ['main', 'node_modules/next/dist/build/index.js', 3, false],
       ['runBuild', 'node_modules/upwind/dist/cli.js', 10, true],
     ]);
   });
 
-  it('has nothing to say of no stack', () => {
-    expect(framesOf(undefined)).toStrictEqual([]);
+  it('names a function by itself, not by the receiver or alias it was called through', () => {
+    const stack = [
+      'Error: x',
+      '    at AcmeBilling.render [as acmeHook] (/a/node_modules/react/index.js:1:1)',
+      '    at new AcmeService (/a/node_modules/next/dist/x.js:2:2)',
+    ].join('\n');
+
+    expect(framesOf(stack, 'Error: x').map((frame) => frame.function)).toStrictEqual([
+      'new',
+      'render',
+    ]);
+  });
+
+  it('reads no frame out of a message, however much it looks like one', () => {
+    const error = new Error(
+      'first line\n    at secretToken (/tmp/node_modules/next/dist/private-secret.js:1:2)',
+    );
+    const frames = exceptionList(error, true)[0]?.stacktrace.frames ?? [];
+
+    expect(JSON.stringify(frames)).not.toMatch(/secretToken|private-secret/u);
+  });
+
+  it('gives no frames for a stack that is not a string, or that does not begin as V8 begins one', () => {
+    expect(framesOf(undefined, 'Error: x')).toStrictEqual([]);
+    expect(framesOf([{ getFileName: () => 'x' }], 'Error: x')).toStrictEqual([]);
+    expect(
+      framesOf('Custom formatter\n    at f (/a/node_modules/next/x.js:1:1)', 'Error: x'),
+    ).toStrictEqual([]);
   });
 });
 
@@ -38,6 +76,30 @@ describe('exceptionList', () => {
       ['Error', 'Error (ENOENT)', 'ENOENT'],
     ]);
     expect(JSON.stringify(list)).not.toMatch(/acme|ada|shop/u);
+  });
+
+  it('keeps the public frames below a header it can trust', () => {
+    const error = errorWithStack('boom', [
+      '    at runStart (/x/node_modules/upwind/dist/command.js:3:4)',
+    ]);
+
+    expect(exceptionList(error, true)[0]?.stacktrace.frames).toMatchObject([
+      { function: 'runStart', filename: 'node_modules/upwind/dist/command.js', in_app: true },
+    ]);
+  });
+
+  it('survives a stack a formatter made an array of, and a stack getter that throws', () => {
+    const structured = new Error('x');
+    Object.defineProperty(structured, 'stack', { value: [{}, {}] });
+    const throwing = new Error('x');
+    Object.defineProperty(throwing, 'stack', {
+      get: () => {
+        throw new Error('no stack for you');
+      },
+    });
+
+    expect(exceptionList(structured, true)[0]?.stacktrace.frames).toStrictEqual([]);
+    expect(exceptionList(throwing, true)[0]?.stacktrace.frames).toStrictEqual([]);
   });
 
   it('does not name a class someone else named, or pass on a code that is a sentence', () => {

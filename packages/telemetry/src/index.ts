@@ -14,10 +14,23 @@ import { createTelemetry, type Telemetry, type TelemetryOptions } from './teleme
 export { type Consent, describeRefusal, type DisabledBy, isSet } from './consent.ts';
 export { agentOf, ciOf, packageManagerOf } from './environment.ts';
 export { batchBodies, type CapturedEvent, POSTHOG_HOST, POSTHOG_PROJECT_KEY } from './posthog.ts';
-export { normalizeRemote, projectIdOf, projectProperties } from './project.ts';
+export {
+  isVersion,
+  normalizeRemote,
+  projectIdOf,
+  projectProperties,
+  rangeKind,
+} from './project.ts';
 export { defined, type Properties, type Value } from './properties.ts';
 export { errorType, exceptionList, framesOf } from './errors.ts';
-export { readState, stateDirectory, statePath, type TelemetryState, writeState } from './state.ts';
+export {
+  ensureIdentity,
+  readState,
+  stateDirectory,
+  statePath,
+  type TelemetryState,
+  updateState,
+} from './state.ts';
 export {
   createTelemetry,
   type Delivery,

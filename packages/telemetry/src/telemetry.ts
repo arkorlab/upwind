@@ -14,12 +14,12 @@ import {
 import { projectProperties } from './project.ts';
 import type { Properties } from './properties.ts';
 import {
+  ensureIdentity,
+  type Identity,
   readState,
   stateDirectory,
   statePath,
-  type TelemetryState,
-  withAnonymousId,
-  writeState,
+  updateState,
 } from './state.ts';
 
 /**
@@ -115,20 +115,9 @@ function printEvents(print: (text: string) => void, events: readonly CapturedEve
   }
 }
 
-function anonymousIdentity(
-  delivery: Delivery,
-  file: string,
-  state: TelemetryState,
-): { readonly id: string | undefined; readonly created: boolean; readonly persisted: boolean } {
-  if (delivery === 'off') {
-    return { id: undefined, created: false, persisted: false };
-  }
-  const identity = withAnonymousId(file, state);
-  return {
-    id: identity.state.anonymousId,
-    created: identity.created,
-    persisted: identity.persisted,
-  };
+/** This machine's identity, where anything is recorded; nothing is made or saved where not. */
+function identityOf(delivery: Delivery, file: string): Identity | undefined {
+  return delivery === 'off' ? undefined : ensureIdentity(file);
 }
 
 /** Print the notice the first time anything is sent from this machine, and remember that it was. */
@@ -141,12 +130,12 @@ function announce(
   if (delivery !== 'posthog') {
     return;
   }
-  const state = readState(file);
-  if (state.notifiedAt !== undefined) {
+  if (readState(file).notifiedAt !== undefined) {
     return;
   }
   output.print(`${noticeOf(tool)}\n`);
-  writeState(file, { ...state, notifiedAt: new Date(output.now()).toISOString() });
+  const at = new Date(output.now()).toISOString();
+  updateState(file, (current) => ({ ...current, notifiedAt: current.notifiedAt ?? at }));
 }
 
 export function createTelemetry(options: TelemetryOptions): Telemetry {
@@ -167,7 +156,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
     configured: key !== '',
   });
   const delivery = deliveryOf(consent, env, options.fromSources ?? import.meta.url.endsWith('.ts'));
-  const identity = anonymousIdentity(delivery, file, readState(file));
+  const identity = identityOf(delivery, file);
   const deliver =
     options.deliver ??
     ((events: readonly CapturedEvent[]): void => {
@@ -188,8 +177,22 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   let startedAt: number | undefined;
   let failedWith: string | undefined;
   let finished = false;
+  let revoked = false;
 
-  const recording = (): boolean => delivery !== 'off' && identity.id !== undefined;
+  const recording = (): boolean => identity !== undefined && !revoked;
+
+  /**
+   * Whether the developer has turned telemetry off since this run began — `upwind telemetry
+   * disable` in another terminal while a server runs here. Asked before anything is handed over, so
+   * that "nothing more is sent" holds for runs already under way too; what was queued is dropped.
+   */
+  const refusedSince = (): boolean => {
+    if (!revoked && readState(file).enabled === false) {
+      revoked = true;
+      queue.length = 0;
+    }
+    return revoked;
+  };
 
   const ensureCommon = (): Properties => {
     if (Object.keys(common).length === 0) {
@@ -203,8 +206,8 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
         $process_person_profile: false,
         $geoip_disable: true,
         run_id: runId,
-        is_first_run: identity.created,
-        persistent_id: identity.persisted,
+        is_first_run: identity?.created,
+        persistent_id: identity?.persisted,
         ...environmentProperties(env),
       };
     }
@@ -212,13 +215,13 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   };
 
   const capture = (event: string, properties: Properties = {}): void => {
-    if (!recording() || identity.id === undefined) {
+    if (identity === undefined || !recording()) {
       return;
     }
     try {
       queue.push({
         event,
-        distinctId: identity.id,
+        distinctId: identity.anonymousId,
         timestamp: new Date(now()).toISOString(),
         properties: { ...ensureCommon(), command, ...properties },
       });
@@ -228,7 +231,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   };
 
   const flush = (): void => {
-    if (queue.length === 0) {
+    if (queue.length === 0 || refusedSince()) {
       return;
     }
     const events = queue.splice(0);
@@ -258,7 +261,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   return {
     consent,
     delivery,
-    anonymousId: identity.id,
+    anonymousId: identity?.anonymousId,
     statePath: file,
     start: (name, properties = {}) => {
       if (command !== undefined || !recording()) {
@@ -280,23 +283,36 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
       noted = { ...noted, ...properties };
     },
     project: (projectDir) => {
-      if (!recording() || identity.id === undefined) {
+      if (identity === undefined || !recording()) {
         return;
       }
       try {
-        common = { ...ensureCommon(), ...projectProperties(projectDir, identity.id) };
+        // Hashed with the machine's own secret, which no event carries, and not with the ID every
+        // event does: a salt the reader of the events knew would let them check a guess.
+        common = { ...ensureCommon(), ...projectProperties(projectDir, identity.projectSalt) };
       } catch {
         // What could not be read about the project is left out.
       }
     },
     capture,
     captureException: (error, properties = {}) => {
-      failedWith ??= errorType(error);
-      capture('$exception', {
-        ...properties,
-        $exception_list: exceptionList(error, true) as unknown as Properties[string],
-        $exception_level: 'error',
-      });
+      // Called from a command's own error handling, before it prints what went wrong, so nothing
+      // here may throw or so much as touch the error where nothing is recorded: an error with a
+      // stack some formatter made an array of, or a getter that throws, must still reach its
+      // developer as it was.
+      if (!recording()) {
+        return;
+      }
+      try {
+        failedWith ??= errorType(error);
+        capture('$exception', {
+          ...properties,
+          $exception_list: exceptionList(error, true) as unknown as Properties[string],
+          $exception_level: 'error',
+        });
+      } catch {
+        failedWith ??= 'Unknown';
+      }
     },
     flush,
     finish,

@@ -16,7 +16,7 @@ import {
   startStack,
   type StackOptions,
 } from '@stayingupwind/local';
-import { note } from '@stayingupwind/telemetry';
+import { isVersion, note } from '@stayingupwind/telemetry';
 
 import { authLayout } from '../auth/layout.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
@@ -389,7 +389,7 @@ export async function runPreview(options: PreviewOptions, io: PreviewIo = {}): P
     storage_count: settings.storage.length,
     hostname_count: settings.hostnames.length,
     cron_count: build.bundle.crons?.length ?? 0,
-    next_version_built: build.bundle.nextVersion,
+    next_version_built: isVersion(build.bundle.nextVersion) ? build.bundle.nextVersion : 'other',
   });
   for (const warning of warnings) {
     console.warn(`upwind: ${warning}`);

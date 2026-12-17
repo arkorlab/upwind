@@ -27,7 +27,10 @@ Linux, `~/Library/Preferences/upwind` on macOS and `%APPDATA%\upwind` on Windows
 `UPWIND_TELEMETRY_CONFIG_DIR` moves it.
 
 Once telemetry is off nothing is recorded, nothing is written and nothing is sent — not even an
-event saying that it was turned off.
+event saying that it was turned off. That includes a command already running when you turn it off,
+such as a `upwind dev` left open in another terminal: it checks again before it sends anything, and
+drops what it had. The choice is saved under a lock and the file replaced whole, so two commands
+running at once cannot undo it.
 
 ## Seeing what is sent
 
@@ -66,8 +69,8 @@ Each command records `command started` and `command completed`. The latter adds:
   command does not define is counted and not named.
 - **How it ended**: its exit code, how long it ran, whether it was a usage error, and the kind of
   error it failed with.
-- **What it did**, by counts and switches. For `build`: the target; how long `next build` took and
-  how it ended; whether storage, the runtime cache's host and split routing were wired in; and, of
+- **What it did**, by counts and switches. For `build`: the target it was asked for and the one
+  it produced (a Workers bundle or a Node.js artifact); how long `next build` took and how it ended; whether storage, the runtime cache's host and split routing were wired in; and, of
   the bundle it wrote, its version and the number of entrypoints by kind, runtime and language,
   prerenders, static files, cron jobs, gates, Durable Objects, Workflows, split and Python
   Functions, and whether it has middleware, source maps, the Workflow SDK or AI inference. For
@@ -82,14 +85,18 @@ Each command records `command started` and `command completed`. The latter adds:
 Once a command knows the project it runs in, its events also carry:
 
 - **A project ID**: a SHA-256 hash of the repository's `origin` URL — or, outside a repository,
-  of the project's directory — salted with this machine's random ID. Runs in one project can be
-  counted together; nobody can tell which project it is, even by guessing and hashing the guess.
+  of the project's directory — salted with a random secret kept in `telemetry.json` and never sent.
+  Runs in one project on one machine can be counted together; nobody holding the events can tell
+  which project it is, even by guessing and hashing the guess, because they do not have the salt.
 - **The installed versions** of `next`, `react`, `react-dom`, `typescript` and upwind's own
   packages, and whether the project depends on any of a fixed list of public packages whose use
   decides how upwind has to serve it — Tailwind CSS, Better Auth, Drizzle, Prisma, the Workflow
-  SDK, Sentry, next-intl, Vercel Analytics — with the range it declares. A range that names a
-  place (`file:`, `link:`, a Git URL) is reported as `local` or `other`, never as itself. No other
-  dependency is named: only the number of dependencies is counted.
+  SDK, Sentry, next-intl, Vercel Analytics — and upwind's own published packages, by their exact
+  names, with the range each declares. A range is reported as itself only when it is made of
+  version numbers (`^19.3.1`, `>=6 <7`, `16.5.0-canary.3`) or is a public dist-tag (`latest`,
+  `canary`…); one that names a place (`file:`, `link:`) is `local`, and anything else — a Git URL,
+  a tag of your own — is `other`. An installed version that is not a published version number is
+  `other` too. No other dependency is named: only the number of dependencies is counted.
 - **How the project is laid out**, by which well-known files exist: `app/` or `pages/`, `src/`;
   which `next.config` and `upwind.config` files, middleware or proxy, and instrumentation;
   `tsconfig.json`, `vercel.json`, a Wrangler config, `AGENTS.md`; whether upwind has built it; the
@@ -102,7 +109,9 @@ When a command fails, an `$exception` event carries the error's kind (`TypeError
 for a class with a name of its own), a Node.js error code such as `ENOENT`, and the frames of its
 stack that are public code — upwind's own, Next.js's and React's — for PostHog's error tracking.
 **Never its message**: an error is written about your project, and no filter can be trusted to take
-every name out of it. A frame from your own code, or from any other package, is left out entirely.
+every name out of it. Frames are read only from below the error's own first line, so a message can
+never pass for a frame, and a function is named by itself, not by the object it was called on. A
+frame from your own code, or from any other package, is left out entirely.
 
 ## What is never collected
 

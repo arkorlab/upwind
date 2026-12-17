@@ -40,8 +40,20 @@ const KNOWN_DEPENDENCIES: ReadonlySet<string> = new Set([
   'workflow',
 ]);
 
-/** Every package of upwind's own is reported, whatever it is: they are this project's. */
-const OWN_SCOPE = '@stayingupwind/';
+/**
+ * upwind's own published packages, by their exact names. Not the scope: a manifest's key can be any
+ * name at all — an alias, a `file:` dependency — and one that only begins like upwind's says nothing
+ * about whether it is public.
+ */
+const OWN_PACKAGES: ReadonlySet<string> = new Set([
+  '@stayingupwind/adapter',
+  '@stayingupwind/auth',
+  '@stayingupwind/core',
+  '@stayingupwind/runtime',
+  '@stayingupwind/sdk',
+  'create-upwind',
+  'upwind',
+]);
 
 /** The packages whose installed version is looked up, not only the range a manifest asks for. */
 const INSTALLED: readonly string[] = [
@@ -140,7 +152,9 @@ export function installedVersion(projectDir: string, name: string): string | und
   for (const at of ancestors(projectDir)) {
     const manifest = readJson(path.join(at, 'node_modules', name, PACKAGE_JSON));
     if (manifest !== undefined) {
-      return typeof manifest['version'] === 'string' ? manifest['version'] : undefined;
+      // A copy of a package patched or built locally can say anything here: a version, or `other`.
+      const version = manifest['version'];
+      return typeof version === 'string' && isVersion(version) ? version : 'other';
     }
   }
   return undefined;
@@ -219,19 +233,80 @@ export function normalizeRemote(url: string): string {
   return rest.toLowerCase();
 }
 
-/** A range as npm writes one: `16.5.1`, `^19.3.1`, `>=6 <7`, `latest`, `canary`. */
-const RANGE = /^[\w<=>^|~ *.+-]{1,64}$/u;
+/** The dist-tags public packages publish under; any other tag is somebody's own word. */
+const PUBLIC_TAGS: ReadonlySet<string> = new Set([
+  'alpha',
+  'beta',
+  'canary',
+  'experimental',
+  'latest',
+  'next',
+  'preview',
+  'rc',
+  'stable',
+]);
+const DIGITS = /^\d{1,9}$/u;
+/** Major, minor and patch. */
+const VERSION_PARTS = 3;
+const WILDCARDS: ReadonlySet<string> = new Set(['*', 'X', 'x']);
+const OPERATORS: readonly string[] = ['>=', '<=', '>', '<', '=', '^', '~'];
+const WHITESPACE = /\s+/u;
+/** The longest range reported as itself. */
+const MAX_RANGE = 64;
 
 /**
- * A declared range, where it is one; what kind of thing it is, where it is something else. A
- * `file:`, `link:` or Git dependency names a place, and a place is the project's.
+ * `16.5.1`, `16.5.0-canary.3`, `19.x`: a version as public packages publish one. A prerelease is
+ * numbers and the words public tags use, and nothing else — `1.0.0-acme-launch` names something.
  */
-function rangeKind(range: string): string {
+export function isVersion(text: string): boolean {
+  const dash = text.indexOf('-');
+  const parts = (dash === -1 ? text : text.slice(0, dash)).split('.');
+  if (
+    parts.length > VERSION_PARTS ||
+    parts.some((part) => !DIGITS.test(part) && !WILDCARDS.has(part))
+  ) {
+    return false;
+  }
+  if (dash === -1) {
+    return true;
+  }
+  return text
+    .slice(dash + 1)
+    .split('.')
+    .every((part) => DIGITS.test(part) || PUBLIC_TAGS.has(part));
+}
+
+/** One comparator of a range: an operator, if any, and a version or a wildcard. */
+function isComparator(token: string): boolean {
+  const operator = OPERATORS.find((candidate) => token.startsWith(candidate)) ?? '';
+  const rest = token.slice(operator.length);
+  const version = rest.startsWith('v') ? rest.slice(1) : rest;
+  return WILDCARDS.has(version) || isVersion(version);
+}
+
+/** `^19.3.1`, `>=6 <7`, `1 - 2`, `^15 || ^16`: a range made only of versions. */
+function isRange(range: string): boolean {
+  return range.split('||').every((alternative) => {
+    const tokens = alternative
+      .trim()
+      .split(WHITESPACE)
+      .filter((token) => token !== '');
+    return tokens.length > 0 && tokens.every((token) => token === '-' || isComparator(token));
+  });
+}
+
+/**
+ * A declared range, where it is one made of versions or a public dist-tag; what kind of thing it is,
+ * where it is something else. A `file:`, `link:` or Git dependency names a place, and a tag of the
+ * project's own names whatever it was named for: neither is reported as itself.
+ */
+export function rangeKind(range: string): string {
   if (range.startsWith('workspace:')) return 'workspace';
   if (range.startsWith('catalog:')) return 'catalog';
   if (range.startsWith('npm:')) return 'alias';
   if (['file:', 'link:', 'portal:'].some((prefix) => range.startsWith(prefix))) return 'local';
-  return RANGE.test(range) ? range : 'other';
+  if (PUBLIC_TAGS.has(range)) return range;
+  return range.length <= MAX_RANGE && isRange(range) ? range : 'other';
 }
 
 /** A project's name in events: a salted hash of its repository, or of where it is on this machine. */
@@ -250,7 +325,7 @@ function manifestProperties(projectDir: string): Properties {
   const devDependencies = dependencyTable(manifest, 'devDependencies');
   const all = { ...devDependencies, ...dependencies };
   const known = Object.keys(all)
-    .filter((name) => KNOWN_DEPENDENCIES.has(name) || name.startsWith(OWN_SCOPE))
+    .filter((name) => KNOWN_DEPENDENCIES.has(name) || OWN_PACKAGES.has(name))
     .toSorted((a, b) => a.localeCompare(b));
   const scripts = manifest['scripts'];
   const scriptValues =
