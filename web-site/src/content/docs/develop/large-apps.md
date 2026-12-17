@@ -144,7 +144,9 @@ Prerendered pages travel inside the Function that answers them, so a site with l
 - Only bodies from **16 KiB to 32 MiB** can be left out. Smaller bodies, Partial Prerendering shells, error pages, Pages Router and edge-runtime outputs always stay in the Function.
 - If a Function still exceeds 64 MiB after the adapter excludes all eligible bodies, the build fails.
 
-`UPWIND_UNSHIPPED_PRERENDER_BODIES` changes this for one build:
+The default adapter reads `UPWIND_UNSHIPPED_PRERENDER_BODIES` and `UPWIND_FUNCTION_LIMIT_BYTES` only when [`UPWIND_CACHE_HOST_MODULE`](/docs/reference/adapter#the-default-export) names a cache host. If `UPWIND_CACHE_HOST_MODULE` is unset or empty, the adapter keeps the page bodies in the Function and issues no warning about the host's limit. The 64 MiB limit still applies.
+
+`UPWIND_UNSHIPPED_PRERENDER_BODIES` controls which bodies the build leaves in bundle storage.
 
 | Value            | Effect                                                                                                     |
 | ---------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -158,7 +160,7 @@ UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 
 With `auto`, a host can set [`UPWIND_FUNCTION_LIMIT_BYTES`](/docs/reference/environment-variables) to start leaving bodies out at a lower size. This sets no split budgets. If the Function still exceeds the host's limit but fits within 64 MiB, the adapter warns and leaves the decision to the host.
 
-The default adapter reads these variables. A host with its own adapter module configures [`unshippedPrerenderBodies`](/docs/reference/adapter#createadapteroptions) in that module.
+A host with its own adapter module configures [`unshippedPrerenderBodies`](/docs/reference/adapter#createadapteroptions) in that module.
 
 ## Making a Function smaller
 
