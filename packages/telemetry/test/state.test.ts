@@ -34,6 +34,21 @@ describe('the state file', () => {
     expect(readState(temp.file)).toMatchObject({ enabled: false });
   });
 
+  it('takes a choice it cannot read for a refusal, and no file for no choice', async () => {
+    expect(readState(temp.file).enabled).toBeUndefined();
+
+    const choice = path.join(path.dirname(temp.file), 'choice.json');
+    for (const written of ['{"enabled": fal', '[]', '{}', '{"enabled": "no"}']) {
+      await writeFile(choice, written);
+
+      expect(readState(temp.file).enabled).toBe(false);
+    }
+    await rm(choice);
+    await mkdir(choice);
+
+    expect(readState(temp.file).enabled).toBe(false);
+  });
+
   it('cannot undo a refusal with an automatic write, however stale its view', () => {
     // Another command read the state before telemetry was turned off, and writes now — even past a
     // lock it took over wrongly. What it writes is not where the choice is.

@@ -112,12 +112,33 @@ function readRecord(file: string): Record<string, unknown> | undefined {
   }
 }
 
+/**
+ * The developer's choice: nothing where none was made, and a refusal where one may have been. Only
+ * `saveChoice` writes the file, and always as `{"enabled": …}`; a file there that cannot be read, or
+ * that says anything else, is not taken for permission to send.
+ */
+function readChoice(file: string): boolean | undefined {
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    return errorCode(error) === 'ENOENT' ? undefined : false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const enabled: unknown =
+      typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'enabled') : undefined;
+    return enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 /** The state and the choice, as they are now; nothing for what is not there or not readable. */
 export function readState(file: string): TelemetryState {
   const record = readRecord(file) ?? {};
-  const choice = readRecord(choicePath(file))?.['enabled'];
   return {
-    enabled: typeof choice === 'boolean' ? choice : undefined,
+    enabled: readChoice(choicePath(file)),
     anonymousId: stringOrUndefined(record['anonymousId']),
     projectSalt: stringOrUndefined(record['projectSalt']),
     notifiedAt: stringOrUndefined(record['notifiedAt']),
