@@ -140,8 +140,8 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
-  "next": "16.5.1",
+  "upwind": "0.6.0",
+  "next": "16.5.2",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",

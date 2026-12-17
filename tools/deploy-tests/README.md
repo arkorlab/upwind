@@ -62,7 +62,7 @@ repository at a ref the run chose, and its applications' `package.json` scripts 
 hook. So: the hook runs a fixture's install and build with these variables removed, the workflow keeps
 the token in a file — there for the preflight alone, and then not again until Next.js is built — and
 gives the suite only its path, and a dispatch's `nextjsRef` has to name a release tag of Next.js
-(`v16.5.1`, `v16.6.0-canary.1`). None of that
+(`v16.5.2`, `v16.6.0-canary.1`). None of that
 is a boundary — a fixture's build and the deploy hook are the same user on the same machine, and a
 process can read what another process of its own user can. What it removes is the ordinary way a secret
 escapes, which is something printing the environment it was handed. So use a credential whose loss is
@@ -247,7 +247,7 @@ an adapter made to answer otherwise than one Vercel's own builder made, and read
 are testing: with it set, they expect the adapter's answers; without it, the builder's.
 
 `.github/workflows/deploy-tests.yaml` is the same thing on a runner, dispatched by hand, and run by
-every push to a pull request: `node` over the whole manifest against the supported release (16.5.1,
+every push to a pull request: `node` over the whole manifest against the supported release (16.5.2,
 `NIGHTLY_NEXTJS_REF`), 64 jobs,
 with no credentials, so a pull request from a fork runs it too. A newer push to the same pull request
 cancels the run before it; other pull requests' runs, the nightly runs and dispatches are left alone. Its `tests`

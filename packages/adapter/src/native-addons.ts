@@ -19,7 +19,11 @@ function label(value: string): string {
   return jsLiteral(shortened);
 }
 
-/** Add bounded trace context to a refusal; a native asset alone is not proof it was invoked. */
+/**
+ * Add bounded trace context to a refusal; a native asset alone is not proof it was invoked. The
+ * names are shown `/`-separated, as every name the adapter itself holds them by is: a trace
+ * written on Windows names them with `\`, the separator of the machine that wrote it.
+ */
 export function nativeAddonAuditError(
   error: AuditError,
   traces: readonly NativeAddonEntryTrace[],
@@ -28,7 +32,7 @@ export function nativeAddonAuditError(
     .map((entry) => {
       const files = Object.entries(entry.assets)
         .filter(([, file]) => file.endsWith('.node'))
-        .map(([name]) => name)
+        .map(([name]) => name.replaceAll('\\', '/'))
         .toSorted((left, right) => left.localeCompare(right));
       return { id: entry.id, files };
     })

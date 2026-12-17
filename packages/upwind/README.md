@@ -92,7 +92,7 @@ arrangement below as well, where the prefix is reserved inside Next.js's own rou
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
-  ✓ Next.js 16.5.1 ready in 1127ms
+  ✓ Next.js 16.5.2 ready in 1127ms
 ```
 
 A deployment has an edge in front of it, and the platform's own paths are the edge's to serve. Under
@@ -182,7 +182,7 @@ is not working.
 $ curl -s localhost:3000/__upwind
 {
   "upwind": "0.6.0",
-  "next": "16.5.1",
+  "next": "16.5.2",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
@@ -269,6 +269,9 @@ open longer, set it above the proxy's idle timeout. Existing environment variabl
 win over environment files; a later file wins over an earlier one. With `--origin`, the application
 sees that public origin even behind a TLS-terminating proxy. Client forwarding and internal control
 headers are removed at the public boundary. Without it, the direct HTTP request's Host is used.
+A Server Action's own requests, for the page it redirects to or for an action another page holds,
+then go to the address the server bound, whatever that Host names. They do not pass the proxy in
+front of the server, as they do not with `next start`; with `--origin` they go to that origin.
 
 The artifact can be relocated and started with `node server.mjs`. For direct execution set `PORT`,
 `UPWIND_NODE_HOSTNAME`, `UPWIND_NODE_ORIGIN`, `UPWIND_NODE_CACHE_DIR`, or `UPWIND_NODE_KEEP_ALIVE_TIMEOUT`
@@ -284,7 +287,10 @@ Routing, middleware/proxy, PPR streaming, Server Actions, RSC, ISR and tag inval
 runtime. `/_next/image` resizes and re-encodes with `sharp`, as `next start` does: the build copies
 it, with its platform binding and `libvips`, from beside the project's `next` (of which it is an
 optional dependency) into the artifact. Without it, images are served as their sources are, and the
-server says so once. Transformations are not cached yet. Responses are gzip-compressed as `next start`
+server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever
+supported release the project has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as
+its source is; a PNG with more than 1,000 chunks ahead of its image data is refused; and of an
+image's EXIF only the orientation is read. Transformations are not cached yet. Responses are gzip-compressed as `next start`
 compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,
 Cloudflare Workflows, hosted Workflow Worlds, route gates, host cron jobs, and edge CSP nonce handling
 are unavailable on this target and are rejected when declared. Project instrumentation remains

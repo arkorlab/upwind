@@ -28,7 +28,7 @@ A new app made with `create-upwind` already has `upwind` and `@stayingupwind/ada
 
 ## Versions
 
-Every package is at **0.5.0**. Versions move in lockstep: one pull request bumps every package to the same version, and one signed tag, `v` and that version, on `main` releases them all, published through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
+Every package is at **0.6.0**. Versions move in lockstep: one pull request bumps every package to the same version, and one signed tag, `v` and that version, on `main` releases them all, published through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
 
 A private package is left out of a release until it is ready to be published for the first time.
 
@@ -108,7 +108,7 @@ The Function that serves a deployment bundle: routing (with `@next/routing`), mi
 | Field        | Value                                                                                                                                                                                                                                      |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Exports      | `./bundle-blobs`, `./cache-host`, `./database-pools`, `./function`, and, for the Node.js target, `./native`, `./node-bindings`, `./node-container`, `./node-environment`, `./node-rewrite-fetch`, `./node-http-bridge`, `./node-resources` |
-| Dependencies | `@next/routing` 16.5.1, `@stayingupwind/core`                                                                                                                                                                                              |
+| Dependencies | `@next/routing` 16.5.1 (16.5.2 in the next release), `@stayingupwind/core`                                                                                                                                                                 |
 | Node.js      | `>=24`                                                                                                                                                                                                                                     |
 
 Published as TypeScript source (`src/`), for a bundler to compile. A host reads two subpaths for the cache module it hands the adapter (`cacheHostModule`): `./cache-host` for what `createCacheHost` returns, and `./bundle-blobs` for the optional `createBundleBlobReader`, which serves blobs a build did not ship in its Functions. `./native` is the Node.js transport over real `IncomingMessage` and `ServerResponse` objects; the adapter selects it when it builds for Node.js.

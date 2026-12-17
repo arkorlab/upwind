@@ -10,19 +10,19 @@ sidebar: SDK
 
 ## Subpaths
 
-| Import path                         | What it exports                                                                |
-| ----------------------------------- | ------------------------------------------------------------------------------ |
-| `@stayingupwind/sdk`                | Lookups by name, `published()`, and the types                                  |
-| `@stayingupwind/sdk/db`             | The only D1 database (default), `d1`                                           |
-| `@stayingupwind/sdk/kv`             | The only KV namespace (default), `kv`                                          |
-| `@stayingupwind/sdk/blob`           | The only R2 bucket (default), `blob`                                           |
-| `@stayingupwind/sdk/durable-object` | The only Durable Object namespace (default), `durableObject`                   |
-| `@stayingupwind/sdk/ai`             | The only AI inference capability (default), `ai`, `AiInference`                |
-| `@stayingupwind/sdk/workflow`       | The only Cloudflare Workflow (default), `workflow`, Workflow types             |
-| `@stayingupwind/sdk/service`        | `service`                                                                      |
-| `@stayingupwind/sdk/logs`           | `setLogContext`, `LogContext`                                                  |
-| `@stayingupwind/sdk/errors`         | `captureException`, and, in the next release, `setErrorFilter` and their types |
-| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                                  |
+| Import path                         | What it exports                                                    |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `@stayingupwind/sdk`                | Lookups by name, `published()`, and the types                      |
+| `@stayingupwind/sdk/db`             | The only D1 database (default), `d1`                               |
+| `@stayingupwind/sdk/kv`             | The only KV namespace (default), `kv`                              |
+| `@stayingupwind/sdk/blob`           | The only R2 bucket (default), `blob`                               |
+| `@stayingupwind/sdk/durable-object` | The only Durable Object namespace (default), `durableObject`       |
+| `@stayingupwind/sdk/ai`             | The only AI inference capability (default), `ai`, `AiInference`    |
+| `@stayingupwind/sdk/workflow`       | The only Cloudflare Workflow (default), `workflow`, Workflow types |
+| `@stayingupwind/sdk/service`        | `service`                                                          |
+| `@stayingupwind/sdk/logs`           | `setLogContext`, `LogContext`                                      |
+| `@stayingupwind/sdk/errors`         | `captureException`, `setErrorFilter` and their types               |
+| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                      |
 
 Every subpath ships compiled JavaScript with type declarations. The package depends on `@cloudflare/workers-types` for the binding types and imports them rather than assuming them as globals, so no `tsconfig` change is needed. They are Cloudflare's types, not the DOM's: a `Response`, `Headers` or `ReadableStream` a binding returns needs a cast (`as unknown as Response`, for example) before a Route Handler returns it or a DOM `Response` takes it, or `next build` fails its type check; at run time they are the same objects. To name the types in your own code, see [Types](/docs/storage/overview#types). It also depends on `@types/node`, and it has an optional peer dependency on `ws >=8.22.0 <9`, which only `/websocket` uses. Source: [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts).
 
@@ -310,8 +310,6 @@ type ErrorFilter = (
 function captureException(error: unknown, context?: CaptureContext): void;
 function setErrorFilter(filter: ErrorFilter | undefined): void;
 ```
-
-In 0.5.0 this subpath exports `captureException(error)` alone, for browser code. The context, reports from server code, `setErrorFilter` and the types are in the next release.
 
 `captureException` hands a caught error to the host's reporter, in the browser or on the server, if one is installed as a function at `globalThis[Symbol.for('@stayingupwind/errors/captureException/v1')]`. It reads the reporter at call time, so a reporter installed later still works. It calls `report(error)` when there is no context and `report(error, context)` when there is one, with the context as given: the SDK never reads or checks it; the host's reporter does. It never throws: a missing reporter is a no-op, and a reporter that throws is ignored. It is safe to import during server rendering. `upwind dev` and a deployment made by `upwind deploy` install no reporter. See [Observability](/docs/develop/observability#report-caught-exceptions).
 
