@@ -90,10 +90,12 @@ nothing of the adapter on this target, and says nothing of Cloudflare Images its
 
 ### Native addons at 16.5.2
 
-`prerender-native-module` (3 of 3) and `turbopack-reports` (1 of 1), on `cloudflare`, as at
-[16.5.0](#native-addons-at-165): the build refuses both suites' Function, since the native Node path does
-not take 16.5.2 yet (#691). They have no reading for that, and fail their shards until it does. On `node`
-`turbopack-reports` and `prerender-native-module` pass.
+`prerender-native-module` (3 of 3) and `turbopack-reports` (1 of 1), on `cloudflare`. The whole run above
+came before #691, and the build refused both suites' Function, as at [16.5.0](#native-addons-at-165). #691
+qualifies 16.5.2 on the native Node path, and both suites now fail under either Node.js as
+[recorded at 16.4.3](#native-addons-on-cloudflare): built, and refused by the local stack, which runs no
+Container (run [49887163650](https://github.com/arkorlab/upwind/actions/runs/49887163650)). On `node` both
+pass.
 
 ## Next.js 16.5.1 and 16.5.0
 
