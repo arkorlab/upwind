@@ -78,7 +78,7 @@ Each command records `command started` and `command completed`. The latter adds:
   For `preview`: how many paths `--check` asked and how many failed. For `deploy`: the number of
   hostnames, secrets, checks and storage bindings of each kind; the number of Functions and Workers
   the deployment makes, and how many of the project's Workers are on the account already; how long
-  the build and the deploy took, and the stage a deploy stopped at. For `create-upwind`: the options it was given, the
+  the build and the deploy took, and the stage a deploy stopped at. For `create-upwind`: the options it was given, whether it ran inside a pnpm workspace, the
   package manager it installed with, how long the install took, and whether the first commit was
   made.
 

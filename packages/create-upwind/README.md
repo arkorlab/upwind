@@ -110,6 +110,12 @@ The install runs with the package manager this was started from — `pnpm create
 `npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise. The
 first commit comes after the install, so the lockfile is in it.
 
+With pnpm it also writes a `pnpm-workspace.yaml` that lets esbuild run its install script and not
+workerd, the answer this repository gives itself: pnpm 11 and later refuse to finish an install
+while a dependency's script has not been allowed or refused. Inside an existing pnpm workspace it
+writes none, since the workspace's own settings govern the install, and if that install fails it
+says which line to add there.
+
 Like `upwind`, it reports anonymous usage data — the options it was given, how long the install
 took, whether it succeeded — unless `--no-telemetry`, `UPWIND_TELEMETRY_DISABLED=1`,
 `DO_NOT_TRACK=1` or `upwind telemetry disable` says not to.
