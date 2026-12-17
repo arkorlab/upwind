@@ -82,13 +82,13 @@ async function realDirectory(directory: string): Promise<string> {
  * `pnpm-workspace.yaml`. pnpm installs a project there as part of that workspace, under that file's
  * settings, which are the workspace's to decide and not this program's.
  *
- * Looked for both along the path as written and along the path the files will really land on, since
- * a directory reached through a link can be inside a workspace its spelling does not show — and a
- * settings file written there would stand between the project and the workspace's own decisions.
+ * Looked for along the path the files will really land on, with its links resolved, and not along
+ * the path as written: pnpm runs in the directory a link leads to and looks above that, so a link can
+ * lead into a workspace its spelling does not show, or out of one that its spelling does.
  */
 export async function enclosingWorkspace(target: string): Promise<string | undefined> {
   const parent = path.dirname(path.resolve(target));
-  return (await workspaceAbove(parent)) ?? (await workspaceAbove(await realDirectory(parent)));
+  return workspaceAbove(await realDirectory(parent));
 }
 
 export async function writePnpmSettings(target: string): Promise<void> {

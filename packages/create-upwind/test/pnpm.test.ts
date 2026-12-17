@@ -33,7 +33,7 @@ describe('pnpm settings', () => {
 
     await writeFile(path.join(temp.root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
 
-    await expect(enclosingWorkspace(app)).resolves.toBe(temp.root);
+    await expect(enclosingWorkspace(app)).resolves.toBe(await realpath(temp.root));
   });
 
   it('finds the workspace a link leads into, not only the one its spelling shows', async () => {
@@ -45,5 +45,17 @@ describe('pnpm settings', () => {
     await expect(enclosingWorkspace(path.join(temp.root, 'link', 'web'))).resolves.toBe(
       await realpath(path.join(temp.root, 'mono')),
     );
+  });
+
+  it('finds no workspace for a link that leads out of one, as pnpm finds none', async () => {
+    const standalone = path.join(temp.root, 'standalone');
+    await mkdir(standalone);
+    await mkdir(path.join(temp.root, 'mono'));
+    await writeFile(path.join(temp.root, 'mono', 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+    await symlink(standalone, path.join(temp.root, 'mono', 'link'), 'dir');
+
+    await expect(
+      enclosingWorkspace(path.join(temp.root, 'mono', 'link', 'app')),
+    ).resolves.toBeUndefined();
   });
 });
