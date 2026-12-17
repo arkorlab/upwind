@@ -144,9 +144,11 @@ Prerendered pages travel inside the Function that answers them, so a site with l
 - Only bodies from **16 KiB to 32 MiB** can be left out. Smaller bodies, Partial Prerendering shells, error pages, Pages Router and edge-runtime outputs always stay in the Function.
 - If a Function still exceeds 64 MiB after the adapter excludes all eligible bodies, the build fails.
 
-The default adapter reads `UPWIND_UNSHIPPED_PRERENDER_BODIES` and `UPWIND_FUNCTION_LIMIT_BYTES` only when [`UPWIND_CACHE_HOST_MODULE`](/docs/reference/adapter#the-default-export) names a cache host. If `UPWIND_CACHE_HOST_MODULE` is unset or empty, the adapter keeps the page bodies in the Function and issues no warning about the host's limit. The 64 MiB limit still applies.
+The CLI normally sets [`UPWIND_CACHE_HOST_MODULE`](/docs/reference/adapter#the-default-export) for the build process, even if you leave it unset or empty in your shell. `upwind build` supplies Upwind's cache host when it selects the default Workers adapter, the CLI and adapter versions match, and you haven't named another cache host. `upwind deploy` supplies the cache host when it builds.
 
-`UPWIND_UNSHIPPED_PRERENDER_BODIES` controls which bodies the build leaves in bundle storage.
+The default adapter reads `UPWIND_UNSHIPPED_PRERENDER_BODIES` and `UPWIND_FUNCTION_LIMIT_BYTES` only if `UPWIND_CACHE_HOST_MODULE` names a cache host **in the adapter process**. If it's unset or empty there, the adapter keeps the page bodies in the Function and issues no warning about the host's limit. The 64 MiB limit still applies.
+
+To keep all page bodies in the Function with the default CLI build, set `UPWIND_UNSHIPPED_PRERENDER_BODIES=none`.
 
 | Value            | Effect                                                                                                     |
 | ---------------- | ---------------------------------------------------------------------------------------------------------- |
