@@ -9,6 +9,9 @@ import { LANDING_SECTIONS } from '@/lib/analytics/events.ts';
 /** The share of a section on screen that counts as having reached it. */
 const HALF = 0.5;
 
+/** How far in from the top and the bottom of the window the middle band starts: 2% of it is left. */
+const BAND_INSET = 0.49;
+
 /**
  * `landing:section_view` for each section of the landing page the reader reaches, once each per
  * page view: the six of them in order are a funnel, and its steps are where readers stop reading.
@@ -55,29 +58,49 @@ export function LandingSectionViews({ locale }: { readonly locale: Locale }): nu
         }
       };
     }
-    const observers = [
-      // A band across the middle of the window: a section is in it once it crosses the middle.
-      new IntersectionObserver(
-        reachWhere((entry) => entry.isIntersecting),
-        { rootMargin: '-49% 0px -49% 0px' },
-      ),
-      // Half on screen, read from the ratio itself. `isIntersecting` says only that some of the
-      // section is on screen, and an observer reports every section once as it starts, whatever
-      // its thresholds: a sliver at the bottom of the window would be read as reached.
+    const sections = [...document.querySelectorAll('[data-track-section]')];
+    function observing(observer: IntersectionObserver): IntersectionObserver {
+      for (const element of sections) {
+        observer.observe(element);
+      }
+      return observer;
+    }
+    // A band across the middle of the window: a section is in it once it crosses the middle. Its
+    // margins are pixels, from the window's height: a percentage in `rootMargin` is a share of the
+    // root's width, top and bottom too, as the specification has it, though Chromium takes it of
+    // the height. So the band is drawn again whenever the window's height changes.
+    function middleBand(): IntersectionObserver {
+      const inset = Math.floor(innerHeight * BAND_INSET);
+      return observing(
+        new IntersectionObserver(
+          reachWhere((entry) => entry.isIntersecting),
+          { rootMargin: `-${inset}px 0px -${inset}px 0px` },
+        ),
+      );
+    }
+    let band = middleBand();
+    let height = innerHeight;
+    function onResize(): void {
+      if (innerHeight !== height) {
+        height = innerHeight;
+        band.disconnect();
+        band = middleBand();
+      }
+    }
+    addEventListener('resize', onResize);
+    // Half on screen, read from the ratio itself. `isIntersecting` says only that some of the
+    // section is on screen, and an observer reports every section once as it starts, whatever its
+    // thresholds: a sliver at the bottom of the window would be read as reached.
+    const half = observing(
       new IntersectionObserver(
         reachWhere((entry) => entry.intersectionRatio >= HALF),
         { threshold: HALF },
       ),
-    ];
-    for (const element of document.querySelectorAll('[data-track-section]')) {
-      for (const observer of observers) {
-        observer.observe(element);
-      }
-    }
+    );
     return () => {
-      for (const observer of observers) {
-        observer.disconnect();
-      }
+      removeEventListener('resize', onResize);
+      band.disconnect();
+      half.disconnect();
     };
     // The page in the other language is another page view, though React may keep this instance.
   }, [locale]);
