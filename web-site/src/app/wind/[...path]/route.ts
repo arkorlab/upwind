@@ -13,8 +13,9 @@ import { verdictForCountry, visitorCountry } from '@/lib/analytics/region.ts';
  * - `/static/*` and `/array/*` go to the assets host, everything else to the ingestion host, with
  *   the path and query as the SDK wrote them — trailing slash included, since `/e/` and `/flags/`
  *   are PostHog's paths and `next.config.ts` keeps Next.js from redirecting them.
- * - Forwarded: the body, `Content-Type`, `Content-Encoding`, `User-Agent`, every `PostHog-*` header,
- *   and an `Authorization` that carries a PostHog key. Not forwarded: cookies, or anything else.
+ * - Forwarded: the body, up to 8 MiB (`BODY_LIMIT`); `Content-Type`, `Content-Encoding`,
+ *   `User-Agent`, every `PostHog-*` header, and an `Authorization` that carries a PostHog key. Not
+ *   forwarded: cookies, or anything else.
  * - `X-Forwarded-For` is the visitor's address, so PostHog places the visitor and not this server.
  * - Answered: PostHog's status, body, `Content-Type`, `Retry-After` and caching headers. A body
  *   `fetch` has already decoded goes out without the `Content-Encoding` it no longer has.
@@ -41,6 +42,51 @@ const RETURNED_RESPONSE_HEADERS = [
 const POSTHOG_AUTHORIZATION = /^Bearer ph[csx]_/u;
 
 const NOT_STORED = 'private, no-store';
+
+/**
+ * The largest body forwarded, in bytes. `posthog-js` sends its events in batches and a recording in
+ * chunks of about a megabyte, so this is several times anything it sends. Anything larger is
+ * refused before it is held: the route is open to anyone, and a body read whole into a Function's
+ * memory is what a client could otherwise choose the size of.
+ */
+const BODY_LIMIT = 8 * 1024 * 1024;
+
+/**
+ * The body, read up to `BODY_LIMIT`, or `undefined` past it. A declared length past the limit is
+ * refused unread; a body without one (`Transfer-Encoding: chunked`) is counted as it arrives, and
+ * the read stops at the first byte over.
+ */
+async function boundedBody(request: Request): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const declared = Number(request.headers.get('content-length') ?? '0');
+  if (declared > BODY_LIMIT) {
+    return undefined;
+  }
+  if (request.body === null) {
+    return new Uint8Array(0);
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    size += value.byteLength;
+    if (size > BODY_LIMIT) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
 
 function upstreamUrl(request: Request): URL | undefined {
   const incoming = new URL(request.url);
@@ -105,15 +151,18 @@ async function relay(request: Request): Promise<Response> {
   if (target === undefined) {
     return new Response(null, { status: 404, headers: { 'cache-control': NOT_STORED } });
   }
-  const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+  // Read whole, within the limit: a buffered body is one every runtime this site runs on can send.
+  const body =
+    request.method === 'GET' || request.method === 'HEAD' ? null : await boundedBody(request);
+  if (body === undefined) {
+    return new Response(null, { status: 413, headers: { 'cache-control': NOT_STORED } });
+  }
   let upstream: Response;
   try {
     upstream = await fetch(target, {
       method: request.method,
       headers: forwardedHeaders(request.headers),
-      // Read whole: a replay's batch is a few hundred kilobytes, and a buffered body is one every
-      // runtime this site runs on can send.
-      body: hasBody ? await request.arrayBuffer() : undefined,
+      body,
       redirect: 'manual',
       cache: 'no-store',
     });
