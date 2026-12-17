@@ -28,8 +28,8 @@ Linux, `~/Library/Preferences/upwind` on macOS and `%APPDATA%\upwind` on Windows
 
 Once telemetry is off nothing is recorded, nothing is written and nothing is sent — not even an
 event saying that it was turned off. That includes a command already running when you turn it off,
-such as a `upwind dev` left open in another terminal: it checks again before it sends anything, and
-drops what it had. The choice has a file of its own, which nothing but `upwind telemetry enable` and
+such as a `upwind dev` left open in another terminal: it checks again before it starts each sender,
+and drops what it had. The choice has a file of its own, which nothing but `upwind telemetry enable` and
 `disable` writes, so no other command running at the same time can undo it.
 
 ## Seeing what is sent
@@ -47,7 +47,8 @@ The first run on a machine that would send anything prints a notice saying so, o
 
 Every event carries:
 
-- **The tool**: `upwind` or `create-upwind`, and its version.
+- **The tool**: `upwind` or `create-upwind`, and its version — `other` for a build whose version is
+  not a published one.
 - **A random ID for this machine**, a UUID made on the first run and kept in `telemetry.json`. It is
   not derived from anything about the machine or you. A run that cannot keep it says so
   (`persistent_id: false`) and gets a new one.

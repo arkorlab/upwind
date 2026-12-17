@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -72,6 +73,22 @@ describe('telemetry', () => {
       expect(saved.projectSalt).not.toBe(saved.anonymousId);
       expect(sent).toContain(saved.anonymousId);
       expect(sent).not.toContain(saved.projectSalt);
+    });
+
+    it('names a release by its version, and a build of anyone’s own only as other', () => {
+      const versions = ['0.6.0', '0.7.0-canary.2', '0.6.0-acme-private-release'].map((version) => {
+        const run = harness({ version });
+        createTelemetry(run.options).start('build');
+        run.exit(0);
+        const [started] = run.delivered[0] ?? [];
+        return [started?.properties['tool_version'], started?.properties['$lib_version']];
+      });
+
+      expect(versions).toStrictEqual([
+        ['0.6.0', '0.6.0'],
+        ['0.7.0-canary.2', '0.7.0-canary.2'],
+        ['other', 'other'],
+      ]);
     });
 
     it('records the command when it starts and when it ends, and delivers once at exit', () => {
@@ -189,6 +206,27 @@ describe('telemetry', () => {
       run.exit(0);
 
       expect(run.delivered).toStrictEqual([]);
+    });
+
+    it('starts no sender once telemetry is turned off, not even for the rest of one batch', () => {
+      const choice = path.join(temp.directory, 'choice.json');
+      const sent: string[] = [];
+      const run = harness({
+        deliver: undefined,
+        send: (_url, body) => {
+          sent.push(body);
+          // `upwind telemetry disable` finishing while the first part of the batch is handed over.
+          writeFileSync(choice, JSON.stringify({ enabled: false }));
+        },
+      });
+      const telemetry = createTelemetry(run.options);
+      telemetry.start('dev');
+      for (const part of ['a', 'b', 'c']) {
+        telemetry.capture('page served', { padding: part.repeat(MAX_BODY / 2) });
+      }
+      run.exit(0);
+
+      expect(sent).toHaveLength(1);
     });
 
     it('records nothing after telemetry is turned off, even if it is turned on again', async () => {

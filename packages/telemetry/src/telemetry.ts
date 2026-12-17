@@ -11,7 +11,7 @@ import {
   POSTHOG_PROJECT_KEY,
   sendDetached,
 } from './posthog.ts';
-import { projectProperties } from './project.ts';
+import { isVersion, projectProperties } from './project.ts';
 import type { Properties } from './properties.ts';
 import {
   ensureIdentity,
@@ -50,6 +50,7 @@ export interface TelemetryOptions {
   readonly key?: string | undefined;
   readonly host?: string | undefined;
   readonly deliver?: ((events: readonly CapturedEvent[]) => void) | undefined;
+  readonly send?: ((url: string, body: string) => void) | undefined;
   readonly print?: ((text: string) => void) | undefined;
   readonly now?: (() => number) | undefined;
   readonly onExit?: ((listener: (code: number) => void) => void) | undefined;
@@ -115,6 +116,17 @@ function printEvents(print: (text: string) => void, events: readonly CapturedEve
   }
 }
 
+/**
+ * The tool's own version as a published release names it — `0.6.0`, `0.7.0-canary.2` — and `other`
+ * for a build of anyone's own, whose version may say whose it is.
+ */
+function releaseOf(version: string | undefined): string | undefined {
+  if (version === undefined) {
+    return undefined;
+  }
+  return isVersion(version) ? version : 'other';
+}
+
 /** This machine's identity, where anything is recorded; nothing is made or saved where not. */
 function identityOf(delivery: Delivery, file: string): Identity | undefined {
   return delivery === 'off' ? undefined : ensureIdentity(file);
@@ -143,6 +155,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   const key = options.key ?? POSTHOG_PROJECT_KEY;
   const host = options.host ?? POSTHOG_HOST;
   const now = options.now ?? Date.now;
+  const version = releaseOf(options.version);
   const print =
     options.print ??
     ((text: string): void => {
@@ -157,16 +170,10 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   });
   const delivery = deliveryOf(consent, env, options.fromSources ?? import.meta.url.endsWith('.ts'));
   const identity = identityOf(delivery, file);
-  const deliver =
-    options.deliver ??
-    ((events: readonly CapturedEvent[]): void => {
-      if (delivery === 'debug') {
-        printEvents(print, events);
-        return;
-      }
-      for (const body of batchBodies(key, events)) {
-        sendDetached(batchUrl(host), body, env);
-      }
+  const send =
+    options.send ??
+    ((url: string, body: string): void => {
+      sendDetached(url, body, env);
     });
 
   const runId = randomUUID();
@@ -197,13 +204,30 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
 
   const recording = (): boolean => identity !== undefined && !refusedSince();
 
+  const deliver =
+    options.deliver ??
+    ((events: readonly CapturedEvent[]): void => {
+      if (delivery === 'debug') {
+        printEvents(print, events);
+        return;
+      }
+      for (const body of batchBodies(key, events)) {
+        // Asked again before every sender, not only once before the first: a batch split in several
+        // takes a launch each, and a choice made while the first started holds for the rest.
+        if (refusedSince()) {
+          return;
+        }
+        send(batchUrl(host), body);
+      }
+    });
+
   const ensureCommon = (): Properties => {
     if (Object.keys(common).length === 0) {
       common = {
         tool: options.tool,
-        tool_version: options.version,
+        tool_version: version,
         $lib: options.tool,
-        $lib_version: options.version,
+        $lib_version: version,
         // Nobody is identified, so PostHog keeps no person profile for these events, and no
         // location is looked up from the address a request came from.
         $process_person_profile: false,
