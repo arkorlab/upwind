@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -66,5 +66,25 @@ describe('the state file', () => {
     expect(updateState(temp.file, (current) => ({ ...current, enabled: false }))).toStrictEqual({
       enabled: false,
     });
+  });
+
+  it('gives up at once on an old lock it cannot remove, rather than waiting on it forever', async () => {
+    // A lock this process may not delete: a directory in its place, which no user can `rm` as a
+    // file — as a lock in a directory it may read and not write would be.
+    await mkdir(`${temp.file}.lock`);
+    await writeFile(path.join(`${temp.file}.lock`, 'keep'), '');
+    const longAgo = new Date(Date.now() - 60_000);
+    await utimes(`${temp.file}.lock`, longAgo, longAgo);
+    const startedAt = Date.now();
+
+    expect(updateState(temp.file, (current) => ({ ...current, enabled: false }))).toBeUndefined();
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps the file its owner’s alone', async () => {
+    ensureIdentity(temp.file);
+
+    // eslint-disable-next-line no-bitwise -- the permission bits of a mode.
+    expect((await stat(temp.file)).mode & 0o777).toBe(0o600);
   });
 });

@@ -112,6 +112,13 @@ export function readState(file: string): TelemetryState {
 const LOCK_WAIT_MS = 2000;
 const LOCK_STALE_MS = 10_000;
 const LOCK_RETRY_MS = 10;
+/**
+ * The file holds the secret projects are hashed with, so it is its owner's alone: written as
+ * `0600`, in a directory made `0700`, whatever the umask would have made them. Where the platform
+ * has no such modes, these are ignored.
+ */
+const PRIVATE_FILE = 0o600;
+const PRIVATE_DIRECTORY = 0o700;
 
 function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, ms);
@@ -121,34 +128,53 @@ function errorCode(error: unknown): unknown {
   return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
 }
 
+/** Remove a file, or leave it: nothing here may fail a command over a file it could not delete. */
+function removeQuietly(file: string): boolean {
+  try {
+    rmSync(file, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** How old the lock is, or nothing where it is gone — released between two looks at it. */
+function lockAge(lock: string): number | undefined {
+  try {
+    return Date.now() - statSync(lock).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Take the lock beside the file, or say it could not be had. A lock older than any change takes is
- * one a process left behind when it was killed, and is taken over.
+ * one a process left behind when it was killed, and is taken over — where it can be: one in a
+ * directory this process may read and not write is a lock it cannot remove, and the answer then is
+ * no lock, at once, rather than a command that waits on it forever. Every other way round the loop
+ * passes the deadline.
  */
 function acquire(lock: string): boolean {
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     try {
-      closeSync(openSync(lock, 'wx'));
+      closeSync(openSync(lock, 'wx', PRIVATE_FILE));
       return true;
     } catch (error) {
       if (errorCode(error) !== 'EEXIST') {
         return false;
       }
     }
-    try {
-      if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
-        rmSync(lock, { force: true });
-        continue;
-      }
-    } catch {
-      // Released between the two calls: try again at once.
-      continue;
+    const age = lockAge(lock);
+    if (age !== undefined && age > LOCK_STALE_MS && !removeQuietly(lock)) {
+      return false;
     }
     if (Date.now() > deadline) {
       return false;
     }
-    sleepSync(LOCK_RETRY_MS);
+    if (age !== undefined && age <= LOCK_STALE_MS) {
+      sleepSync(LOCK_RETRY_MS);
+    }
   }
 }
 
@@ -162,7 +188,7 @@ export function updateState(
   change: (current: TelemetryState) => TelemetryState,
 ): TelemetryState | undefined {
   try {
-    mkdirSync(path.dirname(file), { recursive: true });
+    mkdirSync(path.dirname(file), { recursive: true, mode: PRIVATE_DIRECTORY });
   } catch {
     return undefined;
   }
@@ -173,14 +199,18 @@ export function updateState(
   const temporary = `${file}.${String(process.pid)}.${randomUUID()}.tmp`;
   try {
     const next = change(readState(file));
-    writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+    // Created owner-only, and the rename keeps the mode: every replacement stays private.
+    writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: PRIVATE_FILE,
+    });
     renameSync(temporary, file);
     return next;
   } catch {
-    rmSync(temporary, { force: true });
+    removeQuietly(temporary);
     return undefined;
   } finally {
-    rmSync(lock, { force: true });
+    removeQuietly(lock);
   }
 }
 
