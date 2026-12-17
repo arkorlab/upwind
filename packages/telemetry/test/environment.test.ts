@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { consentOf, isSet } from '../src/consent.ts';
-import { agentOf, ciOf, environmentProperties, packageManagerOf } from '../src/environment.ts';
+import {
+  agentOf,
+  ciOf,
+  cpuVendorOf,
+  environmentProperties,
+  packageManagerOf,
+  versionOf,
+} from '../src/environment.ts';
 import { stateDirectory } from '../src/state.ts';
 
 describe('consentOf', () => {
@@ -78,6 +85,26 @@ describe('the environment', () => {
     });
   });
 
+  it('reports a tool’s version as published, or only its numbers', () => {
+    expect(
+      packageManagerOf({
+        npm_config_user_agent: 'pnpm/10.0.0-acme-private-release npm/? node/v26',
+      }),
+    ).toStrictEqual({ name: 'pnpm', version: '10.0.0' });
+    expect(versionOf('11.0.0-rc.2')).toBe('11.0.0-rc.2');
+    expect(versionOf('5.15.0-acme-custom')).toBe('5.15.0');
+    expect(versionOf('6.8.0-45-generic')).toBe('6.8.0');
+    expect(versionOf('acme')).toBeUndefined();
+  });
+
+  it('reports a CPU by its maker, never by the name a machine gives it', () => {
+    expect(cpuVendorOf('Intel(R) Xeon(R) Processor @ 2.30GHz')).toBe('intel');
+    expect(cpuVendorOf('Apple M3 Pro')).toBe('apple');
+    expect(cpuVendorOf('AMD EPYC 7763 64-Core Processor')).toBe('amd');
+    expect(cpuVendorOf('Acme Secret Vm Cpu')).toBe('other');
+    expect(cpuVendorOf(undefined)).toBeUndefined();
+  });
+
   it('says nothing that names the machine', () => {
     const properties = JSON.stringify(environmentProperties({ USER: 'ada', HOSTNAME: 'adas-mac' }));
 
@@ -100,7 +127,7 @@ describe('the environment', () => {
         'node_version',
         'node_major',
         'cpu_count',
-        'cpu_model',
+        'cpu_vendor',
         'memory_gb',
         'is_ci',
         'ci_provider',

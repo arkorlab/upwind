@@ -52,14 +52,15 @@ Every event carries:
   not derived from anything about the machine or you. A run that cannot keep it says so
   (`persistent_id: false`) and gets a new one.
 - **A random ID for the run**, so its events can be read together.
-- **The machine, in general terms**, as Next.js describes it: operating system, its release and
-  architecture; Node.js (or Bun, or Deno) and its version; the number of CPUs, their model name,
-  and the memory rounded to a GiB; whether it runs in a container, WSL or Codespaces; and whether
+- **The machine, in general terms**, as Next.js describes it: operating system, the numbers of its
+  release, and architecture; Node.js (or Bun, or Deno) and its version; the number of CPUs and their
+  maker (Intel, AMD, Apple…), and the memory rounded to a GiB; whether it runs in a container, WSL or Codespaces; and whether
   it was run at a terminal.
 - **What ran it**: whether it is CI and which service (GitHub Actions, Vercel, Cloudflare…); whether
   a coding agent ran it and which (Claude Code, Cursor, Codex…, by the variables each sets — the
   same rules Next.js's own telemetry uses — or `other`); the package manager (`npm`, `pnpm`,
-  `yarn`, `bun`, `deno` or `other`) and its version; and whether it was started from a package
+  `yarn`, `bun`, `deno` or `other`) and its version — only its numbers, where a build carries a
+  name of its own; and whether it was started from a package
   script or a package runner such as `npx`.
 
 Each command records `command started` and `command completed`. The latter adds:

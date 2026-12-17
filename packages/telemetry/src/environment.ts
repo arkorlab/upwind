@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 
+import { isVersion } from './project.ts';
 import type { Properties } from './properties.ts';
 
 /**
@@ -108,7 +109,39 @@ export function agentOf(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 const PACKAGE_MANAGERS: ReadonlySet<string> = new Set(['bun', 'deno', 'npm', 'pnpm', 'yarn']);
-const VERSION = /^\d+\.\d+\.\d+[\w.+-]{0,32}$/u;
+/** The leading `major.minor.patch` of a version, or of a release string that starts with one. */
+const NUMERIC_CORE = /^\d{1,9}(?:\.\d{1,9}){0,3}/u;
+
+/**
+ * A version a tool reports about itself, as one public releases publish (`isVersion`), or else only
+ * its numbers: `10.0.0-acme-private-release` is `10.0.0`, and a build someone named keeps its name.
+ */
+export function versionOf(text: string): string | undefined {
+  if (isVersion(text)) {
+    return text;
+  }
+  return NUMERIC_CORE.exec(text)?.[0];
+}
+
+/** The makers a CPU's model name is reported by; the name itself is whatever a machine says. */
+const CPU_VENDORS: readonly (readonly [string, string])[] = [
+  ['apple', 'apple'],
+  ['intel', 'intel'],
+  ['amd', 'amd'],
+  ['ampere', 'ampere'],
+  ['graviton', 'aws-graviton'],
+  ['qualcomm', 'qualcomm'],
+  ['snapdragon', 'qualcomm'],
+  ['arm', 'arm'],
+];
+
+export function cpuVendorOf(model: string | undefined): string | undefined {
+  if (model === undefined || model.trim() === '') {
+    return undefined;
+  }
+  const lower = model.toLowerCase();
+  return CPU_VENDORS.find(([word]) => lower.includes(word))?.[1] ?? 'other';
+}
 
 /**
  * `pnpm/12.4.1 npm/? node/v26.1.0 linux x64` — which manager started this, and its version: one of
@@ -127,7 +160,7 @@ export function packageManagerOf(env: NodeJS.ProcessEnv): {
   if (!PACKAGE_MANAGERS.has(name)) {
     return { name: 'other', version: undefined };
   }
-  return { name, version: VERSION.test(version) ? version : undefined };
+  return { name, version: versionOf(version) };
 }
 
 /** PostHog's own names for an operating system, so its built-in breakdowns read them. */
@@ -176,7 +209,9 @@ export function environmentProperties(env: NodeJS.ProcessEnv): Properties {
   const runtime = runtimeOf();
   const ci = ciOf(env);
   const manager = packageManagerOf(env);
-  const release = os.release();
+  // A kernel's release can carry a name its builder chose (`5.15.0-acme-custom`): its numbers only.
+  const fullRelease = os.release();
+  const release = versionOf(fullRelease);
   const [cpu] = os.cpus();
   return {
     $os: osName(platform),
@@ -189,12 +224,13 @@ export function environmentProperties(env: NodeJS.ProcessEnv): Properties {
     node_version: process.versions.node,
     node_major: Number(process.versions.node.split('.', 1)[0]),
     cpu_count: os.availableParallelism(),
-    cpu_model: cpu?.model.trim(),
+    // The maker, not the model string: a virtual machine's CPU can be given any name at all.
+    cpu_vendor: cpuVendorOf(cpu?.model),
     memory_gb: Math.round(os.totalmem() / BYTES_PER_GIB),
     is_ci: ci.isCi,
     ci_provider: ci.provider,
     is_container: inContainer(platform),
-    is_wsl: platform === 'linux' && release.toLowerCase().includes('microsoft'),
+    is_wsl: platform === 'linux' && fullRelease.toLowerCase().includes('microsoft'),
     is_codespaces: (env['CODESPACES'] ?? '') !== '',
     // Typed at a terminal, or run by a script, a CI job or an agent.
     is_tty: process.stdout.isTTY,
