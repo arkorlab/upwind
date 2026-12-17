@@ -307,7 +307,9 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   // rendering it with a key that survives to the next build is what makes that useful at all.
   const authEnv = await prepareAuth(options.projectDir);
   note({
-    build_target: target ?? 'cloudflare',
+    // What was asked for, and `default` where nothing was: the adapter's own configuration can
+    // still choose a target inside the build. What it produced is `build_output`.
+    build_target: target ?? 'default',
     for_deploy: run.forDeploy === true,
     vercel_build: vercel,
     adapter_from_env: (process.env[ADAPTER_PATH_ENV] ?? '') !== '',

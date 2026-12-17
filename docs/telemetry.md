@@ -69,7 +69,7 @@ Each command records `command started` and `command completed`. The latter adds:
   command does not define is counted and not named.
 - **How it ended**: its exit code, how long it ran, whether it was a usage error, and the kind of
   error it failed with.
-- **What it did**, by counts and switches. For `build`: the target it was asked for and the one
+- **What it did**, by counts and switches. For `build`: the target it was asked for (`default` when none was) and the one
   it produced (a Workers bundle or a Node.js artifact); how long `next build` took and how it ended; whether storage, the runtime cache's host and split routing were wired in; and, of
   the bundle it wrote, its version and the number of entrypoints by kind, runtime and language,
   prerenders, static files, cron jobs, gates, Durable Objects, Workflows, split and Python

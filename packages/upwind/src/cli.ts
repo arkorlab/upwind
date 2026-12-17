@@ -129,7 +129,6 @@ async function build(rest: readonly string[]): Promise<void> {
     return;
   }
   noteProject(request.options.projectDir);
-  note({ target: request.options.target ?? 'cloudflare' });
   const { runBuild } = await import('./build/run.ts');
   await runBuild(request.options);
 }
