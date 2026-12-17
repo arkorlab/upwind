@@ -191,6 +191,21 @@ describe('telemetry', () => {
       expect(run.delivered).toStrictEqual([]);
     });
 
+    it('records nothing after telemetry is turned off, even if it is turned on again', async () => {
+      const run = harness();
+      const telemetry = createTelemetry(run.options);
+      telemetry.start('create');
+      const choice = path.join(temp.directory, 'choice.json');
+      await writeFile(choice, JSON.stringify({ enabled: false }));
+      telemetry.note({ noted_while_off: true });
+      telemetry.capture('captured while off');
+      await writeFile(choice, JSON.stringify({ enabled: true }));
+      run.exit(0);
+
+      expect(JSON.stringify(run.delivered)).not.toMatch(/noted_while_off|captured while off/u);
+      expect(run.delivered).toStrictEqual([]);
+    });
+
     it('never touches an error when nothing is recorded, and never throws when something is', () => {
       const awkward = new Error('x');
       Object.defineProperty(awkward, 'stack', {

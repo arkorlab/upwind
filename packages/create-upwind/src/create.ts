@@ -129,7 +129,7 @@ async function installProject(
     }
     // The likeliest reason, and one the workspace's owner fixes in one line.
     throw new Error(
-      `${error.message} If pnpm refused to run dependencies' build scripts, add ${ALLOW_BUILDS_HINT} to ${workspaceSettings(workspace)}.`,
+      `${error.message} If pnpm refused to run dependencies' build scripts, put ${ALLOW_BUILDS_HINT} in ${workspaceSettings(workspace)}.`,
       { cause: error },
     );
   }

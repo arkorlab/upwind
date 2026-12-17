@@ -1,8 +1,9 @@
 import os from 'node:os';
 
 /**
- * What of an error leaves the machine: its kind, the Node.js code it carries, and the frames of its
- * stack that are public code — upwind's own, and Next.js's and React's — and nothing else.
+ * What of an error leaves the machine: its kind, the Node.js code it carries, the frames of its stack
+ * that are upwind's own published code, and which public packages it passed through — by name alone
+ * — and nothing else.
  *
  * Never its message. A message says whatever its writer put in it, and a command's errors are written
  * about the developer's project: its name, its hostnames, a value from its configuration, a package
@@ -19,18 +20,34 @@ import os from 'node:os';
 const MAX_FRAMES = 30;
 const MAX_CAUSES = 4;
 
-/** The packages whose frames are kept: upwind's own, and the framework it runs. */
-const OWN_PACKAGES: readonly string[] = [
-  'node_modules/upwind/',
-  'node_modules/create-upwind/',
-  'node_modules/@stayingupwind/',
+/**
+ * Where a frame is kept whole: in the bundle each command ships, whose file names are the bundler's
+ * and whose functions are upwind's. A path proves only where a file is installed, not that it is the
+ * file a release published — so a frame anywhere else in a package, even one of upwind's, is never
+ * reported by its file or function.
+ */
+const OWN_BUNDLES: readonly string[] = [
+  'node_modules/upwind/dist/',
+  'node_modules/create-upwind/dist/',
 ];
-const PUBLIC_PACKAGES: readonly string[] = [
-  ...OWN_PACKAGES,
-  'node_modules/next/',
-  'node_modules/react/',
-  'node_modules/react-dom/',
-];
+
+/**
+ * The public packages an error can be said to have passed through, by exact name, and by name alone:
+ * the frame is `node_modules/next`, with no file, function or line. Any other package — a scope's
+ * lookalike, an alias, a fork — is left out entirely.
+ */
+const PUBLIC_PACKAGES: ReadonlySet<string> = new Set([
+  '@stayingupwind/adapter',
+  '@stayingupwind/auth',
+  '@stayingupwind/core',
+  '@stayingupwind/runtime',
+  '@stayingupwind/sdk',
+  'create-upwind',
+  'next',
+  'react',
+  'react-dom',
+  'upwind',
+]);
 
 /** The kinds of error JavaScript and Node.js define; any other is a class someone named. */
 const KNOWN_TYPES: ReadonlySet<string> = new Set([
@@ -105,13 +122,21 @@ export interface Frame {
   readonly resolved: true;
 }
 
-/** Where a frame's file is, if it is one that may be named: a public package's path, or Node.js's. */
-function publicFile(
-  location: string,
-): { readonly filename: string; readonly inApp: boolean } | undefined {
+/** How much of a frame may be reported, by where its file is. */
+type Origin =
+  | { readonly kind: 'whole'; readonly filename: string; readonly inApp: boolean }
+  | { readonly kind: 'package'; readonly name: string };
+
+/** The package a path in `node_modules` is in: one segment, or two for a scoped name. */
+function packageName(published: string): string {
+  const [first = '', second = ''] = published.slice(NODE_MODULES.length).split('/', 2);
+  return first.startsWith('@') ? `${first}/${second}` : first;
+}
+
+function originOf(location: string): Origin | undefined {
   const file = location.startsWith('file://') ? location.slice('file://'.length) : location;
   if (file.startsWith('node:')) {
-    return { filename: file, inApp: false };
+    return { kind: 'whole', filename: file, inApp: false };
   }
   const normalized = file.replaceAll('\\', '/');
   const at = normalized.lastIndexOf(NODE_MODULES);
@@ -119,13 +144,11 @@ function publicFile(
     return undefined;
   }
   const published = normalized.slice(at);
-  if (PUBLIC_PACKAGES.every((prefix) => !published.startsWith(prefix))) {
-    return undefined;
+  if (OWN_BUNDLES.some((prefix) => published.startsWith(prefix))) {
+    return { kind: 'whole', filename: published, inApp: true };
   }
-  return {
-    filename: published,
-    inApp: OWN_PACKAGES.some((prefix) => published.startsWith(prefix)),
-  };
+  const name = packageName(published);
+  return PUBLIC_PACKAGES.has(name) ? { kind: 'package', name } : undefined;
 }
 
 /**
@@ -163,18 +186,30 @@ function parseFrame(line: string): Frame | undefined {
   const column = Number(parts.pop());
   const row = Number(parts.pop());
   const numbered = Number.isSafeInteger(column) && Number.isSafeInteger(row) && parts.length > 0;
-  const file = publicFile(numbered ? parts.join(':') : body);
-  if (file === undefined) {
+  const origin = originOf(numbered ? parts.join(':') : body);
+  if (origin === undefined) {
     return undefined;
+  }
+  if (origin.kind === 'package') {
+    return {
+      platform: 'custom',
+      lang: 'javascript',
+      function: '<package>',
+      filename: `${NODE_MODULES}${origin.name}`,
+      lineno: undefined,
+      colno: undefined,
+      in_app: false,
+      resolved: true,
+    };
   }
   return {
     platform: 'custom',
     lang: 'javascript',
     function: functionName(name),
-    filename: file.filename,
+    filename: origin.filename,
     lineno: numbered ? row : undefined,
     colno: numbered ? column : undefined,
-    in_app: file.inApp,
+    in_app: origin.inApp,
     resolved: true,
   };
 }
@@ -197,8 +232,28 @@ export function framesOf(stack: unknown, header: string): Frame[] {
     .split('\n')
     .map((line) => parseFrame(line))
     .filter((frame): frame is Frame => frame !== undefined)
+    // A run of frames inside one package is one passage through it.
+    .filter(
+      (frame, index, all) =>
+        frame.function !== '<package>' || all[index - 1]?.filename !== frame.filename,
+    )
     .slice(0, MAX_FRAMES);
   return frames.toReversed();
+}
+
+/**
+ * The stack formatter in place as this module loaded, before any of the project's code ran: Node.js's
+ * own (a function, from Node.js 22), or none.
+ */
+const LOADED_FORMATTER: unknown = Reflect.get(Error, 'prepareStackTrace');
+
+/**
+ * Whether the stack is still written by the formatter the process started with. A project that
+ * replaces `Error.prepareStackTrace` — its configuration runs in this process — writes the stack
+ * itself, and whatever it writes can be shaped like a frame of public code; its stacks give no frames.
+ */
+function stackIsV8s(): boolean {
+  return Reflect.get(Error, 'prepareStackTrace') === LOADED_FORMATTER;
 }
 
 /** What V8 writes above an error's frames: `Error.prototype.toString` of it. */
@@ -266,7 +321,7 @@ function entryOf(error: unknown, handled: boolean): ExceptionEntry {
     mechanism: { type: 'generic', handled, synthetic: false },
     stacktrace: {
       type: 'raw',
-      frames: header === undefined ? [] : framesOf(stackOf(error), header),
+      frames: header === undefined || !stackIsV8s() ? [] : framesOf(stackOf(error), header),
     },
   };
 }

@@ -114,7 +114,8 @@ With pnpm it also writes a `pnpm-workspace.yaml` that lets esbuild run its insta
 workerd, the answer this repository gives itself: pnpm 11 and later refuse to finish an install
 while a dependency's script has not been allowed or refused. Inside an existing pnpm workspace it
 writes none, since the workspace's own settings govern the install, and if that install fails it
-says which line to add there.
+says what to add there: `esbuild: true` and `workerd: false` as entries of the workspace's
+existing `allowBuilds`, or under a new `allowBuilds:` where it has none — never a second one.
 
 Like `upwind`, it reports anonymous usage data — the options it was given, how long the install
 took, whether it succeeded — unless `--no-telemetry`, `UPWIND_TELEMETRY_DISABLED=1`,

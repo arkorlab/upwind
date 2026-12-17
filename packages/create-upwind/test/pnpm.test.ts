@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -34,5 +34,16 @@ describe('pnpm settings', () => {
     await writeFile(path.join(temp.root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
 
     await expect(enclosingWorkspace(app)).resolves.toBe(temp.root);
+  });
+
+  it('finds the workspace a link leads into, not only the one its spelling shows', async () => {
+    const apps = path.join(temp.root, 'mono', 'apps');
+    await mkdir(apps, { recursive: true });
+    await writeFile(path.join(temp.root, 'mono', 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+    await symlink(apps, path.join(temp.root, 'link'), 'dir');
+
+    await expect(enclosingWorkspace(path.join(temp.root, 'link', 'web'))).resolves.toBe(
+      await realpath(path.join(temp.root, 'mono')),
+    );
   });
 });

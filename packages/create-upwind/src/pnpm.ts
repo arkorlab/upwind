@@ -1,4 +1,4 @@
-import { access, writeFile } from 'node:fs/promises';
+import { access, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -30,8 +30,12 @@ allowBuilds:
   workerd: false
 `;
 
-/** What to add to a workspace's own settings, for a project inside one. */
-export const ALLOW_BUILDS_HINT = '`allowBuilds: { esbuild: true, workerd: false }`';
+/**
+ * What to add to a workspace's own settings, for a project inside one: entries, which go into an
+ * `allowBuilds` the file already has — a second `allowBuilds` key is a file pnpm refuses.
+ */
+export const ALLOW_BUILDS_HINT =
+  '`esbuild: true` and `workerd: false` under its `allowBuilds` (adding `allowBuilds:` only if it has none)';
 
 async function exists(file: string): Promise<boolean> {
   try {
@@ -42,13 +46,9 @@ async function exists(file: string): Promise<boolean> {
   }
 }
 
-/**
- * The pnpm workspace a new project would be inside, if any: the nearest directory above it with a
- * `pnpm-workspace.yaml`. pnpm installs a project there as part of that workspace, under that file's
- * settings, which are the workspace's to decide and not this program's.
- */
-export async function enclosingWorkspace(target: string): Promise<string | undefined> {
-  let at = path.dirname(path.resolve(target));
+/** The nearest directory from `start` up that has a `pnpm-workspace.yaml`, or nothing. */
+async function workspaceAbove(start: string): Promise<string | undefined> {
+  let at = start;
   for (;;) {
     if (await exists(path.join(at, FILE_NAME))) {
       return at;
@@ -59,6 +59,36 @@ export async function enclosingWorkspace(target: string): Promise<string | undef
     }
     at = up;
   }
+}
+
+/** Where a directory really is: the nearest part of it that exists, with its links resolved. */
+async function realDirectory(directory: string): Promise<string> {
+  let at = directory;
+  for (;;) {
+    try {
+      return await realpath(at);
+    } catch {
+      const up = path.dirname(at);
+      if (up === at) {
+        return directory;
+      }
+      at = up;
+    }
+  }
+}
+
+/**
+ * The pnpm workspace a new project would be inside, if any: the nearest directory above it with a
+ * `pnpm-workspace.yaml`. pnpm installs a project there as part of that workspace, under that file's
+ * settings, which are the workspace's to decide and not this program's.
+ *
+ * Looked for both along the path as written and along the path the files will really land on, since
+ * a directory reached through a link can be inside a workspace its spelling does not show — and a
+ * settings file written there would stand between the project and the workspace's own decisions.
+ */
+export async function enclosingWorkspace(target: string): Promise<string | undefined> {
+  const parent = path.dirname(path.resolve(target));
+  return (await workspaceAbove(parent)) ?? (await workspaceAbove(await realDirectory(parent)));
 }
 
 export async function writePnpmSettings(target: string): Promise<void> {

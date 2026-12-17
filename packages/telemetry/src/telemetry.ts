@@ -179,20 +179,23 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   let finished = false;
   let revoked = false;
 
-  const recording = (): boolean => identity !== undefined && !revoked;
-
   /**
    * Whether the developer has turned telemetry off since this run began — `upwind telemetry
-   * disable` in another terminal while a server runs here. Asked before anything is handed over, so
-   * that "nothing more is sent" holds for runs already under way too; what was queued is dropped.
+   * disable` in another terminal while a server runs here. Asked before anything is recorded and
+   * again before anything is handed over, so that once telemetry is off nothing more is noted, kept
+   * or sent, not only nothing sent; what was queued and noted is dropped. The choice is a file of a
+   * few bytes, read once per question.
    */
   const refusedSince = (): boolean => {
     if (!revoked && readState(file).enabled === false) {
       revoked = true;
       queue.length = 0;
+      noted = {};
     }
     return revoked;
   };
+
+  const recording = (): boolean => identity !== undefined && !refusedSince();
 
   const ensureCommon = (): Properties => {
     if (Object.keys(common).length === 0) {
@@ -280,6 +283,9 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
       onExit(finish);
     },
     note: (properties) => {
+      if (!recording()) {
+        return;
+      }
       noted = { ...noted, ...properties };
     },
     project: (projectDir) => {
