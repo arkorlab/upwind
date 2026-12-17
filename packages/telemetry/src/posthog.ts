@@ -11,7 +11,7 @@ import { defined, type Properties, type Value } from './properties.ts';
  * (`consent.ts`).
  */
 export const POSTHOG_HOST = 'https://us.i.posthog.com';
-export const POSTHOG_PROJECT_KEY = '';
+export const POSTHOG_PROJECT_KEY = 'phc_xVbGpzWZjZMZJTTZJevZv4pT9JieVrmcsfoMrfwDnw6S';
 
 /** What PostHog's batch endpoint takes: one request, any number of events. */
 export interface CapturedEvent {

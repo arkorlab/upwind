@@ -114,6 +114,9 @@ on:
 permissions: {}
 
 env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
   # The supported release a night's first run and a pull request's run test against: the one a dispatch
   # defaults to (`nextjsRef`), which moves with it. The other night's run resolves npm's canary below.
   NIGHTLY_NEXTJS_REF: 'v16.5.1'
@@ -714,7 +717,6 @@ jobs:
           NEXT_ENABLE_ADAPTER: 1
           NEXT_EXTERNAL_TESTS_FILTERS: ${{ needs.plan.outputs.population == 'skipped' && format('{0}/deploy-results/skipped-manifest.json', runner.temp) || 'test/deploy-tests-manifest.json' }}
           NEXT_TELEMETRY_DISABLED: 1
-          UPWIND_TELEMETRY_DISABLED: 1
           IS_TURBOPACK_TEST: 1
           NEXT_TEST_JOB: 1
           # As the listing above has it, so that the two select the same suites.

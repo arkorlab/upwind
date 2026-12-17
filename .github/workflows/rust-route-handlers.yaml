@@ -22,13 +22,17 @@ concurrency:
   group: rust-route-handlers-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   workerd:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      UPWIND_TELEMETRY_DISABLED: '1'
       RUSTUP_TOOLCHAIN: '1.100.1'
       WASM_BINDGEN_VERSION: '0.2.130'
     steps:

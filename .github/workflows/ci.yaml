@@ -12,6 +12,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   actions-lockfile:
     name: Actions lockfile
@@ -294,7 +299,6 @@ jobs:
       contents: read
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      UPWIND_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
       UPWIND_MATRIX_BASELINE: 947ade99e46b4cdeb11f4dc7fe2889076f993411
     steps:
@@ -345,7 +349,6 @@ jobs:
       contents: read
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      UPWIND_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -391,7 +394,6 @@ jobs:
       contents: read
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      UPWIND_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -448,7 +450,6 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      UPWIND_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -496,7 +497,6 @@ jobs:
       contents: read
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      UPWIND_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -528,7 +528,6 @@ jobs:
         target: [cloudflare, node]
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      UPWIND_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -555,7 +554,6 @@ jobs:
         working-directory: web-site
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      UPWIND_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
