@@ -145,6 +145,9 @@ overrides:
   # GHSA-v775-f652-7rv6 and GHSA-c8pq-854x-25q2: Engine.IO's two DoS advisories, reached through
   # `socket.io`, which the SDK's suites run.
   'engine.io@<6.6.13': 6.6.13
+  # GHSA-p4f5-76q4-ffq7: a Vite dev server exposed to the network runs code a request carries. Vitest
+  # brings Vite to the suites, and nothing here serves with it.
+  'vite@>=8.3.0 <8.3.7': 8.3.8
 
 # pnpm runs an implicit install before every `pnpm run` by default, and that install takes no lock
 # (pnpm/pnpm#14551), so a second checkout running a script at the same time races it over
