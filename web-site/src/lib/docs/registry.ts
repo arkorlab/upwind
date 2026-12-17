@@ -70,6 +70,7 @@ const PAGES: Record<DocsSlug, () => Promise<{ readonly default: DocsPage }>> = {
   'resources/examples': async () => import('@/content/docs/resources/examples.md'),
   'resources/troubleshooting': async () => import('@/content/docs/resources/troubleshooting.md'),
   'resources/faq': async () => import('@/content/docs/resources/faq.md'),
+  'resources/common-questions': async () => import('@/content/docs/resources/common-questions.md'),
   'resources/contributing': async () => import('@/content/docs/resources/contributing.md'),
 };
 
