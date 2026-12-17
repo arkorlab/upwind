@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import { errorType, exceptionList, type Frame, framesOf } from '../src/errors.ts';
+import {
+  type BundleReader,
+  errorType,
+  exceptionList,
+  type Frame,
+  framesOf,
+} from '../src/errors.ts';
+
+/** A stand-in for the running bundle: these files, with these lines, and no others. */
+function bundle(files: Readonly<Record<string, string>>): BundleReader {
+  return (file) => files[file]?.split('\n');
+}
+
+/** Twenty lines of a published bundle file that defines `names`. */
+function published(...names: readonly string[]): string {
+  return Array.from(
+    { length: 20 },
+    (_, index) => `function ${names[index % names.length] ?? 'f'}() {}`,
+  ).join('\n');
+}
+
+const CLI = '/a/node_modules/upwind/dist/cli.js';
 
 /** An error whose stack is exactly `lines`, below the header V8 would write for it. */
 function errorWithStack(lines: readonly string[]): Error {
@@ -30,25 +51,66 @@ describe('framesOf', () => {
       '    at node:internal/process/task_queues:95:5',
     ].join('\n');
 
-    expect(framesOf(stack, 'Error: boom').map((frame) => summary(frame))).toStrictEqual([
-      ['<anonymous>', 'node:internal/process/task_queues', 95, false],
+    const read = bundle({
+      '/home/ada/.npm/_npx/1/node_modules/upwind/dist/cli.js': published('runBuild'),
+    });
+
+    expect(framesOf(stack, 'Error: boom', read).map((frame) => summary(frame))).toStrictEqual([
+      ['<node>', 'node:internal', undefined, false],
       ['<package>', 'node_modules/@stayingupwind/adapter', undefined, false],
       ['<package>', 'node_modules/next', undefined, false],
       ['runBuild', 'node_modules/upwind/dist/cli.js', 10, true],
     ]);
-    expect(JSON.stringify(framesOf(stack, 'Error: boom'))).not.toMatch(/acme|stripe|\/home/u);
+    expect(JSON.stringify(framesOf(stack, 'Error: boom', read))).not.toMatch(/acme|stripe|\/home/u);
   });
 
   it('names a function by itself, not by the receiver or alias it was called through', () => {
     const stack = [
       'Error: x',
-      '    at AcmeBilling.render [as acmeHook] (/a/node_modules/upwind/dist/cli.js:1:1)',
-      '    at new AcmeService (/a/node_modules/upwind/dist/cli.js:2:2)',
+      `    at AcmeBilling.render [as acmeHook] (${CLI}:1:1)`,
+      `    at new AcmeService (${CLI}:2:2)`,
     ].join('\n');
+    const read = bundle({ [CLI]: published('render', 'new') });
 
-    expect(framesOf(stack, 'Error: x').map((frame) => frame.function)).toStrictEqual([
+    expect(framesOf(stack, 'Error: x', read).map((frame) => frame.function)).toStrictEqual([
       'new',
       'render',
+    ]);
+  });
+
+  it('believes a frame of upwind’s own only where the running bundle bears it out', () => {
+    const stack = [
+      'Error: x',
+      // Codex's forgery: a file the bundle does not have.
+      '    at acmeBillingSecret (/p/node_modules/upwind/dist/acme-private-release.js:7:9)',
+      // A file it has, with a function it does not, and a line and a column it does not.
+      `    at acmeBillingSecret (${CLI}:3:1)`,
+      `    at runBuild (${CLI}:4000:1)`,
+      `    at runBuild (${CLI}:5:4000)`,
+      `    at runBuild (${CLI}:6:2)`,
+    ].join('\n');
+    const read = bundle({ [CLI]: published('runBuild') });
+
+    expect(framesOf(stack, 'Error: x', read).map((frame) => summary(frame))).toStrictEqual([
+      ['runBuild', 'node_modules/upwind/dist/cli.js', 6, true],
+      ['<anonymous>', 'node_modules/upwind/dist/cli.js', 3, true],
+    ]);
+    // Read from this process's own files, where no such bundle is: nothing at all.
+    expect(framesOf(stack, 'Error: x')).toStrictEqual([]);
+  });
+
+  it('names a module of Node.js by its public name alone, and any other as internal', () => {
+    const stack = [
+      'Error: x',
+      '    at open (node:fs:10:3)',
+      '    at read (node:fs:12:3)',
+      '    at acmeSecret (node:internal/acme-private:1:1)',
+      '    at node:internal/process/task_queues:95:5',
+    ].join('\n');
+
+    expect(framesOf(stack, 'Error: x').map((frame) => summary(frame))).toStrictEqual([
+      ['<node>', 'node:internal', undefined, false],
+      ['<node>', 'node:fs', undefined, false],
     ]);
   });
 
@@ -85,8 +147,9 @@ describe('exceptionList', () => {
 
   it('keeps the public frames below a header it can trust', () => {
     const error = errorWithStack(['    at runStart (/x/node_modules/upwind/dist/command.js:3:4)']);
+    const read = bundle({ '/x/node_modules/upwind/dist/command.js': published('runStart') });
 
-    expect(exceptionList(error, true)[0]?.stacktrace.frames).toMatchObject([
+    expect(exceptionList(error, true, read)[0]?.stacktrace.frames).toMatchObject([
       { function: 'runStart', filename: 'node_modules/upwind/dist/command.js', in_app: true },
     ]);
   });
@@ -99,8 +162,9 @@ describe('exceptionList', () => {
       writable: true,
       value: (_error: Error, frames: unknown) => frames,
     });
+    const read = bundle({ '/x/node_modules/upwind/dist/command.js': published('runStart') });
     try {
-      expect(exceptionList(error, true)[0]?.stacktrace.frames).toStrictEqual([]);
+      expect(exceptionList(error, true, read)[0]?.stacktrace.frames).toStrictEqual([]);
     } finally {
       if (saved === undefined) {
         Reflect.deleteProperty(Error, 'prepareStackTrace');

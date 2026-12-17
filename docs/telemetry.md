@@ -116,7 +116,10 @@ upwind's other packages, a frame says only which package the error passed throug
 your project, and no filter can be trusted to take every name out of it. Frames are read only from
 below the error's own first line, so a message can never pass for a frame; none are read at all
 where your project has installed a stack formatter of its own; and a frame from your own code, or
-from any other package, is left out entirely.
+from any other package, is left out entirely. A stack is only text, so a frame that says it is
+upwind's is kept only where the installed bundle bears it out — a file it has, a line and column in
+that file, and a function name written there — and a frame inside Node.js says only which public
+module it was in (`node:fs`), or `node:internal`.
 
 ## What is never collected
 

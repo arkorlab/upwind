@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * What of an error leaves the machine: its kind, the Node.js code it carries, the frames of its stack
@@ -30,6 +34,45 @@ const OWN_BUNDLES: readonly string[] = [
   'node_modules/upwind/dist/',
   'node_modules/create-upwind/dist/',
 ];
+
+/**
+ * The lines of a file of the bundle this process runs, by its path; nothing for any other file.
+ *
+ * A stack is only text — the project's code can write one, and a formatter it installs writes every
+ * one — so a frame that says it is upwind's own is believed only where the bundle bears it out: its
+ * file is one the running bundle has, its line and column are in that file, and its function's name is
+ * written there. What passes is text a release published.
+ */
+export type BundleReader = (file: string) => readonly string[] | undefined;
+
+/** The directory the running bundle was loaded from: `dist/` of `upwind` or `create-upwind`. */
+const OWN_DIRECTORY = import.meta.dirname;
+const ownFiles = new Map<string, readonly string[] | undefined>();
+
+function readOwnFile(file: string): readonly string[] | undefined {
+  const relative = path.relative(OWN_DIRECTORY, file);
+  if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
+    return undefined;
+  }
+  if (!ownFiles.has(file)) {
+    let lines: readonly string[] | undefined;
+    try {
+      lines = readFileSync(file, 'utf8').split('\n');
+    } catch {
+      lines = undefined;
+    }
+    ownFiles.set(file, lines);
+  }
+  return ownFiles.get(file);
+}
+
+/** Node.js's public modules, by the name a frame gives them after `node:`. */
+const BUILTIN_MODULES: ReadonlySet<string> = new Set(
+  builtinModules.map((name) => (name.startsWith('node:') ? name.slice('node:'.length) : name)),
+);
+
+/** What a frame says in place of a function it does not name. */
+const UNNAMED: ReadonlySet<string> = new Set(['<node>', '<package>']);
 
 /**
  * The public packages an error can be said to have passed through, by exact name, and by name alone:
@@ -124,7 +167,8 @@ export interface Frame {
 
 /** How much of a frame may be reported, by where its file is. */
 type Origin =
-  | { readonly kind: 'whole'; readonly filename: string; readonly inApp: boolean }
+  | { readonly kind: 'own'; readonly file: string; readonly filename: string }
+  | { readonly kind: 'node'; readonly filename: string }
   | { readonly kind: 'package'; readonly name: string };
 
 /** The package a path in `node_modules` is in: one segment, or two for a scoped name. */
@@ -133,10 +177,27 @@ function packageName(published: string): string {
   return first.startsWith('@') ? `${first}/${second}` : first;
 }
 
+/** A frame's file as a path on disk: an ES module's is a `file:` URL. */
+function pathOf(location: string): string | undefined {
+  if (!location.startsWith('file:')) {
+    return location;
+  }
+  try {
+    return fileURLToPath(location);
+  } catch {
+    return undefined;
+  }
+}
+
 function originOf(location: string): Origin | undefined {
-  const file = location.startsWith('file://') ? location.slice('file://'.length) : location;
-  if (file.startsWith('node:')) {
-    return { kind: 'whole', filename: file, inApp: false };
+  if (location.startsWith('node:')) {
+    // A module of Node.js's own by its public name, and any other — `node:internal/...` — as one.
+    const name = location.slice('node:'.length);
+    return { kind: 'node', filename: BUILTIN_MODULES.has(name) ? location : 'node:internal' };
+  }
+  const file = pathOf(location);
+  if (file === undefined) {
+    return undefined;
   }
   const normalized = file.replaceAll('\\', '/');
   const at = normalized.lastIndexOf(NODE_MODULES);
@@ -145,7 +206,7 @@ function originOf(location: string): Origin | undefined {
   }
   const published = normalized.slice(at);
   if (OWN_BUNDLES.some((prefix) => published.startsWith(prefix))) {
-    return { kind: 'whole', filename: published, inApp: true };
+    return { kind: 'own', file, filename: published };
   }
   const name = packageName(published);
   return PUBLIC_PACKAGES.has(name) ? { kind: 'package', name } : undefined;
@@ -168,8 +229,50 @@ function functionName(written: string): string {
   return name.split('.').at(-1) ?? name;
 }
 
+/** A frame that names only where it is: a package, or a module of Node.js. */
+function placeOnly(filename: string, placeholder: string): Frame {
+  return {
+    platform: 'custom',
+    lang: 'javascript',
+    function: placeholder,
+    filename,
+    lineno: undefined,
+    colno: undefined,
+    in_app: false,
+    resolved: true,
+  };
+}
+
+/**
+ * A frame of upwind's own bundle, where the bundle bears it out (`BundleReader`): a file it does not
+ * have, or a line or column that file does not, is no frame of it, and a function's name it does not
+ * contain is not reported.
+ */
+function ownFrame(
+  origin: { readonly file: string; readonly filename: string },
+  written: { readonly name: string; readonly row: number; readonly column: number },
+  read: BundleReader,
+): Frame | undefined {
+  const lines = read(origin.file);
+  const line = lines?.[written.row - 1];
+  if (line === undefined || written.column < 1 || written.column > line.length + 1) {
+    return undefined;
+  }
+  const name = functionName(written.name);
+  return {
+    platform: 'custom',
+    lang: 'javascript',
+    function: lines?.some((text) => text.includes(name)) === true ? name : '<anonymous>',
+    filename: origin.filename,
+    lineno: written.row,
+    colno: written.column,
+    in_app: true,
+    resolved: true,
+  };
+}
+
 /** `    at name (file:1:2)`, `    at file:1:2` and `    at async name (file:1:2)`, read by hand. */
-function parseFrame(line: string): Frame | undefined {
+function parseFrame(line: string, read: BundleReader): Frame | undefined {
   const trimmed = line.trim();
   if (!trimmed.startsWith('at ')) {
     return undefined;
@@ -187,31 +290,20 @@ function parseFrame(line: string): Frame | undefined {
   const row = Number(parts.pop());
   const numbered = Number.isSafeInteger(column) && Number.isSafeInteger(row) && parts.length > 0;
   const origin = originOf(numbered ? parts.join(':') : body);
-  if (origin === undefined) {
-    return undefined;
+  switch (origin?.kind) {
+    case 'package': {
+      return placeOnly(`${NODE_MODULES}${origin.name}`, '<package>');
+    }
+    case 'node': {
+      return placeOnly(origin.filename, '<node>');
+    }
+    case 'own': {
+      return numbered ? ownFrame(origin, { name, row, column }, read) : undefined;
+    }
+    case undefined: {
+      return undefined;
+    }
   }
-  if (origin.kind === 'package') {
-    return {
-      platform: 'custom',
-      lang: 'javascript',
-      function: '<package>',
-      filename: `${NODE_MODULES}${origin.name}`,
-      lineno: undefined,
-      colno: undefined,
-      in_app: false,
-      resolved: true,
-    };
-  }
-  return {
-    platform: 'custom',
-    lang: 'javascript',
-    function: functionName(name),
-    filename: origin.filename,
-    lineno: numbered ? row : undefined,
-    colno: numbered ? column : undefined,
-    in_app: origin.inApp,
-    resolved: true,
-  };
 }
 
 /**
@@ -223,19 +315,23 @@ function parseFrame(line: string): Frame | undefined {
  * written — gives no frames at all, rather than frames that might be the message. So does a stack
  * that is not a string, which `Error.prepareStackTrace` is free to make it.
  */
-export function framesOf(stack: unknown, header: string): Frame[] {
+export function framesOf(
+  stack: unknown,
+  header: string,
+  read: BundleReader = readOwnFile,
+): Frame[] {
   if (typeof stack !== 'string' || !stack.startsWith(`${header}\n`)) {
     return [];
   }
   const frames = stack
     .slice(header.length + 1)
     .split('\n')
-    .map((line) => parseFrame(line))
+    .map((line) => parseFrame(line, read))
     .filter((frame): frame is Frame => frame !== undefined)
-    // A run of frames inside one package is one passage through it.
+    // A run of frames inside one package, or one module of Node.js, is one passage through it.
     .filter(
       (frame, index, all) =>
-        frame.function !== '<package>' || all[index - 1]?.filename !== frame.filename,
+        !UNNAMED.has(frame.function) || all[index - 1]?.filename !== frame.filename,
     )
     .slice(0, MAX_FRAMES);
   return frames.toReversed();
@@ -300,7 +396,7 @@ export function errorType(error: unknown): string {
   return KNOWN_TYPES.has(error.name) ? error.name : 'OtherError';
 }
 
-function entryOf(error: unknown, handled: boolean): ExceptionEntry {
+function entryOf(error: unknown, handled: boolean, read: BundleReader): ExceptionEntry {
   const type = errorType(error);
   if (!(error instanceof Error)) {
     return {
@@ -321,17 +417,21 @@ function entryOf(error: unknown, handled: boolean): ExceptionEntry {
     mechanism: { type: 'generic', handled, synthetic: false },
     stacktrace: {
       type: 'raw',
-      frames: header === undefined || !stackIsV8s() ? [] : framesOf(stackOf(error), header),
+      frames: header === undefined || !stackIsV8s() ? [] : framesOf(stackOf(error), header, read),
     },
   };
 }
 
 /** The error and the errors it was caused by, outermost first, as `$exception_list` holds them. */
-export function exceptionList(error: unknown, handled: boolean): ExceptionEntry[] {
+export function exceptionList(
+  error: unknown,
+  handled: boolean,
+  read: BundleReader = readOwnFile,
+): ExceptionEntry[] {
   const entries: ExceptionEntry[] = [];
   let current: unknown = error;
   while (current !== undefined && current !== null && entries.length <= MAX_CAUSES) {
-    entries.push(entryOf(current, handled));
+    entries.push(entryOf(current, handled, read));
     current = current instanceof Error ? current.cause : undefined;
   }
   return entries;
