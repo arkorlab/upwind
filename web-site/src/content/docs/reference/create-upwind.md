@@ -93,16 +93,16 @@ npm and Bun run scripts with `run` (`npm run dev`); pnpm and Yarn use the bare n
 
 ### Template files
 
-| File                 | What it is                                                                                                                 |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `app/layout.tsx`     | Root layout. Metadata title `upwind app`, description `A Next.js application, run by upwind.`; imports `globals.css`.      |
-| `app/page.tsx`       | A home page that links to `/__upwind`.                                                                                     |
-| `app/globals.css`    | `@import "tailwindcss";`                                                                                                   |
-| `next.config.ts`     | Sets `adapterPath` to `@stayingupwind/adapter`, resolved from the project, so a plain `next build` builds the same bundle. |
-| `postcss.config.mjs` | The `@tailwindcss/postcss` plugin.                                                                                         |
-| `tsconfig.json`      | Next.js's TypeScript settings with the `@/*` path alias.                                                                   |
-| `README.md`          | How to run, build and preview the app, with its commands rewritten for your package manager.                               |
-| `.gitignore`         | Shipped as `gitignore` and renamed when it is written.                                                                     |
+| File                 | What it is                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `app/layout.tsx`     | Root layout. Metadata title `upwind app`, description `A Next.js application, run by upwind.`; imports `globals.css`.            |
+| `app/page.tsx`       | A home page that links to `/__upwind` under `upwind dev`, and to the documentation in a build. :badge[Next release]{tone="next"} |
+| `app/globals.css`    | `@import "tailwindcss";`                                                                                                         |
+| `next.config.ts`     | Sets `adapterPath` to `@stayingupwind/adapter`, resolved from the project, so a plain `next build` builds the same bundle.       |
+| `postcss.config.mjs` | The `@tailwindcss/postcss` plugin.                                                                                               |
+| `tsconfig.json`      | Next.js's TypeScript settings with the `@/*` path alias.                                                                         |
+| `README.md`          | How to run, build and preview the app, with its commands rewritten for your package manager.                                     |
+| `.gitignore`         | Shipped as `gitignore` and renamed when it is written.                                                                           |
 
 The `next.config.ts` it writes:
 
