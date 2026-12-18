@@ -4,15 +4,22 @@
  *
  * `startAnalytics()` runs from `instrumentation-client.ts`, before the page hydrates, and does what
  * is cheap there: it reads the browser's time zone, and asks `/wind` what the host knows of the
- * visitor's country (`region.ts`). Only a visitor both of them clear downloads `posthog-js` — a
- * chunk of its own, imported here and nowhere else — and only then is anything sent or stored.
- * Every other visitor costs one small request, and `track()` is a no-op for them.
+ * visitor's country (`region.ts`). Only a visitor both of them clear has PostHog started, and only
+ * then is anything sent to PostHog or stored. A visitor the time zone clears downloads `posthog-js`
+ * — a chunk of its own, from this site, imported here and nowhere else — while `/wind` is asked,
+ * rather than after: the SDK starts the sooner, and fewer readers have followed a link off the page
+ * they landed on before it reads that page's URL and campaign. Loading it starts nothing — PostHog
+ * starts at `init`, which a visitor the host's answer excludes never reaches. A visitor the time
+ * zone excludes costs nothing, one the country excludes a request and a download from this site,
+ * and `track()` is a no-op for them.
  *
  * What PostHog's documentation asks of an integration, and where it is done:
  *
  * - **One `init`, as early as possible** (`/docs/libraries/js/config`), so the first pageview carries
- *   the referrer and the campaign parameters of the URL the visitor landed on. The SDK is a
- *   singleton and `start()` runs once.
+ *   the referrer and the campaign parameters of the URL the visitor landed on. Here that is as soon
+ *   as the host has answered, with the SDK downloaded meanwhile: a reader who has already followed
+ *   a link inside the site by then is first seen on the page they went to. The SDK is a singleton
+ *   and `start()` runs once.
  * - **A reverse proxy** (`/docs/advanced/proxy`): `api_host` is this site's `/wind`, which the relay
  *   forwards, so a blocker that refuses PostHog's hosts by name lets these through. `ui_host` is
  *   PostHog's own, for the toolbar and links to a recording.
@@ -135,10 +142,15 @@ export function startAnalytics(): void {
   addEventListener('click', onLinkClick, { capture: true });
   addEventListener('auxclick', onLinkClick, { capture: true });
   addEventListener('copy', onCopy, { capture: true });
+  // Downloaded alongside the host's answer rather than after it, and started only on a yes.
+  const library = import('posthog-js');
+  // Awaited only on a yes, where a library that would not load is a no like any other failure; on a
+  // no, its failure is nobody's to report.
+  library.catch(() => undefined);
   measurable()
     .then(async (allowed) => {
       if (allowed) {
-        await start();
+        await start(library);
       } else {
         stop();
       }
@@ -205,8 +217,8 @@ const CONFIG: Partial<PostHogConfig> = {
   before_send: withSiteContext,
 };
 
-async function start(): Promise<void> {
-  const { default: posthog } = await import('posthog-js');
+async function start(library: Promise<typeof import('posthog-js')>): Promise<void> {
+  const { default: posthog } = await library;
   status = 'starting';
   posthog.init(POSTHOG_TOKEN, CONFIG);
   client = posthog;

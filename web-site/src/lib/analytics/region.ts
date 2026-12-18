@@ -3,10 +3,12 @@
  * analytics to the same rule as the Union's.
  *
  * The site asks nobody for consent — there is no banner — so a visitor whose law would require one
- * is not measured at all: the analytics library is never downloaded, no request goes to PostHog,
- * and nothing is written to the browser. That is a stronger promise than PostHog's own opt-out,
- * which still loads the library and still asks for feature flags (`/docs/privacy/data-collection`,
- * "Opting out doesn't affect: Feature flags").
+ * is not measured at all: the analytics library is never started, no request goes to PostHog, and
+ * nothing is written to the browser. That is a stronger promise than PostHog's own opt-out, which
+ * still starts the library and still asks for feature flags (`/docs/privacy/data-collection`,
+ * "Opting out doesn't affect: Feature flags"). A browser whose time zone excludes it does not
+ * download the library either; one only the host's country excludes has downloaded it from this
+ * site while asking, and never starts it (`client.ts`).
  *
  * Two signals decide it, and a visitor is measured only when both say yes:
  *

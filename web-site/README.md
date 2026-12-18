@@ -33,7 +33,7 @@ formats these files with the repository's settings, and sorts the Tailwind class
 | `src/app/[locale]/`  | The root layout and the page. The segment is the language, and `generateStaticParams` prerenders both of them                                       |
 | `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them |
 | `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                             |
-| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before loading anything                                                       |
+| `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                      |
 | `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other                                                              |
 | `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                             |
 | `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                           |
@@ -75,7 +75,7 @@ Everything is under `src/lib/analytics/`, started from `src/instrumentation-clie
 
 **Nobody in the European Union is measured** — nor in the rest of the EEA, the United Kingdom or
 Switzerland. The site shows no consent banner, so a visitor whose law would require one gets no
-analytics at all: `posthog-js` is never downloaded, nothing is sent and nothing is stored. A
+analytics at all: PostHog is never started, nothing is sent to it and nothing is stored. A
 visitor is measured only when two signals both say yes (`src/lib/analytics/region.ts`): the country
 the host saw for the request (`x-arkor-ip-country` on Arkor, `x-vercel-ip-country` on Vercel, and
 only the serving host's own), asked once per document from `GET /wind`, and the time zone the browser
