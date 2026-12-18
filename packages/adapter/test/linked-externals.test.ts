@@ -59,7 +59,7 @@ async function emitted() {
     path.join(modules, 'value.cjs'),
     `const { basename } = require('node:path');
 function localPaths(__filename, __dirname) { return { filename: __filename, dirname: __dirname }; }
-module.exports = { marker: basename('/linked/ready'), filename: __filename, dirname: __dirname, bound: localPaths('local-file', 'local-dir') };`,
+module.exports = { marker: basename('/linked/日本語 😀'), filename: __filename, dirname: __dirname, bound: localPaths('local-file', 'local-dir') };`,
   );
   for (const id of IDS) {
     const directory = path.join(modules, id);
@@ -150,6 +150,7 @@ describe('linked external module URLs', () => {
     assert.ok(sharedFile !== undefined);
 
     expect(sharedFile.contents).toContain('createRequire(import.meta.url)');
+    expect(Buffer.byteLength(sharedFile.contents)).toBe(sharedFile.contents.length);
 
     await expect(inWorker(files, false)).resolves.toStrictEqual({ error: 'ERR_INVALID_ARG_VALUE' });
 
@@ -162,7 +163,7 @@ describe('linked external module URLs', () => {
     await expect(inWorker(files, true)).resolves.toStrictEqual(
       IDS.map((id) => {
         return {
-          marker: 'ready',
+          marker: '日本語 😀',
           filename,
           dirname,
           bound: { filename: 'local-file', dirname: 'local-dir' },
@@ -192,7 +193,7 @@ describe('linked external module URLs', () => {
     const loaded: unknown = await import(nativeUrl);
 
     expect(loaded).toMatchObject({
-      marker: 'ready',
+      marker: '日本語 😀',
       filename: sharedFile,
       dirname: path.dirname(sharedFile),
       bound: { filename: 'local-file', dirname: 'local-dir' },

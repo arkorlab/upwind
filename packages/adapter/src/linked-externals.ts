@@ -210,6 +210,7 @@ export async function bundleLinkedExternals(input: {
     entryFileNames: '[name]',
     chunkFileNames: SHARED_CHUNKS,
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
+    charset: 'ascii',
     comments: { legal: false },
     sourcemap: false,
   });
