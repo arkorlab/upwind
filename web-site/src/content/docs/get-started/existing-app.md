@@ -148,7 +148,7 @@ Report which files you changed, the versions you installed, and every line the b
 
      Applying modifyConfig from upwind
    ✓ Running next.config.ts took 30ms
-     ✓ Next.js 16.5.2 ready in 1188ms
+     ✓ Next.js 16.5.3 ready in 1188ms
    ```
 
    Your app is at the same address as before. [Check that it works](#check-that-it-works) shows what to look at.
@@ -176,7 +176,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 $ curl -s localhost:3000/__upwind
 {
   "upwind": "0.6.0",
-  "next": "16.5.2",
+  "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
