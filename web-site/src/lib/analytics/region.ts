@@ -165,28 +165,32 @@ const EXCLUDED_TIME_ZONES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The headers a host writes the visitor's country in, most specific first.
+ * The header the host serving this request writes the visitor's country in. Only that one is read:
+ * every other host's is, here, a header like any other — whatever the visitor chose to send.
  *
- * - `x-arkor-ip-country` is Arkor's: its edge reads Cloudflare's `request.cf.country`, takes every
- *   `x-arkor-*` and `cf-*` header a client sent off the request, and writes this one itself.
- * - `x-vercel-ip-country` is Vercel's, which builds this site from the same commit.
- * - `cf-ipcountry` is Cloudflare's own, for this site behind Cloudflare without Arkor in front.
+ * - On Vercel, which builds this site from the same commit and sets `VERCEL` in the Functions it
+ *   runs: `x-vercel-ip-country`, Vercel's own.
+ * - Anywhere else, which is Arkor: `x-arkor-ip-country`. Its edge takes every `x-arkor-*` and `cf-*`
+ *   header a client sent off the request, then writes this one from Cloudflare's
+ *   `request.cf.country` — only when Cloudflare named a country. It hands `x-vercel-*` on as sent,
+ *   so a visitor it names no country for would otherwise name their own there.
  */
-const COUNTRY_HEADERS = ['x-arkor-ip-country', 'x-vercel-ip-country', 'cf-ipcountry'] as const;
+function countryHeader(): string {
+  const vercel = process.env['VERCEL'];
+  return vercel !== undefined && vercel !== '' ? 'x-vercel-ip-country' : 'x-arkor-ip-country';
+}
 
 /** What the host's country says about a visitor. */
 export type RegionVerdict = 'measure' | 'exclude' | 'unknown';
 
 /** The visitor's country as the host observed it, or `undefined` when it named none it knew. */
 export function visitorCountry(headers: Headers): string | undefined {
-  for (const name of COUNTRY_HEADERS) {
-    const value = headers.get(name)?.trim().toUpperCase();
-    // `XX` is Cloudflare's "no country": as good as no header at all.
-    if (value !== undefined && /^[A-Z][A-Z0-9]$/u.test(value) && value !== 'XX') {
-      return value;
-    }
+  const value = headers.get(countryHeader())?.trim().toUpperCase();
+  // `XX` is Cloudflare's "no country": as good as no header at all.
+  if (value === undefined || value === 'XX' || !/^[A-Z][A-Z0-9]$/u.test(value)) {
+    return undefined;
   }
-  return undefined;
+  return value;
 }
 
 export function verdictForCountry(country: string | undefined): RegionVerdict {
