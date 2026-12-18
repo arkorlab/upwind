@@ -18,7 +18,7 @@ import {
   requestContext,
 } from './context.ts';
 import { readData, writeData } from './data.ts';
-import { heldIn, laterIfAny } from './held-reads.ts';
+import { heldIn, laterIfAny, laterUseCache } from './held-reads.ts';
 import { judgedStaleAt, judgedValidity } from './held-tags.ts';
 import {
   heldOut,
@@ -34,6 +34,7 @@ import {
   fetchedAgainBehind,
   heldValidity,
   holdForRevalidation,
+  ofAgeFor,
   revalidated,
   useCacheStore,
   useCacheValidity,
@@ -591,21 +592,19 @@ async function getUseCache(
   };
   const request = { key: cacheKey, kind: USE_CACHE, handler: kind } as const;
   const weighing = { judge, reread: () => useCacheHeld(runtime, kind, cacheKey) };
-  const judged = await laterIfAny(
+  const computing = isRegeneration() || isPrimaryResourceRead();
+  const judged = await laterUseCache(
     runtime,
     request,
     { held, validity: await judge(held) },
-    weighing,
+    { ...weighing, ofAge: computing ? undefined : ofAgeFor(kind, runtime.nextVersion) },
   );
   if (judged === undefined) return undefined;
   const { entry } = judged.held;
   // Judged again as the age is, as this isolate holds the tags: a deadline may have passed meanwhile.
   const byTags = [judged.validity, heldValidity(runtime.tags, judged.held, softTags, nowMs())];
   const validity = useCacheValidity(kind, runtime.nextVersion, byTags, entry);
-  if (
-    validity === 'expired' ||
-    (validity === 'stale' && (isRegeneration() || isPrimaryResourceRead()))
-  ) {
+  if (validity === 'expired' || (validity === 'stale' && computing)) {
     return undefined;
   }
   if (validity === 'stale') {

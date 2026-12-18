@@ -61,8 +61,9 @@ A `"use cache"` value is served for as long as the handler kind it was written u
 `default` kind's is a miss once its `revalidate` has passed, as Next.js's own default handler has
 it under `next start`. The `remote` kind's is served stale from its `revalidate` until its
 `expire`, as the remote handler of a deployment on Vercel serves it: Next.js computes it again
-behind the response, which the request is kept going for, and a regeneration never reads it. That
-takes Next.js 16.4 or later, whose wrapper revalidates a stale entry apart from the response; on
+behind the response, which the request is kept going for, and a regeneration never reads it. Before
+a render is served one, the host is asked whether its data center holds a later value
+(`getNewerData` with `data-center`), for 50 ms at most. That takes Next.js 16.4 or later, whose wrapper revalidates a stale entry apart from the response; on
 16.2 and 16.3 the `remote` kind's is a miss past `revalidate` as well. So a host keeps a value, and
 answers `getData` with it, until its `expire` rather than its `revalidate`.
 
@@ -97,7 +98,7 @@ later one. A host that keeps the later one nearer, a copy in the Function's own 
 offers it through `readNewerRecord`, which the runtime asks only of an entry it found missing or no
 longer fresh, and `getNewerData`, which it asks only of a value it found no longer fresh — a value it
 found missing is `getData`'s to answer from what the host keeps nearer — never of one it is about to
-serve fresh; and it can hand back the record a commit wrote (`CommitOutcome.record`), which the
+serve fresh, and with `data-center` where nothing past the Function's own is to be asked, nor for the bytes of a value too large to travel inline (`readArtifact`); and it can hand back the record a commit wrote (`CommitOutcome.record`), which the
 isolate that published answers the entry's next request from. A regeneration whose lease finds a later generation standing than
 the one it judged (`AttemptOutcome.current`) gives the lease back rather than replace it with a
 render of the same thing, and an answer made from a regeneration ends once its publish has landed,

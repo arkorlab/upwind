@@ -22,8 +22,11 @@ const KEY = 'time-stale';
 const FRESH_KEY = 'unrelated-fresh';
 const background: Promise<unknown>[] = [];
 
+/** How far past `NOW` the isolate's memories are, for a test that outlives their hold. */
+const past = { ms: 0 };
+
 function frozen(): number {
-  return NOW;
+  return NOW + past.ms;
 }
 
 function unasked(): Promise<never> {
@@ -65,6 +68,7 @@ function scenario(
     generationId: 'generation-3',
     revision: 3,
   });
+  const readArtifact = vi.fn<CacheHost['readArtifact']>(unasked);
   const host: CacheHost = {
     startAttempt: unasked,
     uploadArtifact: unasked,
@@ -72,7 +76,7 @@ function scenario(
     commit: unasked,
     fail: unasked,
     readRecord: unasked,
-    readArtifact: unasked,
+    readArtifact,
     getData,
     ...(newer !== undefined && { getNewerData: newer }),
     setData,
@@ -126,7 +130,7 @@ function scenario(
     await Promise.all(requests.splice(0).map((context) => context.writes.landed(0)));
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { handler, read, request, getData, setData, endResponses };
+  return { handler, read, request, getData, setData, readArtifact, endResponses };
 }
 
 describe('production use cache lifetime', () => {
@@ -135,6 +139,7 @@ describe('production use cache lifetime', () => {
   });
 
   afterEach(async () => {
+    past.ms = 0;
     configureCacheHandlers(undefined);
     await vi.runAllTimersAsync();
     await Promise.allSettled(background.splice(0));
@@ -358,12 +363,11 @@ describe('production use cache lifetime', () => {
     expect(entry?.revalidate).toBe(-1);
     expect(entry?.timestamp).toBe(NOW - 2 * SECOND);
     await expect(new Response(entry?.value).text()).resolves.toBe('A');
-    // Nothing more read than the entry itself, and nothing written in front of the answer.
-    expect([
-      getData.mock.calls.length,
-      newer.mock.calls.length,
-      setData.mock.calls.length,
-    ]).toStrictEqual([1, 0, 0]);
+    // Read once, and a later one asked of the data center alone; nothing written in front of it.
+    expect([getData.mock.calls.length, setData.mock.calls.length]).toStrictEqual([1, 0]);
+    expect(newer.mock.calls).toStrictEqual([
+      [{ key: KEY, kind: 'data:use-cache', handler: 'remote' }, 1, 'data-center'],
+    ]);
 
     const held = (async () => {
       await Promise.all(background);
@@ -384,6 +388,187 @@ describe('production use cache lifetime', () => {
 
     await expect(held).resolves.toBe(true);
     expect(setData).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves what another isolate of the data center computed since, in place of an age-stale remote entry', async () => {
+    const newer = vi
+      .fn<NonNullable<CacheHost['getNewerData']>>()
+      .mockResolvedValue(value('B', 2, NOW, 'remote'));
+    const { handler, request, read, getData } = scenario(newer, 'remote');
+    const entry = await request().run(() => handler.get(KEY, []));
+
+    // Fresh as it was written: Next.js computes nothing again, and no request is held for it.
+    expect(entry?.revalidate).toBe(1);
+    await expect(new Response(entry?.value).text()).resolves.toBe('B');
+    expect(background).toHaveLength(0);
+
+    // And remembered for the reads after it.
+    await expect(read()).resolves.toBe('B');
+    expect(getData).toHaveBeenCalledTimes(1);
+    expect(newer).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves a later remote entry that is past its revalidate too as a stale one, asking once', async () => {
+    const newer = vi
+      .fn<NonNullable<CacheHost['getNewerData']>>()
+      .mockResolvedValue(value('B', 2, NOW - 2 * SECOND, 'remote'));
+    const { handler, request } = scenario(newer, 'remote', 10 * SECOND);
+    const entry = await request().run(() => handler.get(KEY, []));
+
+    expect(entry?.revalidate).toBe(-1);
+    await expect(new Response(entry?.value).text()).resolves.toBe('B');
+    expect(newer).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { found: 'none', answer: undefined },
+    { found: 'one no later', answer: value('B', 1, NOW, 'remote') },
+    { found: 'one past its expire', answer: value('B', 2, NOW - 61 * SECOND, 'remote') },
+    { found: 'a failure', answer: new Error('the copies cannot be read') },
+  ])(
+    'serves the age-stale remote entry read where the data center holds $found',
+    async ({ answer }) => {
+      const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>(() =>
+        answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer),
+      );
+      const { handler, request } = scenario(newer, 'remote');
+      const entry = await request().run(() => handler.get(KEY, []));
+
+      expect(entry?.revalidate).toBe(-1);
+      await expect(new Response(entry?.value).text()).resolves.toBe('A');
+      expect(newer).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('goes on serving the age-stale remote entry where the later one cannot be read whole', async () => {
+    // Kept apart from the entry, where `readArtifact` fails.
+    const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>().mockResolvedValue({
+      ...value('B', 2, NOW, 'remote'),
+      value: { kind: 'ref', artifactId: 'gone' },
+    });
+    const { read, getData, readArtifact } = scenario(newer, 'remote');
+
+    await expect(read()).resolves.toBe('A');
+
+    // Read of the host again: what it answers is no miss for a later value nobody could take.
+    past.ms = HOLD_MS + 1;
+
+    await expect(read()).resolves.toBe('A');
+    expect(getData).toHaveBeenCalledTimes(2);
+    // Its bytes asked no further than the value was, by each read.
+    expect(readArtifact.mock.calls).toStrictEqual([
+      ['gone', 'data-center'],
+      ['gone', 'data-center'],
+    ]);
+  });
+
+  it('waits 50 ms at most for the data center’s later entry, and remembers one that comes after', async () => {
+    const answered = Promise.withResolvers<DataRead | undefined>();
+    const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>(() => answered.promise);
+    const { handler, request, read } = scenario(newer, 'remote');
+    let entry: Awaited<ReturnType<typeof handler.get>> | 'waiting' = 'waiting';
+    const reading = request().run(async () => {
+      entry = await handler.get(KEY, []);
+    });
+
+    await vi.advanceTimersByTimeAsync(49);
+
+    expect(entry).toBe('waiting');
+
+    await vi.advanceTimersByTimeAsync(1);
+    await reading;
+
+    expect(entry).toMatchObject({ revalidate: -1, timestamp: NOW - 2 * SECOND });
+
+    answered.resolve(value('B', 2, NOW, 'remote'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(read()).resolves.toBe('B');
+    expect(newer).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * The host goes on answering with the value a later one replaced for longer than the isolate
+   * remembers the later one. What it answers then is from before the key's floor, and was taken for a
+   * miss: each render computed the value again, in front of its answer, until the host caught up.
+   */
+  it.each([
+    { made: 'its age', invalidation: undefined, timestamp: NOW - 2 * SECOND },
+    { made: 'a tag', invalidation: { revision: 1, staleAt: NOW - 1 }, timestamp: NOW - SECOND },
+  ])(
+    'finds the later entry taken past one $made made stale again, once the isolate has forgotten it',
+    async ({ invalidation, timestamp }) => {
+      const written = value('B', 2, NOW, 'remote');
+      // Fresh for longer than the isolate remembers it.
+      const later = { ...written, entry: { ...written.entry, revalidate: 20 } };
+      const newer = vi
+        .fn<NonNullable<CacheHost['getNewerData']>>()
+        .mockImplementation((_request, than) => Promise.resolve(than < 2 ? later : undefined));
+      const { handler, request, getData } = scenario(newer, 'remote');
+      getData.mockResolvedValue({
+        ...value('A', 1, timestamp, 'remote'),
+        ...(invalidation !== undefined && { invalidation }),
+      });
+      const body = async (): Promise<string | undefined> => {
+        const entry = await request(NOW + past.ms).run(() => handler.get(KEY, []));
+        return entry === undefined ? undefined : new Response(entry.value).text();
+      };
+
+      await expect(body()).resolves.toBe('B');
+
+      past.ms = HOLD_MS + 1;
+
+      await expect(body()).resolves.toBe('B');
+      // Read of the host again, and found in the data center, with nothing further off asked.
+      expect(getData).toHaveBeenCalledTimes(2);
+      expect(newer.mock.calls.at(-1)?.slice(1)).toStrictEqual([1, 'data-center']);
+    },
+  );
+
+  it('keeps the floor it had where the later entry found past it cannot be read whole', async () => {
+    const written = value('B', 2, NOW, 'remote');
+    const later = { ...written, entry: { ...written.entry, revalidate: 20 } };
+    // Kept apart from the entry, where `readArtifact` fails.
+    const unread: DataRead = {
+      ...value('C', 3, NOW, 'remote'),
+      value: { kind: 'ref', artifactId: 'gone' },
+    };
+    const newer = vi
+      .fn<NonNullable<CacheHost['getNewerData']>>()
+      .mockResolvedValueOnce(later)
+      .mockResolvedValue(unread);
+    const { handler, request, getData, readArtifact } = scenario(newer, 'remote');
+    const body = async (): Promise<string | undefined> => {
+      const entry = await request(NOW + past.ms).run(() => handler.get(KEY, []));
+      return entry === undefined ? undefined : new Response(entry.value).text();
+    };
+
+    await expect(body()).resolves.toBe('B');
+
+    past.ms = HOLD_MS + 1;
+
+    // From before the floor, with nothing later to take: the miss it was.
+    await expect(body()).resolves.toBeUndefined();
+
+    // The host has caught up with the value taken. One nobody could read is no reason to refuse it.
+    getData.mockResolvedValue(later);
+
+    await expect(body()).resolves.toBe('B');
+    expect(newer).toHaveBeenCalledTimes(2);
+    expect(readArtifact.mock.calls).toStrictEqual([['gone', 'data-center']]);
+  });
+
+  it('asks past the data center for a remote entry a tag made stale, as before', async () => {
+    const newer = vi.fn<NonNullable<CacheHost['getNewerData']>>().mockResolvedValue(undefined);
+    const { handler, request, getData } = scenario(newer, 'remote');
+    getData.mockResolvedValueOnce({
+      ...value('A', 1, NOW - 2 * SECOND, 'remote'),
+      invalidation: { revision: 1, staleAt: NOW - 1 },
+    });
+    const entry = await request().run(() => handler.get(KEY, []));
+
+    await expect(new Response(entry?.value).text()).resolves.toBe('A');
+    expect(newer.mock.calls.map((asked) => asked[2])).toStrictEqual([undefined]);
   });
 
   it('serves concurrent remote reads stale, and lets every one go with the one revalidation', async () => {

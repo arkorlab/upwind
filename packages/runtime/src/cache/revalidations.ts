@@ -106,6 +106,14 @@ export function useCacheValidity(
   return keptUntilExpire(kind, nextVersion) ? 'stale' : 'expired';
 }
 
+/** How a `use cache` value stands by its age as well, its tags having judged it `byTags`. */
+export type OfAge = (value: HeldValue, byTags: Validity) => Validity;
+
+/** `useCacheValidity` for the handler of `kind` on the deployment's Next.js. */
+export function ofAgeFor(kind: string, nextVersion: string | undefined): OfAge {
+  return (value, byTags) => useCacheValidity(kind, nextVersion, [byTags], value.entry);
+}
+
 /** A request answered with a stale value of a key, held for its revalidation, and what settles it. */
 interface Hold {
   readonly done: Promise<unknown>;

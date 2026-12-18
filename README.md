@@ -456,6 +456,8 @@ The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARC
 
 With Next.js `16.5.3` (also tested with `16.5.2`, `16.5.1`, `16.5.0`, `16.5.0-rc.5` and `16.5.0-rc.6`), enable `experimental.goRoutes` and place
 `proxy.go` beside the App Router's `app` directory, in the project root or in `src`.
+The published 0.6.0 builds a Go Proxy with `16.5.1` and the releases before it only;
+`16.5.2` and `16.5.3` take the next release of Upwind.
 The same Turbopack and Go toolchain requirements apply. A Proxy can run on its own or
 alongside Go Route Handlers. This Proxy adds a response header to account pages.
 
