@@ -25,6 +25,8 @@ export interface CreateRequest {
   readonly agentsMd: boolean;
   /** The manager to install with, or nothing to use the one this was started from. */
   readonly packageManager: PackageManager | undefined;
+  /** Report this run's anonymous usage data, which `--no-telemetry` turns off for it. */
+  readonly telemetry: boolean;
 }
 
 /** At most one `--use-*`: two would be a question about which, and there is no good answer. */
@@ -53,6 +55,7 @@ export function parseCreateRequest(args: readonly string[]): CreateRequest {
       git: { type: 'boolean', default: true },
       help: { type: 'boolean', short: 'h' },
       'skip-install': { type: 'boolean' },
+      telemetry: { type: 'boolean', default: true },
       'use-bun': { type: 'boolean' },
       'use-npm': { type: 'boolean' },
       'use-pnpm': { type: 'boolean' },
@@ -74,5 +77,54 @@ export function parseCreateRequest(args: readonly string[]): CreateRequest {
     git: values.git,
     agentsMd: values['agents-md'],
     packageManager: answer === undefined ? packageManagerOf(values) : undefined,
+    telemetry: values.telemetry,
+  };
+}
+
+/** Every flag this command defines, as a command line spells it; any other is counted, not named. */
+const KNOWN_FLAGS: ReadonlySet<string> = new Set([
+  '--agents-md',
+  '--git',
+  '--help',
+  '--no-agents-md',
+  '--no-git',
+  '--no-telemetry',
+  '--skip-install',
+  '--telemetry',
+  '--use-bun',
+  '--use-npm',
+  '--use-pnpm',
+  '--use-yarn',
+  '--version',
+  '-h',
+  '-v',
+]);
+
+/** A word's flags by name: `--git=false` is `--git`, and `-hv` is `-h` and `-v`. */
+function flagNames(arg: string): string[] {
+  if (arg.startsWith('--')) {
+    return [arg.split('=', 1)[0] ?? arg];
+  }
+  const names: string[] = Array.from(arg.slice(1), (letter) => `-${letter}`);
+  return names;
+}
+
+/**
+ * The flags a run was given, for its telemetry: by name where they are this command's, and how many
+ * were not — what was typed in their place could be anything, and is not reported.
+ */
+export function flagsOf(args: readonly string[]): {
+  readonly known: string[];
+  readonly unknown: number;
+} {
+  const end = args.indexOf('--');
+  const options = end === -1 ? args : args.slice(0, end);
+  const names = options
+    .filter((arg) => arg.startsWith('-') && arg !== '-')
+    .flatMap((arg) => flagNames(arg));
+  const known = names.filter((name) => KNOWN_FLAGS.has(name));
+  return {
+    known: [...new Set(known)].toSorted((a, b) => a.localeCompare(b)),
+    unknown: names.length - known.length,
   };
 }

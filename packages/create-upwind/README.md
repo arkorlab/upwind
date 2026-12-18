@@ -96,6 +96,7 @@ pnpm create upwind [directory]
       --use-pnpm      Install with pnpm
       --use-yarn      Install with yarn
       --use-bun       Install with bun
+      --no-telemetry  Send no anonymous usage data for this run
   -v, --version       Print create-upwind's version
   -h, --help          Print the usage
       --              Everything after this is the directory, even `--help`
@@ -108,6 +109,18 @@ Asked from something that is not a terminal (a script, a CI job, `< /dev/null`) 
 The install runs with the package manager this was started from — `pnpm create` installs with pnpm,
 `npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise. The
 first commit comes after the install, so the lockfile is in it.
+
+With pnpm it also writes a `pnpm-workspace.yaml` that lets esbuild run its install script and not
+workerd, the answer this repository gives itself: pnpm 11 and later refuse to finish an install
+while a dependency's script has not been allowed or refused. Inside an existing pnpm workspace it
+writes none, since the workspace's own settings govern the install, and if that install fails it
+says what to add there: `esbuild: true` and `workerd: false` as entries of the workspace's
+existing `allowBuilds`, or under a new `allowBuilds:` where it has none — never a second one.
+
+Like `upwind`, it reports anonymous usage data — the options it was given, how long the install
+took, whether it succeeded — unless `--no-telemetry`, `UPWIND_TELEMETRY_DISABLED=1`,
+`DO_NOT_TRACK=1` or `upwind telemetry disable` says not to.
+[What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
 
 ## Licence
 
