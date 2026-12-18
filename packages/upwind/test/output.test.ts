@@ -106,6 +106,45 @@ describe('`upwind deploy --json`', () => {
   });
 });
 
+describe('arguments a command with --json could not use', () => {
+  it('end with one JSON result where --json was given, and with none where it was not', () => {
+    const json = run(['deploy', '--json', '--keep=51']);
+    const plain = run(['deploy', '--keep=51']);
+    const after = run(['deploy', '--keep=51', '--', '--json']);
+
+    expect(json.status).toBe(1);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      command: 'deploy',
+      ok: false,
+      exitCode: 1,
+      error: { message: expect.stringContaining('--keep takes a whole number') as unknown },
+    });
+    expect({ plain: plain.stdout, after: after.stdout }).toStrictEqual({ plain: '', after: '' });
+    expect(run(['build', '--json']).stdout).toBe('');
+  });
+});
+
+describe('a JSON result too long for a pipe', () => {
+  it('is written whole before a run that ends with process.exit ends', () => {
+    // As `preview --check` and `inspect` end: the result, then `process.exit` at once.
+    const output = path.join(import.meta.dirname, '../src/output.ts');
+    const script = [
+      `const { finishJson, setJson, startJsonOutput } = await import(${JSON.stringify(output)});`,
+      "startJsonOutput('preview');",
+      "setJson({ notJudged: Array.from({ length: 4000 }, (_, i) => '/a-long-path/' + i + '/' + 'x'.repeat(40)) });",
+      'await finishJson(0);',
+      'process.exit(0);',
+    ].join('\n');
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(result.stdout) as { notJudged: unknown[] };
+
+    expect(result.stdout.length).toBeGreaterThan(65_536);
+    expect(parsed.notJudged).toHaveLength(4000);
+  });
+});
+
 describe("a failed run's summary", () => {
   afterEach(() => {
     resetStage();

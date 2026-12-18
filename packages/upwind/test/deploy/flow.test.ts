@@ -10,6 +10,7 @@ import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
 import { preflight } from '../../src/deploy/preflight.ts';
 import { shippedWorkers } from '../../src/deploy/shipped.ts';
 import { READINESS_PATH } from '../../src/deploy/workers/protocol.ts';
+import { finishJson, resetJsonOutput, startJsonOutput } from '../../src/output.ts';
 import { bundleOf, deployableFunction, projectDir, writeBundle } from './bundle.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 import {
@@ -691,6 +692,39 @@ describe('what a deploy says it came to', () => {
       ],
     });
     expect(printed.some((text) => text.endsWith(': no new deployment was made'))).toBe(true);
+  });
+
+  it('ends a --json result with the stage the deploy came to, not the one it started', async () => {
+    const dir = await deployableProject(PROJECT, { checks: ['/'] });
+    buildIn(dir);
+    const written: string[] = [];
+    const write = (chunk: unknown, ...rest: unknown[]): boolean => {
+      written.push(String(chunk));
+      for (const argument of rest) {
+        if (typeof argument === 'function') {
+          (argument as () => void)();
+        }
+      }
+      return true;
+    };
+    vi.spyOn(process.stdout, 'write').mockImplementation(write);
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    startJsonOutput('deploy');
+    try {
+      await expect(
+        runDeploy(deployOptions(dir), account().credentials, account().io),
+      ).resolves.toBe(0);
+
+      await finishJson(0);
+    } finally {
+      resetJsonOutput();
+    }
+
+    expect(JSON.parse(written.join(''))).toMatchObject({
+      ok: true,
+      stage: 'deployed',
+      outcome: { kind: 'live' },
+    });
   });
 });
 

@@ -23,7 +23,8 @@ export type JsonValue =
 interface Active {
   readonly command: string;
   readonly fields: Record<string, JsonValue | undefined>;
-  readonly write: (text: string) => void;
+  /** Writes to the real stdout, and settles once what was written has left this process. */
+  readonly write: (text: string) => Promise<void>;
   /** Puts the console and stdout back as they were. */
   readonly restore: () => void;
   written: boolean;
@@ -56,8 +57,13 @@ export function startJsonOutput(command: string): void {
   state.active = {
     command,
     fields: {},
-    write: (text) => {
-      write(text);
+    write: async (text) => {
+      await new Promise<void>((resolve) => {
+        // Settled on an error too: a closed pipe is no reason for the run to wait or throw.
+        write(text, () => {
+          resolve();
+        });
+      });
     },
     restore: () => {
       Object.assign(console, kept);
@@ -87,9 +93,11 @@ function messageOf(error: unknown): string {
 
 /**
  * Write the one result, with the exit code the run ends with and, where it threw, what it threw.
- * Once: a second call writes nothing.
+ * Once: a second call writes nothing. Settles once the result has left this process, so that a run
+ * that ends with `process.exit` — a preview, an inspect — does not cut off a result too long for a
+ * pipe's buffer.
  */
-export function finishJson(exitCode: number, error?: unknown): void {
+export async function finishJson(exitCode: number, error?: unknown): Promise<void> {
   const { active } = state;
   if (active === undefined || active.written) {
     return;
@@ -102,7 +110,7 @@ export function finishJson(exitCode: number, error?: unknown): void {
     ...active.fields,
     ...(error !== undefined && { error: { message: messageOf(error) } }),
   };
-  active.write(`${JSON.stringify(result, undefined, 2)}\n`);
+  await active.write(`${JSON.stringify(result, undefined, 2)}\n`);
 }
 
 /** Put stdout back and forget the result; for a test, which runs more than one command in a process. */

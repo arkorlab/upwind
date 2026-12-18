@@ -24,6 +24,9 @@ import { ensureStores } from './stores.ts';
 import { remoteTarget } from './target.ts';
 import { holdReach } from './uploads.ts';
 
+/** A run of the deployment that is live already confirms it, and deploys nothing (`finishLive`). */
+const CONFIRM_PREBUILT = '`upwind deploy --prebuilt`';
+
 /**
  * A deployment made on the account, once the plan has been checked (`command.ts`): its stores and
  * the Workers behind its Functions found or made, the build staged through the deploy agent, its
@@ -182,7 +185,7 @@ async function unconfirmedLive(
   if (confirmed.kind === 'live') {
     return undefined;
   }
-  const code = report(confirmed, deploymentId, input.origin);
+  const code = report(confirmed, deploymentId, input.origin, { confirmWith: CONFIRM_PREBUILT });
   console.error(
     "upwind: the edge's reach and the deployments before it are left as they are until it answers as it should",
   );
@@ -224,7 +227,7 @@ async function finishLive(
     run.observe?.(
       unconfirmed === UNCONFIRMED_EXIT
         ? { kind: 'unconfirmed', deploymentId, url }
-        : { kind: 'first-failing', deploymentId, url, checks },
+        : { kind: 'live-failing', deploymentId, url, checks },
     );
     return unconfirmed;
   }
@@ -427,6 +430,7 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
     const reported = report(activation, bundle.deploymentId, site.origin, {
       first: edge.live,
       previous,
+      confirmWith: CONFIRM_PREBUILT,
     });
     const code = reported === 0 && !scheduled ? 1 : reported;
     if (activation.kind === 'live') {
@@ -438,7 +442,13 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
         '  next: `upwind deployments` lists the deployments; `upwind rollback` goes back to the one before',
       );
     }
-    run.observe?.(outcomeOf(activation, bundle.deploymentId, site.origin, { checks, previous }));
+    run.observe?.(
+      outcomeOf(activation, bundle.deploymentId, site.origin, {
+        checks,
+        previous,
+        first: edge.live,
+      }),
+    );
     return code;
   } finally {
     await session.close();

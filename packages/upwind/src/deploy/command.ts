@@ -146,17 +146,7 @@ async function readyToBuild(
   if (credentials === undefined && !options.dryRun && !options.buildOnly) {
     refusals.unshift(missingToken());
   }
-  let secrets: ReadonlyMap<string, string> = new Map();
-  try {
-    secrets = await readSecrets({
-      files: options.envFiles,
-      names: settings.secrets,
-      env: process.env,
-      reserved: reservedNames(settings.storage),
-    });
-  } catch (error) {
-    refusals.push(unusableSecrets(messageOf(error)));
-  }
+  const secrets = await secretsFor(options, settings, refusals);
   const clashing = bindingProblems({
     bindings: settings.bindings,
     names: projectNames(settings.project),
@@ -165,6 +155,41 @@ async function readyToBuild(
   });
   refusals.push(...clashing.map((problem) => unusableBinding(problem, settings.file)));
   return refusals.length > 0 ? refuse(refusals) : { settings, secrets };
+}
+
+/**
+ * The deployment's secrets, read before the build so that one nothing sets stops a deploy before it
+ * builds. Not for `--build-only`: a build for a later deploy holds no secret, and the job that makes
+ * it is often one that has none — they are the deploy's, read when `--prebuilt` runs.
+ */
+async function secretsFor(
+  options: DeployOptions,
+  settings: DeploySettings,
+  refusals: Refusal[],
+): Promise<ReadonlyMap<string, string>> {
+  if (options.buildOnly) {
+    return new Map();
+  }
+  try {
+    return await readSecrets({
+      files: options.envFiles,
+      names: settings.secrets,
+      env: process.env,
+      reserved: reservedNames(settings.storage),
+    });
+  } catch (error) {
+    refusals.push(unusableSecrets(messageOf(error)));
+    return new Map();
+  }
+}
+
+/** What a deploy that ran to its end puts in its result: how it ended, and how long it took. */
+function noteFinished(exitCode: number, startedAt: number): void {
+  setJson({
+    ...(exitCode === 0 && { stage: 'deployed' }),
+    durationMs: Date.now() - startedAt,
+    took: took(Date.now() - startedAt),
+  });
 }
 
 async function scopeOf(
@@ -313,6 +338,11 @@ export async function runDeploy(
           `upwind: warning: deploy.bindings ${unread} was not checked: the token cannot read it, and Cloudflare checks it when it takes the upload`,
         );
       }
+      for (const secret of bound.inherited) {
+        console.warn(
+          `upwind: warning: deploy.bindings ${secret} was found, and its scopes are its store's, which were not checked: Cloudflare binds it only where they include Workers`,
+        );
+      }
     }
     const problems = [
       ...plan.problems,
@@ -361,7 +391,9 @@ export async function runDeploy(
       observe: (outcome) => {
         setJson({ outcome: outcomeJson(outcome) });
         if (outcome.kind !== 'live' && outcome.kind !== 'already-live') {
+          // How it ended, in the result as in the summary: not the `deploying` it started as.
           recordStage(outcome.kind);
+          setJson({ stage: outcome.kind });
         }
         io.observe?.(outcome);
       },
@@ -372,7 +404,7 @@ export async function runDeploy(
     deploy_ms: Date.now() - deployStartedAt,
     ...(deployed === 0 && { stage: 'deployed' }),
   });
-  setJson({ durationMs: Date.now() - startedAt, took: took(Date.now() - startedAt) });
+  noteFinished(deployed, startedAt);
   return deployed;
 }
 

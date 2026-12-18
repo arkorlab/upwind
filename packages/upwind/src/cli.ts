@@ -56,12 +56,29 @@ async function answer(what: Answer, command?: string): Promise<void> {
 }
 
 /** What a command understood of its own arguments, or what was wrong and an end if it did not. */
-function orFail<T>(command: string, parse: () => T): T {
+async function orFail<T>(command: string, parse: () => T, args: readonly string[]): Promise<T> {
   try {
     return parse();
   } catch (error) {
-    fail(error instanceof Error ? usageErrorMessage(command, error) : String(error));
+    const message = error instanceof Error ? usageErrorMessage(command, error) : String(error);
+    if (asksForJson(command, args)) {
+      // A program that asked for one JSON result gets one for arguments it could not use, too.
+      startJsonOutput(command);
+      note({ usage_error: true });
+      console.error(`upwind: ${message}`);
+      await finishJson(1, new Error(message));
+      process.exit(1);
+    }
+    fail(message);
   }
+}
+
+/** Whether a command that takes `--json` was given it, before any `--`. */
+function asksForJson(command: string, args: readonly string[]): boolean {
+  const end = args.indexOf('--');
+  const options = end === -1 ? args : args.slice(0, end);
+  const takesJson = commandOf(command)?.options.some((option) => option.long === 'json') ?? false;
+  return takesJson && options.includes('--json');
 }
 
 /**
@@ -81,13 +98,13 @@ async function concluded(command: string, exitCode: number, error?: unknown): Pr
     console.error(describeDiagnostics(diagnostics));
     setJson({ diagnostics: toJson(diagnostics) });
   }
-  finishJson(exitCode, error);
+  await finishJson(exitCode, error);
 }
 
 /** The project's own `next build`, with the adapter named; it ends this process as that one ended. */
 async function build(rest: readonly string[]): Promise<void> {
   const { parseBuildRequest } = await import('./build/args.ts');
-  const request: BuildRequest = orFail('build', () => parseBuildRequest(rest));
+  const request: BuildRequest = await orFail('build', () => parseBuildRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'build');
     return;
@@ -99,7 +116,7 @@ async function build(rest: readonly string[]): Promise<void> {
 
 async function start(rest: readonly string[]): Promise<void> {
   const { parseStartRequest } = await import('./start/args.ts');
-  const request = orFail('start', () => parseStartRequest(rest));
+  const request = await orFail('start', () => parseStartRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'start');
     return;
@@ -130,7 +147,7 @@ async function preview(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   takeCredentials();
   const { parsePreviewRequest } = await import('./preview/args.ts');
-  const request = orFail('preview', () => parsePreviewRequest(rest));
+  const request = await orFail('preview', () => parsePreviewRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'preview');
     return;
@@ -164,7 +181,7 @@ async function migrate(command: string, rest: readonly string[]): Promise<void> 
   const { takeCredentials } = await import('./deploy/credentials.ts');
   takeCredentials();
   const { parseMigrateRequest } = await import('./migrate/args.ts');
-  const request = orFail(command, () => parseMigrateRequest(rest));
+  const request = await orFail(command, () => parseMigrateRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'migrate');
     return;
@@ -187,7 +204,7 @@ async function inspect(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   takeCredentials();
   const { parseInspectRequest } = await import('./inspect/args.ts');
-  const request = orFail('inspect', () => parseInspectRequest(rest));
+  const request = await orFail('inspect', () => parseInspectRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'inspect');
     return;
@@ -213,7 +230,7 @@ async function deploy(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   const credentials = takeCredentials();
   const { parseDeployRequest } = await import('./deploy/args.ts');
-  const request = orFail('deploy', () => parseDeployRequest(rest));
+  const request = await orFail('deploy', () => parseDeployRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'deploy');
     return;
@@ -242,7 +259,7 @@ async function deployments(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   const credentials = takeCredentials();
   const { parseDeploymentsRequest } = await import('./deploy/args.ts');
-  const request = orFail('deployments', () => parseDeploymentsRequest(rest));
+  const request = await orFail('deployments', () => parseDeploymentsRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'deployments');
     return;
@@ -261,7 +278,7 @@ async function rollback(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   const credentials = takeCredentials();
   const { parseRollbackRequest } = await import('./deploy/args.ts');
-  const request = orFail('rollback', () => parseRollbackRequest(rest));
+  const request = await orFail('rollback', () => parseRollbackRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'rollback');
     return;
@@ -281,7 +298,7 @@ async function destroy(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   const credentials = takeCredentials();
   const { parseDestroyRequest } = await import('./deploy/args.ts');
-  const request = orFail('destroy', () => parseDestroyRequest(rest));
+  const request = await orFail('destroy', () => parseDestroyRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'destroy');
     return;
@@ -298,7 +315,7 @@ async function destroy(rest: readonly string[]): Promise<void> {
 
 async function dev(rest: readonly string[], argv: readonly string[]): Promise<void> {
   const { parseDevRequest } = await import('./args.ts');
-  const request: DevRequest = orFail('dev', () => parseDevRequest(rest));
+  const request: DevRequest = await orFail('dev', () => parseDevRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'dev');
     return;

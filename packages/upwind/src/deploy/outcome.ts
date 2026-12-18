@@ -43,6 +43,17 @@ export type DeployOutcome =
       readonly checks: readonly CheckResult[];
     }
   | {
+      /**
+       * Live and failing its checks, and not the project's first: switched to, or the one live
+       * already, run again and not answering as it should — or one that run could not confirm at
+       * all. The edge serves it; what came before it was kept.
+       */
+      readonly kind: 'live-failing';
+      readonly deploymentId: string;
+      readonly url: string;
+      readonly checks: readonly CheckResult[];
+    }
+  | {
       /** Failing its checks, and not switched to: the edge serves what it did. */
       readonly kind: 'not-switched';
       readonly deploymentId: string;
@@ -69,7 +80,10 @@ export interface ReportContext {
   readonly first?: boolean | undefined;
   /** The deployment the edge served before, where the run knew it. */
   readonly previous?: string | undefined;
-  /** What to run to confirm a switched deployment that did not answer in time. */
+  /**
+   * What to run to confirm a switched deployment that did not answer in time, without deploying it
+   * again; nothing for a run with no such command (a rollback).
+   */
   readonly confirmWith?: string | undefined;
 }
 
@@ -86,11 +100,17 @@ export function report(
       return 0;
     }
     case 'unconfirmed': {
+      // Only a deploy names a command that confirms it: run after a rollback, a deploy of the bundle
+      // on this machine would put that bundle back, not confirm the deployment rolled back to.
+      const confirm =
+        context.confirmWith === undefined
+          ? ''
+          : `; ${context.confirmWith} confirms it without deploying it again`;
       console.error(
         [
           `upwind: ${deploymentId} was given the edge's traffic, and ${origin.host} did not answer as it in time; it may still be on its way`,
-          "  it is switched, and not confirmed: the deployments before it and the edge's reach were left as they are",
-          `  next: \`upwind deployments\` says what the edge serves; ${context.confirmWith ?? '`upwind deploy --prebuilt`'} confirms it without deploying it again, and \`upwind rollback\` goes back`,
+          '  it is switched, and not confirmed: the deployments before it were kept',
+          `  next: \`upwind deployments\` says what the edge serves${confirm}, and \`upwind rollback\` goes back`,
         ].join('\n'),
       );
       return UNCONFIRMED_EXIT;
@@ -164,7 +184,12 @@ export function outcomeOf(
   activation: Activation,
   deploymentId: string,
   origin: URL,
-  input: { readonly checks: readonly CheckResult[]; readonly previous: string | undefined },
+  input: {
+    readonly checks: readonly CheckResult[];
+    readonly previous: string | undefined;
+    /** Whether it was the project's first deployment, with nothing before it to keep serving. */
+    readonly first: boolean;
+  },
 ): DeployOutcome {
   const url = origin.href;
   const { checks } = input;
@@ -185,7 +210,7 @@ export function outcomeOf(
       };
     }
     case 'failing': {
-      return { kind: 'first-failing', deploymentId, url, checks };
+      return { kind: input.first ? 'first-failing' : 'live-failing', deploymentId, url, checks };
     }
     case 'overtaken': {
       return { kind: 'overtaken', deploymentId, checks };

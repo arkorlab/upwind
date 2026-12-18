@@ -315,6 +315,28 @@ describe('`upwind deploy` with deploy.bindings', () => {
     );
   });
 
+  it('does not take a secret whose scopes are its store’s as checked, and says so', async () => {
+    const dir = await deployableProject(PROJECT, { bindings: FIRST });
+    buildSplit(dir);
+    const fake = fakeCloudflare();
+    holdTheirs(fake);
+    const warned: string[] = [];
+    vi.spyOn(console, 'warn').mockImplementation((text: string) => {
+      warned.push(text);
+    });
+
+    await expect(
+      runDeploy(
+        deployOptions(dir, { dryRun: true }),
+        { apiToken: 't', accountId: 'account-1' },
+        fake,
+      ),
+    ).resolves.toBe(0);
+    expect(warned.join('\n')).toContain(
+      `deploy.bindings STRIPE_KEY (secret stripe_key of store ${STORE}) was found, and its scopes are its store's, which were not checked`,
+    );
+  });
+
   it('says in a dry run what it found, and what the token could not read', async () => {
     const dir = await deployableProject(PROJECT, { bindings: FIRST });
     buildSplit(dir);

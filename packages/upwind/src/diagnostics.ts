@@ -66,6 +66,7 @@ const NEXT_BY_STAGE: Readonly<Record<string, string>> = {
   unconfirmed: LIST,
   'not-switched': LIST,
   'first-failing': LIST,
+  'live-failing': LIST,
   overtaken: LIST,
 };
 

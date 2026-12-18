@@ -458,8 +458,9 @@ account, and says what a deploy would make there, changing nothing.
 - **Resources already on the account are bound, never owned.** `deploy.bindings` binds every
   Function to a Hyperdrive configuration, another Worker (with an entrypoint), a Durable Object
   namespace another Worker owns, a Secrets Store secret or Images, by the identifiers Cloudflare's
-  API takes. Each is checked before anything changes, and none is made, changed or deleted by a
-  deploy, a rollback or a destroy. A preview binds none of them.
+  API takes. Each is checked before anything changes where the token can read it — one it cannot
+  is said to be unchecked, and Cloudflare checks it at upload — and none is made, changed or
+  deleted by a deploy, a rollback or a destroy. A preview binds none of them.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
@@ -467,9 +468,11 @@ account, and says what a deploy would make there, changing nothing.
   so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
 - **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` for a
   deploy that reaches the account, an adapter missing or of another version, settings no deploy
-  could use, a secret `deploy.secrets` names that nothing sets. Each is said with how to fix it and
-  what to run again; the token is never asked for or printed. `--dry-run` and `--build-only` need no
-  token, and say the account was not read.
+  could use, a secret `deploy.secrets` names that nothing sets (not for `--build-only`, whose
+  build holds no secret). Each is said with how to fix it and what to run again; the token is never
+  asked for or printed. `--build-only` needs no token and reads no account. `--dry-run` needs none
+  either: without one it says the account was not read, and with one it reads the account, and
+  changes nothing on it.
 - **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,
   the five Workers every deployment shares, what this deploy creates, the deployments kept to roll
   back to, and the most the project holds at a switch — estimates where the account was not read.

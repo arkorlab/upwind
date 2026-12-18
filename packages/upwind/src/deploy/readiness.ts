@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { isHostBound } from './env.ts';
 
 /**
@@ -31,21 +33,57 @@ export interface Refusal {
   readonly fix: string;
 }
 
-/** What a deploy's mode is, as its flags give it. */
+/** What a deploy's mode is, as its flags give it, and the project and files it was given. */
 export interface DeployMode {
   readonly dryRun: boolean;
   readonly buildOnly: boolean;
   readonly prebuilt: boolean;
+  readonly projectDir?: string | undefined;
+  readonly envFiles?: readonly string[] | undefined;
 }
 
-/** The command that runs the same deploy again, in the mode it was asked for and with nothing typed. */
-export function rerunCommand(mode: DeployMode): string {
-  const flags = [
+/** A single quote inside single quotes, as a POSIX shell is given one. */
+const ESCAPED_QUOTE = String.raw`'\''`;
+/** A word a POSIX shell takes as it is: no quotes needed. */
+const PLAIN_WORD = /^[\w+,./:=@-]+$/u;
+
+/**
+ * A path as a shell is given it: from the current directory where it is under it, whole where it is
+ * not, quoted where a shell would split it, and never read as an option.
+ */
+function pathWord(file: string, cwd: string): string {
+  const relative = path.relative(cwd, file);
+  let shown = relative.startsWith('..') ? file : relative;
+  if (shown === '') {
+    shown = '.';
+  }
+  const safe = shown.startsWith('-') ? `./${shown}` : shown;
+  if (PLAIN_WORD.test(safe)) {
+    return safe;
+  }
+  const quoted = safe.replaceAll("'", () => ESCAPED_QUOTE);
+  return `'${quoted}'`;
+}
+
+/**
+ * The command that runs the same deploy again: in the mode it was asked for, of the same project and
+ * with the same env files, and nothing else that was typed — no message, no value of another option.
+ */
+export function rerunCommand(mode: DeployMode, cwd = process.cwd()): string {
+  return deployCommand(mode, cwd, [
     ...(mode.dryRun ? ['--dry-run'] : []),
     ...(mode.buildOnly ? ['--build-only'] : []),
     ...(mode.prebuilt ? ['--prebuilt'] : []),
-  ];
-  return ['upwind deploy', ...flags].join(' ');
+  ]);
+}
+
+function deployCommand(mode: DeployMode, cwd: string, flags: readonly string[]): string {
+  const directory =
+    mode.projectDir === undefined || path.resolve(mode.projectDir) === path.resolve(cwd)
+      ? []
+      : [pathWord(mode.projectDir, cwd)];
+  const files = (mode.envFiles ?? []).flatMap((file) => ['--env-file', pathWord(file, cwd)]);
+  return ['upwind deploy', ...directory, ...flags, ...files].join(' ');
 }
 
 /** No token, where the deploy has to reach the account. */
@@ -125,7 +163,8 @@ export function reportRefusals(refusals: readonly Refusal[], mode: DeployMode): 
   }
   lines.push(`  then run: ${rerunCommand(mode)}`);
   if (!mode.dryRun && refusals.some((refusal) => refusal.stage === 'no-credentials')) {
-    lines.push('  to see the plan without an account: upwind deploy --dry-run');
+    const plan = deployCommand(mode, process.cwd(), ['--dry-run']);
+    lines.push(`  to see the plan without an account: ${plan}`);
   }
   console.error(lines.join('\n'));
 }

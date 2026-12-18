@@ -202,6 +202,11 @@ export interface BindingCheck {
   readonly unchecked: readonly string[];
   /** References found. */
   readonly found: readonly string[];
+  /**
+   * Secrets found with no scopes of their own: their store's apply, which this does not read, so
+   * whether they include Workers is Cloudflare's to say at upload.
+   */
+  readonly inherited: readonly string[];
 }
 
 const FORBIDDEN = 403;
@@ -240,7 +245,7 @@ async function secretHeld(
   scope: AccountScope,
   storeId: string,
   secretName: string,
-): Promise<boolean | 'unscoped' | undefined> {
+): Promise<boolean | 'unscoped' | 'inherited' | undefined> {
   try {
     const secrets = await listPages<{
       readonly name: string;
@@ -253,8 +258,11 @@ async function secretHeld(
     if (listed === undefined) {
       return false;
     }
-    // No scopes of its own is its store's, which this cannot see: Cloudflare says, if they differ.
-    return Array.isArray(listed.scopes) && !listed.scopes.includes('workers') ? 'unscoped' : true;
+    if (!Array.isArray(listed.scopes)) {
+      // No scopes of its own are its store's, which this does not read: found, and not checked.
+      return 'inherited';
+    }
+    return listed.scopes.includes('workers') ? true : 'unscoped';
   } catch (error) {
     if (error instanceof CloudflareApiError && error.notFound) {
       return false;
@@ -264,6 +272,16 @@ async function secretHeld(
     }
     throw error;
   }
+}
+
+/** Why a deploy stops on a reference the account does not hold. */
+function missingProblem(binding: ExistingBinding, names: ProjectNames): string {
+  if (workerOf(binding) === names.edge) {
+    // A project's first deploy uploads its Functions before its edge, and Cloudflare refuses a
+    // binding to a Worker that is not there yet.
+    return `deploy.bindings.${binding.name} refers to ${names.edge}, which a project's first deploy makes after its Functions; deploy once without this binding, then add it`;
+  }
+  return `deploy.bindings.${binding.name} refers to ${targetOf(binding)}, which the account does not hold; upwind deploy binds what is there and makes none of it`;
 }
 
 /**
@@ -278,15 +296,16 @@ export async function checkBindings(
   const problems: string[] = [];
   const unchecked: string[] = [];
   const found: string[] = [];
+  const inherited: string[] = [];
   if (bindings.length === 0) {
-    return { problems, unchecked, found };
+    return { problems, unchecked, found, inherited };
   }
   const workers = bindings.some((binding) => workerOf(binding) !== undefined)
     ? new Set((await listScripts(scope)).map((script) => script.id))
     : new Set<string>();
   for (const binding of bindings) {
     const described = describeBinding(binding);
-    let held: boolean | 'unscoped' | undefined;
+    let held: boolean | 'unscoped' | 'inherited' | undefined;
     if (binding.type === 'hyperdrive') {
       held = await hyperdriveHeld(scope, binding.id);
     } else if (binding.type === 'secrets-store-secret') {
@@ -295,25 +314,31 @@ export async function checkBindings(
       const worker = workerOf(binding);
       held = worker === undefined || workers.has(worker);
     }
-    if (held === undefined) {
-      unchecked.push(described);
-    } else if (held === 'unscoped') {
-      problems.push(
-        `deploy.bindings.${binding.name} refers to ${targetOf(binding)}, whose scopes leave out Workers, so Cloudflare would not bind it; add the workers scope to the secret`,
-      );
-    } else if (held) {
-      found.push(described);
-    } else if (workerOf(binding) === names.edge) {
-      // A project's first deploy uploads its Functions before its edge, and Cloudflare refuses a
-      // binding to a Worker that is not there yet.
-      problems.push(
-        `deploy.bindings.${binding.name} refers to ${names.edge}, which a project's first deploy makes after its Functions; deploy once without this binding, then add it`,
-      );
-    } else {
-      problems.push(
-        `deploy.bindings.${binding.name} refers to ${targetOf(binding)}, which the account does not hold; upwind deploy binds what is there and makes none of it`,
-      );
+    switch (held) {
+      case undefined: {
+        unchecked.push(described);
+        break;
+      }
+      case 'unscoped': {
+        problems.push(
+          `deploy.bindings.${binding.name} refers to ${targetOf(binding)}, whose scopes leave out Workers, so Cloudflare would not bind it; add the workers scope to the secret`,
+        );
+        break;
+      }
+      case 'inherited': {
+        found.push(described);
+        inherited.push(described);
+        break;
+      }
+      case true: {
+        found.push(described);
+        break;
+      }
+      case false: {
+        problems.push(missingProblem(binding, names));
+        break;
+      }
     }
   }
-  return { problems, unchecked, found };
+  return { problems, unchecked, found, inherited };
 }

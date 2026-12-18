@@ -331,8 +331,8 @@ describe('`upwind deploy --dry-run`', () => {
         'upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.',
         '  - CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it',
         "    fix: make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository",
-        '  then run: upwind deploy',
-        '  to see the plan without an account: upwind deploy --dry-run',
+        `  then run: upwind deploy ${dir}`,
+        `  to see the plan without an account: upwind deploy ${dir} --dry-run`,
       ].join('\n'),
     ]);
     expect(printed).toStrictEqual([]);
@@ -372,9 +372,31 @@ describe('`upwind deploy --dry-run`', () => {
     expect(said).toMatch(
       /deploy\.secrets names STRIPE_KEY, which neither the environment nor an --env-file sets/u,
     );
-    expect(said).toMatch(/then run: upwind deploy --dry-run/u);
+    expect(said).toContain(`then run: upwind deploy ${dir} --dry-run`);
     expect(said).not.toMatch(/CLOUDFLARE_API_TOKEN is not set/u);
     expect(built(dir)).toBe(false);
+  });
+
+  it('asks no secret of a build for a later deploy: the deploy that takes it reads them', async () => {
+    const dir = projectWith({
+      adapterVersion: await ownVersion(),
+      packageName: 'shop',
+      config: {
+        file: 'upwind.config.ts',
+        crons: [],
+        deploy: { workersDev: false, secrets: ['STRIPE_KEY'] },
+      },
+    });
+
+    await expect(
+      runDeploy(optionsFor(dir, { prebuilt: false, buildOnly: true, dryRun: false }), undefined),
+    ).resolves.toBe(1);
+
+    const said = errors.join('\n');
+
+    // Refused for what a build cannot do without, and not for a secret only the deploy needs.
+    expect(said).toMatch(/deploy\.workersDev is false and deploy\.hostnames names nothing/u);
+    expect(said).not.toMatch(/STRIPE_KEY/u);
   });
 
   it('says a build made for a deploy is the one --prebuilt deploys, and that the account was not read', async () => {
