@@ -934,6 +934,7 @@ function streamCancelVerdict(progressing: string, messages: string[] = []): Verd
 const RELEASE_16_5_0 = { version: '16.5.0', commit: '62f94d4a9a8fc30e79a6295413cfeba462ab75ac' };
 const RELEASE_16_5_1 = { version: '16.5.1', commit: '22ab07987c4de8e903097dd651c3a8ee99816a2a' };
 const RELEASE_16_5_2 = { version: '16.5.2', commit: '48b4194cf6864e85853d656e8f0a12ad090726bc' };
+const RELEASE_16_5_3 = { version: '16.5.3', commit: '975316f40fa35190800c810527eeeeba42f09310' };
 const OTEL_SUITE = 'test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts';
 const SPAN_END_SUITE = 'test/e2e/app-dir/otel-span-end/otel-span-end.test.ts';
 const SPAN_END_METRICS =
@@ -1014,38 +1015,49 @@ describe('the readings of 16.5', () => {
     expect(read.unexplained).toHaveLength(1);
   });
 
-  it('read the images of cyclic EXIF at 16.5.2 alone, each target by its own failure', () => {
-    const other = 'image-optimizer-sanitize-exif optimizes png with cyclic EXIF';
-    const at1652 = { release: RELEASE_16_5_2 };
+  it('hold for 16.5.3 as they do for 16.5.2', () => {
+    const at1653 = REVIEWED.filter(({ next }) => next.version === '16.5.3');
 
-    for (const node of ['24', '26'] as const) {
-      const onNode = { target: 'node', node, ...at1652 } as const;
-      const onCloudflare = { target: 'cloudflare', node, ...at1652 } as const;
+    expect(readingsOf('16.5.3')).not.toHaveLength(0);
+    expect(readingsOf('16.5.3')).toStrictEqual(readingsOf('16.5.2'));
 
-      for (const [name, message, where] of [
-        [EXIF_AVIF, AVIF_NOT_PASSED_ON, onNode],
-        [EXIF_AVIF, GAVE_UP, onCloudflare],
-        [other, GAVE_UP, onCloudflare],
-      ] as const) {
-        expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toStrictEqual([]);
-        expect(
-          judgedAt1650(EXIF_SUITE, name, [message], { ...where, release: RELEASE_16_5_1 })
-            .unexplained,
-        ).toHaveLength(1);
-      }
-
-      // The server's own optimizer held by an image is a failure of it, and so is another answer.
-      for (const [name, message, where] of [
-        [EXIF_AVIF, GAVE_UP, onNode],
-        [other, GAVE_UP, onNode],
-        [EXIF_AVIF, AVIF_NOT_PASSED_ON.replace('image/webp', 'image/jpeg'), onNode],
-        [EXIF_AVIF, AVIF_NOT_PASSED_ON, onCloudflare],
-        [other, `${GAVE_UP}\n    at fetch (node:internal/deps/undici/undici:1:1)`, onCloudflare],
-      ] as const) {
-        expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toHaveLength(1);
-      }
-    }
+    for (const entry of at1653) expect(entry.next).toStrictEqual(RELEASE_16_5_3);
   });
+
+  it.each([RELEASE_16_5_2, RELEASE_16_5_3])(
+    'read the images of cyclic EXIF at $version, each target by its own failure',
+    (release) => {
+      const other = 'image-optimizer-sanitize-exif optimizes png with cyclic EXIF';
+
+      for (const node of ['24', '26'] as const) {
+        const onNode = { target: 'node', node, release } as const;
+        const onCloudflare = { target: 'cloudflare', node, release } as const;
+
+        for (const [name, message, where] of [
+          [EXIF_AVIF, AVIF_NOT_PASSED_ON, onNode],
+          [EXIF_AVIF, GAVE_UP, onCloudflare],
+          [other, GAVE_UP, onCloudflare],
+        ] as const) {
+          expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toStrictEqual([]);
+          expect(
+            judgedAt1650(EXIF_SUITE, name, [message], { ...where, release: RELEASE_16_5_1 })
+              .unexplained,
+          ).toHaveLength(1);
+        }
+
+        // The server's own optimizer held by an image is a failure of it, and so is another answer.
+        for (const [name, message, where] of [
+          [EXIF_AVIF, GAVE_UP, onNode],
+          [other, GAVE_UP, onNode],
+          [EXIF_AVIF, AVIF_NOT_PASSED_ON.replace('image/webp', 'image/jpeg'), onNode],
+          [EXIF_AVIF, AVIF_NOT_PASSED_ON, onCloudflare],
+          [other, `${GAVE_UP}\n    at fetch (node:internal/deps/undici/undici:1:1)`, onCloudflare],
+        ] as const) {
+          expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toHaveLength(1);
+        }
+      }
+    },
+  );
 
   it("read Google's tag manager only where the same suite's Google Analytics passed", () => {
     const suite = 'test/e2e/app-dir/third-parties/basic.test.ts';
