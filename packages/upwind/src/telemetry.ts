@@ -15,6 +15,7 @@ import {
   statePath,
 } from '@stayingupwind/telemetry';
 
+import { helpText } from './help.ts';
 import { ownVersion } from './manifest.ts';
 
 /** What a build writes: a Workers bundle, or a native Node.js artifact. */
@@ -298,26 +299,16 @@ export async function noteBundle(projectDir: string): Promise<void> {
   }
 }
 
-const TELEMETRY_USAGE = `Usage
-  upwind telemetry [status]   Say whether telemetry is on, and why
-  upwind telemetry enable     Turn it on for this machine
-  upwind telemetry disable    Turn it off for this machine
-
-UPWIND_TELEMETRY_DISABLED=1 or DO_NOT_TRACK=1 turns it off wherever they are set, and
-UPWIND_TELEMETRY_DEBUG=1 prints what would be sent instead of sending it.
-${DOCS_URL}
-`;
-
 /** `upwind telemetry`: what is collected, and the switch for it. Records nothing itself. */
 export async function runTelemetryCommand(args: readonly string[]): Promise<number> {
   const [action = 'status', ...rest] = args;
   if (action === '--help' || action === '-h') {
-    console.log(TELEMETRY_USAGE);
+    process.stdout.write(helpText('telemetry'));
     return 0;
   }
   if (rest.length > 0 || !['disable', 'enable', 'status'].includes(action)) {
     console.error(
-      `upwind: \`upwind telemetry\` takes status, enable or disable\n\n${TELEMETRY_USAGE}`,
+      'upwind: `upwind telemetry` takes status, enable or disable.\nRun `upwind telemetry --help` for its examples.',
     );
     return 1;
   }

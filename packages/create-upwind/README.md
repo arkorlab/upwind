@@ -86,21 +86,41 @@ for the upgrade block, which both commands obey.
 
 ## Options
 
-```
-pnpm create upwind [directory]
+`create-upwind --help` prints:
 
-      --skip-install  Write the application, install nothing
-      --no-git        Do not make a first commit
-      --no-agents-md  Do not write AGENTS.md
-      --use-npm       Install with npm
-      --use-pnpm      Install with pnpm
-      --use-yarn      Install with yarn
-      --use-bun       Install with bun
-      --no-telemetry  Send no anonymous usage data for this run
-  -v, --version       Print create-upwind's version
-  -h, --help          Print the usage
-      --              Everything after this is the directory, even `--help`
 ```
+Create a Next.js app, set up to run, build and deploy with upwind.
+
+Usage
+  pnpm create upwind [directory] [options]
+
+Examples
+  pnpm create upwind                        # Ask for a name, then create it
+  pnpm create upwind my-app                 # Create the app in my-app
+  pnpm create upwind my-app --skip-install  # Install nothing
+
+Options
+  --skip-install             Write the app, and install nothing
+  --[no-]git                 Create a Git repo with a first commit (default: on)
+  --[no-]agents-md           Write AGENTS.md, for coding agents (default: on)
+  --[no-]telemetry           Send anonymous usage data (default: on)
+
+Package manager
+  --use-npm                  Install with npm
+  --use-pnpm                 Install with pnpm
+  --use-yarn                 Install with Yarn
+  --use-bun                  Install with Bun
+
+Environment variables
+  UPWIND_TELEMETRY_DISABLED  Set to 1 to send no usage data
+  DO_NOT_TRACK               Set to 1 to send no usage data
+
+Without a --use-* option, it installs with the package manager that started it.
+Docs: https://www.stayingupwind.com/docs/reference/create-upwind
+```
+
+`--` ends the options: everything after it is the directory, even `--help`. `-v`, `--version` prints
+create-upwind's version.
 
 Given no directory it asks for one — once, because there is one template and nothing else to decide.
 Asked from something that is not a terminal (a script, a CI job, `< /dev/null`) it takes

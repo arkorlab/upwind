@@ -5,7 +5,7 @@ import type { DevRequest } from './args.ts';
 import type { BuildRequest } from './build/args.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
 import { describeDiagnostics, diagnosticsOf } from './diagnostics.ts';
-import { commandHelp, unknownCommandMessage, usageErrorMessage } from './help.ts';
+import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
@@ -30,86 +30,6 @@ import { argumentProperties, noteProject, runTelemetryCommand } from './telemetr
 const HELP_FLAGS: ReadonlySet<string> = new Set(['--help', '-h']);
 const VERSION_FLAGS: ReadonlySet<string> = new Set(['--version', '-v']);
 
-const USAGE = `upwind — the front door of a Next.js application
-
-Usage
-  upwind migrate [directory] [--dry-run | --apply]
-  upwind dev [directory]
-  upwind build [directory]
-  upwind start [directory]
-  upwind preview [directory]
-  upwind inspect <path> [directory]
-  upwind deploy [directory]
-  upwind deployments [directory]
-  upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
-  upwind destroy [directory] --yes
-  upwind telemetry [status|enable|disable]
-
-Options
-  -p, --port <port>      Port to listen on, \`dev\`, \`preview\` and \`start\` (default: $PORT, else 3000)
-  -H, --hostname <host>  Hostname to bind, \`dev\` (default: 127.0.0.1) and \`start\`
-                         (default: $UPWIND_NODE_HOSTNAME, else 0.0.0.0)
-      --target <target> Build for \`cloudflare\` (default) or native \`node\`
-      --origin <url>    Trusted public origin, \`start\` only
-      --cache-dir <dir> Persistent native cache directory, \`start\` only
-      --keepAliveTimeout <ms>  Idle connection lifetime after an answer, \`start\` only (default: Node.js's)
-      --remote-ai        Enable declared Workers AI bindings using your Cloudflare account, \`dev\` only
-      --check            Ask the build once and stop, rather than serve it, \`preview\` only
-      --crons            Fire the build's cron jobs on their schedules, \`preview\` only
-      --dry-run          Say what a deploy would do and change nothing, \`deploy\` only
-      --build-only       Build for a deploy and stop, \`deploy\` only
-      --prebuilt         Deploy what --build-only built, \`deploy\` only
-      --env-file <file>  Secrets for \`deploy\`, \`preview\` and \`start\`; CRON_SECRET,
-                         for \`rollback\`; may repeat
-      --keep <n>         Deployments kept to roll back to, \`deploy\` only (default: 5)
-      --message <text>   What the deployment is noted as, \`deploy\` only
-      --reset-cache-key  Give the runtime cache a new key, \`deploy\` only
-      --to <deployment>  The deployment to go back to, \`rollback\` only (default: the one before)
-      --yes              Delete everything a deploy made, \`destroy\` only
-      --include-storage  And the storage deploy.storage names, with its data, \`destroy\` only
-  -v, --version          Print upwind's version
-  -h, --help             Print this
-      --                 Everything after this is the directory, even \`--help\`
-
-\`upwind migrate\` (or \`upwind init\`) reads an existing Next.js app, says what upwind can run as
-it is, what is left to you and what is not supported, and shows the changes it would make to
-package.json, next.config and .gitignore. It writes them only with --apply, or once you say yes.
-
-\`upwind dev\` runs the project's own Next.js development server behind upwind, and answers
-/__upwind itself: a request for that prefix is never handed to Next.js.
-
-\`upwind build\` runs the project's own \`next build\` with the deployment adapter named, which
-writes the deployment bundle under .arkor/. On Vercel (VERCEL set, NEXT_ADAPTER_PATH not) it
-names no adapter and writes no bundle: the build there is Vercel's.
-
-\`upwind build --target=node\` writes a relocatable native artifact under .arkor/node/.
-\`upwind start\` serves that artifact with Node.js and its own persistent local cache. It
-needs no Cloudflare account or runtime. The generated server.mjs can also run directly.
-
-\`upwind preview\` serves the bundle \`upwind build\` wrote on this machine, as a deployment of
-it is served: the edge in front, the runtime cache behind it, and the build's Functions. It
-builds nothing and deploys nothing, and listens on the loopback alone. \`--check\` asks every
-route and file of the build once, and the paths deploy.checks names, and ends. \`--crons\` fires
-the build's cron jobs on their schedules while it serves, which it does not otherwise.
-
-\`upwind inspect /path\` asks one path of that build, served the same way, as an anonymous GET
-and as a browser's navigation, and says how each was served: its status, Next.js's cache, and the
-edge's decision, reason and cache source, as the answer's own headers say them.
-
-\`upwind deploy\` builds the project and deploys it to a Cloudflare account of your own: the
-edge in front, the runtime cache behind it, each deployment's Functions as Workers of their own,
-and the edge switched to the new deployment once it answers. It reads CLOUDFLARE_API_TOKEN and
-CLOUDFLARE_ACCOUNT_ID from the environment, and the project's \`deploy\` settings from
-upwind.config.ts. \`upwind deployments\` lists the deployments it made, \`upwind rollback\` gives
-the edge back to one of them, and \`upwind destroy\` deletes everything it made. One deploy or
-rollback of a project runs at a time.
-
-\`upwind telemetry\` says whether upwind reports anonymous usage data, and turns it off or on for
-this machine; UPWIND_TELEMETRY_DISABLED=1 or DO_NOT_TRACK=1 turns it off wherever they are set.
-
-Run \`upwind <command> --help\` for a command's examples and its options alone.
-`;
-
 /**
  * A command not understood: what was wrong and where that command's help is, on stderr, and an end.
  * Not the usage of every command — `help.ts` says why.
@@ -124,7 +44,7 @@ function fail(message: string): never {
 /** `--help` or `--version`, asked of `upwind` itself or of one of its commands. */
 async function answer(what: 'help' | 'version', command?: string): Promise<void> {
   if (what === 'help') {
-    console.log((command === undefined ? undefined : commandHelp(command)) ?? USAGE);
+    process.stdout.write(helpText(command));
     return;
   }
   console.log((await ownVersion()) ?? 'unknown');

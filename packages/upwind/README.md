@@ -607,52 +607,72 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 
 ## Options
 
-```
-upwind migrate [directory] [--dry-run | --apply] [--json]
-upwind dev [directory]
-upwind build [directory]
-upwind start [directory]
-upwind preview [directory]
-upwind inspect <path> [directory]
-upwind deploy [directory]
-upwind deployments [directory]
-upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
-upwind destroy [directory] --yes
-upwind telemetry [status|enable|disable]
+`upwind --help` lists every command:
 
-  -p, --port <port>      Port to listen on, `dev`, `preview` and `start` (default: $PORT, else 3000)
-  -H, --hostname <host>  Hostname to bind, `dev` (default: 127.0.0.1) and `start`
-                         (default: $UPWIND_NODE_HOSTNAME, else 0.0.0.0)
-      --target <target>  Build for `cloudflare` (default) or native `node`
-      --origin <url>     Trusted public origin, `start` only
-      --cache-dir <dir>  Persistent native cache directory, `start` only
-      --keepAliveTimeout <ms>  Idle connection lifetime after an answer, `start` only (default: Node.js's)
-      --remote-ai        Enable declared Workers AI bindings, `dev` only
-      --check            Ask the build once and stop, rather than serve it, `preview` only
-      --crons            Fire the build's cron jobs on their schedules, `preview` only
-      --dry-run          Say what a deploy would do and change nothing, `deploy` only
-      --build-only       Build for a deploy and stop, `deploy` only
-      --prebuilt         Deploy what --build-only built, `deploy` only
-      --env-file <file>  Secrets for the Functions, for `deploy` and `preview`; the server's
-                         environment, for `start`; CRON_SECRET, for `rollback`; may repeat
-      --keep <n>         Deployments kept to roll back to, `deploy` only (default: 5)
-      --message <text>   What the deployment is noted as, `deploy` only
-      --reset-cache-key  Give the runtime cache a new key, `deploy` only
-      --yes              Delete everything a deploy made, `destroy` only
-      --include-storage  And the storage deploy.storage names, with its data, `destroy` only
-      --to <deployment>  The deployment to go back to, `rollback` only (default: the one before)
-  -v, --version          Print upwind's version
-  -h, --help             Print the usage
-      --                 Everything after this is the directory, even `--help`
 ```
+upwind runs, builds and deploys your Next.js app.
+
+Usage
+  upwind <command> [options]
+
+Examples
+  upwind dev     # Start the development server
+  upwind deploy  # Build and deploy to your Cloudflare account
+
+Develop
+  dev            Start the development server
+  build          Build the app
+  preview        Serve the build locally, as it runs deployed
+  inspect        Show how the build serves one path
+  start          Serve a Node.js build
+
+Deploy
+  deploy         Build and deploy to your Cloudflare account
+  deployments    List the project's deployments
+  rollback       Go back to an earlier deployment
+  destroy        Delete everything a deploy made
+
+Project
+  migrate        Set up an existing Next.js app (also: init)
+  telemetry      Show or change anonymous usage data
+
+Options
+  -h, --help     Show help, for upwind or for a command
+  -v, --version  Show upwind's version
+
+Run `upwind <command> --help` for a command's options.
+Docs: https://www.stayingupwind.com/docs/reference/cli
+```
+
+Each command has a page of its own, `upwind <command> --help`: what it is for, how it is run, the
+ways it is most often run, and then its options alone, in groups, each in a line with its default.
+An option taken both ways is one line, `--[no-]name`. The pages are laid out to the terminal's width
+and coloured only in a terminal, never with `NO_COLOR` set or in CI.
+
+| Option                                                                                | Commands                                                 |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
+| `--target`                                                                            | `build`                                                  |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
+| `--remote-ai`                                                                         | `dev`                                                    |
+| `--check`, `--crons`                                                                  | `preview`                                                |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
+| `--to`                                                                                | `rollback`                                               |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                |
+| `-v`, `-h`, `--`                                                                      | all                                                      |
+
+`--` ends the options: everything after it is the directory, even `--help`.
 
 `upwind migrate` (or `upwind init`) brings an existing Next.js app: it says what it found — the
 Node.js, Next.js, package manager, workspace, scripts, and what Vercel, OpenNext and Wrangler
 configure, each part ready, manual, unsupported or not needed — and the change it would make to
 each file, and writes them only with `--apply` or once you answer yes. `--dry-run` writes nothing.
 
-`upwind <command> --help` prints that command's own help — what it is for, the ways it is most often
-run, and its options alone. A mistyped command or option is answered with the one likeliest meant
+A mistyped command or option is answered with the one likeliest meant
 and where its help is, not with this list again, and nothing typed is said back unless it is close
 to a command or an option's name.
 

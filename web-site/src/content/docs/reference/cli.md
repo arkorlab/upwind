@@ -47,9 +47,9 @@ upwind destroy [directory] --yes
 
 | Invocation                      | What happens                                                                                                                                                                                                                 | Exit |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| `upwind` (no command)           | Prints the usage text to stdout.                                                                                                                                                                                             | `0`  |
-| `upwind -h`, `upwind --help`    | Prints the usage text, which lists every command.                                                                                                                                                                            | `0`  |
-| `upwind <command> --help`       | :badge[Next release]{tone="next"} Prints that command's own help: what it is for, the ways it is most often run, and its options alone. On 0.6.0 every command prints the whole usage text.                                  | `0`  |
+| `upwind` (no command)           | Prints `upwind --help`'s page to stdout.                                                                                                                                                                                     | `0`  |
+| `upwind -h`, `upwind --help`    | Prints what upwind is and every command in a line, grouped by what it is for: Develop, Deploy and Project.                                                                                                                   | `0`  |
+| `upwind <command> --help`       | :badge[Next release]{tone="next"} Prints that command's own help: what it is for, its usage, the ways it is most often run, and its options alone, in groups. On 0.6.0 every command prints the whole usage text.            | `0`  |
 | `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                                                                    | `0`  |
 | `upwind <unknown>`              | :badge[Next release]{tone="next"} ``upwind: `deplyo` is not an upwind command. Did you mean `upwind deploy`?``, that command's usage line and where its help is, on stderr. A word close to no command is not repeated back. | `1`  |
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                             | `1`  |
@@ -462,23 +462,32 @@ upwind destroy [directory] --yes [--include-storage]
 
 It needs `CLOUDFLARE_API_TOKEN` (`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`). It exits `0` or `1`.
 
-## Usage text
+## Help pages
 
-The usage text that `upwind --help` prints lists these options. `upwind <command> --help` lists the ones that command takes.
+:badge[Next release]{tone="next"} Every page has the same layout: a sentence on what the command is for, **Usage**, **Examples**, then the options in groups (**Options**, then groups such as **Build options** or **Deployment options** where a command has them), the **Environment variables** it reads, and a link to its section of this page.
 
-| Option                                                                                | Commands                                 |
-| ------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                           |
-| `--target`                                                                            | `build`                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                  |
-| `--remote-ai`                                                                         | `dev`                                    |
-| `--check`, `--crons`                                                                  | `preview`                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                 |
-| `--env-file`                                                                          | `deploy`, `preview`, `start`, `rollback` |
-| `--to`                                                                                | `rollback`                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                |
-| `-v`, `-h`, `--`                                                                      | all                                      |
+- **One line per option**, with its default and whether it can be repeated in brackets after what it does. An option that has both forms is shown once, as `--[no-]name`.
+- **Examples** are lines you can copy and run as they are. What each one does follows it as a shell comment (`# …`). Where the terminal is too narrow for both, the comment goes on the line above.
+- **The width is the terminal's**, between 40 and 100 columns, and 80 when the output is not a terminal. Descriptions wrap under themselves.
+- **Colour** marks headings, commands and defaults only. It is off when the output is not a terminal, when `NO_COLOR` is set, when `TERM` is `dumb`, and in CI. `FORCE_COLOR` turns it on.
+
+`upwind --help` and the commands' pages come from one definition, the one each command's options are listed from.
+
+| Option                                                                                | Commands                                                 |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
+| `--target`                                                                            | `build`                                                  |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
+| `--remote-ai`                                                                         | `dev`                                                    |
+| `--check`, `--crons`                                                                  | `preview`                                                |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
+| `--to`                                                                                | `rollback`                                               |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                |
+| `-v`, `-h`, `--`                                                                      | all                                                      |
 
 The CLI's source is [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/upwind/blob/main/packages/upwind/src/cli.ts).
 
