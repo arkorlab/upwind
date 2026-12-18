@@ -122,6 +122,27 @@ describe('`upwind deploy` to an account', () => {
     });
   });
 
+  it('uploads a configured Hyperdrive binding without provisioning the resource', async () => {
+    const binding = {
+      type: 'hyperdrive',
+      name: 'APP_DB',
+      id: '0123456789abcdef0123456789abcdef',
+    };
+    const dir = await deployableProject(PROJECT, { bindings: [binding] });
+    const { deploymentId } = buildIn(dir);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+
+    const script = functionScriptName(PROJECT, deploymentId, 'app');
+    const upload = scriptOn(account(), script).versions[0]?.metadata['bindings'];
+
+    expect(upload).toStrictEqual(expect.arrayContaining([binding]));
+
+    const mark = await ownerMarkOf(account());
+
+    expect(Object.values(mark?.made ?? {})).not.toContain(binding.id);
+  });
+
   it('reaches the edge and the agent on workers.dev, and nothing else anywhere', async () => {
     const dir = await deployableProject(PROJECT);
     const { deploymentId } = buildIn(dir);

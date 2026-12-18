@@ -369,6 +369,20 @@ export default {
 - **The data stays across deployments.** A rollback does not roll data back, and `upwind destroy` deletes the stores only with `--include-storage`.
 - **Pages are not prerendered from storage.** A deploy's build publishes no storage, so a page that reads storage while it prerenders fails the build with the SDK's `found no storage published in this run` error. Read storage at request time in those pages.
 
+## Existing Hyperdrive configurations
+
+Use `deploy.bindings` to attach a Hyperdrive configuration you already created on the same Cloudflare account. Give it a unique Function binding name and its configuration ID:
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    bindings: [{ type: 'hyperdrive', name: 'APP_DB', id: '0123456789abcdef0123456789abcdef' }],
+  },
+};
+```
+
+The deploy uploads this binding with each Function. It does not create, modify or delete your Hyperdrive configuration, including when a deployment is destroyed. The binding name must not collide with `deploy.storage`, secrets, another entry in `deploy.bindings`, or a name Upwind reserves. Read the binding from `cloudflare:workers` at request time. This configuration is for Cloudflare deployment: `upwind dev` and `upwind preview` do not connect to the account's Hyperdrive.
+
 ## Cron jobs
 
 The cron jobs your project declares (`crons` in the Upwind config, or in `vercel.json` when there is no Upwind config) run on the edge's Cloudflare Cron Triggers, as Vercel runs them: each one a `GET` of its path on the site, on its schedule, in UTC. See [Scheduled work](/docs/storage/scheduled-work) for declaring them.

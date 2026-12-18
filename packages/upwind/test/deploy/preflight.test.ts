@@ -257,6 +257,29 @@ describe('checking a build before a deploy', () => {
     ]);
   });
 
+  it('refuses existing bindings that collide with other names before deployment', async () => {
+    const dir = projectDir();
+    writeBundle(dir, bundleOf(deployableFunction(dir)));
+    const id = '0123456789abcdef0123456789abcdef';
+    const plan = await preflight({
+      projectDir: dir,
+      settings: {
+        ...SETTINGS,
+        storage: [{ name: 'DB', kind: 'kv' }],
+        bindings: ['ARKOR_CACHE', 'DB', 'APP_SECRET', 'DUPLICATE', 'DUPLICATE', 'OK'].map(
+          (name) => ({ type: 'hyperdrive', name, id }),
+        ),
+      },
+      secrets: new Map([['APP_SECRET', 'test']]),
+    });
+
+    expect(plan.problems).toStrictEqual(
+      ['ARKOR_CACHE', 'DB', 'APP_SECRET', 'DUPLICATE'].map(
+        (name) => `deploy.bindings names ${name} more than once or uses a reserved binding name`,
+      ),
+    );
+  });
+
   it('says where to build when there is no build', async () => {
     const dir = projectDir();
 

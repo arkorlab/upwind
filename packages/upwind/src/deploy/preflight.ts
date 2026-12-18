@@ -210,6 +210,23 @@ function clashing(settings: DeploySettings): string[] {
       ];
 }
 
+/** An existing binding is never allowed to replace a binding Upwind already assigns. */
+function existingBindingClashes(input: CheckInput): string[] {
+  const { bindings, storage, secrets } = input.settings;
+  if (bindings === undefined) return [];
+  const used = new Set(storage.map(({ name }) => name));
+  for (const name of input.secrets.keys()) used.add(name);
+  for (const name of secrets) used.add(name);
+  const taken = new Set<string>();
+  for (const { name } of bindings) {
+    if (name === GO_PROXY_BINDING || isHostBound(name) || used.has(name)) taken.add(name);
+    used.add(name);
+  }
+  return [...taken].map(
+    (name) => `deploy.bindings names ${name} more than once or uses a reserved binding name`,
+  );
+}
+
 /** What Cloudflare would refuse of a Function, or take and break: its size, its variables, a module's name. */
 function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   const problems: string[] = [];
@@ -299,6 +316,7 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
     ...unsupported(bundle),
     ...cronProblems(bundle.crons, input.now?.() ?? Date.now()),
     ...clashing(settings),
+    ...existingBindingClashes(input),
     ...beyondLimits(bundle, input),
     ...(await wrongAtRuntime(bundleDir, bundle)),
   );

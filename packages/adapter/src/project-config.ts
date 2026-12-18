@@ -151,6 +151,13 @@ const hostnameSchema = z.string().regex(HOSTNAME);
 const bindingNameSchema = z.string().regex(BINDING_NAME);
 const variableNameSchema = z.string().regex(VARIABLE_NAME);
 const storageKindSchema = z.union([z.literal('d1'), z.literal('kv'), z.literal('r2')]);
+const existingBindingSchema = z
+  .object({
+    type: z.literal('hyperdrive'),
+    name: bindingNameSchema,
+    id: z.string().regex(/^[a-f\d]{32}$/iu),
+  })
+  .strict();
 const nonceModeSchema = z.union([z.literal('enforce'), z.literal('report-only')]);
 
 /**
@@ -184,6 +191,8 @@ const deploySchema = z
     keep: z.number().int().min(0).max(MAX_KEPT_DEPLOYMENTS).optional(),
     /** The storage every Function is bound to, by binding name: a database, a namespace, a bucket. */
     storage: z.record(bindingNameSchema, storageKindSchema).optional(),
+    /** Existing account resources a deployment binds but does not own. */
+    bindings: z.array(existingBindingSchema).optional(),
     /** Variables read from the environment on every deploy and given to every Function, as secrets. */
     secrets: z.array(variableNameSchema).max(MAX_SECRETS).optional(),
     /** Whether `next/image` is given Cloudflare Images; it is not unless this says so. */

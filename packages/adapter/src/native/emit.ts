@@ -380,6 +380,21 @@ function assertNativeOptions(options: AdapterOptions): void {
   }
 }
 
+/** Refuse deployment capabilities that require a Cloudflare host before emitting. */
+function assertNativeProject(project: Awaited<ReturnType<typeof readProjectConfig>>): void {
+  if (
+    project.crons.length > 0 ||
+    declaredGates() !== undefined ||
+    Object.keys(project.deploy?.storage ?? {}).length > 0 ||
+    (project.deploy?.bindings?.length ?? 0) > 0 ||
+    project.deploy?.cspNonce !== undefined
+  ) {
+    throw new Error(
+      '@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces',
+    );
+  }
+}
+
 /**
  * Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics.
  * `botPrerenders` is what the adapter held the build to of what it declared (`declaredCapabilities`).
@@ -399,16 +414,7 @@ export async function emitNativeDeployment(
   const staging = path.join(ctx.projectDir, '.arkor');
   if (!exported) assertBuildPaths(ctx.projectDir, ctx.distDir, staging);
   const project = await readProjectConfig(ctx.projectDir, options.hostConfigFiles);
-  if (
-    project.crons.length > 0 ||
-    declaredGates() !== undefined ||
-    Object.keys(project.deploy?.storage ?? {}).length > 0 ||
-    project.deploy?.cspNonce !== undefined
-  ) {
-    throw new Error(
-      '@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces',
-    );
-  }
+  assertNativeProject(project);
   await rm(staging, { recursive: true, force: true });
   const outDir = path.join(staging, 'node');
   await mkdir(outDir, { recursive: true });
