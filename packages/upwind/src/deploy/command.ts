@@ -272,7 +272,7 @@ export async function runDeploy(
     files: options.envFiles,
     names: settings.secrets,
     env: process.env,
-    reserved: reservedNames(settings.storage),
+    reserved: reservedNames([...settings.storage, ...(settings.bindings ?? [])]),
   });
   const plan = await preflight({ projectDir: options.projectDir, settings, secrets });
   notePlan(plan);

@@ -386,6 +386,7 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       bundle,
       stores,
       token: staged.token,
+      bindings: settings.bindings,
       secrets: run.secrets,
       logs: settings.logs,
       existing,

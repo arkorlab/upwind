@@ -19,7 +19,7 @@ import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
 
 import { type ModulePart, type WorkerBinding, workerForm } from './cloudflare/form.ts';
 import { type AccountScope, putScript } from './cloudflare/workers.ts';
-import type { StorageKind } from './config.ts';
+import type { ExistingBinding, StorageKind } from './config.ts';
 import { functionScripts, type ProjectNames } from './names.ts';
 import { workerCliFunction } from './preflight.ts';
 import type { MadeStorage, ProjectStores } from './stores.ts';
@@ -52,6 +52,7 @@ export interface FunctionsInput {
   readonly bundleDir: string;
   readonly bundle: DeploymentBundle;
   readonly stores: ProjectStores;
+  readonly bindings?: readonly ExistingBinding[] | undefined;
   /** The token the deployment's scope of the runtime cache opens to; none without a cache. */
   readonly token: string | undefined;
   readonly secrets: ReadonlyMap<string, string>;
@@ -113,6 +114,7 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
   return [
     ...[...input.secrets].map((secret) => secretBinding(secret)),
     ...stores.storage.map((store) => storageBinding(store)),
+    ...(input.bindings ?? []),
     ...(listed.length === 0
       ? []
       : [

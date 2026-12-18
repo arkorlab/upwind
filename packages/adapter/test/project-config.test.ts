@@ -174,6 +174,26 @@ describe('readProjectConfig', () => {
     });
   });
 
+  it('reads an existing Hyperdrive binding', async () => {
+    const bindings = [
+      { type: 'hyperdrive', name: 'APP_DB', id: '0123456789abcdef0123456789abcdef' },
+    ];
+    const dir = projectWith('upwind.json', { deploy: { bindings } });
+
+    await expect(readProjectConfig(dir)).resolves.toMatchObject({ deploy: { bindings } });
+  });
+
+  it.each([
+    { type: 'unsupported', name: 'APP_DB', id: '0123456789abcdef0123456789abcdef' },
+    { type: 'hyperdrive', name: 'BAD-NAME', id: '0123456789abcdef0123456789abcdef' },
+    { type: 'hyperdrive', name: 'APP_DB', id: 'not-an-id' },
+    { type: 'hyperdrive', name: 'APP_DB', id: '0123456789abcdef0123456789abcdef', extra: true },
+  ])('rejects an invalid existing binding (%j)', async (binding) => {
+    const dir = projectWith('upwind.json', { deploy: { bindings: [binding] } });
+
+    await expect(readProjectConfig(dir)).rejects.toThrow(/upwind\.json: deploy\.bindings/u);
+  });
+
   it('reads an upwind.json', async () => {
     const dir = await projectDir({ 'upwind.json': JSON.stringify({ crons: [CRON] }) });
 

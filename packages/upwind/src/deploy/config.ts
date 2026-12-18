@@ -26,6 +26,12 @@ export interface StorageBinding {
   readonly kind: StorageKind;
 }
 
+export interface ExistingBinding {
+  readonly type: 'hyperdrive';
+  readonly name: string;
+  readonly id: string;
+}
+
 export interface DeploySettings {
   /** The configuration file the settings came from, relative to the project; for messages. */
   readonly file: string | undefined;
@@ -34,6 +40,7 @@ export interface DeploySettings {
   readonly hostnames: readonly string[];
   readonly keep: number;
   readonly storage: readonly StorageBinding[];
+  readonly bindings?: readonly ExistingBinding[] | undefined;
   readonly secrets: readonly string[];
   readonly images: boolean;
   readonly checks: readonly string[];
@@ -55,6 +62,7 @@ export interface AdapterConfig {
         readonly hostnames?: readonly string[] | undefined;
         readonly keep?: number | undefined;
         readonly storage?: Readonly<Record<string, StorageKind>> | undefined;
+        readonly bindings?: readonly ExistingBinding[] | undefined;
         readonly secrets?: readonly string[] | undefined;
         readonly images?: boolean | undefined;
         readonly checks?: readonly string[] | undefined;
@@ -136,6 +144,7 @@ export async function readDeploySettings(
     hostnames: deploy.hostnames ?? [],
     keep,
     storage: Object.entries(deploy.storage ?? {}).map(([name, kind]) => ({ name, kind })),
+    ...(deploy.bindings !== undefined && { bindings: deploy.bindings }),
     secrets: deploy.secrets ?? [],
     images: deploy.images ?? false,
     checks: deploy.checks ?? ['/'],
