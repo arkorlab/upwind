@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-import { captureException, flush, note, startTelemetry } from '@stayingupwind/telemetry';
+import {
+  activeTelemetry,
+  captureException,
+  flush,
+  note,
+  startTelemetry,
+  stateDirectory,
+} from '@stayingupwind/telemetry';
 
 import type { DevRequest } from './args.ts';
 import type { BuildRequest } from './build/args.ts';
@@ -251,7 +258,48 @@ async function deploy(rest: readonly string[]): Promise<void> {
     env_file_count: options.envFiles.length,
   });
   const { runDeploy } = await import('./deploy/command.ts');
-  await concluded('deploy', await runDeploy(request.options, credentials));
+  const { offerStar, watchWarnings } = await import('./star.ts');
+  const outcome: { kind?: string } = {};
+  // A deploy that warned — of a cleanup or a lock release that failed, among others — is not one
+  // to follow with a question about a star.
+  const warnings = watchWarnings();
+  let exitCode: number;
+  try {
+    exitCode = await runDeploy(request.options, credentials, {
+      observe: ({ kind }) => {
+        outcome.kind = kind;
+      },
+    });
+  } finally {
+    warnings.stop();
+  }
+  await concluded('deploy', exitCode);
+  // Only now — the deployment live and confirmed, cleaned up, its lock let go, its result printed and
+  // the exit code set — and only for a person at a terminal: `star.ts` says when, and why.
+  await offerStar({
+    run: {
+      outcome: outcome.kind,
+      exitCode,
+      json: options.json === true,
+      dryRun: options.dryRun,
+      buildOnly: options.buildOnly,
+      warned: warnings.warned(),
+    },
+    env: process.env,
+    terminals: {
+      stdin: process.stdin,
+      stdout: process.stdout,
+      stderr: process.stderr,
+      input: process.stdin,
+      output: process.stdout,
+    },
+    configDir: stateDirectory(process.env),
+    projectDir: options.projectDir,
+    // The run is reported as it ended, before the question: a wait for an answer is no deploy's.
+    beforeAsking: () => {
+      activeTelemetry()?.finish(exitCode);
+    },
+  });
 }
 
 /** `upwind deployments`, with the credentials taken out of the environment as `deploy` takes them. */

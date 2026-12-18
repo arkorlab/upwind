@@ -396,6 +396,27 @@ upwind: 2 things stop this deployment:
 
 The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. See [Configuration reference](/docs/reference/configuration#deploy).
 
+**After a successful deploy: one question about a GitHub star.** :badge[Next release]{tone="next"} After a deploy that makes a new deployment live, `upwind deploy` may ask once:
+
+```console nocopy
+Star arkorlab/upwind on GitHub using your current gh account? [y/N]
+```
+
+- **When.** Only after the new deployment is live and confirmed, the cleanup is done, the project lock is released, and the result and URL are printed. Only when stdin, stdout and stderr are all a terminal. It is never asked in CI, by a known coding agent, with `--json`, `--dry-run` or `--build-only`, after a failure or an unconfirmed switch (exit `3`), after a run of a deployment that was already live, after a deploy that printed a warning (older deployments not cleaned up, or a project lock not released, among others), or by another command.
+- **Turning it off.** `UPWIND_NO_STAR_PROMPT=1` turns it off. It is also not asked when `GH_PROMPT_DISABLED`, `GH_TOKEN` or `GITHUB_TOKEN` is set, or when `GH_HOST` names a host other than `github.com`.
+- **Once per user.** Before asking, it creates an empty file `star-prompt-shown` in upwind's configuration directory, the same one that holds `telemetry.json` (`$UPWIND_TELEMETRY_CONFIG_DIR`, else `$XDG_CONFIG_HOME/upwind`, else `~/.config/upwind` on Linux, `~/Library/Preferences/upwind` on macOS, `%APPDATA%\upwind` on Windows). If the file is already there, or cannot be created, it does not ask. This applies across projects and versions. The file records only that the question was shown, not your answer or your account. Nothing is written to your repository.
+- **The answer.** Only `y` or `Y` followed by Enter is yes. Enter alone, `n`, anything else, end of input, Ctrl+C, or 15 seconds without an answer each mean no. It is not asked again.
+- **What runs.** On yes, and only then, it runs once, without a shell, using a `gh` found on `PATH` outside the project (never `node_modules/.bin`):
+
+  ```sh
+  gh api -X PUT /user/starred/arkorlab/upwind --hostname github.com
+  ```
+
+  `gh` is given at most 5 seconds and is told not to prompt or check for updates. It is never asked to log in or to add a scope. If it is missing, not signed in, lacks the permission or times out, the deploy prints `https://github.com/arkorlab/upwind` once so you can star it yourself. It does not retry.
+
+- **Network.** Before you answer, nothing about this runs `gh`, checks whether you are signed in, checks whether you have already starred the repository, or contacts GitHub. So someone who has already starred it may still be asked once.
+- **No effect on the deploy.** The deployment's result, what is live and the exit code are settled before the question, and none of them changes. Telemetry for the run is completed before it asks, so the time spent waiting is not counted. Nothing about the question, your answer, or `gh` is sent to telemetry or an error report.
+
 **Account limits to know.** The deploy checks its plan against Workers Paid's limits as Cloudflare documents them, which Upwind holds as 500 Workers per account and 128 variables per Worker. Cloudflare documents Cron Triggers as limited to 5 per account on Workers Free and 250 on Workers Paid, and says a new trigger can take up to 15 minutes to fire.
 
 ```sh
@@ -474,15 +495,15 @@ It needs `CLOUDFLARE_API_TOKEN` (`upwind: destroy reaches the account with CLOUD
 
 **`--help` and `--help-all`.** A command's `--help` shows the options most runs need. Its `--help-all` adds the advanced ones, in their groups, any example that uses them, and **Other options**: `-h`/`--help`, `--help-all`, `-v`/`--version` and `--`. The advanced options are:
 
-| Command    | Advanced options and variables                                          |
-| ---------- | ----------------------------------------------------------------------- |
-| `dev`      | `--remote-ai`                                                           |
-| `preview`  | `--crons`, `--json`                                                     |
-| `inspect`  | `--env-file`                                                            |
-| `start`    | `--origin`, `--cache-dir`, `--keepAliveTimeout`, `UPWIND_NODE_HOSTNAME` |
-| `deploy`   | `--build-only`, `--prebuilt`, `--keep`, `--reset-cache-key`, `--json`   |
-| `rollback` | `--env-file`                                                            |
-| `migrate`  | `--json`                                                                |
+| Command    | Advanced options and variables                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| `dev`      | `--remote-ai`                                                                                  |
+| `preview`  | `--crons`, `--json`                                                                            |
+| `inspect`  | `--env-file`                                                                                   |
+| `start`    | `--origin`, `--cache-dir`, `--keepAliveTimeout`, `UPWIND_NODE_HOSTNAME`                        |
+| `deploy`   | `--build-only`, `--prebuilt`, `--keep`, `--reset-cache-key`, `--json`, `UPWIND_NO_STAR_PROMPT` |
+| `rollback` | `--env-file`                                                                                   |
+| `migrate`  | `--json`                                                                                       |
 
 **Help has no side effects.** `--help`, `-h` and `--help-all` print the page and exit `0`. They work outside a project, without `upwind.config.ts` or credentials, and without arguments a command otherwise needs, such as `upwind inspect`'s path. They read no project, reach no account or network, write no file, build and deploy nothing, start no telemetry (not even its first-run notice) and ask nothing. After `--` a `--help` is the directory, as before.
 

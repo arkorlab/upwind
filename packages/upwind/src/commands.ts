@@ -267,7 +267,15 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
       ['upwind deploy --build-only', 'Build in one CI step'],
       ['upwind deploy --prebuilt', 'Deploy that build in a later one'],
     ],
-    environment: [TOKEN, ACCOUNT],
+    environment: [
+      TOKEN,
+      ACCOUNT,
+      {
+        name: 'UPWIND_NO_STAR_PROMPT',
+        description: 'Set to 1 to never be asked to star upwind on GitHub',
+        advanced: true,
+      },
+    ],
     notes: ['Settings come from `deploy` in upwind.config.ts.'],
     docs: `${DOCS}/deploy/cloudflare`,
   },

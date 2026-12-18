@@ -481,6 +481,11 @@ account, and says what a deploy would make there, changing nothing.
   and not confirmed (exit `3`). `deploy.checks` takes `{ path, expect: [200] }` beside a path, for a
   path meant to answer with one status. `--json` prints one JSON result on stdout, and a failed run
   ends with a summary to share that holds no path, account, secret or log.
+- **After a new deployment goes live, a terminal may be asked once** whether to star
+  `arkorlab/upwind` with the `gh` you are signed in to (`[y/N]`); only `y` and Enter runs `gh api -X
+  PUT /user/starred/arkorlab/upwind --hostname github.com`, nothing reaches GitHub before it, and the
+  deploy's result and exit code are settled first. Never in CI, for a coding agent, with `--json`,
+  or after a deploy that warned of anything; `UPWIND_NO_STAR_PROMPT=1` turns it off.
 - **The account is on Workers Paid.** Its limits are the ones held to — 500 Workers an account,
   128 variables a Worker — and a deployment of a Next.js application needs them; on Workers Free,
   Cloudflare refuses at upload what goes past its lower ones.
