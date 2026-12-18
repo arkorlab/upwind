@@ -4,6 +4,7 @@ import { captureException, flush, note, startTelemetry } from '@stayingupwind/te
 import type { DevRequest } from './args.ts';
 import type { BuildRequest } from './build/args.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
+import { commandHelp, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
@@ -93,39 +94,45 @@ rollback of a project runs at a time.
 
 \`upwind telemetry\` says whether upwind reports anonymous usage data, and turns it off or on for
 this machine; UPWIND_TELEMETRY_DISABLED=1 or DO_NOT_TRACK=1 turns it off wherever they are set.
+
+Run \`upwind <command> --help\` for a command's examples and its options alone.
 `;
 
+/**
+ * A command not understood: what was wrong and where that command's help is, on stderr, and an end.
+ * Not the usage of every command — `help.ts` says why.
+ */
 function fail(message: string): never {
   // A usage error is a command not understood, which is worth counting; what was typed is not sent.
   note({ usage_error: true });
   console.error(`upwind: ${message}`);
-  console.error(`\n${USAGE}`);
   process.exit(1);
 }
 
-async function answer(what: 'help' | 'version'): Promise<void> {
+/** `--help` or `--version`, asked of `upwind` itself or of one of its commands. */
+async function answer(what: 'help' | 'version', command?: string): Promise<void> {
   if (what === 'help') {
-    console.log(USAGE);
+    console.log((command === undefined ? undefined : commandHelp(command)) ?? USAGE);
     return;
   }
   console.log((await ownVersion()) ?? 'unknown');
 }
 
-/** What a command understood of its own arguments, or the usage and an end if it understood none. */
-function orFail<T>(parse: () => T): T {
+/** What a command understood of its own arguments, or what was wrong and an end if it did not. */
+function orFail<T>(command: string, parse: () => T): T {
   try {
     return parse();
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
+    fail(error instanceof Error ? usageErrorMessage(command, error) : String(error));
   }
 }
 
 /** The project's own `next build`, with the adapter named; it ends this process as that one ended. */
 async function build(rest: readonly string[]): Promise<void> {
   const { parseBuildRequest } = await import('./build/args.ts');
-  const request: BuildRequest = orFail(() => parseBuildRequest(rest));
+  const request: BuildRequest = orFail('build', () => parseBuildRequest(rest));
   if (request.answer !== undefined) {
-    await answer(request.answer);
+    await answer(request.answer, 'build');
     return;
   }
   noteProject(request.options.projectDir);
@@ -135,9 +142,9 @@ async function build(rest: readonly string[]): Promise<void> {
 
 async function start(rest: readonly string[]): Promise<void> {
   const { parseStartRequest } = await import('./start/args.ts');
-  const request = orFail(() => parseStartRequest(rest));
+  const request = orFail('start', () => parseStartRequest(rest));
   if (request.answer !== undefined) {
-    await answer(request.answer);
+    await answer(request.answer, 'start');
     return;
   }
   const { options } = request;
@@ -166,9 +173,9 @@ async function preview(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   takeCredentials();
   const { parsePreviewRequest } = await import('./preview/args.ts');
-  const request = orFail(() => parsePreviewRequest(rest));
+  const request = orFail('preview', () => parsePreviewRequest(rest));
   if (request.answer !== undefined) {
-    await answer(request.answer);
+    await answer(request.answer, 'preview');
     return;
   }
   const { options } = request;
@@ -195,9 +202,9 @@ async function deploy(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   const credentials = takeCredentials();
   const { parseDeployRequest } = await import('./deploy/args.ts');
-  const request = orFail(() => parseDeployRequest(rest));
+  const request = orFail('deploy', () => parseDeployRequest(rest));
   if (request.answer !== undefined) {
-    await answer(request.answer);
+    await answer(request.answer, 'deploy');
     return;
   }
   const { options } = request;
@@ -221,9 +228,9 @@ async function deployments(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   const credentials = takeCredentials();
   const { parseDeploymentsRequest } = await import('./deploy/args.ts');
-  const request = orFail(() => parseDeploymentsRequest(rest));
+  const request = orFail('deployments', () => parseDeploymentsRequest(rest));
   if (request.answer !== undefined) {
-    await answer(request.answer);
+    await answer(request.answer, 'deployments');
     return;
   }
   noteProject(request.options.projectDir);
@@ -237,9 +244,9 @@ async function rollback(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   const credentials = takeCredentials();
   const { parseRollbackRequest } = await import('./deploy/args.ts');
-  const request = orFail(() => parseRollbackRequest(rest));
+  const request = orFail('rollback', () => parseRollbackRequest(rest));
   if (request.answer !== undefined) {
-    await answer(request.answer);
+    await answer(request.answer, 'rollback');
     return;
   }
   noteProject(request.options.projectDir);
@@ -257,9 +264,9 @@ async function destroy(rest: readonly string[]): Promise<void> {
   const { takeCredentials } = await import('./deploy/credentials.ts');
   const credentials = takeCredentials();
   const { parseDestroyRequest } = await import('./deploy/args.ts');
-  const request = orFail(() => parseDestroyRequest(rest));
+  const request = orFail('destroy', () => parseDestroyRequest(rest));
   if (request.answer !== undefined) {
-    await answer(request.answer);
+    await answer(request.answer, 'destroy');
     return;
   }
   noteProject(request.options.projectDir);
@@ -274,9 +281,9 @@ async function destroy(rest: readonly string[]): Promise<void> {
 
 async function dev(rest: readonly string[], argv: readonly string[]): Promise<void> {
   const { parseDevRequest } = await import('./args.ts');
-  const request: DevRequest = orFail(() => parseDevRequest(rest));
+  const request: DevRequest = orFail('dev', () => parseDevRequest(rest));
   if (request.answer !== undefined) {
-    await answer(request.answer);
+    await answer(request.answer, 'dev');
     return;
   }
   if (process.env[WORKER_ENV] === '1') {
@@ -401,9 +408,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command !== 'dev') {
-    fail(
-      `unknown command \`${command}\`; the commands are \`dev\`, \`build\`, \`start\`, \`preview\`, \`deploy\`, \`deployments\`, \`rollback\`, \`destroy\` and \`telemetry\``,
-    );
+    fail(unknownCommandMessage(command));
   }
   await dev(rest, argv);
 }

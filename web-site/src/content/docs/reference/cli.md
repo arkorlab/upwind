@@ -39,18 +39,19 @@ upwind destroy [directory] --yes
 
 - **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``.
 - **`--`** ends the options. Everything after it is the directory, even `--help`.
-- **Options are strict.** An option a command does not know, or an option given to the wrong command, is an error. The CLI prints `upwind: <message>` followed by the usage text and exits `1`.
+- **Options are strict.** An option a command does not know, or an option given to the wrong command, is an error. The CLI prints `upwind: <message>` and exits `1`. :badge[Next release]{tone="next"} It no longer prints the whole usage text after the message. It names the option you most likely meant, if one is close, and points to that command's own help: ``upwind: `upwind deploy` does not take --dryrun. Did you mean --dry-run?``. It never repeats an option's value.
 
 ## Global behaviour
 
-| Invocation                      | What happens                                                                                                                                                             | Exit |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- |
-| `upwind` (no command)           | Prints the usage text to stdout.                                                                                                                                         | `0`  |
-| `upwind -h`, `upwind --help`    | Prints the usage text. Every command also accepts `-h`/`--help`.                                                                                                         | `0`  |
-| `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                | `0`  |
-| `upwind <unknown>`              | ``upwind: unknown command `x`; the commands are `dev`, `build`, `start`, `preview`, `deploy`, `deployments`, `rollback` and `destroy` `` on stderr, then the usage text. | `1`  |
-| A malformed option              | `upwind: <message>` and the usage text on stderr.                                                                                                                        | `1`  |
-| Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                           | `1`  |
+| Invocation                      | What happens                                                                                                                                                                                                                 | Exit |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `upwind` (no command)           | Prints the usage text to stdout.                                                                                                                                                                                             | `0`  |
+| `upwind -h`, `upwind --help`    | Prints the usage text, which lists every command.                                                                                                                                                                            | `0`  |
+| `upwind <command> --help`       | :badge[Next release]{tone="next"} Prints that command's own help: what it is for, the ways it is most often run, and its options alone. On 0.6.0 every command prints the whole usage text.                                  | `0`  |
+| `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                                                                    | `0`  |
+| `upwind <unknown>`              | :badge[Next release]{tone="next"} ``upwind: `deplyo` is not an upwind command. Did you mean `upwind deploy`?``, that command's usage line and where its help is, on stderr. A word close to no command is not repeated back. | `1`  |
+| A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                             | `1`  |
+| Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                                                                               | `1`  |
 
 ## `upwind dev`
 
@@ -418,7 +419,7 @@ It needs `CLOUDFLARE_API_TOKEN` (`upwind: destroy reaches the account with CLOUD
 
 ## Usage text
 
-The usage text that `upwind --help` prints lists these options.
+The usage text that `upwind --help` prints lists these options. `upwind <command> --help` lists the ones that command takes.
 
 | Option                                                                                | Commands                                 |
 | ------------------------------------------------------------------------------------- | ---------------------------------------- |

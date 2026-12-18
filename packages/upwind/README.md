@@ -618,6 +618,11 @@ upwind telemetry [status|enable|disable]
       --                 Everything after this is the directory, even `--help`
 ```
 
+`upwind <command> --help` prints that command's own help — what it is for, the ways it is most often
+run, and its options alone. A mistyped command or option is answered with the one likeliest meant
+and where its help is, not with this list again, and nothing typed is said back unless it is close
+to a command or an option's name.
+
 Under `upwind dev`, a port already in use moves up, up to ten times, as `next dev` does; `upwind
 preview` refuses one, as `next start` does. `next dev`'s other flags —
 `--experimental-https`, `--inspect`, `--turbopack`, `--webpack` — are refused rather than quietly
