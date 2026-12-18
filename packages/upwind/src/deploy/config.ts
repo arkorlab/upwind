@@ -6,6 +6,7 @@ import { ADAPTER_PACKAGE } from '../dev/adapter.ts';
 import { resolveFromProject } from '../dev/next-app.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
 import { projectNameFromPackage, PROJECT_NAME } from './names.ts';
+import type { DeployCheck } from './path-checks.ts';
 
 /**
  * What a deploy was configured with: the project's `deploy` section, as the project's own adapter
@@ -36,7 +37,8 @@ export interface DeploySettings {
   readonly storage: readonly StorageBinding[];
   readonly secrets: readonly string[];
   readonly images: boolean;
-  readonly checks: readonly string[];
+  /** What a deployment is asked before it is made live: paths, each with the statuses it expects. */
+  readonly checks: readonly DeployCheck[];
   readonly cspNonce:
     | { readonly mode: 'enforce' | 'report-only'; readonly strictDynamic: boolean }
     | undefined;
@@ -57,7 +59,7 @@ export interface AdapterConfig {
         readonly storage?: Readonly<Record<string, StorageKind>> | undefined;
         readonly secrets?: readonly string[] | undefined;
         readonly images?: boolean | undefined;
-        readonly checks?: readonly string[] | undefined;
+        readonly checks?: readonly DeployCheck[] | undefined;
         readonly cspNonce?:
           | {
               readonly mode?: 'enforce' | 'report-only' | undefined;

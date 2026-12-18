@@ -8,6 +8,7 @@ import {
 import type { CheckResult, LocalStack, StackOptions } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { DeployCheck } from '../../src/deploy/path-checks.ts';
 import { BUNDLE_PATH } from '../../src/deploy/preflight.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import type { PreviewOptions } from '../../src/preview/args.ts';
@@ -82,7 +83,7 @@ vi.mock(import('../../src/preview/crons.ts'), () => {
 
 vi.mock(import('../../src/preview/checks.ts'), () => {
   return {
-    failedChecks: (_site: URL, _asked: readonly string[], options?: CheckOptions) => {
+    failedChecks: (_site: URL, _asked: readonly DeployCheck[], options?: CheckOptions) => {
       if (!paths.held) {
         return Promise.resolve(paths.failures);
       }

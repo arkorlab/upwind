@@ -91,6 +91,40 @@ describe("a project's deploy settings", () => {
     expect(config).toStrictEqual({ file: 'upwind.json', crons: [], deploy });
   });
 
+  it('take a check that names the statuses its path is meant to answer with', async () => {
+    const deploy = {
+      checks: [
+        '/',
+        { path: '/checkout', expect: [200] },
+        { path: '/account', expect: [302, 307] },
+        { path: '/api/private', expect: [401] },
+      ],
+    };
+
+    await expect(readProjectConfig(projectWith('upwind.json', { deploy }))).resolves.toStrictEqual({
+      file: 'upwind.json',
+      crons: [],
+      deploy,
+    });
+  });
+
+  it('refuse a check that would pass a server error, or that expects nothing', async () => {
+    for (const check of [
+      { path: '/', expect: [500] },
+      { path: '/', expect: [503] },
+      { path: '/', expect: [] },
+      { path: '/', expect: [99] },
+      { path: '/', expect: [200.5] },
+      { path: '//evil.example', expect: [200] },
+      { path: '/', expect: [200], follow: true },
+      { expect: [200] },
+    ]) {
+      await expect(
+        readProjectConfig(projectWith('upwind.json', { deploy: { checks: [check] } })),
+      ).rejects.toThrow(/upwind\.json: deploy\.checks/u);
+    }
+  });
+
   it('are not there where the project wrote none', async () => {
     await expect(readProjectConfig(projectWith('upwind.json', {}))).resolves.toStrictEqual({
       file: 'upwind.json',

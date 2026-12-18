@@ -202,7 +202,7 @@ How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `
 | `storage`    | `Record<string, 'd1' \| 'kv' \| 'r2'>`                           | `{}`                       | Binding names match `^[A-Za-z_$][\w$]{0,63}$`                                                                   | Storage every Function is bound to, by binding name.                                                                    |
 | `secrets`    | string[]                                                         | `[]`                       | At most 100 names, each `^[A-Za-z_]\w{0,127}$`                                                                  | Variables read from the deploy's environment and given to every Function as secrets.                                    |
 | `images`     | boolean                                                          | `false`                    | —                                                                                                               | Whether `next/image` uses Cloudflare Images.                                                                            |
-| `checks`     | string[]                                                         | `['/']`                    | 1–20 paths, each with the same rules as a cron `path`                                                           | What a new deployment is asked for before it becomes the live one.                                                      |
+| `checks`     | `(string \| { path: string; expect: number[] })[]`               | `['/']`                    | 1–20 paths, each with the same rules as a cron `path`; `expect` lists 1–10 statuses from `200` to `499`         | What a new deployment is asked for before it becomes the live one. See [Checks](#checks).                               |
 | `cspNonce`   | `{ mode?: 'enforce' \| 'report-only'; strictDynamic?: boolean }` | off                        | Strict object                                                                                                   | When present, the edge mints a CSP nonce for each document. `mode` defaults to `'enforce'`, `strictDynamic` to `false`. |
 | `logs`       | boolean                                                          | `false`                    | —                                                                                                               | Whether Cloudflare keeps the Functions' logs.                                                                           |
 
@@ -228,6 +228,29 @@ A secret is refused if:
 - it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` binding names;
 - its name is not a valid Worker variable name (`^[A-Za-z_]\w{0,127}$`);
 - its value is over 5120 bytes.
+
+### Checks
+
+A check is a path. `upwind preview --check`, `upwind deploy` and `upwind rollback` ask it once, without following a redirect, and judge it the same way. A check fails if nothing answers it, if the edge answers that it has no deployment, or if the status is 5xx. Any 3xx or 4xx status passes, so a path that answers 404 passes a check written as a string.
+
+:badge[Next release]{tone="next"} To check the status too, write `{ path, expect }` with the statuses the path should answer with. The check then also fails on any other status, and the deploy prints what it expected and what it got. Use it for a redirect you mean to send, or for a 401 that a signed-out visitor should get. A 5xx status, an answer with no deployment and no answer still fail, whatever `expect` lists. `expect` accepts only statuses from `200` to `499`.
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    checks: [
+      '/',
+      { path: '/checkout', expect: [200] },
+      { path: '/account', expect: [307] },
+      { path: '/api/private', expect: [401] },
+    ],
+  },
+};
+```
+
+```console nocopy
+/checkout was answered with 404, and deploy.checks expects 200
+```
 
 ### A complete example
 

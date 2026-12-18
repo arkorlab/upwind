@@ -21,6 +21,7 @@ import { isVersion, note } from '@stayingupwind/telemetry';
 import { authLayout } from '../auth/layout.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
 import { readSecrets, reservedNames } from '../deploy/env.ts';
+import type { DeployCheck } from '../deploy/path-checks.ts';
 import {
   assertWorkerCliBundle,
   AUTH_SECRETS,
@@ -243,7 +244,7 @@ async function disposed(stack: LocalStack): Promise<void> {
  */
 async function warnOfChecks(
   site: URL,
-  paths: readonly string[],
+  paths: readonly DeployCheck[],
   signal: AbortSignal,
 ): Promise<void> {
   const failures = await failedChecks(site, paths, { signal });
