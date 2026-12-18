@@ -366,9 +366,7 @@ function sayChecked(input: {
   if (paths.length > 0) {
     console.log(`  deploy.checks: ${paths.map((result) => describeResult(result)).join('; ')}`);
   }
-  console.log(
-    `  each route, file and Function the build lists was asked once, in ${String(took)} s; no link was followed`,
-  );
+  console.log(`  what the build lists was asked, in ${String(took)} s; no link was followed`);
 }
 
 /** Ask the build once, as a deploy asks it and as every deployment's edge has to answer it. */
@@ -433,9 +431,10 @@ async function check(
     progress.stop();
     recordStage('check-unfinished');
     // The stack itself failed the check — rather than an answer it judged.
-    console.error(
-      `upwind: ${stack.deploymentId}: the check could not finish: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    const why = error instanceof Error ? error.message : String(error);
+    console.error(`upwind: ${stack.deploymentId}: the check could not finish: ${why}`);
+    // In the result too, where one is asked for: what stopped it, not only that it stopped.
+    setJson({ error: { message: `the check could not finish: ${why}` } });
     return 1;
   } finally {
     await disposed(stack);

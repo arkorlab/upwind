@@ -14,6 +14,7 @@ import { setJson, toJson } from '../output.ts';
 import { readBuild, storageOf } from '../preview/command.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import { readPreviewSettings } from '../preview/settings.ts';
+import { printable } from '../printable.ts';
 import { answerOf, describeAnswer, type InspectedAnswer, refusalOfPath } from './answer.ts';
 import type { InspectOptions } from './args.ts';
 
@@ -66,8 +67,9 @@ async function ask(
       signal: AbortSignal.timeout(ANSWER_MS),
     });
     const headersMs = performance.now() - started;
-    // Read to its last byte, and kept nowhere: how long the whole answer took is what is said.
-    await response.arrayBuffer();
+    // Read to its last byte, each chunk let go as it comes: how long the whole answer took is what
+    // is said, and a large file is never held whole.
+    await response.body?.pipeTo(new WritableStream());
     return answerOf({
       request: name,
       status: response.status,
@@ -144,6 +146,12 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
   }
   try {
     const url = new URL(options.path, stack.url);
+    if (url.origin !== new URL(stack.url).origin) {
+      // `refusalOfPath` keeps every other host out; this says so where a URL parser disagrees.
+      throw new Error(
+        '`upwind inspect` asks the build served here, and that path names another host',
+      );
+    }
     const answers: (InspectedAnswer | string)[] = [];
     for (const request of REQUESTS) {
       progress.phase(`asking ${options.path} — ${request[0]}`);
@@ -151,10 +159,16 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     }
     progress.stop();
     console.log(
-      `upwind: ${options.path} of ${stack.deploymentId}, as this machine serves the build — nothing deployed was asked`,
+      printable(
+        `upwind: ${options.path} of ${stack.deploymentId}, as this machine serves the build — nothing deployed was asked`,
+      ),
     );
+    // What the answers say is the app's, and printed with its control characters escaped: a header
+    // can carry a terminal's own sequences.
     for (const answer of answers) {
-      console.log(typeof answer === 'string' ? answer : describeAnswer(answer).join('\n'));
+      console.log(
+        printable(typeof answer === 'string' ? answer : describeAnswer(answer).join('\n')),
+      );
     }
     console.log(
       "  x-nextjs-cache is Next.js's own cache, behind the edge: a HIT there does not say the edge served the answer from storage. What no header says is unknown.",

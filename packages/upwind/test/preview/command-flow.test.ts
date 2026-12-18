@@ -281,7 +281,7 @@ describe('a preview around its stack', () => {
       "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 0 not judged, as the application's own to answer",
       'log:   deploy.checks: / 200, expected below 500 — passed',
       expect.stringMatching(
-        /^log: {3}each route, file and Function the build lists was asked once, in \d+ s; no link was followed$/u,
+        /^log: {3}what the build lists was asked, in \d+ s; no link was followed$/u,
       ),
     ]);
   });

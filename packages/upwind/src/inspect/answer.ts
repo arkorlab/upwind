@@ -145,10 +145,11 @@ export function describeAnswer(answer: InspectedAnswer): string[] {
 
 /**
  * Why a path cannot be inspected; nothing where it can. Only a path of the site served here: from
- * `/`, never `//` — which a URL reads as another host — and printable ASCII, as a check's path is.
+ * `/`, never `//` or a backslash — which a URL reads as another host, `/\\example.com` among them —
+ * and printable ASCII, as a check's path is.
  */
 export function refusalOfPath(path: string): string | undefined {
-  if (!/^\/[\u{21}-\u{7E}]*$/u.test(path) || path.startsWith('//')) {
+  if (!/^\/[\u{21}-\u{7E}]*$/u.test(path) || path.startsWith('//') || path.includes('\\')) {
     return `\`upwind inspect\` asks a path of the build served here, from "/" — not ${path.startsWith('http') ? 'a URL' : 'that'}`;
   }
   return undefined;

@@ -58,7 +58,20 @@ describe('what an answer says of how it was served', () => {
   it('takes a path of the build alone: no URL, no other host', () => {
     expect(refusalOfPath('/blog?page=2')).toBeUndefined();
 
-    for (const asked of ['https://example.com/', '//example.com/', 'blog', '/with space', '']) {
+    // `/\\example.com/` is another host to a URL parser, as `//example.com/` is.
+    expect(new URL(String.raw`/\example.com/probe`, 'http://localhost:3000/').host).toBe(
+      'example.com',
+    );
+
+    for (const asked of [
+      'https://example.com/',
+      '//example.com/',
+      String.raw`/\example.com/probe`,
+      String.raw`/blog\..\x`,
+      'blog',
+      '/with space',
+      '',
+    ]) {
       expect(refusalOfPath(asked)).toBeDefined();
     }
   });
@@ -113,6 +126,16 @@ async function served(): Promise<{
   };
   return { dir, asked, disposed, fetch, start: () => Promise.resolve(stack) };
 }
+
+/** A redirect whose location would set the terminal's clipboard (OSC 52) if printed as it is. */
+const clipboardRedirect: typeof globalThis.fetch = () => {
+  return Promise.resolve(
+    new Response(null, {
+      status: 307,
+      headers: { location: 'https://elsewhere.example/\u{1B}]52;c;aGk=\u{7}' },
+    }),
+  );
+};
 
 describe('an inspection', () => {
   let printed: string[];
@@ -171,6 +194,53 @@ describe('an inspection', () => {
       ].filter((pattern) => !pattern.test(said)),
     ).toStrictEqual([]);
     expect(disposed.count).toBe(1);
+  });
+
+  it('reads each answer to its last byte without holding it whole', async () => {
+    const { dir, start } = await served();
+    const chunks = 16;
+    let pulled = 0;
+    const fetch: typeof globalThis.fetch = () => {
+      const body = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          pulled += 1;
+          if (pulled > chunks * 2) {
+            controller.close();
+            return;
+          }
+          controller.enqueue(new Uint8Array(1024 * 1024));
+        },
+      });
+      const response = new Response(body, { status: 200 });
+      // Held whole, the answer would come back through arrayBuffer(): it is never asked for.
+      Object.defineProperty(response, 'arrayBuffer', {
+        value: () => Promise.reject(new Error('read whole')),
+      });
+      return Promise.resolve(response);
+    };
+
+    await expect(
+      runInspect(
+        { path: '/video.mp4', projectDir: dir, envFiles: [], json: false },
+        { fetch, start },
+      ),
+    ).resolves.toBe(0);
+    expect(pulled).toBeGreaterThan(chunks * 2);
+    expect(errors.join('\n')).not.toContain('read whole');
+  });
+
+  it('prints what an answer says with its control characters escaped', async () => {
+    const { dir, start } = await served();
+
+    await expect(
+      runInspect(
+        { path: '/', projectDir: dir, envFiles: [], json: false },
+        { fetch: clipboardRedirect, start },
+      ),
+    ).resolves.toBe(0);
+    expect(printed.join('\n')).toContain(String.raw`elsewhere.example/\u001b]52;c;aGk=\u0007`);
+    expect(printed.join('\n')).not.toContain('\u{1B}');
+    expect(printed.join('\n')).not.toContain('\u{7}');
   });
 
   it('refuses a URL before it starts anything', async () => {
