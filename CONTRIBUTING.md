@@ -42,6 +42,8 @@ upwind/
 │   ├── local/     # @stayingupwind/local — a build served on one machine as it is served deployed:
 │   │              #   the edge, the runtime cache and the build's Functions under Miniflare
 │   ├── upwind/    # upwind — the CLI; `upwind dev` runs a Next.js dev server behind its own door
+│   ├── telemetry/ # @stayingupwind/telemetry — what both commands report to PostHog, anonymously,
+│   │              #   and the switches that turn it off; bundled into each, never published
 │   └── create-upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per runtime

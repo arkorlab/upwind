@@ -22,7 +22,7 @@ This product contains text and code from Next.js
   * The agent-rules block that create-upwind writes into a scaffolded project's
     AGENTS.md, verbatim from Next.js's own server/lib/generate-agent-files.js
     (packages/create-upwind/src/agents.ts).
-  * Cases of Next.js's own end-to-end tests, copied from test/e2e at v16.5.2, with
+  * Cases of Next.js's own end-to-end tests, copied from test/e2e at v16.5.3, with
     the branches they take when deployed resolved to the other side, which the
     deploy tests run against deployments (tools/deploy-tests/supplements).
   * The checks an image is put through before the native server decodes it,
