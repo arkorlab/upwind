@@ -18,7 +18,8 @@ import { verdictAllows, verdictForCountry, visitorCountry } from '@/lib/analytic
  * - `/static/*` and `/array/*` go to the assets host, everything else to the ingestion host, with
  *   the path and query as the SDK wrote them — trailing slash included, since `/e/` and `/flags/`
  *   are PostHog's paths and `next.config.ts` keeps Next.js from redirecting them.
- * - Forwarded: the body, up to 8 MiB (`BODY_LIMIT`); `Content-Type`, `Content-Encoding`,
+ * - Forwarded: the body, up to 8 MiB (`BODY_LIMIT`), and no more than 32 MiB of bodies held at once
+ *   across requests (`BUFFERED_LIMIT`); `Content-Type`, `Content-Encoding`,
  *   `User-Agent`, every `PostHog-*` header, and an `Authorization` that carries this site's own
  *   project token (`AUTHORIZATION`). Not forwarded: cookies, another key, or anything else.
  * - `X-Forwarded-For` is the visitor's address, so PostHog places the visitor and not this server.
@@ -64,40 +65,93 @@ const NOT_STORED = 'private, no-store';
 const BODY_LIMIT = 8 * 1024 * 1024;
 
 /**
- * The body, read up to `BODY_LIMIT`, or `undefined` past it. A declared length past the limit is
- * refused unread; a body without one (`Transfer-Encoding: chunked`) is counted as it arrives, and
- * the read stops at the first byte over.
+ * The most body bytes this Function holds at once, across every request it is reading or sending.
+ * One body is limited by `BODY_LIMIT`; this limits how many of them at a time, since a client can
+ * send several at once. `posthog-js` sends a few kilobytes at a time, a recording about a megabyte,
+ * so it does not come near this; a request that would pass it is asked to come back (503 with
+ * `Retry-After`), which `posthog-js` does, rather than refused.
  */
-async function boundedBody(request: Request): Promise<Uint8Array<ArrayBuffer> | undefined> {
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  if (declared > BODY_LIMIT) {
+const BUFFERED_LIMIT = 32 * 1024 * 1024;
+
+/** What a body that does not say its length is first given, grown as it arrives. */
+const FIRST_CAPACITY = 64 * 1024;
+
+/** Body bytes held now, across this Function's requests (`BUFFERED_LIMIT`). */
+let buffered = 0;
+
+/** One request's share of `buffered`, given back when the request no longer holds its body. */
+class Reservation {
+  private bytes = 0;
+
+  take(bytes: number): boolean {
+    if (buffered + bytes > BUFFERED_LIMIT) {
+      return false;
+    }
+    buffered += bytes;
+    this.bytes += bytes;
+    return true;
+  }
+
+  release(): void {
+    buffered -= this.bytes;
+    this.bytes = 0;
+  }
+}
+
+/** A `Content-Length` as a byte count, or `undefined` where there is none to trust. */
+function declaredLength(value: string | null): number | undefined {
+  if (value === null || !/^\d+$/u.test(value)) {
     return undefined;
+  }
+  return Number(value);
+}
+
+/**
+ * The body, read into one buffer — sized to the declared length, or grown as a body without one
+ * (`Transfer-Encoding: chunked`) arrives — that `reservation` holds a share of `BUFFERED_LIMIT`
+ * for. `too-large` past `BODY_LIMIT`: a declared length past it is refused unread, and a read
+ * stops at the first byte over. `busy` when the Function already holds as much as it may.
+ */
+async function boundedBody(
+  request: Request,
+  reservation: Reservation,
+): Promise<Uint8Array<ArrayBuffer> | 'too-large' | 'busy'> {
+  const declared = declaredLength(request.headers.get('content-length'));
+  if (declared !== undefined && declared > BODY_LIMIT) {
+    return 'too-large';
   }
   if (request.body === null) {
     return new Uint8Array(0);
   }
   const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
+  let buffer = new Uint8Array(0);
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) {
-      break;
+      return buffer.subarray(0, size);
     }
-    size += value.byteLength;
-    if (size > BODY_LIMIT) {
+    const needed = size + value.byteLength;
+    if (needed > BODY_LIMIT) {
       await reader.cancel();
-      return undefined;
+      return 'too-large';
     }
-    chunks.push(value);
+    if (needed > buffer.byteLength) {
+      const capacity =
+        declared !== undefined && needed <= declared
+          ? declared
+          : Math.min(BODY_LIMIT, Math.max(needed, buffer.byteLength * 2, FIRST_CAPACITY));
+      if (!reservation.take(capacity - buffer.byteLength)) {
+        await reader.cancel();
+        return 'busy';
+      }
+      const grown = new Uint8Array(capacity);
+      grown.set(buffer.subarray(0, size));
+      buffer = grown;
+    }
+    buffer.set(value, size);
+    size = needed;
   }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
 }
 
 function upstreamUrl(request: Request, hosts: PostHogHosts): URL | undefined {
@@ -166,14 +220,24 @@ async function relay(request: Request): Promise<Response> {
   if (target === undefined) {
     return new Response(null, { status: 404, headers: { 'cache-control': NOT_STORED } });
   }
-  // Read whole, within the limit: a buffered body is one every runtime this site runs on can send.
-  const body =
-    request.method === 'GET' || request.method === 'HEAD' ? null : await boundedBody(request);
-  if (body === undefined) {
-    return new Response(null, { status: 413, headers: { 'cache-control': NOT_STORED } });
-  }
+  // Read whole, within the limits: a buffered body is one every runtime this site runs on can send.
+  // Held until PostHog has answered, which it does once it has the whole body.
+  const reservation = new Reservation();
   let upstream: Response;
   try {
+    const body =
+      request.method === 'GET' || request.method === 'HEAD'
+        ? null
+        : await boundedBody(request, reservation);
+    if (body === 'too-large') {
+      return new Response(null, { status: 413, headers: { 'cache-control': NOT_STORED } });
+    }
+    if (body === 'busy') {
+      return new Response(null, {
+        status: 503,
+        headers: { 'cache-control': NOT_STORED, 'retry-after': '1' },
+      });
+    }
     upstream = await fetch(target, {
       method: request.method,
       headers: forwardedHeaders(request.headers),
@@ -183,6 +247,8 @@ async function relay(request: Request): Promise<Response> {
     });
   } catch {
     return new Response(null, { status: 502, headers: { 'cache-control': NOT_STORED } });
+  } finally {
+    reservation.release();
   }
   return new Response(upstream.body, {
     status: upstream.status,
