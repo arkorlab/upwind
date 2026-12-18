@@ -50,14 +50,54 @@ describe('a command’s own help', () => {
     expect(help).not.toContain('--remote-ai');
   });
 
-  it('lists only the options its command takes, every one of them', () => {
+  it('lists only its own options: in --help the common ones, in --help-all every one', () => {
     for (const command of COMMANDS) {
       const own = command.options.map((option) => `--${option.long}`);
+      const common = own.filter((_, index) => command.options[index]?.advanced !== true);
+      const help = listedOptions(renderHelp(command.name, PLAIN));
+      const all = listedOptions(renderHelp(command.name, PLAIN, true));
 
-      const listed = listedOptions(renderHelp(command.name, PLAIN));
-
-      expect(new Set(listed)).toStrictEqual(new Set(own));
+      expect(new Set(help)).toStrictEqual(new Set(common));
+      expect(new Set(all)).toStrictEqual(new Set([...own, '--help', '--help-all', '--version']));
     }
+  });
+
+  it('leaves every advanced option and variable out of --help, and ends with --help-all', () => {
+    for (const command of COMMANDS) {
+      const help = renderHelp(command.name, PLAIN);
+      const all = renderHelp(command.name, PLAIN, true);
+      const advanced = [
+        ...command.options
+          .filter((option) => option.advanced === true)
+          .map((option) => `--${option.long} `),
+        ...(command.environment ?? [])
+          .filter((variable) => variable.advanced === true)
+          .map((variable) => variable.name),
+      ];
+
+      for (const item of advanced) {
+        expect(help).not.toContain(`  ${item}`);
+        expect(all).toContain(item);
+      }
+
+      expect(help.trimEnd().split('\n').at(-1)).toBe(
+        `All options: upwind ${command.name} --help-all`,
+      );
+      expect(all).not.toContain('All options:');
+    }
+  });
+
+  it('shows deploy as one command, the build and deployment options in --help-all alone', () => {
+    const help = renderHelp('deploy', PLAIN).split('\n');
+    const all = renderHelp('deploy', PLAIN, true).split('\n');
+
+    expect(help.filter((line) => line.endsWith('options'))).toStrictEqual([]);
+    expect(all.filter((line) => /^[A-Z].* options$/u.test(line))).toStrictEqual([
+      'Build options',
+      'Deployment options',
+      'Output options',
+      'Other options',
+    ]);
   });
 
   it('differs from command to command, and an alias has its command’s page', () => {
@@ -89,6 +129,15 @@ describe('a command’s own help', () => {
 
     expect(top.stdout).toBe(renderHelp(undefined, PLAIN));
     expect(top.stdout).toContain('upwind <command> --help');
+  });
+
+  it('is what `upwind <command> --help-all` prints, for every command and upwind itself', () => {
+    for (const command of [...COMMANDS.map(({ name }) => name), undefined]) {
+      const all = command === undefined ? run('--help-all') : run(command, '--help-all');
+
+      expect({ status: all.status, stderr: all.stderr }).toStrictEqual({ status: 0, stderr: '' });
+      expect(all.stdout).toBe(renderHelp(command, PLAIN, true));
+    }
   });
 
   it('answers -h as it answers --help, and `upwind` alone as `upwind --help`', () => {

@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+
+import { type Answer, parseCommandArgs } from '../command-args.ts';
 
 /**
  * What `upwind inspect` understands: the path to ask, the project whose build serves it, each
@@ -21,26 +22,14 @@ export interface InspectOptions {
 }
 
 export type InspectRequest =
-  | { readonly answer: 'help' | 'version' }
+  | { readonly answer: Answer }
   | { readonly answer: undefined; readonly options: InspectOptions };
 
 export function parseInspectRequest(args: readonly string[]): InspectRequest {
-  const { values, positionals } = parseArgs({
-    args: [...args],
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
-      'env-file': { type: 'string', multiple: true },
-      json: { type: 'boolean' },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
-  if (values.help === true) {
-    return { answer: 'help' };
-  }
-  if (values.version === true) {
-    return { answer: 'version' };
+  const given = parseCommandArgs('inspect', args);
+  const { answer, positionals } = given;
+  if (answer !== undefined) {
+    return { answer };
   }
   const [asked, directory = '.', ...rest] = positionals;
   if (asked === undefined) {
@@ -56,8 +45,8 @@ export function parseInspectRequest(args: readonly string[]): InspectRequest {
     options: {
       path: asked,
       projectDir: path.resolve(directory),
-      envFiles: (values['env-file'] ?? []).map((file) => path.resolve(file)),
-      json: values.json === true,
+      envFiles: given.values('env-file').map((file) => path.resolve(file)),
+      json: given.flag('json'),
     },
   };
 }

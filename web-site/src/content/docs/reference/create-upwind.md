@@ -35,11 +35,12 @@ create-upwind [directory] [--skip-install] [--no-git] [--no-agents-md] [--use-np
 | `--use-bun`                      | boolean | —                                           | Install with Bun.                                                          |
 | `-v`, `--version`                | boolean | —                                           | Print `create-upwind`'s version, or `unknown`, and exit `0`.               |
 | `-h`, `--help`                   | boolean | —                                           | Print the help and exit `0`.                                               |
+| `--help-all`                     | boolean | —                                           | :badge[Next release]{tone="next"} Print the help with every option.        |
 | `--`                             | —       | —                                           | Ends the options. Everything after it is the directory, even `--help`.     |
 
 The parser accepts `--no-<option>` for every boolean, so `--no-git` and `--no-agents-md` are the forms you use. Options are strict: an unknown option is an error.
 
-:badge[Next release]{tone="next"} The help is laid out as `upwind`'s is: what it does, its usage, examples, then the options in groups, `--git` and `--no-git` shown once as `--[no-]git` with its default. An option it does not take is answered with that option's name and where the help is, not with the whole help again, and never with a value given with it.
+:badge[Next release]{tone="next"} The help is laid out as `upwind`'s is: what it does, its usage, examples, then the options in groups, `--git` and `--no-git` shown once as `--[no-]git` with its default. `--help` leaves out `--[no-]agents-md` and the options every run takes; `--help-all` shows them. Neither sends telemetry or writes anything. An option it does not take is answered with that option's name and where the help is, not with the whole help again, and never with a value given with it.
 
 | Error                                                   | Cause                              |
 | ------------------------------------------------------- | ---------------------------------- |

@@ -68,11 +68,12 @@ async function main(): Promise<void> {
     note({ usage_error: true });
     fail(usageError(error));
   }
-  await startRun(args, request);
-  if (request.answer === 'help') {
-    process.stdout.write(createHelpText());
+  // Help is printed and nothing else is done: no telemetry, not even its first notice.
+  if (request.answer === 'help' || request.answer === 'help-all') {
+    process.stdout.write(createHelpText(request.answer === 'help-all'));
     return;
   }
+  await startRun(args, request);
   if (request.answer === 'version') {
     console.log((await ownVersion()) ?? 'unknown');
     return;

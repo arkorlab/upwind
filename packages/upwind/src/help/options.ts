@@ -1,9 +1,12 @@
+import type { ParseArgsOptionsConfig } from 'node:util';
+
 import type { HelpRow, HelpSection } from './render.ts';
 
 /**
  * An option as a command's definition gives it, and how its help shows it: one line, its value
  * named, its default and whether it may be repeated said after what it does, and `--x` and `--no-x`
- * as the one `--[no-]x` where a command takes both. `create-upwind` lays its options out with this
+ * as the one `--[no-]x` where a command takes both. An advanced option is one `--help` leaves out
+ * and `--help-all` shows: what most runs never need, and a first read is shorter without. `create-upwind` lays its options out with this
  * too, so that the two commands' help reads the same.
  */
 
@@ -22,6 +25,8 @@ export interface OptionSpec {
   readonly repeatable?: boolean | undefined;
   /** The group it is shown in; `Options` where none is named. */
   readonly group?: string | undefined;
+  /** Left out of `--help`, for `--help-all`: an option most runs never need. */
+  readonly advanced?: boolean | undefined;
 }
 
 export const DEFAULT_GROUP = 'Options';
@@ -69,4 +74,20 @@ export function optionSections(options: readonly OptionSpec[]): HelpSection[] {
     const aligned = members.some((option) => option.short !== undefined);
     return { title, rows: members.map((option) => optionRow(option, aligned)) };
   });
+}
+
+/** What `parseArgs` is given for these options: the parser reads what the help shows. */
+export function parseConfigOf(options: readonly OptionSpec[]): ParseArgsOptionsConfig {
+  return Object.fromEntries(
+    options.map((option) => {
+      return [
+        option.long,
+        {
+          type: option.value === undefined ? 'boolean' : 'string',
+          ...(option.short !== undefined && { short: option.short }),
+          ...(option.repeatable === true && { multiple: true }),
+        },
+      ];
+    }),
+  );
 }

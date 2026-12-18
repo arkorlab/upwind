@@ -33,6 +33,8 @@ const NATIVE_FILE = '.arkor/node/manifest.json';
  * anything — a value given to the wrong command, a typo of a secret.
  */
 
+const HELP_ALL = '--help-all';
+
 /** Every flag any command defines, as it is spelled on a command line. */
 const KNOWN_FLAGS: ReadonlySet<string> = new Set([
   '--build-only',
@@ -42,6 +44,7 @@ const KNOWN_FLAGS: ReadonlySet<string> = new Set([
   '--dry-run',
   '--env-file',
   '--help',
+  '--help-all',
   '--hostname',
   '--include-storage',
   '--keep',
@@ -302,8 +305,12 @@ export async function noteBundle(projectDir: string): Promise<void> {
 /** `upwind telemetry`: what is collected, and the switch for it. Records nothing itself. */
 export async function runTelemetryCommand(args: readonly string[]): Promise<number> {
   const [action = 'status', ...rest] = args;
-  if (action === '--help' || action === '-h') {
-    process.stdout.write(helpText('telemetry'));
+  if (action === '--help' || action === '-h' || action === HELP_ALL) {
+    process.stdout.write(helpText('telemetry', action === HELP_ALL));
+    return 0;
+  }
+  if (action === '--version' || action === '-v') {
+    console.log((await ownVersion()) ?? 'unknown');
     return 0;
   }
   if (rest.length > 0 || !['disable', 'enable', 'status'].includes(action)) {

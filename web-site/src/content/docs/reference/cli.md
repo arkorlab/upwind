@@ -45,15 +45,16 @@ upwind destroy [directory] --yes
 
 ## Global behaviour
 
-| Invocation                      | What happens                                                                                                                                                                                                                 | Exit |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| `upwind` (no command)           | Prints `upwind --help`'s page to stdout.                                                                                                                                                                                     | `0`  |
-| `upwind -h`, `upwind --help`    | Prints what upwind is and every command in a line, grouped by what it is for: Develop, Deploy and Project.                                                                                                                   | `0`  |
-| `upwind <command> --help`       | :badge[Next release]{tone="next"} Prints that command's own help: what it is for, its usage, the ways it is most often run, and its options alone, in groups. On 0.6.0 every command prints the whole usage text.            | `0`  |
-| `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                                                                    | `0`  |
-| `upwind <unknown>`              | :badge[Next release]{tone="next"} ``upwind: `deplyo` is not an upwind command. Did you mean `upwind deploy`?``, that command's usage line and where its help is, on stderr. A word close to no command is not repeated back. | `1`  |
-| A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                             | `1`  |
-| Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                                                                               | `1`  |
+| Invocation                      | What happens                                                                                                                                                                                                                                                                        | Exit |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `upwind` (no command)           | Prints `upwind --help`'s page to stdout.                                                                                                                                                                                                                                            | `0`  |
+| `upwind -h`, `upwind --help`    | Prints what upwind is and every command in a line, grouped by what it is for: Develop, Deploy and Project.                                                                                                                                                                          | `0`  |
+| `upwind <command> --help`       | :badge[Next release]{tone="next"} Prints that command's own help: what it is for, its usage, the ways it is most often run, and the options most runs need, in groups. It ends with `All options: upwind <command> --help-all`. On 0.6.0 every command prints the whole usage text. | `0`  |
+| `upwind <command> --help-all`   | :badge[Next release]{tone="next"} Prints the same page with every option the command takes, its advanced ones too, and the options every command takes (`-h`, `--help-all`, `-v`, `--`). `upwind --help-all` lists the commands and those options.                                  | `0`  |
+| `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                                                                                                                           | `0`  |
+| `upwind <unknown>`              | :badge[Next release]{tone="next"} ``upwind: `deplyo` is not an upwind command. Did you mean `upwind deploy`?``, that command's usage line and where its help is, on stderr. A word close to no command is not repeated back.                                                        | `1`  |
+| A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                    | `1`  |
+| Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                                                                                                                                      | `1`  |
 
 ## `upwind migrate` :badge[Next release]{tone="next"}
 
@@ -471,7 +472,21 @@ It needs `CLOUDFLARE_API_TOKEN` (`upwind: destroy reaches the account with CLOUD
 - **The width is the terminal's**, between 40 and 100 columns, and 80 when the output is not a terminal. Descriptions wrap under themselves.
 - **Colour** marks headings, commands and defaults only. It is off when the output is not a terminal, when `NO_COLOR` is set, when `TERM` is `dumb`, and in CI. `FORCE_COLOR` turns it on.
 
-`upwind --help` and the commands' pages come from one definition, the one each command's options are listed from.
+**`--help` and `--help-all`.** A command's `--help` shows the options most runs need. Its `--help-all` adds the advanced ones, in their groups, any example that uses them, and **Other options**: `-h`/`--help`, `--help-all`, `-v`/`--version` and `--`. The advanced options are:
+
+| Command    | Advanced options and variables                                          |
+| ---------- | ----------------------------------------------------------------------- |
+| `dev`      | `--remote-ai`                                                           |
+| `preview`  | `--crons`, `--json`                                                     |
+| `inspect`  | `--env-file`                                                            |
+| `start`    | `--origin`, `--cache-dir`, `--keepAliveTimeout`, `UPWIND_NODE_HOSTNAME` |
+| `deploy`   | `--build-only`, `--prebuilt`, `--keep`, `--reset-cache-key`, `--json`   |
+| `rollback` | `--env-file`                                                            |
+| `migrate`  | `--json`                                                                |
+
+**Help has no side effects.** `--help`, `-h` and `--help-all` print the page and exit `0`. They work outside a project, without `upwind.config.ts` or credentials, and without arguments a command otherwise needs, such as `upwind inspect`'s path. They read no project, reach no account or network, write no file, build and deploy nothing, start no telemetry (not even its first-run notice) and ask nothing. After `--` a `--help` is the directory, as before.
+
+`upwind --help`, the commands' pages and each command's parser are built from one definition. An option a command's help does not show is one its parser does not take.
 
 | Option                                                                                | Commands                                                 |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------- |

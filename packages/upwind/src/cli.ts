@@ -3,6 +3,8 @@ import { captureException, flush, note, startTelemetry } from '@stayingupwind/te
 
 import type { DevRequest } from './args.ts';
 import type { BuildRequest } from './build/args.ts';
+import type { Answer } from './command-args.ts';
+import { commandOf } from './commands.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
 import { describeDiagnostics, diagnosticsOf } from './diagnostics.ts';
 import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
@@ -27,7 +29,7 @@ import { argumentProperties, noteProject, runTelemetryCommand } from './telemetr
  */
 
 /** What answers for itself before a command names one. */
-const HELP_FLAGS: ReadonlySet<string> = new Set(['--help', '-h']);
+const HELP_FLAGS: ReadonlySet<string> = new Set(['--help', '--help-all', '-h']);
 const VERSION_FLAGS: ReadonlySet<string> = new Set(['--version', '-v']);
 
 /**
@@ -41,10 +43,13 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-/** `--help` or `--version`, asked of `upwind` itself or of one of its commands. */
-async function answer(what: 'help' | 'version', command?: string): Promise<void> {
-  if (what === 'help') {
-    process.stdout.write(helpText(command));
+/**
+ * `--help`, `--help-all` or `--version`, asked of `upwind` itself or of one of its commands: printed,
+ * and nothing else done — no project read, no account reached, no file written, nothing asked.
+ */
+async function answer(what: Answer, command?: string): Promise<void> {
+  if (what !== 'version') {
+    process.stdout.write(helpText(command, what === 'help-all'));
     return;
   }
   console.log((await ownVersion()) ?? 'unknown');
@@ -361,12 +366,52 @@ function reportedCommand(command: string | undefined): string {
 }
 
 /**
+ * Whether a run asks for help, of upwind or of a command: `-h`, `--help` or `--help-all` before any
+ * `--`, or no command at all. Help is printed and nothing else is done.
+ */
+function asksForHelp(argv: readonly string[]): boolean {
+  const end = argv.indexOf('--');
+  const options = end === -1 ? argv : argv.slice(0, end);
+  const [command = ''] = argv;
+  return (
+    argv.length === 0 ||
+    options.some((arg, index) => HELP_FLAGS.has(arg) || (index > 0 && helpCluster(arg, command)))
+  );
+}
+
+/**
+ * Whether a cluster of short flags after a command asks for its help, as its parser reads one: a
+ * letter at a time, `-h` among them, until one that takes a value, whose value is the rest — so
+ * `-hv` and `-hvp3000` ask, and `-ph` is a port of `h`.
+ */
+function helpCluster(arg: string, command: string): boolean {
+  if (!arg.startsWith('-') || arg.startsWith('--')) {
+    return false;
+  }
+  const options = commandOf(command)?.options ?? [];
+  for (const letter of arg.slice(1)) {
+    if (letter === 'h') {
+      return true;
+    }
+    if (options.some((option) => option.short === letter && option.value !== undefined)) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
  * This run's telemetry, started before anything else is: a run that fails as it starts is the one
  * most worth hearing about. Not for `upwind telemetry`, which is about telemetry and records none,
- * and not for the development server's worker, whose supervisor reports the run it is part of.
+ * not for the development server's worker, whose supervisor reports the run it is part of, and not
+ * for help, which reads no project, writes nothing and sends nothing — not even its first notice.
  */
 async function startRun(command: string | undefined, rest: readonly string[]): Promise<void> {
-  if (command === 'telemetry' || (command === 'dev' && process.env[WORKER_ENV] === '1')) {
+  if (
+    command === 'telemetry' ||
+    (command === 'dev' && process.env[WORKER_ENV] === '1') ||
+    asksForHelp(command === undefined ? [] : [command, ...rest])
+  ) {
     return;
   }
   startTelemetry({ tool: 'upwind', version: await ownVersion() }).start(
@@ -383,7 +428,7 @@ async function main(): Promise<void> {
   // options, and each command's parser reads them where it can see what else was given — which is
   // also what makes a directory named `--help` reachable, after a `--`.
   if (command === undefined || HELP_FLAGS.has(command)) {
-    await answer('help');
+    await answer(command === '--help-all' ? 'help-all' : 'help');
     return;
   }
   if (VERSION_FLAGS.has(command)) {

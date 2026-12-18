@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+
+import { type Answer, parseCommandArgs } from '../command-args.ts';
 
 /**
  * What `upwind migrate` (and `upwind init`, the same command) understands: the project, and how far
@@ -16,35 +17,22 @@ export interface MigrateOptions {
 }
 
 export type MigrateRequest =
-  | { readonly answer: 'help' | 'version' }
+  | { readonly answer: Answer }
   | { readonly answer: undefined; readonly options: MigrateOptions };
 
 export function parseMigrateRequest(args: readonly string[]): MigrateRequest {
-  const { values, positionals } = parseArgs({
-    args: [...args],
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
-      'dry-run': { type: 'boolean' },
-      apply: { type: 'boolean' },
-      json: { type: 'boolean' },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
-  if (values.help === true) {
-    return { answer: 'help' };
-  }
-  if (values.version === true) {
-    return { answer: 'version' };
+  const given = parseCommandArgs('migrate', args);
+  const { answer, positionals } = given;
+  if (answer !== undefined) {
+    return { answer };
   }
   if (positionals.length > 1) {
     throw new Error(
       `\`upwind migrate\` takes at most one directory, and was given ${String(positionals.length)}`,
     );
   }
-  const dryRun = values['dry-run'] === true;
-  const apply = values.apply === true;
+  const dryRun = given.flag('dry-run');
+  const apply = given.flag('apply');
   if (dryRun && apply) {
     throw new Error('--dry-run writes nothing and --apply writes the changes: give one');
   }
@@ -54,7 +42,7 @@ export function parseMigrateRequest(args: readonly string[]): MigrateRequest {
       projectDir: path.resolve(positionals[0] ?? '.'),
       dryRun,
       apply,
-      json: values.json === true,
+      json: given.flag('json'),
     },
   };
 }

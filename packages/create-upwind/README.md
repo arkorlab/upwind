@@ -102,7 +102,6 @@ Examples
 Options
   --skip-install             Write the app, and install nothing
   --[no-]git                 Create a Git repo with a first commit (default: on)
-  --[no-]agents-md           Write AGENTS.md, for coding agents (default: on)
   --[no-]telemetry           Send anonymous usage data (default: on)
 
 Package manager
@@ -117,10 +116,12 @@ Environment variables
 
 Without a --use-* option, it installs with the package manager that started it.
 Docs: https://www.stayingupwind.com/docs/reference/create-upwind
+All options: create-upwind --help-all
 ```
 
-`--` ends the options: everything after it is the directory, even `--help`. `-v`, `--version` prints
-create-upwind's version.
+`create-upwind --help-all` shows `--[no-]agents-md` too, and the options every run takes: `-v`,
+`--version` prints create-upwind's version, and `--` ends the options, so everything after it is
+the directory, even `--help`. Help is only printed: it sends no telemetry and writes nothing.
 
 Given no directory it asks for one — once, because there is one template and nothing else to decide.
 Asked from something that is not a terminal (a script, a CI job, `< /dev/null`) it takes

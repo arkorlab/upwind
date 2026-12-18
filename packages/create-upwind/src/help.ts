@@ -1,5 +1,12 @@
-import { type OptionSpec, optionSections } from '../../upwind/src/help/options.ts';
-import { type HelpPage, renderPage, type Style, styleFor } from '../../upwind/src/help/render.ts';
+import { optionSections } from '../../upwind/src/help/options.ts';
+import {
+  type HelpPage,
+  type HelpRow,
+  renderPage,
+  type Style,
+  styleFor,
+} from '../../upwind/src/help/render.ts';
+import { COMMON_OPTIONS, CREATE_OPTIONS } from './args.ts';
 
 /**
  * What `create-upwind --help` prints: laid out by `upwind`'s own help renderer, which this bundles,
@@ -7,38 +14,20 @@ import { type HelpPage, renderPage, type Style, styleFor } from '../../upwind/sr
  * for, how it is run, the ways it is most often run, then its options in groups.
  */
 
-const PACKAGE_MANAGER = 'Package manager';
-
-/** Every option `create-upwind` takes, as its help shows them. */
-export const CREATE_OPTIONS: readonly OptionSpec[] = [
-  { long: 'skip-install', description: 'Write the app, and install nothing' },
-  {
-    long: 'git',
-    negatable: true,
-    description: 'Create a Git repo with a first commit',
-    default: 'on',
-  },
-  {
-    long: 'agents-md',
-    negatable: true,
-    description: 'Write AGENTS.md, for coding agents',
-    default: 'on',
-  },
-  { long: 'use-npm', description: 'Install with npm', group: PACKAGE_MANAGER },
-  { long: 'use-pnpm', description: 'Install with pnpm', group: PACKAGE_MANAGER },
-  { long: 'use-yarn', description: 'Install with Yarn', group: PACKAGE_MANAGER },
-  { long: 'use-bun', description: 'Install with Bun', group: PACKAGE_MANAGER },
-  {
-    long: 'telemetry',
-    negatable: true,
-    description: 'Send anonymous usage data',
-    default: 'on',
-  },
-];
-
 const DOCS = 'https://www.stayingupwind.com/docs/reference/create-upwind';
 
-export function createPage(): HelpPage {
+const END_OF_OPTIONS: HelpRow = {
+  term: '    --',
+  description: 'End the options; the rest is the directory',
+};
+
+/**
+ * `create-upwind --help`, or with `all` its `--help-all`: the advanced options too, and the ones
+ * every run takes.
+ */
+export function createPage(all = false): HelpPage {
+  const options = CREATE_OPTIONS.filter((option) => all || option.advanced !== true);
+  const [common] = optionSections(COMMON_OPTIONS);
   return {
     description: 'Create a Next.js app, set up to run, build and deploy with upwind.',
     usage: ['pnpm create upwind [directory] [options]'],
@@ -48,7 +37,7 @@ export function createPage(): HelpPage {
       { term: 'pnpm create upwind my-app --skip-install', description: 'Install nothing' },
     ],
     sections: [
-      ...optionSections(CREATE_OPTIONS),
+      ...optionSections(options),
       {
         title: 'Environment variables',
         rows: [
@@ -56,20 +45,22 @@ export function createPage(): HelpPage {
           { term: 'DO_NOT_TRACK', description: 'Set to 1 to send no usage data' },
         ],
       },
+      ...(all ? [{ title: 'Other options', rows: [...(common?.rows ?? []), END_OF_OPTIONS] }] : []),
     ],
     footer: [
       'Without a --use-* option, it installs with the package manager that started it.',
       `Docs: ${DOCS}`,
+      ...(all ? [] : ['All options: create-upwind --help-all']),
     ],
   };
 }
 
 /** The help, in the style given. */
-export function renderCreateHelp(style: Style): string {
-  return renderPage(createPage(), style);
+export function renderCreateHelp(style: Style, all = false): string {
+  return renderPage(createPage(all), style);
 }
 
 /** The help, styled for this process's stdout and environment. */
-export function createHelpText(): string {
-  return renderCreateHelp(styleFor(process.stdout, process.env));
+export function createHelpText(all = false): string {
+  return renderCreateHelp(styleFor(process.stdout, process.env), all);
 }

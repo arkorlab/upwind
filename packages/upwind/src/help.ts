@@ -4,7 +4,8 @@
  *
  * Each page is built from the command's definition (`commands.ts`) and laid out by one renderer
  * (`help/render.ts`): what the command is for, its usage, the ways it is most often run, then its
- * options in groups and the environment it reads — its own, and none of another's. `upwind --help`
+ * options in groups and the environment it reads — its own, and none of another's. `--help` leaves
+ * out what most runs never need, and says where it is: `--help-all`, which shows every option. `upwind --help`
  * lists every command in a line, by what it is for. A mistyped command or option is answered with the likeliest one meant and where
  * its help is, never with every command's text again: a page of usage under one wrong letter hides
  * the line that says what was wrong.
@@ -14,10 +15,12 @@
  * and a CI log must not be handed again.
  */
 
-import { type CommandSpec, COMMANDS, commandOf } from './commands.ts';
+import { COMMON_OPTIONS } from './command-args.ts';
+import { type CommandSpec, COMMANDS, commandOf, type VariableSpec } from './commands.ts';
 import { DEFAULT_GROUP, optionSections } from './help/options.ts';
 import {
   type HelpPage,
+  type HelpRow,
   type HelpSection,
   renderPage,
   type Style,
@@ -29,9 +32,39 @@ const SHORTEST_MATCHED = 3;
 /** Up to this long, a word is one edit from the one meant; longer, two. */
 const SHORT_WORD = 4;
 const CLI_DOCS = 'https://www.stayingupwind.com/docs/reference/cli';
+const OTHER = 'Other options';
 
-/** A command's own page: what it is for, how it is run, and its options and environment alone. */
-export function commandPage(command: CommandSpec): HelpPage {
+/** What ends the options, which `--help-all` lists with the options every command takes. */
+const END_OF_OPTIONS: HelpRow = {
+  term: '    --',
+  description: 'End the options; the rest is the directory',
+};
+
+/** The options every command takes: `--help-all`'s last group, with `--` where a command has it. */
+function commonOptions(title: string, ended: boolean): HelpSection {
+  const [section] = optionSections(COMMON_OPTIONS);
+  return { title, rows: [...(section?.rows ?? []), ...(ended ? [END_OF_OPTIONS] : [])] };
+}
+
+/** Whether a page shows this: everything, for `--help-all`; for `--help`, all but the advanced. */
+function shown(item: { readonly advanced?: boolean | undefined }, all: boolean): boolean {
+  return all || item.advanced !== true;
+}
+
+function variableRow(variable: VariableSpec): HelpRow {
+  return { term: variable.name, description: variable.description, note: variable.note };
+}
+
+function exampleRows(examples: CommandSpec['examples']): HelpRow[] {
+  return examples.map(([term, description]) => ({ term, description }));
+}
+
+/**
+ * A command's own page: what it is for, how it is run, and its options and environment alone. Its
+ * `--help` leaves the advanced ones out and ends by saying where they are; its `--help-all` has them,
+ * and the options every command takes.
+ */
+export function commandPage(command: CommandSpec, all = false): HelpPage {
   const sections: HelpSection[] = [];
   if (command.subcommands !== undefined) {
     sections.push({
@@ -39,30 +72,31 @@ export function commandPage(command: CommandSpec): HelpPage {
       rows: command.subcommands.map(([term, description]) => ({ term, description })),
     });
   }
-  sections.push(...optionSections(command.options));
-  if (command.environment !== undefined) {
-    sections.push({
-      title: 'Environment variables',
-      rows: command.environment.map((variable) => {
-        return {
-          term: variable.name,
-          description: variable.description,
-          note: variable.note,
-        };
-      }),
-    });
+  sections.push(...optionSections(command.options.filter((option) => shown(option, all))));
+  const environment = (command.environment ?? []).filter((variable) => shown(variable, all));
+  sections.push({
+    title: 'Environment variables',
+    rows: environment.map((variable) => variableRow(variable)),
+  });
+  if (all) {
+    // A command of commands takes no directory, so nothing for `--` to end the options before.
+    sections.push(commonOptions(OTHER, command.subcommands === undefined));
   }
   return {
     description: command.description,
     usage: command.usage,
-    examples: command.examples.map(([term, description]) => ({ term, description })),
+    examples: exampleRows([...command.examples, ...(all ? (command.advancedExamples ?? []) : [])]),
     sections,
-    footer: [...(command.notes ?? []), `Docs: ${command.docs}`],
+    footer: [
+      ...(command.notes ?? []),
+      `Docs: ${command.docs}`,
+      ...(all ? [] : [`All options: upwind ${command.name} --help-all`]),
+    ],
   };
 }
 
 /** `upwind --help`: what upwind is, and every command in a line, by what it is for. */
-export function topPage(): HelpPage {
+export function topPage(all = false): HelpPage {
   const sections: HelpSection[] = (['Develop', 'Deploy', 'Project'] as const).map((title) => {
     return {
       title,
@@ -75,13 +109,17 @@ export function topPage(): HelpPage {
       }),
     };
   });
-  sections.push({
-    title: DEFAULT_GROUP,
-    rows: [
-      { term: '-h, --help', description: 'Show help, for upwind or for a command' },
-      { term: '-v, --version', description: "Show upwind's version" },
-    ],
-  });
+  if (all) {
+    sections.push(commonOptions(DEFAULT_GROUP, false));
+  } else {
+    sections.push({
+      title: DEFAULT_GROUP,
+      rows: [
+        { term: '-h, --help', description: 'Show help, for upwind or for a command' },
+        { term: '-v, --version', description: "Show upwind's version" },
+      ],
+    });
+  }
   return {
     description: 'upwind runs, builds and deploys your Next.js app.',
     usage: ['upwind <command> [options]'],
@@ -90,22 +128,28 @@ export function topPage(): HelpPage {
       { term: 'upwind deploy', description: 'Build and deploy to your Cloudflare account' },
     ],
     sections,
-    footer: ["Run `upwind <command> --help` for a command's options.", `Docs: ${CLI_DOCS}`],
+    footer: [
+      "Run `upwind <command> --help` for a command's options.",
+      `Docs: ${CLI_DOCS}`,
+      all
+        ? 'Run `upwind <command> --help-all` for every option of a command.'
+        : 'All options: upwind <command> --help-all',
+    ],
   };
 }
 
 /**
  * What `upwind <command> --help` prints, in the style given; `upwind --help`'s page for no command,
- * or for a word that names none.
+ * or for a word that names none. With `all`, what `--help-all` prints instead.
  */
-export function renderHelp(command: string | undefined, style: Style): string {
+export function renderHelp(command: string | undefined, style: Style, all = false): string {
   const spec = command === undefined ? undefined : commandOf(command);
-  return renderPage(spec === undefined ? topPage() : commandPage(spec), style);
+  return renderPage(spec === undefined ? topPage(all) : commandPage(spec, all), style);
 }
 
 /** The help, styled for this process's stdout and environment. */
-export function helpText(command?: string): string {
-  return renderHelp(command, styleFor(process.stdout, process.env));
+export function helpText(command?: string, all = false): string {
+  return renderHelp(command, styleFor(process.stdout, process.env), all);
 }
 
 /** Every command `upwind` takes, aliases among them, in the order the help lists them. */
@@ -184,9 +228,9 @@ export function unknownCommandMessage(typed: string): string {
   ].join('\n');
 }
 
-/** The long flags a command takes, as a command line spells them. */
+/** The long flags a command takes, its own and every command's, as a command line spells them. */
 function optionsOf(command: string): string[] {
-  return (commandOf(command)?.options ?? []).flatMap((option) => {
+  return [...(commandOf(command)?.options ?? []), ...COMMON_OPTIONS].flatMap((option) => {
     const long = `--${option.long}`;
     return option.negatable === true ? [long, `--no-${option.long}`] : [long];
   });

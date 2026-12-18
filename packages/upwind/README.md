@@ -642,12 +642,19 @@ Options
 
 Run `upwind <command> --help` for a command's options.
 Docs: https://www.stayingupwind.com/docs/reference/cli
+All options: upwind <command> --help-all
 ```
 
 Each command has a page of its own, `upwind <command> --help`: what it is for, how it is run, the
 ways it is most often run, and then its options alone, in groups, each in a line with its default.
 An option taken both ways is one line, `--[no-]name`. The pages are laid out to the terminal's width
 and coloured only in a terminal, never with `NO_COLOR` set or in CI.
+
+`--help` shows the options most runs need. `upwind <command> --help-all` shows every one — for
+`deploy`, `--build-only`, `--prebuilt`, `--keep`, `--reset-cache-key` and `--json` too — and the
+options every command takes. Help is only printed: it works outside a project, without
+configuration or credentials and without the arguments a command needs, and reads, writes, sends
+and asks nothing.
 
 | Option                                                                                | Commands                                                 |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------- |

@@ -5,8 +5,9 @@ import type { OptionSpec } from './help/options.ts';
 /**
  * Every public command of `upwind`, as its help describes it: what it is for, how it is run, the
  * ways it is most often run, its options in groups, and the environment it reads. One definition,
- * which the help is rendered from (`help.ts`) — so that what a command's help says it takes and what
- * it takes are the same list.
+ * which the help is rendered from (`help.ts`) and each command's parser reads its options with
+ * (`command-args.ts`) — so that what a command's help says it takes and what it takes are the same
+ * list.
  *
  * The words are for someone reading `--help` for the first time: what a thing does, in a line, and
  * nothing of how. How is the documentation's, which each page links to.
@@ -18,6 +19,8 @@ export interface VariableSpec {
   readonly name: string;
   readonly description: string;
   readonly note?: string | undefined;
+  /** Left out of `--help`, for `--help-all`. */
+  readonly advanced?: boolean | undefined;
 }
 
 export interface CommandSpec {
@@ -29,7 +32,9 @@ export interface CommandSpec {
   /** What it is for, in a sentence at the head of its page. */
   readonly description: string;
   readonly usage: readonly string[];
-  readonly examples: readonly (readonly [command: string, what: string])[];
+  readonly examples: readonly Example[];
+  /** Examples `--help-all` shows after the others: of options `--help` leaves out. */
+  readonly advancedExamples?: readonly Example[] | undefined;
   readonly options: readonly OptionSpec[];
   readonly environment?: readonly VariableSpec[] | undefined;
   /** Commands of its own, for one that has them. */
@@ -38,6 +43,9 @@ export interface CommandSpec {
   readonly notes?: readonly string[] | undefined;
   readonly docs: string;
 }
+
+/** A command line, and what it does. */
+type Example = readonly [command: string, what: string];
 
 /** Where `upwind --help` lists a command. */
 export type CommandSection = 'Develop' | 'Deploy' | 'Project';
@@ -65,6 +73,8 @@ const PORT: OptionSpec = {
   default: '$PORT or 3000',
 };
 const JSON_OUTPUT = 'Print the result as JSON on stdout';
+const BUILD_OPTIONS = 'Build options';
+const DEPLOYMENT_OPTIONS = 'Deployment options';
 
 function docsOf(command: string): string {
   return `${DOCS}/reference/cli#upwind-${command}`;
@@ -90,7 +100,11 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         description: 'Hostname to listen on',
         default: '127.0.0.1',
       },
-      { long: 'remote-ai', description: 'Run Workers AI bindings on your Cloudflare account' },
+      {
+        long: 'remote-ai',
+        description: 'Run Workers AI bindings on your Cloudflare account',
+        advanced: true,
+      },
     ],
     notes: ['upwind answers /__upwind itself, with what it knows of the run.'],
     docs: docsOf('dev'),
@@ -130,10 +144,17 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
       PORT,
       { long: 'check', description: 'Request every route and file once, then exit' },
       ENV_FILE,
-      { long: 'crons', description: "Run the build's cron jobs on their schedules" },
-      { long: 'json', description: 'Print the --check result as JSON on stdout' },
+      {
+        long: 'crons',
+        description: "Run the build's cron jobs on their schedules",
+        advanced: true,
+      },
+      { long: 'json', description: 'Print the --check result as JSON on stdout', advanced: true },
     ],
-    notes: ['It builds nothing: run `upwind build` first.'],
+    advancedExamples: [['upwind preview --check --json', 'Print the check as JSON']],
+    notes: [
+      'It builds nothing: run `upwind build` first. With --check, it listens on any free port.',
+    ],
     docs: docsOf('preview'),
   },
   {
@@ -147,7 +168,10 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
       ['upwind inspect /', 'Inspect the home page'],
       ['upwind inspect /blog --json', 'Print the result as JSON'],
     ],
-    options: [{ long: 'json', description: JSON_OUTPUT }, ENV_FILE],
+    options: [
+      { long: 'json', description: JSON_OUTPUT },
+      { ...ENV_FILE, advanced: true },
+    ],
     docs: docsOf('inspect'),
   },
   {
@@ -167,18 +191,33 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         default: '0.0.0.0',
       },
       { ...ENV_FILE, description: 'Load variables from a file' },
-      { long: 'origin', value: 'url', description: 'Your public origin, behind a proxy' },
-      { long: 'cache-dir', value: 'dir', description: 'Where the persistent cache is kept' },
+      {
+        long: 'origin',
+        value: 'url',
+        description: 'Your public origin, behind a proxy',
+        advanced: true,
+      },
+      {
+        long: 'cache-dir',
+        value: 'dir',
+        description: 'Where the persistent cache is kept',
+        advanced: true,
+      },
       {
         long: 'keepAliveTimeout',
         value: 'ms',
         description: 'Idle connection timeout',
         default: "Node.js's",
+        advanced: true,
       },
     ],
     environment: [
       { name: 'PORT', description: 'Port to listen on, where -p is not given' },
-      { name: 'UPWIND_NODE_HOSTNAME', description: 'Hostname to listen on, where -H is not given' },
+      {
+        name: 'UPWIND_NODE_HOSTNAME',
+        description: 'Hostname to listen on, where -H is not given',
+        advanced: true,
+      },
     ],
     docs: docsOf('start'),
   },
@@ -199,22 +238,34 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
       {
         long: 'build-only',
         description: 'Build for a later deploy, and stop',
-        group: 'Build options',
+        group: BUILD_OPTIONS,
+        advanced: true,
       },
-      { long: 'prebuilt', description: 'Deploy what --build-only built', group: 'Build options' },
+      {
+        long: 'prebuilt',
+        description: 'Deploy what --build-only built',
+        group: BUILD_OPTIONS,
+        advanced: true,
+      },
       {
         long: 'keep',
         value: 'n',
         description: 'Earlier deployments to keep',
         default: 'deploy.keep or 5',
-        group: 'Deployment options',
+        group: DEPLOYMENT_OPTIONS,
+        advanced: true,
       },
       {
         long: 'reset-cache-key',
         description: 'Give the runtime cache a new key',
-        group: 'Deployment options',
+        group: DEPLOYMENT_OPTIONS,
+        advanced: true,
       },
-      { long: 'json', description: JSON_OUTPUT, group: 'Output options' },
+      { long: 'json', description: JSON_OUTPUT, group: 'Output options', advanced: true },
+    ],
+    advancedExamples: [
+      ['upwind deploy --build-only', 'Build in one CI step'],
+      ['upwind deploy --prebuilt', 'Deploy that build in a later one'],
     ],
     environment: [TOKEN, ACCOUNT],
     notes: ['Settings come from `deploy` in upwind.config.ts.'],
@@ -248,7 +299,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         description: 'The deployment to go back to',
         default: 'the one before',
       },
-      { ...ENV_FILE, description: 'Read CRON_SECRET from a file' },
+      { ...ENV_FILE, description: 'Read CRON_SECRET from a file', advanced: true },
     ],
     environment: [TOKEN, ACCOUNT],
     docs: docsOf('rollback'),
@@ -285,7 +336,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     options: [
       { long: 'dry-run', description: 'Show the changes, and write nothing' },
       { long: 'apply', description: 'Write the changes without asking' },
-      { long: 'json', description: JSON_OUTPUT },
+      { long: 'json', description: JSON_OUTPUT, advanced: true },
     ],
     notes: ['`upwind init` is the same command. For a new app, run `pnpm create upwind`.'],
     docs: docsOf('migrate'),
@@ -309,7 +360,11 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     environment: [
       { name: 'UPWIND_TELEMETRY_DISABLED', description: 'Set to 1 to turn it off' },
       { name: 'DO_NOT_TRACK', description: 'Set to 1 to turn it off' },
-      { name: 'UPWIND_TELEMETRY_DEBUG', description: 'Set to 1 to print events, not send them' },
+      {
+        name: 'UPWIND_TELEMETRY_DEBUG',
+        description: 'Set to 1 to print events, not send them',
+        advanced: true,
+      },
     ],
     docs: DOCS_URL,
   },
