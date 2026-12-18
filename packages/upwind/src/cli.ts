@@ -37,6 +37,7 @@ Usage
   upwind build [directory]
   upwind start [directory]
   upwind preview [directory]
+  upwind inspect <path> [directory]
   upwind deploy [directory]
   upwind deployments [directory]
   upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
@@ -85,6 +86,10 @@ it is served: the edge in front, the runtime cache behind it, and the build's Fu
 builds nothing and deploys nothing, and listens on the loopback alone. \`--check\` asks every
 route and file of the build once, and the paths deploy.checks names, and ends. \`--crons\` fires
 the build's cron jobs on their schedules while it serves, which it does not otherwise.
+
+\`upwind inspect /path\` asks one path of that build, served the same way, as an anonymous GET
+and as a browser's navigation, and says how each was served: its status, Next.js's cache, and the
+edge's decision, reason and cache source, as the answer's own headers say them.
 
 \`upwind deploy\` builds the project and deploys it to a Cloudflare account of your own: the
 edge in front, the runtime cache behind it, each deployment's Functions as Workers of their own,
@@ -218,6 +223,32 @@ async function preview(rest: readonly string[]): Promise<void> {
   await concluded('preview', exitCode);
   // Ended rather than returned from: a stack let go may still hold a socket or a timer of its own
   // for a moment, and nothing is waiting on it. Miniflare's exit hook stops its runtime as it ends.
+  process.exit(exitCode);
+}
+
+/**
+ * `upwind inspect`, which serves the build as a preview does and asks one path of it. The
+ * credentials come out of the environment as they do for `preview`: it reaches no account.
+ */
+async function inspect(rest: readonly string[]): Promise<void> {
+  const { takeCredentials } = await import('./deploy/credentials.ts');
+  takeCredentials();
+  const { parseInspectRequest } = await import('./inspect/args.ts');
+  const request = orFail('inspect', () => parseInspectRequest(rest));
+  if (request.answer !== undefined) {
+    await answer(request.answer, 'inspect');
+    return;
+  }
+  const { options } = request;
+  if (options.json) {
+    startJsonOutput('inspect');
+  }
+  noteProject(options.projectDir);
+  note({ env_file_count: options.envFiles.length });
+  const { runInspect } = await import('./inspect/command.ts');
+  const exitCode = await runInspect(options);
+  await concluded('inspect', exitCode);
+  // As a preview ends: a stack let go may hold a socket or a timer of its own for a moment.
   process.exit(exitCode);
 }
 
@@ -362,6 +393,7 @@ const COMMANDS: ReadonlySet<string> = new Set([
   'deployments',
   'destroy',
   'dev',
+  'inspect',
   'preview',
   'rollback',
   'start',
@@ -418,6 +450,10 @@ async function main(): Promise<void> {
   }
   if (command === 'start') {
     await start(rest);
+    return;
+  }
+  if (command === 'inspect') {
+    await inspect(rest);
     return;
   }
   if (command === 'deploy') {

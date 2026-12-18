@@ -423,6 +423,12 @@ nothing, so a change is seen once the project is built again, and it deploys not
 Whether a deploy would take the project — its name on an account, the account's limits — is not a
 preview's to say; `upwind deploy --dry-run` says it.
 
+`upwind inspect /path` asks one path of the same build, served the same way, as an anonymous GET and
+as a browser's navigation, and says how each was answered: its status, `x-nextjs-cache`, the edge's
+decision, reason and cache source, and the time it took. Next.js's cache and the edge's are said
+apart, and what no header says is `unknown`. Only a path of the build is asked: no URL, no redirect
+followed, nothing of yours sent with it.
+
 ## `upwind deploy`
 
 ```bash
@@ -601,6 +607,7 @@ upwind dev [directory]
 upwind build [directory]
 upwind start [directory]
 upwind preview [directory]
+upwind inspect <path> [directory]
 upwind deploy [directory]
 upwind deployments [directory]
 upwind rollback [directory] [--to <deployment>] [--env-file <file>]...

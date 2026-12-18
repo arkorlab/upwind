@@ -93,6 +93,32 @@ function checkOnce(dir: string): void {
   );
 }
 
+/**
+ * `upwind inspect /` of the build, as the packed command runs it: one JSON object on stdout, two
+ * answers, each read from what the edge said of it.
+ */
+function inspectOnce(dir: string): void {
+  const result = spawnSync(process.execPath, [cliOf(dir), 'inspect', '/', dir, '--json'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: process.env,
+    timeout: START_MS,
+  });
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+  process.stderr.write(result.stderr);
+  assert.equal(result.status, 0, `upwind inspect exited ${String(result.status)}`);
+  const inspected = JSON.parse(result.stdout) as {
+    readonly answers?: readonly { readonly status?: number }[];
+  };
+  const answers = inspected.answers ?? [];
+  assert.equal(answers.length, 2, 'upwind inspect answered twice');
+  for (const answer of answers) {
+    assert.ok((answer.status ?? SERVER_ERROR) < SERVER_ERROR, 'upwind inspect / was answered');
+  }
+}
+
 /** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
 async function serveAndStop(dir: string): Promise<void> {
   // The CLI itself, not a launcher before it, so that the signal reaches the process that serves.
@@ -189,6 +215,8 @@ async function main(): Promise<void> {
   succeed(process.execPath, ['check-browser-polyfills.mjs'], dir);
   say('checking the build once');
   checkOnce(dir);
+  say('inspecting /');
+  inspectOnce(dir);
   say('serving it');
   await serveAndStop(dir);
 }

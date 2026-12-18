@@ -112,6 +112,23 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       'It builds nothing, deploys nothing and listens on the loopback alone.',
     ],
   },
+  inspect: {
+    summary: 'Ask one path of the build served on this machine, and say how it was served',
+    usage: ['upwind inspect <path> [directory] [--env-file <file>]... [--json]'],
+    examples: [
+      ['upwind inspect /', 'The home page, as an anonymous GET and as a browser navigation'],
+      ['upwind inspect /blog/hello --json', 'The same for another path, as one JSON object'],
+    ],
+    options: [
+      [ENV_FILE_FLAG, 'Secrets for the Functions; may repeat, a later file wins'],
+      ['--json', 'Print one JSON result on stdout, everything else on stderr'],
+      HELP_OPTION,
+    ],
+    notes: [
+      '`path` is a path of the build `upwind build` wrote, from "/": never a URL, never followed.',
+      "It says each answer's status, x-nextjs-cache, and the edge's decision, reason and cache source; what no header says is unknown.",
+    ],
+  },
   deploy: {
     summary: 'Build the project and deploy it to a Cloudflare account of your own',
     usage: ['upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [options]'],

@@ -31,6 +31,7 @@ upwind dev [directory]
 upwind build [directory]
 upwind start [directory]
 upwind preview [directory]
+upwind inspect <path> [directory]
 upwind deploy [directory]
 upwind deployments [directory]
 upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
@@ -278,6 +279,30 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check | --crons
 upwind build
 upwind preview --check          # CI-friendly: exits 1 if anything fails
 upwind preview --crons --env-file .env.local
+```
+
+## `upwind inspect` :badge[Next release]{tone="next"}
+
+Asks one path of the build `upwind build` left, served on your machine as `upwind preview` serves it, and says how each answer was served. It asks twice: once as an anonymous `GET`, and once as a desktop browser's navigation to the page.
+
+```console nocopy
+upwind inspect <path> [directory] [--env-file <file>]... [--json]
+```
+
+For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own cache behind the edge; the edge's decision (`shell`, `static-page`, `static`, `passthrough` and others), its reason and the cache it read from, from the edge's `x-arkor-edge` header; `cache-control`, `age` and `server-timing` where present; a redirect's `location`; and the time to the headers and to the last byte. A field that no header gives is `unknown`. `x-nextjs-cache: HIT` is not read as the edge serving from storage. It does not guess whether a page has a static shell, which parts are dynamic, or what Cache Components did.
+
+`path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with an `answers` array. It exits `0` when both requests are answered, whatever their status, and `1` otherwise.
+
+```console nocopy
+upwind: /blog of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
+anonymous GET: 200
+  Next.js cache (x-nextjs-cache): unknown
+  Upwind edge: shell — composed the page from the build's stored shell
+  edge reason: unknown
+  edge cache source: kv
+  time: 18 ms to the headers, 22 ms to the last byte, asked on this machine
+browser navigation GET: 200
+  …
 ```
 
 ## `upwind deploy`

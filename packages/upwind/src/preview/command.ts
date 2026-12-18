@@ -70,13 +70,13 @@ const DISPOSE_MS = 10_000;
 /** How long a port is asked whether something answers on it already. */
 const PROBE_MS = 1000;
 
-interface Build {
+export interface Build {
   readonly bundleDir: string;
   readonly bundle: DeploymentBundle;
 }
 
 /** The build in the project, or nothing where no build is there to serve. */
-async function readBuild(projectDir: string): Promise<Build | undefined> {
+export async function readBuild(projectDir: string): Promise<Build | undefined> {
   const file = path.join(projectDir, BUNDLE_PATH);
   let raw: string;
   try {
@@ -139,7 +139,7 @@ async function staleness(projectDir: string, build: Build): Promise<string | und
 }
 
 /** The stores of `deploy.storage`, by kind, as a stack binds them. */
-function storageOf(bindings: readonly StorageBinding[]): LocalStorage {
+export function storageOf(bindings: readonly StorageBinding[]): LocalStorage {
   const named = (kind: StorageKind): string[] =>
     bindings.filter((binding) => binding.kind === kind).map(({ name }) => name);
   return { kv: named('kv'), r2: named('r2'), d1: named('d1') };
