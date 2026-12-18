@@ -79,6 +79,11 @@ export function unusableSecrets(detail: string): Refusal {
   };
 }
 
+/** A binding of `deploy.bindings` that cannot be bound as it is written. */
+export function unusableBinding(problem: string, file = 'upwind.config.ts'): Refusal {
+  return { stage: REFUSED, problem, fix: `change deploy.bindings in ${file}` };
+}
+
 /** What of the settings alone no deploy could use; none where nothing is wrong. */
 export function settingsRefusals(settings: {
   readonly workersDev: boolean;

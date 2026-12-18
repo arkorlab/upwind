@@ -191,18 +191,19 @@ export default {
 
 The `deploy` object is strict: a key it does not know is an error, so a typo fails the run instead of being ignored.
 
-| Field        | Type                                                                                        | Default                      | What it does                                                                                                                                                  |
-| ------------ | ------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string, 2–24 of `a-z`, `0-9`, single `-`; starts with a letter, ends with a letter or digit | From `package.json`'s `name` | The project's name on the account. Every Worker, namespace and bucket is named after it.                                                                      |
-| `workersDev` | boolean                                                                                     | `true`                       | Whether the edge answers on `<name>-edge.<subdomain>.workers.dev`. Turning it off needs at least one entry in `hostnames`.                                    |
-| `hostnames`  | array of hostnames, at most 100                                                             | `[]`                         | Every other hostname a custom domain or route sends to the edge. You attach them in Cloudflare yourself; listing them tells the edge they are the site's own. |
-| `keep`       | integer 0–50                                                                                | `5`                          | How many deployments before the live one stay ready to roll back to. `--keep` overrides it for one run.                                                       |
-| `storage`    | object: binding name → `'d1'`, `'kv'` or `'r2'`                                             | `{}`                         | The stores every Function is bound to. A deploy makes each one the first time and finds it again afterwards.                                                  |
-| `secrets`    | array of variable names, at most 100                                                        | `[]`                         | Variables read from the environment on every deploy and given to every Function as secrets.                                                                   |
-| `images`     | boolean                                                                                     | `false`                      | Binds Cloudflare Images to the edge, so `next/image` transforms images. Without it, each image is served as it is.                                            |
-| `checks`     | array of paths, 1–20                                                                        | `['/']`                      | What a new deployment is asked for before it takes the traffic. A path, or `{ path, expect: [200] }` to require a status. :badge[Next release]{tone="next"}   |
-| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`                            | off                          | Has the edge mint a nonce for each document. See [Content Security Policy nonces](#content-security-policy-nonces).                                           |
-| `logs`       | boolean                                                                                     | `false`                      | Turns on Workers Logs for each Function, so Cloudflare keeps their logs.                                                                                      |
+| Field        | Type                                                                                        | Default                      | What it does                                                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string, 2–24 of `a-z`, `0-9`, single `-`; starts with a letter, ends with a letter or digit | From `package.json`'s `name` | The project's name on the account. Every Worker, namespace and bucket is named after it.                                                                                                            |
+| `workersDev` | boolean                                                                                     | `true`                       | Whether the edge answers on `<name>-edge.<subdomain>.workers.dev`. Turning it off needs at least one entry in `hostnames`.                                                                          |
+| `hostnames`  | array of hostnames, at most 100                                                             | `[]`                         | Every other hostname a custom domain or route sends to the edge. You attach them in Cloudflare yourself; listing them tells the edge they are the site's own.                                       |
+| `keep`       | integer 0–50                                                                                | `5`                          | How many deployments before the live one stay ready to roll back to. `--keep` overrides it for one run.                                                                                             |
+| `storage`    | object: binding name → `'d1'`, `'kv'` or `'r2'`                                             | `{}`                         | The stores every Function is bound to. A deploy makes each one the first time and finds it again afterwards.                                                                                        |
+| `secrets`    | array of variable names, at most 100                                                        | `[]`                         | Variables read from the environment on every deploy and given to every Function as secrets.                                                                                                         |
+| `images`     | boolean                                                                                     | `false`                      | Binds Cloudflare Images to the edge, so `next/image` transforms images. Without it, each image is served as it is.                                                                                  |
+| `bindings`   | object: binding name → an existing resource                                                 | `{}`                         | Resources already on the account, bound to every Function and never made or deleted. See [Resources already on your account](#resources-already-on-your-account). :badge[Next release]{tone="next"} |
+| `checks`     | array of paths, 1–20                                                                        | `['/']`                      | What a new deployment is asked for before it takes the traffic. A path, or `{ path, expect: [200] }` to require a status. :badge[Next release]{tone="next"}                                         |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`                            | off                          | Has the edge mint a nonce for each document. See [Content Security Policy nonces](#content-security-policy-nonces).                                                                                 |
+| `logs`       | boolean                                                                                     | `false`                      | Turns on Workers Logs for each Function, so Cloudflare keeps their logs.                                                                                                                            |
 
 Rules for the values:
 
@@ -414,6 +415,47 @@ export default {
 - **The data stays across deployments.** A rollback does not roll data back, and `upwind destroy` deletes the stores only with `--include-storage`.
 - **Pages are not prerendered from storage.** A deploy's build publishes no storage, so a page that reads storage while it prerenders fails the build with the SDK's `found no storage published in this run` error. Read storage at request time in those pages.
 
+## Resources already on your account :badge[Next release]{tone="next"}
+
+`deploy.bindings` binds every Function to resources that already exist on the account, under the names your code reads them by. A deploy never creates, changes or deletes them. A rollback, the cleanup of older deployments and `upwind destroy --include-storage` leave them as they are, because upwind never records them as its own.
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    bindings: {
+      DB: { type: 'hyperdrive', id: '0123456789abcdef0123456789abcdef' },
+      IMAGES_API: { type: 'service', service: 'image-worker', entrypoint: 'ImageApi' },
+      REPOS: { type: 'durable-object', className: 'Repository', scriptName: 'git-worker' },
+      STRIPE_KEY: {
+        type: 'secrets-store-secret',
+        storeId: 'fedcba9876543210fedcba9876543210',
+        secretName: 'stripe_key',
+      },
+      IMAGES: { type: 'images' },
+    },
+  },
+};
+```
+
+| `type`                 | Fields                              | Bound as (Workers upload API)                                                  |
+| ---------------------- | ----------------------------------- | ------------------------------------------------------------------------------ |
+| `hyperdrive`           | `id`: the configuration's 32-hex id | `hyperdrive`                                                                   |
+| `service`              | `service`: a Worker; `entrypoint`?  | `service`                                                                      |
+| `durable-object`       | `className`, `scriptName`           | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
+| `secrets-store-secret` | `storeId`, `secretName`             | `secrets_store_secret`; your code calls `await env.NAME.get()`                 |
+| `images`               | none                                | `images`, for your own code; `deploy.images` still binds Images to the edge    |
+
+**Checked before anything changes.** Before it builds, a deploy refuses a binding name that is also a storage name, a secret's name, or a name the deployment binds itself. It also refuses a `service` or `durable-object` that names one of the Workers upwind makes for the project. With a token, before it takes the project lock, it reads the account and refuses a reference that is not there: a Worker, a Hyperdrive configuration, or a secret whose store does not hold it or whose scopes leave out Workers. It reads only metadata and never a secret's value. If the token cannot read a reference, the deploy says it was not checked and continues; Cloudflare checks it when it takes the upload.
+
+**The project's own edge.** A `service` binding to `<name>-edge` reaches the Worker that every request to the site goes through. A project's first deploy uploads its Functions before its edge, so a first deploy refuses it: deploy once without it, then add it.
+
+**Permissions.** Checking a Hyperdrive configuration needs **Hyperdrive: Read**, and checking a secret needs **Secrets Store: Read**. Cloudflare's [Secrets Store documentation](https://developers.cloudflare.com/secrets-store/access-control/) says that a token deploying a Worker with a Secrets Store binding needs **Account Secrets Store: Edit**, and that the secret's scopes must include Workers. Upwind never writes a secret.
+
+**Not in `upwind dev` or `upwind preview`.** Neither reaches an account, and neither binds a stand-in. A preview warns that these bindings are only bound once deployed. Code that reads them finds nothing locally, so test them on a deployment.
+
+**Not supported yet.** Durable Objects that your app defines itself, Workflows, KV namespaces, R2 buckets and D1 databases that already exist, queues and other binding kinds. `deploy.storage` creates new, empty stores and does not adopt existing ones.
+
 ## Cron jobs
 
 The cron jobs your project declares (`crons` in the Upwind config, or in `vercel.json` when there is no Upwind config) run on the edge's Cloudflare Cron Triggers, as Vercel runs them: each one a `GET` of its path on the site, on its schedule, in UTC. See [Scheduled work](/docs/storage/scheduled-work) for declaring them.
@@ -474,7 +516,7 @@ The project lock uses one R2 bucket while a command holds it, and two more manag
 
 These stop a deploy before the account is changed, each with its own message:
 
-- **Durable Objects of your own:** `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`.
+- **Durable Objects of your own:** `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`. A namespace that another Worker owns can be bound with `deploy.bindings` (`type: 'durable-object'`, with `scriptName`). :badge[Next release]{tone="next"}
 - **Workflows** with the Workflow SDK: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`.
 - **Cloudflare Workflows:** `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`.
 - **Route gates:** ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``.

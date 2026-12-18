@@ -712,6 +712,7 @@ describe('a route gate the command cannot bind', () => {
         checks: [check],
         cspNonce: undefined,
         logs: false,
+        bindings: [],
       };
       const secrets: ReadonlyMap<string, string> = new Map();
       const plan = await preflight({ projectDir: dir, settings, secrets });

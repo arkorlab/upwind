@@ -171,6 +171,12 @@ async function warningsOf(
       `the storage deploy.storage names — ${named} — is bound to stores of the preview's own, empty as it starts and gone when it stops`,
     );
   }
+  if (settings.bindings.length > 0) {
+    const named = settings.bindings.map(({ name, type }) => `${name} (${type})`).join(', ');
+    warnings.push(
+      `deploy.bindings — ${named} — are bound only once deployed: a preview reaches no account, binds nothing in their place, and code that reads them finds nothing here`,
+    );
+  }
   const jobs = build.bundle.crons?.length ?? 0;
   if (!crons && jobs > 0) {
     warnings.push(

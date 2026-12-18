@@ -5,6 +5,11 @@ import { pathToFileURL } from 'node:url';
 import { ADAPTER_PACKAGE } from '../dev/adapter.ts';
 import { resolveFromProject } from '../dev/next-app.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
+import {
+  type ExistingBinding,
+  type ExistingBindingsConfig,
+  existingBindingsOf,
+} from './existing-bindings.ts';
 import { projectNameFromPackage, PROJECT_NAME } from './names.ts';
 import type { DeployCheck } from './path-checks.ts';
 
@@ -43,6 +48,8 @@ export interface DeploySettings {
     | { readonly mode: 'enforce' | 'report-only'; readonly strictDynamic: boolean }
     | undefined;
   readonly logs: boolean;
+  /** `deploy.bindings`: resources already on the account, never made or deleted by a deploy. */
+  readonly bindings: readonly ExistingBinding[];
 }
 
 /** What `deploy.keep` is when the configuration does not say. */
@@ -67,6 +74,7 @@ export interface AdapterConfig {
             }
           | undefined;
         readonly logs?: boolean | undefined;
+        readonly bindings?: ExistingBindingsConfig | undefined;
       }
     | undefined;
 }
@@ -149,5 +157,6 @@ export async function readDeploySettings(
             strictDynamic: deploy.cspNonce.strictDynamic ?? false,
           },
     logs: deploy.logs ?? false,
+    bindings: existingBindingsOf(deploy.bindings),
   };
 }

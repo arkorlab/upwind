@@ -367,6 +367,7 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       secrets: run.secrets,
       logs: settings.logs,
       existing,
+      bindings: settings.bindings,
     });
     say(`uploaded ${functions.join(', ')}`);
     const pointer = await publishPointer({

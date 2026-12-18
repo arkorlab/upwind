@@ -1,4 +1,5 @@
 import { adapterReader, type StorageBinding } from '../deploy/config.ts';
+import { type ExistingBinding, existingBindingsOf } from '../deploy/existing-bindings.ts';
 import type { DeployCheck } from '../deploy/path-checks.ts';
 
 /**
@@ -30,6 +31,11 @@ export interface PreviewSettings {
   readonly storage: readonly StorageBinding[];
   /** `deploy.images`: whether the edge transforms what `/_next/image` asks for. */
   readonly images: boolean;
+  /**
+   * `deploy.bindings`: resources a deployment's Functions are bound to on the account, which a
+   * preview reaches none of and binds nothing in place of.
+   */
+  readonly bindings: readonly ExistingBinding[];
 }
 
 /** The paths a deploy asks where the configuration names none. */
@@ -54,5 +60,6 @@ export async function readPreviewSettings(projectDir: string): Promise<PreviewSe
     checks: deploy.checks ?? DEFAULT_CHECKS,
     storage: Object.entries(deploy.storage ?? {}).map(([name, kind]) => ({ name, kind })),
     images: deploy.images ?? false,
+    bindings: existingBindingsOf(deploy.bindings),
   };
 }

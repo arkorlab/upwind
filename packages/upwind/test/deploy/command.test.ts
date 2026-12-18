@@ -93,6 +93,11 @@ function workerOn(fake: FakeCloudflare, name: string): void {
   fake.scripts.set(name, script);
 }
 
+/** Whether anything was built in the project: the directory the bundle is written to. */
+function built(dir: string): boolean {
+  return existsSync(path.dirname(path.join(dir, BUNDLE_PATH)));
+}
+
 function optionsFor(dir: string, overrides: Partial<DeployOptions> = {}): DeployOptions {
   return {
     projectDir: dir,
@@ -331,7 +336,7 @@ describe('`upwind deploy --dry-run`', () => {
       ].join('\n'),
     ]);
     expect(printed).toStrictEqual([]);
-    expect(existsSync(path.dirname(path.join(dir, BUNDLE_PATH)))).toBe(false);
+    expect(built(dir)).toBe(false);
   });
 
   it('stops before building where the adapter is another version, and says how to match them', async () => {
@@ -345,7 +350,7 @@ describe('`upwind deploy --dry-run`', () => {
     expect(errors.join('\n')).toMatch(
       /install `upwind` and `@stayingupwind\/adapter` at the same version/u,
     );
-    expect(existsSync(path.dirname(path.join(dir, BUNDLE_PATH)))).toBe(false);
+    expect(built(dir)).toBe(false);
   });
 
   it('stops before building on settings and secrets no deploy could use, saying each', async () => {
@@ -369,7 +374,7 @@ describe('`upwind deploy --dry-run`', () => {
     );
     expect(said).toMatch(/then run: upwind deploy --dry-run/u);
     expect(said).not.toMatch(/CLOUDFLARE_API_TOKEN is not set/u);
-    expect(existsSync(path.dirname(path.join(dir, BUNDLE_PATH)))).toBe(false);
+    expect(built(dir)).toBe(false);
   });
 
   it('says a build made for a deploy is the one --prebuilt deploys, and that the account was not read', async () => {

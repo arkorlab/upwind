@@ -205,6 +205,7 @@ How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `
 | `checks`     | `(string \| { path: string; expect: number[] })[]`               | `['/']`                    | 1–20 paths, each with the same rules as a cron `path`; `expect` lists 1–10 statuses from `200` to `499`         | What a new deployment is asked for before it becomes the live one. See [Checks](#checks).                               |
 | `cspNonce`   | `{ mode?: 'enforce' \| 'report-only'; strictDynamic?: boolean }` | off                        | Strict object                                                                                                   | When present, the edge mints a CSP nonce for each document. `mode` defaults to `'enforce'`, `strictDynamic` to `false`. |
 | `logs`       | boolean                                                          | `false`                    | —                                                                                                               | Whether Cloudflare keeps the Functions' logs.                                                                           |
+| `bindings`   | `Record<string, Binding>`                                        | `{}`                       | At most 64; binding names match `^[A-Za-z_$][\w$]{0,63}$`                                                       | :badge[Next release]{tone="next"} Resources already on the account, bound to every Function. See [Bindings](#bindings). |
 
 ### The project name
 
@@ -228,6 +229,20 @@ A secret is refused if:
 - it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` binding names;
 - its name is not a valid Worker variable name (`^[A-Za-z_]\w{0,127}$`);
 - its value is over 5120 bytes.
+
+### Bindings :badge[Next release]{tone="next"}
+
+Each entry of `bindings` refers to a resource that is already on the account. A deploy binds it to every Function and never creates, changes or deletes it. Each kind takes only the identifiers that Cloudflare's Workers API takes for it, and any other key is an error, so a Wrangler entry cannot be passed through as it is.
+
+| `type`                 | Fields                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| `hyperdrive`           | `id`: 32 lowercase hexadecimal digits                                                  |
+| `service`              | `service`: a Worker name; `entrypoint`: an exported name, optional                     |
+| `durable-object`       | `className`: the class another Worker exports; `scriptName`: that Worker's name        |
+| `secrets-store-secret` | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-` |
+| `images`               | none                                                                                   |
+
+[Deploy to Cloudflare](/docs/deploy/cloudflare#resources-already-on-your-account) says what a deploy checks, the permissions it needs, and what is not supported yet.
 
 ### Checks
 

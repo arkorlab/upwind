@@ -2,6 +2,7 @@ import type { JsonValue } from '../output.ts';
 import type { AccountView } from './account.ts';
 import type { DeploySettings } from './config.ts';
 import { cronTableOf, triggersOf } from './crons.ts';
+import { type BindingCheck, describeBinding } from './existing-bindings.ts';
 import { projectNames } from './names.ts';
 import { MAX_ACCOUNT_WORKERS, PROJECT_WORKERS, type Preflight } from './preflight.ts';
 import { projectLockBucket } from './project-lock.ts';
@@ -152,6 +153,7 @@ export function planJson(input: {
   readonly settings: DeploySettings;
   readonly secrets: ReadonlyMap<string, string>;
   readonly account: AccountView | undefined;
+  readonly bound?: BindingCheck | undefined;
 }): JsonValue {
   const { plan, settings, account } = input;
   const counted = account === undefined ? undefined : workersOf(plan, settings, account);
@@ -183,6 +185,12 @@ export function planJson(input: {
       application: settings.storage.map((binding) => ({ name: binding.name, kind: binding.kind })),
     },
     secrets: [...input.secrets.keys()],
+    bindings: settings.bindings.map((binding) => {
+      return {
+        ...binding,
+        checked: bindingState(binding, input.bound),
+      };
+    }),
     cronJobs: plan.bundle.crons?.length ?? 0,
     images: settings.images,
     reachedAt: reachedAt(settings, account),
@@ -220,6 +228,33 @@ function describeWorkers(
   }
   line(
     `kept to roll back to: ${String(settings.keep)} earlier ${kept}, each with its Functions; with them, this project holds at most ${workers(plan.projectedWorkers)} (${String(MAX_ACCOUNT_WORKERS)} is the most a deploy lets an account hold)`,
+  );
+}
+
+/** Whether a binding was found on the account, missing, or not checked. */
+function bindingState(
+  binding: DeploySettings['bindings'][number],
+  bound: BindingCheck | undefined,
+): string {
+  if (bound === undefined) {
+    return 'not checked';
+  }
+  const described = describeBinding(binding);
+  if (bound.found.includes(described)) {
+    return 'found';
+  }
+  return bound.unchecked.includes(described) ? 'not checked' : 'missing';
+}
+
+function describeBindings(settings: DeploySettings, bound: BindingCheck | undefined): void {
+  if (settings.bindings.length === 0) {
+    return;
+  }
+  const each = settings.bindings.map(
+    (binding) => `${describeBinding(binding)} — ${bindingState(binding, bound)}`,
+  );
+  line(
+    `deploy.bindings, bound to every Function and never made, changed or deleted by upwind: ${each.join('; ')}`,
   );
 }
 
@@ -265,11 +300,13 @@ export function describePlan(input: {
   readonly secrets: ReadonlyMap<string, string>;
   readonly account: AccountView | undefined;
   readonly accountNotRead?: string | undefined;
+  readonly bound?: BindingCheck | undefined;
 }): void {
   const { plan, settings, secrets, account } = input;
   console.log(`upwind: ${settings.project}, deployment ${plan.bundle.deploymentId}`);
   describeWorkers(plan, settings, account);
   describeStorage(settings, account);
+  describeBindings(settings, input.bound);
   if (secrets.size > 0) {
     // Names only: a plan is printed to logs, and a secret's value is never anyone's to read there.
     line(`secrets: ${[...secrets.keys()].join(', ')}`);

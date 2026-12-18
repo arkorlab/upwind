@@ -12,6 +12,7 @@ import { type DeploySettings, readDeploySettings } from './config.ts';
 import type { CloudflareCredentials } from './credentials.ts';
 import { type DeployOutcome, deployToAccount, took } from './deploy-run.ts';
 import { readSecrets, reservedNames } from './env.ts';
+import { type BindingCheck, bindingProblems, checkBindings } from './existing-bindings.ts';
 import { projectNames } from './names.ts';
 import { capacityProblems, describePlan, planJson } from './plan-view.ts';
 import { type Preflight, preflight } from './preflight.ts';
@@ -22,6 +23,7 @@ import {
   reportRefusals,
   settingsRefusals,
   unreadSettings,
+  unusableBinding,
   unusableSecrets,
 } from './readiness.ts';
 
@@ -155,6 +157,13 @@ async function readyToBuild(
   } catch (error) {
     refusals.push(unusableSecrets(messageOf(error)));
   }
+  const clashing = bindingProblems({
+    bindings: settings.bindings,
+    names: projectNames(settings.project),
+    storage: settings.storage,
+    secrets: [...settings.secrets, ...secrets.keys()],
+  });
+  refusals.push(...clashing.map((problem) => unusableBinding(problem, settings.file)));
   return refusals.length > 0 ? refuse(refusals) : { settings, secrets };
 }
 
@@ -198,6 +207,19 @@ function notePlan(plan: Preflight): void {
     warning_count: plan.warnings.length,
     cron_count: plan.bundle.crons?.length ?? 0,
   });
+}
+
+/** Why the plan says nothing of the account, where it does not. */
+function accountNotRead(
+  options: DeployOptions,
+  bound: BindingCheck | undefined,
+): string | undefined {
+  if (options.dryRun) {
+    return 'account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)';
+  }
+  return (bound?.problems.length ?? 0) > 0
+    ? 'account: not read further, since deploy.bindings refers to what it does not hold'
+    : undefined;
 }
 
 /** What the run was asked to do, as a `--json` result says it. */
@@ -266,22 +288,35 @@ export async function runDeploy(
   }
   const names = projectNames(settings.project);
   const scope = await scopeOf(credentials, io);
+  // Read, and never written: before the lock, so a reference the account does not hold stops the
+  // deploy while nothing on the account has changed.
+  const bound: BindingCheck | undefined =
+    scope === undefined || settings.bindings.length === 0
+      ? undefined
+      : await checkBindings(scope, settings.bindings, projectNames(settings.project));
   const inspect = (account: AccountView | undefined): number | undefined => {
     describePlan({
       plan,
       settings,
       secrets,
       account,
-      accountNotRead: options.dryRun
-        ? 'account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)'
-        : undefined,
+      bound,
+      accountNotRead: accountNotRead(options, bound),
     });
-    setJson({ plan: planJson({ plan, settings, secrets, account }) });
+    setJson({ plan: planJson({ plan, settings, secrets, account, bound }) });
     for (const warning of plan.warnings) {
       console.warn(`upwind: warning: ${warning}`);
     }
+    if (bound !== undefined) {
+      for (const unread of bound.unchecked) {
+        console.warn(
+          `upwind: warning: deploy.bindings ${unread} was not checked: the token cannot read it, and Cloudflare checks it when it takes the upload`,
+        );
+      }
+    }
     const problems = [
       ...plan.problems,
+      ...(bound?.problems ?? []),
       ...(account === undefined
         ? []
         : [...account.problems, ...capacityProblems(plan, settings, account)]),
@@ -304,6 +339,10 @@ export async function runDeploy(
   if (scope === undefined || options.dryRun) {
     const account = scope === undefined ? undefined : await readAccount(scope, names);
     return inspect(account) ?? 0;
+  }
+  if ((bound?.problems.length ?? 0) > 0) {
+    // Refused before the lock, which is the first thing a deploy writes.
+    return inspect(undefined) ?? 1;
   }
   // The deploy acquires exclusion before reading the view checked above, and keeps it through
   // provisioning, activation and retention, including the agent's cleanup.

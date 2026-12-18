@@ -194,7 +194,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['--include-storage', 'And the storage deploy.storage names, with its data'],
       HELP_OPTION,
     ],
-    notes: [DIRECTORY_NOTE],
+    notes: [
+      DIRECTORY_NOTE,
+      'What deploy.bindings refers to is never deleted: it is the account’s, not the project’s.',
+    ],
   },
 };
 

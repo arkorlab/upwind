@@ -455,6 +455,11 @@ account, and says what a deploy would make there, changing nothing.
   every Function is bound to, and the secrets read from the environment on every deploy.
   `--env-file` adds a file's variables to those secrets. Nothing is guessed from the code: storage
   a project does not name is not made.
+- **Resources already on the account are bound, never owned.** `deploy.bindings` binds every
+  Function to a Hyperdrive configuration, another Worker (with an entrypoint), a Durable Object
+  namespace another Worker owns, a Secrets Store secret or Images, by the identifiers Cloudflare's
+  API takes. Each is checked before anything changes, and none is made, changed or deleted by a
+  deploy, a rollback or a destroy. A preview binds none of them.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
