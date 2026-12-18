@@ -119,6 +119,51 @@ Do not change application code, `next.config`, or any other file than the Upwind
 If you add a `package.json` script for it, avoid the name `deploy`: `pnpm deploy` is a command of pnpm's own and does not run your script.
 :::
 
+### What the next release prints :badge[Next release]{tone="next"}
+
+**Before the build.** A deploy now stops before it builds on what it can find without one: no `CLOUDFLARE_API_TOKEN` for a deploy that reaches the account, an adapter that is missing or not the CLI's version, `deploy.workersDev: false` with no hostname, and a name in `deploy.secrets` that nothing sets. It says what is wrong, that nothing was built or changed, how to fix it, and what to run again. It never asks for the token or prints it. It points to Cloudflare's guide for making one. `--dry-run` and `--build-only` still run without a token; they say the account was not read.
+
+```console nocopy
+upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
+  - CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it
+    fix: make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) …
+  then run: upwind deploy
+  to see the plan without an account: upwind deploy --dry-run
+```
+
+**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers, not 12. Without a token, the counts that depend on the account are marked as estimates:
+
+```console nocopy
+upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
+  this deployment: 1 Worker of its own — app as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app
+  shared by every deployment: shop-edge, shop-cache, shop-cache-read, shop-prefetch, shop-agent
+  to create (an estimate, the account was not read): 6 Workers on the project's first deploy, 1 Worker on a later one
+  kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 12 Workers (500 is the most a deploy lets an account hold)
+  upwind's own storage: KV upwind:shop:edge-state, upwind:shop:cache-state; R2 shop-artifacts; the R2 bucket upwind--shop--deploy-lock only while a deploy runs
+  reached at: shop-edge on workers.dev
+  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)
+upwind: a dry run: nothing on the account was changed
+  next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again
+```
+
+`--prebuilt` deploys only a build that `upwind deploy --build-only` or `--dry-run` made, with the note that names it. A build from `upwind build` is not one.
+
+**The result.** The URL, the time the run took and how each check was answered come first. What the cleanup did follows:
+
+```console nocopy
+upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.dev/
+  took 1 min 52 s
+  checks: / 200, expected below 500 — passed; /checkout 200, expected 200 — passed
+upwind: kept dpl_4fJq8ZrT2mKx9WbN3cYhV
+  next: `upwind deployments` lists the deployments; `upwind rollback` goes back to the one before
+```
+
+A run of a deployment that is live already says `no new deployment was made`. A first deployment that fails its checks says there was no earlier deployment to keep serving. A deployment that was switched to but not confirmed exits `3`, as before, and says how to confirm it (`upwind deploy --prebuilt`) or go back (`upwind rollback`).
+
+**`--json`** prints one JSON object on stdout, whether the run succeeds or fails: its `stage`, the `plan`, the `outcome` with each check's expected and actual status, the `problems`, and `exitCode`. Everything else, the build's output included, goes to stderr. Exit codes do not change.
+
+**A failure's summary.** A failed run ends with one line you can paste into an issue: the versions of Upwind and Node.js, the operating system, the command, the stage, an error identifier and the next command. It holds no message, path, account, secret or log line. Nothing is sent anywhere.
+
 ## The `deploy` settings
 
 `upwind deploy`, `upwind preview` and `upwind rollback` read the `deploy` section of your project's Upwind config; `upwind deployments` and `upwind destroy` read it for the project's name. The first of these files that exists is read, whole; the files are never merged:

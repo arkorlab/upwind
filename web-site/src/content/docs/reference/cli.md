@@ -297,6 +297,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 | `--keep <n>`        | integer `0`–`50`           | `deploy.keep`, else `5` | How many earlier deployments stay ready to roll back to.                                                                                           |
 | `--message <text>`  | string, ≤ 200 UTF-16 units | none                    | A note recorded with the deployment and shown by `upwind deployments`.                                                                             |
 | `--reset-cache-key` | boolean                    | off                     | Give the runtime cache a new key.                                                                                                                  |
+| `--json`            | boolean                    | off                     | :badge[Next release]{tone="next"} Print one JSON result on stdout, everything else on stderr.                                                      |
 
 Argument errors:
 
@@ -339,6 +340,8 @@ upwind: 2 things stop this deployment:
 | `1`   | Any problem; no token without `--dry-run` (`upwind: a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`); `--prebuilt` with nothing built; a bundle that is not the one the build note names. |
 | other | The exit code of a failed build.                                                                                                                                                                                    |
 
+:badge[Next release]{tone="next"} **Before the build, `--json` and the result.** A deploy stops before it builds when `CLOUDFLARE_API_TOKEN` is not set (except with `--dry-run` or `--build-only`), when the adapter is missing or of another version, and when `deploy` settings or `deploy.secrets` cannot be used. It prints each problem, `fix:` and `then run:`, and exits `1`. The plan separates this deployment's Functions, the five shared Workers, what it creates and what is kept for rollback. A successful run prints the URL, the time it took and each check's status first. `--json` prints one JSON object on stdout, on success or failure, with `stage`, `plan`, `outcome`, `problems` and `exitCode`; everything else goes to stderr. A failed run ends with a summary line that holds no path, account, secret or log ([Deploy to Cloudflare](/docs/deploy/cloudflare#what-the-next-release-prints)).
+
 **What a deploy creates**, for a project named `shop`:
 
 | Resource                          | Names                                                                                                                                                                                                                                 |
@@ -369,7 +372,7 @@ Lists the deployments `upwind deploy` made of the project, newest first.
 upwind deployments [directory]
 ```
 
-It takes no options other than `--help` and `--version`. It needs `CLOUDFLARE_API_TOKEN`. Without it, it prints `upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set` and exits `1`. Each line shows the deployment ID, its status, its version ID, its number and its message:
+It takes no options other than `--help` and `--version`, and :badge[Next release]{tone="next"} `--json`, which prints one JSON object on stdout with a `deployments` array (`deploymentId`, `status`, `versionId`, `number`, `message`). It needs `CLOUDFLARE_API_TOKEN`. Without it, it prints `upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set` and exits `1`. Each line shows the deployment ID, its status, its version ID, its number and its message:
 
 ```console nocopy
 upwind: shop, 3 deployments on shop-edge

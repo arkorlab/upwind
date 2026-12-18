@@ -17,6 +17,7 @@ import { shippedCacheHost } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
 import { resolveFromProject } from '../dev/next-app.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
+import { jsonOutput } from '../output.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
 import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
@@ -262,6 +263,9 @@ async function buildAdapterEnv(
 }
 
 /** The project's own `next build`, with the adapter named; what it exits with. */
+/** The file descriptor of this process's stderr, which a child given it writes to as well. */
+const STDERR_FD = 2;
+
 export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Promise<number> {
   const inherited = run.env ?? process.env;
   const target =
@@ -343,7 +347,8 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
       ...run.extraEnv,
       ...(options.target !== undefined && { UPWIND_BUILD_TARGET: options.target }),
     },
-    stdio: 'inherit',
+    // Under `--json`, stdout is the result's alone (`output.ts`): the build writes to stderr.
+    stdio: jsonOutput() ? ['inherit', STDERR_FD, 'inherit'] : 'inherit',
   });
   // A signal this process is sent is the build's too. Without this, a `kill` on `upwind build` would
   // leave `next build` running — writing into `.next` and `.arkor` with nothing left waiting for

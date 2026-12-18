@@ -35,6 +35,8 @@ export interface DeployOptions {
    * live, which closes the cache to every deployment but this one.
    */
   readonly resetCacheKey: boolean;
+  /** Print one JSON result on stdout, and everything else on stderr (`output.ts`). */
+  readonly json?: boolean | undefined;
 }
 
 export type DeployRequest =
@@ -72,6 +74,7 @@ export function parseDeployRequest(args: readonly string[]): DeployRequest {
       message: { type: 'string' },
       'dry-run': { type: 'boolean' },
       'reset-cache-key': { type: 'boolean' },
+      json: { type: 'boolean' },
     },
     allowPositionals: true,
     strict: true,
@@ -108,6 +111,7 @@ export function parseDeployRequest(args: readonly string[]): DeployRequest {
       message,
       dryRun: values['dry-run'] === true,
       resetCacheKey: values['reset-cache-key'] === true,
+      json: values.json === true,
     },
   };
 }
@@ -160,6 +164,8 @@ export function parseDestroyRequest(args: readonly string[]): DestroyRequest {
 
 export interface DeploymentsOptions {
   readonly projectDir: string;
+  /** Print one JSON result on stdout (`output.ts`). */
+  readonly json?: boolean | undefined;
 }
 
 export interface RollbackOptions {
@@ -195,6 +201,7 @@ export function parseDeploymentsRequest(args: readonly string[]): DeploymentsReq
     options: {
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
+      json: { type: 'boolean' },
     },
     allowPositionals: true,
     strict: true,
@@ -205,7 +212,10 @@ export function parseDeploymentsRequest(args: readonly string[]): DeploymentsReq
   if (values.version === true) {
     return { answer: 'version' };
   }
-  return { answer: undefined, options: { projectDir: directoryOf('deployments', positionals) } };
+  return {
+    answer: undefined,
+    options: { projectDir: directoryOf('deployments', positionals), json: values.json === true },
+  };
 }
 
 /** What `upwind rollback` understands: a directory, the deployment to go back to, env files. */

@@ -118,11 +118,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ['upwind deploy', 'Build and deploy; needs CLOUDFLARE_API_TOKEN'],
       ['upwind deploy --build-only', 'Build for a deploy in a job that holds no credentials'],
       ['upwind deploy --prebuilt', 'Deploy what --build-only built, without building again'],
+      ['upwind deploy --dry-run --json', 'The plan as one JSON object on stdout'],
     ],
     options: [
       ['--dry-run', 'Say what a deploy would do and change nothing'],
       ['--build-only', 'Build for a deploy and stop'],
       ['--prebuilt', 'Deploy what --build-only built'],
+      ['--json', 'Print one JSON result on stdout, everything else on stderr'],
       [ENV_FILE_FLAG, 'Secrets for every Function; may repeat, a later file wins'],
       ['--keep <n>', 'Deployments kept to roll back to (default: deploy.keep, else 5)'],
       ['--message <text>', 'What the deployment is noted as'],
@@ -136,11 +138,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   deployments: {
     summary: "List the project's deployments on the account, and where each stands",
-    usage: ['upwind deployments [directory]'],
+    usage: ['upwind deployments [directory] [--json]'],
     examples: [
       ['upwind deployments', 'The live deployment, those kept to roll back to, and the rest'],
+      ['upwind deployments --json', 'The same, as one JSON object on stdout'],
     ],
-    options: [HELP_OPTION],
+    options: [['--json', 'Print one JSON result on stdout'], HELP_OPTION],
     notes: [DIRECTORY_NOTE, 'Reads CLOUDFLARE_API_TOKEN from the environment; changes nothing.'],
   },
   rollback: {

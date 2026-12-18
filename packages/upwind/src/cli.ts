@@ -4,8 +4,10 @@ import { captureException, flush, note, startTelemetry } from '@stayingupwind/te
 import type { DevRequest } from './args.ts';
 import type { BuildRequest } from './build/args.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
+import { describeDiagnostics, diagnosticsOf } from './diagnostics.ts';
 import { commandHelp, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
+import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
 /**
@@ -127,6 +129,26 @@ function orFail<T>(command: string, parse: () => T): T {
   }
 }
 
+/**
+ * How a command that reaches an account, or judges a build, ended: its exit code set, a failure's
+ * summary printed (`diagnostics.ts`), and its `--json` result written. The summary names no path,
+ * account or value, so it can be printed wherever the failure was.
+ */
+async function concluded(command: string, exitCode: number, error?: unknown): Promise<void> {
+  process.exitCode = exitCode;
+  if (exitCode !== 0) {
+    const diagnostics = diagnosticsOf({
+      version: await ownVersion(),
+      command,
+      exitCode,
+      error,
+    });
+    console.error(describeDiagnostics(diagnostics));
+    setJson({ diagnostics: toJson(diagnostics) });
+  }
+  finishJson(exitCode, error);
+}
+
 /** The project's own `next build`, with the adapter named; it ends this process as that one ended. */
 async function build(rest: readonly string[]): Promise<void> {
   const { parseBuildRequest } = await import('./build/args.ts');
@@ -208,6 +230,9 @@ async function deploy(rest: readonly string[]): Promise<void> {
     return;
   }
   const { options } = request;
+  if (options.json === true) {
+    startJsonOutput('deploy');
+  }
   noteProject(options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -220,7 +245,7 @@ async function deploy(rest: readonly string[]): Promise<void> {
     env_file_count: options.envFiles.length,
   });
   const { runDeploy } = await import('./deploy/command.ts');
-  process.exitCode = await runDeploy(request.options, credentials);
+  await concluded('deploy', await runDeploy(request.options, credentials));
 }
 
 /** `upwind deployments`, with the credentials taken out of the environment as `deploy` takes them. */
@@ -233,10 +258,13 @@ async function deployments(rest: readonly string[]): Promise<void> {
     await answer(request.answer, 'deployments');
     return;
   }
+  if (request.options.json === true) {
+    startJsonOutput('deployments');
+  }
   noteProject(request.options.projectDir);
   note({ has_credentials: credentials !== undefined });
   const { runDeployments } = await import('./deploy/deployments.ts');
-  process.exitCode = await runDeployments(request.options, credentials);
+  await concluded('deployments', await runDeployments(request.options, credentials));
 }
 
 /** `upwind rollback`, with the credentials taken out of the environment as `deploy` takes them. */
@@ -256,7 +284,7 @@ async function rollback(rest: readonly string[]): Promise<void> {
     env_file_count: request.options.envFiles?.length ?? 0,
   });
   const { runRollback } = await import('./deploy/rollback.ts');
-  process.exitCode = await runRollback(request.options, credentials);
+  await concluded('rollback', await runRollback(request.options, credentials));
 }
 
 /** `upwind destroy`, with the credentials taken out of the environment as `deploy` takes them. */
@@ -276,7 +304,7 @@ async function destroy(rest: readonly string[]): Promise<void> {
     include_storage: request.options.includeStorage,
   });
   const { runDestroy } = await import('./deploy/destroy.ts');
-  process.exitCode = await runDestroy(request.options, credentials);
+  await concluded('destroy', await runDestroy(request.options, credentials));
 }
 
 async function dev(rest: readonly string[], argv: readonly string[]): Promise<void> {
@@ -419,6 +447,7 @@ try {
   // Reported before it is printed: the `exit` below is what delivers it.
   captureException(error);
   console.error(error instanceof Error ? `upwind: ${error.message}` : error);
+  await concluded(reportedCommand(process.argv[2]), 1, error);
   // Left rather than returned from: a run that failed after Next.js had started holds whatever
   // Next.js still holds, and nothing that was asked for is waiting on it. `next dev` ends the same
   // way for the same reason.

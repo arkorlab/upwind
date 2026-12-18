@@ -5,7 +5,7 @@ import { type AgentInput, openAgent } from '../../src/deploy/agent-session.ts';
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
 import type { DeploySettings } from '../../src/deploy/config.ts';
-import { deployToAccount } from '../../src/deploy/deploy-run.ts';
+import { type DeployOutcome, deployToAccount } from '../../src/deploy/deploy-run.ts';
 import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
 import { preflight } from '../../src/deploy/preflight.ts';
 import { shippedWorkers } from '../../src/deploy/shipped.ts';
@@ -635,6 +635,62 @@ describe('`upwind deploy` stopped part way, and run again', () => {
     expect({ versions: edge.versions.length, deployments: edge.deployments.length }).toStrictEqual(
       before,
     );
+  });
+});
+
+describe('what a deploy says it came to', () => {
+  const { account, setUp, tearDown } = liveSuite();
+  let printed: string[];
+
+  beforeEach(async () => {
+    await setUp();
+    printed = [];
+    vi.spyOn(console, 'log').mockImplementation((text: string) => {
+      printed.push(text);
+    });
+  }, 60_000);
+
+  afterEach(tearDown);
+
+  it('tells a new deployment made live from a run of the one live already', async () => {
+    const dir = await deployableProject(PROJECT, {
+      checks: ['/', { path: '/robots.txt', expect: [200] }],
+    });
+    const { deploymentId } = buildIn(dir);
+    const outcomes: DeployOutcome[] = [];
+    const observe = (outcome: DeployOutcome): void => {
+      outcomes.push(outcome);
+    };
+
+    await expect(
+      runDeploy(deployOptions(dir), account().credentials, { ...account().io, observe }),
+    ).resolves.toBe(0);
+
+    const first = printed.findIndex((text) => text.includes(`${deploymentId} is live at`));
+
+    // Where it is, how long it took and its checks, before what the cleanup did.
+    expect(printed.slice(first + 1, first + 3)).toStrictEqual([
+      expect.stringMatching(/^ {2}took \d+ s$/u),
+      '  checks: / 200, expected below 500 — passed; /robots.txt 200, expected 200 — passed',
+    ]);
+    expect(printed.findIndex((text) => text.startsWith('upwind: kept'))).toBeGreaterThan(first);
+
+    await expect(
+      runDeploy(deployOptions(dir), account().credentials, { ...account().io, observe }),
+    ).resolves.toBe(0);
+
+    expect(outcomes.map((outcome) => outcome.kind)).toStrictEqual(['live', 'already-live']);
+    expect(outcomes[0]?.kind === 'live' && outcomes[0].url.startsWith('https://shop-edge.')).toBe(
+      true,
+    );
+    expect(outcomes[0]).toMatchObject({
+      deploymentId,
+      checks: [
+        { path: '/', ok: true },
+        { path: '/robots.txt', expect: [200], status: 200, ok: true },
+      ],
+    });
+    expect(printed.some((text) => text.endsWith(': no new deployment was made'))).toBe(true);
   });
 });
 

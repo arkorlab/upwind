@@ -452,6 +452,19 @@ account, and says what a deploy would make there, changing nothing.
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
   with no secret among its secrets is warned of, since its auth configuration may name one itself;
   so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
+- **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` for a
+  deploy that reaches the account, an adapter missing or of another version, settings no deploy
+  could use, a secret `deploy.secrets` names that nothing sets. Each is said with how to fix it and
+  what to run again; the token is never asked for or printed. `--dry-run` and `--build-only` need no
+  token, and say the account was not read.
+- **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,
+  the five Workers every deployment shares, what this deploy creates, the deployments kept to roll
+  back to, and the most the project holds at a switch — estimates where the account was not read.
+- **The result leads with the URL, the time it took and each check**, then what the cleanup did,
+  and tells apart a new deployment live, one live already, one not switched to, and one switched to
+  and not confirmed (exit `3`). `deploy.checks` takes `{ path, expect: [200] }` beside a path, for a
+  path meant to answer with one status. `--json` prints one JSON result on stdout, and a failed run
+  ends with a summary to share that holds no path, account, secret or log.
 - **The account is on Workers Paid.** Its limits are the ones held to — 500 Workers an account,
   128 variables a Worker — and a deployment of a Next.js application needs them; on Workers Free,
   Cloudflare refuses at upload what goes past its lower ones.

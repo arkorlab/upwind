@@ -30,7 +30,5 @@ export async function failedChecks(
   options: CheckOptions = {},
 ): Promise<string[]> {
   const results = await checkedPaths(site, checks, options);
-  return results.flatMap((result) =>
-    result.ok ? [] : [result.reason ?? `${result.path} failed`],
-  );
+  return results.flatMap((result) => (result.ok ? [] : [result.reason ?? `${result.path} failed`]));
 }
