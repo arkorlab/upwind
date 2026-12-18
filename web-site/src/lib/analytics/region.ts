@@ -165,19 +165,31 @@ const EXCLUDED_TIME_ZONES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The header the host serving this request writes the visitor's country in. Only that one is read:
- * every other host's is, here, a header like any other — whatever the visitor chose to send.
+ * The header the host serving this request writes the visitor's country in, told by what that host
+ * itself sets in the Functions it runs. Only that one header is read: every other host's is, here, a
+ * header like any other — whatever the visitor chose to send.
  *
- * - On Vercel, which builds this site from the same commit and sets `VERCEL` in the Functions it
- *   runs: `x-vercel-ip-country`, Vercel's own.
- * - Anywhere else, which is Arkor: `x-arkor-ip-country`. Its edge takes every `x-arkor-*` and `cf-*`
- *   header a client sent off the request, then writes this one from Cloudflare's
- *   `request.cf.country` — only when Cloudflare named a country. It hands `x-vercel-*` on as sent,
- *   so a visitor it names no country for would otherwise name their own there.
+ * - On Arkor, which sets `ARKOR_RUNTIME` in every Function on either runtime and lets no project set
+ *   it: `x-arkor-ip-country`. Its edge takes every `x-arkor-*` and `cf-*` header a client sent off
+ *   the request, then writes this one from Cloudflare's `request.cf.country` — only when Cloudflare
+ *   named a country. It hands `x-vercel-*` on as sent, so a visitor it names no country for would
+ *   otherwise name their own there.
+ * - On Vercel, which builds this site from the same commit and sets `VERCEL`:
+ *   `x-vercel-ip-country`, Vercel's own.
+ * - Anywhere else, none: no header there is one a host wrote, so no country is known.
  */
-function countryHeader(): string {
-  const vercel = process.env['VERCEL'];
-  return vercel !== undefined && vercel !== '' ? 'x-vercel-ip-country' : 'x-arkor-ip-country';
+function countryHeader(): string | undefined {
+  if (isSet(process.env['ARKOR_RUNTIME'])) {
+    return 'x-arkor-ip-country';
+  }
+  if (isSet(process.env['VERCEL'])) {
+    return 'x-vercel-ip-country';
+  }
+  return undefined;
+}
+
+function isSet(value: string | undefined): boolean {
+  return value !== undefined && value !== '';
 }
 
 /** What the host's country says about a visitor. */
@@ -185,7 +197,8 @@ export type RegionVerdict = 'measure' | 'exclude' | 'unknown';
 
 /** The visitor's country as the host observed it, or `undefined` when it named none it knew. */
 export function visitorCountry(headers: Headers): string | undefined {
-  const value = headers.get(countryHeader())?.trim().toUpperCase();
+  const name = countryHeader();
+  const value = name === undefined ? undefined : headers.get(name)?.trim().toUpperCase();
   // `XX` is Cloudflare's "no country": as good as no header at all.
   if (value === undefined || value === 'XX' || !/^[A-Z][A-Z0-9]$/u.test(value)) {
     return undefined;

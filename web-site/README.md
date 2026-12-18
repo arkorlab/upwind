@@ -77,10 +77,11 @@ Everything is under `src/lib/analytics/`, started from `src/instrumentation-clie
 Switzerland. The site shows no consent banner, so a visitor whose law would require one gets no
 analytics at all: `posthog-js` is never downloaded, nothing is sent and nothing is stored. A
 visitor is measured only when two signals both say yes (`src/lib/analytics/region.ts`): the country
-the host saw for the request (`x-arkor-ip-country` on Arkor, `x-vercel-ip-country` on Vercel), asked
-once per document from `GET /wind`, and the time zone the browser reports. A request the host names
-no country for is not measured either, except under `upwind dev`. The relay asks again on every request
-it would forward, and forwards nothing on a build without the variables below.
+the host saw for the request (`x-arkor-ip-country` on Arkor, `x-vercel-ip-country` on Vercel, and
+only the serving host's own), asked once per document from `GET /wind`, and the time zone the browser
+reports. A request the host names no country for is not measured either, nor one served anywhere
+else, except under `upwind dev`. The relay asks again on every request it would forward, and
+forwards nothing on a build without the variables below.
 
 **Unset, it measures nothing.** It needs two variables at build time — `NEXT_PUBLIC_*` values are
 written into the code by `next build` — on the host that serves `www.stayingupwind.com`, which is

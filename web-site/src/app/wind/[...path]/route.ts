@@ -19,8 +19,8 @@ import { verdictAllows, verdictForCountry, visitorCountry } from '@/lib/analytic
  *   the path and query as the SDK wrote them — trailing slash included, since `/e/` and `/flags/`
  *   are PostHog's paths and `next.config.ts` keeps Next.js from redirecting them.
  * - Forwarded: the body, up to 8 MiB (`BODY_LIMIT`); `Content-Type`, `Content-Encoding`,
- *   `User-Agent`, every `PostHog-*` header, and an `Authorization` that carries a PostHog key. Not
- *   forwarded: cookies, or anything else.
+ *   `User-Agent`, every `PostHog-*` header, and an `Authorization` that carries this site's own
+ *   project token (`AUTHORIZATION`). Not forwarded: cookies, another key, or anything else.
  * - `X-Forwarded-For` is the visitor's address, so PostHog places the visitor and not this server.
  * - Answered: PostHog's status, body, `Content-Type`, `Retry-After` and caching headers. A body
  *   `fetch` has already decoded goes out without the `Content-Encoding` it no longer has.
@@ -45,8 +45,13 @@ const RETURNED_RESPONSE_HEADERS = [
   'retry-after',
 ];
 
-/** A PostHog key: a project token, a project secret key, or a personal API key. */
-const POSTHOG_AUTHORIZATION = /^Bearer ph[csx]_/u;
+/**
+ * The one `Authorization` forwarded: this site's project token, the key its own SDK holds and the
+ * one PostHog's capture protocol sends as a bearer (`@posthog/core`, `capture-v1`). `posthog-js`
+ * sends none today. Any other key — another project's, a project secret key, a personal API key —
+ * is a request this site's integration never makes, and the relay does not lend it the way.
+ */
+const AUTHORIZATION = `Bearer ${POSTHOG_TOKEN}`;
 
 const NOT_STORED = 'private, no-store';
 
@@ -124,7 +129,7 @@ function forwardedHeaders(incoming: Headers): Headers {
     }
   }
   const authorization = incoming.get('authorization');
-  if (authorization !== null && POSTHOG_AUTHORIZATION.test(authorization)) {
+  if (POSTHOG_TOKEN !== '' && authorization === AUTHORIZATION) {
     headers.set('authorization', authorization);
   }
   // The first address is the client's: each proxy on the way appends its own after it.
