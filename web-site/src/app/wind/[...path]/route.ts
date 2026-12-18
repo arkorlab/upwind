@@ -19,7 +19,8 @@ import { verdictAllows, verdictForCountry, visitorCountry } from '@/lib/analytic
  *   the path and query as the SDK wrote them — trailing slash included, since `/e/` and `/flags/`
  *   are PostHog's paths and `next.config.ts` keeps Next.js from redirecting them.
  * - Forwarded: the body, up to 8 MiB (`BODY_LIMIT`), and no more than 32 MiB of bodies held at once
- *   across requests (`BUFFERED_LIMIT`); `Content-Type`, `Content-Encoding`,
+ *   across requests (`BUFFERED_LIMIT`), arriving within 10 seconds (`UPLOAD_DEADLINE_MS`);
+ *   `Content-Type`, `Content-Encoding`,
  *   `User-Agent`, every `PostHog-*` header, and an `Authorization` that carries this site's own
  *   project token (`AUTHORIZATION`). Not forwarded: cookies, another key, or anything else.
  * - `X-Forwarded-For` is the visitor's address, so PostHog places the visitor and not this server.
@@ -73,8 +74,34 @@ const BODY_LIMIT = 8 * 1024 * 1024;
  */
 const BUFFERED_LIMIT = 32 * 1024 * 1024;
 
-/** What a body that does not say its length is first given, grown as it arrives. */
+/**
+ * What a body is first given, then doubled as it arrives, up to the length it declared: what a
+ * request holds of `BUFFERED_LIMIT` follows what it has sent, not what it says it will send.
+ */
 const FIRST_CAPACITY = 64 * 1024;
+
+/**
+ * How long a body has to arrive, from the relay's first read of it. `posthog-js` sends kilobytes,
+ * and a recording's megabyte, in well under this; a client that has not finished by then is let go,
+ * with what it holds of `BUFFERED_LIMIT`.
+ */
+const UPLOAD_DEADLINE_MS = 10_000;
+
+/** The next chunk of a body, or `timeout` if the deadline (`Date.now()` milliseconds) comes first. */
+async function readBefore(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  deadline: number,
+): Promise<ReadableStreamReadResult<Uint8Array> | 'timeout'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, deadline - Date.now()), 'timeout');
+  });
+  try {
+    return await Promise.race([reader.read(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Body bytes held now, across this Function's requests (`BUFFERED_LIMIT`). */
 let buffered = 0;
@@ -107,15 +134,16 @@ function declaredLength(value: string | null): number | undefined {
 }
 
 /**
- * The body, read into one buffer — sized to the declared length, or grown as a body without one
- * (`Transfer-Encoding: chunked`) arrives — that `reservation` holds a share of `BUFFERED_LIMIT`
- * for. `too-large` past `BODY_LIMIT`: a declared length past it is refused unread, and a read
- * stops at the first byte over. `busy` when the Function already holds as much as it may.
+ * The body, read into one buffer that grows as it arrives (`FIRST_CAPACITY`), never past the length
+ * it declared, and that `reservation` holds a share of `BUFFERED_LIMIT` for. `too-large` past
+ * `BODY_LIMIT`: a declared length past it is refused unread, and a read stops at the first byte
+ * over. `busy` when the Function already holds as much as it may. `timeout` when the body has not
+ * arrived by `UPLOAD_DEADLINE_MS`.
  */
 async function boundedBody(
   request: Request,
   reservation: Reservation,
-): Promise<Uint8Array<ArrayBuffer> | 'too-large' | 'busy'> {
+): Promise<Uint8Array<ArrayBuffer> | 'too-large' | 'busy' | 'timeout'> {
   const declared = declaredLength(request.headers.get('content-length'));
   if (declared !== undefined && declared > BODY_LIMIT) {
     return 'too-large';
@@ -124,23 +152,27 @@ async function boundedBody(
     return new Uint8Array(0);
   }
   const reader = request.body.getReader();
+  const deadline = Date.now() + UPLOAD_DEADLINE_MS;
   let buffer = new Uint8Array(0);
   let size = 0;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
+    const read = await readBefore(reader, deadline);
+    if (read === 'timeout') {
+      // Not awaited: a client that has stopped sending need not answer a cancel either.
+      reader.cancel().catch(() => undefined);
+      return 'timeout';
+    }
+    if (read.done) {
       return buffer.subarray(0, size);
     }
-    const needed = size + value.byteLength;
+    const needed = size + read.value.byteLength;
     if (needed > BODY_LIMIT) {
       await reader.cancel();
       return 'too-large';
     }
     if (needed > buffer.byteLength) {
-      const capacity =
-        declared !== undefined && needed <= declared
-          ? declared
-          : Math.min(BODY_LIMIT, Math.max(needed, buffer.byteLength * 2, FIRST_CAPACITY));
+      const ceiling = declared !== undefined && needed <= declared ? declared : BODY_LIMIT;
+      const capacity = Math.min(ceiling, Math.max(needed, buffer.byteLength * 2, FIRST_CAPACITY));
       if (!reservation.take(capacity - buffer.byteLength)) {
         await reader.cancel();
         return 'busy';
@@ -149,7 +181,7 @@ async function boundedBody(
       grown.set(buffer.subarray(0, size));
       buffer = grown;
     }
-    buffer.set(value, size);
+    buffer.set(read.value, size);
     size = needed;
   }
 }
@@ -231,6 +263,9 @@ async function relay(request: Request): Promise<Response> {
         : await boundedBody(request, reservation);
     if (body === 'too-large') {
       return new Response(null, { status: 413, headers: { 'cache-control': NOT_STORED } });
+    }
+    if (body === 'timeout') {
+      return new Response(null, { status: 408, headers: { 'cache-control': NOT_STORED } });
     }
     if (body === 'busy') {
       return new Response(null, {
