@@ -2,6 +2,9 @@
 
 import type { ReactNode } from 'react';
 
+import { currentPage, type PageProperties, track } from '@/lib/analytics/client.ts';
+import type { AnalyticsEvents } from '@/lib/analytics/events.ts';
+
 import { buttonClasses, type ButtonSize, type ButtonVariant } from './button.ts';
 import { cx } from './cx.ts';
 import { Icon } from './icon.tsx';
@@ -11,6 +14,30 @@ export interface CopyLabels {
   readonly copy: string;
   readonly copied: string;
   readonly failed: string;
+}
+
+/**
+ * What a copy is captured as, said as data: the button is rendered by server components (a code
+ * block, a prompt card), which can hand a client component values but not a function to call.
+ * `is_success` is the button's to add.
+ */
+export type CopyTracking =
+  | {
+      readonly event: 'docs:code_block_copy';
+      readonly properties: Omit<AnalyticsEvents['docs:code_block_copy'], 'is_success'>;
+    }
+  | {
+      readonly event: 'docs:prompt_copy';
+      readonly properties: Omit<AnalyticsEvents['docs:prompt_copy'], 'is_success'>;
+    };
+
+function trackCopy(tracking: CopyTracking, copied: boolean, page: PageProperties): void {
+  // One branch per event, so that each pairs a name with its own properties for the type checker.
+  if (tracking.event === 'docs:code_block_copy') {
+    track(tracking.event, { ...tracking.properties, is_success: copied }, undefined, page);
+  } else {
+    track(tracking.event, { ...tracking.properties, is_success: copied }, undefined, page);
+  }
 }
 
 /**
@@ -27,9 +54,11 @@ export function CopyButton({
   variant = 'secondary',
   size = 'sm',
   className,
+  tracking,
 }: {
   readonly value: string;
   readonly labels: CopyLabels;
+  readonly tracking?: CopyTracking;
   readonly iconOnly?: boolean;
   readonly variant?: ButtonVariant;
   readonly size?: ButtonSize;
@@ -42,7 +71,16 @@ export function CopyButton({
     <button
       type="button"
       onClick={() => {
-        copy(value);
+        // The page the copy was made on, whichever page the clipboard answers on.
+        const page = currentPage();
+        copy(
+          value,
+          tracking === undefined
+            ? undefined
+            : (copied) => {
+                trackCopy(tracking, copied, page);
+              },
+        );
       }}
       title={iconOnly ? labels.copy : undefined}
       aria-label={iconOnly ? labels.copy : undefined}

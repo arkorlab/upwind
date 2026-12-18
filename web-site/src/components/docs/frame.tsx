@@ -33,7 +33,10 @@ export function DocsHeader({
   readonly sidebar: ReactNode;
 }): ReactNode {
   return (
-    <header className="sticky top-0 z-20 border-b-ui border-line bg-bg/95 backdrop-blur supports-backdrop-filter:bg-bg/80">
+    <header
+      data-track-placement="docs_header"
+      className="sticky top-0 z-20 border-b-ui border-line bg-bg/95 backdrop-blur supports-backdrop-filter:bg-bg/80"
+    >
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:absolute focus:m-3 focus:rounded-ui focus:bg-bg focus:px-3 focus:py-2 focus:text-ui-label"
@@ -104,7 +107,7 @@ export function Breadcrumbs({
   readonly label: string;
 }): ReactNode {
   return (
-    <nav aria-label={label} className="mb-ui-stack">
+    <nav aria-label={label} data-track-placement="breadcrumbs" className="mb-ui-stack">
       <ol className="flex flex-wrap items-center gap-1 text-ui-caption text-muted">
         {crumbs.map((crumb, index) => (
           <li key={`${crumb.label}-${index}`} className="flex items-center gap-1">
@@ -143,6 +146,7 @@ export function Pager({
   return (
     <nav
       aria-label={`${labels.previous} / ${labels.next}`}
+      data-track-placement="pager"
       className="mt-ui-section grid gap-ui-stack sm:grid-cols-2"
     >
       {previous === undefined ? (
@@ -178,7 +182,7 @@ export function DocsFooter({
 }): ReactNode {
   const link = 'hover:text-fg';
   return (
-    <footer className="mt-auto border-t-ui border-line">
+    <footer data-track-placement="docs_footer" className="mt-auto border-t-ui border-line">
       <div
         className={`${FRAME} flex flex-wrap items-center justify-between gap-ui-stack py-ui-section text-ui-caption text-muted`}
       >
