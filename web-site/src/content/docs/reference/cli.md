@@ -27,6 +27,7 @@ Run it through a package script (`"dev": "upwind dev"`) or with your package man
 ## Synopsis
 
 ```console nocopy
+upwind migrate [directory] [--dry-run | --apply] [--json]
 upwind dev [directory]
 upwind build [directory]
 upwind start [directory]
@@ -53,6 +54,22 @@ upwind destroy [directory] --yes
 | `upwind <unknown>`              | :badge[Next release]{tone="next"} ``upwind: `deplyo` is not an upwind command. Did you mean `upwind deploy`?``, that command's usage line and where its help is, on stderr. A word close to no command is not repeated back. | `1`  |
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                             | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                                                                               | `1`  |
+
+## `upwind migrate` :badge[Next release]{tone="next"}
+
+Reads an existing Next.js app, prints a diagnosis and the change to each file it would make, and writes them only when told to. `upwind init` is the same command. To start a new app, use [`create-upwind`](/docs/reference/create-upwind).
+
+```console nocopy
+upwind migrate [directory] [--dry-run | --apply] [--json]
+```
+
+| Option      | What it does                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| `--dry-run` | Reads and prints. Writes nothing, installs nothing, runs none of the app's code, reaches no account. |
+| `--apply`   | Writes the changes it prints without asking.                                                         |
+| `--json`    | One JSON report on stdout. Writes only with `--apply`.                                               |
+
+Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read, or a file that changed before it wrote. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
 ## `upwind dev`
 

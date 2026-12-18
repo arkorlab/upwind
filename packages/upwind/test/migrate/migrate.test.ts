@@ -1,0 +1,379 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { EXISTING_BINDING_KINDS } from '../../src/deploy/existing-bindings.ts';
+import { ownVersion } from '../../src/manifest.ts';
+import { parseMigrateRequest } from '../../src/migrate/args.ts';
+import { runMigrate } from '../../src/migrate/command.ts';
+import { rewriteScript } from '../../src/migrate/edits.ts';
+import { readWrangler } from '../../src/migrate/wrangler.ts';
+import {
+  COMPLEX,
+  type Fixture,
+  MONOREPO,
+  OPEN_NEXT,
+  PLAIN,
+  UNSUPPORTED,
+  VERCEL,
+  written,
+} from './fixtures.ts';
+
+/**
+ * `upwind migrate`: what it says of an app before it changes anything, what it would change and
+ * what it leaves alone, and that it writes only when told to — once, and never over a change made
+ * meanwhile.
+ */
+
+const CLI = path.join(import.meta.dirname, '../../src/cli.ts');
+
+function read(dir: string, file: string): string {
+  return readFileSync(path.join(dir, file), 'utf8');
+}
+
+/** Every file of the fixture as the directory holds it now. */
+function snapshot(dir: string, fixture: Fixture): Record<string, string> {
+  return Object.fromEntries(Object.keys(fixture).map((file) => [file, read(dir, file)]));
+}
+
+const options = (dir: string, more: { dryRun?: boolean; apply?: boolean; json?: boolean } = {}) => {
+  return {
+    projectDir: dir,
+    dryRun: more.dryRun ?? false,
+    apply: more.apply ?? false,
+    json: more.json ?? false,
+  };
+};
+
+describe('`upwind migrate`', () => {
+  let said: string[];
+  const keep = (text: string): void => {
+    said.push(text);
+  };
+
+  beforeEach(() => {
+    said = [];
+    vi.spyOn(console, 'log').mockImplementation(keep);
+    vi.spyOn(console, 'error').mockImplementation(keep);
+    vi.spyOn(console, 'warn').mockImplementation(keep);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads an app and says what it would change, writing nothing on a dry run', async () => {
+    const dir = written(PLAIN);
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(snapshot(dir, PLAIN)).toStrictEqual(PLAIN);
+    expect(
+      [
+        'package manager: pnpm (packageManager)',
+        'Next.js 16.5.3',
+        'scripts.dev: next dev --port 4000 → upwind dev --port 4000',
+        `+     "upwind": "${String(await ownVersion())}",`,
+        '-     "dev": "next dev --port 4000",',
+        '+     "dev": "upwind dev --port 4000",',
+        'upwind: a dry run: nothing was written',
+      ].filter((line) => !out.includes(line)),
+    ).toStrictEqual([]);
+  });
+
+  it('writes only the files it named, keeping the rest of each as it was, with --apply', async () => {
+    const dir = written(PLAIN);
+    const version = String(await ownVersion());
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const manifest = JSON.parse(read(dir, 'package.json')) as Record<
+      string,
+      Record<string, string>
+    >;
+
+    expect({
+      scripts: manifest['scripts'],
+      dev: manifest['devDependencies'],
+      files: manifest['files'],
+    }).toStrictEqual({
+      scripts: {
+        dev: 'upwind dev --port 4000',
+        build: 'upwind build',
+        start: 'next start',
+        lint: 'eslint',
+      },
+      dev: { typescript: '^6.0.3', upwind: version, '@stayingupwind/adapter': version },
+      files: ['app'],
+    });
+    expect(read(dir, 'next.config.ts')).toBe(
+      `import { createRequire } from 'node:module';\n${String(PLAIN['next.config.ts']).replace(
+        'const nextConfig: NextConfig = {\n',
+        "const nextConfig: NextConfig = {\n  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),\n",
+      )}`,
+    );
+    expect(read(dir, '.gitignore')).toContain('/.arkor/');
+    expect(read(dir, 'app/page.tsx')).toBe(PLAIN['app/page.tsx']);
+  });
+
+  it('changes nothing more when run again on what it wrote', async () => {
+    const dir = written(PLAIN);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const after = snapshot(dir, PLAIN);
+    said = [];
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+    expect(snapshot(dir, PLAIN)).toStrictEqual(after);
+    expect(said).toContain('changes: none — the files are as upwind needs them');
+  });
+
+  it('asks before writing at a terminal, and writes nothing for anything but yes', async () => {
+    for (const reply of ['', 'n', 'N', 'whatever', 'yes please']) {
+      const dir = written(PLAIN);
+
+      await expect(runMigrate(options(dir), { ask: () => Promise.resolve(reply) })).resolves.toBe(
+        0,
+      );
+      expect(snapshot(dir, PLAIN)).toStrictEqual(PLAIN);
+    }
+    const dir = written(PLAIN);
+
+    await expect(runMigrate(options(dir), { ask: () => Promise.resolve('y') })).resolves.toBe(0);
+    expect(read(dir, 'package.json')).toContain('"upwind dev --port 4000"');
+  });
+
+  it('writes nothing where a file changed between the question and the answer', async () => {
+    const dir = written(PLAIN);
+    const ask = (): Promise<string> => {
+      writeFileSync(path.join(dir, 'next.config.ts'), '// edited meanwhile\nexport default {};\n');
+      return Promise.resolve('y');
+    };
+
+    await expect(runMigrate(options(dir), { ask })).resolves.toBe(1);
+    expect(read(dir, 'package.json')).toBe(PLAIN['package.json']);
+    expect(read(dir, 'next.config.ts')).toBe('// edited meanwhile\nexport default {};\n');
+    expect(said.join('\n')).toContain(
+      'next.config.ts changed since it was read, so nothing was written',
+    );
+  });
+
+  it('says what it wrote and leaves the rest where a write fails part way, and finishes on a run again', async () => {
+    const dir = written(PLAIN);
+    // `.gitignore` is written last; a directory where it should be cannot be replaced by a file.
+    const blocked = path.join(dir, '.gitignore');
+    rmSync(blocked);
+    mkdirSync(path.join(blocked, 'in-the-way'), { recursive: true });
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
+    expect(said.join('\n')).toContain(
+      '; written: package.json, next.config.ts, and the rest is as it was',
+    );
+    expect(said.join('\n')).toContain('upwind: .gitignore could not be written (');
+    expect(read(dir, 'app/page.tsx')).toBe(PLAIN['app/page.tsx']);
+
+    rmSync(blocked, { recursive: true });
+    said = [];
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain('upwind: wrote .gitignore');
+    expect(read(dir, '.gitignore')).toContain('/.arkor/');
+  });
+
+  it('keeps Vercel building: vercel.json and next.config untouched, the build script upwind’s', async () => {
+    const dir = written(VERCEL);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(read(dir, 'vercel.json')).toBe(VERCEL['vercel.json']);
+    expect(read(dir, 'next.config.ts')).toBe(VERCEL['next.config.ts']);
+    expect(read(dir, 'package.json')).toContain('"build": "upwind build"');
+    expect(out).toContain('vercel.json, with 2 cron jobs, kept as it is');
+    expect(out).toContain('package manager: npm (package-lock.json)');
+    expect(out).toContain('npx upwind preview --check');
+  });
+
+  it('sorts an OpenNext app’s Wrangler configuration by what upwind deploy can bind, and shows no value', async () => {
+    const dir = written(OPEN_NEXT);
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+    const report = await readWrangler(dir);
+    const byReadiness = (readiness: string): string[] => {
+      if (report === undefined || 'why' in report) {
+        return [];
+      }
+      return report.report.items
+        .filter((item) => item.readiness === readiness)
+        .map((item) => `${item.at} ${item.name ?? ''}`.trim());
+    };
+
+    expect({
+      ready: byReadiness('ready'),
+      manual: byReadiness('manual'),
+      unsupported: byReadiness('unsupported'),
+      notNeeded: byReadiness('not-needed'),
+    }).toStrictEqual({
+      ready: [
+        'hyperdrive[0] HYPERDRIVE',
+        'services[0] IMAGES_API',
+        'services[1] SELF',
+        'durable_objects.bindings[0] REPOS',
+        'secrets_store_secrets[0] STRIPE_KEY',
+        'images IMAGES',
+      ],
+      manual: [
+        'triggers.crons',
+        'kv_namespaces[0] CACHE',
+        'vars PUBLIC_ORIGIN',
+        'env.staging.hyperdrive[0] HYPERDRIVE',
+      ],
+      unsupported: ['durable_objects.bindings[1] SESSIONS'],
+      notNeeded: ['main', 'assets ASSETS'],
+    });
+
+    // Names and shapes, never what a value is.
+    for (const value of [
+      'hunter2',
+      '0123456789abcdef',
+      'fedcba98765',
+      'forge.example.com',
+      'abcdefabcdef',
+    ]) {
+      expect(out).not.toContain(value);
+    }
+
+    expect(out).toContain('the dev script passes `--turbopack` to `next dev`');
+    expect(out).toContain('getCloudflareContext() in app/api/repos/route.ts');
+    expect(out).toContain('bunx upwind deploy --dry-run');
+    expect(snapshot(dir, OPEN_NEXT)).toStrictEqual(OPEN_NEXT);
+  });
+
+  it('says ready only of the kinds deploy.bindings binds', async () => {
+    const report = await readWrangler(written(OPEN_NEXT));
+    const kinds =
+      report === undefined || 'why' in report
+        ? []
+        : report.report.items.flatMap((item) =>
+            item.readiness === 'ready' ? [item.binding?.['type']] : [],
+          );
+
+    expect(kinds.length).toBeGreaterThan(0);
+    expect(
+      kinds.filter((kind) => !(EXISTING_BINDING_KINDS as readonly unknown[]).includes(kind)),
+    ).toStrictEqual([]);
+  });
+
+  it('leaves a wrapped config and wrapped scripts alone, with the steps to take', async () => {
+    const dir = written(COMPLEX);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(read(dir, 'next.config.mjs')).toBe(COMPLEX['next.config.mjs']);
+    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+      scripts: { dev: 'dotenv -e .env.local -- next dev', build: 'next build --webpack' },
+    });
+    expect(out).toContain('next.config.mjs has no one object this can add to safely');
+    expect(out).toContain('the build script passes `--webpack` to `next build`');
+    expect(out).toContain('main (main): a Worker entry of your own');
+    expect(out).toContain('queues (queues): Queues are not bound by upwind deploy yet');
+    expect(out).toContain('services[0] SEARCH (service)');
+  });
+
+  it('upgrades nothing, and changes nothing, for a Next.js it does not build', async () => {
+    const dir = written(UNSUPPORTED);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
+    expect(snapshot(dir, UNSUPPORTED)).toStrictEqual(UNSUPPORTED);
+    expect(said.join('\n')).toContain(
+      'Next.js 15.3.4 is not one upwind builds (16.2 to 16.x): upgrade it yourself first',
+    );
+  });
+
+  it('leaves upwind installed from a workspace or a file as it is', async () => {
+    const dir = written({
+      ...PLAIN,
+      'package.json': `${JSON.stringify({
+        name: 'shop',
+        scripts: { dev: 'upwind dev', build: 'upwind build' },
+        dependencies: { next: '16.5.3' },
+        devDependencies: { upwind: 'workspace:*', '@stayingupwind/adapter': 'file:../adapter.tgz' },
+      })}\n`,
+    });
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+      devDependencies: { upwind: 'workspace:*', '@stayingupwind/adapter': 'file:../adapter.tgz' },
+    });
+    expect(said.join('\n')).toContain(
+      'upwind is installed from `workspace:*`, which is left as it is',
+    );
+  });
+
+  it('names the app to run it in at a workspace’s root, and works in the app', async () => {
+    const dir = written(MONOREPO);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
+    expect(snapshot(dir, MONOREPO)).toStrictEqual(MONOREPO);
+    expect(said.join('\n')).toContain('run it in the app instead: `upwind migrate apps/web`');
+
+    said = [];
+
+    const app = path.join(dir, 'apps/web');
+
+    await expect(runMigrate(options(app, { apply: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain('this app is in one rooted at ../..');
+    expect(read(dir, 'package.json')).toBe(MONOREPO['package.json']);
+  });
+});
+
+describe('a script rewritten for upwind', () => {
+  it('keeps the flags upwind takes, and leaves any other to the person', () => {
+    expect(rewriteScript('dev', 'next dev -p 4000 -H 0.0.0.0')).toStrictEqual({
+      script: 'upwind dev -p 4000 -H 0.0.0.0',
+    });
+    expect(rewriteScript('dev', 'next dev --port=4000 site')).toStrictEqual({
+      script: 'upwind dev --port=4000 site',
+    });
+    expect(rewriteScript('build', 'next build')).toStrictEqual({ script: 'upwind build' });
+    expect(rewriteScript('dev', 'upwind dev')).toStrictEqual({ script: 'upwind dev' });
+
+    for (const script of [
+      'next dev --experimental-https',
+      'NODE_OPTIONS=x next dev',
+      'next dev && x',
+    ]) {
+      expect(rewriteScript('dev', script)).toHaveProperty('manual');
+    }
+  });
+});
+
+describe('`upwind migrate` on the command line', () => {
+  it('prints one JSON report and writes nothing without --apply; `init` is the same command', () => {
+    const dir = written(PLAIN);
+    const result = spawnSync(process.execPath, [CLI, 'init', dir, '--json'], {
+      encoding: 'utf8',
+      env: { ...process.env, UPWIND_TELEMETRY_DISABLED: '1' },
+    });
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+
+    expect(result.status).toBe(0);
+    expect(parsed).toMatchObject({ command: 'init', ok: true, applied: false });
+    expect(parsed['changes']).toHaveLength(3);
+    expect(snapshot(dir, PLAIN)).toStrictEqual(PLAIN);
+  });
+
+  it('refuses --dry-run and --apply together', () => {
+    expect(() => parseMigrateRequest(['--dry-run', '--apply'])).toThrow(/give one/u);
+  });
+});

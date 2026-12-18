@@ -38,6 +38,32 @@ const SHORT_WORD = 4;
 
 /** Every command's help, by its name. */
 export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
+  migrate: {
+    summary: 'Make an existing Next.js app ready for upwind, saying first what it would change',
+    usage: [
+      'upwind migrate [directory] [--dry-run | --apply] [--json]',
+      'upwind init — the same command',
+    ],
+    examples: [
+      [
+        'npx upwind@latest migrate',
+        'Diagnose the app here, show the changes, and ask before writing',
+      ],
+      ['upwind migrate --dry-run', 'Diagnose and show the changes; write nothing'],
+      ['upwind migrate --apply', 'Write the changes without asking, as a script would'],
+    ],
+    options: [
+      ['--dry-run', 'Read and say; write nothing, install nothing, run nothing of the project'],
+      ['--apply', 'Write the changes it shows, without asking'],
+      ['--json', 'Print one JSON report on stdout; writes only with --apply'],
+      HELP_OPTION,
+    ],
+    notes: [
+      DIRECTORY_NOTE,
+      'It changes package.json (upwind and @stayingupwind/adapter, the dev and build scripts), next.config and .gitignore — nothing else.',
+      'New apps start with create-upwind instead: pnpm create upwind.',
+    ],
+  },
   dev: {
     summary: "Run the project's own Next.js development server behind upwind",
     usage: ['upwind dev [directory] [-p <port>] [-H <host>] [--remote-ai]'],
@@ -202,7 +228,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 };
 
 /** Every command `suggestCommand` may name, beside those with help of their own. */
-const OTHER_COMMANDS: readonly string[] = ['telemetry'];
+const OTHER_COMMANDS: readonly string[] = ['init', 'telemetry'];
 
 function table(rows: readonly (readonly [string, string])[]): string[] {
   const width = Math.max(...rows.map(([left]) => left.length));

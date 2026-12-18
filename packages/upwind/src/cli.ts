@@ -33,6 +33,7 @@ const VERSION_FLAGS: ReadonlySet<string> = new Set(['--version', '-v']);
 const USAGE = `upwind — the front door of a Next.js application
 
 Usage
+  upwind migrate [directory] [--dry-run | --apply]
   upwind dev [directory]
   upwind build [directory]
   upwind start [directory]
@@ -69,6 +70,10 @@ Options
   -v, --version          Print upwind's version
   -h, --help             Print this
       --                 Everything after this is the directory, even \`--help\`
+
+\`upwind migrate\` (or \`upwind init\`) reads an existing Next.js app, says what upwind can run as
+it is, what is left to you and what is not supported, and shows the changes it would make to
+package.json, next.config and .gitignore. It writes them only with --apply, or once you say yes.
 
 \`upwind dev\` runs the project's own Next.js development server behind upwind, and answers
 /__upwind itself: a request for that prefix is never handed to Next.js.
@@ -224,6 +229,29 @@ async function preview(rest: readonly string[]): Promise<void> {
   // Ended rather than returned from: a stack let go may still hold a socket or a timer of its own
   // for a moment, and nothing is waiting on it. Miniflare's exit hook stops its runtime as it ends.
   process.exit(exitCode);
+}
+
+/**
+ * `upwind migrate`, or `upwind init`: one command under two names. It reads the project's files and
+ * runs none of its code, so the credentials are taken out of the environment all the same.
+ */
+async function migrate(command: string, rest: readonly string[]): Promise<void> {
+  const { takeCredentials } = await import('./deploy/credentials.ts');
+  takeCredentials();
+  const { parseMigrateRequest } = await import('./migrate/args.ts');
+  const request = orFail(command, () => parseMigrateRequest(rest));
+  if (request.answer !== undefined) {
+    await answer(request.answer, 'migrate');
+    return;
+  }
+  const { options } = request;
+  if (options.json) {
+    startJsonOutput(command);
+  }
+  noteProject(options.projectDir);
+  note({ dry_run: options.dryRun, apply: options.apply });
+  const { runMigrate } = await import('./migrate/command.ts');
+  await concluded(command, await runMigrate(options));
 }
 
 /**
@@ -393,7 +421,9 @@ const COMMANDS: ReadonlySet<string> = new Set([
   'deployments',
   'destroy',
   'dev',
+  'init',
   'inspect',
+  'migrate',
   'preview',
   'rollback',
   'start',
@@ -454,6 +484,10 @@ async function main(): Promise<void> {
   }
   if (command === 'inspect') {
     await inspect(rest);
+    return;
+  }
+  if (command === 'migrate' || command === 'init') {
+    await migrate(command, rest);
     return;
   }
   if (command === 'deploy') {

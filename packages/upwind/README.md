@@ -608,6 +608,7 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 ## Options
 
 ```
+upwind migrate [directory] [--dry-run | --apply] [--json]
 upwind dev [directory]
 upwind build [directory]
 upwind start [directory]
@@ -644,6 +645,11 @@ upwind telemetry [status|enable|disable]
   -h, --help             Print the usage
       --                 Everything after this is the directory, even `--help`
 ```
+
+`upwind migrate` (or `upwind init`) brings an existing Next.js app: it says what it found — the
+Node.js, Next.js, package manager, workspace, scripts, and what Vercel, OpenNext and Wrangler
+configure, each part ready, manual, unsupported or not needed — and the change it would make to
+each file, and writes them only with `--apply` or once you answer yes. `--dry-run` writes nothing.
 
 `upwind <command> --help` prints that command's own help — what it is for, the ways it is most often
 run, and its options alone. A mistyped command or option is answered with the one likeliest meant

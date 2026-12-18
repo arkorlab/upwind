@@ -119,6 +119,26 @@ function inspectOnce(dir: string): void {
   }
 }
 
+/**
+ * `upwind migrate --dry-run` of the installed project, as the packed command runs it: one JSON object
+ * on stdout, nothing written. What it reads a Wrangler configuration with has to load from `dist/`.
+ */
+function migrateDryRun(dir: string): void {
+  const result = spawnSync(process.execPath, [cliOf(dir), 'migrate', dir, '--dry-run', '--json'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: process.env,
+    timeout: START_MS,
+  });
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+  process.stderr.write(result.stderr);
+  assert.equal(result.status, 0, `upwind migrate --dry-run exited ${String(result.status)}`);
+  const report = JSON.parse(result.stdout) as { readonly applied?: boolean };
+  assert.equal(report.applied, false, 'upwind migrate --dry-run wrote nothing');
+}
+
 /** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
 async function serveAndStop(dir: string): Promise<void> {
   // The CLI itself, not a launcher before it, so that the signal reaches the process that serves.
@@ -217,6 +237,8 @@ async function main(): Promise<void> {
   checkOnce(dir);
   say('inspecting /');
   inspectOnce(dir);
+  say('migrating, as a dry run');
+  migrateDryRun(dir);
   say('serving it');
   await serveAndStop(dir);
 }
