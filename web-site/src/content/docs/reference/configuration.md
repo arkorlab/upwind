@@ -43,7 +43,7 @@ export default async () => ({
 
 ### Type checking the file
 
-There is no type to check the file against from npm. The adapter's source defines `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block), but the published package ships no declarations for its `.` entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` fails with `TS7016` (no declaration file).
+There is no type to check the file against from npm in 0.6.0. The adapter's source defines `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block), but the 0.6.0 package ships no declarations for its `.` entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` fails with `TS7016` (no declaration file). :badge[Next release]{tone="next"} The main entry declares both.
 
 Write a plain exported object, as above, or use `upwind.jsonc`. The build validates every key it reads either way, with the errors listed under [Validation errors](#validation-errors), so a mistake fails the build rather than the deployment.
 

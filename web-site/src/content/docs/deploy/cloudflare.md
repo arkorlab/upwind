@@ -169,7 +169,7 @@ Rules for the values:
 A config file that does not match prints `@stayingupwind/adapter: <file>: <where>: <what>` and stops the run.
 
 :::note[About the `UpwindConfig` type]
-The adapter declares an `UpwindConfig` type for this file, but it resolves only where the adapter resolves to its TypeScript sources, as in the Upwind workspace. The published adapter has no declarations for it, so the examples here export a plain object.
+The adapter declares an `UpwindConfig` type for this file, but in 0.6.0 it resolves only where the adapter resolves to its TypeScript sources, as in the Upwind workspace. The 0.6.0 adapter has no declarations for it, so the examples here export a plain object. :badge[Next release]{tone="next"} The next release ships them.
 :::
 
 ## What a deploy makes
