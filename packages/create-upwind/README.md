@@ -128,8 +128,15 @@ Asked from something that is not a terminal (a script, a CI job, `< /dev/null`) 
 `my-upwind-app` rather than waiting for an answer that is not coming.
 
 The install runs with the package manager this was started from — `pnpm create` installs with pnpm,
-`npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise. The
-first commit comes after the install, so the lockfile is in it.
+`npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise.
+
+The Git repository is started on `main` once the files are written, before the install, and its
+first commit comes after the install, so the lockfile is in it. A repository it started is never
+removed: if the install fails, the run exits 1, says the repository has no commit yet, and prints
+the commands that finish it; if git cannot be run, or has no name and email to commit as, the app is
+still created and the run says what to run. It makes no repository where the directory already has a
+`.git` or is inside a repository, and never touches git's configuration, a remote or another
+repository.
 
 With pnpm it also writes a `pnpm-workspace.yaml` that lets esbuild run its install script and not
 workerd, the answer this repository gives itself: pnpm 11 and later refuse to finish an install

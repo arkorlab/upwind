@@ -4,7 +4,14 @@ import { activeTelemetry, note } from '@stayingupwind/telemetry';
 
 import { refreshAgentRules, writeAgentRules } from './agents.ts';
 import type { CreateRequest } from './args.ts';
-import { initRepository } from './git.ts';
+import {
+  commitAll,
+  type CommitResult,
+  describeGit,
+  FIRST_COMMIT,
+  initRepository,
+  type InitResult,
+} from './git.ts';
 import { writeManifest } from './manifest.ts';
 import { nameProblem } from './name.ts';
 import {
@@ -29,11 +36,13 @@ import { conflictsIn, copyTemplate, retellReadme } from './template.ts';
  * before anything is written — a name npm would not take, a directory with something in it — so a
  * run either leaves an application or leaves nothing.
  *
- * The install comes before the first commit so the lockfile is in it: the point of a lockfile is the
- * install somebody else does from it, and one that arrives a commit late is one that arrives after
- * the first person cloned it. The agent rules are between the two for the same reason and the other
- * way round — written from what this release knows, corrected by the Next.js that actually arrived,
- * and only then committed.
+ * The repository is started once the files are written, before the install, so that an install
+ * that fails leaves a repository to commit to rather than none (`git.ts`). The first commit comes
+ * after the install so the lockfile is in it: the point of a lockfile is the install somebody else
+ * does from it, and one that arrives a commit late is one that arrives after the first person
+ * cloned it. The agent rules are between the two for the same reason and the other way round —
+ * written from what this release knows, corrected by the Next.js that actually arrived, and only
+ * then committed.
  */
 
 const DEFAULT_DIRECTORY = 'my-upwind-app';
@@ -65,24 +74,40 @@ export function directoryCommand(
   return `cd ${word}`;
 }
 
-function printNextSteps(options: {
-  readonly target: string;
-  readonly manager: PackageManager;
-  readonly committed: boolean;
-  readonly installed: boolean;
-}): void {
-  const { manager, target } = options;
+/** The line that takes a developer into the application, where it is not where they are. */
+function printDirectory(target: string): void {
   const where = path.relative(process.cwd(), target);
-  const dev = runCommand(manager, 'dev');
-  console.log('');
-  console.log(
-    `Created ${path.basename(target)}${options.committed ? ' with a first commit' : ''}.`,
-  );
-  console.log('');
   if (where !== '') {
     if (process.platform === 'win32') console.log('  # PowerShell');
     console.log(`  ${directoryCommand(where)}`);
   }
+}
+
+function printGit(init: InitResult, commit: CommitResult): void {
+  const lines = describeGit(init, commit);
+  if (lines.length > 0) {
+    console.log('');
+    for (const line of lines) {
+      console.log(line);
+    }
+  }
+}
+
+function printNextSteps(options: {
+  readonly target: string;
+  readonly manager: PackageManager;
+  readonly installed: boolean;
+  readonly init: InitResult;
+  readonly commit: CommitResult;
+}): void {
+  const { manager, target } = options;
+  const dev = runCommand(manager, 'dev');
+  console.log('');
+  console.log(`Created ${path.basename(target)}.`);
+  printGit(options.init, options.commit);
+  console.log('');
+  console.log('Next:');
+  printDirectory(target);
   if (!options.installed) {
     // Nothing was installed, so `dev` would be a command that is not there yet.
     console.log(`  ${manager} install`);
@@ -191,15 +216,63 @@ export async function create(request: CreateRequest): Promise<void> {
     await writeAgentRules(target);
   }
   const workspace = await preparePnpm(manager, target);
+  const init: InitResult = request.git
+    ? await initRepository(target)
+    : { kind: 'skipped', reason: 'disabled' };
+  note({ git_init: init.kind === 'initialized' ? init.kind : init.reason });
   if (request.install) {
-    await installProject(manager, target, workspace);
+    try {
+      await installProject(manager, target, workspace);
+    } catch (error) {
+      // The files and the repository stay: what is left is the install and the commit, said here.
+      note({ stage: 'install-failed' });
+      printUnfinished({ target, manager, init });
+      throw error;
+    }
     if (request.agentsMd) {
       await refreshRules(target);
     }
   }
-  const committed = request.git && (await initRepository(target));
+  const commit: CommitResult =
+    init.kind === 'initialized'
+      ? await commitAll(target)
+      : { kind: 'skipped', reason: 'no-repository' };
   // The application as it was written — its Next.js, its manager's lockfile — on what is reported.
   activeTelemetry()?.project(target);
-  note({ stage: 'created', committed });
-  printNextSteps({ target, manager, committed, installed: request.install });
+  note({
+    stage: 'created',
+    committed: commit.kind === 'committed',
+    git_commit: commit.kind === 'failed' ? commit.reason : commit.kind,
+  });
+  printNextSteps({ target, manager, installed: request.install, init, commit });
+}
+
+/**
+ * What a run whose install failed says before its error: that the files are written and what became
+ * of the repository, and the commands that finish what it did not — never that it succeeded.
+ */
+function printUnfinished(options: {
+  readonly target: string;
+  readonly manager: PackageManager;
+  readonly init: InitResult;
+}): void {
+  const { manager, target, init } = options;
+  console.error('');
+  console.error(`${path.basename(target)} was written, but the install did not finish.`);
+  const git = describeGit(init, { kind: 'skipped', reason: 'install-failed' });
+  for (const line of git) {
+    console.error(line);
+  }
+  console.error('');
+  console.error('To finish, fix what the install said above, then run:');
+  const where = path.relative(process.cwd(), target);
+  if (where !== '') {
+    console.error(`  ${directoryCommand(where)}`);
+  }
+  console.error(`  ${manager} install`);
+  if (init.kind === 'initialized') {
+    console.error(`  git add -A && git commit -m "${FIRST_COMMIT}"`);
+  }
+  console.error(`  ${runCommand(manager, 'dev')}`);
+  console.error('');
 }

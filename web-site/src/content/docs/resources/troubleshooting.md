@@ -51,15 +51,15 @@ create-upwind: `bun` could not be run; it may not be installed. The application 
 
 **Cause.** The files are written, but the package manager failed or is not on your `PATH`. The first form is the package manager's own failure — its output is just above, usually a network or registry problem. The second means the command itself could not start, typically after `--use-bun` or `--use-yarn` on a machine without it.
 
-**Fix.** Read the package manager's output, fix what it says, then run the install yourself in the new directory. Nothing else needs redoing: the application is complete, it only lacks `node_modules`. Without a `--use-*` option, `create-upwind` uses the package manager that ran it (`pnpm create`, `npm create`, `yarn create`, `bun create`), and npm when it cannot tell.
+**Fix.** Read the package manager's output, fix what it says, then run the install yourself in the new directory. Nothing else needs redoing: the application is complete, it only lacks `node_modules`. :badge[Next release]{tone="next"} The repository is already started; `create-upwind` prints the `git add -A && git commit …` that makes its first commit once the install has finished, and exits `1`. Without a `--use-*` option, `create-upwind` uses the package manager that ran it (`pnpm create`, `npm create`, `yarn create`, `bun create`), and npm when it cannot tell.
 
 ### No first commit
 
-**Symptom.** The summary says `Created my-app.` rather than `Created my-app with a first commit.`, and `create-upwind` made no repository.
+**Symptom.** :badge[Next release]{tone="next"} The summary has a `Git:` line that says no repository was made, or that the new repository has no commit yet, with the reason. On 0.6.0 it said `Created my-app.` rather than `Created my-app with a first commit.`, and gave no reason.
 
-**Cause.** `create-upwind` makes a repository only when it can do all of it — `git init`, `git add`, and the first commit. It skips that silently when the target is already inside a Git repository, or already has a `.git`; when `git` is not installed; or when the commit fails — most often because Git has no `user.name` and `user.email`. A repository whose commit failed is removed, so you are not left with an empty one. `--no-git` skips it on purpose.
+**Cause.** `create-upwind` starts the repository (`git init -b main`) right after writing the files, and makes the first commit after the install. It makes no repository when `--no-git` is given, when the target already has a `.git`, when it is inside a Git repository (which is left as it is), or when `git` cannot be run. The commit fails most often because Git has no `user.name` and `user.email`. A repository it started is never removed: on 0.6.0 a repository whose commit failed was deleted.
 
-**Fix.** Configure Git's identity (`git config --global user.name …` and `user.email …`) and run `git init`, `git add -A` and `git commit` yourself.
+**Fix.** Run the commands the `Git:` line prints, in the new directory. For a missing identity, set `user.name` and `user.email` first (`create-upwind` never changes Git's configuration itself), then run `git add -A && git commit -m "Initial commit from create-upwind"`. Without a repository, install Git and run `git init -b main` before those.
 
 ### `AGENTS.md` says Next.js could not be reached
 

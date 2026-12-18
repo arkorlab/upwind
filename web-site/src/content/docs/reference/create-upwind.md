@@ -179,24 +179,43 @@ See [Use with coding agents](/docs/get-started/agents).
 
    It prints `Creating <name> in <absolute path>`, copies the template, rewrites the README's commands for your package manager, writes `package.json`, and writes `AGENTS.md`.
 
-3. Install
+3. Start the Git repository
+
+   :badge[Next release]{tone="next"} With `--git` (the default) it runs `git init -b main` (`git init` and `git symbolic-ref HEAD refs/heads/main` on a git older than 2.28). It skips this when the target already has a `.git` or is inside a git work tree, and leaves that repository as it is. It removes `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the other variables that would point git at another repository from git's environment. On 0.6.0 the repository was started after the install.
+
+4. Install
 
    It runs `<pm> install` in the new directory with output shown, unless you passed `--skip-install`. Then it refreshes `AGENTS.md` from the installed Next.js.
 
-4. Make the first commit
+5. Make the first commit
 
-   With `--git` (the default) it runs `git init -b main`, `git add -A` and `git commit -m "Initial commit from create-upwind"`. It skips this when the target already has a `.git` or is inside a git work tree. A failure is never fatal: the half-made `.git` is removed, and the closing `Created …` line leaves out `with a first commit`.
+   It runs `git add -A` and `git commit -m "Initial commit from create-upwind"`, so the lockfile is in the first commit. With `--skip-install` it commits the written files.
 
-5. Print the next steps
+6. Print the result and the next steps
 
-   It prints what to run next.
+   It says what became of the repository and of its first commit, each on its own, with the reason and the commands to finish where either was not made.
 :::
+
+:badge[Next release]{tone="next"} **The repository is never removed.** A failure of the install, `git add` or `git commit` leaves it in place: on 0.6.0 a half-made `.git` was removed. Git failures are never fatal. create-upwind never changes git's configuration (global or the repository's), adds no remote and pushes nothing.
+
+| Git outcome                       | What it prints                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Repository and first commit       | `Git: a new repository on main, with a first commit.`                                                                |
+| `--no-git`                        | `Git: no repository was made (--no-git).`                                                                            |
+| The target has a `.git`           | `Git: the directory already has a .git, which was left as it is.`                                                    |
+| The target is inside a repository | `Git: the directory is inside a repository, which was left as it is.`                                                |
+| git cannot be run                 | `Git: no repository was made: git could not be run.` and the `git init -b main && git add -A && git commit …` to run |
+| git has no name and email         | `Git: a new repository on main, with no commit yet: git has no name and email to commit as.` and how to set them     |
+| `git add` or `git commit` failed  | ``Git: a new repository on main, with no commit yet: `git commit` failed.`` and the command to commit                |
 
 ## What it prints at the end
 
 ```console nocopy
-Created my-app with a first commit.
+Created my-app.
 
+Git: a new repository on main, with a first commit.
+
+Next:
   cd my-app
   pnpm dev
 
@@ -204,7 +223,6 @@ Created my-app with a first commit.
 upwind itself. `pnpm build` writes the deployment bundle under .arkor/.
 ```
 
-- `with a first commit` appears only if the commit was made.
 - The `cd` line is left out when the app is in the current directory. A path that a shell would split is quoted, and a path starting with `-` is written as `./-…`.
 - On Windows, it prints `# PowerShell` and `Set-Location -LiteralPath '<path>'` instead of `cd`.
 - With `--skip-install`, a `<pm> install` line comes before the dev command.
@@ -216,7 +234,9 @@ upwind itself. `pnpm build` writes the deployment bundle under .arkor/.
 | `0`  | The application was created, or `--help`/`--version`.                                                                           |
 | `1`  | An option was malformed (`create-upwind: <message>` and the usage text), or any later step failed (`create-upwind: <message>`). |
 
-Install failures leave the written application in place:
+:badge[Next release]{tone="next"} An install failure is not reported as success. The run prints, on stderr, that the application was written but the install did not finish, what became of the repository (started, with no commit yet), and the commands that finish it: `<pm> install`, then `git add -A && git commit -m "Initial commit from create-upwind"`, then the dev command. It then prints the error and exits `1`.
+
+Install failures leave the written application, and the repository, in place:
 
 - ``create-upwind: `pnpm` could not be run; it may not be installed. The application is written; run `pnpm install` in it once you know why.``
 - ``create-upwind: `pnpm install` failed. The application is written; run `pnpm install` in it once you know why.``
