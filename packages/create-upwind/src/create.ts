@@ -1,5 +1,7 @@
 import path from 'node:path';
 
+import { activeTelemetry, note } from '@stayingupwind/telemetry';
+
 import { refreshAgentRules, writeAgentRules } from './agents.ts';
 import type { CreateRequest } from './args.ts';
 import { initRepository } from './git.ts';
@@ -11,6 +13,12 @@ import {
   type PackageManager,
   runCommand,
 } from './package-manager.ts';
+import {
+  ALLOW_BUILDS_HINT,
+  enclosingWorkspace,
+  workspaceSettings,
+  writePnpmSettings,
+} from './pnpm.ts';
 import { askDirectory } from './prompt.ts';
 import { conflictsIn, copyTemplate, retellReadme } from './template.ts';
 
@@ -89,19 +97,92 @@ function printNextSteps(options: {
   );
 }
 
+/**
+ * pnpm's settings, so that its install runs (`pnpm.ts`) — except inside a pnpm workspace, whose own
+ * settings govern the install and are not this program's to write. The workspace, where there is one.
+ */
+async function preparePnpm(manager: PackageManager, target: string): Promise<string | undefined> {
+  if (manager !== 'pnpm') {
+    return undefined;
+  }
+  const workspace = await enclosingWorkspace(target);
+  if (workspace === undefined) {
+    await writePnpmSettings(target);
+  }
+  note({ in_pnpm_workspace: workspace !== undefined });
+  return workspace;
+}
+
+async function installProject(
+  manager: PackageManager,
+  target: string,
+  workspace: string | undefined,
+): Promise<void> {
+  console.log('');
+  note({ stage: 'installing' });
+  const installStartedAt = Date.now();
+  try {
+    await install(manager, target);
+  } catch (error) {
+    if (workspace === undefined || !(error instanceof Error)) {
+      throw error;
+    }
+    // The likeliest reason, and one the workspace's owner fixes in one line.
+    throw new Error(
+      `${error.message} If pnpm refused to run dependencies' build scripts, put ${ALLOW_BUILDS_HINT} in ${workspaceSettings(workspace)}.`,
+      { cause: error },
+    );
+  }
+  note({ install_ms: Date.now() - installStartedAt });
+}
+
+/**
+ * The Next.js that just arrived may word its agent rules differently from the one this release was
+ * built against, and from 16.5 keeps the upgrade-reminder block beside them, which this release's
+ * text does not carry. It is the one the project will run, so it writes both (`agents.ts`).
+ */
+async function refreshRules(target: string): Promise<void> {
+  const asked = await refreshAgentRules(target);
+  note({ agent_rules_refreshed: asked });
+  if (!asked) {
+    // Said rather than swallowed, because the commonest reason is a whole package manager — a Yarn
+    // Plug'n'Play install keeps its packages zipped where this process cannot read them — and a
+    // scaffolder that quietly kept its own copy of somebody else's text would be found out by a
+    // diff, months later, in a project nobody had touched.
+    console.log('');
+    console.log(
+      "AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's",
+    );
+    console.log(
+      'Next.js could not be reached to write its own. The first `upwind dev` brings it up to date.',
+    );
+  }
+}
+
 export async function create(request: CreateRequest): Promise<void> {
+  note({
+    directory_given: request.directory !== undefined,
+    install: request.install,
+    git: request.git,
+    agents_md: request.agentsMd,
+    package_manager_asked: request.packageManager,
+  });
   const directory = request.directory ?? (await askDirectory(DEFAULT_DIRECTORY));
+  note({ directory_is_default: directory === DEFAULT_DIRECTORY });
   const target = path.resolve(directory);
   const name = path.basename(target);
   const problem = nameProblem(name);
   if (problem !== undefined) {
+    note({ stage: 'refused-name' });
     throw new Error(`\`${name}\` ${problem}`);
   }
   const conflicts = await conflictsIn(target);
   if (conflicts.length > 0) {
+    note({ stage: 'conflicts', conflict_count: conflicts.length });
     refuseConflicts(target, conflicts);
   }
   const manager = request.packageManager ?? detectPackageManager();
+  note({ package_manager_used: manager, stage: 'writing' });
   console.log(`Creating ${name} in ${target}`);
   await copyTemplate(target);
   await retellReadme(target, manager);
@@ -109,30 +190,16 @@ export async function create(request: CreateRequest): Promise<void> {
   if (request.agentsMd) {
     await writeAgentRules(target);
   }
+  const workspace = await preparePnpm(manager, target);
   if (request.install) {
-    console.log('');
-    await install(manager, target);
+    await installProject(manager, target, workspace);
     if (request.agentsMd) {
-      // The Next.js that just arrived may word its agent rules differently from the one this release
-      // was built against, and from 16.5 keeps the upgrade-reminder block beside them, which this
-      // release's text does not carry. It is the one the project will run, so it writes both
-      // (`agents.ts`).
-      const asked = await refreshAgentRules(target);
-      if (!asked) {
-        // Said rather than swallowed, because the commonest reason is a whole package manager — a
-        // Yarn Plug'n'Play install keeps its packages zipped where this process cannot read them —
-        // and a scaffolder that quietly kept its own copy of somebody else's text would be found
-        // out by a diff, months later, in a project nobody had touched.
-        console.log('');
-        console.log(
-          "AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's",
-        );
-        console.log(
-          'Next.js could not be reached to write its own. The first `upwind dev` brings it up to date.',
-        );
-      }
+      await refreshRules(target);
     }
   }
   const committed = request.git && (await initRepository(target));
+  // The application as it was written — its Next.js, its manager's lockfile — on what is reported.
+  activeTelemetry()?.project(target);
+  note({ stage: 'created', committed });
   printNextSteps({ target, manager, committed, installed: request.install });
 }

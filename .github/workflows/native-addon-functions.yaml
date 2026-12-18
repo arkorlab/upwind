@@ -12,6 +12,11 @@ concurrency:
   group: native-addon-functions-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   native-function:
     name: Linux native Function artifact
@@ -20,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [24.24.0, 26.15.0]
+        node: [24.24.0, 26.15.1]
         next: ['16.4.3', '16.4.4', '16.4.5', '16.4.6', '16.5.0', '16.5.1', '16.5.2', '16.5.3']
         include:
           - next: '16.4.3'

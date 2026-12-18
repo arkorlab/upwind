@@ -24,6 +24,11 @@ concurrency:
   group: go-route-handlers-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   workerd:
     runs-on: ubuntu-latest

@@ -27,7 +27,7 @@ export function SiteHeader({
   readonly copy: Copy;
 }): ReactNode {
   return (
-    <header className="border-b border-border">
+    <header data-track-placement="header" className="border-b border-border">
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:absolute focus:m-3 focus:rounded-sm focus:bg-bg focus:px-3 focus:py-2 focus:text-sm"

@@ -699,6 +699,9 @@ class ServerTest(unittest.TestCase):
     def test_answers_control_requests_as_a_native_function_does(self) -> None:
         status, _, body = self.request("GET", "/__upwind/ready")
         self.assertEqual((status, json.loads(body)), (200, {"v": 1, "ready": True}))
+        # The server is the class's: a request of an earlier test has answered before its handler
+        # ends, so one may still be in flight. Control requests are never counted.
+        self.assertTrue(self.instance.idle(5))
         status, headers, body = self.request("GET", "/__upwind/tasks")
         self.assertEqual(
             (status, headers["cache-control"], json.loads(body)),

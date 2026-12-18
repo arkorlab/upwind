@@ -114,6 +114,9 @@ on:
 permissions: {}
 
 env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
   # The supported release a night's first run and a pull request's run test against: the one a dispatch
   # defaults to (`nextjsRef`), which moves with it. The other night's run resolves npm's canary below.
   NIGHTLY_NEXTJS_REF: 'v16.5.3'
@@ -504,7 +507,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.node == '26'
         with:
-          node-version: 26.15.0
+          node-version: 26.15.1
       - name: Note where the applications' Node.js is
         id: application-node
         if: matrix.node == '26'

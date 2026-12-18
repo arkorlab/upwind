@@ -62,6 +62,14 @@ const config: NextConfig = {
       },
     },
   },
+  /*
+   * PostHog's paths end in a slash (`/e/`, `/flags/`), and Next.js would answer each of them at
+   * `/wind/…/` with a redirect to the path without it — one more round trip for every event the
+   * analytics relay forwards (`app/wind/[...path]/route.ts`; PostHog, "Next.js rewrites reverse
+   * proxy"). Pages keep that redirect: the proxy makes it for every path it matches
+   * (`middleware.ts`, `withoutTrailingSlash`).
+   */
+  skipTrailingSlashRedirect: true,
   webpack(webpackConfig: { module: { rules: unknown[] } }) {
     webpackConfig.module.rules.push({
       test: /\.md$/u,
