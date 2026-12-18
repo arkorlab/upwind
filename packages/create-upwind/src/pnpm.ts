@@ -17,7 +17,7 @@ import path from 'node:path';
  * pnpm 9 asks of any `pnpm-workspace.yaml` before it reads the rest.
  */
 
-const FILE_NAME = 'pnpm-workspace.yaml';
+export const FILE_NAME = 'pnpm-workspace.yaml';
 
 export const PNPM_SETTINGS = `# This application is one project, not a workspace of several; pnpm reads its settings here.
 packages: []

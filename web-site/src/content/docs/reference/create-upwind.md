@@ -92,6 +92,23 @@ The package manager decides three things:
 
 npm and Bun run scripts with `run` (`npm run dev`); pnpm and Yarn use the bare name (`pnpm dev`). With npm, arguments to a script follow `--` (`npm run preview -- --check`).
 
+### pnpm's build scripts
+
+With pnpm, and outside an existing pnpm workspace, it writes a `pnpm-workspace.yaml` beside `package.json`:
+
+```yaml title="pnpm-workspace.yaml"
+packages: []
+allowBuilds:
+  esbuild: true
+  workerd: false
+```
+
+pnpm 11 and later refuse to finish an install while a dependency's build script has been neither allowed nor refused (`ERR_PNPM_IGNORED_BUILDS`). This answers the two that every app installs through `upwind`: esbuild's script runs, and workerd's does not, since Miniflare finds its binary without it. Nothing else is allowed, and pnpm's own settings and yours still apply. `packages: []` keeps the directory one project, which pnpm 9 needs before it reads the rest. npm, Yarn and Bun get no such file.
+
+Inside an existing pnpm workspace it writes nothing, because the workspace's settings govern the install. If that install fails, the error says to add `esbuild: true` and `workerd: false` to the workspace's `allowBuilds`. :badge[Next release]{tone="next"} If a pnpm install fails outside a workspace, the error says to answer each package pnpm names under `allowBuilds`.
+
+:badge[Next release]{tone="next"} `create-upwind` 0.6.0 did not write this file, so `pnpm create upwind` failed with `ERR_PNPM_IGNORED_BUILDS` on pnpm 11 and later. A test checks that these entries cover every build script in what `upwind` and the adapter install, with the answers the repository itself gives.
+
 ## What it writes
 
 ### Template files

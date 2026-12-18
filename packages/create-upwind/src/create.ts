@@ -23,6 +23,7 @@ import {
 import {
   ALLOW_BUILDS_HINT,
   enclosingWorkspace,
+  FILE_NAME,
   workspaceSettings,
   writePnpmSettings,
 } from './pnpm.ts';
@@ -149,14 +150,16 @@ async function installProject(
   try {
     await install(manager, target);
   } catch (error) {
-    if (workspace === undefined || !(error instanceof Error)) {
+    if (manager !== 'pnpm' || !(error instanceof Error)) {
       throw error;
     }
-    // The likeliest reason, and one the workspace's owner fixes in one line.
-    throw new Error(
-      `${error.message} If pnpm refused to run dependencies' build scripts, put ${ALLOW_BUILDS_HINT} in ${workspaceSettings(workspace)}.`,
-      { cause: error },
-    );
+    // The likeliest reason, and one fixed in a line: an answer for each package pnpm names, never
+    // one that lets every dependency run its scripts.
+    const hint =
+      workspace === undefined
+        ? `If pnpm stopped at ERR_PNPM_IGNORED_BUILDS, answer each package it names under \`allowBuilds\` in ${FILE_NAME}: true to run its build script, false to skip it.`
+        : `If pnpm refused to run dependencies' build scripts, put ${ALLOW_BUILDS_HINT} in ${workspaceSettings(workspace)}.`;
+    throw new Error(`${error.message} ${hint}`, { cause: error });
   }
   note({ install_ms: Date.now() - installStartedAt });
 }

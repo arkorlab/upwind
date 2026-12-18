@@ -144,6 +144,9 @@ while a dependency's script has not been allowed or refused. Inside an existing 
 writes none, since the workspace's own settings govern the install, and if that install fails it
 says what to add there: `esbuild: true` and `workerd: false` as entries of the workspace's
 existing `allowBuilds`, or under a new `allowBuilds:` where it has none — never a second one.
+Outside a workspace, a pnpm install that fails says to answer each package pnpm names under
+`allowBuilds`, true or false, and never to allow every one. A test keeps these entries in step with
+every build script `upwind` and the adapter bring, as this repository answers them.
 
 Like `upwind`, it reports anonymous usage data — the options it was given, how long the install
 took, whether it succeeded — unless `--no-telemetry`, `UPWIND_TELEMETRY_DISABLED=1`,
