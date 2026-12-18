@@ -201,6 +201,9 @@ async function preview(rest: readonly string[]): Promise<void> {
     return;
   }
   const { options } = request;
+  if (options.json === true) {
+    startJsonOutput('preview');
+  }
   noteProject(options.projectDir);
   note({
     check: options.check,
@@ -211,9 +214,11 @@ async function preview(rest: readonly string[]): Promise<void> {
     flush();
   }
   const { runPreview } = await import('./preview/command.ts');
+  const exitCode = await runPreview(request.options);
+  await concluded('preview', exitCode);
   // Ended rather than returned from: a stack let go may still hold a socket or a timer of its own
   // for a moment, and nothing is waiting on it. Miniflare's exit hook stops its runtime as it ends.
-  process.exit(await runPreview(request.options));
+  process.exit(exitCode);
 }
 
 /**

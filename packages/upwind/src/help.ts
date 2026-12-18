@@ -94,6 +94,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: [
       ['upwind build && upwind preview', 'Build, then serve it at http://localhost:3000'],
       ['upwind preview --check', 'Ask every route, file and Function of the build once, and end'],
+      ['upwind preview --check --json', 'The same, as one JSON object on stdout'],
     ],
     options: [
       [
@@ -101,6 +102,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         'Port to listen on (default: $PORT, else 3000; any free one for --check)',
       ],
       ['--check', 'Ask the build once and end, rather than serve it'],
+      ['--json', 'With --check: print one JSON result on stdout, everything else on stderr'],
       ['--crons', "Fire the build's cron jobs on their schedules while it serves"],
       [ENV_FILE_FLAG, 'Secrets for the Functions; may repeat, a later file wins'],
       HELP_OPTION,

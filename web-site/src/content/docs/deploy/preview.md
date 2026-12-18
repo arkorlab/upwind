@@ -109,6 +109,7 @@ upwind: the storage deploy.storage names — DB (d1) — is bound to stores of t
 | --------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `-p`, `--port <port>` | `$PORT`, else `3000`; with `--check`, any free port | The port to listen on. `0` takes any free port. A whole number from 0 to 65535.           |
 | `--check`             | off                                                 | Ask the build once and stop, instead of serving. See [Check a build](#check-a-build).     |
+| `--json`              | off                                                 | :badge[Next release]{tone="next"} With `--check`: one JSON result on stdout.              |
 | `--crons`             | off                                                 | Fire the build's cron jobs on their schedules while serving. See [Cron jobs](#cron-jobs). |
 | `--env-file <file>`   | none                                                | Give the Functions every variable in the file, as secrets. May repeat.                    |
 | `-h`, `--help`        |                                                     | Print the usage.                                                                          |
@@ -142,6 +143,17 @@ It asks two things:
 2. **Each of `deploy.checks`**, as a deploy asks it before it switches: a path fails when it is answered with a 5xx, when the edge says it has no deployment, or when nothing answers within 15 seconds. Redirects are not followed; a 3xx or 4xx passes.
 
 Each failure is printed with its path and reason, then the summary line. If the stack itself could not finish the check, it prints `<deployment>: the check could not finish: …` and exits 1.
+
+:badge[Next release]{tone="next"} **While it runs**, the check shows on stderr which phase it is in and how long it has taken: reading the build, starting the stack, asking `deploy.checks`, then the build's routes, files and Functions with how many requests have been judged so far. On a terminal this is one line redrawn in place. In CI, a pipe or a file, it prints one line per phase and one every 30 seconds in a long phase, with no control characters. **When it ends**, it prints the summary line and then the build's requests judged, passed and failed, the ones not judged, and each of `deploy.checks` with its status and what was expected. It asks each route, file and Function that the build lists once. It does not crawl the site or follow links.
+
+```console nocopy
+upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.checks answered
+  the build's routes, files and Functions: 42 requests judged — 42 passed, 0 failed; 3 not judged, as the application's own to answer
+  deploy.checks: / 200, expected below 500 — passed; /checkout 200, expected 200 — passed
+  each route, file and Function the build lists was asked once, in 71 s; no link was followed
+```
+
+`--json`, with `--check`, prints one JSON object on stdout: `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged`, `deployChecks` and `exitCode`. The progress and every other line go to stderr.
 
 :::tip
 `--check` serves nothing to a browser and listens on a free port, so it can run next to a dev server or another preview. Give `--port` only if your CI needs a fixed one.

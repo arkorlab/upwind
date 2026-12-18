@@ -414,7 +414,9 @@ nothing, so a change is seen once the project is built again, and it deploys not
 - **`--check` asks the build once and ends**, for a job in CI: every route and file of the build, as
   a deployment's edge has to answer it, and each of `deploy.checks`, as a deploy asks it before it
   switches. It ends with `1` where anything answered otherwise, and listens on a free port unless
-  `--port` names one.
+  `--port` names one. It says which phase it is in and how long it has taken as it goes — a line
+  redrawn on a terminal, a line a phase anywhere else — and ends with what it judged, passed, failed
+  and did not judge; `--json` prints that as one JSON object.
 - **It listens on the loopback alone**: on `--port`, else `$PORT`, else 3000. A port something
   answers on already is refused rather than moved from. Ctrl-C stops it; a second stops it at once.
 

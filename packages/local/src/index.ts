@@ -9,7 +9,14 @@ export {
   bundleWorker,
   type BundleWorkerOptions,
 } from './bundle.ts';
-export { type CheckFailure, type CheckOptions, type CheckResult, checkStack } from './check.ts';
+export {
+  type CheckFailure,
+  type CheckOptions,
+  type CheckPhase,
+  type CheckProgress,
+  type CheckResult,
+  checkStack,
+} from './check.ts';
 export {
   deploymentFunctions,
   type DeploymentFunctions,

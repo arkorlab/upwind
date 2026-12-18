@@ -23,6 +23,8 @@ export interface PreviewOptions {
   readonly check: boolean;
   /** Fire the build's cron jobs on their schedules while it serves. */
   readonly crons: boolean;
+  /** With `check`: print one JSON result on stdout, and everything else on stderr (`output.ts`). */
+  readonly json?: boolean | undefined;
 }
 
 export type PreviewRequest =
@@ -63,6 +65,7 @@ export function parsePreviewRequest(args: readonly string[]): PreviewRequest {
       'env-file': { type: 'string', multiple: true },
       check: { type: 'boolean' },
       crons: { type: 'boolean' },
+      json: { type: 'boolean' },
     },
     allowPositionals: true,
     strict: true,
@@ -85,6 +88,12 @@ export function parsePreviewRequest(args: readonly string[]): PreviewRequest {
       '--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other',
     );
   }
+  const json = values.json === true;
+  if (json && !check) {
+    throw new Error(
+      '--json prints the result of a check, and a preview that serves has none: give --check with it',
+    );
+  }
   return {
     answer: undefined,
     options: {
@@ -93,6 +102,7 @@ export function parsePreviewRequest(args: readonly string[]): PreviewRequest {
       envFiles: (values['env-file'] ?? []).map((file) => path.resolve(file)),
       check,
       crons,
+      json,
     },
   };
 }
