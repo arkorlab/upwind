@@ -1,4 +1,5 @@
 import { applyEdits, type FormattingOptions, modify } from 'jsonc-parser';
+import { parseAst } from 'rolldown/parseAst';
 
 import type { ProjectFacts, ReadFile } from './project.ts';
 
@@ -62,6 +63,8 @@ export function rewriteScript(
   }
   const rest = tokens.slice(2);
   const kept: string[] = [];
+  // One directory at most, wherever it is among the options: a value an option takes is not one.
+  let directory = false;
   for (let index = 0; index < rest.length; index += 1) {
     const token = rest[index] ?? '';
     const valued = kind === 'dev' && /^(?:-p|--port|-H|--hostname)$/u.test(token);
@@ -69,15 +72,18 @@ export function rewriteScript(
     if (valued && rest[index + 1] !== undefined) {
       kept.push(token, rest[index + 1] ?? '');
       index += 1;
-    } else if (inline || (!token.startsWith('-') && kept.every((word) => word.startsWith('-')))) {
+    } else if (inline) {
       kept.push(token);
-    } else {
+    } else if (directory || token.startsWith('-')) {
       const turbopack = /^--turbo(?:pack)?$/u.test(token)
         ? '; upwind dev runs Turbopack, Next.js’s default, so leaving it out changes nothing'
         : '';
       return {
         manual: `the ${kind} script passes \`${token}\` to \`next ${kind}\`, which \`upwind ${kind}\` does not take: change \`${trimmed}\` yourself (\`upwind ${kind} --help\` lists what it takes)${turbopack}`,
       };
+    } else {
+      directory = true;
+      kept.push(token);
     }
   }
   return { script: ['upwind', kind, ...kept].join(' ') };
@@ -168,22 +174,215 @@ function manifestEdit(
 }
 
 /** Whether `next.config` is read as an ES module. */
-function esm(facts: ProjectFacts, file: string): boolean {
+/** A line of an ES module's own syntax: an `import` or an `export` statement. */
+const ESM_SYNTAX = /^(?:import|export)\s/mu;
+/** What only CommonJS has: `module.exports`, `exports.x`, `require(`. */
+const CJS_SYNTAX = /\bmodule\.exports\b|^exports\.|\brequire\(/mu;
+
+/**
+ * Whether the config is an ES module, as Node.js loads it: `.mjs` and `.ts` are, `.cjs` is not, and a
+ * `.js` is where the package says `"type": "module"` — or where it does not say, and the file has an
+ * `import` or `export` of its own, which Node.js then loads it as. One with both kinds of syntax is
+ * neither for certain, and is left to the person.
+ */
+function moduleKindOf(facts: ProjectFacts, file: string, text: string): 'esm' | 'cjs' | 'unclear' {
   if (file.endsWith('.cjs')) {
-    return false;
+    return 'cjs';
   }
-  if (file.endsWith('.js')) {
-    return facts.packageJson?.value['type'] === 'module';
+  if (!file.endsWith('.js')) {
+    return 'esm';
   }
-  return true;
+  const type = facts.packageJson?.value['type'];
+  if (type === 'module') {
+    return 'esm';
+  }
+  if (type === 'commonjs') {
+    return 'cjs';
+  }
+  const esmSyntax = ESM_SYNTAX.test(text);
+  const cjsSyntax = CJS_SYNTAX.test(text);
+  if (esmSyntax && cjsSyntax) {
+    return 'unclear';
+  }
+  return esmSyntax ? 'esm' : 'cjs';
 }
 
-/** Where the config's object begins, where there is exactly one place it does. */
-const OBJECT_OPENINGS = [
-  /^(?:const|let|var)\s+\w+(?:\s*:\s*NextConfig)?\s*=\s*\{[\t ]*$/mu,
-  /^export\s+default\s+\{[\t ]*$/mu,
-  /^module\.exports\s*=\s*\{[\t ]*$/mu,
-];
+/** The module `createRequire` is imported from, as either name of it is written. */
+const NODE_MODULE = new Set(['module', 'node:module']);
+
+/** The parsed program of a config, as rolldown's parser gives it. */
+type Program = ReturnType<typeof parseAst>;
+
+/** A node of the program, looked at only by its `type` and its fields. */
+interface AstNode {
+  readonly type: string;
+  readonly [field: string]: unknown;
+}
+
+function isAstNode(value: unknown): value is AstNode {
+  return (
+    typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string'
+  );
+}
+
+/** A node's field; nothing where it is not a node. */
+function field(node: unknown, name: string): unknown {
+  return isAstNode(node) ? node[name] : undefined;
+}
+
+/**
+ * The config parsed — as TypeScript or JavaScript, and as an ES module or CommonJS — and never run.
+ * Nothing where it does not parse.
+ */
+function parsedConfig(
+  file: string,
+  text: string,
+  kind: 'esm' | 'cjs' | 'unclear',
+): Program | undefined {
+  try {
+    return parseAst(
+      text,
+      {
+        lang: /\.[cm]?ts$/u.test(file) ? 'ts' : 'js',
+        sourceType: kind === 'cjs' ? 'commonjs' : 'module',
+      },
+      file,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the config imports `createRequire` from `node:module` under its own name, as it runs: an
+ * import declaration of the module itself, parsed — not text that reads like one, in a string or a
+ * comment — and of a value, not of a type alone.
+ */
+function importsCreateRequire(program: Program): boolean {
+  return program.body.some((node) => {
+    return (
+      node.type === 'ImportDeclaration' &&
+      node.importKind !== 'type' &&
+      NODE_MODULE.has(node.source.value) &&
+      node.specifiers.some((specifier) => {
+        return (
+          specifier.type === 'ImportSpecifier' &&
+          specifier.importKind !== 'type' &&
+          specifier.local.name === 'createRequire' &&
+          // `createRequire`, or `'createRequire'` written as a string.
+          (field(specifier.imported, 'name') ?? field(specifier.imported, 'value')) ===
+            'createRequire'
+        );
+      })
+    );
+  });
+}
+
+/**
+ * How an ES module config reaches `createRequire`: by the import it has, by one this adds where the
+ * name is nowhere in it, and not at all where the name is there some other way — renamed, declared,
+ * imported as a type, in a string or a comment — since an import beside it could clash with it, or a
+ * call could reach another, or none.
+ */
+function createRequireIn(program: Program, text: string): 'imported' | 'add' | 'unclear' {
+  if (importsCreateRequire(program)) {
+    return 'imported';
+  }
+  return /\bcreateRequire\b/u.test(text) ? 'unclear' : 'add';
+}
+
+/** What only types a value or groups it, around the value itself: `(x)`, `x as T`, `x satisfies T`, `x!`. */
+const WRAPPERS = new Set([
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSNonNullExpression',
+  'TSSatisfiesExpression',
+  'TSTypeAssertion',
+]);
+
+function unwrapped(value: unknown): unknown {
+  let at = value;
+  while (isAstNode(at) && WRAPPERS.has(at.type)) {
+    at = at['expression'];
+  }
+  return at;
+}
+
+/** `module.exports = …`. */
+function isModuleExports(expression: unknown): boolean {
+  const target = field(expression, 'left');
+  return (
+    field(expression, 'type') === 'AssignmentExpression' &&
+    field(field(target, 'object'), 'name') === 'module' &&
+    field(field(target, 'property'), 'name') === 'exports'
+  );
+}
+
+/** What a name is declared as by a `const` at the top of the program — never one a function scopes. */
+function constantAt(program: Program, name: unknown): unknown {
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+    if (declaration?.type === 'VariableDeclaration' && declaration.kind === 'const') {
+      const found = declaration.declarations.find(
+        (declarator) => field(declarator.id, 'name') === name,
+      );
+      if (found !== undefined) {
+        return found.init;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The object the config exports, from the top of the program alone: the one `export default …` or
+ * `module.exports = …` there is, an object itself or a `const` declared there as one. Nothing where it
+ * is not that plain — two exports, a config a function wraps or makes, a name declared with `let` —
+ * since a line added to another object would do nothing, or reach a binding of another scope.
+ */
+function exportedObject(program: Program): AstNode | undefined {
+  const exported = program.body.flatMap((statement) => {
+    if (statement.type === 'ExportDefaultDeclaration') {
+      return [statement.declaration];
+    }
+    return statement.type === 'ExpressionStatement' && isModuleExports(statement.expression)
+      ? [field(statement.expression, 'right')]
+      : [];
+  });
+  const value = unwrapped(exported.length === 1 ? exported[0] : undefined);
+  const object =
+    field(value, 'type') === 'Identifier'
+      ? unwrapped(constantAt(program, field(value, 'name')))
+      : value;
+  return isAstNode(object) && object.type === 'ObjectExpression' ? object : undefined;
+}
+
+/**
+ * Where a line goes into the object: at the end of the line its `{` opens, where nothing follows the
+ * brace on that line. Nothing for an object written on one line, which a line added to would leave
+ * oddly shaped.
+ */
+function insertionAt(text: string, object: AstNode): number | undefined {
+  const start = object['start'];
+  if (typeof start !== 'number' || text[start] !== '{') {
+    return undefined;
+  }
+  const lineEnd = text.indexOf('\n', start);
+  return lineEnd !== -1 && text.slice(start + 1, lineEnd).trim() === '' ? lineEnd : undefined;
+}
+
+/**
+ * Whether the config's object spreads another into itself — `...baseConfig` — which could name an
+ * adapter of its own, after the line this adds, and so in its place.
+ */
+function spreadsAnother(object: AstNode): boolean {
+  const properties = object['properties'];
+  return (
+    Array.isArray(properties) &&
+    properties.some((property) => field(property, 'type') === 'SpreadElement')
+  );
+}
 
 /** `next.config`: the adapter named, where the config's object can be found and Vercel does not build it. */
 function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undefined {
@@ -213,22 +412,28 @@ function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undef
     );
     return undefined;
   }
-  const module = esm(facts, read.file);
-  const openings = OBJECT_OPENINGS.flatMap((pattern) => {
-    const match = pattern.exec(read.text);
-    return match === null ? [] : [match];
-  });
-  const [opening] = openings;
-  if (opening === undefined || openings.length > 1) {
+  const kind = moduleKindOf(facts, read.file, read.text);
+  const module = kind !== 'cjs';
+  const program = parsedConfig(read.file, read.text, kind);
+  const object = program === undefined ? undefined : exportedObject(program);
+  const end = object === undefined ? undefined : insertionAt(read.text, object);
+  const reach = program !== undefined && module ? createRequireIn(program, read.text) : 'imported';
+  const withImport = module ? ", with `import { createRequire } from 'node:module';`" : '';
+  if (object === undefined || end === undefined || reach === 'unclear' || kind === 'unclear') {
     manual.push(
-      `${read.file} has no one object this can add to safely: add \`${line(module)}\` to the config it exports${module ? ", with `import { createRequire } from 'node:module';`" : ''}`,
+      `${read.file} has no one object this can add to safely: add \`${line(module)}\` to the config it exports${withImport}`,
     );
     return undefined;
   }
-  const end = opening.index + opening[0].length;
+  if (spreadsAnother(object)) {
+    manual.push(
+      `${read.file} spreads another object into the config it exports, whose own adapterPath would win over one added first: add \`${line(module)}\` after the spread${withImport}`,
+    );
+    return undefined;
+  }
   const indent = /\n([\t ]+)\S/u.exec(read.text.slice(end))?.[1] ?? '  ';
   let after = `${read.text.slice(0, end)}\n${indent}${line(module)}${read.text.slice(end)}`;
-  if (module && !/\bcreateRequire\b/u.test(read.text)) {
+  if (reach === 'add') {
     after = `import { createRequire } from 'node:module';\n${after.startsWith('import') ? '' : '\n'}${after}`;
   }
   return {

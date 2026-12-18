@@ -1,11 +1,11 @@
 /* eslint-disable unicorn/no-keyword-prefix -- `className` is `deploy.bindings`' key for Wrangler's `class_name`. */
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import { parse as parseToml } from 'smol-toml';
 
 import { EXISTING_BINDING_KINDS } from '../deploy/existing-bindings.ts';
+import { NotProjectFileError, readProjectFile } from './files.ts';
 
 /**
  * What a project's Wrangler configuration asks of Cloudflare, sorted by what `upwind deploy` can do
@@ -110,10 +110,18 @@ const LISTS: readonly (readonly [readonly string[], Reading])[] = [
     ['services'],
     (entry, at) => {
       const entrypoint = text(entry['entrypoint']);
+      const common = { at, name: text(entry['binding']), kind: 'service' };
+      if (entry['props'] !== undefined) {
+        // What the Worker is handed as `ctx.props`, which deploy.bindings has no field for. Named,
+        // never shown: its values are the project's own.
+        return {
+          ...common,
+          readiness: 'manual',
+          note: 'it passes props to the Worker, which deploy.bindings cannot pass yet: bind it without them only where the Worker does without',
+        };
+      }
       return {
-        at,
-        name: text(entry['binding']),
-        kind: 'service',
+        ...common,
         readiness: 'ready',
         note: 'deploy.bindings binds the same Worker',
         binding: {
@@ -131,6 +139,13 @@ const LISTS: readonly (readonly [readonly string[], Reading])[] = [
       const common = { at, name: text(entry['name']), kind: 'durable_object' };
       if (scriptName === undefined) {
         return { ...common, readiness: 'unsupported', note: OWN_OBJECT_NOTE };
+      }
+      if (entry['environment'] !== undefined) {
+        return {
+          ...common,
+          readiness: 'manual',
+          note: 'it names an environment of the Worker that owns it, which deploy.bindings cannot name yet',
+        };
       }
       return {
         ...common,
@@ -360,6 +375,20 @@ function itemsOf(file: string, config: Table): WranglerItem[] {
   return items.map((item) => heldToDeploy(item));
 }
 
+/** A file system error's code, such as `ENOENT`; nothing for anything else thrown. */
+function codeOf(error: unknown): unknown {
+  return error instanceof Error && 'code' in error ? error.code : undefined;
+}
+
+/** Why a file that is there was not read, naming neither its path nor where a link points. */
+function unreadable(error: unknown): string {
+  if (error instanceof NotProjectFileError) {
+    return error.message;
+  }
+  const code = codeOf(error);
+  return `it could not be read (${typeof code === 'string' ? code : 'unknown error'})`;
+}
+
 /**
  * The project's Wrangler configuration, sorted by what can be done with each part: a report, why it
  * could not be read, or nothing where the project has none.
@@ -370,9 +399,14 @@ export async function readWrangler(
   for (const file of WRANGLER_FILES) {
     let source: string;
     try {
-      source = await readFile(path.join(projectDir, file), 'utf8');
-    } catch {
-      continue;
+      source = await readProjectFile(path.join(projectDir, file));
+    } catch (error) {
+      if (codeOf(error) === 'ENOENT') {
+        continue;
+      }
+      // There, and not read — a link, or a file this cannot open: what it asks of Cloudflare cannot
+      // be said, so nothing is planned.
+      return { why: `${file}: ${unreadable(error)}` };
     }
     const read = parsed(file, source);
     if ('why' in read) {

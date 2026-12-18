@@ -1,4 +1,5 @@
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
@@ -7,8 +8,11 @@ import { ciOf } from '@stayingupwind/telemetry';
 import { recordStage } from '../diagnostics.ts';
 import { ownVersion } from '../manifest.ts';
 import { setJson, toJson } from '../output.ts';
+import { printable } from '../printable.ts';
 import type { MigrateOptions } from './args.ts';
 import { type EditPlan, type FileEdit, lineDiff, planEdits } from './edits.ts';
+import { readProjectFile } from './files.ts';
+import { pnpmBuildsStep } from './pnpm.ts';
 import { type Manager, type ProjectFacts, readProject } from './project.ts';
 import { readWrangler, type WranglerItem, type WranglerReport } from './wrangler.ts';
 
@@ -42,8 +46,14 @@ const READINESS_TITLES: Readonly<Record<string, string>> = {
   'not-needed': 'not needed with upwind',
 };
 
+/** A line of the report. What it says of the project is printed with its control characters escaped. */
 function say(text = ''): void {
-  console.log(text);
+  console.log(printable(text));
+}
+
+/** A line saying why migrate stopped, on stderr, escaped as the report is. */
+function complain(text: string): void {
+  console.error(printable(text));
 }
 
 /** How a package manager runs a package's binary, as a project installed with it does. */
@@ -67,9 +77,11 @@ function blockerOf(facts: ProjectFacts): string | undefined {
   if (facts.packageJson === undefined) {
     return 'there is no package.json here that can be read: run upwind migrate in the Next.js app';
   }
-  if (facts.workspaceApps.length > 0) {
+  if (facts.workspaceRoot === '.' && facts.next.declared === undefined) {
+    // A workspace's root that declares no Next.js is not the app, whether or not the app is found.
     const apps = facts.workspaceApps.map((app) => `\`upwind migrate ${app}\``).join(', ');
-    return `this is the root of a workspace, which declares no Next.js of its own; run it in the app instead: ${apps}`;
+    const where = apps === '' ? 'in the app' : `in the app instead: ${apps}`;
+    return `this is the root of a workspace, which declares no Next.js of its own; run it ${where}`;
   }
   if (facts.next.support === 'unsupported') {
     return facts.next.note;
@@ -198,10 +210,15 @@ function checks(manager: Manager): string[] {
   ];
 }
 
+/**
+ * Replace a file whole: a new file written beside it, then renamed over it. The new file's name is
+ * random and it is made exclusively — never opened where something of that name is there already,
+ * a link someone else put there among them — so what is written goes nowhere but the new file.
+ */
 async function replaceWhole(file: string, text: string): Promise<void> {
-  const temporary = `${file}.upwind-migrate-${String(process.pid)}`;
+  const temporary = `${file}.upwind-migrate-${randomUUID()}`;
   try {
-    await writeFile(temporary, text);
+    await writeFile(temporary, text, { flag: 'wx' });
     await rename(temporary, file);
   } catch (error) {
     await rm(temporary, { force: true });
@@ -209,44 +226,70 @@ async function replaceWhole(file: string, text: string): Promise<void> {
   }
 }
 
+/** A file as it is now: its text, nothing where it is not there, or why it could not be read. */
+async function textNow(
+  file: string,
+): Promise<string | undefined | { readonly unreadable: string }> {
+  try {
+    return await readProjectFile(file);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return undefined;
+    }
+    return { unreadable: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Why an edit is not to be written now: its file changed since it was read, or cannot be read. */
+async function staleness(projectDir: string, edit: FileEdit): Promise<string | undefined> {
+  const now = await textNow(path.join(projectDir, edit.file));
+  if (typeof now === 'object') {
+    // A file that cannot be read is not one this replaces: what it holds was never seen.
+    return `${edit.file} could not be read (${now.unreadable})`;
+  }
+  return now === edit.before ? undefined : `${edit.file} changed since it was read`;
+}
+
 /**
- * Write the edits, each only where its file is still as it was read. Nothing is written where any
- * changed since; what was written before a write failed is said, and the rest are left as they are.
+ * Write the edits, each only where its file is still as it was read: all are checked before any is
+ * written, and each again just before it is. What was written before a write stopped is said, and
+ * the rest are left as they are.
  */
 async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promise<number> {
   for (const edit of edits) {
-    let now: string | undefined;
-    try {
-      now = await readFile(path.join(projectDir, edit.file), 'utf8');
-    } catch {
-      now = undefined;
-    }
-    if (now !== edit.before) {
+    const stale = await staleness(projectDir, edit);
+    if (stale !== undefined) {
       recordStage('changed-meanwhile');
-      console.error(
-        `upwind: ${edit.file} changed since it was read, so nothing was written; run upwind migrate again`,
-      );
+      complain(`upwind: ${stale}, so nothing was written; run upwind migrate again`);
       return 1;
     }
   }
   const written: string[] = [];
+  const stopped = (why: string): number => {
+    const done = written.length === 0 ? 'nothing was written' : `written: ${written.join(', ')}`;
+    complain(
+      `upwind: ${why}; ${done}, and the rest is as it was — run upwind migrate again once it can be`,
+    );
+    setJson({ applied: false, written });
+    return 1;
+  };
   for (const edit of edits) {
+    const stale = await staleness(projectDir, edit);
+    if (stale !== undefined) {
+      recordStage('changed-meanwhile');
+      return stopped(stale);
+    }
     try {
       await replaceWhole(path.join(projectDir, edit.file), edit.after);
     } catch (error) {
       recordStage('write-failed');
       const why = error instanceof Error ? error.message : String(error);
-      const done = written.length === 0 ? 'nothing was written' : `written: ${written.join(', ')}`;
-      console.error(
-        `upwind: ${edit.file} could not be written (${why}); ${done}, and the rest is as it was — run upwind migrate again once it can be`,
-      );
-      setJson({ applied: false, written });
-      return 1;
+      return stopped(`${edit.file} could not be written (${why})`);
     }
     written.push(edit.file);
   }
   setJson({ applied: true, written });
-  console.log(`upwind: wrote ${written.join(', ')}`);
+  say(`upwind: wrote ${written.join(', ')}`);
   return 0;
 }
 
@@ -295,14 +338,14 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
   if (blocked !== undefined) {
     recordStage('not-migratable');
     setJson({ blocked });
-    console.error(`upwind: ${blocked}; nothing was changed`);
+    complain(`upwind: ${blocked}; nothing was changed`);
     return 1;
   }
   const wranglerRead = await readWrangler(options.projectDir);
   if (wranglerRead !== undefined && 'why' in wranglerRead) {
     recordStage('wrangler-unread');
     setJson({ blocked: wranglerRead.why });
-    console.error(`upwind: ${wranglerRead.why}; nothing was changed`);
+    complain(`upwind: ${wranglerRead.why}; nothing was changed`);
     return 1;
   }
   const wrangler = wranglerRead?.report;
@@ -314,7 +357,9 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
   const plan = planEdits(facts, version);
   say();
   sayEdits(plan.edits);
-  const left = remaining(facts, plan, wrangler);
+  // Answered before the install the next steps start with: pnpm 11 and later stop it otherwise.
+  const builds = await pnpmBuildsStep(options.projectDir, facts);
+  const left = [...(builds === undefined ? [] : [builds]), ...remaining(facts, plan, wrangler)];
   const manager = facts.manager.name;
   setJson({
     wrangler: toJson(wrangler ?? null),

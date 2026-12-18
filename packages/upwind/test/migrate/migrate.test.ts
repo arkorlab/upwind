@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -163,26 +164,73 @@ describe('`upwind migrate`', () => {
     );
   });
 
-  it('says what it wrote and leaves the rest where a write fails part way, and finishes on a run again', async () => {
+  it('writes nothing where a file it would replace cannot be read, and finishes on a run again', async () => {
     const dir = written(PLAIN);
-    // `.gitignore` is written last; a directory where it should be cannot be replaced by a file.
+    const before = read(dir, 'package.json');
+    // A directory where `.gitignore` should be: what is there was never read, so nothing replaces it.
     const blocked = path.join(dir, '.gitignore');
     rmSync(blocked);
     mkdirSync(path.join(blocked, 'in-the-way'), { recursive: true });
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
-    expect(said.join('\n')).toContain(
-      '; written: package.json, next.config.ts, and the rest is as it was',
-    );
-    expect(said.join('\n')).toContain('upwind: .gitignore could not be written (');
-    expect(read(dir, 'app/page.tsx')).toBe(PLAIN['app/page.tsx']);
+    expect(said.join('\n')).toContain('upwind: .gitignore could not be read (');
+    expect(said.join('\n')).toContain('so nothing was written');
+    expect(read(dir, 'package.json')).toBe(before);
 
     rmSync(blocked, { recursive: true });
     said = [];
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
-    expect(said.join('\n')).toContain('upwind: wrote .gitignore');
+    expect(said.join('\n')).toContain('upwind: wrote package.json, next.config.ts, .gitignore');
     expect(read(dir, '.gitignore')).toContain('/.arkor/');
+  });
+
+  it('reads no file through a link: nothing it points at is said, and nothing is written over it', async () => {
+    const dir = written(PLAIN);
+    // What a link in a checkout could point at: a file of the machine's, such as the environment
+    // of the process reading it.
+    const elsewhere = mkdtempSync(path.join(tmpdir(), 'upwind-migrate-outside-'));
+    const outside = path.join(elsewhere, 'env');
+    writeFileSync(outside, 'CLOUDFLARE_API_TOKEN=UPWIND_TEST_SECRET_7d1c\n');
+    symlinkSync(outside, path.join(dir, '.nvmrc'));
+    symlinkSync(outside, path.join(dir, '.node-version'));
+
+    await expect(runMigrate(options(dir, { dryRun: true, json: true }))).resolves.toBe(0);
+    expect(said.join('\n')).not.toContain('UPWIND_TEST_SECRET_7d1c');
+
+    // A Wrangler configuration that is a link is not read either, and nothing is planned without it.
+    symlinkSync(outside, path.join(dir, 'wrangler.jsonc'));
+    said = [];
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(1);
+    expect(said.join('\n')).toContain(
+      'upwind: wrangler.jsonc: it is a link, which migrate does not follow; nothing was changed',
+    );
+    expect(said.join('\n')).not.toContain('UPWIND_TEST_SECRET_7d1c');
+    expect(snapshot(dir, PLAIN)).toStrictEqual(PLAIN);
+    expect(readFileSync(outside, 'utf8')).toBe('CLOUDFLARE_API_TOKEN=UPWIND_TEST_SECRET_7d1c\n');
+  });
+
+  it('prints what it read of the project with its control characters escaped', async () => {
+    // A binding name that would set the terminal's clipboard (OSC 52) if printed as it is.
+    const dir = written({
+      ...OPEN_NEXT,
+      'wrangler.jsonc':
+        '{\n  "name": "forge",\n  "kv_namespaces": [{ "binding": "CACHE\\u001b]52;c;aGk=\\u0007", "id": "x" }],\n}\n',
+    });
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain(String.raw`CACHE\u001b]52;c;aGk=\u0007`);
+    expect(said.join('\n')).not.toContain('\u{1B}');
+    expect(said.join('\n')).not.toContain('\u{7}');
+  });
+
+  it('reads the Node.js a .nvmrc pins from its first line, as nvm does', async () => {
+    const dir = written({ ...PLAIN, '.nvmrc': '24\nnot a version\n' });
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+    expect(said.join('\n')).toContain('engines.node >=24, .nvmrc 24');
+    expect(said.join('\n')).not.toContain('not a version');
   });
 
   it('keeps Vercel building: vercel.json and next.config untouched, the build script upwind’s', async () => {

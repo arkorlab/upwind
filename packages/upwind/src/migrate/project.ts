@@ -1,8 +1,10 @@
 import type { Dirent } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { compareCodeUnits } from '@stayingupwind/core/util';
+
+import { readProjectFile } from './files.ts';
 
 /**
  * What `upwind migrate` reads of a project before it says anything: its manifest and scripts, the
@@ -89,9 +91,10 @@ const SOURCE_DIRS = ['app', 'src', 'lib', 'pages', 'server'];
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/u;
 const MAX_SOURCE_FILES = 2000;
 
+/** A file's text; nothing where it is not there, is a link, or cannot be read. */
 async function readText(file: string): Promise<string | undefined> {
   try {
-    return await readFile(file, 'utf8');
+    return await readProjectFile(file);
   } catch {
     return undefined;
   }
@@ -243,13 +246,150 @@ async function appsUnder(root: string): Promise<string[]> {
   return apps;
 }
 
+/** A comparator's operator, where it has one. */
+const OPERATOR = /^(?:[<>]=?|[=~^])/u;
+const DIGITS = /^\d{1,9}$/u;
+/** Major, minor and patch. */
+const VERSION_PARTS = 3;
+/** An operator written apart from its version: `>= 20`. */
+const OPERATOR_ALONE = /^(?:[<>]=?|[=~^])$/u;
+
+/** A part of a version as a comparator writes it: a number, or nothing for one left out or `x`. */
+function partOf(text: string | undefined): number | undefined {
+  return text !== undefined && DIGITS.test(text) ? Number(text) : undefined;
+}
+
+/**
+ * A comparator's operator and version, the version's prerelease apart: `<=24.10.0-rc.1` is `<=`, 24,
+ * 10 and 0, and a prerelease. Build metadata, `+…`, counts for nothing, as in semver.
+ */
+function comparatorParts(comparator: string): {
+  readonly operator: string;
+  readonly major: number | undefined;
+  readonly minor: number | undefined;
+  readonly patch: number | undefined;
+  readonly prerelease: boolean;
+} {
+  const operator = OPERATOR.exec(comparator)?.[0] ?? '';
+  const written = comparator.slice(operator.length).replace(/^v/iu, '');
+  const [version = ''] = written.split('+', 1);
+  const dash = version.indexOf('-');
+  const core = dash === -1 ? version : version.slice(0, dash);
+  const [majorText, minorText, patchText] = core.split('.', VERSION_PARTS);
+  return {
+    operator,
+    major: partOf(majorText),
+    minor: partOf(minorText),
+    patch: partOf(patchText),
+    prerelease: dash !== -1,
+  };
+}
+
+/**
+ * The first version a comparator lets nothing at or past through: `<24` is 24.0.0, `^20.1` 21.0.0,
+ * `~24.9` 24.10.0, `20` 21.0.0, and `<=24.10.0-rc.1` 24.10.0, as a prerelease comes before its release.
+ * Nothing for one with no upper bound — `>=18`, `*`, `lts/*` — or one this does not read.
+ */
+function upperBound(comparator: string): readonly number[] | undefined {
+  const { operator, major, minor, patch, prerelease } = comparatorParts(comparator);
+  if (major === undefined || operator.startsWith('>')) {
+    return undefined;
+  }
+  if (operator === '<') {
+    return [major, minor ?? 0, patch ?? 0];
+  }
+  // `^24`, `24`, and a tilde with no minor — `~24`, `~24.x` — let all of a major through.
+  if (operator === '^' || minor === undefined) {
+    return [major + 1, 0, 0];
+  }
+  if (operator === '~' || patch === undefined) {
+    return [major, minor + 1, 0];
+  }
+  // `<=24.9.3`, `=24.9.3` or `24.9.3`: everything up to and with it, which is everything before the
+  // patch after it — and for a prerelease, everything before its release.
+  return [major, minor, prerelease ? patch : patch + 1];
+}
+
+/** The comparators of one alternative of a range: `18 - 22` is `>=18 <=22`, `>= 20` is `>=20`. */
+function comparatorsOf(alternative: string): string[] {
+  const tokens = alternative.trim().split(/\s+/u).filter(Boolean);
+  const comparators: string[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index] ?? '';
+    if (tokens[index + 1] === '-') {
+      comparators.push(`>=${token}`, `<=${tokens[index + 2] ?? ''}`);
+      index += 2;
+    } else if (OPERATOR_ALONE.test(token)) {
+      comparators.push(`${token}${tokens[index + 1] ?? ''}`);
+      index += 1;
+    } else {
+      comparators.push(token);
+    }
+  }
+  return comparators;
+}
+
+/**
+ * The lowest version a comparator lets through: `>=18` is 18.0.0, `^16.2` 16.2.0, `16.5.3` itself, and
+ * `>` the release after it, as semver has it — `>24.10.0` is 24.10.1, `>24.10` 24.11.0, `>24` 25.0.0.
+ * Nothing for one with no lower bound — `<24`, `*` — or one this does not read.
+ */
+function lowerBound(comparator: string): readonly number[] | undefined {
+  const { operator, major, minor, patch, prerelease } = comparatorParts(comparator);
+  if (major === undefined || operator.startsWith('<')) {
+    return undefined;
+  }
+  if (operator !== '>' || (prerelease && minor !== undefined && patch !== undefined)) {
+    return [major, minor ?? 0, patch ?? 0];
+  }
+  if (minor === undefined) {
+    return [major + 1, 0, 0];
+  }
+  return patch === undefined ? [major, minor + 1, 0] : [major, minor, patch + 1];
+}
+
+/** Whether a range lets any version from `minimum` and, where there is one, before `ceiling` through. */
+function admitsWithin(
+  range: string,
+  minimum: readonly number[],
+  ceiling: readonly number[] | undefined,
+): boolean {
+  return range.split('||').some((alternative) => {
+    let from: readonly number[] = minimum;
+    let to = ceiling;
+    for (const comparator of comparatorsOf(alternative)) {
+      const lower = lowerBound(comparator);
+      const upper = upperBound(comparator);
+      if (lower !== undefined && atLeast(lower, from)) {
+        from = lower;
+      }
+      if (upper !== undefined && (to === undefined || !atLeast(upper, to))) {
+        to = upper;
+      }
+    }
+    return to === undefined || !atLeast(from, to);
+  });
+}
+
+/**
+ * Whether a range of Node.js versions lets any version upwind runs on through: whether any of its
+ * alternatives has no upper bound at or before upwind's lowest. A range this cannot read is given
+ * the benefit of the doubt, as `next` would be.
+ */
+export function admitsSupportedNode(range: string): boolean {
+  return admitsWithin(range, MIN_NODE, undefined);
+}
+
+/** Whether a range of Next.js versions lets any version upwind builds through: 16.2 and later, before 17. */
+export function admitsSupportedNext(range: string): boolean {
+  return admitsWithin(range, MIN_NEXT, [MAX_NEXT_MAJOR + 1, 0, 0]);
+}
+
 function nodeFacts(asked: ProjectFacts['node']['asked']): ProjectFacts['node'] {
   const running = process.versions.node;
   const minimum = `${String(MIN_NODE[0])}.${String(MIN_NODE[1])}`;
   for (const { where, range } of asked) {
-    const numbers = versionNumbers(range);
-    const open = />=?|\|\||\s-\s|\*|^x$|latest|lts/iu.test(range);
-    if (numbers !== undefined && !open && !atLeast(numbers, MIN_NODE)) {
+    if (!admitsSupportedNode(range)) {
       return {
         running,
         asked,
@@ -293,7 +433,12 @@ function nextFacts(
       note: `Next.js ${known} cannot be told apart from a version until it is installed: install, then run this again`,
     };
   }
-  const supported = atLeast(numbers, MIN_NEXT) && numbers[0] <= MAX_NEXT_MAJOR;
+  // An installed version is the one the build runs; a range, not installed yet, is judged whole —
+  // `<16.2.0` has a number upwind builds in it, and lets no such version through.
+  const supported =
+    installed === undefined
+      ? admitsSupportedNext(known)
+      : atLeast(numbers, MIN_NEXT) && numbers[0] <= MAX_NEXT_MAJOR;
   const range = `${minimum} to ${String(MAX_NEXT_MAJOR)}.x`;
   const pending = installed === undefined ? ', not installed yet' : '';
   return {
@@ -372,7 +517,8 @@ async function nodeAsked(
     asked.push({ where: 'engines.node', range: engines['node'] });
   }
   for (const file of ['.nvmrc', '.node-version']) {
-    const pinned = (await readText(path.join(projectDir, file)))?.trim();
+    // Its first line, as nvm reads it: what is after it says nothing of the version.
+    const pinned = (await readText(path.join(projectDir, file)))?.split('\n', 1)[0]?.trim();
     if (pinned !== undefined && pinned !== '') {
       asked.push({ where: file, range: pinned });
     }

@@ -70,7 +70,7 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--apply`   | Writes the changes it prints without asking.                                                         |
 | `--json`    | One JSON report on stdout. Writes only with `--apply`.                                               |
 
-Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read, or a file that changed before it wrote. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
+Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
 ## `upwind dev`
 
