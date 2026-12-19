@@ -138,9 +138,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
     );
     const fetch = vi.fn<typeof globalThis.fetch>();
     await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(1);
-    expect(errors.join('\n')).toContain(
-      `deploy.bindings names ${GO_PROXY_BINDING}`,
-    );
+    expect(errors.join('\n')).toContain(`deploy.bindings names ${GO_PROXY_BINDING}`);
     expect(fetch).not.toHaveBeenCalled();
   });
 
