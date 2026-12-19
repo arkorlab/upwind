@@ -313,7 +313,7 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
             ...reservedNames(settings.storage),
             ...settings.bindings.map(({ name }) => name),
             ...input.secrets.keys(),
-            GO_PROXY_BINDING,
+            ...(bundle.middleware?.runtime === 'go' ? [GO_PROXY_BINDING] : []),
           ]),
         })
       : undefined;
