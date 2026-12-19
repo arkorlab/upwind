@@ -17,7 +17,10 @@ describe('workspace dependency watches', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it.each([false, true])('watches a pnpm workspace with a root manifest: %s', async (manifest) => {
+  it.each([
+    { rootManifest: 'absent', manifests: [] },
+    { rootManifest: 'present', manifests: ['package.json'] },
+  ])('watches a pnpm workspace with its root manifest $rootManifest', async ({ manifests }) => {
     const root = path.join(dir, 'workspace');
     const app = path.join(root, 'apps', 'shop');
     await mkdir(app, { recursive: true });
@@ -25,7 +28,7 @@ describe('workspace dependency watches', () => {
     const lockfile = path.join(root, 'pnpm-lock.yaml');
     await writeFile(lockfile, 'lockfileVersion: 9\n');
     await writeFile(path.join(app, 'package.json'), '{}');
-    if (manifest) await writeFile(path.join(root, 'package.json'), '{}');
+    await Promise.all(manifests.map((name) => writeFile(path.join(root, name), '{}')));
     // A lockfile above the workspace is unrelated to this application's dependencies.
     const unrelated = path.join(dir, 'pnpm-lock.yaml');
     await writeFile(unrelated, 'unrelated');
@@ -39,9 +42,13 @@ describe('workspace dependency watches', () => {
     expect(watched.has(path.join(app, 'pnpm-lock.yaml'))).toBe(true);
     expect(watched.has(unrelated)).toBe(false);
     expect(changed()).toBe(false);
+
     await writeFile(unrelated, 'changed but still unrelated');
+
     expect(changed()).toBe(false);
+
     await writeFile(lockfile, 'lockfileVersion: 9\nimporters: {}\n');
+
     expect(changed()).toBe(true);
   });
 });
