@@ -37,8 +37,12 @@ async function listenOnce(
   hostname: string | undefined,
 ): Promise<void> {
   const { promise, resolve, reject }: PromiseWithResolvers<void> = Promise.withResolvers();
-  const failed = (error: Error): void => reject(error);
-  const listening = (): void => resolve();
+  const failed = (error: Error): void => {
+    reject(error);
+  };
+  const listening = (): void => {
+    resolve();
+  };
   // Only this attempt's failure: the handler goes away as soon as the attempt succeeds, so a later
   // error on a listening server is not reported as a failure to start.
   server.once('error', failed);
