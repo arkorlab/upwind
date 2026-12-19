@@ -1,9 +1,16 @@
 import { randomBytes } from 'node:crypto';
 
-import { type AgentClient, agentClient, agentTakesKey } from './agent-client.ts';
+import {
+  type AgentClient,
+  agentClient,
+  agentTakesKey,
+  KEY_POLL_MS,
+  KEY_WAIT_MS,
+} from './agent-client.ts';
 import type { WorkerBinding } from './cloudflare/form.ts';
 import {
   type AccountScope,
+  listDeployments,
   putScript,
   putSecret,
   type ScriptSubdomain,
@@ -24,15 +31,17 @@ import { type DESTROY_MODE } from './workers/protocol.ts';
  * second run uploads its own, and the first one's calls are refused from then on (`agent-client.ts`).
  *
  * So the key a run takes away at its end is only ever its own: one the agent no longer takes was
- * replaced by a newer run, whose key a write now would take away from under it.
+ * replaced by a newer run, whose key a write now would take away from under it. Which one the agent
+ * takes is the account's to say, not any one place's that answers on `workers.dev`: a new version
+ * reaches them over a few seconds, not all at once, so one still running the version before the
+ * run's upload refuses the run's key after another has taken it. The key is the run's for as long
+ * as the agent's deployment is the one its upload made, and a newer run's upload, or a key set
+ * alone, is a new deployment.
  */
 
 /** The agent is reached on `workers.dev`, and on no version's preview URL. */
 const AGENT_REACH: ScriptSubdomain = { enabled: true, previews_enabled: false };
 const KEY_BYTES = 32;
-/** How long a new agent, or a new key, may take to be answered on `workers.dev`. */
-const AGENT_WAIT_MS = 120_000;
-const POLL_MS = 2000;
 const SECOND_MS = 1000;
 
 export type AgentMode = 'deploy' | typeof DESTROY_MODE;
@@ -91,6 +100,32 @@ function bindingsOf(input: AgentInput, key: string): WorkerBinding[] {
   ];
 }
 
+/**
+ * `read`, made at most once a poll: the calls a place the upload has not reached refuses together
+ * are answered by one read of the account. A read that failed is made again for the next.
+ */
+function oncePerPoll<T>(read: () => Promise<T>, now: () => number): () => Promise<T> {
+  let last: { readonly at: number; readonly answer: Promise<T> } | undefined;
+  const ask = async (at: number): Promise<T> => {
+    try {
+      return await read();
+    } catch (error) {
+      // A read that failed is not the answer to the next refusal.
+      if (last?.at === at) {
+        last = undefined;
+      }
+      throw error;
+    }
+  };
+  return () => {
+    if (last === undefined || now() - last.at >= KEY_POLL_MS) {
+      const at = now();
+      last = { at, answer: ask(at) };
+    }
+    return last.answer;
+  };
+}
+
 /** Upload the agent with a key of this run's, and wait until it is answered with that key. */
 export async function openAgent(input: AgentInput): Promise<AgentSession> {
   const { scope, names } = input;
@@ -106,26 +141,46 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
     }),
   );
   await holdReach(scope, names.agent, AGENT_REACH);
+  // The deployment the upload made, read before the agent is asked anything: under the project
+  // lock, no other cooperating command has uploaded the agent since.
+  const [made] = (await listDeployments(scope, names.agent)) ?? [];
   const sleep = input.sleep ?? waitFor;
-  const client = agentClient({
+  const now = input.now ?? Date.now;
+  let closed = false;
+  /** Whether the agent's live deployment is still the one the upload made, and its key the run's. */
+  const current = async (): Promise<boolean> => {
+    if (closed || made === undefined) {
+      return false;
+    }
+    const [live] = (await listDeployments(scope, names.agent)) ?? [];
+    return live?.id === made.id;
+  };
+  const recent = oncePerPoll(current, now);
+  const replaced = async (): Promise<boolean> => closed || !(await recent());
+  const options = {
     url: new URL(`https://${names.agent}.${input.subdomain}.workers.dev/`),
     key,
     fetch: input.fetch,
     sleep,
-  });
+  };
+  // Until the agent has taken the key somewhere, a refusal is what the wait below is for.
+  const probe = agentClient(options);
+  const client = agentClient({ ...options, replaced });
   // A failure to is warned of, and leaves what the command exits with as the run made it: the
   // edge's traffic is where the run left it either way, and the key the agent may still take was
   // kept nowhere — the next deploy or rollback replaces it (Sentry).
   const close = async (): Promise<void> => {
     try {
-      // The project lock excludes another cooperating command between this read and the write.
-      // An older client or an operator can still replace the key without honoring that lock.
-      if (await agentTakesKey(client)) {
+      // Read afresh, not as a refusal last read it. The project lock excludes another cooperating
+      // command between this read and the write. An older client or an operator can still replace
+      // the key without honoring that lock.
+      if (await current()) {
         await putSecret(scope, names.agent, { name: 'AGENT_KEY', text: freshKey() });
+        closed = true;
         return;
       }
       console.warn(
-        `upwind: ${names.agent} does not take this run's key — a newer run set its own, or the agent was not reached — so its key was left as it is`,
+        `upwind: ${names.agent} does not take this run's key: its deployment is no longer the one this run's upload made, so the newer key it takes was left as it is`,
       );
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -134,18 +189,17 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
       );
     }
   };
-  const now = input.now ?? Date.now;
-  const until = now() + AGENT_WAIT_MS;
+  const until = now() + KEY_WAIT_MS;
   // A new Worker takes a moment to be routed on `workers.dev`, and a new key to reach every place
   // the old one is cached.
-  while (!(await agentTakesKey(client))) {
+  while (!(await agentTakesKey(probe))) {
     if (now() >= until) {
       await close();
       throw new Error(
-        `${names.agent} did not answer with this run's key on workers.dev within ${String(AGENT_WAIT_MS / SECOND_MS)} s`,
+        `${names.agent} did not answer with this run's key on workers.dev within ${String(KEY_WAIT_MS / SECOND_MS)} s`,
       );
     }
-    await sleep(POLL_MS);
+    await sleep(KEY_POLL_MS);
   }
   return { client, close };
 }

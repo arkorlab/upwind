@@ -8,12 +8,23 @@ import { AGENT_PATHS } from './workers/protocol.ts';
  * Every call to it may be made twice: reads read; a write of a digest-named key finds the same
  * bytes; seeding a scope already seeded says so; a scope retired twice was retired once. So a call
  * that does not reach the agent, or that it answers with a 5xx or 429, is made again, a few times.
- * A 401 is not: it means another run has set a key of its own since this one began, and the right
- * thing for this run to do is stop.
+ *
+ * A 401 is made again only while the account says the agent's deployment is still the one this
+ * run's upload made (`replaced`). An upload reaches the places `workers.dev` is answered from over
+ * a few seconds rather than all at once, so after one place has taken the run's key, another still
+ * running the version before it refuses that key with a 401 of its own — with only one run going.
+ * Where the deployment has moved on, a 401 means another run has set a key of its own since this
+ * one began, and the right thing for this run to do is stop.
  */
 
 const MAX_ATTEMPTS = 4;
 const FIRST_WAIT_MS = 500;
+/** How long a new key may take to be taken everywhere on `workers.dev`. */
+export const KEY_WAIT_MS = 120_000;
+/** How often the agent is asked again meanwhile. */
+export const KEY_POLL_MS = 2000;
+const KEY_ATTEMPTS = KEY_WAIT_MS / KEY_POLL_MS;
+const SECOND_MS = 1000;
 const TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR = 500;
 const UNAUTHORIZED = 401;
@@ -34,19 +45,58 @@ export interface AgentClientOptions {
   readonly key: string;
   readonly fetch?: typeof fetch | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
+  /**
+   * Whether the agent's deployment is no longer the one this run's upload made, as the account
+   * says: asked of a 401, which a place still running the agent from before that upload answers
+   * too. Without it, every 401 is taken as another run's key.
+   */
+  readonly replaced?: (() => Promise<boolean>) | undefined;
 }
 
 /** What the agent said, for a message. */
 async function refusedBy(response: Response, what: string): Promise<Error> {
-  if (response.status === UNAUTHORIZED) {
-    await response.body?.cancel();
-    return new Error(
-      `the deploy agent no longer takes this run's key for ${what}: another deploy of the project has started since this one did`,
-    );
-  }
   return new Error(
     `the deploy agent answered ${response.status} to ${what}: ${await response.text()}`,
   );
+}
+
+function superseded(what: string): Error {
+  return new Error(
+    `the deploy agent no longer takes this run's key for ${what}: another deploy of the project has started since this one did`,
+  );
+}
+
+/**
+ * Why a 401 stops the call, or nothing where it is to be made again: where the account says the
+ * agent's deployment is still this run's upload, and has not said so for longer than a new key may
+ * take to reach every place.
+ */
+async function afterRefusal(
+  replaced: AgentClientOptions['replaced'],
+  what: string,
+  refusals: number,
+): Promise<Error | undefined> {
+  if (replaced === undefined) {
+    return superseded(what);
+  }
+  let moved: boolean;
+  try {
+    moved = await replaced();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return new Error(
+      `the deploy agent refused this run's key for ${what}, and whether another deploy of the project has started since could not be read: ${detail}`,
+      { cause: error },
+    );
+  }
+  if (moved) {
+    return superseded(what);
+  }
+  return refusals > KEY_ATTEMPTS
+    ? new Error(
+        `the deploy agent still refused this run's key for ${what} after ${String(KEY_WAIT_MS / SECOND_MS)} s, though its live deployment is this run's upload`,
+      )
+    : undefined;
 }
 
 function waitFor(ms: number): Promise<void> {
@@ -99,12 +149,26 @@ export function agentClient(options: AgentClientOptions): AgentClient {
     url: options.url,
     async call(method, path, init = {}) {
       const what = `${method} ${path}`;
-      for (let count = 1; ; count += 1) {
+      // Counted apart: a place the upload has not reached yet is not a call that failed.
+      let failures = 0;
+      let refusals = 0;
+      for (;;) {
         const { response, error } = await attempt(method, path, init);
         if (error instanceof ProjectWriteUncertainError) {
           throw error;
         }
-        const last = count >= MAX_ATTEMPTS;
+        if (response?.status === UNAUTHORIZED) {
+          await response.body?.cancel();
+          refusals += 1;
+          const stopped = await afterRefusal(options.replaced, what, refusals);
+          if (stopped !== undefined) {
+            throw stopped;
+          }
+          await sleep(KEY_POLL_MS);
+          continue;
+        }
+        failures += 1;
+        const last = failures >= MAX_ATTEMPTS;
         if (last && response === undefined) {
           throw new Error(`the deploy agent could not be reached for ${what}`, { cause: error });
         }
@@ -112,7 +176,7 @@ export function agentClient(options: AgentClientOptions): AgentClient {
           return settled(response, what);
         }
         await response?.body?.cancel();
-        await sleep(FIRST_WAIT_MS * 2 ** (count - 1));
+        await sleep(FIRST_WAIT_MS * 2 ** (failures - 1));
       }
     },
   };

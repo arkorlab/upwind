@@ -9,7 +9,7 @@ import { type DeployOutcome, deployToAccount } from '../../src/deploy/deploy-run
 import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
 import { preflight } from '../../src/deploy/preflight.ts';
 import { shippedWorkers } from '../../src/deploy/shipped.ts';
-import { READINESS_PATH } from '../../src/deploy/workers/protocol.ts';
+import { AGENT_PATHS, READINESS_PATH } from '../../src/deploy/workers/protocol.ts';
 import { finishJson, resetJsonOutput, startJsonOutput } from '../../src/output.ts';
 import { bundleOf, deployableFunction, projectDir, writeBundle } from './bundle.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
@@ -89,6 +89,32 @@ function deploy(account: LiveAccount, dir: string): Promise<number> {
 /** The version the edge gives all of its traffic to. */
 function liveVersion(account: LiveAccount): string | undefined {
   return scriptOn(account, NAMES.edge).deployments[0]?.versions[0]?.version_id;
+}
+
+/**
+ * The agent, where the next `count` requests after it next takes a run's key reach a place still
+ * running the version from before that run's upload, as one may for a few seconds: one that holds
+ * the key it held then, which is no run's, and so refuses theirs. What each refused, in order.
+ */
+function lagBehind(account: LiveAccount, count: number): readonly string[] {
+  const { fake } = account;
+  const current = fake.workersDev.get(NAMES.agent);
+  if (current === undefined) {
+    throw new Error('the agent is not answered on workers.dev');
+  }
+  const refused: string[] = [];
+  let taken = false;
+  fake.workersDev.set(NAMES.agent, async (request, version, script) => {
+    if (taken && refused.length < count) {
+      refused.push(`${request.method} ${new URL(request.url).pathname}`);
+      await request.body?.cancel();
+      return new Response(null, { status: 401 });
+    }
+    const answer = await current(request, version, script);
+    taken ||= answer.ok;
+    return answer;
+  });
+  return refused;
 }
 
 describe('`upwind deploy` to an account', () => {
@@ -445,8 +471,39 @@ describe("the edge's Cron Triggers, as the deployments' cron jobs say", () => {
   });
 });
 
+/** What a run opens the agent of the account with, as a deploy does. */
+async function agentInput(live: LiveAccount): Promise<AgentInput> {
+  const scope = {
+    client: createCloudflareClient({
+      apiToken: 'token',
+      fetch: live.io.fetch,
+      sleep: live.io.sleep,
+    }),
+    accountId: 'account-1',
+  };
+  return {
+    scope,
+    names: NAMES,
+    stores: { bucket: NAMES.artifactsBucket, edgeState: undefined },
+    script: (await shippedWorkers()).agent,
+    subdomain: 'example',
+    mode: 'deploy',
+    existing: new Set(),
+    withCache: false,
+    ...live.io,
+  };
+}
+
+/** How many times the agent's deployments were read of the account. */
+function deploymentReads(live: LiveAccount): number {
+  const path = `/workers/scripts/${NAMES.agent}/deployments`;
+  return live.fake.requests.filter(
+    (request) => request.method === 'GET' && request.path.endsWith(path),
+  ).length;
+}
+
 describe("a run's key to the agent", () => {
-  const { account, setUp, tearDown } = liveSuite();
+  const { account, errors, setUp, tearDown } = liveSuite();
 
   beforeEach(setUp, 60_000);
 
@@ -458,28 +515,17 @@ describe("a run's key to the agent", () => {
     vi.spyOn(console, 'warn').mockImplementation((text: string) => {
       warnings.push(text);
     });
-    const scope = {
-      client: createCloudflareClient({
-        apiToken: 'token',
-        fetch: live.io.fetch,
-        sleep: live.io.sleep,
-      }),
-      accountId: 'account-1',
-    };
-    const input: AgentInput = {
-      scope,
-      names: NAMES,
-      stores: { bucket: NAMES.artifactsBucket, edgeState: undefined },
-      script: (await shippedWorkers()).agent,
-      subdomain: 'example',
-      mode: 'deploy',
-      existing: new Set(),
-      withCache: false,
-      ...live.io,
-    };
+    const input = await agentInput(live);
     const older = await openAgent(input);
     // A newer run sets a key of its own while the older one is still going.
     const newer = await openAgent({ ...input, existing: new Set([NAMES.agent]) });
+    const asked = live.fake.workersDevRequests.length;
+
+    // Refused, and not asked again: the agent's deployment is the newer run's now.
+    await expect(older.client.call('GET', AGENT_PATHS.health)).rejects.toThrow(
+      /another deploy of the project has started/u,
+    );
+    expect(live.fake.workersDevRequests).toHaveLength(asked + 1);
 
     await older.close();
 
@@ -489,6 +535,59 @@ describe("a run's key to the agent", () => {
     await newer.close();
 
     await expect(agentTakesKey(newer.client)).resolves.toBe(false);
+  });
+
+  it('is kept through a refusal from a place the upload has not reached yet', async () => {
+    const first = await deployableProject(PROJECT);
+    buildIn(first);
+
+    await expect(deploy(account(), first)).resolves.toBe(0);
+
+    const dir = await deployableProject(PROJECT);
+    const { deploymentId } = buildIn(dir);
+    // One run alone: a 401 can only be a place still running the agent the first run left.
+    const refused = lagBehind(account(), 2);
+
+    await expect(deploy(account(), dir)).resolves.toBe(0);
+    expect(errors()).toStrictEqual([]);
+    expect(refused).toHaveLength(2);
+    expect(servedBy(account(), NAMES.edge)).toBe(deploymentId);
+  });
+
+  it('is confirmed of the account once for the refusals one place gives together', async () => {
+    const live = account();
+    const session = await openAgent(await agentInput(live));
+    const refused = lagBehind(live, 3);
+
+    await expect(session.client.call('GET', AGENT_PATHS.health)).resolves.toBeDefined();
+
+    const read = deploymentReads(live);
+    const answers = await Promise.all(
+      [1, 2, 3].map(() => session.client.call('GET', AGENT_PATHS.health)),
+    );
+
+    expect(answers.map((answer) => answer?.status)).toStrictEqual([204, 204, 204]);
+    expect(refused).toHaveLength(3);
+    expect(deploymentReads(live)).toBe(read + 1);
+
+    await session.close();
+  });
+
+  it('is given up where a place the upload has not reached refuses it for longer than a new key may take', async () => {
+    const first = await deployableProject(PROJECT);
+    buildIn(first);
+
+    await expect(deploy(account(), first)).resolves.toBe(0);
+
+    const dir = await deployableProject(PROJECT);
+    buildIn(dir);
+    const before = liveVersion(account());
+    lagBehind(account(), Infinity);
+
+    await expect(deploy(account(), dir)).rejects.toThrow(
+      "after 120 s, though its live deployment is this run's upload",
+    );
+    expect(liveVersion(account())).toBe(before);
   });
 });
 
