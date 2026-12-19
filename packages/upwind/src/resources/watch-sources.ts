@@ -43,7 +43,8 @@ export function watchDependencies(
   do {
     if (
       directory === path.resolve(projectDir) ||
-      existsSync(path.join(directory, PACKAGE_MANIFEST))
+      existsSync(path.join(directory, PACKAGE_MANIFEST)) ||
+      existsSync(path.join(directory, 'pnpm-workspace.yaml'))
     )
       for (const name of DEPENDENCY_FILES)
         watchFile(path.join(directory, name), watchedFiles, versions);
