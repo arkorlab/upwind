@@ -256,10 +256,10 @@ function modeOf(options: DeployOptions): string {
 }
 
 /** What a dry run ends with once nothing stops it: that it changed nothing, and what deploys it. */
-function endDryRun(options: DeployOptions): number {
+function endDryRun(options: DeployOptions, plan: Preflight): number {
   stageIs('dry-run');
   console.log('upwind: a dry run: nothing on the account was changed');
-  if (!options.prebuilt) {
+  if (!options.prebuilt && plan.ownedDurableObjects === undefined) {
     console.log(
       '  next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again',
     );
@@ -288,7 +288,12 @@ export async function runDeploy(
     return stopped;
   }
   await noteBundle(options.projectDir);
-  const plan = await preflight({ projectDir: options.projectDir, settings, secrets });
+  const plan = await preflight({
+    projectDir: options.projectDir,
+    settings,
+    secrets,
+    ...(options.dryRun && { ownedObjectPreview: true as const }),
+  });
   notePlan(plan);
   setJson({ deploymentId: plan.bundle.deploymentId, warnings: [...plan.warnings] });
   if (!(await isNotedBuild(options, plan))) {
@@ -364,7 +369,7 @@ export async function runDeploy(
       reportProblems(problems);
       return 1;
     }
-    return options.dryRun ? endDryRun(options) : undefined;
+    return options.dryRun ? endDryRun(options, plan) : undefined;
   };
   if (scope === undefined || options.dryRun) {
     const account = scope === undefined ? undefined : await readAccount(scope, names);

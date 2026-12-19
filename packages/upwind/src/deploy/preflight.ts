@@ -15,8 +15,9 @@ import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 import { authLayout } from '../auth/layout.ts';
 import type { DeploySettings } from './config.ts';
 import { cronProblems } from './crons.ts';
-import { isHostBound } from './env.ts';
+import { isHostBound, reservedNames } from './env.ts';
 import { type FunctionScript, functionScripts } from './names.ts';
+import type { planOwnedDurableObjects } from './owned-durable-object-plan.ts';
 import { CRON_SECRET } from './workers/protocol.ts';
 
 /**
@@ -98,6 +99,10 @@ export interface Preflight {
   readonly projectedWorkers: number;
   /** Every reason the deployment would be refused, in the order found. */
   readonly problems: readonly string[];
+  readonly ownedDurableObjects?: Extract<
+    ReturnType<typeof planOwnedDurableObjects>,
+    { status: 'preview' }
+  >;
   /** What may be wrong, where the build cannot say whether it is. */
   readonly warnings: readonly string[];
 }
@@ -160,12 +165,13 @@ interface CheckInput {
   readonly projectDir: string;
   readonly settings: DeploySettings;
   readonly secrets: ReadonlyMap<string, string>;
+  readonly ownedObjectPreview?: true;
   /** The moment a job's trigger is checked from; now, where none is given. */
   readonly now?: (() => number) | undefined;
 }
 
 /** What the build has that this command cannot run yet: workflows, Durable Objects, gates. */
-function unsupported(bundle: DeploymentBundle): string[] {
+function unsupported(bundle: DeploymentBundle, previewOwned: boolean): string[] {
   const problems: string[] = [];
   if (
     (bundle.cloudflareWorkflows?.length ?? 0) > 0 ||
@@ -187,7 +193,7 @@ function unsupported(bundle: DeploymentBundle): string[] {
       objects.add(name);
     }
   }
-  if (objects.size > 0) {
+  if (objects.size > 0 && !previewOwned) {
     problems.push(
       `the build has Durable Objects of its own (${[...objects].join(', ')}), which a self-hosted deployment does not bind yet`,
     );
@@ -295,8 +301,25 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
       'deploy.workersDev is false and deploy.hostnames names nothing, so nothing would reach the edge',
     );
   }
+  const ownedPlan =
+    input.ownedObjectPreview === true && (bundle.durableObjects?.length ?? 0) > 0
+      ? await (
+          await import('./owned-durable-object-inspection.ts')
+        ).inspectOwnedDurableObjects({
+          bundleDir,
+          bundle,
+          project: settings.project,
+          reservedBindings: new Set([
+            ...reservedNames(settings.storage),
+            ...settings.bindings.map(({ name }) => name),
+            ...input.secrets.keys(),
+            GO_PROXY_BINDING,
+          ]),
+        })
+      : undefined;
   problems.push(
-    ...unsupported(bundle),
+    ...unsupported(bundle, ownedPlan !== undefined),
+    ...(ownedPlan?.status === 'invalid' ? ownedPlan.problems : []),
     ...cronProblems(bundle.crons, input.now?.() ?? Date.now()),
     ...clashing(settings),
     ...beyondLimits(bundle, input),
@@ -318,5 +341,6 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
     projectedWorkers,
     problems,
     warnings: mayBeWrong(input, bundle),
+    ...(ownedPlan?.status === 'preview' && { ownedDurableObjects: ownedPlan }),
   };
 }
