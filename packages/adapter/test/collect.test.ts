@@ -968,7 +968,7 @@ describe('collectStaticFiles', () => {
   it('types WebVTT caption files under public/ as text/vtt while keeping the unknown fallback', async () => {
     await mkdir(path.join(dir, 'public'), { recursive: true });
     await writeFile(path.join(dir, 'public', 'captions.vtt'), 'WEBVTT\n');
-    await writeFile(path.join(dir, 'public', 'CAPTIONS.VTT'), 'WEBVTT\n');
+    await writeFile(path.join(dir, 'public', 'uppercase.VTT'), 'WEBVTT\n');
     await writeFile(path.join(dir, 'public', 'data.unknown'), 'raw');
     const blobs = new BlobStore(dir);
     await blobs.init();
@@ -985,7 +985,7 @@ describe('collectStaticFiles', () => {
     const byPathname = new Map(files.map((file) => [file.pathname, file.blob.contentType]));
 
     expect(byPathname.get('/captions.vtt')).toBe('text/vtt');
-    expect(byPathname.get('/CAPTIONS.VTT')).toBe('text/vtt');
+    expect(byPathname.get('/uppercase.VTT')).toBe('text/vtt');
     expect(byPathname.get('/data.unknown')).toBe('application/octet-stream');
   });
 
