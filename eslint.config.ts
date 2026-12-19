@@ -23,8 +23,15 @@ import tseslint from 'typescript-eslint';
  * catch the mistakes worth catching all need types.
  */
 
-/** The two commands a developer runs: one in front of a dev server, one that writes a project. */
-const CLI_FILES = ['packages/upwind/**/*.ts', 'packages/create-upwind/**/*.ts'];
+/**
+ * The two commands a developer runs: one in front of a dev server, one that writes a project — and
+ * the telemetry both of them report, which is a part of each of them.
+ */
+const CLI_FILES = [
+  'packages/upwind/**/*.ts',
+  'packages/create-upwind/**/*.ts',
+  'packages/telemetry/**/*.ts',
+];
 /**
  * The adapter runs under Node inside `next build`, and the CLIs are Node processes of their own; the
  * runtime runs in a Function, where `nodejs_compat` gives it the Node built-ins it does use.

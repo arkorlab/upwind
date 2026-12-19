@@ -281,6 +281,8 @@ async function development(app: string, upwind: boolean): Promise<void> {
         UPWIND_WEBSOCKET_ASSET_PREFIX: DEV_ASSET_PREFIX,
         UPWIND_DURABLE_OBJECTS: DO_REGISTRATION,
         NEXT_ADAPTER_PATH: path.join(ROOT, 'packages/adapter/dist/index.js'),
+        // The built CLI is a release as far as it knows, and a check of it is nobody using upwind.
+        UPWIND_TELEMETRY_DISABLED: '1',
         ...(!upwind && {
           NODE_OPTIONS: `${process.env['NODE_OPTIONS'] ?? ''} --import=${preload}`.trim(),
         }),

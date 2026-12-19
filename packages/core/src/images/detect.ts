@@ -119,7 +119,11 @@ const SIGNATURES: readonly (readonly [Signature | ((bytes: Uint8Array) => boolea
   [isoBox([0x61, 0x76, 0x69, 0x66]), AVIF],
   [[0x00, 0x00, 0x01, 0x00], ICO],
   [[0x69, 0x63, 0x6e, 0x73], ICNS],
+  // In either byte order, classic and BigTIFF.
   [[0x49, 0x49, 0x2a, 0x00], TIFF],
+  [[0x4d, 0x4d, 0x00, 0x2a], TIFF],
+  [[0x49, 0x49, 0x2b, 0x00], TIFF],
+  [[0x4d, 0x4d, 0x00, 0x2b], TIFF],
   [[0x42, 0x4d], BMP],
   [[0xff, 0x0a], JXL],
   [[0x00, 0x00, 0x00, 0x0c, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a], JXL],
@@ -146,8 +150,20 @@ export function detectImageType(bytes: Uint8Array): string | undefined {
   return hasSvgRoot(decodeUtf8(bytes.subarray(0, IMAGE_SIGNATURE_BYTES))) ? SVG : undefined;
 }
 
-/** Types Next.js serves as they are, whatever the request asked for. */
-export const BYPASS_IMAGE_TYPES: ReadonlySet<string> = new Set([BMP, HEIC, ICNS, ICO, JXL, SVG]);
+/**
+ * Types Next.js serves as they are, whatever the request asked for. A TIFF among them from 16.5.2 on,
+ * and here whichever release the application has: what a decoder allocates for one is the file's to
+ * say, and no bound on its size or its area holds it (GHSA-8887-pcm3-cj28).
+ */
+export const BYPASS_IMAGE_TYPES: ReadonlySet<string> = new Set([
+  BMP,
+  HEIC,
+  ICNS,
+  ICO,
+  JXL,
+  SVG,
+  TIFF,
+]);
 
 export type OutputImageType = typeof AVIF | typeof GIF | typeof JPEG | typeof PNG | typeof WEBP;
 
@@ -159,8 +175,8 @@ function isKept(type: string): type is typeof GIF | typeof JPEG | typeof PNG {
 
 /**
  * The format to encode as: what the client negotiated, else the source's own when it is one an
- * encoder produces, else JPEG — as Next.js falls back for a source it cannot keep (TIFF, or a
- * WebP/AVIF the client did not ask for).
+ * encoder produces, else JPEG — as Next.js falls back for a source it cannot keep (a WebP or an AVIF
+ * the client did not ask for).
  */
 export function outputImageType(negotiated: string, upstream: string): OutputImageType {
   if (negotiated === AVIF || negotiated === WEBP) {

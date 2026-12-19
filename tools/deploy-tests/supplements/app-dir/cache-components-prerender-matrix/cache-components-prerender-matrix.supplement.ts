@@ -2,7 +2,7 @@
 // Copyright (c) 2025 Vercel, Inc.
 //
 // From test/e2e/app-dir/cache-components-prerender-matrix/cache-components-prerender-matrix.test.ts
-// at 22ab07987c4de8e903097dd651c3a8ee99816a2a (v16.5.1).
+// at 975316f40fa35190800c810527eeeeba42f09310 (v16.5.3).
 //
 // Run by upwind's deploy tests among what Next.js skips in deploy mode
 // (tools/deploy-tests/README.md).

@@ -18,7 +18,7 @@ const copy = {
       "Upwind is the open-source deployment adapter and runtime for Next.js: your own `next build`, through Next.js's official Adapter API, writes one deployment bundle (`.arkor/`) that runs on Cloudflare Workers, on a plain Node.js server, or on any host that implements the bundle's documented schema. No fork, no rewrite: the app stays plain Next.js.",
     notes: [
       'Every page below is plain Markdown; the same page with navigation is at the URL without `.md`.',
-      'Features marked "Next release" are in the repository but not in the npm release (Upwind 0.5.0) yet.',
+      'Features marked "Next release" are in the repository but not in the npm release (Upwind 0.6.0) yet.',
       'Commands use pnpm. With npm, Yarn or Bun, see the package-manager notes on each page.',
     ],
     nextRelease: ' (next release)',
@@ -31,7 +31,7 @@ const copy = {
       'Upwind は Next.js 向けのオープンソースのデプロイアダプターとランタイムです。いつもの `next build` が Next.js 公式の Adapter API を通じて 1 つのデプロイ用バンドル（`.arkor/`）を生成します。Cloudflare Workers、通常の Node.js サーバー、または公開されているバンドルのスキーマを実装したホストで動作します。フォークも書き換えも不要で、アプリは通常の Next.js のままです。',
     notes: [
       '以下の各ページはプレーンな Markdown です。ナビゲーション付きで開くには、URL の `/docs/` を `/ja/docs/` に置き換え、末尾の `.ja.md` を外してください。概要は `/ja/docs` です。',
-      '「次のリリース」とある機能はリポジトリーにありますが、npm のリリース（Upwind 0.5.0）にはまだ含まれていません。',
+      '「次のリリース」とある機能はリポジトリーにありますが、npm のリリース（Upwind 0.6.0）にはまだ含まれていません。',
       'コマンド例は pnpm を使います。npm、Yarn、Bun を使う場合は各ページのパッケージマネージャーに関する注記をご覧ください。',
     ],
     nextRelease: '（次のリリース）',

@@ -12,6 +12,9 @@ packages:
 # floor: this is the version the repository builds and typechecks against.
 # `SUPPORTED_NEXT_RANGE` (`packages/adapter/src/patches/versions.ts`) is the range itself, and
 # `packages/adapter/scripts/check-patches.ts` is what holds every release in it to the patches.
+# The router is every application's, whichever release it builds with, so a security fix in it is
+# taken here first: 16.5.2 tests every value of a repeated query key in a middleware's matcher
+# (GHSA-v3w4-h9c5-whmh).
 catalog:
   # Cloudflare's own types for the storage objects `@stayingupwind/sdk` hands an application. They
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
@@ -22,7 +25,7 @@ catalog:
   # IDs are on, which a bundler does not compose through until they are one list (`flattened`).
   '@jridgewell/sourcemap-codec': 1.6.0
   '@jridgewell/trace-mapping': 0.3.31
-  '@next/routing': 16.5.1
+  '@next/routing': 16.5.3
   # The AST Rolldown's `this.parse` hands a plugin: the version Rolldown itself depends on.
   '@oxc-project/types': 0.158.0
   # The runtime's suites check that its random-safe request context keeps Sentry's own random
@@ -68,7 +71,7 @@ catalog:
   # (`FUNCTION_COMPATIBILITY_DATE` in `@stayingupwind/adapter`). Keep this aligned with the version
   # Wrangler uses.
   miniflare: 5.20261208.1
-  next: 16.5.1
+  next: 16.5.3
   # A whole output chunk's syntax tree, handed over in a buffer rather than as one JSON string
   # (`chunk-ast.ts` in `@stayingupwind/adapter`). Build-time only. The version rolldown parses
   # with, so that the tree is the one `parseAst` answers.
@@ -142,6 +145,9 @@ overrides:
   # GHSA-v775-f652-7rv6 and GHSA-c8pq-854x-25q2: Engine.IO's two DoS advisories, reached through
   # `socket.io`, which the SDK's suites run.
   'engine.io@<6.6.13': 6.6.13
+  # GHSA-p4f5-76q4-ffq7: a Vite dev server exposed to the network runs code a request carries. Vitest
+  # brings Vite to the suites, and nothing here serves with it.
+  'vite@>=8.3.0 <8.3.7': 8.3.8
 
 # pnpm runs an implicit install before every `pnpm run` by default, and that install takes no lock
 # (pnpm/pnpm#14551), so a second checkout running a script at the same time races it over

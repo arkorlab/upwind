@@ -24,6 +24,11 @@ concurrency:
   group: go-route-handlers-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   workerd:
     runs-on: ubuntu-latest
@@ -54,7 +59,7 @@ jobs:
           GOOS: js
           GOARCH: wasm
       - run: pnpm --filter @stayingupwind/adapter build
-      - run: pnpm check:matrix --versions 16.5.0-rc.5,16.5.0,16.5.1 --fixture next-go-routes
-      - run: pnpm check:matrix --versions 16.5.0-rc.5,16.5.0,16.5.1 --fixture next-go-routes-single
-      - run: pnpm check:matrix --versions 16.5.0-rc.5,16.5.0,16.5.1 --fixture next-go-proxy-path
-      - run: pnpm check:matrix --versions 16.5.0-rc.6,16.5.0,16.5.1 --fixture next-go-proxy
+      - run: pnpm check:matrix --versions 16.5.0-rc.5,16.5.0,16.5.1,16.5.2,16.5.3 --fixture next-go-routes
+      - run: pnpm check:matrix --versions 16.5.0-rc.5,16.5.0,16.5.1,16.5.2,16.5.3 --fixture next-go-routes-single
+      - run: pnpm check:matrix --versions 16.5.0-rc.5,16.5.0,16.5.1,16.5.2,16.5.3 --fixture next-go-proxy-path
+      - run: pnpm check:matrix --versions 16.5.0-rc.6,16.5.0,16.5.1,16.5.2,16.5.3 --fixture next-go-proxy

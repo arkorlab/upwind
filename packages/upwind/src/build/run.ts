@@ -9,6 +9,7 @@ import {
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
 } from '@stayingupwind/core/paas';
+import { note } from '@stayingupwind/telemetry';
 
 import { prepareAuth } from '../auth/prepare.ts';
 import { cacheHostModuleFor } from '../deploy/cache-host.ts';
@@ -16,7 +17,9 @@ import { shippedCacheHost } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
 import { resolveFromProject } from '../dev/next-app.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
+import { jsonOutput } from '../output.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
+import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
 
 /**
@@ -156,6 +159,18 @@ function isVercelsOwnBuild(): boolean {
 }
 
 /**
+ * The target a build was asked for, for its telemetry: one of the two there are, `default` where none
+ * was asked for, and `other` for anything else — `UPWIND_BUILD_TARGET` is read before the adapter
+ * refuses what it does not know, and what it said is not reported.
+ */
+export function targetKind(target: string | undefined): string {
+  if (target === undefined) {
+    return 'default';
+  }
+  return target === 'node' || target === 'cloudflare' ? target : 'other';
+}
+
+/**
  * How a build is run, where it is not `upwind build`'s own: `upwind deploy` builds the same way,
  * with three differences it asks for here.
  */
@@ -176,7 +191,13 @@ export interface BuildRun {
  * `upwind build`: the build, and then this process ends as the build did.
  */
 export async function runBuild(options: BuildOptions): Promise<never> {
-  process.exit(await spawnBuild(options));
+  const startedAt = Date.now();
+  const code = await spawnBuild(options);
+  if (code === 0) {
+    // What the build wrote, counted, for this run's telemetry: nothing where no run is reported.
+    await noteBuildOutput(options.projectDir, startedAt);
+  }
+  process.exit(code);
 }
 
 /**
@@ -242,6 +263,9 @@ async function buildAdapterEnv(
 }
 
 /** The project's own `next build`, with the adapter named; what it exits with. */
+/** The file descriptor of this process's stderr, which a child given it writes to as well. */
+const STDERR_FD = 2;
+
 export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Promise<number> {
   const inherited = run.env ?? process.env;
   const target =
@@ -298,6 +322,20 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   // `AUTH_SECRET` never reads it; one that does not is rendering a development application, and
   // rendering it with a key that survives to the next build is what makes that useful at all.
   const authEnv = await prepareAuth(options.projectDir);
+  note({
+    // What was asked for, and `default` where nothing was: the adapter's own configuration can
+    // still choose a target inside the build. What it produced is `build_output`.
+    build_target: targetKind(target),
+    for_deploy: run.forDeploy === true,
+    vercel_build: vercel,
+    adapter_from_env: (process.env[ADAPTER_PATH_ENV] ?? '') !== '',
+    storage_published: adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] !== undefined,
+    cache_host_bundled: adapterEnv[UPWIND_CACHE_HOST_MODULE_ENV] !== undefined,
+    split_routing: adapterEnv[UPWIND_BUILD_SPLIT_ROUTING_ENV] !== undefined,
+    auth_secret_prepared: Object.keys(authEnv).length > 0,
+    has_node_options: (inherited['NODE_OPTIONS'] ?? '').trim() !== '',
+  });
+  const nextStartedAt = Date.now();
   // The same Node that is running this, so the command is reached without a shebang, a PATH lookup or
   // a shell.
   const child = spawn(process.execPath, [command, 'build', options.projectDir], {
@@ -309,7 +347,8 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
       ...run.extraEnv,
       ...(options.target !== undefined && { UPWIND_BUILD_TARGET: options.target }),
     },
-    stdio: 'inherit',
+    // Under `--json`, stdout is the result's alone (`output.ts`): the build writes to stderr.
+    stdio: jsonOutput() ? ['inherit', STDERR_FD, 'inherit'] : 'inherit',
   });
   // A signal this process is sent is the build's too. Without this, a `kill` on `upwind build` would
   // leave `next build` running — writing into `.next` and `.arkor` with nothing left waiting for
@@ -329,6 +368,11 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
     // `events.once` rejects if the child emits `error` instead: a command that never started is a
     // failure of this one.
     await once(child, 'exit');
+    note({
+      next_build_ms: Date.now() - nextStartedAt,
+      next_build_exit_code: child.exitCode,
+      next_build_signal: child.signalCode,
+    });
     // A build that ended on a signal chose no code of its own, and produced nothing: a failure.
     return child.exitCode ?? 1;
   } finally {

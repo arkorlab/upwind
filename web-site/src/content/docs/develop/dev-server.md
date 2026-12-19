@@ -35,13 +35,13 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 The first three lines are printed as soon as the port is bound, before Next.js has compiled anything. The two lines after them are Next.js's own, printed as it loads `next.config`. The `✓ Next.js … ready` line follows once Next.js has prepared. Until then, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
@@ -135,13 +135,13 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 - **The version line** is Upwind's own version.
@@ -164,8 +164,8 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
-  "next": "16.4.5",
+  "upwind": "0.6.0",
+  "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
@@ -334,7 +334,7 @@ Set these in the shell or the script, not in `.env`: storage and the AI bindings
 ## Node.js versions
 
 - **`upwind` declares Node.js `>=24.10`.**
-- **Node.js 26 works.** Upwind's own development and CI run on Node.js 26.15.0, and its build tests run on both 24.24.0 and 26.15.0. Generated apps keep Node.js 24 support and its type definitions.
+- **Node.js 26 works.** Upwind's own development and CI run on Node.js 26.15.1, and its build tests run on both 24.24.0 and 26.15.1. Generated apps keep Node.js 24 support and its type definitions.
 - `upwind.config.ts` is loaded with Node.js's built-in type stripping, so it needs no loader on either version. See [Project configuration](/docs/develop/configuration#upwindconfigts).
 
 ## Troubleshooting
