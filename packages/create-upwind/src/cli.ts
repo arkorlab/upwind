@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-import { parseCreateRequest } from './args.ts';
+import { captureException, note, startTelemetry } from '@stayingupwind/telemetry';
+
+import { type CreateRequest, flagsOf, parseCreateRequest } from './args.ts';
 import { create } from './create.ts';
+import { createHelpText } from './help.ts';
 import { ownVersion } from './version.ts';
 
 /**
@@ -13,45 +16,64 @@ import { ownVersion } from './version.ts';
  * rather than a start.
  */
 
-const USAGE = `create-upwind — a Next.js application wired to upwind
+/** An option as it is spelled, without its value: the one part of what was typed said back. */
+const OPTION_WORD = /^-{1,2}[A-Za-z][\w-]{0,31}$/u;
 
-Usage
-  pnpm create upwind [directory]
-
-Options
-      --skip-install  Write the application, install nothing
-      --no-git        Do not make a first commit
-      --no-agents-md  Do not write AGENTS.md
-      --use-npm       Install with npm
-      --use-pnpm      Install with pnpm
-      --use-yarn      Install with yarn
-      --use-bun       Install with bun
-  -v, --version       Print create-upwind's version
-  -h, --help          Print this
-      --              Everything after this is the directory, even \`--help\`
-
-Asked for no directory, it asks for one — or takes \`my-upwind-app\` when nothing is there to ask.
-`;
-
-function fail(message: string, withUsage: boolean): never {
-  console.error(`create-upwind: ${message}`);
-  if (withUsage) {
-    console.error(`\n${USAGE}`);
+/** What was wrong with the arguments, in a line, repeating no value that was typed. */
+function usageError(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return String(error);
   }
+  if ('code' in error && error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
+    const typed = /^Unknown option '([^']*)'/u.exec(error.message)?.[1] ?? '';
+    return OPTION_WORD.test(typed) ? `it does not take ${typed}` : 'it does not take that option';
+  }
+  return error.message;
+}
+
+/** What was not understood, and where the help is: never the whole help again under it. */
+function fail(message: string): never {
+  console.error(
+    `create-upwind: ${message}\nRun \`create-upwind --help\` for its examples and options.`,
+  );
   process.exit(1);
 }
 
+/** This run's telemetry, unless its own arguments said not to — even ones it could not parse. */
+async function startRun(
+  args: readonly string[],
+  request: CreateRequest | undefined,
+): Promise<void> {
+  const flags = flagsOf(args);
+  const telemetry = startTelemetry({
+    tool: 'create-upwind',
+    version: await ownVersion(),
+    refusedByFlag:
+      request === undefined ? flags.known.includes('--no-telemetry') : !request.telemetry,
+  });
+  telemetry.start(request?.answer ?? 'create', {
+    flags: flags.known,
+    unknown_flag_count: flags.unknown,
+    argument_count: args.length,
+  });
+}
+
 async function main(): Promise<void> {
+  const args = process.argv.slice(2);
   let request;
   try {
-    request = parseCreateRequest(process.argv.slice(2));
+    request = parseCreateRequest(args);
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error), true);
+    await startRun(args, undefined);
+    note({ usage_error: true });
+    fail(usageError(error));
   }
-  if (request.answer === 'help') {
-    console.log(USAGE);
+  // Help is printed and nothing else is done: no telemetry, not even its first notice.
+  if (request.answer === 'help' || request.answer === 'help-all') {
+    process.stdout.write(createHelpText(request.answer === 'help-all'));
     return;
   }
+  await startRun(args, request);
   if (request.answer === 'version') {
     console.log((await ownVersion()) ?? 'unknown');
     return;
@@ -62,6 +84,7 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
+  captureException(error);
   console.error(error instanceof Error ? `create-upwind: ${error.message}` : error);
   process.exitCode = 1;
 }

@@ -127,7 +127,7 @@ pnpm dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
-  ✓ Next.js 16.5.2 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 Open <http://localhost:3000> and edit `app/page.tsx` — it is the Next.js dev server you already know. To build the deployment bundle:
@@ -435,7 +435,7 @@ Each Rust handler runs at request time. The Worker receives its precompiled Wasm
 
 ### Go Route Handlers
 
-With Next.js `16.5.2` (also tested with `16.5.1`, `16.5.0` and `16.5.0-rc.5`) and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` ([Next.js reference][go-route-ref]). Install Go 1.24 or newer, and make the app's Go dependencies available before running `next build`. Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go; its response headers name the Go version and the compilation target.
+With Next.js `16.5.3` (also tested with `16.5.2`, `16.5.1`, `16.5.0` and `16.5.0-rc.5`) and Turbopack, enable `experimental.goRoutes` and add an `app/**/route.go` ([Next.js reference][go-route-ref]). Install Go 1.24 or newer, and make the app's Go dependencies available before running `next build`. Enter some text in the [identicon example](examples/next-go) to get a PNG drawn by Go; its response headers name the Go version and the compilation target.
 
 The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARCH=wasm`. After middleware and rewrites, the selected handler receives the destination URL and the request body through `net/http`, and can use `http.Flusher` to start a response while it continues writing. Each request has its own Go execution state. On hosts that route to separate app Workers, a mixed app keeps its Go module in a Worker of its own, so JavaScript routes can start independently.
 
@@ -450,12 +450,14 @@ The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARC
 
 </details>
 
-[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.2/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.3/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ### Go Proxy on Workers
 
-With Next.js `16.5.2` (also tested with `16.5.1`, `16.5.0`, `16.5.0-rc.5` and `16.5.0-rc.6`), enable `experimental.goRoutes` and place
+With Next.js `16.5.3` (also tested with `16.5.2`, `16.5.1`, `16.5.0`, `16.5.0-rc.5` and `16.5.0-rc.6`), enable `experimental.goRoutes` and place
 `proxy.go` beside the App Router's `app` directory, in the project root or in `src`.
+The published 0.6.0 builds a Go Proxy with `16.5.1` and the releases before it only;
+`16.5.2` and `16.5.3` take the next release of Upwind.
 The same Turbopack and Go toolchain requirements apply. A Proxy can run on its own or
 alongside Go Route Handlers. This Proxy adds a response header to account pages.
 
@@ -479,7 +481,7 @@ Next.js 16.5.0 and earlier name the Go SDK `next/go`, so import `next/go/proxy` 
 
 Go runs in a dedicated Worker. A path matcher limits which requests pay its startup cost.
 Path matching follows the Adapter API router's case-insensitive default. For example,
-the matcher above also runs on `/ACCOUNT/settings`. Next.js 16.5.2's `next start` matches pathname case.
+the matcher above also runs on `/ACCOUNT/settings`. Next.js 16.5.3's `next start` matches pathname case.
 Omitting the matcher runs the Proxy on every eligible path. For a conditional matcher,
 a small JavaScript handler checks `Has` and `Missing` on candidate paths before invoking Go.
 Apps without a Go Proxy keep their existing Workers and routing.
@@ -500,7 +502,7 @@ when the matcher tests `Accept-Language`. Repeated occurrences of a condition co
 are also rejected. In an app with both Go features, Go Route Handlers apply these checks
 even when the Proxy is skipped. The Workers target supports all-Worker apps; a Go Proxy cannot
 be used with app functions that require a native Node.js container.
-[Next.js Go Proxy reference](https://github.com/vercel/next.js/blob/v16.5.2/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
+[Next.js Go Proxy reference](https://github.com/vercel/next.js/blob/v16.5.3/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
 · [Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
 
 ### Python Functions
@@ -685,6 +687,14 @@ It is Next.js's own, word for word: the block that tells a coding agent this Nex
 
 </details>
 
+## Telemetry
+
+`upwind` and `create-upwind` send anonymous usage data to PostHog — which commands run, how long
+they take, whether they succeed, and on what kind of machine and project — and never your code or
+anything that names you or your project. Turn it off with `upwind telemetry disable`,
+`UPWIND_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1`; see exactly what is sent with
+`UPWIND_TELEMETRY_DEBUG=1`. [docs/telemetry.md](docs/telemetry.md) lists every field.
+
 ## Contributing
 
 Issues, questions and pull requests are all welcome — rough ones included. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout of the repository, the style, and how a release is made.
@@ -695,7 +705,7 @@ Issues, questions and pull requests are all welcome — rough ones included. [CO
 | **An afternoon** | Send a small pull request: a clearer error message, a comment that names the failure it exists for, a doc fix                                                                                            |
 | **Ongoing**      | Tell us what your Next.js app does that Upwind does not serve yet                                                                                                                                        |
 
-You need Node 26 — the repository names 26.15.0 — and pnpm, which Corepack fetches at the version the repository pins.
+You need Node 26 — the repository names 26.15.1 — and pnpm, which Corepack fetches at the version the repository pins.
 
 ```bash
 npm install -g corepack@latest

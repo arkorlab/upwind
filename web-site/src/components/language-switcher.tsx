@@ -5,6 +5,7 @@ import { type ReactNode, useTransition } from 'react';
 
 import { setLocaleAction } from '@/app/actions/locale.ts';
 import { type Locale, localeName, otherLocale, switchToLocale } from '@/i18n/locales.ts';
+import { track } from '@/lib/analytics/client.ts';
 import { switchLocalePath } from '@/lib/routes.ts';
 
 /**
@@ -32,6 +33,7 @@ export function LanguageSwitcher({
   const to = otherLocale(locale);
 
   function onClick(): void {
+    track('site:language_switch_click', { source_locale: locale, target_locale: to });
     startTransition(async () => {
       await setLocaleAction(to);
       router.push(switchLocalePath(`${location.pathname}${location.search}${location.hash}`, to));

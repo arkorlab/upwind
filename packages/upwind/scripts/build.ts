@@ -53,6 +53,11 @@ async function main(): Promise<void> {
       /^rolldown(\/|$)/u,
       /^tldts$/u,
       /^ws$/u,
+      // What `upwind migrate` reads a Wrangler configuration with, installed as the adapter installs
+      // them: jsonc-parser's `main` is a UMD module whose parts are `require`d by name at runtime,
+      // which a bundle of it cannot find.
+      /^jsonc-parser$/u,
+      /^smol-toml$/u,
     ],
   });
   // No `banner`: the hashbang is `src/cli.ts`'s own and Rolldown carries it to the top of the

@@ -40,8 +40,10 @@
   },
   "dependencies": {
     "@stayingupwind/core": "workspace:*",
+    "jsonc-parser": "catalog:",
     "miniflare": "catalog:",
     "rolldown": "catalog:",
+    "smol-toml": "catalog:",
     "tldts": "catalog:",
     "wrangler": "catalog:",
     "ws": "catalog:"
@@ -53,6 +55,7 @@
     "@stayingupwind/edge": "workspace:*",
     "@stayingupwind/host": "workspace:*",
     "@stayingupwind/local": "workspace:*",
+    "@stayingupwind/telemetry": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "next": "catalog:",

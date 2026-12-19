@@ -44,7 +44,7 @@ After a build, the version is also in the bundle:
 
 ```console
 $ jq -r .nextVersion .arkor/bundle.json
-16.5.2
+16.5.3
 ```
 
 ## Release by release
@@ -92,9 +92,9 @@ What each minor release changes for Upwind.
   ```
 
 - **Agent files.** 16.5's `next dev` keeps a second managed block, telling an agent to follow the upgrade reminders Next.js prints. `upwind dev` calls `syncAgentUpgradeForDev` after `syncAgentRulesForDev`, as `next dev` does.
-- **16.5.2** is the security floor of the next release, and the only 16.x release of its fixes: none was made for 16.4, 16.3 or 16.2.
+- **16.5.2** is the security floor of the next release, and the first 16.x release with its fixes: none was made for 16.4, 16.3 or 16.2.
 - **Canaries.** 0.6.0 holds 16.5 canaries to `16.5.0-canary.39`. The next release holds every one of them to 16.5.2, and 16.6 canaries to `16.6.0-canary.21`.
-- The repository builds and tests against 16.5.2.
+- The repository builds and tests against 16.5.3.
 
 ## What a build before 16.3 does not carry
 

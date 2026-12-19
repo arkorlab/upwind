@@ -2,6 +2,8 @@
 
 import { type ReactNode, useSyncExternalStore } from 'react';
 
+import { track } from '@/lib/analytics/client.ts';
+
 import { Icon } from './icon.tsx';
 import {
   applyChoice,
@@ -66,10 +68,12 @@ export function ThemeSwitcher({
       title={label}
       aria-pressed={dark ?? undefined}
       onClick={() => {
-        const choice = toggledChoice(pageDark(), systemDark());
+        const wasDark = pageDark();
+        const choice = toggledChoice(wasDark, systemDark());
         applyChoice(choice);
         storeChoice(choice);
         dispatchEvent(new Event(THEME_CHANGED));
+        track('docs:theme_toggle_click', { theme_name: wasDark ? 'light' : 'dark' });
       }}
       className={className}
     >
