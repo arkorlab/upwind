@@ -138,21 +138,23 @@ Errors read `invalid cron expression "<schedule>": <detail>`, where the detail i
 
 ## functions.split
 
-Controls whether a large app is split across several app Functions, each holding some of the routes. **A split happens only when the host asks for it** with `createAdapter({ functions: { split } })`. A project can turn it off or tighten the host's budgets, but never loosen them. See [Large apps](/docs/develop/large-apps).
+Controls whether a large app is split across several app Functions, each holding some of the routes. **Splitting by size requires the host to set budgets** with `createAdapter({ functions: { split } })`. A project can turn it off or tighten the host's budgets, but never loosen them. See [Large apps](/docs/develop/large-apps).
 
-| Value                      | Effect                                                                            |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| absent                     | The host decides. A host with `projects: 'opted-in'` does not split this project. |
-| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.         |
-| `true`                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
-| `{ maxMiB?, maxCodeMiB? }` | Split with budgets that are the smaller of yours and the host's.                  |
+| Value                      | Effect                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| absent                     | Use the host's budgets under `'all'`. Under `'opted-in'`, skip size-based splitting. |
+| `false`                    | Disable size-based splitting and keep Rust and Go routes in the main app Function.   |
+| `true`                     | Opt in with the host's budgets.                                                      |
+| `{ maxMiB?, maxCodeMiB? }` | Opt in and apply the lower value for each budget.                                    |
 
 | Field        | Type   | Constraints    | Description                                                              |
 | ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
 | `maxMiB`     | number | greater than 0 | The most a Function should weigh, in MiB.                                |
 | `maxCodeMiB` | number | greater than 0 | The most code a Function should carry, in MiB (what its start compiles). |
 
-The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. The Upwind CLI configures no split budgets.
+The adapter rejects unknown keys in the object and ignores `functions.split` in `vercel.json`.
+
+The example below requires a [host that sets size budgets](/docs/develop/large-apps#what-the-host-sets). The default adapter used by `upwind build` and `upwind deploy` sets none, so this example produces the warning `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`.
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }
