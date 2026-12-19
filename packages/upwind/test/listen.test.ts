@@ -42,7 +42,7 @@ describe('port retry listeners', () => {
   });
 
   it('cleans up a failed attempt before retrying successfully', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(vi.fn());
     const server = new FakeServer(1);
     const externalError = vi.fn();
     const externalListening = vi.fn();
@@ -61,7 +61,7 @@ describe('port retry listeners', () => {
   });
 
   it('cleans up all attempts when the retry budget is exhausted', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(vi.fn());
     const server = new FakeServer(11);
     const externalError = vi.fn();
     const externalListening = vi.fn();
