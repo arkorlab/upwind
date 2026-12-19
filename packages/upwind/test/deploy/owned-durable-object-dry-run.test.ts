@@ -1,0 +1,192 @@
+import { createHash } from 'node:crypto';
+import { readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { DURABLE_OBJECT_BUNDLE_VERSION } from '@stayingupwind/core/bundle';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { DeployOptions } from '../../src/deploy/args.ts';
+import { runDeploy } from '../../src/deploy/command.ts';
+import { ownVersion } from '../../src/manifest.ts';
+import {
+  bundleOf,
+  deployableFunction,
+  functionOf,
+  moduleOf,
+  projectDir,
+  writeBundle,
+} from './bundle.ts';
+import { fakeCloudflare } from './fake-cloudflare.ts';
+import { projectWith } from './project.ts';
+
+// This prebuilt command path never starts Next’s dev WebSocket bridge.
+vi.mock('../../src/dev/websocket-loader.ts', () => ({
+  installWebSocketDev: () => {
+    throw new Error('A deploy dry run must not start the dev WebSocket bridge');
+  },
+}));
+
+const VALID_SOURCE = [
+  'throw new Error("A dry run must never evaluate the Durable Object entry");',
+  'class Counter {}',
+  'export { Counter as UpwindDurableObject };',
+].join('\n');
+
+async function builtObject(source: string | undefined, config?: unknown): Promise<DeployOptions> {
+  const dir = projectDir();
+  projectWith({ dir, adapterVersion: await ownVersion(), packageName: 'shop', config });
+  const bundle = bundleOf(deployableFunction(dir));
+  writeBundle(
+    dir,
+    source === undefined
+      ? bundle
+      : {
+          ...bundle,
+          v: DURABLE_OBJECT_BUNDLE_VERSION,
+          routerReferences: 'one-pass',
+          durableObjects: [{ name: 'COUNTERS', module: 'src/counter.ts', className: 'Counter' }],
+          functions: {
+            ...bundle.functions,
+            durableObjects: { COUNTERS: functionOf([moduleOf(dir, 'index.mjs', 'esm', source)]) },
+          },
+        },
+  );
+  writeFileSync(
+    path.join(dir, '.arkor/upwind-deploy.json'),
+    JSON.stringify({
+      v: 1,
+      deploymentId: bundle.deploymentId,
+      upwind: await ownVersion(),
+      builtAt: 'now',
+    }),
+  );
+  return {
+    projectDir: dir,
+    prebuilt: true,
+    buildOnly: false,
+    envFiles: [],
+    keep: undefined,
+    message: undefined,
+    dryRun: true,
+    resetCacheKey: false,
+  };
+}
+
+describe('owned Durable Objects through deploy --dry-run', () => {
+  let printed: string[];
+  let errors: string[];
+  beforeEach(() => {
+    printed = [];
+    errors = [];
+    vi.spyOn(console, 'log').mockImplementation((line: string) => {
+      printed.push(line);
+    });
+    vi.spyOn(console, 'error').mockImplementation((line: string) => {
+      errors.push(line);
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows the same offline plan twice without evaluating the bundle', async () => {
+    const options = await builtObject(VALID_SOURCE);
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(0);
+    const initial = [...printed];
+    expect(initial.join('\n')).toMatch(
+      /COUNTERS: Counter -> shop-do-[a-f\d]+\/UpwindDurableObject/u,
+    );
+    expect(initial.join('\n')).toContain('SQLite initialization only if absent');
+    expect(initial.join('\n')).toContain('owner and migration state were not verified');
+    expect(initial.join('\n')).toContain('normal deploy still refuses');
+    printed.length = 0;
+    await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(0);
+    expect(printed).toStrictEqual(initial);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('uses only the existing read-only account inspection', async () => {
+    const options = await builtObject(VALID_SOURCE);
+    const fake = fakeCloudflare();
+    await expect(
+      runDeploy(options, { apiToken: 'fake', accountId: undefined }, { fetch: fake.fetch }),
+    ).resolves.toBe(0);
+    expect(fake.requests.length).toBeGreaterThan(0);
+    expect(fake.requests.every(({ method }) => method === 'GET')).toBe(true);
+    expect(fake.requests.every(({ path }) => !path.includes('/durable_objects/'))).toBe(true);
+    expect(printed.join('\n')).toContain('owner and migration state were not verified');
+  });
+
+  it('refuses a commented-out export before reaching account inspection', async () => {
+    const options = await builtObject(
+      '// export { Counter as UpwindDurableObject };\nexport class Counter {}',
+    );
+    const fake = fakeCloudflare();
+    await expect(
+      runDeploy(options, { apiToken: 'fake', accountId: undefined }, { fetch: fake.fetch }),
+    ).resolves.toBe(1);
+    expect(errors.join('\n')).toContain('missing bundled export "UpwindDurableObject"');
+    expect(fake.requests).toStrictEqual([]);
+  });
+
+  it('keeps app-owned binding names distinct from external names', async () => {
+    const options = await builtObject(VALID_SOURCE, {
+      deploy: {
+        bindings: {
+          COUNTERS: {
+            type: 'durable-object',
+            className: 'ExternalCounter',
+            scriptName: 'another-worker',
+          },
+        },
+      },
+    });
+    const fake = fakeCloudflare();
+    await expect(
+      runDeploy(options, { apiToken: 'fake', accountId: undefined }, { fetch: fake.fetch }),
+    ).resolves.toBe(1);
+    expect(errors.join('\n')).toContain(
+      'Durable Object binding "COUNTERS" conflicts with an existing binding.',
+    );
+    expect(fake.requests).toStrictEqual([]);
+  });
+
+  it('leaves the stateless offline path unchanged', async () => {
+    const options = await builtObject(undefined);
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(0);
+    expect(printed.join('\n')).toContain('account: not read');
+    expect(printed.join('\n')).not.toContain('owned Durable Objects');
+    expect(printed.join('\n')).toContain('nothing on the account was changed');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a corrupted entry blob before reading the account', async () => {
+    const options = await builtObject(VALID_SOURCE);
+    const fake = fakeCloudflare();
+    const blobs = path.join(options.projectDir, '.arkor/blobs');
+    const digest = createHash('sha256').update(VALID_SOURCE).digest('hex');
+    expect(readdirSync(blobs)).toContain(digest);
+    writeFileSync(path.join(blobs, digest), VALID_SOURCE.replace('Counter', 'Pretend'));
+    await expect(
+      runDeploy(options, { apiToken: 'fake', accountId: undefined }, { fetch: fake.fetch }),
+    ).resolves.toBe(1);
+    expect(errors.join('\n')).toContain('stale or corrupt entry blob');
+    expect(fake.requests).toStrictEqual([]);
+  });
+
+  it('leaves normal deployment fail-closed before reaching the fake account', async () => {
+    const options = await builtObject(VALID_SOURCE);
+    const fake = fakeCloudflare();
+    await expect(
+      runDeploy(
+        { ...options, dryRun: false },
+        { apiToken: 'fake', accountId: undefined },
+        { fetch: fake.fetch },
+      ),
+    ).resolves.toBe(1);
+    expect(errors.join('\n')).toContain('which a self-hosted deployment does not bind yet');
+    expect(fake.requests).toStrictEqual([]);
+  });
+});
