@@ -37,17 +37,19 @@ async function listenOnce(
   hostname: string | undefined,
 ): Promise<void> {
   const { promise, resolve, reject }: PromiseWithResolvers<void> = Promise.withResolvers();
-  const failed = (error: Error): void => {
-    reject(error);
-  };
+  const failed = (error: Error): void => reject(error);
+  const listening = (): void => resolve();
   // Only this attempt's failure: the handler goes away as soon as the attempt succeeds, so a later
   // error on a listening server is not reported as a failure to start.
   server.once('error', failed);
-  server.listen(port, hostname, () => {
+  try {
+    server.listen(port, hostname, listening);
+    await promise;
+  } finally {
+    // A failed bind never emits listening, so its callback must not survive into a retry.
     server.off('error', failed);
-    resolve();
-  });
-  return promise;
+    server.off('listening', listening);
+  }
 }
 
 /** Where the socket ended up, as the socket says it. */
