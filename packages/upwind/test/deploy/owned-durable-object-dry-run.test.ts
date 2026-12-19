@@ -3,6 +3,7 @@ import { readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { DURABLE_OBJECT_BUNDLE_VERSION } from '@stayingupwind/core/bundle';
+import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeployOptions } from '../../src/deploy/args.ts';
@@ -32,7 +33,11 @@ const VALID_SOURCE = [
   'export { Counter as UpwindDurableObject };',
 ].join('\n');
 
-async function builtObject(source: string | undefined, config?: unknown): Promise<DeployOptions> {
+async function builtObject(
+  source: string | undefined,
+  config?: unknown,
+  name = 'COUNTERS',
+): Promise<DeployOptions> {
   const dir = projectDir();
   projectWith({ dir, adapterVersion: await ownVersion(), packageName: 'shop', config });
   const bundle = bundleOf(deployableFunction(dir));
@@ -44,10 +49,10 @@ async function builtObject(source: string | undefined, config?: unknown): Promis
           ...bundle,
           v: DURABLE_OBJECT_BUNDLE_VERSION,
           routerReferences: 'one-pass',
-          durableObjects: [{ name: 'COUNTERS', module: 'src/counter.ts', className: 'Counter' }],
+          durableObjects: [{ name, module: 'src/counter.ts', className: 'Counter' }],
           functions: {
             ...bundle.functions,
-            durableObjects: { COUNTERS: functionOf([moduleOf(dir, 'index.mjs', 'esm', source)]) },
+            durableObjects: { [name]: functionOf([moduleOf(dir, 'index.mjs', 'esm', source)]) },
           },
         },
   );
@@ -103,6 +108,39 @@ describe('owned Durable Objects through deploy --dry-run', () => {
     printed.length = 0;
     await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(0);
     expect(printed).toStrictEqual(initial);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('allows the Go proxy binding name when no Go middleware uses it', async () => {
+    const options = await builtObject(VALID_SOURCE, undefined, GO_PROXY_BINDING);
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const exitCode = await runDeploy(options, undefined, { fetch });
+    expect(exitCode, errors.join('\n')).toBe(0);
+    expect(printed.join('\n')).toContain(`${GO_PROXY_BINDING}: Counter`);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('still rejects an external binding that takes the same name', async () => {
+    const options = await builtObject(
+      VALID_SOURCE,
+      {
+        deploy: {
+          bindings: {
+            [GO_PROXY_BINDING]: {
+              type: 'durable-object',
+              className: 'ExternalCounter',
+              scriptName: 'another-worker',
+            },
+          },
+        },
+      },
+      GO_PROXY_BINDING,
+    );
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(1);
+    expect(errors.join('\n')).toContain(
+      `deploy.bindings names ${GO_PROXY_BINDING}`,
+    );
     expect(fetch).not.toHaveBeenCalled();
   });
 
