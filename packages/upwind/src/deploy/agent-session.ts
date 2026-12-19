@@ -45,6 +45,8 @@ const AGENT_REACH: ScriptSubdomain = { enabled: true, previews_enabled: false };
 const KEY_BYTES = 32;
 /** How much of a tag is the upload's own: enough that no other upload carries it. */
 const TAG_BYTES = 8;
+/** What Cloudflare says made a version, or a deployment, that a key set alone made. */
+const SECRET_CHANGE = 'secret';
 const SECOND_MS = 1000;
 
 export type AgentMode = 'deploy' | typeof DESTROY_MODE;
@@ -111,9 +113,11 @@ function bindingsOf(input: AgentInput, key: string): WorkerBinding[] {
 export function oncePerPoll<T>(read: () => Promise<T>, now: () => number): () => Promise<T> {
   let last: { readonly at: number; readonly answer: Promise<T> } | undefined;
   let pending = false;
+  /** `read`, where even a throw at once is a rejection: answered after `last` holds it. */
+  const started = async (): Promise<T> => read();
   const ask = async (): Promise<T> => {
     try {
-      return await read();
+      return await started();
     } catch (error) {
       // A read that failed is not the answer to the next refusal. No other read started meanwhile.
       last = undefined;
@@ -144,12 +148,21 @@ async function deploymentOf(
 ): Promise<string | undefined> {
   const [live] = (await listDeployments(scope, name)) ?? [];
   const [only, ...more] = live?.versions ?? [];
-  if (live === undefined || only === undefined || more.length > 0) {
+  if (
+    live === undefined ||
+    only === undefined ||
+    more.length > 0 ||
+    live.annotations?.['workers/triggered_by'] === SECRET_CHANGE
+  ) {
     return undefined;
   }
   // A deployment's versions are fixed when it is made: this one is the upload's, or never will be.
+  // A key set alone is a version of its own, whatever tag it may carry over from the one before.
   const version = await getVersion(scope, name, only.version_id);
-  return version.annotations?.['workers/tag'] === tag ? live.id : undefined;
+  return version.annotations?.['workers/tag'] === tag &&
+    version.annotations['workers/triggered_by'] !== SECRET_CHANGE
+    ? live.id
+    : undefined;
 }
 
 /** Upload the agent with a key of this run's, and wait until it is answered with that key. */

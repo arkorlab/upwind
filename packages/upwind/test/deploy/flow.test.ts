@@ -572,6 +572,52 @@ describe("a run's key to the agent", () => {
     ).resolves.toBe(true);
   });
 
+  it("is not taken away where a key set alone came between the run's upload and its read", async () => {
+    const live = account();
+    const warnings: string[] = [];
+    vi.spyOn(console, 'warn').mockImplementation((text: string) => {
+      warnings.push(text);
+    });
+    const theirs = 'o'.repeat(43);
+    let set = false;
+    // An operator sets the agent's key alone, just after the run's upload: a version and a
+    // deployment of their own, which at worst carry over the tag of the upload before them.
+    const send: typeof fetch = async (request, init) => {
+      const url = new URL(request instanceof Request ? request.url : String(request));
+      const script = live.fake.scripts.get(NAMES.agent);
+      const [uploaded] = script?.versions ?? [];
+      if (
+        !set &&
+        script !== undefined &&
+        uploaded !== undefined &&
+        url.pathname.endsWith(`/workers/scripts/${NAMES.agent}/deployments`)
+      ) {
+        set = true;
+        const annotations = { ...uploaded.annotations, 'workers/triggered_by': 'secret' };
+        const version = {
+          ...uploaded,
+          id: 'version-secret',
+          number: uploaded.number + 1,
+          annotations,
+        };
+        script.versions.unshift(version);
+        script.deployments.unshift({
+          id: 'deployment-secret',
+          versions: [{ version_id: version.id, percentage: 100 }],
+          annotations: { 'workers/triggered_by': 'secret' },
+        });
+        script.secrets.set('AGENT_KEY', theirs);
+      }
+      return live.io.fetch(request, init);
+    };
+
+    await expect(openAgent(await agentInput(live, send))).rejects.toThrow(
+      /did not answer with this run's key/u,
+    );
+    expect(warnings.join('\n')).toMatch(/does not take this run's key/u);
+    expect(scriptOn(live, NAMES.agent).secrets.get('AGENT_KEY')).toBe(theirs);
+  });
+
   it('is kept through a refusal from a place the upload has not reached yet', async () => {
     const first = await deployableProject(PROJECT);
     buildIn(first);

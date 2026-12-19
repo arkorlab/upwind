@@ -79,6 +79,25 @@ describe('the reads that confirm a refusal of the agent', () => {
     await expect(after).resolves.toBe(true);
   });
 
+  it('are made again at once after one that threw before it could be answered', async () => {
+    const clock = { ms: 0 };
+    let count = 0;
+    const shared = oncePerPoll(
+      () => {
+        count += 1;
+        if (count === 1) {
+          throw new Error('the read could not be made');
+        }
+        return Promise.resolve(false);
+      },
+      () => clock.ms,
+    );
+
+    await expect(shared()).rejects.toThrow('the read could not be made');
+    await expect(shared()).resolves.toBe(false);
+    expect(count).toBe(2);
+  });
+
   it('are made again at once after one that failed', async () => {
     const clock = { ms: 0 };
     const account = reads();
