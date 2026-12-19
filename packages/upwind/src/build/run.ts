@@ -137,6 +137,14 @@ function storageEnv(projectDir: string): Record<string, string> {
   };
 }
 
+/** Bun takes the storage preload on the command line instead of through NODE_OPTIONS. */
+function bunPreload(adapterEnv: Readonly<Record<string, string>>): string[] {
+  if (process.versions['bun'] === undefined || adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] !== '1') {
+    return [];
+  }
+  return ['--preload', fileURLToPath(localResourcesEntry())];
+}
+
 /**
  * A build on Vercel, where the one thing this command adds is the one thing not to do.
  *
@@ -325,10 +333,7 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
   // `AUTH_SECRET` never reads it; one that does not is rendering a development application, and
   // rendering it with a key that survives to the next build is what makes that useful at all.
   const authEnv = await prepareAuth(options.projectDir);
-  const preload =
-    process.versions['bun'] !== undefined && adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] === '1'
-      ? ['--preload', fileURLToPath(localResourcesEntry())]
-      : [];
+  const preload = bunPreload(adapterEnv);
   note({
     // What was asked for, and `default` where nothing was: the adapter's own configuration can
     // still choose a target inside the build. What it produced is `build_output`.
