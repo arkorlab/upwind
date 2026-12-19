@@ -282,8 +282,8 @@ catalogs:
       specifier: 4.8.4
       version: 4.8.4
     tldts:
-      specifier: 7.5.2
-      version: 7.5.2
+      specifier: 7.6.9
+      version: 7.6.9
     typescript:
       specifier: 6.0.3
       version: 6.0.3
@@ -640,7 +640,7 @@ importers:
         version: 1.3.2
       tldts:
         specifier: 'catalog:'
-        version: 7.5.2
+        version: 7.6.9
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -763,7 +763,7 @@ importers:
         version: 1.9.1
       tldts:
         specifier: 'catalog:'
-        version: 7.5.2
+        version: 7.6.9
       wrangler:
         specifier: 'catalog:'
         version: 4.173.1(@types/node@24.19.2)(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -4763,11 +4763,11 @@ packages:
     resolution: {integrity: sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ==}
     engines: {node: ^20.0.0 || >=22.0.0}
 
-  tldts-core@7.5.2:
-    resolution: {integrity: sha512-8W1topazDwhMKbm2I83IPa57Ow5VUxFgLbXv42+vSILnv8FY5OHvdEY/tS6WoWeMbxkHZQhra5cmeFHriKptSQ==}
+  tldts-core@7.6.9:
+    resolution: {integrity: sha512-Zg/E+Ea4gdr/IyTKRb6oZIR5e5DmtHZxwaYZTd1reO0zF68TgmFBbBlVmmewzmT+qpFZ9U9jKKR/eLlThcBhjQ==}
 
-  tldts@7.5.2:
-    resolution: {integrity: sha512-p+JwEdxIWQx033pMvW9ULBbyC1Eg6JtWo2Mo0jbC8TVSjp2QrHFE+WKs8JpMGc3ECMsmBpU2RH/25NgX3k1ulg==}
+  tldts@7.6.9:
+    resolution: {integrity: sha512-+fZ1JHVP1v8QVngQV2sh6E3gajCG6xB3rw8gteAud/JzE7zQn8THIA44Dtgz5maH7sjXpc6MHa5d7Q3QWBlCiQ==}
     hasBin: true
 
   tr46@0.0.3:
@@ -8171,11 +8171,11 @@ snapshots:
 
   tinypool@2.2.0: {}
 
-  tldts-core@7.5.2: {}
+  tldts-core@7.6.9: {}
 
-  tldts@7.5.2:
+  tldts@7.6.9:
     dependencies:
-      tldts-core: 7.5.2
+      tldts-core: 7.6.9
 
   tr46@0.0.3: {}
 
