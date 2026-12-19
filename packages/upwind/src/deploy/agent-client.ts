@@ -23,7 +23,6 @@ const FIRST_WAIT_MS = 500;
 export const KEY_WAIT_MS = 120_000;
 /** How often the agent is asked again meanwhile. */
 export const KEY_POLL_MS = 2000;
-const KEY_ATTEMPTS = KEY_WAIT_MS / KEY_POLL_MS;
 const SECOND_MS = 1000;
 const TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR = 500;
@@ -45,6 +44,7 @@ export interface AgentClientOptions {
   readonly key: string;
   readonly fetch?: typeof fetch | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
+  readonly now?: (() => number) | undefined;
   /**
    * Whether the agent's deployment is no longer the one this run's upload made, as the account
    * says: asked of a 401, which a place still running the agent from before that upload answers
@@ -68,13 +68,14 @@ function superseded(what: string): Error {
 
 /**
  * Why a 401 stops the call, or nothing where it is to be made again: where the account says the
- * agent's deployment is still this run's upload, and has not said so for longer than a new key may
- * take to reach every place.
+ * agent's deployment is still this run's upload, and the call has not been refused for as long as a
+ * new key may take to reach every place — counted from its first refusal, the time spent asking
+ * included.
  */
 async function afterRefusal(
   replaced: AgentClientOptions['replaced'],
   what: string,
-  refusals: number,
+  refusedFor: () => number,
 ): Promise<Error | undefined> {
   if (replaced === undefined) {
     return superseded(what);
@@ -92,7 +93,7 @@ async function afterRefusal(
   if (moved) {
     return superseded(what);
   }
-  return refusals > KEY_ATTEMPTS
+  return refusedFor() >= KEY_WAIT_MS
     ? new Error(
         `the deploy agent still refused this run's key for ${what} after ${String(KEY_WAIT_MS / SECOND_MS)} s, though its live deployment is this run's upload`,
       )
@@ -128,6 +129,7 @@ function askedAgain(response: Response | undefined): boolean {
 export function agentClient(options: AgentClientOptions): AgentClient {
   const send = options.fetch ?? fetch;
   const sleep = options.sleep ?? waitFor;
+  const now = options.now ?? Date.now;
   /** One attempt: what the agent answered, or nothing where it could not be reached. */
   const attempt = async (
     method: string,
@@ -151,7 +153,7 @@ export function agentClient(options: AgentClientOptions): AgentClient {
       const what = `${method} ${path}`;
       // Counted apart: a place the upload has not reached yet is not a call that failed.
       let failures = 0;
-      let refusals = 0;
+      let refusedSince: number | undefined;
       for (;;) {
         const { response, error } = await attempt(method, path, init);
         if (error instanceof ProjectWriteUncertainError) {
@@ -159,8 +161,9 @@ export function agentClient(options: AgentClientOptions): AgentClient {
         }
         if (response?.status === UNAUTHORIZED) {
           await response.body?.cancel();
-          refusals += 1;
-          const stopped = await afterRefusal(options.replaced, what, refusals);
+          refusedSince ??= now();
+          const since = refusedSince;
+          const stopped = await afterRefusal(options.replaced, what, () => now() - since);
           if (stopped !== undefined) {
             throw stopped;
           }

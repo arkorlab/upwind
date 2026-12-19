@@ -186,6 +186,7 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
     key,
     fetch: input.fetch,
     sleep,
+    now,
   };
   // Until the agent has taken the key somewhere, a refusal is what the wait below is for.
   const probe = agentClient(options);

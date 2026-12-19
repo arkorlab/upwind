@@ -17,13 +17,24 @@ interface Agent {
   readonly asked: () => number;
 }
 
-/** An agent that answers each request with the next of `statuses`, and the last one after. */
-function answering(statuses: readonly number[]): Agent {
+/** A clock that moves only as a call waits, or as a request it makes takes `latencyMs`. */
+interface Clock {
+  ms: number;
+}
+
+/**
+ * An agent that answers each request with the next of `statuses`, and the last one after, each
+ * after `latencyMs` of the clock.
+ */
+function answering(statuses: readonly number[], clock?: Clock, latencyMs = 0): Agent {
   let count = 0;
   return {
     fetch: () => {
       const status = statuses[Math.min(count, statuses.length - 1)] ?? 204;
       count += 1;
+      if (clock !== undefined) {
+        clock.ms += latencyMs;
+      }
       return Promise.resolve(new Response(null, { status }));
     },
     asked: () => count,
@@ -34,15 +45,19 @@ function clientOf(
   agent: Agent,
   waits: number[],
   replaced?: () => Promise<boolean>,
+  given?: Clock,
 ): ReturnType<typeof agentClient> {
+  const clock = given ?? { ms: 0 };
   return agentClient({
     url: AGENT_URL,
     key: KEY,
     fetch: agent.fetch,
     sleep: (ms) => {
       waits.push(ms);
+      clock.ms += ms;
       return Promise.resolve();
     },
+    now: () => clock.ms,
     replaced,
   });
 }
@@ -102,6 +117,19 @@ describe('a refusal of the deploy agent', () => {
       /still refused this run's key for GET \/v1\/health after 120 s, though its live deployment is this run's upload/u,
     );
     expect(waits.reduce((total, ms) => total + ms, 0)).toBe(KEY_WAIT_MS);
+  });
+
+  it('is given up as long after the first refusal as a new key may take, the time spent asking counted', async () => {
+    const clock = { ms: 0 };
+    // Each request takes a second: a poll is three seconds, not two.
+    const agent = answering([401], clock, 1000);
+    const waits: number[] = [];
+
+    await expect(
+      clientOf(agent, waits, () => Promise.resolve(false), clock).call('GET', AGENT_PATHS.health),
+    ).rejects.toThrow(/after 120 s/u);
+    expect(agent.asked()).toBe(KEY_WAIT_MS / 3000 + 1);
+    expect(clock.ms - 1000).toBe(KEY_WAIT_MS);
   });
 
   it('stops the call where the account could not be asked', async () => {
