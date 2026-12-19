@@ -44,6 +44,7 @@ const NEXT_RELEASES: Readonly<Record<string, string>> = {
   '16.5.0': '62f94d4a9a8fc30e79a6295413cfeba462ab75ac',
   '16.5.1': '22ab07987c4de8e903097dd651c3a8ee99816a2a',
   '16.5.2': '48b4194cf6864e85853d656e8f0a12ad090726bc',
+  '16.5.3': '975316f40fa35190800c810527eeeeba42f09310',
 };
 const NEXT_VERSION = process.env['UPWIND_NATIVE_NEXT'] ?? '16.4.3';
 const NEXT_COMMIT =
