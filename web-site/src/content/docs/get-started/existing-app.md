@@ -42,6 +42,35 @@ Add Upwind (the Next.js deployment adapter) to the Next.js app in this directory
 Report which files you changed, the versions you installed, and every line the build printed that starts with `upwind:` or `@stayingupwind/adapter:`. A warning that NEXT_DEPLOYMENT_ID is not set is expected for a local build.
 :::
 
+## Let `upwind migrate` do it :badge[Next release]{tone="next"}
+
+`upwind migrate` (also `upwind init`) reads your app and says what it would change before it changes anything:
+
+::pm{type="exec" cmd="upwind@latest migrate --dry-run"}
+
+It reports the Node.js and Next.js the app asks for, the package manager it is installed with, whether it is an app inside a workspace or the workspace's root, its `dev` and `build` scripts, and what it brings from Vercel, OpenNext and Wrangler. Each part of a `wrangler.json`, `wrangler.jsonc` or `wrangler.toml` is marked **ready** (`deploy.bindings` binds it as it is), **manual** (a step for you), **not supported** by `upwind deploy` yet, or **not needed** with Upwind. Each entry names the binding and its kind. Values, ids and connection strings are not printed, and control characters in what it prints from the project are shown escaped. Then it shows the change to each file as a diff.
+
+`--dry-run` writes nothing, installs nothing, runs none of the app's code and reaches no account. Without a flag, it asks `Apply these changes to N files? [y/N]` on a terminal, and writes only after `y`. Outside a terminal it writes nothing. `--apply` writes without asking, and `--json` prints the report as one JSON object.
+
+It changes only these, and leaves everything else as it was, comments and formatting included:
+
+- `package.json`: `upwind` and `@stayingupwind/adapter` at the CLI's exact version, and `next dev` and `next build` in the `dev` and `build` scripts. A script with a flag that `upwind` does not take, a wrapper (`dotenv -- next dev`) or a second command is left as it is, with the step to take.
+- `next.config.*`: the `adapterPath` line from [Configure `next.config`](#configure-nextconfig), where the config is one object it can find at the top of the file: `export default { … }`, `module.exports = { … }`, or a `const` declared as one and exported. A wrapped or computed config, or one that spreads another object into itself (whose own `adapterPath` would win), is left with the line to add. With `vercel.json` or `.vercel/` present, it is never added, so Vercel keeps building its own way.
+- `.gitignore`: `/.arkor/` and `/.upwind/`.
+
+It does not upgrade Next.js or Node.js. On a version Upwind does not support, it says so and changes nothing. At a workspace's root with no Next.js of its own, it names the apps to run it in. A file that changed while it was asking is not written. A write that fails partway says which files were written; run it again to finish. A run on its own result changes nothing.
+
+It ends with what is left to you and the checks that show the migration is complete: install, then `upwind build`, `upwind preview --check` and `upwind deploy --dry-run`, each with your package manager. A successful build alone does not mean the migration is done. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). :badge[Next release]{tone="next"}
+
+:::prompt{title="Migrate this app with upwind migrate" description="Paste into a coding agent working in the app's directory. It runs the diagnosis, shows you the changes and writes them only when you agree."}
+Run `npx upwind@latest migrate --dry-run` in this Next.js app (use this project's package manager's equivalent of npx). Do not edit any file yourself, and do not install anything yet.
+
+1. Report what it printed under "project", every Wrangler item it marked manual or not supported, and the change it shows for each file.
+2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.
+3. Ask me before running it again with `--apply`. Do not answer its question yourself.
+4. After I agree and it has written the changes, run the checks it listed at the end, in order, and report each one's result. Do not change application code to make a check pass unless I ask.
+:::
+
 ## Add Upwind
 
 :::::steps

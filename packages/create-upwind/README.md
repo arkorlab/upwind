@@ -86,29 +86,57 @@ for the upgrade block, which both commands obey.
 
 ## Options
 
-```
-pnpm create upwind [directory]
+`create-upwind --help` prints:
 
-      --skip-install  Write the application, install nothing
-      --no-git        Do not make a first commit
-      --no-agents-md  Do not write AGENTS.md
-      --use-npm       Install with npm
-      --use-pnpm      Install with pnpm
-      --use-yarn      Install with yarn
-      --use-bun       Install with bun
-      --no-telemetry  Send no anonymous usage data for this run
-  -v, --version       Print create-upwind's version
-  -h, --help          Print the usage
-      --              Everything after this is the directory, even `--help`
 ```
+Create a Next.js app, set up to run, build and deploy with upwind.
+
+Usage
+  pnpm create upwind [directory] [options]
+
+Examples
+  pnpm create upwind                        # Ask for a name, then create it
+  pnpm create upwind my-app                 # Create the app in my-app
+  pnpm create upwind my-app --skip-install  # Install nothing
+
+Options
+  --skip-install             Write the app, and install nothing
+  --[no-]git                 Create a Git repo with a first commit (default: on)
+  --[no-]telemetry           Send anonymous usage data (default: on)
+
+Package manager
+  --use-npm                  Install with npm
+  --use-pnpm                 Install with pnpm
+  --use-yarn                 Install with Yarn
+  --use-bun                  Install with Bun
+
+Environment variables
+  UPWIND_TELEMETRY_DISABLED  Set to 1 to send no usage data
+  DO_NOT_TRACK               Set to 1 to send no usage data
+
+Without a --use-* option, it installs with the package manager that started it.
+Docs: https://www.stayingupwind.com/docs/reference/create-upwind
+All options: create-upwind --help-all
+```
+
+`create-upwind --help-all` shows `--[no-]agents-md` too, and the options every run takes: `-v`,
+`--version` prints create-upwind's version, and `--` ends the options, so everything after it is
+the directory, even `--help`. Help is only printed: it sends no telemetry and writes nothing.
 
 Given no directory it asks for one — once, because there is one template and nothing else to decide.
 Asked from something that is not a terminal (a script, a CI job, `< /dev/null`) it takes
 `my-upwind-app` rather than waiting for an answer that is not coming.
 
 The install runs with the package manager this was started from — `pnpm create` installs with pnpm,
-`npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise. The
-first commit comes after the install, so the lockfile is in it.
+`npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise.
+
+The Git repository is started on `main` once the files are written, before the install, and its
+first commit comes after the install, so the lockfile is in it. A repository it started is never
+removed: if the install fails, the run exits 1, says the repository has no commit yet, and prints
+the commands that finish it; if git cannot be run, or has no name and email to commit as, the app is
+still created and the run says what to run. It makes no repository where the directory already has a
+`.git` or is inside a repository, and never touches git's configuration, a remote or another
+repository.
 
 With pnpm it also writes a `pnpm-workspace.yaml` that lets esbuild run its install script and not
 workerd, the answer this repository gives itself: pnpm 11 and later refuse to finish an install
@@ -116,6 +144,9 @@ while a dependency's script has not been allowed or refused. Inside an existing 
 writes none, since the workspace's own settings govern the install, and if that install fails it
 says what to add there: `esbuild: true` and `workerd: false` as entries of the workspace's
 existing `allowBuilds`, or under a new `allowBuilds:` where it has none — never a second one.
+Outside a workspace, a pnpm install that fails says to answer each package pnpm names under
+`allowBuilds`, true or false, and never to allow every one. A test keeps these entries in step with
+every build script `upwind` and the adapter bring, as this repository answers them.
 
 Like `upwind`, it reports anonymous usage data — the options it was given, how long the install
 took, whether it succeeded — unless `--no-telemetry`, `UPWIND_TELEMETRY_DISABLED=1`,

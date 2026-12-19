@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 
+import { type OptionSpec, parseConfigOf } from '../../upwind/src/help/options.ts';
 import { PACKAGE_MANAGERS, type PackageManager } from './package-manager.ts';
 
 /**
@@ -14,9 +15,46 @@ import { PACKAGE_MANAGERS, type PackageManager } from './package-manager.ts';
  * somewhere else has nothing to gain from one more file.
  */
 
+const PACKAGE_MANAGER = 'Package manager';
+
+/** Every option `create-upwind` takes: what its parser reads and its help shows, from one list. */
+export const CREATE_OPTIONS: readonly OptionSpec[] = [
+  { long: 'skip-install', description: 'Write the app, and install nothing' },
+  {
+    long: 'git',
+    negatable: true,
+    description: 'Create a Git repo with a first commit',
+    default: 'on',
+  },
+  {
+    long: 'agents-md',
+    negatable: true,
+    description: 'Write AGENTS.md, for coding agents',
+    default: 'on',
+    advanced: true,
+  },
+  { long: 'use-npm', description: 'Install with npm', group: PACKAGE_MANAGER },
+  { long: 'use-pnpm', description: 'Install with pnpm', group: PACKAGE_MANAGER },
+  { long: 'use-yarn', description: 'Install with Yarn', group: PACKAGE_MANAGER },
+  { long: 'use-bun', description: 'Install with Bun', group: PACKAGE_MANAGER },
+  {
+    long: 'telemetry',
+    negatable: true,
+    description: 'Send anonymous usage data',
+    default: 'on',
+  },
+];
+
+/** What every run takes besides those: `--help-all` lists them under the others. */
+export const COMMON_OPTIONS: readonly OptionSpec[] = [
+  { long: 'help', short: 'h', description: 'Show the help, without the advanced options' },
+  { long: 'help-all', description: 'Show every option, the advanced ones too' },
+  { long: 'version', short: 'v', description: "Show create-upwind's version" },
+];
+
 export interface CreateRequest {
   /** What was asked for instead of an application, if anything. */
-  readonly answer: 'help' | 'version' | undefined;
+  readonly answer: 'help' | 'help-all' | 'version' | undefined;
   /** Where the application goes; nothing when it is still to be asked for. */
   readonly directory: string | undefined;
   readonly install: boolean;
@@ -41,6 +79,9 @@ function packageManagerOf(values: Readonly<Record<string, unknown>>): PackageMan
 /** `--help` and `--version` are options here rather than words looked for in the arguments, so that
  * `create-upwind -- --help` makes a directory called `--help` the way `parseArgs` says it should. */
 function answerOf(values: Readonly<Record<string, unknown>>): CreateRequest['answer'] {
+  if (values['help-all'] === true) {
+    return 'help-all';
+  }
   if (values['help'] === true) {
     return 'help';
   }
@@ -50,18 +91,7 @@ function answerOf(values: Readonly<Record<string, unknown>>): CreateRequest['ans
 export function parseCreateRequest(args: readonly string[]): CreateRequest {
   const { values, positionals } = parseArgs({
     args: [...args],
-    options: {
-      'agents-md': { type: 'boolean', default: true },
-      git: { type: 'boolean', default: true },
-      help: { type: 'boolean', short: 'h' },
-      'skip-install': { type: 'boolean' },
-      telemetry: { type: 'boolean', default: true },
-      'use-bun': { type: 'boolean' },
-      'use-npm': { type: 'boolean' },
-      'use-pnpm': { type: 'boolean' },
-      'use-yarn': { type: 'boolean' },
-      version: { type: 'boolean', short: 'v' },
-    },
+    options: parseConfigOf([...CREATE_OPTIONS, ...COMMON_OPTIONS]),
     allowNegative: true,
     allowPositionals: true,
     strict: true,
@@ -74,10 +104,11 @@ export function parseCreateRequest(args: readonly string[]): CreateRequest {
     answer,
     directory: positionals[0],
     install: values['skip-install'] !== true,
-    git: values.git,
-    agentsMd: values['agents-md'],
+    // On unless turned off: `--no-git` is the one that says so.
+    git: values['git'] !== false,
+    agentsMd: values['agents-md'] !== false,
     packageManager: answer === undefined ? packageManagerOf(values) : undefined,
-    telemetry: values.telemetry,
+    telemetry: values['telemetry'] !== false,
   };
 }
 
@@ -86,6 +117,7 @@ const KNOWN_FLAGS: ReadonlySet<string> = new Set([
   '--agents-md',
   '--git',
   '--help',
+  '--help-all',
   '--no-agents-md',
   '--no-git',
   '--no-telemetry',
