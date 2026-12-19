@@ -114,6 +114,23 @@ describe('listen', () => {
     }
   });
 
+  it('removes only its own listeners when listen throws synchronously', async () => {
+    const server = new FakeServer([]);
+    const externalListening = vi.fn();
+    const externalError = vi.fn();
+    server.on('listening', externalListening);
+    server.on('error', externalError);
+    const error = new RangeError('Invalid port');
+    vi.spyOn(server, 'listen').mockImplementationOnce(() => {
+      throw error;
+    });
+
+    await expect(listen(server as unknown as Server, -1, '127.0.0.1')).rejects.toBe(error);
+
+    expect(server.listeners('listening')).toStrictEqual([externalListening]);
+    expect(server.listeners('error')).toStrictEqual([externalError]);
+  });
+
   it('stops at MAX_PORT and restores listener counts to baseline', async () => {
     vi.spyOn(console, 'warn').mockReturnValue();
     const server = new FakeServer([MAX_PORT]);
