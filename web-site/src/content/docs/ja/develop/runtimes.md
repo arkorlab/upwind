@@ -160,7 +160,7 @@ Node Container 用の成果物には Containers を実行できるホストが�
 - `upwind preview` は次のメッセージで拒否します。`app requires a native Node Container, which this local stack does not run`
 - `proxy.ts` または `middleware.ts` にネイティブアドオンがあると、ビルドは次のエラーで失敗します。`Native Node.js addons are unsupported in the middleware Function; automatic Container placement is limited to app Functions`
 
-判定は厳密です。`.node` の直接読み込み、既知のファイルを指定した `process.dlopen`、`bindings` と `node-gyp-build` のローダーを認識し、不明な動的読み込みは拒否します。成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0、ビルドマシンの Node.js は 24.22.1、24.22.3、26.13.0、26.13.1 に限られます。次のリリースで Next.js 16.5.1 と Node.js 24.24.0、26.15.0 が加わります。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
+判定は厳密です。`.node` の直接読み込み、既知のファイルを指定した `process.dlopen`、`bindings` と `node-gyp-build` のローダーを認識し、不明な動的読み込みは拒否します。成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6、16.5.0、16.5.1、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
 
 **現時点でネイティブアドオンに依存するアプリには Node.js ターゲットを使ってください。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。この場合、ネイティブアドオンはサーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
 

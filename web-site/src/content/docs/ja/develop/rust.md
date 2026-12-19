@@ -18,7 +18,7 @@ Rust の Route Handler は、通常なら `route.ts` を置く場所に `route.r
 ## 始める前に
 
 - **ビルド時と開発時の両方でアダプターを読み込みます。** `upwind dev` はインストール済みのアダプターを Next.js に自動で指定します。通常の `next dev` では `next.config` で `adapterPath` を設定してください。
-- **Next.js 16.2 以降の 16.x** がアダプターの対応範囲です。リポジトリーのテストでは Next.js 16.5.0 と 16.5.1 で、Turbopack と Webpack の両方を使って Rust ルートをビルドしています。
+- **Next.js 16.2 以降の 16.x** がアダプターの対応範囲です。リポジトリーのテストでは Next.js 16.5.0〜16.5.3 で、Turbopack と Webpack の両方を使って Rust ルートをビルドしています。
 - rustup で **Rust 1.85 以降**と `wasm32-unknown-unknown` ターゲットを用意します。ハンドラーのクレートは 1.85 で導入された Rust 2024 エディションを使います。
 - **`wasm-bindgen` CLI のバージョン 0.2.130** を使います。`cargo install --locked` でインストールするには Rust 1.88 以降が必要です。ハンドラーがリンクする `wasm-bindgen` クレートと同じバージョンにしてください。Upwind は `=0.2.130` に固定しています。
 - **`cargo` と `wasm-bindgen` を `PATH` に通します。** 手元のシェルと CI ジョブの両方で、`next dev` や `next build` を実行するプロセスから参照できるようにします。アダプターはどちらもコマンド名で実行し、別の場所を指定する設定はありません。

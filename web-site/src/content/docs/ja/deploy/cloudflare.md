@@ -119,6 +119,51 @@ Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token
 `package.json` にスクリプトを追加する場合、`deploy` という名前は避けてください。`pnpm deploy` は pnpm 自身のコマンドで、追加したスクリプトが実行されません。
 :::
 
+### 次のリリースでの表示 :badge[次のリリース]{tone="next"}
+
+**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止するようになります。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` がない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。トークンの作成方法は Cloudflare のガイドを案内します。`--dry-run` と `--build-only` は引き続きトークンなしで実行でき、アカウントの情報を読み取らなかったことを表示します。
+
+```console nocopy
+upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
+  - CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it
+    fix: make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) …
+  then run: upwind deploy
+  to see the plan without an account: upwind deploy --dry-run
+```
+
+**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 12 個ではなく 6 個です。トークンがない場合、アカウントに依存する数は推定値として示します。
+
+```console nocopy
+upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
+  this deployment: 1 Worker of its own — app as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app
+  shared by every deployment: shop-edge, shop-cache, shop-cache-read, shop-prefetch, shop-agent
+  to create (an estimate, the account was not read): 6 Workers on the project's first deploy, 1 Worker on a later one
+  kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 12 Workers (500 is the most a deploy lets an account hold)
+  upwind's own storage: KV upwind:shop:edge-state, upwind:shop:cache-state; R2 shop-artifacts; the R2 bucket upwind--shop--deploy-lock only while a deploy runs
+  reached at: shop-edge on workers.dev
+  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)
+upwind: a dry run: nothing on the account was changed
+  next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again
+```
+
+`--prebuilt` でデプロイできるのは、`upwind deploy --build-only` または `--dry-run` で作成し、それを識別する記録が付いたビルドだけです。`upwind build` によるビルドは対象外です。
+
+**結果**。最初に URL、実行にかかった時間、各チェックへの応答を表示し、続いて整理の内容を表示します。
+
+```console nocopy
+upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.dev/
+  took 1 min 52 s
+  checks: / 200, expected below 500 — passed; /checkout 200, expected 200 — passed
+upwind: kept dpl_4fJq8ZrT2mKx9WbN3cYhV
+  next: `upwind deployments` lists the deployments; `upwind rollback` goes back to the one before
+```
+
+すでに公開中のデプロイを実行すると `no new deployment was made` と表示します。初回のデプロイがチェックに失敗した場合は、配信を続けられる以前のデプロイがないことを伝えます。切り替えたものの確認できなかったデプロイはこれまでどおり終了コード `3` で終わり、確認する方法（`upwind deploy --prebuilt`）と元に戻す方法（`upwind rollback`）を表示します。
+
+**`--json`** を指定すると、成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力します。内容は `stage`、`plan`、各チェックの期待したステータスと実際のステータスを含む `outcome`、`problems`、`exitCode` です。ビルドの出力を含め、それ以外はすべて標準エラー出力に送ります。終了コードは変わりません。
+
+**失敗時の要約**。失敗した実行の最後に、Issue にそのまま貼り付けられる 1 行を表示します。Upwind と Node.js のバージョン、OS、コマンド、段階、エラーの識別子、次に実行するコマンドを含みます。メッセージ、パス、アカウント、シークレット、ログの行は含みません。どこにも送信されることはありません。
+
 ## `deploy` の設定
 
 `upwind deploy`、`upwind preview`、`upwind rollback` はプロジェクトの Upwind 設定の `deploy` セクションを読みます。`upwind deployments` と `upwind destroy` もプロジェクト名の取得に使います。次の順で最初に見つかったファイルを丸ごと読み、複数のファイルをマージすることはありません。
@@ -146,18 +191,19 @@ export default {
 
 `deploy` オブジェクトは厳密に検証されます。不明なキーはエラーになるため、打ち間違いがあれば無視せずに処理を停止します。
 
-| フィールド   | 型                                                                           | 既定値                            | 役割                                                                                                                                                            |
-| ------------ | ---------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | 文字列。`a-z`、`0-9`、連続しない `-` で 2～24 文字。先頭は英字、末尾は英数字 | `package.json` の `name` から生成 | アカウント上のプロジェクト名。各 Worker、名前空間、バケットの名前の基になります。                                                                               |
-| `workersDev` | 真偽値                                                                       | `true`                            | エッジが `<name>-edge.<subdomain>.workers.dev` で応答するかどうか。無効にするには `hostnames` に 1 件以上の指定が必要です。                                     |
-| `hostnames`  | ホスト名の配列、最大 100 件                                                  | `[]`                              | カスタムドメインやルートからエッジに送るその他すべてのホスト名。Cloudflare で自分で関連付けたうえで、ここに列挙してサイト自身のホスト名だとエッジに知らせます。 |
-| `keep`       | 0～50 の整数                                                                 | `5`                               | ロールバックできるように保持する、公開中より前のデプロイ数。`--keep` でその回だけ上書きできます。                                                               |
-| `storage`    | バインディング名を `'d1'`、`'kv'`、`'r2'` のいずれかに対応付けるオブジェクト | `{}`                              | すべての Function にバインドするストア。初回デプロイで作成し、以降は既存のものを使います。                                                                      |
-| `secrets`    | 変数名の配列、最大 100 件                                                    | `[]`                              | デプロイのたびに環境から読み取り、全 Function にシークレットとして渡す変数です。                                                                                |
-| `images`     | 真偽値                                                                       | `false`                           | エッジに Cloudflare Images をバインドし、`next/image` で画像を変換します。無効な場合は各画像をそのまま配信します。                                              |
-| `checks`     | パスの配列、1～20 件                                                         | `['/']`                           | トラフィックを切り替える前に新しいデプロイにリクエストするパスです。                                                                                            |
-| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`             | 無効                              | エッジがドキュメントごとに nonce を発行します。[Content Security Policy の nonce](#content-security-policy-nonces) を参照してください。                         |
-| `logs`       | 真偽値                                                                       | `false`                           | 各 Function で Workers Logs を有効にし、Cloudflare にログを保存します。                                                                                         |
+| フィールド   | 型                                                                           | 既定値                            | 役割                                                                                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | 文字列。`a-z`、`0-9`、連続しない `-` で 2～24 文字。先頭は英字、末尾は英数字 | `package.json` の `name` から生成 | アカウント上のプロジェクト名。各 Worker、名前空間、バケットの名前の基になります。                                                                                                                                 |
+| `workersDev` | 真偽値                                                                       | `true`                            | エッジが `<name>-edge.<subdomain>.workers.dev` で応答するかどうか。無効にするには `hostnames` に 1 件以上の指定が必要です。                                                                                       |
+| `hostnames`  | ホスト名の配列、最大 100 件                                                  | `[]`                              | カスタムドメインやルートからエッジに送るその他すべてのホスト名。Cloudflare で自分で関連付けたうえで、ここに列挙してサイト自身のホスト名だとエッジに知らせます。                                                   |
+| `keep`       | 0～50 の整数                                                                 | `5`                               | ロールバックできるように保持する、公開中より前のデプロイ数。`--keep` でその回だけ上書きできます。                                                                                                                 |
+| `storage`    | バインディング名を `'d1'`、`'kv'`、`'r2'` のいずれかに対応付けるオブジェクト | `{}`                              | すべての Function にバインドするストア。初回デプロイで作成し、以降は既存のものを使います。                                                                                                                        |
+| `secrets`    | 変数名の配列、最大 100 件                                                    | `[]`                              | デプロイのたびに環境から読み取り、全 Function にシークレットとして渡す変数です。                                                                                                                                  |
+| `images`     | 真偽値                                                                       | `false`                           | エッジに Cloudflare Images をバインドし、`next/image` で画像を変換します。無効な場合は各画像をそのまま配信します。                                                                                                |
+| `bindings`   | バインディング名を既存のリソースに対応付けるオブジェクト                     | `{}`                              | アカウントにすでにあるリソース。すべての Function にバインドし、作成も削除もしません。[アカウントにある既存のリソース](#resources-already-on-your-account) を参照してください。 :badge[次のリリース]{tone="next"} |
+| `checks`     | パスの配列、1～20 件                                                         | `['/']`                           | トラフィックを切り替える前に新しいデプロイにリクエストするパスです。各要素はパスか、ステータスを指定する `{ path, expect: [200] }` です。 :badge[次のリリース]{tone="next"}                                       |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only', strictDynamic?: boolean }`             | 無効                              | エッジがドキュメントごとに nonce を発行します。[Content Security Policy の nonce](#content-security-policy-nonces) を参照してください。                                                                           |
+| `logs`       | 真偽値                                                                       | `false`                           | 各 Function で Workers Logs を有効にし、Cloudflare にログを保存します。                                                                                                                                           |
 
 値には次の制約があります。
 
@@ -210,7 +256,7 @@ export default {
 4. **ストアを探し、なければ作成**して、変更のあったキャッシュ用 Worker をアップロードします。
 5. **公開の準備**として、バケットにファイルを、Workers に Function を 4 件ずつ並行してアップロードします。
 6. トラフィックをまだ受け取らない**エッジの新バージョンをアップロード**します。`--message`（既定では `upwind deploy <deployment>`）のメモを付けます。
-7. **チェックします**。バージョンを指定して `/__upwind/deployment` にリクエストを送り、新しいデプロイとして応答するまで最大 90 秒待ちます。続いて `deploy.checks` の各パスにアクセスします。5xx、エッジにデプロイがないことを示す応答、応答なしのいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。
+7. **チェックします**。バージョンを指定して `/__upwind/deployment` にリクエストを送り、新しいデプロイとして応答するまで最大 90 秒待ちます。続いて `deploy.checks` の各パスにアクセスします。5xx、エッジにデプロイがないことを示す応答、応答なしのいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。:badge[次のリリース]{tone="next"} `{ path, expect }` の形で書いたチェックは、指定にないステータスでも失敗します（[チェック](/docs/reference/configuration#checks)）。
 8. **切り替えます**。すべて合格した場合に限り、トラフィックの 100% を新バージョンに振り向けます。1 つでも失敗した場合は公開中のバージョンを維持し、失敗内容を表示します。
 9. バージョンを指定せずにサイトにアクセスして、新しいデプロイとして応答することを最大 60 秒待って**確認**します。エッジの `workers.dev` での公開範囲を `workersDev` の指定に合わせて絞り込み、Cron Triggers を設定します。
 10. 新しいデプロイの公開を確認したら、`keep` の件数を超えた古いデプロイを**整理**し、残したものと削除したものを表示します（[デプロイの管理とロールバック](/docs/deploy/deployments) を参照）。
@@ -369,6 +415,47 @@ export default {
 - **データはデプロイをまたいで残ります**。ロールバックしてもデータは戻りません。`upwind destroy` がストアを削除するのは `--include-storage` を指定した場合だけです。
 - **ストレージを使ったページのプリレンダリングはできません**。デプロイ用ビルドはストレージを公開しないため、プリレンダリング中にストレージを読むと SDK の `found no storage published in this run` エラーでビルドが失敗します。該当するページではリクエスト時にストレージを読んでください。
 
+## アカウントにある既存のリソース :badge[次のリリース]{tone="next"}
+
+`deploy.bindings` は、アカウントにすでにあるリソースを、コードで読み取るときの名前ですべての Function にバインドします。デプロイがこれらを作成、変更、削除することはありません。Upwind は自身のものとして記録しないため、ロールバック、古いデプロイの整理、`upwind destroy --include-storage` でもそのまま残ります。
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    bindings: {
+      DB: { type: 'hyperdrive', id: '0123456789abcdef0123456789abcdef' },
+      IMAGES_API: { type: 'service', service: 'image-worker', entrypoint: 'ImageApi' },
+      REPOS: { type: 'durable-object', className: 'Repository', scriptName: 'git-worker' },
+      STRIPE_KEY: {
+        type: 'secrets-store-secret',
+        storeId: 'fedcba9876543210fedcba9876543210',
+        secretName: 'stripe_key',
+      },
+      IMAGES: { type: 'images' },
+    },
+  },
+};
+```
+
+| `type`                 | フィールド                                | バインドの形式（Workers のアップロード API）                                            |
+| ---------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------- |
+| `hyperdrive`           | `id`: 設定の ID（16 進数 32 桁）          | `hyperdrive`                                                                            |
+| `service`              | `service`: Worker、`entrypoint`（省略可） | `service`                                                                               |
+| `durable-object`       | `className`、`scriptName`                 | `script_name` 付きの `durable_object_namespace`。別の Worker が所有する名前空間         |
+| `secrets-store-secret` | `storeId`、`secretName`                   | `secrets_store_secret`。コードでは `await env.NAME.get()` を呼び出す                    |
+| `images`               | なし                                      | `images`。自分のコード用。エッジへの Images のバインドは引き続き `deploy.images` で行う |
+
+**変更前にチェックします**。ビルドの前に、ストレージ名、シークレット名、デプロイ自体がバインドする名前と重なるバインディング名を拒否します。Upwind がプロジェクト用に作成する Worker を指定した `service` や `durable-object` も拒否します。トークンがあれば、プロジェクトのロックを取得する前にアカウントの情報を読み、存在しない参照先を拒否します。対象は Worker、Hyperdrive の設定、ストアにないシークレットやスコープに Workers が含まれないシークレットです。読み取るのはメタデータだけで、シークレットの値は読みません。トークンで参照先を読み取れない場合は、チェックしなかったことを表示して続行します。その場合はアップロードを受け付ける際に Cloudflare がチェックします。
+
+**プロジェクト自身のエッジ**。`<name>-edge` への `service` バインディングは、サイトへのすべてのリクエストが通る Worker につながります。プロジェクトの初回デプロイではエッジより先に Function をアップロードするため、初回デプロイではこのバインディングを拒否します。一度このバインディングなしでデプロイしてから追加してください。
+
+**権限**。Hyperdrive の設定をチェックするには **Hyperdrive: Read**、シークレットをチェックするには **Secrets Store: Read** が必要です。Cloudflare の [Secrets Store のドキュメント](https://developers.cloudflare.com/secrets-store/access-control/) によると、Secrets Store バインディングを持つ Worker をデプロイするトークンには **Account Secrets Store: Edit** が必要で、シークレットのスコープには Workers を含める必要があります。Upwind がシークレットを書き込むことはありません。
+
+**`upwind dev` と `upwind preview` では使えません**。どちらもアカウントにアクセスせず、代わりのものもバインドしません。プレビューでは、これらのバインディングはデプロイ後にしかバインドされないことを警告します。これらを読み取るコードは手元では何も見つけられないため、デプロイ先でテストしてください。
+
+**まだ対応していないもの**。アプリ自身で定義する Durable Objects、Workflows、既存の KV 名前空間、R2 バケット、D1 データベース、キュー、その他の種類のバインディングです。`deploy.storage` は空のストアを新しく作成するもので、既存のストアは取り込みません。
+
 ## cron ジョブ
 
 プロジェクトで宣言した cron ジョブ（Upwind 設定の `crons`、Upwind 設定がなければ `vercel.json` のもの）は、エッジの Cloudflare Cron Triggers で実行します。Vercel と同じく、UTC のスケジュールに沿ってサイトの指定パスに `GET` を送ります。宣言方法は [スケジュール実行](/docs/storage/scheduled-work) を参照してください。
@@ -429,7 +516,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 次の機能があると、アカウントを変更する前に各メッセージを表示してデプロイを中止します。
 
-- **独自の Durable Objects** の場合は `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`
+- **独自の Durable Objects** の場合は `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`。別の Worker が所有する名前空間は `deploy.bindings`（`type: 'durable-object'` と `scriptName`）でバインドできます。:badge[次のリリース]{tone="next"}
 - **Workflow SDK のワークフロー**の場合は `the build runs workflows, and a self-hosted deployment runs no workflow World yet`
 - **Cloudflare Workflows** の場合は `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`
 - **ルートゲート**の場合は ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``

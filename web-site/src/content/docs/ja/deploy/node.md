@@ -80,7 +80,7 @@ Upwind は Cloudflare のほか、通常の Node.js 向けにもアプリをビ�
 
 - **単体で動作**。`files/` にはプロジェクトと依存パッケージのうち、サーバーに必要な全ファイルがインストール時と同じ配置で入ります。パッケージマネージャーが使う相対シンボリックリンクも保持します。実行時にプロジェクトの `node_modules` は不要で、成果物を別の場所に移して起動できます。
 - **`.env` ファイルは含めません**。`.env` と `.env.*` は成果物にコピーされません。サーバーの起動時に環境変数を渡してください（[環境変数](#environment-variables) を参照）。
-- **画像最適化**。`/_next/image` は `next start` と同じく `sharp` でサイズ変更と再エンコードを行います。ビルド時に、プロジェクトの `next` のオプション依存パッケージである `sharp` と、そのプラットフォーム用バインディング、`libvips` を同じ場所から成果物にコピーします。`sharp` がなければ画像を元のまま配信し、サーバーが一度だけその旨を表示します。
+- **画像最適化**。`/_next/image` は `next start` と同じく `sharp` でサイズ変更と再エンコードを行います。ビルド時に、プロジェクトの `next` のオプション依存パッケージである `sharp` と、そのプラットフォーム用バインディング、`libvips` を同じ場所から成果物にコピーします。`sharp` がなければ画像を元のまま配信し、サーバーが一度だけその旨を表示します。`sharp` に渡す画像には、アプリの Next.js がサポート対象のどのリリースであっても Next.js 16.5.2 の制限を適用します。TIFF と、一辺が 65,535 ピクセルを超える PNG は元のまま配信します。画像データより前に 1,000 個を超えるチャンクがある PNG は `400` で拒否します。画像の EXIF からは向きだけを読み取ります。
 - **すべてのプリレンダリング結果を同梱**。Cloudflare へのデプロイと違い、後で取得するために成果物から除外するものはありません。
 - **Cloudflare 専用モジュールは使用不可**。サーバーコードでインポートすると `native output imports a Cloudflare-only module: <file>` でビルドが失敗します。
 
@@ -162,6 +162,8 @@ upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
 オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-next-*`、`x-nextjs-*`、`x-invoke-*`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。そのため、このターゲットではアプリが `X-Forwarded-For` や `X-Real-IP` からクライアントのアドレスを読み取ることはできません。
+
+**Server Action 自身のリクエスト**。:badge[次のリリース]{tone="next"} Next.js は、アクションのリダイレクト先のページと、別のページにあるアクションをサーバーにリクエストします。`--origin` がない場合、これらのリクエストは `next start` と同じく、クライアントが指定したホストではなくサーバーの待ち受けアドレスに直接送られ、プロキシーを通りません。プロキシーでパスへのアクセス可否を判断している場合は、これらのリクエストもプロキシーを通るように `--origin` を指定してください。
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
 server {

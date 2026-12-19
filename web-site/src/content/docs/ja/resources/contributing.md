@@ -35,7 +35,7 @@ Upwind は [github.com/arkorlab/upwind](https://github.com/arkorlab/upwind) で�
 
 | 必要なもの     | 理由                                                                                                                                                                                                                   |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Node.js 26** | リポジトリーは LTS リリースの `26.15.0` を指定し、開発と通常の CI に使用します。公開パッケージと生成するアプリは引き続き Node.js 24 に対応します                                                                       |
+| **Node.js 26** | リポジトリーは LTS リリースの `26.15.1` を指定し、開発と通常の CI に使用します。公開パッケージと生成するアプリは引き続き Node.js 24 に対応します                                                                       |
 | **pnpm 12**    | 自分でインストールする必要はありません。ルートの `package.json` の `packageManager` が正確なバージョンを指定し、Corepack が取得します。Node.js 26 では Corepack を別途インストールし、マシンごとに一度だけ有効にします |
 | **Git**        | クローンとプルリクエストの送信に使います                                                                                                                                                                               |
 
@@ -44,7 +44,7 @@ Upwind は [github.com/arkorlab/upwind](https://github.com/arkorlab/upwind) で�
 :::prompt{title="Upwind リポジトリーをセットアップしてチェックを実行する" description="エージェントが Upwind をクローンし、適切なツールチェーンでインストールして CI と同じチェックを実行し、合格した項目を報告します。"}
 Upwind（ https://github.com/arkorlab/upwind ）の開発用チェックアウトを用意して、CI で行うチェックを実行してください。
 
-1. `node --version` を確認してください。リポジトリーは Node.js 26（指定は 26.15.0）を使います。このマシンのメジャーバージョンが古ければ、Node.js をインストールせず、作業を止めて知らせてください。
+1. `node --version` を確認してください。リポジトリーは Node.js 26（指定は 26.15.1）を使います。このマシンのメジャーバージョンが古ければ、Node.js をインストールせず、作業を止めて知らせてください。
 2. `pnpm` が使えなければ `npm install -g corepack@latest` に続けて `corepack enable` を実行してください。ほかの方法で pnpm をインストールしないでください。リポジトリーの `packageManager` フィールドで Corepack が取得するバージョンを厳密に指定しています。
 3. 既存のチェックアウトを私が指定した場合を除き、https://github.com/arkorlab/upwind.git をクローンしてください。`cd` でそのディレクトリーに移動し、`pnpm install` を実行してください。
 4. 次の順で実行し、最初に失敗したところで止めてください。`pnpm build`、`pnpm typecheck`、`NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`、`pnpm format`、`pnpm knip`、`pnpm check:patches`、`pnpm check:deploy-tests`、`pnpm check:durable-objects`、`pnpm check:cloudflare-workflows`、`pnpm check:ai`、`pnpm check:agent-rules`、`pnpm check:vocabulary`、最後に `pnpm test` です。
@@ -132,7 +132,7 @@ Next.js のコードを文字列で照合する処理は、Next.js が変わる�
 
 ### Node.js 26
 
-開発と通常の CI では Node.js 26.15.0 を使います。公開パッケージの `engines` は引き続き Node.js 24 を対象とし、生成するアプリも Node.js 24 の型定義を使います。CI の統合テストとネイティブ Function のテストは 24.24.0 と 26.15.0 の両方で実行します。[`docs/node26.md`](https://github.com/arkorlab/upwind/blob/main/docs/node26.md) には Node.js 26 への移行内容を記録しています。Corepack の個別インストール、固定の初期化プロファイルについて検証済みの Node.js バージョン（24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0）、Node.js 26 で削除された `buffer.SlowBuffer` などの互換性維持のための処理が含まれます。
+開発と通常の CI では Node.js 26.15.1 を使います。公開パッケージの `engines` は引き続き Node.js 24 を対象とし、生成するアプリも Node.js 24 の型定義を使います。CI の統合テストとネイティブ Function のテストは 24.24.0 と 26.15.1 の両方で実行します。[`docs/node26.md`](https://github.com/arkorlab/upwind/blob/main/docs/node26.md) には Node.js 26 への移行内容を記録しています。Corepack の個別インストール、固定の初期化プロファイルについて検証済みの Node.js バージョン（24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1）、Node.js 26 で削除された `buffer.SlowBuffer` などの互換性維持のための処理が含まれます。
 
 ### GitHub Actions の依存関係
 

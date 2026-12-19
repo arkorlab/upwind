@@ -137,7 +137,7 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 
 `next/image` は指定した設定のままです。`/_next/image` にはエッジがバンドルの `config.images` に従って応答します。許可される `sizes`、`formats`、`qualities`、`remotePatterns`、`localPatterns`、`minimumCacheTTL`、`dangerouslyAllowSVG` が対象です。ローカルの画像はストレージから読み、リモートの画像は取得しに行きます。
 
-- **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。
+- **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。TIFF はどちらの場合も、Next.js 16.5.2 と同じく元の画像をそのまま返します。
 - **`upwind preview` では**、`deploy.images` は Miniflare の Images バインディングを使います。同じ幅と形式で Miniflare がエンコードします。
 - **`upwind dev` では**、Next.js の開発サーバーが `next dev` と同じように画像を最適化します。
 - **独自の `loader` を使う場合**、`config.images` はバンドルに含まれず、処理はローダーが決めます。
@@ -172,7 +172,7 @@ Next.js は自分のホスト名に対する `fetch()` を使い、アクショ�
 - **ヘッダールール**は Next.js と同じく、ミドルウェアの実行前にクライアントから届いたままのリクエストに 1 回だけ適用します。エッジがミドルウェアを実行してから渡すリクエストはエッジ自身が判定し（`x-arkor-header-rules-judged`）、Function はどのルールをエッジに任せたかを伝えます。
 - **静的エクスポート**では Next.js と同様にリライトをたどりません。
 
-### 外部リライトのヘッダー :badge[次のリリース]{tone="next"}
+### 外部リライトのヘッダー
 
 別のオリジンへリライトすると、そのオリジンの応答が自分のアプリのアドレスから送られます。リライト先とアプリの両方で同じヘッダーを指定すると、リライト先の値が送られます。`Content-Security-Policy` や `X-Frame-Options` などのセキュリティーヘッダーも対象です。`headers()` ルールや `proxy.ts` からのヘッダーは、リライト先が同名のヘッダーを指定しない場合にだけ送られます。Cookie は両方のものを送ります。
 
@@ -199,7 +199,7 @@ export async function GET() {
 }
 ```
 
-例のように新しい `Response` を作ります。`fetch` の結果をそのまま返すとリライト先のヘッダーも引き継がれます。これでアプリ自身の応答になるため、`headers()` ルールや `proxy.ts` の同名ヘッダーがあればハンドラーが設定した値を上書きします。
+上のハンドラーは訪問者の Cookie をリライト先に送らず、リライト先が設定する Cookie も引き継ぎません。ページにセッションが必要なら、`fetch` で `Cookie` ヘッダーを転送し、各 `Set-Cookie` を応答にコピーしてください。例のように新しい `Response` を作ります。`fetch` の結果をそのまま返すとリライト先のヘッダーも引き継がれます。これでアプリ自身の応答になるため、`headers()` ルールや `proxy.ts` の同名ヘッダーがあればハンドラーが設定した値を上書きします。
 
 0.5.0 までは外部リライト時の優先順位が逆で、ランタイムがアプリのヘッダーでリライト先のヘッダーを上書きします。
 
@@ -237,7 +237,7 @@ export async function GET() {
 | `x-arkor-function`                                                                           | app → エッジ        | `421` とともに、ルートを持つ Function を指定                 |
 | `x-arkor-ip-country`                                                                         | エッジ → app        | 閲覧者の国。アプリから読めるように残す                       |
 
-このほかに `x-arkor-capture` と `x-arkor-header-rules-*` ヘッダーがあり、次のリリースでは `x-arkor-proxied-answer` が加わります。[プロトコルリファレンス](/docs/reference/protocol)に全ヘッダーの値とルールを記載しています。
+このほかに `x-arkor-capture`、`x-arkor-header-rules-*` ヘッダー、`x-arkor-proxied-answer` があります。[プロトコルリファレンス](/docs/reference/protocol)に全ヘッダーの値とルールを記載しています。
 
 ## 関連ページ
 

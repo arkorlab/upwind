@@ -23,21 +23,24 @@ create-upwind [directory] [--skip-install] [--no-git] [--no-agents-md] [--use-np
 
 ## 引数とオプション
 
-| 引数またはオプション             | 型      | デフォルト                                               | 説明                                                              |
-| -------------------------------- | ------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
-| `directory`                      | パス    | 対話形式で入力。入力を求められない場合は `my-upwind-app` | アプリの書き出し先。パスの末尾がパッケージ名になる                |
-| `--skip-install`                 | boolean | オフ                                                     | アプリだけを書き出し、インストールを省略                          |
-| `--git` / `--no-git`             | boolean | `--git`                                                  | 初回コミットを実行または省略                                      |
-| `--agents-md` / `--no-agents-md` | boolean | `--agents-md`                                            | `AGENTS.md` の作成を実行または省略                                |
-| `--use-npm`                      | boolean | —                                                        | npm でインストールし、npm のコマンドを表示                        |
-| `--use-pnpm`                     | boolean | —                                                        | pnpm でインストール                                               |
-| `--use-yarn`                     | boolean | —                                                        | Yarn でインストール                                               |
-| `--use-bun`                      | boolean | —                                                        | Bun でインストール                                                |
-| `-v`, `--version`                | boolean | —                                                        | `create-upwind` のバージョンまたは `unknown` を表示し、`0` で終了 |
-| `-h`, `--help`                   | boolean | —                                                        | 使い方を表示し、`0` で終了                                        |
-| `--`                             | —       | —                                                        | オプションの終端。以降は `--help` でもディレクトリーとして扱う    |
+| 引数またはオプション             | 型      | デフォルト                                               | 説明                                                                   |
+| -------------------------------- | ------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `directory`                      | パス    | 対話形式で入力。入力を求められない場合は `my-upwind-app` | アプリの書き出し先。パスの末尾がパッケージ名になる                     |
+| `--skip-install`                 | boolean | オフ                                                     | アプリだけを書き出し、インストールを省略                               |
+| `--git` / `--no-git`             | boolean | `--git`                                                  | 初回コミットを実行または省略                                           |
+| `--agents-md` / `--no-agents-md` | boolean | `--agents-md`                                            | `AGENTS.md` の作成を実行または省略                                     |
+| `--use-npm`                      | boolean | —                                                        | npm でインストールし、npm のコマンドを表示                             |
+| `--use-pnpm`                     | boolean | —                                                        | pnpm でインストール                                                    |
+| `--use-yarn`                     | boolean | —                                                        | Yarn でインストール                                                    |
+| `--use-bun`                      | boolean | —                                                        | Bun でインストール                                                     |
+| `-v`, `--version`                | boolean | —                                                        | `create-upwind` のバージョンまたは `unknown` を表示し、`0` で終了      |
+| `-h`, `--help`                   | boolean | —                                                        | ヘルプを表示し、`0` で終了                                             |
+| `--help-all`                     | boolean | —                                                        | :badge[次のリリース]{tone="next"} すべてのオプションを含むヘルプを表示 |
+| `--`                             | —       | —                                                        | オプションの終端。以降は `--help` でもディレクトリーとして扱う         |
 
 パーサーはすべての真偽値に対して `--no-<option>` を受け付けるので、無効にするには `--no-git` や `--no-agents-md` と指定します。オプションは厳密に検証され、未知のものはエラーになります。
+
+:badge[次のリリース]{tone="next"} ヘルプは `upwind` と同じ構成で、概要、使い方、使用例、グループ分けしたオプションの順に表示します。`--git` と `--no-git` は `--[no-]git` としてデフォルト値とともに 1 回だけ表示します。`--help` は `--[no-]agents-md` と、どの実行でも受け付ける共通のオプションを省略し、`--help-all` はそれらも表示します。どちらもテレメトリーを送信せず、何も書き込みません。受け付けないオプションを指定すると、ヘルプ全体を再表示するのではなく、そのオプション名とヘルプの参照方法を表示します。そのオプションと一緒に指定した値は表示しません。
 
 | エラー                                                  | 原因                 |
 | ------------------------------------------------------- | -------------------- |
@@ -89,6 +92,23 @@ create-upwind: /home/me/my-app already has something in it (README.md, app, pack
 
 npm と Bun は `run` を使ってスクリプトを実行します（`npm run dev`）。pnpm と Yarn はスクリプト名を直接指定します（`pnpm dev`）。npm でスクリプトに引数を渡すときは `--` の後に続けます（`npm run preview -- --check`）。
 
+### pnpm のビルドスクリプト
+
+pnpm を使い、既存の pnpm ワークスペースの外で作成する場合は、`package.json` と同じ場所に `pnpm-workspace.yaml` を書き出します。
+
+```yaml title="pnpm-workspace.yaml"
+packages: []
+allowBuilds:
+  esbuild: true
+  workerd: false
+```
+
+pnpm 11 以降は、依存関係のビルドスクリプトが許可も拒否もされていないと、インストールを完了しません（`ERR_PNPM_IGNORED_BUILDS`）。このファイルは、どのアプリにも `upwind` を通じてインストールされる 2 つのパッケージについて回答します。esbuild のスクリプトは実行し、workerd のスクリプトは実行しません。Miniflare はこのスクリプトがなくても workerd のバイナリーを見つけられるためです。ほかのパッケージは許可せず、pnpm 自体の設定や自分で追加した設定は引き続き適用されます。`packages: []` はディレクトリーを 1 つのプロジェクトとして扱わせる設定で、pnpm 9 は残りの設定を読む前にこれを必要とします。npm、Yarn、Bun ではこのファイルを書き出しません。
+
+既存の pnpm ワークスペース内では、インストールはワークスペースの設定に従うため、何も書き出しません。そのインストールが失敗した場合は、ワークスペースの `allowBuilds` に `esbuild: true` と `workerd: false` を追加するようエラーで案内します。:badge[次のリリース]{tone="next"} ワークスペースの外で pnpm のインストールが失敗した場合は、pnpm が示した各パッケージについて `allowBuilds` で許可するか拒否するかを指定するようエラーで案内します。
+
+:badge[次のリリース]{tone="next"} `create-upwind` 0.6.0 はこのファイルを書き出さないため、pnpm 11 以降では `pnpm create upwind` が `ERR_PNPM_IGNORED_BUILDS` で失敗します。`upwind` とアダプターがインストールするすべてのビルドスクリプトをこれらの項目が網羅し、リポジトリー自身と同じ回答になっていることをテストで確認しています。
+
 ## 生成されるファイル
 
 ### テンプレートファイル
@@ -96,7 +116,7 @@ npm と Bun は `run` を使ってスクリプトを実行します（`npm run d
 | ファイル             | 概要                                                                                                                              |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `app/layout.tsx`     | ルートレイアウト。メタデータのタイトルは `upwind app`、説明は `A Next.js application, run by upwind.`。`globals.css` をインポート |
-| `app/page.tsx`       | `/__upwind` へのリンクがあるホームページ                                                                                          |
+| `app/page.tsx`       | `upwind dev` では `/__upwind` へ、ビルドではドキュメントへのリンクがあるホームページ :badge[次のリリース]{tone="next"}            |
 | `app/globals.css`    | `@import "tailwindcss";`                                                                                                          |
 | `next.config.ts`     | `adapterPath` にプロジェクトから解決した `@stayingupwind/adapter` を設定。通常の `next build` でも同じバンドルを生成              |
 | `postcss.config.mjs` | `@tailwindcss/postcss` プラグイン                                                                                                 |
@@ -138,14 +158,14 @@ export default config;
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.5.0",
+    "@stayingupwind/adapter": "^0.6.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.5.0"
+    "upwind": "^0.6.0"
   }
 }
 ```
@@ -176,24 +196,43 @@ Next.js could not be reached to write its own. The first `upwind dev` brings it 
 
    `Creating <name> in <absolute path>` と表示し、テンプレートをコピーし、README のコマンドをパッケージマネージャーに合わせて書き換え、`package.json` と `AGENTS.md` を書き出します。
 
-3. インストール
+3. Git リポジトリーの作成
+
+   :badge[次のリリース]{tone="next"} `--git`（デフォルト）では `git init -b main` を実行します（2.28 より古い Git では `git init` と `git symbolic-ref HEAD refs/heads/main`）。作成先にすでに `.git` があるか、Git の作業ツリー内にある場合は省略し、そのリポジトリーには手を加えません。Git を実行するときの環境変数から、`GIT_DIR`、`GIT_WORK_TREE`、`GIT_INDEX_FILE` など、Git に別のリポジトリーを参照させる変数を取り除きます。0.6.0 ではインストールの後にリポジトリーを作成します。
+
+4. インストール
 
    `--skip-install` を指定していなければ、新しいディレクトリーで出力を表示しながら `<pm> install` を実行します。その後、インストールした Next.js を使って `AGENTS.md` を更新します。
 
-4. 初回コミット
+5. 初回コミット
 
-   `--git`（デフォルト）では `git init -b main`、`git add -A`、`git commit -m "Initial commit from create-upwind"` を実行します。作成先にすでに `.git` があるか、Git の作業ツリー内にある場合は省略します。失敗しても処理は続きます。作成途中の `.git` は削除され、最後の `Created …` 行から `with a first commit` が省かれます。
+   `git add -A` と `git commit -m "Initial commit from create-upwind"` を実行するので、ロックファイルも初回コミットに含まれます。`--skip-install` の場合は書き出したファイルをコミットします。
 
-5. 次の手順を表示
+6. 結果と次の手順を表示
 
-   次に実行するコマンドを表示します。
+   リポジトリーと初回コミットのそれぞれについて、どうなったかを表示します。どちらかが作成されなかった場合は、その理由と完了させるためのコマンドも表示します。
 :::
+
+:badge[次のリリース]{tone="next"} **リポジトリーは削除しません。** インストール、`git add`、`git commit` のいずれかが失敗してもリポジトリーは残ります。0.6.0 では作成途中の `.git` を削除します。Git の失敗で処理が止まることはありません。create-upwind は Git の設定（グローバルとリポジトリーのどちらも）を変更せず、リモートの追加やプッシュも行いません。
+
+| Git の結果                                   | 表示内容                                                                                                           |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| リポジトリーと初回コミットを作成             | `Git: a new repository on main, with a first commit.`                                                              |
+| `--no-git`                                   | `Git: no repository was made (--no-git).`                                                                          |
+| 作成先に `.git` がある                       | `Git: the directory already has a .git, which was left as it is.`                                                  |
+| 作成先がリポジトリー内にある                 | `Git: the directory is inside a repository, which was left as it is.`                                              |
+| Git を実行できない                           | `Git: no repository was made: git could not be run.` と、実行する `git init -b main && git add -A && git commit …` |
+| Git にコミット用の名前とメールアドレスがない | `Git: a new repository on main, with no commit yet: git has no name and email to commit as.` と、その設定方法      |
+| `git add` または `git commit` が失敗         | ``Git: a new repository on main, with no commit yet: `git commit` failed.`` と、コミットするためのコマンド         |
 
 ## 最後に表示される内容
 
 ```console nocopy
-Created my-app with a first commit.
+Created my-app.
 
+Git: a new repository on main, with a first commit.
+
+Next:
   cd my-app
   pnpm dev
 
@@ -201,7 +240,6 @@ Created my-app with a first commit.
 upwind itself. `pnpm build` writes the deployment bundle under .arkor/.
 ```
 
-- `with a first commit` が表示されるのはコミットが成功した場合だけです。
 - アプリが現在のディレクトリーにあれば `cd` 行は省略されます。シェルで分割されるパスは引用符で囲み、`-` から始まるパスは `./-…` と表記します。
 - Windows では `cd` の代わりに `# PowerShell` と `Set-Location -LiteralPath '<path>'` を表示します。
 - `--skip-install` を指定すると、開発用コマンドの前に `<pm> install` 行が入ります。
@@ -213,7 +251,9 @@ upwind itself. `pnpm build` writes the deployment bundle under .arkor/.
 | `0`        | アプリを作成した場合、または `--help` / `--version` を指定した場合                                                                           |
 | `1`        | オプションが不正な場合（`create-upwind: <message>` と使い方を表示）、またはそれ以降の処理が失敗した場合（`create-upwind: <message>` を表示） |
 
-インストールに失敗しても、書き出したアプリはそのまま残ります。
+:badge[次のリリース]{tone="next"} インストールの失敗を成功として報告することはありません。標準エラー出力に、アプリは書き出したもののインストールが完了していないこと、リポジトリーの状態（作成済みで、まだコミットはない）、完了させるためのコマンドを表示します。コマンドは `<pm> install`、`git add -A && git commit -m "Initial commit from create-upwind"`、開発用コマンドの順です。その後、エラーを表示して `1` で終了します。
+
+インストールに失敗しても、書き出したアプリとリポジトリーはそのまま残ります。
 
 - ``create-upwind: `pnpm` could not be run; it may not be installed. The application is written; run `pnpm install` in it once you know why.``
 - ``create-upwind: `pnpm install` failed. The application is written; run `pnpm install` in it once you know why.``

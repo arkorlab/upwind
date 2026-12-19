@@ -323,7 +323,7 @@ export default {
 | `@stayingupwind/sdk/workflow`       | 唯一の Cloudflare Workflow（デフォルト）、`workflow(name)` と関連する型                                                                                                                              | [Workflows](/docs/storage/workflows)                |
 | `@stayingupwind/sdk/service`        | `service(name)` でプライベートサービスにバインド                                                                                                                                                     | [プライベートサービス](/docs/storage/services)      |
 | `@stayingupwind/sdk/logs`           | `setLogContext()` で呼び出しごとのランタイムログに独自の識別子を追加                                                                                                                                 | [オブザーバビリティー](/docs/develop/observability) |
-| `@stayingupwind/sdk/errors`         | `captureException()` でキャッチした例外をホストのレポーターに送信し、`setErrorFilter()` :badge[次のリリース]{tone="next"} で除外するエラーを指定                                                     | [オブザーバビリティー](/docs/develop/observability) |
+| `@stayingupwind/sdk/errors`         | `captureException()` でキャッチした例外をホストのレポーターに送信し、`setErrorFilter()` で除外するエラーを指定                                                                                       | [オブザーバビリティー](/docs/develop/observability) |
 | `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket()` で既存の Node.js WebSocket サーバーを Route Handler から利用                                                                                                                 | [WebSockets](/docs/develop/websockets)              |
 
 どのエントリーポイントにも副作用はありません。インポートしただけでリクエストを送信したり、ストレージを起動したり、リクエスト時にホストへの問い合わせが増えたりすることはありません。

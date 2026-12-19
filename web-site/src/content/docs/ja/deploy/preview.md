@@ -109,6 +109,7 @@ upwind: the storage deploy.storage names — DB (d1) — is bound to stores of t
 | --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `-p`、`--port <port>` | `$PORT`、未設定なら `3000`。`--check` では空きポート | 待ち受けポート。0～65535 の整数で指定します。`0` は空きポートを選びます。                                     |
 | `--check`             | 無効                                                 | 配信を続けず、一度ビルドをチェックして停止します。[ビルドをチェックする](#check-a-build) を参照してください。 |
+| `--json`              | 無効                                                 | :badge[次のリリース]{tone="next"} `--check` と併用すると、結果を 1 つの JSON として標準出力に出力します。     |
 | `--crons`             | 無効                                                 | 配信中、ビルドの cron ジョブを予定どおり実行します。[cron ジョブ](#cron-jobs) を参照してください。            |
 | `--env-file <file>`   | なし                                                 | ファイル内の全変数をシークレットとして Function に渡します。複数回指定できます。                              |
 | `-h`、`--help`        |                                                      | 使い方を表示します。                                                                                          |
@@ -142,6 +143,17 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 1 of 1 deploy.
 2. **`deploy.checks` の各項目**。デプロイの切り替え前と同じチェックです。5xx が返る、エッジがデプロイなしと応答する、15 秒以内に応答がない、のいずれかで失敗します。リダイレクトはたどらず、3xx と 4xx は合格です。
 
 失敗ごとにパスと理由を表示し、続いて要約行を表示します。サービス側でチェックを完了できなかった場合は `<deployment>: the check could not finish: …` と表示し、終了コード 1 を返します。
+
+:badge[次のリリース]{tone="next"} **実行中**は、現在の段階とそれまでの経過時間を標準エラー出力に表示します。段階は、ビルドの読み取り、一連のサービスの起動、`deploy.checks` へのリクエスト、そしてビルドのルート、ファイル、Function の確認で、最後の段階ではそれまでに判定したリクエストの数も示します。ターミナルでは 1 行をその場で書き換えて表示します。CI、パイプ、ファイルへの出力では、段階ごとに 1 行、時間のかかる段階では 30 秒ごとに 1 行を、制御文字なしで出力します。**終了時**には要約行に続けて、ビルドのリクエストのうち判定した数、合格した数、失敗した数、判定しなかったもの、`deploy.checks` の各項目のステータスと期待値を表示します。リクエストを送るのはビルドに含まれるもの（ルート、ファイル、Function、ブラウザーと同じ形で再度リクエストする一部のルート）だけです。アプリ自身が応答するルートは除外し、判定しなかったものとして数えます。サイトをクロールしたり、リンクをたどったりはしません。
+
+```console nocopy
+upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.checks answered
+  the build's routes, files and Functions: 42 requests judged — 42 passed, 0 failed; 3 not judged, as the application's own to answer
+  deploy.checks: / 200, expected below 500 — passed; /checkout 200, expected 200 — passed
+  what the build lists was asked, in 71 s; no link was followed
+```
+
+`--check` と併用した `--json` は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`、`exitCode` です。進行状況とその他の行はすべて標準エラー出力に送ります。
 
 :::tip
 `--check` はブラウザーに配信せず、空きポートで待ち受けるので、開発サーバーや別のプレビューと並行して実行できます。CI で固定ポートが必要な場合だけ `--port` を指定してください。

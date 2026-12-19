@@ -1,27 +1,27 @@
 ---
 title: リリース状況
-description: npm で公開中の Upwind 0.5.0 の内容、0.4.0 からの分野別の変更点、1.0 までのバージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
+description: npm で公開中の Upwind 0.6.0 の内容、0.5.0 からの変更点、0.4.0 からの分野別の変更点、1.0 までのバージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
 ---
 
 Upwind の開発は公開の `main` ブランチで進み、そこから npm にリリースされます。このページでは、現在 `npm install` で手に入るもの、前回のリリースからの変更点、プロジェクトで使用中のバージョンの確認方法を説明します。ドキュメントや README の記述、エージェントの提案が自分のプロジェクトに当てはまるかを判断するのに役立ちます。
 
-このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.5.0 以降に `main` に入った変更にはこの印があり、それ以外はすべて 0.5.0 に含まれます。
+このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.6.0 の後に `main` に入った変更には、それを含むリリースが出るまでこの印があり、それ以外はすべて 0.6.0 に含まれます。
 
 ## 現在のリリース
 
 | パッケージ               | npm バージョン | 公開日     |
 | ------------------------ | -------------- | ---------- |
-| `upwind`                 | `0.5.0`        | 2026-12-10 |
-| `create-upwind`          | `0.5.0`        | 2026-12-10 |
-| `@stayingupwind/adapter` | `0.5.0`        | 2026-12-10 |
-| `@stayingupwind/runtime` | `0.5.0`        | 2026-12-10 |
-| `@stayingupwind/core`    | `0.5.0`        | 2026-12-10 |
-| `@stayingupwind/sdk`     | `0.5.0`        | 2026-12-10 |
-| `@stayingupwind/auth`    | `0.5.0`        | 2026-12-10 |
+| `upwind`                 | `0.6.0`        | 2026-12-14 |
+| `create-upwind`          | `0.6.0`        | 2026-12-14 |
+| `@stayingupwind/adapter` | `0.6.0`        | 2026-12-14 |
+| `@stayingupwind/runtime` | `0.6.0`        | 2026-12-14 |
+| `@stayingupwind/core`    | `0.6.0`        | 2026-12-14 |
+| `@stayingupwind/sdk`     | `0.6.0`        | 2026-12-14 |
+| `@stayingupwind/auth`    | `0.6.0`        | 2026-12-14 |
 
 このほか、リポジトリーには**未公開**のパッケージが 5 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
 
-リポジトリーの各 `package.json` に書かれたバージョンは `0.5.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
+リポジトリーの各 `package.json` に書かれたバージョンは `0.6.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
 
 ## 使用中のバージョンを確認する
 
@@ -29,18 +29,18 @@ CLI で確認できます。
 
 ::pm{type="exec" cmd="upwind --version"}
 
-バージョン番号 `0.5.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
+バージョン番号 `0.6.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
-  "next": "16.5.1",
+  "upwind": "0.6.0",
+  "next": "16.5.3",
   ...
 }
 ```
 
-`upwind --help` は使用中のバージョンで使えるコマンドを一覧表示します。0.5.0 なら全 8 個、0.4.0 なら `upwind dev [directory]` と `upwind build [directory]` の 2 個だけです。
+`upwind --help` は使用中のバージョンで使えるコマンドを一覧表示します。0.5.0 以降なら全 8 個、0.4.0 なら `upwind dev [directory]` と `upwind build [directory]` の 2 個だけです。
 
 :::prompt{title="このプロジェクトと Upwind のリリース状況を照合する" description="エージェントがインストール済みのバージョンを読み取り、プロジェクトや計画のうち、より新しい Upwind が必要な部分を報告します。"}
 この Next.js プロジェクトでは Upwind を使っています。インストール済みのバージョンでどの機能を使えるか調べてください。
@@ -48,15 +48,34 @@ $ curl -s localhost:3000/__upwind
 1. `upwind`、`@stayingupwind/adapter`、あれば `@stayingupwind/sdk` と `@stayingupwind/auth` について、`node_modules` 以下の各 `package.json` から実際にインストールされたバージョンを読み取ってください。プロジェクトの package.json にあるバージョン範囲は使わないでください。プロジェクトのパッケージマネージャーで `upwind --version`（例は `pnpm exec upwind --version` や `npx upwind --version`）も実行してください。
 2. すべて同じバージョンかどうかを報告し、異なる場合はどれが違うのかを示してください。
 3. 0.5.0 より古い場合は、0.5.0 が必要なものをプロジェクト内で検索してください。対象は、`upwind preview`、`upwind deploy`、`upwind deployments`、`upwind rollback`、`upwind destroy`、`upwind start`、`upwind build --target=node` を実行する package.json のスクリプト、`@stayingupwind/sdk/workflow`、`/service`、`/logs`、`/errors`、`/websocket`、`upwind/websocket-dev`、`@stayingupwind/adapter/project-config` のインポート、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` にある `deploy` セクション、`app/**/route.rs`、`app/**/route.go`、`proxy.go` ファイルです。
-   インストール済みバージョンにかかわらず、まだどのリリースにもなく、このドキュメントで「次のリリース」と示す機能も検索してください。対象は `@stayingupwind/sdk/errors` からの `setErrorFilter` のインポート、第 2 引数を指定した `captureException` の呼び出し、またはサーバーコードからの呼び出しです。
-4. 見つかった項目ごとに内容、場所、Upwind 0.5.0 と次のリリースのどちらが必要かを報告してください。
+   0.6.0 より古い場合は、0.6.0 で追加されたものも検索してください。対象は `@stayingupwind/sdk/errors` からの `setErrorFilter` のインポート、第 2 引数を指定した `captureException` の呼び出し、またはサーバーコードからの呼び出しです。また、`next.config`、`proxy.ts`、`middleware.ts` にある別のオリジンへのリライトも探してください。0.6.0 以降、そのようなページではアプリが同じヘッダーを指定していてもリライト先のヘッダーが使われるため、アプリ自身の `Content-Security-Policy` や `X-Frame-Options` に依存しているリライト先のページを報告してください。
+4. 見つかった項目ごとに内容、場所、Upwind 0.5.0 と 0.6.0 のどちらが必要かを報告してください。
 
 インストール、アップグレード、削除、ファイル変更は一切行わないでください。バージョンと見つかった項目の一覧を報告してください。
 :::
 
+## 0.5.0 からの変更点
+
+0.6.0 は 0.5.0 のバンドルバージョンとマニフェストスキーマを引き継ぐため、0.5.0 の出力を配信できるホストは 0.6.0 の出力も配信できます。ただし、後述の外部リライトの変更には `x-arkor-proxied-answer` を読み取るエッジも必要です。`upwind deploy` と `upwind preview` の 0.6.0 にはそのエッジが含まれ、0.5.0 でビルドしたエッジは 0.5.0 の動作のままです。[バージョン管理](#versioning)に従って Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。
+
+### アップグレードの前にお読みください
+
+**外部リライトでアプリとリライト先の両方が同じヘッダーを指定した場合、リライト先のヘッダーを送るようになりました。** `next start` と同じ動作です。`headers()` ルールや `proxy.ts` からのヘッダーは、リライト先が同名のヘッダーを指定しない場合にだけ送られます。0.5.0 までは、アプリのヘッダーがリライト先のヘッダーを上書きしていました。リライト先のページがアプリの `Content-Security-Policy` や `X-Frame-Options` に依存していた場合は、Route Handler でリライト先を取得してそこでヘッダーを設定し、セッションに必要な Cookie を転送してください。方法は[外部リライトのヘッダー](/docs/concepts/requests#headers-on-an-external-rewrite)をご覧ください。
+
+### 0.6.0 のその他の変更点
+
+| 分野                | 変更点                                                                                                                                                                                                                                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ビルド              | 検査が Function をテキストではなくコードとして読むため、`require("vm")` や `runInNewContext` という文字列を含むページもビルドできます。64 MiB を超える場合は、16 KiB 以上のページ本文を大きいものから順に、必要な数だけ除外します。[大きなプリレンダリング済みページ](/docs/develop/large-apps#large-prerendered-pages)を参照 |
+| ローカルランタイム  | Miniflare 5.20261208.1（`ws` は 8.23.1）。0.5.0 の Miniflare は、深刻度の高いアドバイザリーがある 8.21.0 に固定しています                                                                                                                                                                                                     |
+| エラー              | ブラウザーとサーバーのコードからの `captureException(error, { tags })` と `setErrorFilter`。[ログとエラー](/docs/develop/observability#report-caught-exceptions)を参照                                                                                                                                                        |
+| ルーティング        | Proxy の `Link` をページ自身のプリロードより前に配置、ミドルウェアの `Link` をルールの `Link` の代わりに使用、アプリ自身の `x-next-*` リクエストヘッダーを転送、`images.path` 以下の `/_next/image` に対応、`htmlLimitedBots` を大文字小文字や長さにかかわらず判定                                                            |
+| ネイティブ Function | Next.js 16.5.1、Node.js 24.24.0 と 26.15.0                                                                                                                                                                                                                                                                                    |
+| ホスト向け          | `classInstrumentationModules`、`unshippedPrerenderBodies.limitBytes`、`UPWIND_FUNCTION_LIMIT_BYTES`、`x-arkor-proxied-answer` ヘッダー。[アダプター](/docs/reference/adapter)と[プロトコル](/docs/reference/protocol)を参照                                                                                                   |
+
 ## 0.4.0 からの変更点
 
-以下の表は分野別にまとめています。**0.4.0** は前回のリリースで、**0.5.0** は現在の npm 公開版です。0.4.0 からプロジェクトを更新する前に、後述の [0.4.0 からのアップグレード](#upgrading-from-040)と合わせてお読みください。
+以下の表は分野別にまとめています。**0.4.0** は 2 つ前のリリースで、**0.5.0** はその次のリリースでの変更内容です。0.5.0 の列の内容は 0.6.0 にも当てはまります。ただし、`create-upwind` 0.6.0 は `^0.6.0` を書き出し、[0.5.0 からの変更点](#what-changed-from-050)に記載した違いもあります。0.4.0 からプロジェクトを更新する前に、後述の [0.4.0 からのアップグレード](#upgrading-from-040)と合わせてお読みください。
 
 ### コマンド
 
@@ -232,7 +251,7 @@ Next.js の各バージョンでの動作は[コーディングエージェン�
 
   ここでのバージョン番号は一例です。
 
-`create-upwind` は `upwind` と `@stayingupwind/adapter` に自身のバージョンを基準としたキャレット範囲 `^0.5.0` を書き出します。1.0 より前の `^0.5.0` は npm では `>=0.5.0 <0.6.0` と解釈されるため、通常のインストールで次のマイナーバージョンに上がることはありません。アップグレードするときは、プロジェクト内の `upwind` と全 `@stayingupwind/*` パッケージをまとめて更新します。
+`create-upwind` は `upwind` と `@stayingupwind/adapter` に自身のバージョンを基準としたキャレット範囲 `^0.6.0` を書き出します。1.0 より前の `^0.6.0` は npm では `>=0.6.0 <0.7.0` と解釈されるため、通常のインストールで次のマイナーバージョンに上がることはありません。アップグレードするときは、プロジェクト内の `upwind` と全 `@stayingupwind/*` パッケージをまとめて更新します。
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 
@@ -258,8 +277,8 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
 2. **メンテナーが署名付きタグをプッシュします。** `main` から `v` とバージョン番号を組み合わせたタグを作成します。
 
    ```sh
-   git tag -s v0.5.0 -m v0.5.0
-   git push origin v0.5.0
+   git tag -s v0.6.0 -m v0.6.0
+   git push origin v0.6.0
    ```
 
 3. **ワークフローがタグを検証します。** [`.github/release-signers.asc`](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc) にある鍵で署名されていないタグ、`main` 上にないタグ、パッケージと異なるバージョンを示すタグは拒否します。npm に未登録のパッケージ名を含む場合も拒否します。新しい名前の公開には `CONTRIBUTING.md` に記載した初回限りの手順が必要なためです。
@@ -297,7 +316,7 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
 :::
 
 :::steps
-1. **リポジトリーをセットアップします。** [コントリビューション](/docs/resources/contributing)に従い、Node.js 26（リポジトリーの指定は `26.15.0`）と Corepack 経由の pnpm を用意してください。
+1. **リポジトリーをセットアップします。** [コントリビューション](/docs/resources/contributing)に従い、Node.js 26（リポジトリーの指定は `26.15.1`）と Corepack 経由の pnpm を用意してください。
 
    ```sh
    npm install -g corepack@latest
@@ -346,7 +365,7 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
 :::prompt{title="Upwind の main ブランチでこのアプリを実行する" description="エージェントが Upwind をチェックアウトしてビルドし、アプリの依存関係を変更せずに開発サーバーの起動とビルドを行います。"}
 この Next.js アプリの依存関係を変更せずに、Upwind（ https://github.com/arkorlab/upwind ）の未リリースの `main` ブランチで動作を試してください。
 
-1. https://github.com/arkorlab/upwind.git をこのプロジェクトの外にクローンしてください。Node.js 26（リポジトリーの指定は 26.15.0）と Corepack 経由の pnpm が必要です。`pnpm` がなければ `npm install -g corepack@latest` と `corepack enable` を実行し、チェックアウト先で `pnpm install` と `pnpm build` を実行してください。マシンの Node.js が 24.10 より古い場合は作業を止めて知らせてください。
+1. https://github.com/arkorlab/upwind.git をこのプロジェクトの外にクローンしてください。Node.js 26（リポジトリーの指定は 26.15.1）と Corepack 経由の pnpm が必要です。`pnpm` がなければ `npm install -g corepack@latest` と `corepack enable` を実行し、チェックアウト先で `pnpm install` と `pnpm build` を実行してください。マシンの Node.js が 24.10 より古い場合は作業を止めて知らせてください。
 2. このプロジェクトの next.config で `adapterPath` が `@stayingupwind/adapter` を直接指定している場合は、`process.env.NEXT_ADAPTER_PATH || <what it was>` に変更して環境変数で別のアダプターを指定できるようにしてください。プロジェクトのほかの箇所は変更しないでください。
 3. プロジェクトのディレクトリーから `NEXT_ADAPTER_PATH=<checkout>/packages/adapter/dist/index.js node <checkout>/packages/upwind/dist/cli.js dev` を実行してください。`http://localhost:3000/__upwind/health`（または出力に示されたポート）が 200 を返すまで待ち、`/__upwind` を取得してトップページをリクエストしてください。その後サーバーを停止してください。
 4. 同じ方法で `dev` を `build` に変えてビルドし、`.arkor/bundle.json` が書き出されたことを確認してください。

@@ -21,7 +21,7 @@ description: CLI とアダプターをインストールし、スクリプト 2 
 App Router と Pages Router の両方に対応し、混在も可能です。`proxy.ts` と非推奨の `middleware.ts`、`"use cache"` と Partial Prerendering、Server Actions、`next/image`、`next/og`、エッジランタイムのルート、WebAssembly も使えます。全一覧と未対応の機能は [Upwind で配信できるもの](/docs/concepts/nextjs-support)をご覧ください。
 
 :::note[セキュリティー修正が含まれる Next.js のバージョン]
-Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.5.0 のパッケージでは 16.4.5）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
+Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.6.0 のパッケージでは 16.4.5、次のリリースでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
 :::
 
 :::prompt{title="この Next.js アプリに Upwind を追加する" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。Upwind のインストール、スクリプトと next.config の設定、バンドル生成の確認を行います。"}
@@ -40,6 +40,35 @@ Upwind はアプリにインストールされた Next.js をバージョンに�
 7. build スクリプトを実行し、`.arkor/bundle.json` があることを確認してください。
 
 変更したファイル、インストールしたバージョン、ビルド出力のうち `upwind:` または `@stayingupwind/adapter:` で始まるすべての行を報告してください。ローカルビルドで NEXT_DEPLOYMENT_ID が未設定という警告が出るのは正常です。
+:::
+
+## `upwind migrate` に任せる :badge[次のリリース]{tone="next"}
+
+`upwind migrate`（`upwind init` も同じコマンドです）はアプリを読み取り、何かを変更する前に、何を変更するかを示します。
+
+::pm{type="exec" cmd="upwind@latest migrate --dry-run"}
+
+報告する内容は、アプリが求める Node.js と Next.js、インストールに使われているパッケージマネージャー、ワークスペース内のアプリかワークスペースのルートか、`dev` と `build` のスクリプト、Vercel、OpenNext、Wrangler から引き継ぐものです。`wrangler.json`、`wrangler.jsonc`、`wrangler.toml` の各部分には、**ready**（`deploy.bindings` でそのままバインドできる）、**manual**（自分で行う手順がある）、**not supported**（`upwind deploy` がまだ対応していない）、**not needed**（Upwind では不要）のいずれかが付きます。各項目にはバインディングの名前と種類が示されます。値、ID、接続文字列は表示せず、プロジェクトから読み取って表示する内容の制御文字はエスケープします。最後に、各ファイルへの変更を差分で示します。
+
+`--dry-run` は何も書き込まず、何もインストールせず、アプリのコードを一切実行せず、アカウントにも接続しません。フラグを付けない場合、ターミナルでは `Apply these changes to N files? [y/N]` と尋ね、`y` と答えたときだけ書き込みます。ターミナル以外では何も書き込みません。`--apply` は確認せずに書き込み、`--json` はレポートを 1 つの JSON オブジェクトとして出力します。
+
+変更するのは次のものだけで、それ以外はコメントや書式も含めてそのまま残します。
+
+- `package.json` では、`upwind` と `@stayingupwind/adapter` を CLI と同じバージョンで厳密に指定して追加し、`dev` と `build` スクリプトの `next dev` と `next build` を置き換えます。`upwind` が受け付けないフラグ、ラッパー（`dotenv -- next dev`）、2 つ目のコマンドを含むスクリプトは変更せず、必要な手順を示します。
+- `next.config.*` では、[`next.config` の設定](#configure-nextconfig)にある `adapterPath` の行を追加します。対象は、設定がファイルの最上位にある 1 つのオブジェクトとして見つかる場合です。`export default { … }`、`module.exports = { … }`、または 1 つのオブジェクトとして宣言してエクスポートした `const` が該当します。ラップされた設定、計算で作られた設定、別のオブジェクトを展開している設定（展開元の `adapterPath` が優先されます）は変更せず、追加すべき行を示します。`vercel.json` や `.vercel/` がある場合は、Vercel が従来どおりにビルドできるよう、この行を追加しません。
+- `.gitignore` には `/.arkor/` と `/.upwind/` を追加します。
+
+Next.js や Node.js は更新しません。Upwind が対応しないバージョンであればその旨を示し、何も変更しません。独自の Next.js を持たないワークスペースのルートで実行すると、実行すべきアプリを示します。確認を求めている間に変更されたファイルには書き込みません。書き込みが途中で失敗した場合は書き込み済みのファイルを示すので、もう一度実行して完了させてください。変更後のプロジェクトでもう一度実行しても、何も変更しません。
+
+最後に、自分で行う作業と、移行の完了を確かめるチェックを示します。インストールしてから、`upwind build`、`upwind preview --check`、`upwind deploy --dry-run` をそれぞれプロジェクトのパッケージマネージャーで実行します。ビルドが成功しただけでは移行は完了していません。pnpm を使っていて、`upwind` が持ち込むビルドスクリプトを実行するかどうかを `pnpm-workspace.yaml` がまだ指定していない場合、自分で行う最初の手順は `allowBuilds` に `esbuild: true` と `workerd: false` を追加することです。pnpm 11 以降は、これがないとインストールを中断します（[`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds) を参照）。:badge[次のリリース]{tone="next"}
+
+:::prompt{title="upwind migrate でこのアプリを移行する" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。診断を実行して変更内容を示し、同意したときだけ書き込みます。"}
+この Next.js アプリで `npx upwind@latest migrate --dry-run` を実行してください（npx の代わりに、このプロジェクトのパッケージマネージャーで同等のコマンドを使ってください）。ファイルを自分で編集したり、まだ何かをインストールしたりしないでください。
+
+1. 「project」の下に表示された内容、manual または not supported と示された Wrangler の項目すべて、各ファイルについて示された変更を報告してください。
+2. Next.js や Node.js のバージョン、またはワークスペースのルートであることを理由に何も変更しなかったと表示された場合は、作業を止めて表示内容を知らせてください。
+3. `--apply` を付けて再実行する前に私に確認してください。コマンドの質問に自分で答えないでください。
+4. 私が同意して変更が書き込まれたら、最後に示されたチェックを順番に実行し、それぞれの結果を報告してください。私が依頼しない限り、チェックを通すためにアプリのコードを変更しないでください。
 :::
 
 ## Upwind を追加する
@@ -142,13 +171,13 @@ Upwind はアプリにインストールされた Next.js をバージョンに�
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.5.0 dev
+     upwind 0.6.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
      Applying modifyConfig from upwind
    ✓ Running next.config.ts took 30ms
-     ✓ Next.js 16.5.1 ready in 1188ms
+     ✓ Next.js 16.5.3 ready in 1188ms
    ```
 
    アプリのアドレスは以前と同じです。確認する項目は[動作確認](#check-that-it-works)をご覧ください。
@@ -175,8 +204,8 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
-  "next": "16.5.1",
+  "upwind": "0.6.0",
+  "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",

@@ -10,19 +10,19 @@ sidebar: SDK
 
 ## サブパス
 
-| インポートパス                      | エクスポートするもの                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------ |
-| `@stayingupwind/sdk`                | 名前による検索、`published()`、型                                        |
-| `@stayingupwind/sdk/db`             | 唯一の D1 データベース（デフォルト）、`d1`                               |
-| `@stayingupwind/sdk/kv`             | 唯一の KV 名前空間（デフォルト）、`kv`                                   |
-| `@stayingupwind/sdk/blob`           | 唯一の R2 バケット（デフォルト）、`blob`                                 |
-| `@stayingupwind/sdk/durable-object` | 唯一の Durable Object 名前空間（デフォルト）、`durableObject`            |
-| `@stayingupwind/sdk/ai`             | 唯一の AI 推論機能（デフォルト）、`ai`、`AiInference`                    |
-| `@stayingupwind/sdk/workflow`       | 唯一の Cloudflare Workflow（デフォルト）、`workflow`、Workflow の型      |
-| `@stayingupwind/sdk/service`        | `service`                                                                |
-| `@stayingupwind/sdk/logs`           | `setLogContext`, `LogContext`                                            |
-| `@stayingupwind/sdk/errors`         | `captureException`。次のリリースでは `setErrorFilter` と関連する型も追加 |
-| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                            |
+| インポートパス                      | エクスポートするもの                                                |
+| ----------------------------------- | ------------------------------------------------------------------- |
+| `@stayingupwind/sdk`                | 名前による検索、`published()`、型                                   |
+| `@stayingupwind/sdk/db`             | 唯一の D1 データベース（デフォルト）、`d1`                          |
+| `@stayingupwind/sdk/kv`             | 唯一の KV 名前空間（デフォルト）、`kv`                              |
+| `@stayingupwind/sdk/blob`           | 唯一の R2 バケット（デフォルト）、`blob`                            |
+| `@stayingupwind/sdk/durable-object` | 唯一の Durable Object 名前空間（デフォルト）、`durableObject`       |
+| `@stayingupwind/sdk/ai`             | 唯一の AI 推論機能（デフォルト）、`ai`、`AiInference`               |
+| `@stayingupwind/sdk/workflow`       | 唯一の Cloudflare Workflow（デフォルト）、`workflow`、Workflow の型 |
+| `@stayingupwind/sdk/service`        | `service`                                                           |
+| `@stayingupwind/sdk/logs`           | `setLogContext`, `LogContext`                                       |
+| `@stayingupwind/sdk/errors`         | `captureException`、`setErrorFilter`、それらの型                    |
+| `@stayingupwind/sdk/websocket`      | `handleNodeWebSocket`, `NodeWebSocketUpgrade`                       |
 
 すべてのサブパスを型宣言付きのコンパイル済み JavaScript として配布しています。バインディングの型は依存先の `@cloudflare/workers-types` から直接インポートし、グローバルな型定義を前提にしないため、`tsconfig` の変更は不要です。ただし、型は DOM 版と異なる Cloudflare 版です。バインディングが返す `Response`、`Headers`、`ReadableStream` は Route Handler から返す前や DOM の `Response` に渡す前にキャスト（例 `as unknown as Response`）しないと、`next build` の型チェックが失敗します。実行時には同じオブジェクトです。コード内での型の指定は[型](/docs/storage/overview#types)を参照してください。ほかに `@types/node` に依存し、`/websocket` だけが使う `ws >=8.22.0 <9` は任意のピア依存関係です。ソースコードは [`packages/sdk/src`](https://github.com/arkorlab/upwind/blob/main/packages/sdk/src/index.ts) にあります。
 
@@ -310,8 +310,6 @@ type ErrorFilter = (
 function captureException(error: unknown, context?: CaptureContext): void;
 function setErrorFilter(filter: ErrorFilter | undefined): void;
 ```
-
-0.5.0 でこのサブパスがエクスポートするのはブラウザー用の `captureException(error)` だけです。コンテキスト、サーバーからの報告、`setErrorFilter`、型は次のリリースで追加されます。
 
 `captureException` は、ブラウザーまたはサーバーで `globalThis[Symbol.for('@stayingupwind/errors/captureException/v1')]` に関数として登録されたホストのレポーターに、捕捉したエラーを渡します。呼び出し時にレポーターを読み取るため、後から登録しても動作します。コンテキストがなければ `report(error)`、あれば `report(error, context)` を呼び出し、指定されたコンテキストをそのまま渡します。読み取りと検証はホストのレポーターが行い、SDK は関与しません。この関数は例外を投げません。レポーターがなければ何もせず、レポーターが例外を投げても無視します。サーバーレンダリング中にも安全にインポートできます。`upwind dev` や `upwind deploy` で作成したデプロイにはレポーターが登録されません。[オブザーバビリティー](/docs/develop/observability#report-caught-exceptions)を参照してください。
 

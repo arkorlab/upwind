@@ -153,10 +153,6 @@ function setLogContext(context: Readonly<Record<string, string>>): boolean;
 
 ## 捕捉した例外を報告する
 
-:::note[0.5.0 での動作]
-`captureException` はブラウザーコード用で、受け取るのはエラーだけです。タグを含むコンテキスト、サーバーコードからの報告、[`setErrorFilter`](#leave-out-expected-errors) は次のリリースからです。
-:::
-
 `@stayingupwind/sdk/errors` の `captureException` は、ブラウザーやサーバーでアプリが捕捉したエラーを、分類用のタグと一緒にホストのエラーレポーターに渡します。
 
 ```tsx title="app/settings/save-button.tsx"
@@ -197,7 +193,7 @@ function captureException(error: unknown, context?: CaptureContext): void;
 - **サーバーレンダリング中でも安全にインポートできます。**
 - **`onRequestError` からは呼び出さないでください。** サーバーのエラーを報告するホストは、Next.js が `onRequestError` に渡すエラーも報告済みです。そこで `captureException` を呼ぶと二重に報告されます。
 
-### 想定内のエラーを除外する :badge[次のリリース]{tone="next"}
+### 想定内のエラーを除外する
 
 `setErrorFilter` で報告しないエラーをホストに伝えます。対象のランタイムごとに 1 回、ブラウザーでは `instrumentation-client.ts` で、サーバーでは `instrumentation.ts` の `register()` で呼び出してください。
 

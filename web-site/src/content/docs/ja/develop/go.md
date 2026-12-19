@@ -23,7 +23,7 @@ Go の Route Handler は Next.js の `experimental.goRoutes` と Upwind 側の�
 ## 始める前に
 
 - **Workers ターゲット**（デフォルト）を使います。`node` ターゲットに Go ルートがあると `Go Route Handlers require the cloudflare target` で失敗します。
-- **Next.js 16.5.1**（16.5.0 と 16.5.0-rc.5 でもテスト済み）と **Turbopack** でビルドします。Next.js は Webpack での Go ルートに対応していません。
+- **Next.js 16.5.3**（16.5.2、16.5.1、16.5.0、16.5.0-rc.5 でもテスト済み）と **Turbopack** でビルドします。Next.js は Webpack での Go ルートに対応していません。
 - `next.config` に **`experimental.goRoutes: true`** を設定します。
 - **Go 1.24 以降**を `PATH` に通すか、実行ファイルを `TURBOPACK_GO` で指定します。Next.js の `next dev` と `next build` が必要とし、アダプターも同じものを使います。標準ツールチェーンの `js/wasm` ポートを使います。TinyGo は使いません。
 - **依存関係はビルド前にダウンロードします。** アダプターはモジュールプロキシーを無効にし、何もダウンロードせずにコンパイルします（[ビルド時の設定](#what-the-build-sets)を参照）。ローカルでも CI でもビルドの前に `go mod download` を実行してください。
@@ -32,7 +32,7 @@ Go の Route Handler は Next.js の `experimental.goRoutes` と Upwind 側の�
 :::prompt{title="Go の Route Handler を追加する" description="Upwind を使っている Next.js 16.5 アプリのルートで、コーディングエージェントに貼り付けてください。"}
 この Next.js アプリに Go の Route Handler を追加し、Upwind を使って Workers で配信できるようにしてください。
 
-1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。アプリのビルドで使うアダプター（`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウト）に `src/go-route-modules.ts` が存在すること（なければ Go 対応前の古いアダプターです）。`node -p "require('next/package.json').version"` が `16.5.1`、`16.5.0`、`16.5.0-rc.5` のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。ビルドで `--webpack` を使っていないこと。
+1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。アプリのビルドで使うアダプター（`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウト）に `src/go-route-modules.ts` が存在すること（なければ Go 対応前の古いアダプターです）。`node -p "require('next/package.json').version"` が `16.5.3`、`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.5` のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。ビルドで `--webpack` を使っていないこと。
 2. `next.config` の `experimental` に `goRoutes: true` を追加し、ほかの設定（特に既存の `adapterPath`）はすべて維持してください。
 3. `app/api/hello/[name]/route.go` を次の内容どおりに作ってください。`app` ディレクトリーがなく `src/app` がある場合は、`src/app` 配下に置いてください。
 
@@ -137,7 +137,7 @@ Go 自身のファイル選択規則に従います。ビルド制約と `_test.
 
 ## ハンドラーの API
 
-API は Next.js のものです。[リファレンス](https://github.com/vercel/next.js/blob/v16.5.1/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx)には Cookie、ヘッダー、リダイレクト、クエリーパラメーター、ストリーミング、ボディー、フォーム、CORS、Webhook の例があります。以下では Worker 上での動作を説明します。
+API は Next.js のものです。[リファレンス](https://github.com/vercel/next.js/blob/v16.5.3/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx)には Cookie、ヘッダー、リダイレクト、クエリーパラメーター、ストリーミング、ボディー、フォーム、CORS、Webhook の例があります。以下では Worker 上での動作を説明します。
 
 ### メソッド
 
@@ -288,7 +288,7 @@ require nextjs.org/go v0.0.0
 replace nextjs.org/go => ./node_modules/next/go
 ```
 
-この例には [Go Proxy](/docs/develop/go-proxy) が `nextjs.org/go/proxy` をインポートするのでモジュールがあります。ルートだけなら不要です。`next dev` と `next build` は、見つかった `go.mod` に、インストール済みの `next` パッケージ内の SDK を指す `nextjs.org/go` の 2 行を自動で書き込み、場所が変わると更新します。この 2 行もコミットしてください。次は Next.js 16.5.1 の例です。16.5.0 とそのリリース候補版では SDK 名が `next/go` なので、書き込まれる 2 行にも `next/go` が使われます。
+この例には [Go Proxy](/docs/develop/go-proxy) が `nextjs.org/go/proxy` をインポートするのでモジュールがあります。ルートだけなら不要です。`next dev` と `next build` は、見つかった `go.mod` に、インストール済みの `next` パッケージ内の SDK を指す `nextjs.org/go` の 2 行を自動で書き込み、場所が変わると更新します。この 2 行もコミットしてください。上の例は Next.js 16.5.1 以降で書き込まれる行です。16.5.0 とそのリリース候補版では SDK 名が `next/go` なので、書き込まれる 2 行にも `next/go` が使われます。
 
 ```go title="app/api/identicon/route.go"
 package identicon

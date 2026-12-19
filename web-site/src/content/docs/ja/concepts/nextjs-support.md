@@ -44,7 +44,7 @@ Adapter API の構造が変わるのは Next.js のメジャーリリース時�
 
 ```console
 $ jq -r .nextVersion .arkor/bundle.json
-16.5.1
+16.5.3
 ```
 
 ## リリースごとの違い
@@ -77,9 +77,9 @@ $ jq -r .nextVersion .arkor/bundle.json
 - **クライアント参照マニフェストがないときの値**は 16.4 より前では `{}`、16.4 以降では `undefined` です。`load-manifest` パッチは Next.js が `node:vm` でマニフェストを評価する処理を置き換え、各リリースの戻り値を維持します。
 - **静的エクスポートの不変アセット。** 16.4 より前の Next.js では、静的エクスポート時にアダプターが `supportsImmutableAssets` を要求しても、後で無効化されます。その場合、アダプターはビルド時のルーティングルールから不変アセットを判別します。
 - **エージェント用ファイル。** 16.4 以降は Next.js が `CLAUDE.md` を生成しなくなりました。`upwind dev` は 16.4 の `syncAgentRulesForDev` を `next dev` と同様に呼び出します。エージェントの実行中だけルールのブロックを書き込み、`agentRules` が `false` のときは取り除きます。
-- **16.4.5** がセキュリティー修正の基準です。この修正が提供された 16.x は当時このリリースだけで、16.3 や 16.2 向けの修正版はありません。[セキュリティーリリース](#security-releases)をご覧ください。
+- **16.4.5** が 0.6.0 のセキュリティー修正の基準です。この修正が提供された 16.x は当時このリリースだけで、16.3 や 16.2 向けの修正版はありません。次のリリースの基準は 16.5 系のリリースです。[セキュリティーリリース](#security-releases)をご覧ください。
 - **16.4.2** では Pages Router の API テンプレートがルートモジュールを非公開にしています。`external-pages-api-dist` パッチが、`distDir` がプロジェクトディレクトリーの外にあるビルドでこれに対応します。
-- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0 のみで、次のリリースでは 16.5.1 も加わります。それ以外は `Unproved Next.js client manifest version or package identity; refusing native publication` で拒否されます。
+- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6、16.5.0、16.5.1 のみです。それ以外は `Unproved Next.js client manifest version or package identity; refusing native publication` で拒否されます。
 
 ### 16.5
 
@@ -92,8 +92,9 @@ $ jq -r .nextVersion .arkor/bundle.json
   ```
 
 - **エージェント用ファイル。** 16.5 の `next dev` は、Next.js が表示するアップグレード時の注意事項に従うようエージェントに指示する 2 つ目の管理ブロックも維持します。`upwind dev` は `syncAgentUpgradeForDev` を `syncAgentRulesForDev` の後に呼び出します。`next dev` と同じ順序です。
-- **canary。** 16.5 の canary でのセキュリティー修正の基準は `16.5.0-canary.39` です。
-- リポジトリーでは 16.5.1 でビルドとテストを実行しています。
+- **16.5.2** が次のリリースのセキュリティー修正の基準で、この修正を含む最初の 16.x リリースです。16.4、16.3、16.2 向けの修正版はありません。
+- **canary。** 0.6.0 は 16.5 の canary に `16.5.0-canary.39` を基準として適用します。次のリリースでは 16.5 の canary すべてに 16.5.2 を、16.6 の canary に `16.6.0-canary.21` を基準として適用します。
+- リポジトリーでは 16.5.3 でビルドとテストを実行しています。
 
 ## 16.3 より前のビルドに含まれないもの
 
@@ -201,34 +202,36 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 
 警告には**セキュリティー修正の基準バージョン**を使います。これは使用中の Upwind が把握している、セキュリティー修正を含む最新の Next.js リリースです。
 
-| 基準バージョン | canary の基準      | 案内されるアドバイザリー                                 |
-| -------------- | ------------------ | -------------------------------------------------------- |
-| 16.4.5         | `16.5.0-canary.39` | `https://nextjs.org/blog/november-2026-security-release` |
+|                          | 0.6.0                                                    | 次のリリース                                             |
+| ------------------------ | -------------------------------------------------------- | -------------------------------------------------------- |
+| 基準バージョン           | 16.4.5                                                   | 16.5.2                                                   |
+| canary の基準            | `16.5.0-canary.39`                                       | `16.6.0-canary.21`                                       |
+| 案内されるアドバイザリー | `https://nextjs.org/blog/november-2026-security-release` | `https://nextjs.org/blog/december-2026-security-release` |
 
 バージョンの判定方法は次のとおりです。
 
 - 基準より古い正式版には警告が出ます。
-- canary の基準と同じリリースの canary（`16.5.0-canary.N`）には、canary 用の基準を適用します。番号が基準より先でも、修正後にビルドされたとは限りません。
-- それ以外のプレリリースは、番号が示す正式版として判定します。`16.4.0-canary.N` は 16.4.5 より前です。
+- canary の基準と同じリリースの canary（0.6.0 では `16.5.0-canary.N`、次のリリースでは `16.6.0-canary.N`）には、canary 用の基準を適用します。番号が基準より先でも、修正後にビルドされたとは限りません。
+- それ以外のプレリリースは、番号が示す正式版として判定します。`16.4.0-canary.N` は 16.4.5 より前、`16.5.0-canary.N` は 16.5.2 より前です。
 - Upwind が解釈できないバージョンには警告が出ません。
 
 警告は次の場所に表示されます。
 
-- **ビルドの最後**に、アダプターが表示します。
+- **ビルドの最後**に、アダプターが表示します。次のリリースでは次のとおりです。
 
   ```txt
-  @stayingupwind/adapter: Next.js 16.4.4 is older than 16.4.5, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: how it keys what `use cache` stores, and what its Edge adapter and Node response writer leave on an answer, travel into the Function, and nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/november-2026-security-release
+  @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
   ```
 
-  静的エクスポートには Next.js のサーバーコードが含まれないので、警告は出ません。
+  0.6.0 では 16.4.5 を基準に同じ警告を出しますが、Next.js のサーバーコードを含まない静的エクスポートには出しません。次のリリースでは静的エクスポートにも警告を出します。16.5.2 の修正の 1 つが、エクスポートに含まれるクライアントコードにあるためです。`//` で始まるパスをプリフェッチすると、サイトのオリジンの外にアクセスしていました（[GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)）。
 
 - **`upwind dev` では**、バナーの `✓ Next.js <version> ready` の次の行に出ます。開発時は `/_next/image` の最適化を Next.js 自身が行います。デプロイ先では Next.js を介さずにこのパスに応答するため、開発時はその分だけ注意すべきアドバイザリーの種類が増えます。
 
   ```txt
-  upwind: Next.js 16.4.4 is older than 16.4.5, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/november-2026-security-release
+  upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
   ```
 
-デプロイに影響する修正は、Function にそのまま同梱される Next.js 自身のコードの中にあります。パッチで補うことはできません。Next.js を更新してください。
+デプロイに影響する修正は、Function とブラウザーにそのまま届く Next.js 自身のコードの中にあります。パッチで補うことはできません。Next.js を更新してください。
 
 基準は Next.js のセキュリティーリリースに合わせて変わりますが、反映されるのは新しい Upwind リリースだけです。ビルド時にはより新しいセキュリティーリリースの存在を把握できないため、警告がなくても最新とは限りません。
 
@@ -337,7 +340,7 @@ $ jq -r '.app.patches[].patch' .arkor/dependencies.json | sort | uniq -c
 1. ロックファイル（pnpm-lock.yaml、package-lock.json、yarn.lock、bun.lock）からパッケージマネージャーを特定し、すべてのコマンドでそれを使ってください。
 2. 現在のバージョンを記録してください。パッケージマネージャー経由で `next --version` を実行し、package.json の `next` の指定も控えてください。
 3. `upwind` と `@stayingupwind/adapter` が devDependencies にあることを確認してください。対応範囲は `>=16.2.0 <17` です。Next.js 17 や canary はインストールしないでください。
-4. 最新の 16.x（`next@16`）をインストールしてください。ただし `@stayingupwind/adapter` が 0.4.0 の場合は作業を止め、先に Upwind を更新するよう伝えてください。0.4.0 では 16.5 をビルドできません。ビルドにネイティブ Function（Node.js のネイティブアドオンを読み込む Function）がある場合は、その対応バージョンだけをインストールしてください。0.5.0 では 16.4.3〜16.4.6 または 16.5.0 です。プロジェクトに `eslint-config-next` やほかの `@next/*` パッケージがあれば同じバージョンにそろえてください。Next.js の peer dependencies が新しい `react` と `react-dom` を要求する場合は、指定に合わせて更新してください。package.json では Next.js のバージョンを `^` や `~` なしで固定してください。
+4. 最新の 16.x（`next@16`）をインストールしてください。ただし `@stayingupwind/adapter` が 0.4.0 の場合は作業を止め、先に Upwind を更新するよう伝えてください。0.4.0 では 16.5 をビルドできません。ビルドにネイティブ Function（Node.js のネイティブアドオンを読み込む Function）がある場合は、その対応バージョンだけをインストールしてください。0.5.0 では 16.4.3〜16.4.6 または 16.5.0、0.6.0 ではこれに加えて 16.5.1 です。プロジェクトに Go プロキシー（`proxy.go`）がある場合は、0.5.0 と 0.6.0 でビルドできる最新版の 16.5.1 をインストールしてください。プロジェクトに `eslint-config-next` やほかの `@next/*` パッケージがあれば同じバージョンにそろえてください。Next.js の peer dependencies が新しい `react` と `react-dom` を要求する場合は、指定に合わせて更新してください。package.json では Next.js のバージョンを `^` や `~` なしで固定してください。
 5. プロジェクトのビルドスクリプト（通常は `upwind build`）を実行し、エラーなく完了することを確認してください。
 6. ビルド出力の中から `@stayingupwind/adapter:` で始まる警告を探してください。セキュリティー修正の基準についての警告（「is older than … the first release with the newest Next.js security fixes」）と「does not classify its prerenders」という警告があれば報告してください。
 7. `jq -r .nextVersion .arkor/bundle.json` を実行し、新しいバージョンが表示されることを確認してください。

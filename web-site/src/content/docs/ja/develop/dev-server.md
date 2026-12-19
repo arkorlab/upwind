@@ -35,13 +35,13 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 最初の 3 行はポートを確保した直後、Next.js が何かをコンパイルする前に表示されます。続く 2 行は Next.js 自身が `next.config` を読み込むときの出力です。Next.js の準備が整うと `✓ Next.js … ready` の行が続きます。それまでの間もサーバーはすでに待ち受けており、`/__upwind` にはすぐに応答します。ほかのリクエストは Next.js の準備が整うまで待ってから処理されます。Next.js の起動に失敗すると、待機中のリクエストには `500 Internal Server Error` を返します。
@@ -135,13 +135,13 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ### バナー
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 - **バージョンの行**は Upwind 自身のバージョンです。
@@ -164,8 +164,8 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
-  "next": "16.4.5",
+  "upwind": "0.6.0",
+  "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
@@ -334,7 +334,7 @@ Next.js は `next dev` と同じく、リクエストを処理するプロセス
 ## Node.js のバージョン
 
 - **`upwind` は Node.js `>=24.10` を宣言しています。**
-- **Node.js 26 でも動作します。** Upwind 自身の開発と CI では Node.js 26.15.0 を使い、ビルドテストは 24.24.0 と 26.15.0 の両方で実行しています。生成するアプリは引き続き Node.js 24 に対応し、その型定義を使います。
+- **Node.js 26 でも動作します。** Upwind 自身の開発と CI では Node.js 26.15.1 を使い、ビルドテストは 24.24.0 と 26.15.1 の両方で実行しています。生成するアプリは引き続き Node.js 24 に対応し、その型定義を使います。
 - `upwind.config.ts` は Node.js 組み込みの型除去機能で読み込むので、どちらのバージョンでもローダーは不要です。[プロジェクトの設定](/docs/develop/configuration#upwindconfigts)を参照してください。
 
 ## トラブルシューティング

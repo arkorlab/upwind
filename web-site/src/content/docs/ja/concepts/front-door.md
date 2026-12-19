@@ -40,13 +40,13 @@ upgrade      → Next.js のアップグレードリスナー（HMR、エラー�
 `/__upwind` 以外のリクエストはすべて Next.js の準備が整うまで待機します。Next.js の起動に失敗した場合、待機中のリクエストには `500 Internal Server Error` を返します。
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 47ms
-  ✓ Next.js 16.5.1 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 間の 2 行は Next.js が `next.config` を読み込む際の出力です。
@@ -74,8 +74,8 @@ upgrade      → Next.js のアップグレードリスナー（HMR、エラー�
 ```console
 $ curl -s http://localhost:3000/__upwind
 {
-  "upwind": "0.5.0",
-  "next": "16.5.1",
+  "upwind": "0.6.0",
+  "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
