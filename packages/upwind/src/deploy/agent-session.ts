@@ -104,26 +104,28 @@ function bindingsOf(input: AgentInput, key: string): WorkerBinding[] {
 }
 
 /**
- * `read`, made at most once a poll: the calls a place the upload has not reached refuses together
- * are answered by one read of the account. A read that failed is made again for the next.
+ * `read`, made one at a time and at most once a poll: the calls a place the upload has not reached
+ * refuses together, or while a read is still being answered — one Cloudflare asked to wait, say —
+ * share one read of the account. A read that failed is made again for the next.
  */
-function oncePerPoll<T>(read: () => Promise<T>, now: () => number): () => Promise<T> {
+export function oncePerPoll<T>(read: () => Promise<T>, now: () => number): () => Promise<T> {
   let last: { readonly at: number; readonly answer: Promise<T> } | undefined;
-  const ask = async (at: number): Promise<T> => {
+  let pending = false;
+  const ask = async (): Promise<T> => {
     try {
       return await read();
     } catch (error) {
-      // A read that failed is not the answer to the next refusal.
-      if (last?.at === at) {
-        last = undefined;
-      }
+      // A read that failed is not the answer to the next refusal. No other read started meanwhile.
+      last = undefined;
       throw error;
+    } finally {
+      pending = false;
     }
   };
   return () => {
-    if (last === undefined || now() - last.at >= KEY_POLL_MS) {
-      const at = now();
-      last = { at, answer: ask(at) };
+    if (last === undefined || (!pending && now() - last.at >= KEY_POLL_MS)) {
+      pending = true;
+      last = { at: now(), answer: ask() };
     }
     return last.answer;
   };
