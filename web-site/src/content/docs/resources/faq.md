@@ -5,6 +5,8 @@ description: Short answers to the questions people ask about Upwind first — ac
 
 Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.6.0; [Release status](/docs/resources/release-status) says what changed from 0.4.0.
 
+For how Upwind differs from OpenNext and vinext, how to check an app after moving it, and whether invalidations reach other isolates, see [Common questions](/docs/resources/common-questions).
+
 ## What is Upwind, in one sentence?
 
 Upwind turns the `next build` you already run into one self-contained deployment, `.arkor/`, and serves it — on Cloudflare Workers, on a Node.js server, or on a host that takes the bundle — using Next.js's official Adapter API, with no fork of Next.js and no rewrite of your app. [What is Upwind](/docs/get-started/what-is-upwind) says what that means in practice.
