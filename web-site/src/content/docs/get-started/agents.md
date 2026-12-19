@@ -192,7 +192,7 @@ The Markdown copy is served as `text/markdown` and is the page with nothing left
 - a prompt card becomes a paragraph, `**Prompt for your coding agent — <title>**`, followed by the prompt in a `text` block;
 - tabs, steps, callouts and cards are written out as plain Markdown.
 
-The Japanese pages, under `/ja/docs/`, have the same English text with Japanese navigation; there is one Markdown address for both.
+Japanese pages under `/ja/docs/` have their own Markdown at `/docs/<slug>.ja.md` (overview: `/docs/index.ja.md`). The Japanese index and full text are `/llms.ja.txt` and `/llms-full.ja.txt`.
 
 ### `/llms.txt` and `/llms-full.txt`
 

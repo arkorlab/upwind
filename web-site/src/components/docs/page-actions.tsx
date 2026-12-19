@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import type { Locale } from '@/i18n/locales.ts';
 import { currentPage, track } from '@/lib/analytics/client.ts';
 
 import { cx } from './cx.ts';
@@ -33,11 +34,13 @@ export interface PageActionsLabels {
  * as a promise, which is what keeps Safari's user-activation window open across it.
  */
 export function PageActions({
+  locale,
   markdownPath,
   pageUrl,
   llmsPath,
   labels,
 }: {
+  readonly locale: Locale;
   readonly markdownPath: string;
   readonly pageUrl: string;
   readonly llmsPath: string;
@@ -124,7 +127,10 @@ export function PageActions({
 
   const current = manualStatus === 'idle' ? status : manualStatus;
   const word = { idle: labels.copyPage, copied: labels.copied, failed: labels.failed }[current];
-  const ask = `Read ${pageUrl} so I can ask questions about it.`;
+  const ask =
+    locale === 'ja'
+      ? `このページの内容について質問したいので、先に ${pageUrl} を読んでください。`
+      : `Read ${pageUrl} so I can ask questions about it.`;
   const items: { icon: IconName; title: string; description: string; href: string }[] = [
     {
       icon: 'file-text',
