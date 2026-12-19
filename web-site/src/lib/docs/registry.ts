@@ -234,6 +234,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/resources/faq.md'),
     ja: async () => import('@/content/docs/ja/resources/faq.md'),
   },
+  'resources/common-questions': {
+    en: async () => import('@/content/docs/resources/common-questions.md'),
+    ja: async () => import('@/content/docs/ja/resources/common-questions.md'),
+  },
   'resources/contributing': {
     en: async () => import('@/content/docs/resources/contributing.md'),
     ja: async () => import('@/content/docs/ja/resources/contributing.md'),

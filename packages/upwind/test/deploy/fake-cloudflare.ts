@@ -33,7 +33,12 @@ interface Share {
 export interface FakeScript {
   readonly name: string;
   readonly versions: FakeVersion[];
-  readonly deployments: { readonly id: string; readonly versions: readonly Share[] }[];
+  readonly deployments: {
+    readonly id: string;
+    readonly versions: readonly Share[];
+    /** What made it, as Cloudflare says (`workers/triggered_by`); none for one a test left bare. */
+    readonly annotations?: Readonly<Record<string, string>>;
+  }[];
   subdomain: { enabled: boolean; previews_enabled: boolean };
   migrationTag: string | undefined;
   readonly secrets: Map<string, string>;
