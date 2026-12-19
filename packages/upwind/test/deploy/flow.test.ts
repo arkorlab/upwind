@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentTakesKey } from '../../src/deploy/agent-client.ts';
-import { type AgentInput, openAgent } from '../../src/deploy/agent-session.ts';
+import { type AgentInput, type AgentSession, openAgent } from '../../src/deploy/agent-session.ts';
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
 import type { DeploySettings } from '../../src/deploy/config.ts';
@@ -472,11 +472,14 @@ describe("the edge's Cron Triggers, as the deployments' cron jobs say", () => {
 });
 
 /** What a run opens the agent of the account with, as a deploy does. */
-async function agentInput(live: LiveAccount): Promise<AgentInput> {
+async function agentInput(
+  live: LiveAccount,
+  send: typeof fetch = live.io.fetch,
+): Promise<AgentInput> {
   const scope = {
     client: createCloudflareClient({
       apiToken: 'token',
-      fetch: live.io.fetch,
+      fetch: send,
       sleep: live.io.sleep,
     }),
     accountId: 'account-1',
@@ -535,6 +538,38 @@ describe("a run's key to the agent", () => {
     await newer.close();
 
     await expect(agentTakesKey(newer.client)).resolves.toBe(false);
+  });
+
+  it("is not taken away where another client's upload came between the run's and its read", async () => {
+    const live = account();
+    const warnings: string[] = [];
+    vi.spyOn(console, 'warn').mockImplementation((text: string) => {
+      warnings.push(text);
+    });
+    const other: { session?: AgentSession } = {};
+    // A client that does not honor the project lock uploads the agent with a key of its own, just
+    // after the run's upload and before the run reads which deployment its upload made.
+    const send: typeof fetch = async (request, init) => {
+      const url = new URL(request instanceof Request ? request.url : String(request));
+      if (
+        other.session === undefined &&
+        url.pathname.endsWith(`/workers/scripts/${NAMES.agent}/deployments`)
+      ) {
+        other.session = await openAgent({
+          ...(await agentInput(live)),
+          existing: new Set([NAMES.agent]),
+        });
+      }
+      return live.io.fetch(request, init);
+    };
+
+    await expect(openAgent(await agentInput(live, send))).rejects.toThrow(
+      /did not answer with this run's key/u,
+    );
+    expect(warnings.join('\n')).toMatch(/does not take this run's key/u);
+    await expect(
+      other.session === undefined ? Promise.resolve(false) : agentTakesKey(other.session.client),
+    ).resolves.toBe(true);
   });
 
   it('is kept through a refusal from a place the upload has not reached yet', async () => {

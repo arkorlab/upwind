@@ -10,6 +10,7 @@ import {
 import type { WorkerBinding } from './cloudflare/form.ts';
 import {
   type AccountScope,
+  getVersion,
   listDeployments,
   putScript,
   putSecret,
@@ -42,6 +43,8 @@ import { type DESTROY_MODE } from './workers/protocol.ts';
 /** The agent is reached on `workers.dev`, and on no version's preview URL. */
 const AGENT_REACH: ScriptSubdomain = { enabled: true, previews_enabled: false };
 const KEY_BYTES = 32;
+/** How much of a tag is the upload's own: enough that no other upload carries it. */
+const TAG_BYTES = 8;
 const SECOND_MS = 1000;
 
 export type AgentMode = 'deploy' | typeof DESTROY_MODE;
@@ -126,10 +129,33 @@ function oncePerPoll<T>(read: () => Promise<T>, now: () => number): () => Promis
   };
 }
 
+/**
+ * The agent's live deployment, where it gives all of the traffic to the upload `tag` names: the
+ * deployment the run's upload made. Nothing where it does not — an upload by a client or an operator
+ * that does not honor the project lock came between — and then the key it takes is not the run's
+ * to take away.
+ */
+async function deploymentOf(
+  scope: AccountScope,
+  name: string,
+  tag: string,
+): Promise<string | undefined> {
+  const [live] = (await listDeployments(scope, name)) ?? [];
+  const [only, ...more] = live?.versions ?? [];
+  if (live === undefined || only === undefined || more.length > 0) {
+    return undefined;
+  }
+  // A deployment's versions are fixed when it is made: this one is the upload's, or never will be.
+  const version = await getVersion(scope, name, only.version_id);
+  return version.annotations?.['workers/tag'] === tag ? live.id : undefined;
+}
+
 /** Upload the agent with a key of this run's, and wait until it is answered with that key. */
 export async function openAgent(input: AgentInput): Promise<AgentSession> {
   const { scope, names } = input;
   const key = freshKey();
+  // What tells this upload apart from any other on the account, where its key cannot be read.
+  const tag = `upwind:agent:${randomBytes(TAG_BYTES).toString('base64url')}`;
   await ensureWorker(scope, names.agent, AGENT_REACH, input.existing);
   await putScript(
     scope,
@@ -137,13 +163,11 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
     shippedForm(input.script.script, {
       compatibility_date: COMPATIBILITY_DATE,
       bindings: bindingsOf(input, key),
-      annotations: { 'workers/message': `upwind deploy (${input.mode})` },
+      annotations: { 'workers/tag': tag, 'workers/message': `upwind deploy (${input.mode})` },
     }),
   );
   await holdReach(scope, names.agent, AGENT_REACH);
-  // The deployment the upload made, read before the agent is asked anything: under the project
-  // lock, no other cooperating command has uploaded the agent since.
-  const [made] = (await listDeployments(scope, names.agent)) ?? [];
+  const made = await deploymentOf(scope, names.agent, tag);
   const sleep = input.sleep ?? waitFor;
   const now = input.now ?? Date.now;
   let closed = false;
@@ -153,7 +177,7 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
       return false;
     }
     const [live] = (await listDeployments(scope, names.agent)) ?? [];
-    return live?.id === made.id;
+    return live?.id === made;
   };
   const recent = oncePerPoll(current, now);
   const replaced = async (): Promise<boolean> => closed || !(await recent());
