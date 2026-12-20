@@ -146,9 +146,79 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
 
   it('accepts single-line YAML flow syntax for allowBuilds and *BuiltDependencies', async () => {
     const flowMap = 'packages: []\nallowBuilds: { esbuild: true, workerd: false }\n';
+    const compactDouble = 'packages: []\nallowBuilds: {"esbuild":true,"workerd":false}\n';
+    const compactSingle = "packages: []\nallowBuilds: {'esbuild':true,'workerd':false}\n";
+    const compactUnquoted = 'packages: []\nallowBuilds: {esbuild:true,workerd:false}\n';
     const flowList = 'packages: []\nonlyBuiltDependencies: [esbuild, workerd]\n';
 
     await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': flowMap })).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': compactDouble }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': compactSingle }),
+    ).resolves.toBeUndefined();
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': compactUnquoted })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
     await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': flowList })).resolves.toBeUndefined();
+  });
+
+  it('accepts dangerouslyAllowAllBuilds wrapped onto the next indented line', async () => {
+    const wrapped = 'dangerouslyAllowAllBuilds:\n  true\n';
+    const wrappedComment = 'dangerouslyAllowAllBuilds:\n  # opt out\n  true\n';
+    const wrappedFalse = 'dangerouslyAllowAllBuilds:\n  false\n';
+    const nextSection = 'dangerouslyAllowAllBuilds:\npackages:\n  - true\n';
+
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': wrapped })).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': wrappedComment }),
+    ).resolves.toBeUndefined();
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': wrappedFalse })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': nextSection })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+  });
+
+  it('accepts YAML anchors and tags on build settings headers', async () => {
+    const anchoredList = [
+      'onlyBuiltDependencies: &approved',
+      '  - esbuild',
+      'ignoredBuiltDependencies:',
+      '  - workerd',
+      '',
+    ].join('\n');
+    const anchoredMap = 'allowBuilds: &builds\n  esbuild: true\n  workerd: false\n';
+
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': anchoredList }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': anchoredMap }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('tracks root indentation when the workspace YAML starts indented', async () => {
+    const indentedLists = [
+      '  onlyBuiltDependencies:',
+      '    - esbuild',
+      '  ignoredBuiltDependencies:',
+      '    - workerd',
+      '',
+    ].join('\n');
+    const indentedMap = '  allowBuilds:\n    esbuild: true\n    workerd: false\n';
+    const indentedAll = '  dangerouslyAllowAllBuilds:\n    true\n';
+
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': indentedLists }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': indentedMap }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': indentedAll }),
+    ).resolves.toBeUndefined();
   });
 });

@@ -25,8 +25,8 @@ const PACKAGE_NAME = /^[\w@./-]+$/u;
 const KEY_VALUE = /:(?:[\t ]|$)/u;
 /** A comment marker at the start of a line or after horizontal whitespace, as YAML defines it. */
 const COMMENT = /(?:^|[\t ])#/u;
-/** A leading horizontal-whitespace character, marking an indented YAML line. */
-const INDENTED = /^[\t ]/u;
+/** A YAML document boundary marker (`---` or `...`) at column 0. */
+const DOC_MARKER = /^(?:---|\.\.\.)(?:[\t ]|$)/u;
 /** An item of a block sequence, quoted or not, as pnpm 10's `*BuiltDependencies` lists are written. */
 const ITEM = /^[\t ]*-[\t ]+([^\t ].*)$/u;
 /** What YAML line endings look like on POSIX and Windows. */
@@ -72,55 +72,143 @@ function parseFlowList(rest: string, names: Set<string>): void {
   }
 }
 
+/** Count leading horizontal-whitespace characters in a line. */
+function indentOf(line: string): number {
+  let count = 0;
+  while (line[count] === ' ' || line[count] === '\t') {
+    count += 1;
+  }
+  return count;
+}
+
+/** Strip leading YAML `&anchor` and `!tag` properties from a mapping value. */
+function withoutNodeProperties(value: string): string {
+  let rest = value.trimStart();
+  while (rest.startsWith('&') || rest.startsWith('!')) {
+    const space = /[\t ]/u.exec(rest)?.index;
+    if (space === undefined) {
+      return '';
+    }
+    rest = rest.slice(space).trimStart();
+  }
+  return rest;
+}
+
+/** Extract a YAML flow-mapping key, including JSON-style quoted keys with no space after `:`. */
+function flowMapKey(part: string): string | undefined {
+  const trimmed = part.trim();
+  const standard = mappingKey(trimmed);
+  if (standard !== undefined) {
+    return standard.key;
+  }
+  const colon = trimmed.indexOf(':');
+  if (colon < 2) {
+    return undefined;
+  }
+  const rawKey = trimmed.slice(0, colon).trimEnd();
+  const quoted =
+    (rawKey.startsWith('"') && rawKey.endsWith('"')) ||
+    (rawKey.startsWith("'") && rawKey.endsWith("'"));
+  return quoted ? packageNameOf(rawKey) : undefined;
+}
+
 /** Add every key in a single-line YAML flow mapping (`{ esbuild: true, workerd: false }`). */
 function parseFlowMap(rest: string, names: Set<string>): void {
   const parts = rest.slice(1, -1).split(',');
   for (const part of parts) {
-    const entry = mappingKey(part.trim());
-    if (entry !== undefined) {
-      names.add(entry.key);
+    const key = flowMapKey(part);
+    if (key !== undefined) {
+      names.add(key);
     }
   }
 }
 
-/** Update the active section for a column-0 line, recording inline flow entries at once. */
+/** Update the active section for a root-level line, recording inline flow entries at once. */
 function topLevelSection(line: string, names: Set<string>): Section {
   const entry = mappingKey(line);
   if (entry === undefined) {
     return 'other';
   }
+  const value = withoutNodeProperties(entry.rest);
   if (entry.key === 'allowBuilds') {
-    if (entry.rest === '') {
+    if (value === '') {
       return 'allowBuilds';
     }
-    if (entry.rest.startsWith('{') && entry.rest.endsWith('}')) {
-      parseFlowMap(entry.rest, names);
+    if (value.startsWith('{') && value.endsWith('}')) {
+      parseFlowMap(value, names);
     }
     return 'other';
   }
   if (entry.key.endsWith('BuiltDependencies')) {
-    if (entry.rest === '') {
+    if (value === '') {
       return 'builtList';
     }
-    if (entry.rest.startsWith('[') && entry.rest.endsWith(']')) {
-      parseFlowList(entry.rest, names);
+    if (value.startsWith('[') && value.endsWith(']')) {
+      parseFlowList(value, names);
     }
     return 'other';
   }
   return 'other';
 }
 
-/** Whether a `pnpm-workspace.yaml` sets `dangerouslyAllowAllBuilds: true` at top level. */
-function allowsAllBuilds(yaml: string): boolean {
+/** Yield non-empty, comment-stripped YAML lines with indentation, or `undefined` at document markers. */
+function* yamlLines(
+  yaml: string,
+): Generator<{ readonly line: string; readonly indent: number } | undefined> {
   for (const rawLine of yaml.split(LINE_END)) {
     const line = withoutComment(rawLine);
-    if (line === '' || INDENTED.test(line)) {
+    if (line === '') {
       continue;
     }
-    const entry = mappingKey(line);
-    if (entry?.key === 'dangerouslyAllowAllBuilds' && entry.rest === 'true') {
+    if (DOC_MARKER.test(line)) {
+      yield;
+      continue;
+    }
+    yield { line, indent: indentOf(line) };
+  }
+}
+
+/** Decide whether a root-level mapping line turns `dangerouslyAllowAllBuilds` on or awaits its next line. */
+function allowAllState(text: string): 'true' | 'pending' | 'no' {
+  const entry = mappingKey(text);
+  if (entry?.key !== 'dangerouslyAllowAllBuilds') {
+    return 'no';
+  }
+  const value = withoutNodeProperties(entry.rest);
+  if (value === 'true') {
+    return 'true';
+  }
+  return value === '' ? 'pending' : 'no';
+}
+
+/** Whether a `pnpm-workspace.yaml` sets `dangerouslyAllowAllBuilds: true` at root level. */
+function allowsAllBuilds(yaml: string): boolean {
+  let rootIndent: number | undefined;
+  let expectingBool = false;
+  for (const item of yamlLines(yaml)) {
+    if (item === undefined) {
+      rootIndent = undefined;
+      expectingBool = false;
+      continue;
+    }
+    rootIndent ??= item.indent;
+    const text = item.line.slice(item.indent);
+    if (expectingBool && item.indent > rootIndent) {
+      if (withoutNodeProperties(text) === 'true') {
+        return true;
+      }
+      expectingBool = false;
+      continue;
+    }
+    expectingBool = false;
+    if (item.indent !== rootIndent) {
+      continue;
+    }
+    const state = allowAllState(text);
+    if (state === 'true') {
       return true;
     }
+    expectingBool = state === 'pending';
   }
   return false;
 }
@@ -138,24 +226,36 @@ function readListItem(line: string, names: Set<string>): boolean {
   return true;
 }
 
+/** Record a key from an indented `allowBuilds` entry line. */
+function readAllowBuildKey(text: string, names: Set<string>): void {
+  const key = mappingKey(text)?.key;
+  if (key !== undefined) {
+    names.add(key);
+  }
+}
+
 /** The packages a `pnpm-workspace.yaml` answers: `allowBuilds` keys and `*BuiltDependencies` items. */
 function answeredIn(yaml: string): Set<string> {
   const names = new Set<string>();
+  let rootIndent: number | undefined;
   let section: Section = 'other';
-  for (const rawLine of yaml.split(LINE_END)) {
-    const line = withoutComment(rawLine);
-    if (line === '' || (section === 'builtList' && readListItem(line, names))) {
+  for (const item of yamlLines(yaml)) {
+    if (item === undefined) {
+      rootIndent = undefined;
+      section = 'other';
       continue;
     }
-    if (!INDENTED.test(line)) {
-      section = topLevelSection(line, names);
+    rootIndent ??= item.indent;
+    if (section === 'builtList' && item.indent >= rootIndent && readListItem(item.line, names)) {
+      continue;
+    }
+    if (item.indent <= rootIndent) {
+      section =
+        item.indent === rootIndent ? topLevelSection(item.line.slice(item.indent), names) : 'other';
       continue;
     }
     if (section === 'allowBuilds') {
-      const key = mappingKey(line)?.key;
-      if (key !== undefined) {
-        names.add(key);
-      }
+      readAllowBuildKey(item.line.slice(item.indent), names);
     }
   }
   return names;
