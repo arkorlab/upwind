@@ -4,7 +4,9 @@
  * Nothing runs: `tsc --noEmit` (this package's `typecheck`) is the test. Each alias below is `true`
  * only while the published type and the source's are the same type, down to the optional and
  * `readonly` modifiers of every field, so a field added to `AdapterOptions`, or an export added to
- * the entry, fails the type check until the declarations say so as well.
+ * the entry, fails the type check until the declarations say so as well. A type-level check cannot
+ * enumerate an export that is only a type, so `published-types-names.test.ts` compares the names of
+ * every export of the two files, types included.
  */
 
 import type * as source from '../src/index.ts';
@@ -17,7 +19,7 @@ type Same<A, B> =
 /* eslint-enable @typescript-eslint/no-unnecessary-type-parameters */
 type Assert<T extends true> = T;
 
-/** Every value the entry exports is declared, and nothing is declared that it does not export. */
+/** Every value the entry exports is declared, and no value is declared that it does not export. */
 export type Names = Assert<Same<keyof typeof published, keyof typeof source>>;
 
 export type Values = [

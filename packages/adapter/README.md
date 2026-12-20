@@ -307,7 +307,8 @@ The published subpath includes standalone type declarations; `value` remains `un
 the caller validates it. The main entry publishes standalone declarations as well (`UpwindConfig`,
 `createAdapter`, `AdapterOptions` and the rest of its exports), written by hand in `types/index.d.ts`
 because the sources build on `@stayingupwind/core`, which is bundled and not published as
-declarations; `test/published-types.ts` fails the type check when they drift from the sources.
+declarations; `test/published-types.ts` and `test/published-types-names.test.ts` fail when they drift
+from the sources.
 
 ## A large application, split across Functions
 

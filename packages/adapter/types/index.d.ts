@@ -4,9 +4,9 @@
  * Standalone, like `project-config.d.ts`: the sources build on `@stayingupwind/core`, which is
  * bundled into the JavaScript and published as TypeScript, so declarations emitted from them would
  * make every project that installs this package compile core's sources. What is here is the shape
- * of each export and nothing it is built from; `test/published-types.test-d.ts` holds it to the
- * sources, so the two cannot drift apart. `https://www.stayingupwind.com/docs/reference/adapter`
- * describes every option.
+ * of each export and nothing it is built from; `test/published-types.ts` and
+ * `test/published-types-names.test.ts` hold it to the sources, so the two cannot drift apart.
+ * `https://www.stayingupwind.com/docs/reference/adapter` describes every option.
  */
 
 import type { NextAdapter } from 'next';
