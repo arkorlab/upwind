@@ -41,10 +41,10 @@ export default createAdapter({
 
 ## パッケージ
 
-| エントリーポイント                      | 概要                                                                                                                                           | 型               |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 付属なし         |
-| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts` |
+| エントリーポイント                      | 概要                                                                                                                                           | 型                                                                     |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 独立した `.d.ts` :badge[次のリリース]{tone="next"}。0.6.0 では付属なし |
+| `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts`                                                       |
 
 | 項目         | 値                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -52,8 +52,8 @@ export default createAdapter({
 | Node.js      | `>=24`                                                                                                                                                             |
 | 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 
-:::caution[メインエントリーには型宣言がありません]
-メインエントリーには JavaScript だけが含まれます。TypeScript モジュールから `createAdapter` をインポートしても型情報は得られないので、ホストのアダプターモジュールは一般に `.mjs` で書きます。
+:::caution[0.6.0 のメインエントリーには型宣言がありません]
+0.6.0 のメインエントリーには JavaScript だけが含まれます。TypeScript モジュールから `createAdapter` をインポートしても型情報は得られない（`TS7016`）ので、ホストのアダプターモジュールは一般に `.mjs` で書きます。:badge[次のリリース]{tone="next"} メインエントリーは、`./project-config` と同じく `dist/index.js` と並べて独立した型宣言を同梱します。`createAdapter`、`AdapterOptions`、`UpwindConfig`、`DeployConfig` など、エクスポートするものすべてが対象です。どちらのエントリーも `exports` の `types` 条件から見つかるため、`moduleResolution` が `bundler`、`node16`、`nodenext` なら宣言を参照でき、`node10` では参照できません。
 :::
 
 ## エクスポート

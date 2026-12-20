@@ -53,14 +53,14 @@ Vercel から移行する場合は `vercel.json` を残しておけます。`cro
 
 値が環境変数などに依存する場合は **`upwind.config.ts` を使います。** Upwind の型で注釈を付けず、通常のオブジェクトをエクスポートします。
 
-:::caution[公開版のアダプターには設定の型がありません]
-アダプターのソースは `UpwindConfig` 型をエクスポートしており、サンプルによっては `import type { UpwindConfig } from '@stayingupwind/adapter'` と `satisfies UpwindConfig` を使っています。公開パッケージのメインエントリーには JavaScript しかなく、型宣言がないため、npm からインストールしたプロジェクトではこのインポートが型チェックでエラーになります。
+:::caution[0.6.0 のアダプターには設定の型がありません]
+アダプターのソースは `UpwindConfig` 型をエクスポートしており、サンプルによっては `import type { UpwindConfig } from '@stayingupwind/adapter'` と `satisfies UpwindConfig` を使っています。0.6.0 のパッケージのメインエントリーには JavaScript しかなく、型宣言がないため、npm からインストールしたプロジェクトではこのインポートが型チェックでエラーになります。
 
 ```text nocopy
 error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
 ```
 
-`next build` は `tsconfig.json` の対象ファイルを型チェックするため、ビルドも失敗します。パッケージに含まれる型宣言は後述の `@stayingupwind/adapter/project-config` の読み込み用 API だけで、`UpwindConfig` の宣言はありません。この型を解決できるのは、Upwind をソースからビルドするワークスペースなど、アダプターの参照先が TypeScript のソースになる環境だけです。
+`next build` は `tsconfig.json` の対象ファイルを型チェックするため、ビルドも失敗します。0.6.0 に含まれる型宣言は後述の `@stayingupwind/adapter/project-config` の読み込み用 API だけです。:badge[次のリリース]{tone="next"} メインエントリーも型宣言を同梱するため、次のリリース以降は、`moduleResolution` が `bundler`、`node16`、`nodenext` のときにこのインポートを解決できます。これらは `exports` の `types` 条件を読みます。`node10`（`node`）は代わりに `types` と `typings` フィールドを読みますが、パッケージはどちらも設定していないため、宣言は見つかりません。それまでと `node10` では、通常のオブジェクトをエクスポートしてください。
 :::
 
 ### `upwind.config.ts`
@@ -352,7 +352,7 @@ console.log(file, value); // value は unknown なので自分で検証する
 :::
 
 :::details[`TS7016: Could not find a declaration file for module '@stayingupwind/adapter'`]
-`import type { UpwindConfig }` の行と `satisfies UpwindConfig` を取り除き、通常のオブジェクトをエクスポートするか、`upwind.jsonc` に切り替えます。公開パッケージにはこの型の宣言がありません。
+`import type { UpwindConfig }` の行と `satisfies UpwindConfig` を取り除き、通常のオブジェクトをエクスポートするか、`upwind.jsonc` に切り替えます。0.6.0 のパッケージにはこの型の宣言がありません。:badge[次のリリース]{tone="next"} 次のリリースにはあります。
 :::
 
 :::details[Node.js が `upwind.config.ts` の構文を受け付けない]
