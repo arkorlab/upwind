@@ -78,7 +78,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.map': 'application/json',
   '.txt': 'text/plain; charset=utf-8',
   '.csv': 'text/csv',
-  '.md': 'text/markdown',
+  '.md': 'text/markdown; charset=utf-8',
   '.ics': 'text/calendar',
   '.vcf': 'text/vcard',
   '.xml': 'application/xml',

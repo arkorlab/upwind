@@ -932,6 +932,7 @@ describe('collectStaticFiles', () => {
       '/feed.rss': 'application/rss+xml',
       '/model.glb': 'model/gltf-binary',
       '/photo.tif': 'image/tiff',
+      '/readme.md': 'text/markdown; charset=utf-8',
       '/settings.yml': 'application/yaml',
       '/table.CSV': 'text/csv',
       '/track.opus': 'audio/ogg',
