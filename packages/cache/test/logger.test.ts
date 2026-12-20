@@ -39,4 +39,17 @@ describe('a log line', () => {
       '{"level":"error","msg":"request failed","component":"gateway","detail":"timeout"}',
     );
   });
+
+  it('keeps a field named __proto__ as an ordinary JSON field', () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Read below.
+    });
+    const fields = JSON.parse('{"__proto__":"kept","constructor":"c"}') as Record<string, string>;
+
+    createLogger().warn('m', fields);
+
+    expect(warned).toHaveBeenCalledWith(
+      '{"level":"warn","msg":"m","component":"cache","__proto__":"kept","constructor":"c"}',
+    );
+  });
 });

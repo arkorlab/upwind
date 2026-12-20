@@ -32,6 +32,15 @@ describe('what an answer says of how it was served', () => {
     expect(edgeAccountOf('something-new;src=x').meaning).toMatch(/^unknown/u);
   });
 
+  it('does not read a prototype property as a known decision', () => {
+    for (const decision of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+      expect(edgeAccountOf(decision)).toMatchObject({
+        decision,
+        meaning: 'unknown: a decision this version of upwind does not name',
+      });
+    }
+  });
+
   it("never takes Next.js's cache HIT for the edge's", () => {
     const answer = answerOf({
       request: 'anonymous GET',
