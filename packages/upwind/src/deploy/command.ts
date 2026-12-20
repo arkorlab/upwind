@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
 import { note } from '@stayingupwind/telemetry';
 
 import { recordStage } from '../diagnostics.ts';
@@ -6,8 +10,9 @@ import { noteBundle } from '../telemetry.ts';
 import { type AccountView, readAccount, resolveAccount } from './account.ts';
 import type { DeployOptions } from './args.ts';
 import { buildForDeploy, readBuildNote } from './build.ts';
-import { createCloudflareClient } from './cloudflare/client.ts';
-import type { AccountScope } from './cloudflare/workers.ts';
+import { createCloudflareClient, unlessMissing } from './cloudflare/client.ts';
+import { STATIC_ASSETS_TAG, uploadStaticAssets } from './cloudflare/static-assets.ts';
+import { accountSubdomain, type AccountScope, setScriptSubdomain } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
 import type { CloudflareCredentials } from './credentials.ts';
 import { type DeployOutcome, deployToAccount, took } from './deploy-run.ts';
@@ -26,6 +31,8 @@ import {
   unusableBinding,
   unusableSecrets,
 } from './readiness.ts';
+import { stageStaticAssets } from './static-assets-package.ts';
+import { buildStaticAssetsPlan } from './static-assets-plan.ts';
 
 /**
  * `upwind deploy`: check what can be checked before building, build for a deploy, check the build
@@ -280,14 +287,131 @@ function preflightForDeploy(
   });
 }
 
+function assertStaticSettings(settings: DeploySettings, options: DeployOptions): void {
+  if (
+    !settings.workersDev ||
+    settings.hostnames.length > 0 ||
+    settings.storage.length > 0 ||
+    settings.bindings.length > 0 ||
+    settings.secrets.length > 0 ||
+    settings.cspNonce !== undefined ||
+    settings.images ||
+    options.envFiles.length > 0 ||
+    options.message !== undefined ||
+    settings.checks.some((check) => check !== '/')
+  ) {
+    throw new Error(
+      'Static Assets supports workers.dev without custom domains, bindings, secrets, or other runtime settings',
+    );
+  }
+}
+
+async function runStaticAssetsDeploy(
+  options: DeployOptions,
+  credentials: CloudflareCredentials | undefined,
+  io: DeployIo,
+): Promise<number> {
+  if (
+    options.prebuilt ||
+    options.buildOnly ||
+    options.resetCacheKey ||
+    options.keep !== undefined
+  ) {
+    stageIs('refused-before-build');
+    reportProblems([
+      '--static-assets needs a fresh build and does not use the standard runtime cache or retention options',
+    ]);
+    return 1;
+  }
+  if (credentials === undefined && !options.dryRun) {
+    stageIs('no-credentials');
+    const problems = ['CLOUDFLARE_API_TOKEN is not set'];
+    setJson({ problems });
+    reportProblems(problems);
+    return 1;
+  }
+
+  let destination: string | undefined;
+  let touchedAccount = false;
+  try {
+    const settings = await readDeploySettings(options.projectDir);
+    assertStaticSettings(settings, options);
+    const { plan, bundle, bundleDir, notFoundHtml } = await buildStaticAssetsPlan(
+      options.projectDir,
+    );
+    if (plan.problems.length > 0) throw new Error(plan.problems.join('; '));
+    destination = await mkdtemp(path.join(os.tmpdir(), 'upwind-static-assets-'));
+    const staged = await stageStaticAssets(bundle, bundleDir, destination, notFoundHtml);
+    const workerName = `${settings.project}-static`;
+    const planned = { ...plan, resources: { workers: 1, kv: 0, r2: 0 }, workerName };
+    setJson({ plan: { ...planned, accountRead: false } });
+    console.log('Static Assets plan: one routing Worker, no KV or R2');
+    console.log(
+      `  ${plan.pages} pages, ${plan.payloads} navigation payloads, ${plan.segments} segments, ${plan.files} files`,
+    );
+    if (options.dryRun) {
+      stageIs('dry-run');
+      return 0;
+    }
+
+    const scope = await scopeOf(credentials, io);
+    if (scope === undefined) throw new Error('no Cloudflare account was selected');
+    const subdomain = await accountSubdomain(scope);
+    if (subdomain === undefined) throw new Error('the account has no workers.dev subdomain');
+    const existing = await unlessMissing(
+      scope.client.request<{ readonly tags?: readonly string[] }>(
+        'GET',
+        `/accounts/${encodeURIComponent(scope.accountId)}/workers/scripts/${encodeURIComponent(workerName)}/script-settings`,
+      ),
+    );
+    if (existing !== undefined && existing.result.tags?.includes(STATIC_ASSETS_TAG) !== true) {
+      throw new Error(`will not replace ${workerName}: it is not an Upwind Static Assets Worker`);
+    }
+    setJson({ plan: { ...planned, accountRead: true } });
+    touchedAccount = true;
+    stageIs('deploying');
+    await uploadStaticAssets({
+      scope,
+      name: workerName,
+      files: staged.uploadFiles,
+      worker: await readFile(staged.worker),
+      uploadClient: (apiToken) => createCloudflareClient({ apiToken, fetch: io.fetch }),
+    });
+    await setScriptSubdomain(scope, workerName, { enabled: true, previews_enabled: false });
+    const url = `https://${workerName}.${subdomain}.workers.dev`;
+    setJson({ url });
+    console.log(url);
+    stageIs('deployed');
+    return 0;
+  } catch (error) {
+    stageIs(touchedAccount ? 'deploying' : 'refused-locally');
+    const problems = [messageOf(error)];
+    setJson({ problems });
+    reportProblems(problems);
+    return 1;
+  } finally {
+    if (destination !== undefined) await rm(destination, { recursive: true, force: true });
+  }
+}
+
 /** What `upwind deploy` exits with. */
 export async function runDeploy(
   options: DeployOptions,
   credentials: CloudflareCredentials | undefined,
   io: DeployIo = {},
 ): Promise<number> {
-  const startedAt = Date.now();
   setJson({ mode: modeOf(options), prebuilt: options.prebuilt });
+  return options.staticAssets === true
+    ? runStaticAssetsDeploy(options, credentials, io)
+    : runStandardDeploy(options, credentials, io);
+}
+
+async function runStandardDeploy(
+  options: DeployOptions,
+  credentials: CloudflareCredentials | undefined,
+  io: DeployIo,
+): Promise<number> {
+  const startedAt = Date.now();
   const ready = await readyToBuild(options, credentials);
   if (typeof ready === 'number') {
     return ready;

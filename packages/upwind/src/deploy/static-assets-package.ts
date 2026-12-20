@@ -1,0 +1,165 @@
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import {
+  type BlobRef,
+  completePrerenders,
+  type DeploymentBundle,
+  prefetchSegments,
+  routePayloads,
+} from '@stayingupwind/core/bundle';
+
+import type { CloudflareAsset } from './cloudflare/static-assets.ts';
+import { SERVE_COMPLETE } from './static-assets-plan.ts';
+
+interface PageFiles {
+  readonly html: string;
+  readonly payload: string;
+  readonly segments: Record<string, string>;
+}
+
+const MANIFEST_HASH_LENGTH = 32;
+const ASSET_PREFIX = '/__upwind_static/';
+
+function safeAssetPath(name: string): boolean {
+  return (
+    name.startsWith('/') &&
+    name
+      .slice(1)
+      .split('/')
+      .every((part) => part.length > 0 && part !== '.' && part !== '..' && !/[\\%?#]/u.test(part))
+  );
+}
+
+function assetsHash(contents: string | Uint8Array, mediaType: string): string {
+  return createHash('sha256')
+    .update(contents)
+    .update('\0')
+    .update(mediaType)
+    .digest('hex')
+    .slice(0, MANIFEST_HASH_LENGTH);
+}
+
+function routerSource(pages: ReadonlyMap<string, PageFiles>, deploymentId: string): string {
+  return `const pages = new Map(${JSON.stringify([...pages])});
+export default {
+  async fetch(request, env) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+    }
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('${ASSET_PREFIX}')) return new Response(null, { status: 404 });
+    if (url.pathname !== '/' && url.pathname.endsWith('/') && pages.has(url.pathname.slice(0,-1))) {
+      url.pathname = url.pathname.slice(0,-1);
+      return Response.redirect(url, 308);
+    }
+    const page = pages.get(url.pathname);
+    if (!page) return env.ASSETS.fetch(request);
+    const flight = request.headers.get('RSC') === '1';
+    const segment = request.headers.get('Next-Router-Segment-Prefetch');
+    const target = flight
+      ? (segment === null ? page.payload : (Object.hasOwn(page.segments, segment) ? page.segments[segment] : undefined))
+      : page.html;
+    if (!target) return new Response(null, { status: 404 });
+    url.pathname = target;
+    url.search = '';
+    const asset = await env.ASSETS.fetch(new Request(url, request));
+    const headers = new Headers(asset.headers);
+    if (flight) {
+      headers.set('Content-Type', 'text/x-component');
+      headers.set('x-nextjs-deployment-id', ${JSON.stringify(deploymentId)});
+    }
+    headers.set('Vary', 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch');
+    headers.set('Cache-Control', 'no-store');
+    return new Response(asset.body, { status: asset.status, headers });
+  },
+};
+`;
+}
+
+function packageFiles(bundle: DeploymentBundle): {
+  readonly files: ReadonlyMap<string, BlobRef>;
+  readonly pages: ReadonlyMap<string, PageFiles>;
+} {
+  const files = new Map<string, BlobRef>();
+  const add = (name: string, body: BlobRef): string => {
+    if (!safeAssetPath(name) || files.has(name))
+      throw new Error(`conflicting or unsupported Static Assets path: ${name}`);
+    files.set(name, body);
+    return name;
+  };
+  for (const file of bundle.staticFiles) {
+    if (file.pathname.startsWith(ASSET_PREFIX) || file.pathname === '/404.html') {
+      throw new Error(`reserved Static Assets path: ${file.pathname}`);
+    }
+    add(file.pathname, file.blob);
+  }
+  const docs = new Map(completePrerenders(bundle).map((doc) => [doc.id, doc]));
+  const pages = new Map<string, PageFiles>();
+  const byId = new Map<string, PageFiles>();
+  for (const { document, prerender } of routePayloads(bundle, SERVE_COMPLETE)) {
+    const html = docs.get(document.id)?.body;
+    if (html === undefined || prerender.body === undefined) continue;
+    if (pages.has(document.pathname) || files.has(document.pathname)) {
+      throw new Error(`conflicting Static Assets route: ${document.pathname}`);
+    }
+    const prefix = `${ASSET_PREFIX}${pages.size}`;
+    const page = {
+      html: add(`${prefix}/index.html`, html),
+      payload: add(`${prefix}/page.rsc`, prerender.body),
+      segments: Object.create(null) as Record<string, string>,
+    };
+    pages.set(document.pathname, page);
+    byId.set(document.id, page);
+  }
+  for (const { document, prerender, segmentPath } of prefetchSegments(bundle, SERVE_COMPLETE)) {
+    const page = byId.get(document.id);
+    if (page === undefined || prerender.body === undefined) continue;
+    const key = Object.keys(page.segments).length;
+    page.segments[segmentPath] = add(`${page.payload}.segments/${key}.rsc`, prerender.body);
+  }
+  return { files, pages };
+}
+
+export async function stageStaticAssets(
+  bundle: DeploymentBundle,
+  bundleDir: string,
+  destination: string,
+  notFoundHtml: string,
+): Promise<{
+  readonly assets: string;
+  readonly worker: string;
+  readonly uploadFiles: readonly CloudflareAsset[];
+}> {
+  const dir = path.join(destination, 'assets');
+  const worker = path.join(destination, 'worker.mjs');
+  const { files, pages } = packageFiles(bundle);
+  await mkdir(dir, { recursive: true });
+  const uploadFiles: CloudflareAsset[] = [];
+  for (const [pathname, blob] of files) {
+    const file = path.join(dir, pathname.slice(1));
+    await mkdir(path.dirname(file), { recursive: true });
+    await copyFile(path.join(bundleDir, 'blobs', blob.sha256), file);
+    uploadFiles.push({
+      pathname,
+      file,
+      hash: assetsHash(blob.sha256, blob.contentType),
+      bytes: blob.byteLength,
+      contentType: blob.contentType,
+    });
+  }
+  const notFound = await readFile(notFoundHtml);
+  const body = path.join(dir, '404.html');
+  const contentType = 'text/html; charset=utf-8';
+  await writeFile(body, notFound);
+  uploadFiles.push({
+    pathname: '/404.html',
+    file: body,
+    hash: assetsHash(notFound, contentType),
+    bytes: notFound.length,
+    contentType,
+  });
+  await writeFile(worker, routerSource(pages, bundle.deploymentId));
+  return { assets: dir, worker, uploadFiles };
+}
