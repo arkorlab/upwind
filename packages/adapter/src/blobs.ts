@@ -43,7 +43,7 @@ export class BlobStore {
   }
 
   async putFile(filePath: string, contentType: string): Promise<BlobRef> {
-    return this.put(new Uint8Array(await readFile(filePath)), contentType);
+    return this.put(await readFile(filePath), contentType);
   }
 
   /**
