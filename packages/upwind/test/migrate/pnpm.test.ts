@@ -70,4 +70,85 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
   it('asks nothing of an app another package manager installs', async () => {
     await expect(stepFor(VERCEL)).resolves.toBeUndefined();
   });
+
+  it('reads CRLF line endings in allowBuilds, lists, and dangerouslyAllowAllBuilds', async () => {
+    const crlfAllowBuilds = BOTH.replaceAll('\n', '\r\n');
+    const crlfLists =
+      'packages: []\r\nonlyBuiltDependencies:\r\n  - esbuild\r\nignoredBuiltDependencies:\r\n  - workerd\r\n';
+    const crlfAll = 'dangerouslyAllowAllBuilds: true\r\n';
+
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': crlfAllowBuilds }),
+    ).resolves.toBeUndefined();
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': crlfLists })).resolves.toBeUndefined();
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': crlfAll })).resolves.toBeUndefined();
+  });
+
+  it('ignores column-0 and inline YAML comments without ending the active section', async () => {
+    const commented = [
+      'packages: []',
+      'allowBuilds: # build script decisions',
+      '  esbuild: true # needed for wrangler',
+      '# workerd only copies a binary miniflare already finds',
+      '  workerd: false',
+      '',
+    ].join('\n');
+    const commentedList = [
+      'packages: []',
+      'onlyBuiltDependencies: # allowed scripts',
+      '  - esbuild # bundler',
+      '# ignored scripts below',
+      '  - workerd # runtime',
+      '',
+    ].join('\n');
+    const commentedAll = 'dangerouslyAllowAllBuilds: true # opt out of allowBuilds\n';
+    const commentedOutAll = [
+      'packages: []',
+      '# dangerouslyAllowAllBuilds: true',
+      'dangerouslyAllowAllBuilds: true-ish',
+      '',
+    ].join('\n');
+
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': commented })).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': commentedList }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': commentedAll }),
+    ).resolves.toBeUndefined();
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': commentedOutAll })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+  });
+
+  it('ignores unrelated lists and nested allowBuilds blocks', async () => {
+    const unrelated = 'packages:\n  - esbuild\n  - workerd\n';
+    const nested = 'other:\n  allowBuilds:\n    esbuild: true\n    workerd: false\n';
+    const nestedAll = 'other:\n  dangerouslyAllowAllBuilds: true\n';
+
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': unrelated })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': nested })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': nestedAll })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+  });
+
+  it('accepts unindented sequence items under *BuiltDependencies lists', async () => {
+    const unindented =
+      'packages: []\nonlyBuiltDependencies:\n- esbuild\nignoredBuiltDependencies:\n- workerd\n';
+
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': unindented })).resolves.toBeUndefined();
+  });
+
+  it('accepts single-line YAML flow syntax for allowBuilds and *BuiltDependencies', async () => {
+    const flowMap = 'packages: []\nallowBuilds: { esbuild: true, workerd: false }\n';
+    const flowList = 'packages: []\nonlyBuiltDependencies: [esbuild, workerd]\n';
+
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': flowMap })).resolves.toBeUndefined();
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': flowList })).resolves.toBeUndefined();
+  });
 });

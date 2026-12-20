@@ -19,25 +19,143 @@ const ANSWERS: readonly (readonly [string, boolean])[] = [
 ];
 
 const FILE = 'pnpm-workspace.yaml';
-/** Where an `allowBuilds` block opens. */
-const ALLOW_BUILDS = /^allowBuilds:[\t ]*$/u;
-/** A key under it, quoted or not: `  esbuild: true`, `  '@scope/name': false`. */
-const ENTRY = /^\s+['"]?([\w@./-]+)['"]?:/u;
-/** An item of a list, quoted or not, as pnpm 10's `onlyBuiltDependencies` and its kin are written. */
-const ITEM = /^\s*-\s+['"]?([\w@./-]+)['"]?\s*$/u;
+/** A package name or top-level YAML key, after outer quotes are removed. */
+const PACKAGE_NAME = /^[\w@./-]+$/u;
+/** A colon followed by horizontal whitespace or end-of-line, separating a YAML key from its value. */
+const KEY_VALUE = /:(?:[\t ]|$)/u;
+/** A comment marker at the start of a line or after horizontal whitespace, as YAML defines it. */
+const COMMENT = /(?:^|[\t ])#/u;
+/** A leading horizontal-whitespace character, marking an indented YAML line. */
+const INDENTED = /^[\t ]/u;
+/** An item of a block sequence, quoted or not, as pnpm 10's `*BuiltDependencies` lists are written. */
+const ITEM = /^[\t ]*-[\t ]+([^\t ].*)$/u;
+/** What YAML line endings look like on POSIX and Windows. */
+const LINE_END = /\r?\n/u;
 
-/** The packages a `pnpm-workspace.yaml` answers: `allowBuilds` keys and the items of its lists. */
-function answeredIn(yaml: string): Set<string> {
-  const names = new Set<string>();
-  let inAllowBuilds = false;
-  for (const line of yaml.split('\n')) {
-    if (/^\S/u.test(line)) {
-      inAllowBuilds = ALLOW_BUILDS.test(line);
-      continue;
-    }
-    const name = (inAllowBuilds ? ENTRY.exec(line) : undefined)?.[1] ?? ITEM.exec(line)?.[1];
+type Section = 'allowBuilds' | 'builtList' | 'other';
+
+/** The line without a YAML `#` comment or trailing spaces, preserving leading indentation. */
+function withoutComment(line: string): string {
+  const at = COMMENT.exec(line)?.index;
+  return (at === undefined ? line : line.slice(0, at)).trimEnd();
+}
+
+/** Unquote a single- or double-quoted token if it names a package or key. */
+function packageNameOf(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  const quoted =
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+      (trimmed.startsWith('"') && trimmed.endsWith('"')));
+  const unwrapped = quoted ? trimmed.slice(1, -1) : trimmed;
+  return PACKAGE_NAME.test(unwrapped) ? unwrapped : undefined;
+}
+
+/** The key and trimmed value of a YAML mapping entry, where its key is valid. */
+function mappingKey(line: string): { readonly key: string; readonly rest: string } | undefined {
+  const colon = KEY_VALUE.exec(line)?.index;
+  if (colon === undefined) {
+    return undefined;
+  }
+  const key = packageNameOf(line.slice(0, colon));
+  return key === undefined ? undefined : { key, rest: line.slice(colon + 1).trim() };
+}
+
+/** Add every package name in a single-line YAML flow sequence (`[esbuild, workerd]`). */
+function parseFlowList(rest: string, names: Set<string>): void {
+  const parts = rest.slice(1, -1).split(',');
+  for (const part of parts) {
+    const name = packageNameOf(part);
     if (name !== undefined) {
       names.add(name);
+    }
+  }
+}
+
+/** Add every key in a single-line YAML flow mapping (`{ esbuild: true, workerd: false }`). */
+function parseFlowMap(rest: string, names: Set<string>): void {
+  const parts = rest.slice(1, -1).split(',');
+  for (const part of parts) {
+    const entry = mappingKey(part.trim());
+    if (entry !== undefined) {
+      names.add(entry.key);
+    }
+  }
+}
+
+/** Update the active section for a column-0 line, recording inline flow entries at once. */
+function topLevelSection(line: string, names: Set<string>): Section {
+  const entry = mappingKey(line);
+  if (entry === undefined) {
+    return 'other';
+  }
+  if (entry.key === 'allowBuilds') {
+    if (entry.rest === '') {
+      return 'allowBuilds';
+    }
+    if (entry.rest.startsWith('{') && entry.rest.endsWith('}')) {
+      parseFlowMap(entry.rest, names);
+    }
+    return 'other';
+  }
+  if (entry.key.endsWith('BuiltDependencies')) {
+    if (entry.rest === '') {
+      return 'builtList';
+    }
+    if (entry.rest.startsWith('[') && entry.rest.endsWith(']')) {
+      parseFlowList(entry.rest, names);
+    }
+    return 'other';
+  }
+  return 'other';
+}
+
+/** Whether a `pnpm-workspace.yaml` sets `dangerouslyAllowAllBuilds: true` at top level. */
+function allowsAllBuilds(yaml: string): boolean {
+  for (const rawLine of yaml.split(LINE_END)) {
+    const line = withoutComment(rawLine);
+    if (line === '' || INDENTED.test(line)) {
+      continue;
+    }
+    const entry = mappingKey(line);
+    if (entry?.key === 'dangerouslyAllowAllBuilds' && entry.rest === 'true') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Record a block sequence item if `line` is one, returning whether it matched. */
+function readListItem(line: string, names: Set<string>): boolean {
+  const item = ITEM.exec(line)?.[1];
+  if (item === undefined) {
+    return false;
+  }
+  const name = packageNameOf(item);
+  if (name !== undefined) {
+    names.add(name);
+  }
+  return true;
+}
+
+/** The packages a `pnpm-workspace.yaml` answers: `allowBuilds` keys and `*BuiltDependencies` items. */
+function answeredIn(yaml: string): Set<string> {
+  const names = new Set<string>();
+  let section: Section = 'other';
+  for (const rawLine of yaml.split(LINE_END)) {
+    const line = withoutComment(rawLine);
+    if (line === '' || (section === 'builtList' && readListItem(line, names))) {
+      continue;
+    }
+    if (!INDENTED.test(line)) {
+      section = topLevelSection(line, names);
+      continue;
+    }
+    if (section === 'allowBuilds') {
+      const key = mappingKey(line)?.key;
+      if (key !== undefined) {
+        names.add(key);
+      }
     }
   }
   return names;
@@ -79,7 +197,7 @@ export async function pnpmBuildsStep(
     // Only a file that is not there is one to create: one there and unread is added to, as it is.
     present = !(error instanceof Error && 'code' in error && error.code === 'ENOENT');
   }
-  if (/^dangerouslyAllowAllBuilds:\s*true\b/mu.test(yaml)) {
+  if (allowsAllBuilds(yaml)) {
     return undefined;
   }
   const answered = answeredIn(yaml);
