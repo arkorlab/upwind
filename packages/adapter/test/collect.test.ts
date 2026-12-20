@@ -965,6 +965,30 @@ describe('collectStaticFiles', () => {
     ).resolves.toBe('hi');
   });
 
+  it('types WebVTT caption files under public/ as text/vtt while keeping the unknown fallback', async () => {
+    await mkdir(path.join(dir, 'public'), { recursive: true });
+    await writeFile(path.join(dir, 'public', 'captions.vtt'), 'WEBVTT\n');
+    await writeFile(path.join(dir, 'public', 'uppercase.VTT'), 'WEBVTT\n');
+    await writeFile(path.join(dir, 'public', 'data.unknown'), 'raw');
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+
+    const { files } = await collectStaticFiles(
+      {
+        projectDir: dir,
+        config: { basePath: '' },
+        outputs: outputs({ staticFiles: [] }),
+      } as unknown as BuildContext,
+      blobs,
+    );
+
+    const byPathname = new Map(files.map((file) => [file.pathname, file.blob.contentType]));
+
+    expect(byPathname.get('/captions.vtt')).toBe('text/vtt');
+    expect(byPathname.get('/uppercase.VTT')).toBe('text/vtt');
+    expect(byPathname.get('/data.unknown')).toBe('application/octet-stream');
+  });
+
   /** What an earlier `distDir` left in `public/`, or a link there into this build. */
   it.each([
     'build/prerender-manifest.json',

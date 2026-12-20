@@ -96,6 +96,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.mp3': 'audio/mpeg',
+  '.vtt': 'text/vtt',
 };
 
 /** Content type from a file name; `application/octet-stream` for anything unlisted. */
