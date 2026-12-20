@@ -281,7 +281,7 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
    git push origin v0.6.0
    ```
 
-3. **ワークフローがタグを検証します。** [`.github/release-signers.asc`](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc) にある鍵で署名されていないタグ、`main` 上にないタグ、パッケージと異なるバージョンを示すタグは拒否します。npm に未登録のパッケージ名を含む場合も拒否します。新しい名前の公開には `CONTRIBUTING.md` に記載した初回限りの手順が必要なためです。
+3. **ワークフローがタグを検証します。** `main` で承認された [OpenPGP 鍵](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc)または [SSH 鍵](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.ssh)でタグの署名を検証します。タグは `main` 上のコミットを指し、すべてのパッケージと同じバージョンを示す必要があります。npm に未登録のパッケージ名を含む場合も拒否します。新しい名前の公開には `CONTRIBUTING.md` に記載した初回限りの手順が必要なためです。
 
 4. **タグの付いたコミットですべてのチェックを再実行します。** ビルド、`typecheck`、`lint`、`format`、`knip`、パッチ、デプロイテスト、Durable Object、AI、エージェント向けルール、用語のチェックとテストが対象です。
 

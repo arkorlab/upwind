@@ -62,7 +62,8 @@ upwind/
     ├── workflows/benchmark-publish.yaml # and what records them, apart from what takes them
     ├── workflows/release.yaml           # where a release enters; npm's trusted publisher names this file
     ├── workflows/publish.yaml           # what a release does
-    └── release-signers.asc              # the keys a release tag may be signed with
+    ├── release-signers.asc              # OpenPGP keys allowed to sign release tags
+    └── release-signers.ssh              # SSH keys allowed to sign release tags
 ```
 
 The packages under `packages/` are what a release publishes, and all of them move together — all
@@ -183,7 +184,16 @@ Maintainers only. The version of every package moves in lockstep, in a pull requ
 other; a tag is not a place to make a change. A package published for the first time also gets a row
 in `PACKAGES` in [`web-site/src/lib/site.ts`](web-site/src/lib/site.ts) — but **after** the release,
 not in the bump: that table links to npm, the site deploys when a change lands on `main`, and the
-bump lands there before anything is published. Once the bump is on `main`:
+bump lands there before anything is published.
+
+Sign the tag with an OpenPGP key in [`release-signers.asc`](.github/release-signers.asc) or an SSH
+key in [`release-signers.ssh`](.github/release-signers.ssh). The verifier reads both lists from
+`main`. To add or rotate a signer, submit the public key for review and check its fingerprint with
+the maintainer. For SSH, use one OpenSSH allowed signers entry per key, with the maintainer's
+GitHub login as the principal and `namespaces="git"`. Configure Git with `gpg.format=ssh` and
+`user.signingkey` pointing to the signing key.
+
+Once the bump and signer are on `main`:
 
 ```bash
 git switch main && git pull
@@ -197,11 +207,10 @@ refuses a tag whose packages include one npm has never heard of, because there i
 that could publish it — which is a refusal and not a half-made release. The steps below are what to
 do when that is the release you are making.
 
-Everything else is in [`publish.yaml`](.github/workflows/publish.yaml). A release refuses a tag that
-is not signed by a key in [`release-signers.asc`](.github/release-signers.asc), that does not stand
-on `main`, or that names a version the packages do not — which is why the bump has to be merged
-before the tag exists rather than carried by it. It publishes through npm's trusted publishing, with
-a provenance attestation it reads back off the registry afterwards.
+Everything else is in [`publish.yaml`](.github/workflows/publish.yaml). The workflow verifies the
+signature, checks that the signed tag names the requested version and points to a commit on `main`,
+and checks that every package has that version. It publishes through npm's trusted publishing,
+with a provenance attestation it reads back off the registry afterwards.
 
 **A package published for the first time takes one release that cannot come through there.** npm will
 not hold a trusted publisher for a name that does not exist yet, and publishing such a name by hand
