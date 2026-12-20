@@ -24,6 +24,18 @@ export const LICENSE_APACHE_URL = `${REPOSITORY_URL}/blob/main/LICENSE-APACHE`;
  */
 export const NPM_URL = 'https://www.npmjs.com/package/upwind';
 
+/**
+ * The Product Hunt badge at the top of the landing page: the product's page, and the badge Product
+ * Hunt draws for it. Both URLs, and the alt text, are Product Hunt's embed code as it gave them —
+ * the badge's words are English on either page, because they are the words in the image.
+ */
+export const PRODUCT_HUNT_URL =
+  'https://www.producthunt.com/products/upwind?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-upwind';
+export const PRODUCT_HUNT_BADGE_URL =
+  'https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364693&theme=light&t=1797762491661';
+export const PRODUCT_HUNT_BADGE_ALT =
+  'Upwind - Open-source Next.js runtime for Cloudflare Workers | Product Hunt';
+
 /** What the hero tells a reader to run, and the one command this site asks anybody to trust. */
 export const CREATE_COMMAND = 'pnpm create upwind';
 
