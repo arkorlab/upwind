@@ -65,12 +65,19 @@ function publishedOf(held: unknown): Reading {
   }
   // `null` is an object, and `Object.values(null)` throws — which a reader of a global anything at
   // all may have written must not do.
-  if (typeof resources !== 'object' || resources === null) {
+  if (
+    typeof resources !== 'object' ||
+    resources === null ||
+    Array.isArray(resources) ||
+    (Object.getPrototypeOf(resources) !== Object.prototype &&
+      Object.getPrototypeOf(resources) !== null)
+  ) {
     return { state: 'unreadable', saw: 'a version 1 with no resources' };
   }
   // Every entry, checked. What is published is frozen and built by one function, so this is not
   // expected to fail — and a reader of a global has no business assuming that.
-  if (Object.values(resources).some((resource) => !isResource(resource))) {
+  const valid = Object.values(resources).map((resource) => isResource(resource));
+  if (valid.includes(false)) {
     return { state: 'unreadable', saw: 'a version 1 with an entry of another shape' };
   }
   return {

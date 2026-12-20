@@ -18,11 +18,12 @@ function invalidAfterHttpWhitespace(value: string): boolean {
   let end = value.length;
   while (start < end && httpWhitespace(value[start])) start += 1;
   while (end > start && httpWhitespace(value[end - 1])) end -= 1;
+  let invalid = false;
   for (let at = start; at < end; at += 1) {
     const character = value[at];
-    if (character !== undefined && '\0\r\n'.includes(character)) return true;
+    invalid ||= character !== undefined && '\0\r\n'.includes(character);
   }
-  return false;
+  return invalid;
 }
 
 /** Workers permits Unicode; repeated stored values need only one cold transport check. */
@@ -84,6 +85,20 @@ function checkFiles(check: Check, files: ProjectManifest['staticFiles'] | null):
   }
 }
 
+function checkFallback(
+  check: Check,
+  checkResponse: (value: string | undefined) => void,
+  entry: NonNullable<ProjectManifest['pagesFallbacks']>[string],
+): void {
+  check(entry.shell.artifact);
+  checkEncodings(check, entry.shell.encodings);
+  // The loading page constructs Headers from this map and sets the shell content type
+  // directly; validate both before retaining the manifest.
+  for (const value of Object.values(entry.headers)) checkResponse(value);
+  // eslint-disable-next-line no-new, sonarjs/constructor-for-side-effects -- construction validates names and values
+  new Headers(entry.headers);
+}
+
 /** Cold decode only: a digest authenticates bytes, not their safety as response headers. */
 export function checkManifestContentTypes(manifest: ProjectManifest): void {
   const check = headerCheck();
@@ -106,4 +121,10 @@ export function checkManifestContentTypes(manifest: ProjectManifest): void {
     retainSafePreloads(route);
   }
   checkFiles(check, manifest.staticFiles);
+  const fallbacks = manifest.pagesFallbacks;
+  if (fallbacks !== undefined) {
+    for (const entry of Object.values(fallbacks)) {
+      checkFallback(check, checkResponse, entry);
+    }
+  }
 }

@@ -257,6 +257,65 @@ describe.each(['schema', 'digest'] as const)(
     );
 
     it.each([
+      {
+        label: 'shell content type',
+        change: (entry: Record<string, unknown>) => {
+          entry['shell'] = {
+            artifact: {
+              sha256: 'c'.repeat(64),
+              byteLength: 1,
+              contentType: 'text/html;\nbroken',
+              encoding: 'identity',
+            },
+          };
+        },
+      },
+      {
+        label: 'header value',
+        change: (entry: Record<string, unknown>) => {
+          entry['headers'] = { 'x-test': 'bad\nvalue' };
+        },
+      },
+      {
+        label: 'header name',
+        change: (entry: Record<string, unknown>) => {
+          entry['headers'] = { 'bad name': 'ok' };
+        },
+      },
+    ])(
+      'refuses an invalid pages fallback $label before retaining the manifest',
+      async ({ change }) => {
+        const manifest = manifestWith({}, undefined);
+        const entry: Record<string, unknown> = {
+          staticPagePrivacy: 3,
+          route: '/p/[id]',
+          dataPathname: '/_next/data/b/p/[id].json',
+          shell: {
+            artifact: {
+              sha256: 'c'.repeat(64),
+              byteLength: 1,
+              contentType: 'text/html',
+              encoding: 'identity',
+            },
+          },
+          headers: {},
+        };
+        change(entry);
+        const subject = await coldRead(
+          {
+            ...manifest,
+            pagesFallbacks: { '/p/[id]': entry as never },
+          },
+          mode,
+        );
+
+        expect(subject.result.kind).toBe('missing');
+        expect(subject.memory.manifests.get(subject.manifestId)).toBeUndefined();
+        expect(subject.memory.absentManifests.get(subject.manifestId)).toBe(true);
+      },
+    );
+
+    it.each([
       { contentType: 'text/plain; name="日本語"', sent: 'text/plain; name="日本語"' },
       {
         contentType: '\r\n \ttext/plain; name="日本語"\t \r\n',
