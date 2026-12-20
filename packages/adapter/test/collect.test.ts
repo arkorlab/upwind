@@ -920,6 +920,43 @@ describe('collectStaticFiles', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it('collects public files with their media types and falls back for unknown extensions', async () => {
+    const publicDir = path.join(dir, 'public');
+    await mkdir(publicDir, { recursive: true });
+    const contentTypes = {
+      '/archive.zip': 'application/zip',
+      '/audio.flac': 'audio/flac',
+      '/clip.mkv': 'video/matroska',
+      '/contact.vcf': 'text/vcard',
+      '/data.unknown': 'application/octet-stream',
+      '/feed.rss': 'application/rss+xml',
+      '/model.glb': 'model/gltf-binary',
+      '/photo.tif': 'image/tiff',
+      '/settings.yml': 'application/yaml',
+      '/table.CSV': 'text/csv',
+      '/track.opus': 'audio/ogg',
+      '/video.ogv': 'video/ogg',
+    };
+    await Promise.all(
+      Object.keys(contentTypes).map((pathname) =>
+        writeFile(path.join(publicDir, path.basename(pathname)), pathname),
+      ),
+    );
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+
+    const { files } = await collectStaticFiles(
+      { projectDir: dir, config: {}, outputs: outputs({}) } as unknown as BuildContext,
+      blobs,
+    );
+
+    const byPathname = Object.fromEntries(
+      files.map((file) => [file.pathname, file.blob.contentType]),
+    );
+
+    expect(byPathname).toStrictEqual(contentTypes);
+  });
+
   it('takes the build output as named, and public/ files by their URL-encoded path', async () => {
     const chunk = path.join(dir, 'chunk.js');
     await writeFile(chunk, 'x');
