@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
+import { sha256Hex } from '@stayingupwind/core/artifact';
+
 import { createCloudflareClient, type CloudflareClient, UPLOAD_TIMEOUT_MS } from './client.ts';
 import { type WorkerMetadata, workerForm } from './form.ts';
 import { type AccountScope, putScript } from './workers.ts';
@@ -10,6 +12,7 @@ export interface CloudflareAsset {
   readonly pathname: string;
   readonly file: string;
   readonly hash: string;
+  readonly sha256: string;
   readonly bytes: number;
   readonly contentType: string;
 }
@@ -53,7 +56,7 @@ async function assetForm(
     const file = known.get(hash);
     if (file === undefined) throw new Error('missing local file for Static Assets upload');
     const bytes = await readFile(file.file);
-    if (bytes.length !== file.bytes)
+    if (bytes.length !== file.bytes || (await sha256Hex(bytes)) !== file.sha256)
       throw new Error(`Static Assets file changed: ${file.pathname}`);
     form.set(hash, new Blob([bytes.toString('base64')], { type: file.contentType }), hash);
   }

@@ -30,17 +30,13 @@ const NO_ACTIONS = { node: {}, edge: {} };
 
 describe('static assets plan', () => {
   it('accepts a complete page with its client payload', () => {
-    expect(staticAssetsPlan(fixture(), NO_ACTIONS)).toMatchObject({
-      problems: [],
-      pages: 1,
-      payloads: 1,
-    });
+    expect(staticAssetsPlan(fixture(), NO_ACTIONS)).toStrictEqual([]);
   });
 
   it('refuses a page with no client payload', () => {
     const bundle = { ...fixture(), prerenders: [page('/about', 'text/html')] };
 
-    expect(staticAssetsPlan(bundle, NO_ACTIONS).problems).toContain(
+    expect(staticAssetsPlan(bundle, NO_ACTIONS)).toContain(
       'no complete static page and client payload found for /about',
     );
   });
@@ -49,16 +45,14 @@ describe('static assets plan', () => {
     const bundle = fixture();
     bundle.prerenders[0] = { ...page('/about', 'text/html'), initialRevalidate: 60 };
 
-    expect(staticAssetsPlan(bundle, NO_ACTIONS).problems).toContain(
-      'ISR requires a runtime for /about',
-    );
+    expect(staticAssetsPlan(bundle, NO_ACTIONS)).toContain('ISR requires a runtime for /about');
   });
 
   it('refuses Server Actions and unknown action metadata', () => {
-    expect(staticAssetsPlan(fixture(), { node: { action: {} }, edge: {} }).problems).toContain(
+    expect(staticAssetsPlan(fixture(), { node: { action: {} }, edge: {} })).toContain(
       'Next.js Server Actions require a runtime',
     );
-    expect(staticAssetsPlan(fixture(), {}).problems).toContain(
+    expect(staticAssetsPlan(fixture(), {})).toContain(
       'cannot verify the absence of Next.js Server Actions',
     );
   });
@@ -67,7 +61,7 @@ describe('static assets plan', () => {
     const bundle = fixture();
     bundle.entrypoints.push({ id: 'blog', kind: 'app-page', pathname: '/blog/[slug]' });
 
-    expect(staticAssetsPlan(bundle, NO_ACTIONS).problems).toContain(
+    expect(staticAssetsPlan(bundle, NO_ACTIONS)).toContain(
       'no complete static page and client payload found for /blog/[slug]',
     );
   });

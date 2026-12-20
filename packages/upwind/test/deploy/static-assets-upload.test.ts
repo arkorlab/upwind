@@ -2,17 +2,18 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { sha256HexOfText } from '@stayingupwind/core/artifact';
 import { describe, expect, it } from 'vitest';
 
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { uploadStaticAssets } from '../../src/deploy/cloudflare/static-assets.ts';
 
 const reply = (result: unknown) => Response.json({ success: true, result });
-async function attempt(buckets: string[][], finish: boolean) {
+async function attempt(buckets: string[][], finish: boolean, contents = 'hello') {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'upwind-static-upload-'));
   try {
     const file = path.join(dir, 'about.html');
-    await writeFile(file, 'hello');
+    await writeFile(file, contents);
     const requests: Request[] = [];
     const mocked: typeof fetch = (input, init) => {
       const req = new Request(input, init);
@@ -31,7 +32,14 @@ async function attempt(buckets: string[][], finish: boolean) {
         },
         name: 'sample-static',
         files: [
-          { pathname: '/about.html', file, bytes: 5, hash: 'abc123', contentType: 'text/html' },
+          {
+            pathname: '/about.html',
+            file,
+            bytes: 5,
+            hash: 'abc123',
+            sha256: await sha256HexOfText('hello'),
+            contentType: 'text/html',
+          },
         ],
         worker: new TextEncoder().encode('export default {}'),
         uploadClient: (apiToken) => createCloudflareClient({ apiToken, fetch: mocked }),
@@ -86,5 +94,12 @@ describe('static assets upload', () => {
       new Error('Cloudflare requested an asset that is not in the local package'),
     );
     expect(requests.map((r) => r.method)).toStrictEqual(['POST']);
+  });
+
+  it('refuses a changed file even when its length stayed the same', async () => {
+    const { requests, error } = await attempt([['abc123']], true, 'other');
+
+    expect(error).toStrictEqual(new Error('Static Assets file changed: /about.html'));
+    expect(requests.map((request) => request.method)).toStrictEqual(['POST']);
   });
 });

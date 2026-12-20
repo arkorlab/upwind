@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { sha256Hex } from '@stayingupwind/core/artifact';
 import {
   type BlobRef,
   completePrerenders,
@@ -122,44 +123,41 @@ function packageFiles(bundle: DeploymentBundle): {
   return { files, pages };
 }
 
-export async function stageStaticAssets(
+export async function prepareStaticAssets(
   bundle: DeploymentBundle,
   bundleDir: string,
-  destination: string,
   notFoundHtml: string,
-): Promise<{
-  readonly assets: string;
-  readonly worker: string;
-  readonly uploadFiles: readonly CloudflareAsset[];
-}> {
-  const dir = path.join(destination, 'assets');
-  const worker = path.join(destination, 'worker.mjs');
+): Promise<{ readonly worker: Uint8Array; readonly uploadFiles: readonly CloudflareAsset[] }> {
   const { files, pages } = packageFiles(bundle);
-  await mkdir(dir, { recursive: true });
   const uploadFiles: CloudflareAsset[] = [];
   for (const [pathname, blob] of files) {
-    const file = path.join(dir, pathname.slice(1));
-    await mkdir(path.dirname(file), { recursive: true });
-    await copyFile(path.join(bundleDir, 'blobs', blob.sha256), file);
+    const file = path.join(bundleDir, 'blobs', blob.sha256);
+    const info = await stat(file);
+    if (!info.isFile() || info.size !== blob.byteLength) {
+      throw new Error(`missing or incomplete Static Assets file: ${pathname}`);
+    }
     uploadFiles.push({
       pathname,
       file,
+      sha256: blob.sha256,
       hash: assetsHash(blob.sha256, blob.contentType),
       bytes: blob.byteLength,
       contentType: blob.contentType,
     });
   }
   const notFound = await readFile(notFoundHtml);
-  const body = path.join(dir, '404.html');
+  const sha256 = await sha256Hex(notFound);
   const contentType = 'text/html; charset=utf-8';
-  await writeFile(body, notFound);
   uploadFiles.push({
     pathname: '/404.html',
-    file: body,
-    hash: assetsHash(notFound, contentType),
+    file: notFoundHtml,
+    sha256,
+    hash: assetsHash(sha256, contentType),
     bytes: notFound.length,
     contentType,
   });
-  await writeFile(worker, routerSource(pages, bundle.deploymentId));
-  return { assets: dir, worker, uploadFiles };
+  return {
+    worker: new TextEncoder().encode(routerSource(pages, bundle.deploymentId)),
+    uploadFiles,
+  };
 }

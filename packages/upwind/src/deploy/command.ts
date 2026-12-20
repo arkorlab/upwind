@@ -1,7 +1,3 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-
 import { note } from '@stayingupwind/telemetry';
 
 import { recordStage } from '../diagnostics.ts';
@@ -31,7 +27,7 @@ import {
   unusableBinding,
   unusableSecrets,
 } from './readiness.ts';
-import { stageStaticAssets } from './static-assets-package.ts';
+import { prepareStaticAssets } from './static-assets-package.ts';
 import { buildStaticAssetsPlan } from './static-assets-plan.ts';
 
 /**
@@ -331,24 +327,19 @@ async function runStaticAssetsDeploy(
     return 1;
   }
 
-  let destination: string | undefined;
   let touchedAccount = false;
   try {
     const settings = await readDeploySettings(options.projectDir);
     assertStaticSettings(settings, options);
-    const { plan, bundle, bundleDir, notFoundHtml } = await buildStaticAssetsPlan(
+    const { problems, bundle, bundleDir, notFoundHtml } = await buildStaticAssetsPlan(
       options.projectDir,
     );
-    if (plan.problems.length > 0) throw new Error(plan.problems.join('; '));
-    destination = await mkdtemp(path.join(os.tmpdir(), 'upwind-static-assets-'));
-    const staged = await stageStaticAssets(bundle, bundleDir, destination, notFoundHtml);
+    if (problems.length > 0) throw new Error(problems.join('; '));
+    const prepared = await prepareStaticAssets(bundle, bundleDir, notFoundHtml);
     const workerName = `${settings.project}-static`;
-    const planned = { ...plan, resources: { workers: 1, kv: 0, r2: 0 }, workerName };
+    const planned = { resources: { workers: 1, kv: 0, r2: 0 }, workerName };
     setJson({ plan: { ...planned, accountRead: false } });
     console.log('Static Assets plan: one routing Worker, no KV or R2');
-    console.log(
-      `  ${plan.pages} pages, ${plan.payloads} navigation payloads, ${plan.segments} segments, ${plan.files} files`,
-    );
     if (options.dryRun) {
       stageIs('dry-run');
       return 0;
@@ -373,8 +364,8 @@ async function runStaticAssetsDeploy(
     await uploadStaticAssets({
       scope,
       name: workerName,
-      files: staged.uploadFiles,
-      worker: await readFile(staged.worker),
+      files: prepared.uploadFiles,
+      worker: prepared.worker,
       uploadClient: (apiToken) => createCloudflareClient({ apiToken, fetch: io.fetch }),
     });
     await setScriptSubdomain(scope, workerName, { enabled: true, previews_enabled: false });
@@ -389,8 +380,6 @@ async function runStaticAssetsDeploy(
     setJson({ problems });
     reportProblems(problems);
     return 1;
-  } finally {
-    if (destination !== undefined) await rm(destination, { recursive: true, force: true });
   }
 }
 

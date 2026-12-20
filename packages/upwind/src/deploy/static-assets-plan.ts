@@ -4,7 +4,6 @@ import path from 'node:path';
 import {
   completePrerenders,
   type DeploymentBundle,
-  prefetchSegments,
   routePayloads,
 } from '@stayingupwind/core/bundle';
 import { UPWIND_UNSHIPPED_OUTPUTS_ENV } from '@stayingupwind/core/paas';
@@ -15,14 +14,6 @@ import { readBundle } from './preflight.ts';
 export const SERVE_COMPLETE = { complete: true };
 const INTERNAL_PAGES = new Set(['/_global-error', '/_not-found']);
 const PERMANENT_REDIRECT = 308;
-
-interface StaticPlan {
-  readonly problems: readonly string[];
-  readonly pages: number;
-  readonly payloads: number;
-  readonly segments: number;
-  readonly files: number;
-}
 
 function record(value: unknown): Readonly<Record<string, unknown>> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -68,7 +59,7 @@ function actionProblems(input: unknown): readonly string[] {
     : [];
 }
 
-export function staticAssetsPlan(bundle: DeploymentBundle, actions: unknown): StaticPlan {
+export function staticAssetsPlan(bundle: DeploymentBundle, actions: unknown): readonly string[] {
   const problems = [...runtimeProblems(bundle), ...actionProblems(actions)];
   const isr = bundle.prerenders.find((page) => typeof page.initialRevalidate === 'number');
   if (isr !== undefined) problems.push(`ISR requires a runtime for ${isr.route}`);
@@ -89,13 +80,7 @@ export function staticAssetsPlan(bundle: DeploymentBundle, actions: unknown): St
     }
   }
   if (pages.size === 0) problems.push('no fully prerendered App Router pages found');
-  return {
-    problems,
-    pages: docs.length,
-    payloads: payloads.length,
-    segments: prefetchSegments(bundle, SERVE_COMPLETE).length,
-    files: bundle.staticFiles.length,
-  };
+  return problems;
 }
 
 function staticRouteProblems(manifest: unknown): readonly string[] {
@@ -131,7 +116,7 @@ export async function buildStaticAssetsPlan(projectDir: string): Promise<{
   readonly bundle: DeploymentBundle;
   readonly bundleDir: string;
   readonly notFoundHtml: string;
-  readonly plan: StaticPlan;
+  readonly problems: readonly string[];
 }> {
   // Static deployment cannot hand prefetches off to a separate app Worker.
   const built = await buildForDeploy(projectDir, { [UPWIND_UNSHIPPED_OUTPUTS_ENV]: '' });
@@ -148,11 +133,11 @@ export async function buildStaticAssetsPlan(projectDir: string): Promise<{
   const routing: unknown = JSON.parse(
     await readFile(path.join(distDir, 'routes-manifest.json'), 'utf8'),
   );
-  const plan = staticAssetsPlan(bundle, actions);
+  const problems = staticAssetsPlan(bundle, actions);
   return {
     bundle,
     bundleDir,
     notFoundHtml: path.join(distDir, 'server/pages/404.html'),
-    plan: { ...plan, problems: [...plan.problems, ...staticRouteProblems(routing)] },
+    problems: [...problems, ...staticRouteProblems(routing)],
   };
 }
