@@ -60,6 +60,15 @@ interface Attributes {
 /** A control character but a tab, which a browser refuses a cookie for (RFC 6265bis §5.6, §5.7). */
 // eslint-disable-next-line no-control-regex -- the control characters RFC 6265bis names, matched as such.
 const CONTROL = /[\u{0}-\u{8}\u{A}-\u{1F}\u{7F}]/u;
+/** What RFC 6265 §5.2 trims from a cookie name, value and attribute: SP and HTAB only. */
+const WSP: ReadonlySet<string> = new Set([' ', '\t']);
+function trimWsp(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && WSP.has(value.charAt(start))) start += 1;
+  while (end > start && WSP.has(value.charAt(end - 1))) end -= 1;
+  return value.slice(start, end);
+}
 /** The most octets a browser keeps a cookie's name and value of, together (§5.6). */
 const COOKIE_OCTETS = 4096;
 /** Prefixes a nameless cookie's value may not begin with, as it would read as a prefixed name. */
@@ -98,8 +107,8 @@ function attributesOf(parts: readonly string[]): Attributes {
   const attributes: Record<string, string> = {};
   for (const part of parts) {
     const separator = part.indexOf('=');
-    const name = (separator === -1 ? part : part.slice(0, separator)).trim().toLowerCase();
-    const value = separator === -1 ? '' : part.slice(separator + 1).trim();
+    const name = trimWsp(separator === -1 ? part : part.slice(0, separator)).toLowerCase();
+    const value = separator === -1 ? '' : trimWsp(part.slice(separator + 1));
     if (Buffer.byteLength(value) <= ATTRIBUTE_OCTETS) {
       attributes[name] = value;
     }
@@ -343,8 +352,8 @@ function prefixApart(
 function pairOf(line: string): { readonly name: string; readonly value: string } | undefined {
   const [pair = ''] = line.split(';', 1);
   const separator = pair.indexOf('=');
-  const name = separator === -1 ? '' : pair.slice(0, separator).trim();
-  const value = (separator === -1 ? pair : pair.slice(separator + 1)).trim();
+  const name = separator === -1 ? '' : trimWsp(pair.slice(0, separator));
+  const value = trimWsp(separator === -1 ? pair : pair.slice(separator + 1));
   const octets = Buffer.byteLength(name) + Buffer.byteLength(value);
   const refused =
     CONTROL.test(line) ||
@@ -672,7 +681,7 @@ export function cookieChangesOf(headers: IncomingHttpHeaders): CookieChanges {
   const dated = headers.date === undefined ? NaN : Date.parse(headers.date);
   return {
     set: headers['set-cookie'] ?? [],
-    cleared: types.some((type) => CLEARING_COOKIES.has(type.trim())),
+    cleared: types.some((type) => CLEARING_COOKIES.has(trimWsp(type))),
     ...(Number.isFinite(dated) && { skew: Date.now() - dated }),
   };
 }

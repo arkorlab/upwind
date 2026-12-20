@@ -245,6 +245,23 @@ describe("the cookies a page's parts are asked with", () => {
     expect(cookiesAfter(undefined, ['=token'], at('/account'))).toBe('token');
   });
 
+  it('trims only ASCII space and tab from names, values and attributes', () => {
+    const noBreak = '\u{A0}';
+    const paths = {
+      document: new URL('https://site.example/dir/page'),
+      request: new URL('https://site.example/'),
+    };
+
+    expect(cookiesAfter(undefined, [`a=${noBreak}b; Path=/`], at('/account'))).toBe(
+      `a=${noBreak}b`,
+    );
+    expect(cookiesAfter(undefined, [`${noBreak}a=1; Path=/`], at('/account'))).toBe(
+      `${noBreak}a=1`,
+    );
+    expect(cookiesAfter(undefined, [`a=1; Path=${noBreak}/`], paths)).toBeUndefined();
+    expect(cookiesAfter(undefined, [`a=1; Domain=${noBreak}site.example; Path=/`], at('/account'))).toBeUndefined();
+  });
+
   it('refuses one with a control character, no name and no value, more octets than a browser keeps, or a nameless one that reads as prefixed', () => {
     expect(cookiesAfter(undefined, ['a=1\u{1}'], at('/account'))).toBeUndefined();
     expect(cookiesAfter(undefined, ['='], at('/account'))).toBeUndefined();
