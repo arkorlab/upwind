@@ -1,6 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
-import { parseCookieHeader } from '@stayingupwind/core/request';
 import { getDomain, getPublicSuffix } from 'tldts';
 
 /**
@@ -109,7 +108,7 @@ function attributesOf(parts: readonly string[]): Attributes {
     const separator = part.indexOf('=');
     const name = trimWsp(separator === -1 ? part : part.slice(0, separator)).toLowerCase();
     const value = separator === -1 ? '' : trimWsp(part.slice(separator + 1));
-    if (Buffer.byteLength(value) <= ATTRIBUTE_OCTETS) {
+    if (Buffer.byteLength(value, 'latin1') <= ATTRIBUTE_OCTETS) {
       attributes[name] = value;
     }
   }
@@ -354,7 +353,7 @@ function pairOf(line: string): { readonly name: string; readonly value: string }
   const separator = pair.indexOf('=');
   const name = separator === -1 ? '' : trimWsp(pair.slice(0, separator));
   const value = trimWsp(separator === -1 ? pair : pair.slice(separator + 1));
-  const octets = Buffer.byteLength(name) + Buffer.byteLength(value);
+  const octets = Buffer.byteLength(name, 'latin1') + Buffer.byteLength(value, 'latin1');
   const refused =
     CONTROL.test(line) ||
     (name === '' && (value === '' || PREFIXED.test(value))) ||
@@ -536,9 +535,29 @@ export function domainsAbove(url: URL): readonly string[] {
  * many paths, which a browser sends the longer first (RFC 6265 §5.4): the last of them under the root
  * path, and those before under the document's own path and those above it.
  */
+/** Parse a navigation's `Cookie` header trimming only ASCII SP and HTAB, as a browser sends it. */
+function sentPairs(sent: string | undefined): readonly { readonly name: string; readonly value: string }[] {
+  if (sent === undefined || trimWsp(sent) === '') return [];
+  const pairs: { readonly name: string; readonly value: string }[] = [];
+  for (const part of sent.split(';')) {
+    const trimmed = trimWsp(part);
+    if (trimmed === '') continue;
+    const separator = trimmed.indexOf('=');
+    if (separator === -1) {
+      pairs.push({ name: trimmed, value: '' });
+      continue;
+    }
+    pairs.push({
+      name: trimWsp(trimmed.slice(0, separator)),
+      value: trimmed.slice(separator + 1),
+    });
+  }
+  return pairs;
+}
+
 function sentCookies(sent: string | undefined, at: SentAt): StoredCookie[] {
   const host = at.document.hostname.toLowerCase();
-  const pairs = parseCookieHeader(sent ?? null);
+  const pairs = sentPairs(sent);
   const above = pathsAbove(at.document.pathname);
   const counts = new Map<string, number>();
   for (const { name } of pairs) {

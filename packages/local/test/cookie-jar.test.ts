@@ -106,6 +106,13 @@ describe("the cookies a page's parts are asked with", () => {
     });
   });
 
+  it('trims only ASCII SP and HTAB around Clear-Site-Data types', () => {
+    expect(cookieChangesOf({ 'clear-site-data': ' \t"cookies"\t ' }).cleared).toBe(true);
+    expect(cookieChangesOf({ 'clear-site-data': ' \t"*"\t ' }).cleared).toBe(true);
+    expect(cookieChangesOf({ 'clear-site-data': '\u{A0}"cookies"\u{A0}' }).cleared).toBe(false);
+    expect(cookieChangesOf({ 'clear-site-data': '\u{A0}"*"\u{A0}' }).cleared).toBe(false);
+  });
+
   it('tells jars apart by what they send, not by when their cookies end', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 0 });
     const set = setting('sid=1; Max-Age=600');
@@ -259,7 +266,25 @@ describe("the cookies a page's parts are asked with", () => {
       `${noBreak}a=1`,
     );
     expect(cookiesAfter(undefined, [`a=1; Path=${noBreak}/`], paths)).toBeUndefined();
-    expect(cookiesAfter(undefined, [`a=1; Domain=${noBreak}site.example; Path=/`], at('/account'))).toBeUndefined();
+    expect(
+      cookiesAfter(undefined, [`a=1; Domain=${noBreak}site.example; Path=/`], at('/account')),
+    ).toBeUndefined();
+
+    const sent = `${noBreak}sid=old`;
+
+    expect(
+      cookiesAfter(sent, [`${noBreak}sid=; Max-Age=0; Path=/`], at('/account')),
+    ).toBeUndefined();
+    expect(cookiesAfter(sent, [`${noBreak}sid=new; Path=/`], at('/account'))).toBe(
+      `${noBreak}sid=new`,
+    );
+  });
+
+  it('counts cookie octets as Latin-1 wire bytes at the size limit', () => {
+    const noBreak = '\u{A0}';
+    const value = `${'x'.repeat(4092)}${noBreak}${noBreak}`;
+
+    expect(cookiesAfter(undefined, [`a=${value}; Path=/`], at('/account'))).toBe(`a=${value}`);
   });
 
   it('refuses one with a control character, no name and no value, more octets than a browser keeps, or a nameless one that reads as prefixed', () => {
