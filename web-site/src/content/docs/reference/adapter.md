@@ -53,7 +53,7 @@ export default createAdapter({
 | Dependencies    | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 
 :::caution[No type declarations for the main entry in 0.6.0]
-In 0.6.0 the main entry ships JavaScript only. A TypeScript module that imports `createAdapter` gets no types for it (`TS7016`); a host's adapter module is usually plain `.mjs` for that reason. :badge[Next release]{tone="next"} The main entry ships standalone declarations beside `dist/index.js`, as `./project-config` does: `createAdapter`, `AdapterOptions`, `UpwindConfig`, `DeployConfig` and the rest of what it exports.
+In 0.6.0 the main entry ships JavaScript only. A TypeScript module that imports `createAdapter` gets no types for it (`TS7016`); a host's adapter module is usually plain `.mjs` for that reason. :badge[Next release]{tone="next"} The main entry ships standalone declarations beside `dist/index.js`, as `./project-config` does: `createAdapter`, `AdapterOptions`, `UpwindConfig`, `DeployConfig` and the rest of what it exports. Both entries are found through the `types` condition of `exports`, so `moduleResolution` `bundler`, `node16` and `nodenext` see the declarations and `node10` does not.
 :::
 
 ## Exports

@@ -60,7 +60,7 @@ The adapter's source exports a type, `UpwindConfig`, and some examples write `im
 error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
 ```
 
-`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. 0.6.0 declares only the `@stayingupwind/adapter/project-config` reader (below). :badge[Next release]{tone="next"} The main entry ships its declarations too, so the import resolves from the next release on; until then, export a plain object.
+`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. 0.6.0 declares only the `@stayingupwind/adapter/project-config` reader (below). :badge[Next release]{tone="next"} The main entry ships its declarations too, so the import resolves from the next release on under `moduleResolution` `bundler`, `node16` and `nodenext`, which read the `types` condition of `exports`. `node10` (`node`) reads the `types` and `typings` fields instead, and the package sets neither, so it finds no declarations. Until then, and under `node10`, export a plain object.
 :::
 
 ### `upwind.config.ts`
