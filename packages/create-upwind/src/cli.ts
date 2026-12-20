@@ -4,6 +4,7 @@ import { captureException, note, startTelemetry } from '@stayingupwind/telemetry
 import { type CreateRequest, flagsOf, parseCreateRequest } from './args.ts';
 import { create } from './create.ts';
 import { createHelpText } from './help.ts';
+import { PromptCancelledError } from './prompt.ts';
 import { ownVersion } from './version.ts';
 
 /**
@@ -84,7 +85,9 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
-  captureException(error);
+  if (!(error instanceof PromptCancelledError)) {
+    captureException(error);
+  }
   console.error(error instanceof Error ? `create-upwind: ${error.message}` : error);
   process.exitCode = 1;
 }
