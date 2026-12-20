@@ -1,8 +1,7 @@
-import { parseCookieHeader } from '@stayingupwind/core/request';
-
 import {
   domainsAbove,
   scopePathsAbove,
+  sentPairs,
   type SentScope,
   sentScopeKey,
   trustworthy,
@@ -24,7 +23,7 @@ interface Occurrence {
 
 /** The cookies `sent` names, each as it is sent: a name sent twice, twice. */
 function occurrencesOf(sent: string): Occurrence[] {
-  const pairs = parseCookieHeader(sent);
+  const pairs = sentPairs(sent);
   const counts = new Map<string, number>();
   for (const { name } of pairs) {
     counts.set(name, (counts.get(name) ?? 0) + 1);
