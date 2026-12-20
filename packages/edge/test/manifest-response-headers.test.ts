@@ -256,6 +256,117 @@ describe.each(['schema', 'digest'] as const)(
       },
     );
 
+    it('accepts a Pages fallback with compressed variants, HTTP edge whitespace, and Unicode headers', async () => {
+      const manifest = manifestWith({}, undefined);
+      const entry = {
+        staticPagePrivacy: 3,
+        route: '/p/[id]',
+        dataPathname: '/_next/data/b/p/[id].json',
+        shell: {
+          artifact: {
+            sha256: 'c'.repeat(64),
+            byteLength: 1,
+            contentType: '\r\n \ttext/html\t \r\n',
+            encoding: 'identity',
+          },
+          encodings: {
+            br: {
+              sha256: 'd'.repeat(64),
+              byteLength: 1,
+              contentType: 'text/html',
+              encoding: 'br',
+            },
+            gzip: {
+              sha256: 'e'.repeat(64),
+              byteLength: 1,
+              contentType: 'text/html',
+              encoding: 'gzip',
+              crc32: 0,
+            },
+          },
+        },
+        headers: { 'x-unicode': '値', 'content-type': '\r\n \ttext/html\t \r\n' },
+      };
+      const subject = await coldRead(
+        { ...manifest, schemaVersion: 8 as const, pagesFallbacks: { '/p/[id]': entry as never } },
+        mode,
+      );
+
+      assert(subject.result.kind === 'found');
+      const fallback = subject.result.value.pagesFallbacks?.['/p/[id]'];
+
+      expect(fallback?.headers['x-unicode']).toBe('値');
+      expect(fallback?.shell.encodings?.br?.contentType).toBe('text/html');
+      expect(fallback?.shell.encodings?.gzip?.contentType).toBe('text/html');
+    });
+
+    it.each([
+      {
+        label: 'br',
+        encodings: {
+          br: {
+            sha256: 'd'.repeat(64),
+            byteLength: 1,
+            contentType: 'text/html;\nbroken',
+            encoding: 'br',
+          },
+          gzip: {
+            sha256: 'e'.repeat(64),
+            byteLength: 1,
+            contentType: 'text/html',
+            encoding: 'gzip',
+            crc32: 0,
+          },
+        },
+      },
+      {
+        label: 'gzip',
+        encodings: {
+          br: {
+            sha256: 'd'.repeat(64),
+            byteLength: 1,
+            contentType: 'text/html',
+            encoding: 'br',
+          },
+          gzip: {
+            sha256: 'e'.repeat(64),
+            byteLength: 1,
+            contentType: 'text/html;\nbroken',
+            encoding: 'gzip',
+            crc32: 0,
+          },
+        },
+      },
+    ])(
+      'refuses a Pages fallback when only the $label content type is invalid',
+      async ({ encodings }) => {
+        const manifest = manifestWith({}, undefined);
+        const entry = {
+          staticPagePrivacy: 3,
+          route: '/p/[id]',
+          dataPathname: '/_next/data/b/p/[id].json',
+          shell: {
+            artifact: {
+              sha256: 'c'.repeat(64),
+              byteLength: 1,
+              contentType: 'text/html',
+              encoding: 'identity',
+            },
+            encodings,
+          },
+          headers: {},
+        };
+        const subject = await coldRead(
+          { ...manifest, schemaVersion: 8 as const, pagesFallbacks: { '/p/[id]': entry as never } },
+          mode,
+        );
+
+        expect(subject.result.kind).toBe('missing');
+        expect(subject.memory.manifests.get(subject.manifestId)).toBeUndefined();
+        expect(subject.memory.absentManifests.get(subject.manifestId)).toBe(true);
+      },
+    );
+
     it.each([
       {
         label: 'shell content type',
@@ -304,6 +415,7 @@ describe.each(['schema', 'digest'] as const)(
         const subject = await coldRead(
           {
             ...manifest,
+            schemaVersion: 8 as const,
             pagesFallbacks: { '/p/[id]': entry as never },
           },
           mode,

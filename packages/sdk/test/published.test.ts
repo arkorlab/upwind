@@ -31,6 +31,18 @@ describe('reading published storage', () => {
     expect(published()?.resources['db']?.type).toBe('d1');
   });
 
+  it('reads the null-prototype resource record the runtime publishes', () => {
+    const resources = Object.create(null) as Record<string, unknown>;
+    resources['db'] = { type: 'd1', binding: { prepare: () => null } };
+    put({ version: RESOURCES_API_VERSION, resources });
+
+    expect(read()).toMatchObject({
+      state: 'present',
+      published: { version: RESOURCES_API_VERSION, resources: { db: { type: 'd1' } } },
+    });
+    expect(published()?.resources['db']?.type).toBe('d1');
+  });
+
   it.each([
     ['array', []],
     ['date', Reflect.construct(Date, [0])],
@@ -42,6 +54,7 @@ describe('reading published storage', () => {
       state: 'unreadable',
       saw: 'a version 1 with no resources',
     });
+    expect(() => published()).toThrow('a version 1 with no resources');
   });
 
   it('refuses malformed resource entries', () => {
