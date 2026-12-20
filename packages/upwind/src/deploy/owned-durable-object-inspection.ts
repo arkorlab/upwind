@@ -38,10 +38,14 @@ async function entryExports(
     throw new Error(`Durable Object binding "${binding}" has an invalid ESM entry; rebuild it.`);
   }
   const names = new Set<string>();
-  for (const { entries } of result.module.staticExports) {
-    for (const entry of entries) {
-      if (!entry.isType && entry.moduleRequest === null && entry.exportName.name !== null) {
-        names.add(entry.exportName.name);
+  for (const { entries: staticEntries } of result.module.staticExports) {
+    for (const exported of staticEntries) {
+      if (
+        !exported.isType &&
+        exported.moduleRequest === null &&
+        exported.exportName.name !== null
+      ) {
+        names.add(exported.exportName.name);
       }
     }
   }
@@ -57,14 +61,20 @@ export async function inspectOwnedDurableObjects(input: {
 }): Promise<ReturnType<typeof planOwnedDurableObjects>> {
   const exportsByBinding = new Map<string, ReadonlySet<string>>();
   const problems: string[] = [];
-  for (const [binding, spec] of Object.entries(input.bundle.functions.durableObjects ?? {})) {
-    try {
-      exportsByBinding.set(binding, await entryExports(input.bundleDir, binding, spec));
-    } catch (error) {
-      problems.push(error instanceof Error ? error.message : String(error));
+  const functions = input.bundle.functions.durableObjects;
+  if (functions !== undefined) {
+    const bindings = Object.entries(functions);
+    for (const [binding, spec] of bindings) {
+      try {
+        exportsByBinding.set(binding, await entryExports(input.bundleDir, binding, spec));
+      } catch (error) {
+        problems.push(error instanceof Error ? error.message : String(error));
+      }
     }
   }
-  if (problems.length > 0) return { status: 'invalid', problems: problems.sort() };
+  if (problems.length > 0) {
+    return { status: 'invalid', problems: problems.toSorted((a, b) => a.localeCompare(b)) };
+  }
   return planOwnedDurableObjects({
     project: input.project,
     declarations: input.bundle.durableObjects ?? [],

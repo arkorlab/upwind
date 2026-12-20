@@ -1,3 +1,4 @@
+/* eslint-disable unicorn/no-keyword-prefix -- Matches the Durable Object bundle and migration fields. */
 import { DURABLE_OBJECT_EXPORT } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
@@ -24,13 +25,14 @@ function firstObject() {
 describe('owned Durable Object deployment preview', () => {
   it('previews a stable owner and conditional SQLite initialization while prior state is unknown', () => {
     const preview = planOwnedDurableObjects(input);
+
     expect(preview).toStrictEqual({
       status: 'preview',
       priorState: 'unverified',
       objects: [
         {
           binding: 'COUNTER',
-          ownerWorker: expect.stringMatching(/^shop-do-[a-f\d]{24}$/u),
+          ownerWorker: firstObject().ownerWorker,
           sourceClass: 'Counter',
           classExport: DURABLE_OBJECT_EXPORT,
           storage: 'sqlite',
@@ -38,11 +40,13 @@ describe('owned Durable Object deployment preview', () => {
         },
       ],
     });
+    expect(firstObject().ownerWorker).toMatch(/^shop-do-[a-f\d]{24}$/u);
     expect(planOwnedDurableObjects(input)).toStrictEqual(preview);
   });
 
   it('distinguishes confirmed empty inventory from unknown prior state', () => {
     const plan = planOwnedDurableObjects({ ...input, priorOwnedBindings: [] });
+
     expect(plan).toMatchObject({
       status: 'preview',
       priorState: 'supplied',
@@ -54,6 +58,7 @@ describe('owned Durable Object deployment preview', () => {
     const prior = firstObject();
     const renamedSource = { ...counter, className: 'CountersV2', module: 'src/state.ts' };
     const events = { ...counter, name: 'EVENTS', className: 'Events' };
+
     expect(
       planOwnedDurableObjects({
         ...input,
@@ -82,16 +87,19 @@ describe('owned Durable Object deployment preview', () => {
       declarations,
       exportsByBinding: exportsFor('counter', 'COUNTER'),
     });
+
     expect(plan).toStrictEqual(
       planOwnedDurableObjects({
         ...input,
-        declarations: [...declarations].reverse(),
+        declarations: declarations.toReversed(),
         exportsByBinding: exportsFor('COUNTER', 'counter'),
       }),
     );
-    if (plan.status !== 'preview') throw new Error('Expected a preview');
-    expect(plan.objects.map((object) => object.binding)).toStrictEqual(['COUNTER', 'counter']);
-    expect(new Set(plan.objects.map((object) => object.ownerWorker)).size).toBe(2);
+
+    const objects = plan.status === 'preview' ? plan.objects : [];
+
+    expect(objects.map((object) => object.binding)).toStrictEqual(['COUNTER', 'counter']);
+    expect(new Set(objects.map((object) => object.ownerWorker)).size).toBe(2);
   });
 
   it('rejects duplicate and reserved bindings before producing migration suggestions', () => {
@@ -115,11 +123,11 @@ describe('owned Durable Object deployment preview', () => {
       status: 'invalid',
       problems: ['Durable Object binding "COUNTER" has no inspected entry module.'],
     });
+
+    const incompleteExports = new Map([['COUNTER', new Set(['Counter'])]]);
+
     expect(
-      planOwnedDurableObjects({
-        ...input,
-        exportsByBinding: new Map([['COUNTER', new Set(['Counter'])]]),
-      }),
+      planOwnedDurableObjects({ ...input, exportsByBinding: incompleteExports }),
     ).toMatchObject({
       status: 'invalid',
       problems: [
@@ -136,6 +144,7 @@ describe('owned Durable Object deployment preview', () => {
 
   it('rejects a removed or renamed binding instead of proposing deletion or adoption', () => {
     const renamedBinding = { ...counter, name: 'COUNTER_V2' };
+
     expect(
       planOwnedDurableObjects({
         ...input,
@@ -167,6 +176,7 @@ describe('owned Durable Object deployment preview', () => {
 
   it('rejects incompatible storage and duplicate entries in a supplied inventory', () => {
     const prior = firstObject();
+
     expect(
       planOwnedDurableObjects({
         ...input,

@@ -267,6 +267,19 @@ function endDryRun(options: DeployOptions, plan: Preflight): number {
   return 0;
 }
 
+function preflightForDeploy(
+  options: DeployOptions,
+  settings: Parameters<typeof preflight>[0]['settings'],
+  secrets: Parameters<typeof preflight>[0]['secrets'],
+): Promise<Preflight> {
+  return preflight({
+    projectDir: options.projectDir,
+    settings,
+    secrets,
+    ...(options.dryRun && { ownedObjectPreview: true as const }),
+  });
+}
+
 /** What `upwind deploy` exits with. */
 export async function runDeploy(
   options: DeployOptions,
@@ -288,12 +301,7 @@ export async function runDeploy(
     return stopped;
   }
   await noteBundle(options.projectDir);
-  const plan = await preflight({
-    projectDir: options.projectDir,
-    settings,
-    secrets,
-    ...(options.dryRun && { ownedObjectPreview: true as const }),
-  });
+  const plan = await preflightForDeploy(options, settings, secrets);
   notePlan(plan);
   setJson({ deploymentId: plan.bundle.deploymentId, warnings: [...plan.warnings] });
   if (!(await isNotedBuild(options, plan))) {

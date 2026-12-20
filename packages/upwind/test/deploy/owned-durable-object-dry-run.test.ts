@@ -1,3 +1,4 @@
+/* eslint-disable unicorn/no-keyword-prefix -- className is the Durable Object bundle and configuration key. */
 import { createHash } from 'node:crypto';
 import { readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,11 +22,13 @@ import { fakeCloudflare } from './fake-cloudflare.ts';
 import { projectWith } from './project.ts';
 
 // This prebuilt command path never starts Next’s dev WebSocket bridge.
-vi.mock('../../src/dev/websocket-loader.ts', () => ({
-  installWebSocketDev: () => {
-    throw new Error('A deploy dry run must not start the dev WebSocket bridge');
-  },
-}));
+vi.mock(import('../../src/dev/websocket-loader.ts'), () => {
+  return {
+    installWebSocketDev: () => {
+      throw new Error('A deploy dry run must not start the dev WebSocket bridge');
+    },
+  };
+});
 
 const VALID_SOURCE = [
   'throw new Error("A dry run must never evaluate the Durable Object entry");',
@@ -80,6 +83,7 @@ async function builtObject(
 describe('owned Durable Objects through deploy --dry-run', () => {
   let printed: string[];
   let errors: string[];
+
   beforeEach(() => {
     printed = [];
     errors = [];
@@ -90,6 +94,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
       errors.push(line);
     });
   });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -97,15 +102,20 @@ describe('owned Durable Objects through deploy --dry-run', () => {
   it('shows the same offline plan twice without evaluating the bundle', async () => {
     const options = await builtObject(VALID_SOURCE);
     const fetch = vi.fn<typeof globalThis.fetch>();
+
     await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(0);
+
     const initial = [...printed];
+
     expect(initial.join('\n')).toMatch(
       /COUNTERS: Counter -> shop-do-[a-f\d]+\/UpwindDurableObject/u,
     );
     expect(initial.join('\n')).toContain('SQLite initialization only if absent');
     expect(initial.join('\n')).toContain('owner and migration state were not verified');
     expect(initial.join('\n')).toContain('normal deploy still refuses');
+
     printed.length = 0;
+
     await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(0);
     expect(printed).toStrictEqual(initial);
     expect(fetch).not.toHaveBeenCalled();
@@ -115,7 +125,8 @@ describe('owned Durable Objects through deploy --dry-run', () => {
     const options = await builtObject(VALID_SOURCE, undefined, GO_PROXY_BINDING);
     const fetch = vi.fn<typeof globalThis.fetch>();
     const exitCode = await runDeploy(options, undefined, { fetch });
-    expect(exitCode, errors.join('\n')).toBe(0);
+
+    expect(exitCode).toBe(0);
     expect(printed.join('\n')).toContain(`${GO_PROXY_BINDING}: Counter`);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -137,6 +148,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
       GO_PROXY_BINDING,
     );
     const fetch = vi.fn<typeof globalThis.fetch>();
+
     await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(1);
     expect(errors.join('\n')).toContain(`deploy.bindings names ${GO_PROXY_BINDING}`);
     expect(fetch).not.toHaveBeenCalled();
@@ -145,12 +157,15 @@ describe('owned Durable Objects through deploy --dry-run', () => {
   it('uses only the existing read-only account inspection', async () => {
     const options = await builtObject(VALID_SOURCE);
     const fake = fakeCloudflare();
+
     await expect(
       runDeploy(options, { apiToken: 'fake', accountId: undefined }, { fetch: fake.fetch }),
     ).resolves.toBe(0);
     expect(fake.requests.length).toBeGreaterThan(0);
     expect(fake.requests.every(({ method }) => method === 'GET')).toBe(true);
-    expect(fake.requests.every(({ path }) => !path.includes('/durable_objects/'))).toBe(true);
+    expect(
+      fake.requests.every(({ path: requestPath }) => !requestPath.includes('/durable_objects/')),
+    ).toBe(true);
     expect(printed.join('\n')).toContain('owner and migration state were not verified');
   });
 
@@ -159,6 +174,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
       '// export { Counter as UpwindDurableObject };\nexport class Counter {}',
     );
     const fake = fakeCloudflare();
+
     await expect(
       runDeploy(options, { apiToken: 'fake', accountId: undefined }, { fetch: fake.fetch }),
     ).resolves.toBe(1);
@@ -179,6 +195,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
       },
     });
     const fake = fakeCloudflare();
+
     await expect(
       runDeploy(options, { apiToken: 'fake', accountId: undefined }, { fetch: fake.fetch }),
     ).resolves.toBe(1);
@@ -191,6 +208,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
   it('leaves the stateless offline path unchanged', async () => {
     const options = await builtObject(undefined);
     const fetch = vi.fn<typeof globalThis.fetch>();
+
     await expect(runDeploy(options, undefined, { fetch })).resolves.toBe(0);
     expect(printed.join('\n')).toContain('account: not read');
     expect(printed.join('\n')).not.toContain('owned Durable Objects');
@@ -203,8 +221,11 @@ describe('owned Durable Objects through deploy --dry-run', () => {
     const fake = fakeCloudflare();
     const blobs = path.join(options.projectDir, '.arkor/blobs');
     const digest = createHash('sha256').update(VALID_SOURCE).digest('hex');
+
     expect(readdirSync(blobs)).toContain(digest);
+
     writeFileSync(path.join(blobs, digest), VALID_SOURCE.replace('Counter', 'Pretend'));
+
     await expect(
       runDeploy(options, { apiToken: 'fake', accountId: undefined }, { fetch: fake.fetch }),
     ).resolves.toBe(1);
@@ -215,6 +236,7 @@ describe('owned Durable Objects through deploy --dry-run', () => {
   it('leaves normal deployment fail-closed before reaching the fake account', async () => {
     const options = await builtObject(VALID_SOURCE);
     const fake = fakeCloudflare();
+
     await expect(
       runDeploy(
         { ...options, dryRun: false },

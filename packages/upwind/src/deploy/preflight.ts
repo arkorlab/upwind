@@ -170,6 +170,18 @@ interface CheckInput {
   readonly now?: (() => number) | undefined;
 }
 
+/** Yield only binding names; never read or copy secret values. */
+function* previewReservedBindings(input: CheckInput, bundle: DeploymentBundle) {
+  yield* reservedNames(input.settings.storage);
+  for (const { name } of input.settings.bindings) {
+    yield name;
+  }
+  yield* input.secrets.keys();
+  if (bundle.middleware?.runtime === 'go') {
+    yield GO_PROXY_BINDING;
+  }
+}
+
 /** What the build has that this command cannot run yet: workflows, Durable Objects, gates. */
 function unsupported(bundle: DeploymentBundle, previewOwned: boolean): string[] {
   const problems: string[] = [];
@@ -193,7 +205,7 @@ function unsupported(bundle: DeploymentBundle, previewOwned: boolean): string[] 
       objects.add(name);
     }
   }
-  if (objects.size > 0 && !previewOwned) {
+  if (!previewOwned && objects.size > 0) {
     problems.push(
       `the build has Durable Objects of its own (${[...objects].join(', ')}), which a self-hosted deployment does not bind yet`,
     );
@@ -309,12 +321,7 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
           bundleDir,
           bundle,
           project: settings.project,
-          reservedBindings: new Set([
-            ...reservedNames(settings.storage),
-            ...settings.bindings.map(({ name }) => name),
-            ...input.secrets.keys(),
-            ...(bundle.middleware?.runtime === 'go' ? [GO_PROXY_BINDING] : []),
-          ]),
+          reservedBindings: new Set(previewReservedBindings(input, bundle)),
         })
       : undefined;
   problems.push(

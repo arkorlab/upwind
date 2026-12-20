@@ -1,3 +1,4 @@
+/* eslint-disable unicorn/no-keyword-prefix -- classExport and newSqliteClasses describe the Durable Object upload contract. */
 import { createHash } from 'node:crypto';
 
 import {
@@ -49,23 +50,20 @@ type OwnedObjectPlan =
       readonly objects: readonly OwnedObjectPreview[];
     };
 
+const OWNER_SUFFIX_LENGTH = 24;
+
 function ownerName(project: string, binding: string): string {
   // The exact binding identity stays stable through source refactors and distinct across case.
   // Hashing keeps bindings of up to 64 characters inside the Worker's 63-character limit.
-  const suffix = createHash('sha256').update(binding).digest('hex').slice(0, 24);
+  const suffix = createHash('sha256').update(binding).digest('hex').slice(0, OWNER_SUFFIX_LENGTH);
   return `${project}-do-${suffix}`;
 }
 
-/** Preview only: even a complete input inventory is not authorization to mutate an account. */
-export function planOwnedDurableObjects(input: OwnedObjectPlanInput): OwnedObjectPlan {
-  if (!PROJECT_NAME.test(input.project)) {
-    return {
-      status: 'invalid',
-      problems: ['Invalid project name for a Durable Object owner Worker.'],
-    };
-  }
+function compareBindings(a: string, b: string): number {
+  return a.localeCompare(b, 'en', { caseFirst: 'upper' });
+}
 
-  const problems: string[] = [];
+function checkDeclarations(input: OwnedObjectPlanInput, problems: string[]) {
   const bindings = new Map<string, DurableObjectDeclaration>();
   for (const object of input.declarations) {
     const binding = object.name;
@@ -95,14 +93,24 @@ export function planOwnedDurableObjects(input: OwnedObjectPlanInput): OwnedObjec
       );
     }
   }
-  for (const binding of [...input.exportsByBinding.keys()].sort()) {
+  const inspectedBindings = [...input.exportsByBinding.keys()].toSorted(compareBindings);
+  for (const binding of inspectedBindings) {
     if (!bindings.has(binding)) {
       problems.push(`Inspected Durable Object entry "${binding}" has no matching declaration.`);
     }
   }
 
+  return bindings;
+}
+
+function checkPriorBindings(
+  input: OwnedObjectPlanInput,
+  bindings: ReadonlyMap<string, DurableObjectDeclaration>,
+  problems: string[],
+): ReadonlySet<string> {
   const priorBindings = new Set<string>();
-  for (const prior of input.priorOwnedBindings ?? []) {
+  if (input.priorOwnedBindings === undefined) return priorBindings;
+  for (const prior of input.priorOwnedBindings) {
     if (priorBindings.has(prior.binding)) {
       problems.push(`Prior Durable Object inventory repeats binding "${prior.binding}".`);
       continue;
@@ -123,13 +131,29 @@ export function planOwnedDurableObjects(input: OwnedObjectPlanInput): OwnedObjec
     }
   }
 
-  if (problems.length > 0) return { status: 'invalid', problems: problems.sort() };
+  return priorBindings;
+}
+
+/** Preview only: even a complete input inventory is not authorization to mutate an account. */
+export function planOwnedDurableObjects(input: OwnedObjectPlanInput): OwnedObjectPlan {
+  if (!PROJECT_NAME.test(input.project)) {
+    return {
+      status: 'invalid',
+      problems: ['Invalid project name for a Durable Object owner Worker.'],
+    };
+  }
+
+  const problems: string[] = [];
+  const bindings = checkDeclarations(input, problems);
+  const priorBindings = checkPriorBindings(input, bindings, problems);
+  if (problems.length > 0) {
+    return { status: 'invalid', problems: problems.toSorted(compareBindings) };
+  }
 
   const objects: OwnedObjectPreview[] = [];
   const names = new Set<string>();
-  for (const binding of [...bindings.keys()].sort()) {
-    const declaration = bindings.get(binding);
-    if (declaration === undefined) continue;
+  const sortedBindings = [...bindings].toSorted(([a], [b]) => compareBindings(a, b));
+  for (const [binding, declaration] of sortedBindings) {
     const ownerWorker = ownerName(input.project, binding);
     if (names.has(ownerWorker)) {
       return {
