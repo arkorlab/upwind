@@ -211,6 +211,8 @@ To treat `3` as success, run `pnpm exec upwind deploy --prebuilt || [ $? -eq 3 ]
 
 Do not give pull-request workflows the token: a pull request from a fork must never see it.
 
+For app-owned Durable Objects, a successful dry run can still be **preview only**. It does not verify owner or migration state. If a CI job must reject builds that cannot deploy, also reject JSON plans with `plan.ownedDurableObjects.deploySupported: false`; a successful preview does not make those builds deployable.
+
 :::prompt{title="Add a Cloudflare deploy workflow to this repository" description="Paste into a coding agent in your repository."}
 Add a GitHub Actions workflow that deploys this Upwind app to Cloudflare on every push to the default branch, building without credentials and deploying with them.
 
