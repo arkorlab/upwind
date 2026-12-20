@@ -151,7 +151,6 @@ describe('telemetry', () => {
       const run = harness();
       const telemetry = createTelemetry(run.options);
       telemetry.start('deploy');
-      // Use a name that cannot occur in the event's random UUIDs.
       telemetry.captureException(new Error('could not read /home/alice/acme/upwind.config.ts'));
       run.exit(1);
       const [batch = []] = run.delivered;
