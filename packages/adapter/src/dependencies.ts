@@ -378,12 +378,28 @@ function isAllowedExternal(specifier: string, native = false): boolean {
   );
 }
 
+/**
+ * Built-ins that workerd resolves for ES module `import` but not for CommonJS `require`
+ * (see `loader-hooks.ts`). Allowed only when auditing linked ES modules (`linked-externals.ts`).
+ */
+const LINKED_ESM_BUILTINS: ReadonlySet<string> = new Set(['process']);
+const PROCESS_REQUIRE = /\brequire\(\s*['"](?:node:)?process['"]\s*\)/u;
+
 type AuditMode = 'worker' | 'node-placement' | 'node';
 
-function isAllowedTargetExternal(specifier: string, mode: AuditMode): boolean {
+function isAllowedTargetExternal(
+  specifier: string,
+  mode: AuditMode,
+  allowLinkedEsmBuiltins = false,
+): boolean {
   if (mode === 'node-placement')
     return isAllowedExternal(specifier, true) || isAllowedExternal(specifier);
-  return isAllowedExternal(specifier, mode === 'node');
+  return (
+    isAllowedExternal(specifier, mode === 'node') ||
+    (allowLinkedEsmBuiltins &&
+      isBuiltin(specifier) &&
+      LINKED_ESM_BUILTINS.has(specifier.replace(/^node:/u, '')))
+  );
 }
 
 /**
@@ -553,14 +569,16 @@ function problemsIn(
   source: string,
   bundle: BundleDependencies,
   output: string,
-  mode: AuditMode = 'worker',
+  target: { readonly mode?: AuditMode; readonly linked?: boolean } = {},
 ): string[] {
+  const { mode = 'worker', linked = false } = target;
   const forbidden = mode === 'worker' ? FORBIDDEN_IN_APP : [];
   const problems = forbidden
     .filter(([pattern]) => pattern.test(source) && isForbiddenCode(pattern, bundle))
     .map(([pattern, what]) => `${what} survived bundling (${String(pattern)})`);
+  const allowProcessImport = linked && !PROCESS_REQUIRE.test(source);
   for (const external of bundle.externals) {
-    if (!isAllowedTargetExternal(external, mode)) {
+    if (!isAllowedTargetExternal(external, mode, allowProcessImport)) {
       problems.push(
         `${external} is imported but not known to be provided by the deployment runtime`,
       );
@@ -622,12 +640,14 @@ function auditTarget(
   target: { output: string; mode: AuditMode },
 ): void {
   const { output, mode } = target;
-  const problems = problemsIn(sources.app, dependencies, output, mode);
+  const problems = problemsIn(sources.app, dependencies, output, { mode });
   if (sources.edge !== undefined && dependencies.edge !== undefined) {
-    problems.push(...problemsIn(sources.edge, dependencies.edge, output, mode));
+    problems.push(...problemsIn(sources.edge, dependencies.edge, output, { mode }));
   }
   if (sources.linked !== undefined && dependencies.linked !== undefined) {
-    problems.push(...problemsIn(sources.linked, dependencies.linked, output, mode));
+    problems.push(
+      ...problemsIn(sources.linked, dependencies.linked, output, { mode, linked: true }),
+    );
   }
   if (problems.length > 0) {
     const list = problems.map((problem) => `  - ${problem}`).join('\n');
