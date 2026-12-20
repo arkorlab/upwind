@@ -1,0 +1,194 @@
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { CloudflareApiError } from '../src/deploy/cloudflare/client.ts';
+import {
+  describeDiagnostics,
+  diagnosticsOf,
+  errorIdentifier,
+  recordStage,
+  resetStage,
+} from '../src/diagnostics.ts';
+import { ownVersion } from '../src/manifest.ts';
+import { bundleOf, deployableFunction, projectDir, writeBundle } from './deploy/bundle.ts';
+import { projectWith } from './deploy/project.ts';
+
+/**
+ * `--json`, and the summary a failed run prints: one JSON object on stdout whatever the run came to,
+ * everything else on stderr, and a summary with nothing in it that is the person's own.
+ */
+
+const CLI = path.join(import.meta.dirname, '../src/cli.ts');
+
+/** What the CLI prints when run in `dir`, with no Cloudflare credential in its environment. */
+function run(args: readonly string[]): { status: number | null; stdout: string; stderr: string } {
+  const env: NodeJS.ProcessEnv = { ...process.env, UPWIND_TELEMETRY_DISABLED: '1' };
+  for (const name of Object.keys(env)) {
+    if (name.startsWith('CLOUDFLARE_') || name.startsWith('CF_')) {
+      Reflect.deleteProperty(env, name);
+    }
+  }
+  const result = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** A project with a build `upwind deploy --build-only` left, and the adapter to read its settings. */
+async function builtProject(): Promise<string> {
+  const dir = projectDir();
+  projectWith({ dir, adapterVersion: await ownVersion(), packageName: 'shop' });
+  const bundle = bundleOf(deployableFunction(dir));
+  writeBundle(dir, bundle);
+  writeFileSync(
+    path.join(dir, '.arkor/upwind-deploy.json'),
+    JSON.stringify({ v: 1, deploymentId: bundle.deploymentId, upwind: 'test', builtAt: 'now' }),
+  );
+  return dir;
+}
+
+describe('`upwind deploy --json`', () => {
+  it('prints one JSON object of the plan on stdout, and the plan in words on stderr', async () => {
+    const dir = await builtProject();
+    const result = run(['deploy', dir, '--dry-run', '--prebuilt', '--json']);
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+
+    expect(result.status).toBe(0);
+    expect(parsed).toMatchObject({
+      command: 'deploy',
+      ok: true,
+      exitCode: 0,
+      mode: 'dry-run',
+      stage: 'dry-run',
+      project: 'shop',
+      plan: {
+        accountRead: false,
+        projectWorkers: [
+          'shop-edge',
+          'shop-cache',
+          'shop-cache-read',
+          'shop-prefetch',
+          'shop-agent',
+        ],
+        workers: { create: { estimate: true, first: 6, later: 1 }, projectAtMost: 12 },
+      },
+    });
+    expect(result.stderr).toMatch(/upwind: shop, deployment dpl_/u);
+  });
+
+  it('prints one JSON object on stdout for a run that fails, with the summary in it', async () => {
+    const dir = projectWith({ adapterVersion: await ownVersion(), packageName: 'shop' });
+    const result = run(['deploy', dir, '--json']);
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+
+    expect(result.status).toBe(1);
+    expect(parsed).toMatchObject({
+      command: 'deploy',
+      ok: false,
+      exitCode: 1,
+      stage: 'no-credentials',
+      problems: [expect.stringMatching(/CLOUDFLARE_API_TOKEN is not set/u)],
+      diagnostics: { command: 'deploy', stage: 'no-credentials', error: 'exit-1' },
+    });
+    expect(result.stderr).toMatch(/the deploy stopped before building/u);
+    // The summary names no path of the project's, here or on stderr.
+    expect(JSON.stringify(parsed['diagnostics'])).not.toContain(dir);
+    expect(result.stderr.split('summary of this failure', 2)[1]).not.toContain(dir);
+  });
+
+  it('keeps stdout empty of anything but the result where the run throws', () => {
+    const result = run(['deploy', projectDir(), '--json', '--prebuilt', '--dry-run']);
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+
+    expect(result.status).toBe(1);
+    expect(parsed).toMatchObject({ ok: false, exitCode: 1, command: 'deploy' });
+  });
+});
+
+describe('arguments a command with --json could not use', () => {
+  it('end with one JSON result where --json was given, and with none where it was not', () => {
+    const json = run(['deploy', '--json', '--keep=51']);
+    const plain = run(['deploy', '--keep=51']);
+    const after = run(['deploy', '--keep=51', '--', '--json']);
+
+    expect(json.status).toBe(1);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      command: 'deploy',
+      ok: false,
+      exitCode: 1,
+      error: { message: expect.stringContaining('--keep takes a whole number') as unknown },
+    });
+    expect({ plain: plain.stdout, after: after.stdout }).toStrictEqual({ plain: '', after: '' });
+    expect(run(['build', '--json']).stdout).toBe('');
+  });
+});
+
+describe('a JSON result too long for a pipe', () => {
+  it('is written whole before a run that ends with process.exit ends', () => {
+    // As `preview --check` and `inspect` end: the result, then `process.exit` at once.
+    const output = path.join(import.meta.dirname, '../src/output.ts');
+    const script = [
+      `const { finishJson, setJson, startJsonOutput } = await import(${JSON.stringify(output)});`,
+      "startJsonOutput('preview');",
+      "setJson({ notJudged: Array.from({ length: 4000 }, (_, i) => '/a-long-path/' + i + '/' + 'x'.repeat(40)) });",
+      'await finishJson(0);',
+      'process.exit(0);',
+    ].join('\n');
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(result.stdout) as { notJudged: unknown[] };
+
+    expect(result.stdout.length).toBeGreaterThan(65_536);
+    expect(parsed.notJudged).toHaveLength(4000);
+  });
+});
+
+describe("a failed run's summary", () => {
+  afterEach(() => {
+    resetStage();
+  });
+
+  it('holds versions, the system, the stage, an identifier and the next command alone', () => {
+    recordStage('refused-locally');
+    const error = Object.assign(new Error('/home/alice/shop: token sk_live_123 refused'), {
+      code: 'ENOENT',
+    });
+    const diagnostics = diagnosticsOf({ version: '1.2.3', command: 'deploy', exitCode: 1, error });
+
+    expect(diagnostics).toStrictEqual({
+      upwind: '1.2.3',
+      node: process.versions.node,
+      os: `${process.platform} ${process.arch}`,
+      command: 'deploy',
+      stage: 'refused-locally',
+      error: 'Error:ENOENT',
+      next: 'upwind deploy --dry-run',
+    });
+
+    const printed = describeDiagnostics(diagnostics);
+
+    expect(printed).not.toMatch(/alice|sk_live|\/home/u);
+  });
+
+  it('takes no stage that is not a word of the CLI’s own', () => {
+    recordStage('/home/alice/secret');
+
+    expect(diagnosticsOf({ version: '1', command: 'deploy', exitCode: 3 }).stage).toBe('finished');
+  });
+
+  it('names an API failure by its codes, and an error of no known kind by none of its words', () => {
+    const api = new CloudflareApiError('account 0123abcd is not yours', {
+      status: 403,
+      codes: [10_000],
+    });
+    const unknown = new SyntaxError('x');
+    Object.defineProperty(unknown, 'name', { value: 'MyCompanyInternalError' });
+    const coded = Object.assign(new Error('x'), { code: 'not a code /home' });
+
+    expect(errorIdentifier(api)).toBe('cloudflare-api-10000');
+    expect(errorIdentifier(unknown)).toBe('OtherError');
+    expect(errorIdentifier(coded)).toBe('Error');
+  });
+});

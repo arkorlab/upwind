@@ -78,6 +78,8 @@ const config: KnipConfig = {
         'src/resources/entry.ts',
         'src/websocket-dev.ts',
         'src/deploy/workers/{agent,edge}.ts',
+        // A program the star question's suite runs under a PTY, by path.
+        'test/star/driver.ts',
       ],
       // Imported by `@stayingupwind/local`, which the command's `dist` bundles, and kept out of that
       // bundle for the Public Suffix List it carries: the command installs it instead.

@@ -56,7 +56,7 @@ import { scanPreloadLinks } from '@stayingupwind/host/preloads';
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { type CheckResult, checkStack } from '../src/check.ts';
+import { type CheckProgress, type CheckResult, checkStack } from '../src/check.ts';
 import { jarOf, NO_COOKIE_CHANGES } from '../src/cookie-jar.ts';
 import { documentAnswerAt } from '../src/document-adoption.ts';
 import { expectationOf, fileFailure, fileHeadFailure } from '../src/file-expectations.ts';
@@ -2321,7 +2321,27 @@ describe('what the check makes of the middleware', () => {
         { source: '/api/:path*', sourceRegex: '^/api(?:/(.*))?$' },
       ]);
       const original = JSON.stringify({ bundle: stack.bundle, manifest: stack.manifest });
-      const whole = await checkStack(stack);
+      const told: CheckProgress[] = [];
+      const whole = await checkStack(stack, {
+        progress: (progress) => {
+          told.push(progress);
+        },
+      });
+      const last = told.at(-1);
+
+      // Each part in turn, and the counts as they stood when each request was judged.
+      expect([...new Set(told.map((progress) => progress.phase))]).toStrictEqual([
+        'rules',
+        'routes',
+        'files',
+        'functions',
+      ]);
+      expect([last?.checked, last?.failed, last?.skipped]).toStrictEqual([
+        whole.checked,
+        whole.failures.length,
+        whole.skipped.length,
+      ]);
+
       const shares = await Promise.all(
         [1, 2, 3, 4].map((index) => checkStack(stack, { shard: { index, total: 4 } })),
       );

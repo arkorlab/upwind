@@ -19,6 +19,7 @@ const RELEASES = [
   'next-16-5-0',
   'next-16-5-1',
   'next-16-5-2',
+  'next-16-5-3',
 ];
 const NAMED = /["'`](x-next-[a-z0-9-]+)["'`]/gu;
 const INTERNAL_PREFIX = 'x-next-internal-';

@@ -60,8 +60,8 @@ function routeSource(producer: string): string {
   ].join('\n');
 }
 
-/** The published package a fixture copies: next@16.4.3 or 16.5.0 to 16.5.2, each under its alias. */
-type Published = 'next-16-4-3' | 'next-16-5-0' | 'next-16-5-1' | 'next-16-5-2';
+/** The published package a fixture copies: next@16.4.3 or 16.5.0 to 16.5.3, each under its alias. */
+type Published = 'next-16-4-3' | 'next-16-5-0' | 'next-16-5-1' | 'next-16-5-2' | 'next-16-5-3';
 
 async function fixture(
   directory: string,
@@ -661,7 +661,7 @@ describe('original Node manifest operation proof', () => {
     );
   });
 
-  it.each(['next-16-5-0', 'next-16-5-1', 'next-16-5-2'] as const)(
+  it.each(['next-16-5-0', 'next-16-5-1', 'next-16-5-2', 'next-16-5-3'] as const)(
     'certifies the one compiled manifest function of %s in its own release',
     async (published) => {
       const current = await fixture(directory, undefined, published);
@@ -678,7 +678,7 @@ describe('original Node manifest operation proof', () => {
       expect(() => proof.inspectionCode(current.evaluator, second)).toThrow(
         'extra retained VM operation',
       );
-      // 16.5.0's evaluator, which 16.5.1 and 16.5.2 publish too, performs no runInNewContext, so one
+      // 16.5.0's evaluator, which 16.5.1 to 16.5.3 publish too, performs no runInNewContext, so one
       // is never masked in it.
       expect(
         dynamicNodeClosureRefusal(
@@ -695,6 +695,8 @@ describe('original Node manifest operation proof', () => {
     ['16.5.1 App Router page runtime in a 16.5.0 package', 'next-16-5-0', 'next-16-5-1'],
     ['16.5.1 App Router page runtime in a 16.5.2 package', 'next-16-5-2', 'next-16-5-1'],
     ['16.5.2 App Router page runtime in a 16.5.1 package', 'next-16-5-1', 'next-16-5-2'],
+    ['16.5.2 App Router page runtime in a 16.5.3 package', 'next-16-5-3', 'next-16-5-2'],
+    ['16.5.3 App Router page runtime in a 16.5.2 package', 'next-16-5-2', 'next-16-5-3'],
   ] as const)('refuses a %s', async (_title, published, other) => {
     const current = await fixture(directory, undefined, published);
     const relative = 'dist/compiled/next-server/app-page.runtime.prod.js';

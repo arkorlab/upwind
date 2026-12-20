@@ -27,6 +27,7 @@ const SETTINGS: DeploySettings = {
   checks: ['/'],
   cspNonce: undefined,
   logs: false,
+  bindings: [],
 };
 
 const NO_SECRETS: ReadonlyMap<string, string> = new Map();

@@ -15,6 +15,8 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/ci.yaml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/ci.yaml)
 [![Next.js マトリクス](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/next-matrix.yaml?branch=main&label=Next.js%20matrix&logo=nextdotjs&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/next-matrix.yaml)
 
+<a href="https://www.producthunt.com/products/upwind?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-upwind" target="_blank" rel="noopener noreferrer"><img alt="Upwind - Open-source Next.js runtime for Cloudflare Workers | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364693&amp;theme=light&amp;t=1797762491661"></a>
+
 **[ドキュメント](https://www.stayingupwind.com/ja/docs)** · [クイックスタート](#クイックスタート) · [デプロイ](#デプロイ) · [配信できるもの](#配信できるもの) · [パッケージ](#パッケージ) · [よくある質問](#よくある質問)
 
 [English](README.md) · **日本語**
@@ -41,6 +43,10 @@ Next.js を Vercel にデプロイすると、何もしなくても動きます�
 | `upwind deploy`、またはホストが `.arkor/` を受け取る | `vercel deploy`   | 自分の Cloudflare アカウント、またはバンドルを配信するホストで動くアプリ                                                           |
 
 ページのコードが Upwind から何かを import する必要はありません（ストレージ用の SDK を使う場合を除きます）。やめるときも差分 1 つで元に戻せます。
+
+**デプロイの前に、ビルドを確認しましょう。** `upwind build` のあとに `upwind preview --check` を実行します。ビルドをデプロイ先と同じようにローカルで配信し、プリレンダー済みのすべてのルート、ビルドのすべてのファイル、すべてのアプリの Function、そして `deploy.checks` に書いたパスにリクエストを送ります。デプロイ先と同じように応答しなかったものが 1 つでもあれば、終了コード 1 で終了します。確認するのはルートとファイルが応答するかどうかです。ページの内容、isolate をまたぐキャッシュの無効化、バインディング内のデータは確認しません。→ [ビルドのプレビュー](https://www.stayingupwind.com/ja/docs/deploy/preview)
+
+自分で運用したくない場合は、[Arkor のマネージドホスティングを、自分の arkor.app の URL で試せます →](https://www.arkor.dev/ja/hosting)
 
 <a id="status"></a>
 
@@ -123,11 +129,11 @@ pnpm dev
 ```
 
 ```console
-  upwind 0.6.0 dev
+  upwind 0.7.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
-  ✓ Next.js 16.5.2 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 <http://localhost:3000> を開いて、`app/page.tsx` を編集してみてください。通常の Next.js の開発サーバーと同じように動作します。デプロイ用バンドルを生成するには、次のコマンドを実行してください。
@@ -435,7 +441,7 @@ Rust ハンドラーはリクエスト時に実行されます。Worker はデ�
 
 ### Go Route Handler
 
-Next.js `16.5.2`（`16.5.1`、`16.5.0`、`16.5.0-rc.5` でも検証済み）と Turbopack で `experimental.goRoutes` を有効にし、`app/**/route.go` を追加します（[Next.js の Go Route Handler 仕様][go-route-ref]）。ビルド環境には Go 1.24 以降を用意し、`next build` の前にアプリの Go 依存モジュールを取得してください。[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
+Next.js `16.5.3`（`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.5` でも検証済み）と Turbopack で `experimental.goRoutes` を有効にし、`app/**/route.go` を追加します（[Next.js の Go Route Handler 仕様][go-route-ref]）。ビルド環境には Go 1.24 以降を用意し、`next build` の前にアプリの Go 依存モジュールを取得してください。[アイコン生成のサンプル](examples/next-go/README.ja.md)では、入力した文字から Go が PNG を生成します。レスポンスヘッダーで Go のバージョンと実行対象も確認できます。
 
 アダプターは Adapter API の出力から Go ルートを特定し、`GOOS=js GOARCH=wasm` 向けにコンパイルします。middleware と rewrite の適用後、選択されたハンドラーには転送先の URL とリクエスト本文が `net/http` を通じて届き、`http.Flusher` で処理の途中から応答を送れます。Go の実行状態はリクエストごとに独立します。複数の app Worker にルーティングできるホストでは、Go と JavaScript が混在するアプリの Wasm を専用の Worker に配置し、JavaScript のルートが独立して起動できるようにします。
 
@@ -450,12 +456,13 @@ Next.js `16.5.2`（`16.5.1`、`16.5.0`、`16.5.0-rc.5` でも検証済み）と 
 
 </details>
 
-[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.2/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
+[go-route-ref]: https://github.com/vercel/next.js/blob/v16.5.3/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx
 
 ### Workers で Go Proxy を実行する
 
-Next.js `16.5.2`（`16.5.1`、`16.5.0`、`16.5.0-rc.5`、`16.5.0-rc.6` でも検証済み）で `experimental.goRoutes` を有効にし、
+Next.js `16.5.3`（`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.5`、`16.5.0-rc.6` でも検証済み）で `experimental.goRoutes` を有効にし、
 App Router の `app` と同じ階層に `proxy.go` を置きます。プロジェクト直下と `src` に対応します。
+公開中の 0.6.0 が Go Proxy をビルドできるのは `16.5.1` 以前だけで、`16.5.2` と `16.5.3` には次の Upwind リリースが必要です。
 Turbopack と Go の要件は Go Route Handler と共通です。Proxy 単独でも Go Route Handler と併用しても動作します。
 次の例はアカウントページの応答にヘッダーを付けます。
 
@@ -479,7 +486,7 @@ Next.js 16.5.0 以前では Go SDK のモジュール名が `next/go` のため�
 
 Go は専用 Worker で実行します。パスを指定すると、一致するリクエストだけが Go の起動コストを負担します。
 Adapter API のルーターの既定動作に従い、パスの大文字・小文字は区別しません。上の例は `/ACCOUNT/settings` にも一致します。
-Next.js 16.5.2 の `next start` はパスの大文字・小文字を区別します。
+Next.js 16.5.3 の `next start` はパスの大文字・小文字を区別します。
 matcher を省略するとすべての対象パスで Proxy が動きます。`Has` や `Missing` がある場合は、
 対象パスで小さな JavaScript ハンドラーが条件を評価し、一致時だけ Go を呼びます。
 Go Proxy を使わないアプリには従来の Worker と配信経路を使います。
@@ -496,7 +503,7 @@ Workers は同名のリクエストヘッダーを結合することがありま
 `en-US, en;q=0.9` を指定した場合も該当します。条件に使う Cookie が複数回現れる場合も対象です。Go Route Handler を併用する場合は、
 Proxy がスキップされたときも Go Route Handler でこの検査を行います。対象は全ルートを Workers で
 実行できるアプリです。ネイティブ Node.js コンテナを必要とするルートとの併用はサポートしていません。
-[Next.js の Go Proxy 仕様](https://github.com/vercel/next.js/blob/v16.5.2/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
+[Next.js の Go Proxy 仕様](https://github.com/vercel/next.js/blob/v16.5.3/docs/01-app/03-api-reference/03-file-conventions/proxy-go.mdx)
 ・[Cloudflare Headers](https://developers.cloudflare.com/workers/runtime-apis/headers/)
 
 ### Python Functions
@@ -681,6 +688,10 @@ Next.js が用意した内容をそのまま使っています。このファイ
 
 </details>
 
+## テレメトリー
+
+`upwind` と `create-upwind` は、匿名の利用データを PostHog に送信します。送るのは、どのコマンドが実行されたか、どれだけ時間がかかったか、成功したか、そしてどのようなマシンとプロジェクトで実行されたかで、コードの中身やあなた・プロジェクトを特定できる情報は一切送りません。`upwind telemetry disable`、`UPWIND_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1` のいずれかで無効にできます。`UPWIND_TELEMETRY_DEBUG=1` を付けると、実際に送られる内容を送信せずに表示します。収集する項目の一覧は [docs/telemetry.md](docs/telemetry.md) にあります。
+
 ## コントリビュート
 
 Issue での報告や質問、プルリクエストを歓迎します。途中段階の提案でも構いません。リポジトリーの構成、コーディングスタイル、リリース手順は [CONTRIBUTING.md](CONTRIBUTING.md)（英語）を参照してください。
@@ -691,7 +702,7 @@ Issue での報告や質問、プルリクエストを歓迎します。途中�
 | **午後いっぱい** | エラーメッセージの改善、コードが防ぐ具体的な問題を説明するコメント、ドキュメントの修正など、小さなプルリクエストを歓迎します。                                                                                |
 | **継続的に**     | アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば教えてください。                                                                                                                         |
 
-Node 26（このリポジトリーでは 26.15.0）が必要です。Corepack が、リポジトリーで指定したバージョンの pnpm を取得します。
+Node 26（このリポジトリーでは 26.15.1）が必要です。Corepack が、リポジトリーで指定したバージョンの pnpm を取得します。
 
 ```bash
 npm install -g corepack@latest

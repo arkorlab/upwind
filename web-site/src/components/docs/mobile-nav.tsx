@@ -3,6 +3,8 @@
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useRef } from 'react';
 
+import { track } from '@/lib/analytics/client.ts';
+
 import { buttonClasses } from './button.ts';
 import { Icon } from './icon.tsx';
 
@@ -35,7 +37,10 @@ export function MobileNav({
         type="button"
         aria-label={label}
         aria-haspopup="dialog"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          dialog.current?.showModal();
+          track('docs:mobile_nav_view', {});
+        }}
         className={buttonClasses({ variant: 'ghost', size: 'icon' })}
       >
         <Icon name="menu" className="size-5" />
@@ -51,7 +56,10 @@ export function MobileNav({
         }}
         className="m-0 h-dvh max-h-none w-[min(20rem,85vw)] max-w-none bg-transparent p-0 text-fg backdrop:bg-black/40"
       >
-        <div className="flex h-full flex-col border-r-ui border-line bg-bg">
+        <div
+          data-track-placement="mobile_nav"
+          className="flex h-full flex-col border-r-ui border-line bg-bg"
+        >
           <div className="flex items-center justify-between border-b-ui border-line px-ui-stack py-2">
             <span className="text-ui-label font-semibold">{label}</span>
             <button

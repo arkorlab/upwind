@@ -857,6 +857,31 @@ drivers as they are. A project that uses neither driver gets the same bundle as 
 PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
 app bundle, and as the linked ES modules a Turbopack chunk imports.
 
+## MCP route handlers
+
+On Cloudflare, `@next/mcp` validates tool schemas with the MCP SDK's Workers validator. The SDK's
+server package, `@modelcontextprotocol/server`, picks its JSON Schema validator through a subpath
+it imports by its own name, `@modelcontextprotocol/server/_shims`: the `workerd` export is
+`@cfworker/json-schema`, which interprets a schema, and the `node` export is Ajv, which compiles a
+schema into code that workerd refuses to run ("Code generation from strings disallowed for this
+context"). Bundled for Node.js, as Turbopack bundles the server chunks, the package would carry
+Ajv, and every tool call that validated a schema would answer 500. A Function built for Cloudflare
+takes the Workers validator instead (`mcp-server.ts`):
+
+- **`modifyConfig`** adds `@modelcontextprotocol/server` to `serverExternalPackages`, as it does
+  `postgres`, where the project neither lists it already nor transpiles it. `@next/mcp` stays in
+  the chunks: Turbopack leaves a listed package out wherever it is imported from, `@next/mcp`'s
+  own `require` included, and links it under `.next/node_modules`.
+- **The Function's bundler** — the app bundle's and the linked modules' — resolves
+  `@modelcontextprotocol/server/_shims` to that subpath's `workerd` export, under `require` or
+  `import` as it is asked for. Only that subpath: the rest of the package, Ajv's own subpath
+  (`validators/ajv`) included, and every other package resolve as they did.
+
+`next dev`, the prerendering in `next build`, the `node` target and native Node Functions use the
+package as it is. With `next build --webpack`, Next.js leaves a package out only where the project
+directory resolves the same copy, so where only `@next/mcp` resolves the server package (as pnpm
+installs it), the package is bundled into the chunks with Ajv.
+
 ## Python Functions
 
 A build finds the project's Python Functions as Vercel finds them in a Next.js project
