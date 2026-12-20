@@ -45,12 +45,22 @@ export interface DeployConfig {
   storage?: Record<string, 'd1' | 'kv' | 'r2'> | undefined;
   secrets?: string[] | undefined;
   images?: boolean | undefined;
-  checks?: string[] | undefined;
+  checks?: (string | { path: string; expect: number[] })[] | undefined;
   cspNonce?:
     | { mode?: 'enforce' | 'report-only' | undefined; strictDynamic?: boolean | undefined }
     | undefined;
   logs?: boolean | undefined;
+  bindings?: Record<string, ResourceBinding> | undefined;
 }
+
+/** A resource already on the account that every Function is bound to; a deploy never changes it. */
+type ResourceBinding =
+  | { type: 'hyperdrive'; id: string }
+  | { type: 'service'; service: string; entrypoint?: string | undefined }
+  // eslint-disable-next-line unicorn/no-keyword-prefix -- Cloudflare's and Wrangler's own name for it.
+  | { type: 'durable-object'; className: string; scriptName: string }
+  | { type: 'secrets-store-secret'; storeId: string; secretName: string }
+  | { type: 'images' };
 
 /** Read the project's configuration, or the empty one when it wrote none. */
 export declare function readProjectConfig(
