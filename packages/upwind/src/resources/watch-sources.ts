@@ -40,11 +40,16 @@ export function watchDependencies(
   versions: Map<string, string>,
 ): void {
   let directory = path.resolve(projectDir);
+  let foundPnpmWorkspace = false;
   do {
+    const pnpmWorkspace =
+      !foundPnpmWorkspace && existsSync(path.join(directory, 'pnpm-workspace.yaml'));
+    // Record the boundary even when the project or its manifest already qualifies this directory.
+    if (pnpmWorkspace) foundPnpmWorkspace = true;
     if (
       directory === path.resolve(projectDir) ||
       existsSync(path.join(directory, PACKAGE_MANIFEST)) ||
-      existsSync(path.join(directory, 'pnpm-workspace.yaml'))
+      pnpmWorkspace
     )
       for (const name of DEPENDENCY_FILES)
         watchFile(path.join(directory, name), watchedFiles, versions);

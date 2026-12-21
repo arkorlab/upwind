@@ -51,4 +51,56 @@ describe('workspace dependency watches', () => {
 
     expect(changed()).toBe(true);
   });
+
+  it.each([
+    { rootManifest: 'absent', manifests: [], project: 'apps/shop' },
+    { rootManifest: 'present', manifests: ['package.json'], project: 'apps/shop' },
+    { rootManifest: 'in the project directory', manifests: [], project: '.' },
+  ])(
+    'uses the nearest workspace with its root manifest $rootManifest',
+    async ({ manifests, project }) => {
+      const ancestor = path.join(dir, 'ancestor');
+      const outer = path.join(ancestor, 'outer');
+      const inner = path.join(outer, 'inner');
+      const app = path.join(inner, project);
+      await mkdir(app, { recursive: true });
+      const ancestorManifest = path.join(ancestor, 'package.json');
+      await writeFile(ancestorManifest, '{}');
+      await writeFile(path.join(outer, 'pnpm-workspace.yaml'), 'packages:\n  - other/*\n');
+      await writeFile(path.join(inner, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+      const outerLockfile = path.join(outer, 'pnpm-lock.yaml');
+      const innerLockfile = path.join(inner, 'pnpm-lock.yaml');
+      await writeFile(outerLockfile, 'lockfileVersion: 9\n');
+      await writeFile(innerLockfile, 'lockfileVersion: 9\n');
+      await writeFile(path.join(app, 'package.json'), '{}');
+      await Promise.all(manifests.map((name) => writeFile(path.join(inner, name), '{}')));
+      const watched = new Set<string>();
+      const versions = new Map<string, string>();
+      watchDependencies(app, watched, versions);
+      const changed = sourceChanges(versions);
+
+      expect(watched.has(innerLockfile)).toBe(true);
+      expect(watched.has(outerLockfile)).toBe(false);
+      expect(watched.has(path.join(app, 'package.json'))).toBe(true);
+      expect(watched.has(path.join(app, 'pnpm-lock.yaml'))).toBe(true);
+      expect(watched.has(ancestorManifest)).toBe(true);
+      expect(watched.has(path.join(ancestor, 'pnpm-lock.yaml'))).toBe(true);
+      expect(changed()).toBe(false);
+
+      await writeFile(outerLockfile, 'lockfileVersion: 9\nimporters: {}\n');
+
+      expect(changed()).toBe(false);
+
+      await writeFile(innerLockfile, 'lockfileVersion: 9\nimporters: {}\n');
+
+      expect(changed()).toBe(true);
+
+      // Crossing a workspace boundary must not discard manifest-based ancestor watches.
+      const freshVersions = new Map<string, string>();
+      watchDependencies(app, new Set<string>(), freshVersions);
+      await writeFile(ancestorManifest, '{"dependencies": {"example": "1.0.0"}}');
+
+      expect(sourceChanges(freshVersions)()).toBe(true);
+    },
+  );
 });
