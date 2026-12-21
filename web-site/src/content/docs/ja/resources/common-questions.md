@@ -1,6 +1,6 @@
 ---
 title: その他のよくある質問
-description: OpenNext や vinext との違い、移行後にアプリを確認する方法、無効化がほかの isolate に届くか、Windows、Bun、1 つの Worker に収まらない大きなアプリについてお答えします。
+description: OpenNext や vinext との違い、移行後の確認方法、`next/image` と Cloudflare Images の無料枠、無効化がほかの isolate に届くか、Windows、Bun、1 つの Worker に収まらない大きなアプリについてお答えします。
 ---
 
 Upwind の公開後に寄せられた質問にお答えします。アカウント、`next dev` と `next build`、start スクリプトがない理由、ローカルデータ、対応バージョンなど、使い始めによくある質問は[よくある質問](/docs/resources/faq)をご覧ください。
@@ -12,6 +12,24 @@ Upwind は Next.js 公式の Adapter API に接続し、いつもの `next build
 ## 移行後もアプリが動くことはどう確認しますか？
 
 `upwind build` を実行してから `upwind preview --check` を実行してください。ビルドしたスタックを手元で起動し、プリレンダリングしたすべてのルート、ビルドのすべてのファイル、すべてのアプリ用 Function に加えて `deploy.checks` のパスにリクエストします。失敗したものを表示し、デプロイ時と同じように応答しなかったものが 1 つでもあれば終了コード 1 で終了します。ローカルのプレビューではストレージが空で、前段に Cloudflare のエッジもありません。そのため、キャッシュするルート、ミドルウェアの背後にあるルート、ストレージを読み取る処理は、実際のデプロイでも確認してください。Workflow SDK を使うビルドや、独自の Durable Object を持つビルドなど、まだプレビューできないビルドもあります。[ビルドをプレビューする](/docs/deploy/preview#troubleshooting)をご覧ください。
+
+## Cloudflare Workers でも `next/image` を使えますか？
+
+はい。`<Image>` コンポーネントと Next.js 標準のローダーをそのまま使えます。`upwind deploy` の初期設定では元画像を配信します。リサイズや形式変換を有効にするには、`upwind.config.ts` の `deploy` に `images: true` を追加して再デプロイしてください。Upwind がエッジの Worker に Cloudflare Images をバインドします。
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: { images: true },
+};
+```
+
+### Cloudflare Images Free の上限に達するとどうなりますか？
+
+たとえば、月間 5,000 件のユニーク変換を使い切ったあとも、キャッシュに残っている幅 640 px の商品写真は引き続き配信されます。同じ写真を幅 1200 px で初めてリクエストすると、Cloudflare は変換を拒否し、エラー `9422` を返します。Free では超過料金はかかりません。
+
+Cloudflare が変換を拒否すると、Upwind は元画像をもう一度取得します。取得と検証に成功すれば、商品ページには元の写真が表示されます。画像が大きい場合は読み込みに時間がかかります。元画像が削除されている場合などは、表示できないことがあります。
+
+Images Paid では、プランに含まれる件数を超えた分に料金がかかります。詳しくは [Cloudflare Images の料金](https://developers.cloudflare.com/images/pricing/)をご覧ください。
 
 ## 無効化はほかの isolate にも届きますか？
 
