@@ -301,4 +301,117 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
       '`esbuild: true` and `workerd: false`',
     );
   });
+
+  it('keeps reading build answers after plain scalars, package globs, quoted hashes, and block scalars', async () => {
+    const bracketPath = [
+      'virtualStoreDir: node_modules/.pnpm[cache',
+      'allowBuilds:',
+      '  esbuild: true',
+      '  workerd: false',
+      '',
+    ].join('\n');
+    const apostropheGlob = [
+      'packages:',
+      "  - apps/{team's-web,docs}",
+      'allowBuilds:',
+      '  esbuild: true',
+      '  workerd: false',
+      '',
+    ].join('\n');
+    const quotedHash = [
+      'packages: ["apps/my #app"]',
+      'allowBuilds:',
+      '  esbuild: true',
+      '  workerd: false',
+      '',
+    ].join('\n');
+    const blockScalar = [
+      'notes: |',
+      '  [todo',
+      'allowBuilds:',
+      '  esbuild: true',
+      '  workerd: false',
+      '',
+    ].join('\n');
+
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': bracketPath }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': apostropheGlob }),
+    ).resolves.toBeUndefined();
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': quotedHash })).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': blockScalar }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('preserves quoting and scalar continuations inside flow and block YAML', async () => {
+    const quotedBracketInFlow = [
+      '--- {',
+      '  catalogs: {',
+      '    note: "first',
+      '      ]]end",',
+      '    dangerouslyAllowAllBuilds: true',
+      '  }',
+      '}',
+      '',
+    ].join('\n');
+    const bracketContinuation = 'dangerouslyAllowAllBuilds: true\n  [story]\n';
+    const bracketContinuationBeforeKey =
+      'dangerouslyAllowAllBuilds: true\n  [story]\npackages: []\n';
+
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': quotedBracketInFlow }),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': bracketContinuation }),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': bracketContinuationBeforeKey }),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+  });
+
+  it('accepts multiline root flow mappings, wrapped allowBuilds flow maps, and document properties on ---', async () => {
+    const rootFlowAllowBuilds = [
+      '--- {',
+      '  packages: [],',
+      '  allowBuilds: { esbuild: true, workerd: false }',
+      '}',
+      '',
+    ].join('\n');
+    const rootFlowAll = [
+      '--- {',
+      '  packages: [],',
+      '  dangerouslyAllowAllBuilds: true',
+      '}',
+      '',
+    ].join('\n');
+    const wrappedAllowBuildsFlow = [
+      'allowBuilds:',
+      '  {',
+      '    esbuild: true,',
+      '    workerd: false',
+      '  }',
+      '',
+    ].join('\n');
+    const taggedDocStart = '--- !!map\n  dangerouslyAllowAllBuilds: true\n';
+    const anchoredDocStart = '--- &root\n  allowBuilds:\n    esbuild: true\n    workerd: false\n';
+
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': rootFlowAllowBuilds }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': rootFlowAll }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': wrappedAllowBuildsFlow }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': taggedDocStart }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': anchoredDocStart }),
+    ).resolves.toBeUndefined();
+  });
 });
