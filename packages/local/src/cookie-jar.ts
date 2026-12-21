@@ -536,7 +536,9 @@ export function domainsAbove(url: URL): readonly string[] {
  * path, and those before under the document's own path and those above it.
  */
 /** Parse a navigation's `Cookie` header trimming only ASCII SP and HTAB, as a browser sends it. */
-export function sentPairs(sent: string | undefined): readonly { readonly name: string; readonly value: string }[] {
+export function sentPairs(
+  sent: string | undefined,
+): readonly { readonly name: string; readonly value: string }[] {
   if (sent === undefined || trimWsp(sent) === '') return [];
   const pairs: { readonly name: string; readonly value: string }[] = [];
   for (const part of sent.split(';')) {
