@@ -91,11 +91,12 @@ const SERVER_ERROR = 500;
  * A `503` with `retry-after` is a refusal that says when to come back: the host is being deployed
  * itself, say, which is minutes, not the seconds a `5xx` without one is given. A full run is hours
  * long, so it can meet one, and each fixture that gave up in it was a failure of this tool's making,
- * a whole suite at a time. The wait is the host's own, held to a sane length, and made as often as a
- * pause of ten minutes takes; the suite's hook (`until`) ends it sooner where its time runs out.
+ * a whole suite at a time. Each wait is the host's own, held to a sane length, and they are bounded by
+ * the time they take together, however short each is; the suite's hook (`until`) ends them sooner
+ * where its time runs out.
  */
 const UNAVAILABLE = 503;
-const PAUSE_ATTEMPTS = 11;
+const PAUSE_TOTAL_MS = 600_000;
 const SECOND_MS = 1000;
 const PAUSE_MIN_WAIT_MS = SECOND_MS;
 const PAUSE_MAX_WAIT_MS = 60_000;
@@ -183,7 +184,7 @@ function isNetworkFailure(error: unknown): boolean {
   );
 }
 
-/** How long a refusal says to wait before it is asked again, where it says so (`PAUSE_ATTEMPTS`). */
+/** How long a refusal says to wait before it is asked again, where it says so (`PAUSE_TOTAL_MS`). */
 function pauseOf(error: unknown): number | undefined {
   return error instanceof ApiError ? error.retryAfterMs : undefined;
 }
@@ -206,10 +207,31 @@ interface Retries {
   readonly first: number;
   readonly max: number;
   readonly retry: (error: unknown) => boolean;
-  /** How long to wait after this one, where it says so itself; the growing wait otherwise. */
-  readonly waitOf?: (error: unknown) => number | undefined;
   /** Where the caller stops waiting: nothing is tried again, nor waited for, past it. */
   readonly until: AbortSignal | undefined;
+}
+
+/** Waits `ms` past `error`: cut off at the end of the caller's wait, `error` is the failure. */
+async function waitPast(error: unknown, ms: number, until: AbortSignal | undefined): Promise<void> {
+  try {
+    await sleepFor(ms, undefined, { signal: until });
+  } catch {
+    throw error;
+  }
+}
+
+/** `call`, asked again while the host says to come back later (`PAUSE_TOTAL_MS`). */
+async function waitingOut<T>(call: () => Promise<T>, until: AbortSignal | undefined): Promise<T> {
+  const end = Date.now() + PAUSE_TOTAL_MS;
+  for (;;) {
+    try {
+      return await call();
+    } catch (error) {
+      const wait = pauseOf(error);
+      if (wait === undefined || until?.aborted === true || Date.now() + wait > end) throw error;
+      await waitPast(error, wait, until);
+    }
+  }
 }
 
 async function retrying<T>(call: () => Promise<T>, options: Retries): Promise<T> {
@@ -221,12 +243,7 @@ async function retrying<T>(call: () => Promise<T>, options: Retries): Promise<T>
       if (options.until?.aborted === true || !options.retry(error)) {
         throw error;
       }
-      try {
-        await sleepFor(options.waitOf?.(error) ?? wait, undefined, { signal: options.until });
-      } catch {
-        // Cut off at the end of the caller's wait (`until`): what it was waiting out is the failure.
-        throw error;
-      }
+      await waitPast(error, wait, options.until);
       wait = Math.min(wait * 2, options.max);
     }
   }
@@ -352,14 +369,7 @@ export function createClient(config: Config, until?: AbortSignal): Client {
     // Innermost first: a call that never arrived has not used the API's patience at all, a `5xx` has
     // used none of its window either, a rate limit wants a longer wait than both, and a host that
     // takes nothing for now the longest — so each is the budget the ones before it spend inside.
-    return retrying(admitted, {
-      attempts: PAUSE_ATTEMPTS,
-      first: PAUSE_MAX_WAIT_MS,
-      max: PAUSE_MAX_WAIT_MS,
-      retry: (error) => pauseOf(error) !== undefined,
-      waitOf: pauseOf,
-      until,
-    });
+    return waitingOut(admitted, until);
   }
 
   const project = `/v1/projects/${config.projectId}`;

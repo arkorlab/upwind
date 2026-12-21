@@ -92,6 +92,21 @@ describe('a host that takes no deployment for now', () => {
     expect(fetch).toHaveBeenCalledTimes(6);
   });
 
+  it('is asked for ten minutes, however short each wait it gives, and then given up on', async () => {
+    vi.useFakeTimers();
+    const fetch = answering(601, '1').mockResolvedValue(answer(FINALIZED, 200));
+    vi.stubGlobal('fetch', fetch);
+    const refused = refusal(createClient(config).finalize('dpl_test'));
+    await vi.advanceTimersByTimeAsync(599_999);
+
+    expect(fetch).toHaveBeenCalledTimes(600);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(refused).resolves.toMatchObject({ status: 503, code: 'deploys_paused' });
+    expect(fetch).toHaveBeenCalledTimes(601);
+  });
+
   it('is given up on at the end of the suite’s hook, saying what it was waiting for', async () => {
     vi.useFakeTimers();
     const fetch = answering(3, '60');
