@@ -61,6 +61,18 @@ export class CloudflareApiError extends Error {
   }
 }
 
+/**
+ * A request that was never made: the credentials gave no token for it, as a login whose token
+ * expired and could not be renewed gives none (`login.ts`). Nothing reached Cloudflare, so whatever
+ * the request would have changed is as it was.
+ */
+export class TokenUnavailableError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'TokenUnavailableError';
+  }
+}
+
 /** The page a listed answer was, as Cloudflare numbers it. */
 export interface ResultInfo {
   readonly page?: number | undefined;
@@ -87,7 +99,8 @@ export interface RequestOptions {
 }
 
 export interface CloudflareClientOptions {
-  readonly apiToken: string;
+  /** The token, or what gives one before each attempt: a login's is renewed as it expires. */
+  readonly apiToken: string | (() => Promise<string>);
   readonly fetch?: typeof fetch | undefined;
   readonly baseUrl?: string | undefined;
   /** What a retry waits with; a test makes it instant. */
@@ -188,6 +201,22 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
   const send = options.fetch ?? fetch;
   const sleep = options.sleep ?? waitFor;
   const random = options.random ?? Math.random;
+  const { apiToken } = options;
+
+  /** The token for an attempt about to be made; a failure to give one is a request not made. */
+  async function tokenFor(method: string, path: string): Promise<string> {
+    if (typeof apiToken === 'string') {
+      return apiToken;
+    }
+    try {
+      return await apiToken();
+    } catch (error) {
+      throw new TokenUnavailableError(
+        `${method} ${path} was not sent: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+  }
 
   /**
    * How long to wait before the next attempt: as long as Cloudflare asked, and a little longer, or a
@@ -213,7 +242,7 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
     const repeatable = request.repeatable ?? (method === 'GET' || method === 'HEAD');
     for (let attempt = 1; ; attempt += 1) {
       const headers = new Headers(request.headers);
-      headers.set('authorization', `Bearer ${options.apiToken}`);
+      headers.set('authorization', `Bearer ${await tokenFor(method, path)}`);
       if (type !== undefined) {
         headers.set('content-type', type);
       }

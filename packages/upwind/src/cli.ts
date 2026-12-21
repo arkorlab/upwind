@@ -12,6 +12,7 @@ import type { DevRequest } from './args.ts';
 import type { BuildRequest } from './build/args.ts';
 import type { Answer } from './command-args.ts';
 import { commandOf } from './commands.ts';
+import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
 import { describeDiagnostics, diagnosticsOf } from './diagnostics.ts';
 import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
@@ -230,12 +231,34 @@ async function inspect(rest: readonly string[]): Promise<void> {
 }
 
 /**
+ * The credentials of a command that reaches the account: `CLOUDFLARE_API_TOKEN` where the
+ * environment held one, and a login of `cf` or Wrangler where it did not (`deploy/login.ts`). Read
+ * once the arguments name the project, whose directory can select a CLI's profile, and before
+ * anything of the project's runs. Nothing where there are none.
+ */
+async function credentialsFor(
+  taken: EnvironmentCredentials,
+  projectDir: string,
+): Promise<CloudflareCredentials | undefined> {
+  if (taken.apiToken !== undefined) {
+    return { apiToken: taken.apiToken, accountId: taken.accountId };
+  }
+  const { describeLogin, loginCredentials } = await import('./deploy/login.ts');
+  const credentials = await loginCredentials({ cwd: projectDir, accountId: taken.accountId });
+  if (credentials?.login !== undefined) {
+    console.error(`upwind: reaching the account with ${describeLogin(credentials.login)}`);
+  }
+  return credentials;
+}
+
+/**
  * `upwind deploy`. The credentials come out of the environment first, before anything of the
- * project's runs — its configuration and its build both do (`deploy/credentials.ts`).
+ * project's runs — its configuration and its build both do (`deploy/credentials.ts`). A build for a
+ * later deploy reaches no account, so it looks for no login.
  */
 async function deploy(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDeployRequest } = await import('./deploy/args.ts');
   const request = await orFail('deploy', () => parseDeployRequest(rest), rest);
   if (request.answer !== undefined) {
@@ -246,6 +269,10 @@ async function deploy(rest: readonly string[]): Promise<void> {
   if (options.json === true) {
     startJsonOutput('deploy');
   }
+  const credentials =
+    options.buildOnly && taken.apiToken === undefined
+      ? undefined
+      : await credentialsFor(taken, options.projectDir);
   noteProject(options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -304,8 +331,8 @@ async function deploy(rest: readonly string[]): Promise<void> {
 
 /** `upwind deployments`, with the credentials taken out of the environment as `deploy` takes them. */
 async function deployments(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDeploymentsRequest } = await import('./deploy/args.ts');
   const request = await orFail('deployments', () => parseDeploymentsRequest(rest), rest);
   if (request.answer !== undefined) {
@@ -315,6 +342,7 @@ async function deployments(rest: readonly string[]): Promise<void> {
   if (request.options.json === true) {
     startJsonOutput('deployments');
   }
+  const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({ has_credentials: credentials !== undefined });
   const { runDeployments } = await import('./deploy/deployments.ts');
@@ -323,14 +351,15 @@ async function deployments(rest: readonly string[]): Promise<void> {
 
 /** `upwind rollback`, with the credentials taken out of the environment as `deploy` takes them. */
 async function rollback(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseRollbackRequest } = await import('./deploy/args.ts');
   const request = await orFail('rollback', () => parseRollbackRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'rollback');
     return;
   }
+  const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -343,14 +372,15 @@ async function rollback(rest: readonly string[]): Promise<void> {
 
 /** `upwind destroy`, with the credentials taken out of the environment as `deploy` takes them. */
 async function destroy(rest: readonly string[]): Promise<void> {
-  const { takeCredentials } = await import('./deploy/credentials.ts');
-  const credentials = takeCredentials();
+  const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
+  const taken = takeEnvironmentCredentials();
   const { parseDestroyRequest } = await import('./deploy/args.ts');
   const request = await orFail('destroy', () => parseDestroyRequest(rest), rest);
   if (request.answer !== undefined) {
     await answer(request.answer, 'destroy');
     return;
   }
+  const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({
     has_credentials: credentials !== undefined,
