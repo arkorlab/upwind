@@ -45,8 +45,14 @@ export function patchesPlugin(
       // Tested against the id with `/` separators, whatever the platform's; so are the targets.
       filter: { id: enabled.map((patch) => patch.target) },
       async handler(id) {
+        // The handler is given the id as the platform writes it, `\`-separated on Windows. Held to
+        // the targets as it is, no target naming a directory matched there: the file passed the
+        // filter above, and was then loaded unpatched. `matchesFile` and `apply` still read the
+        // id as it is, since they hand it to `node:path` and `node:fs`.
+        const target = slashed(id);
         const matching = enabled.filter(
-          (candidate) => candidate.target.test(id) && (candidate.matchesFile?.(id, ctx) ?? true),
+          (candidate) =>
+            candidate.target.test(target) && (candidate.matchesFile?.(id, ctx) ?? true),
         );
         if (matching.length === 0) {
           return null;
@@ -66,6 +72,14 @@ export function patchesPlugin(
       },
     },
   };
+}
+
+/**
+ * A module id as a patch's `target` reads it: with `/` separators, as `Patch.target` says. On
+ * Windows a `\` in an id is the separator of the machine that built it, never part of a name.
+ */
+function slashed(id: string): string {
+  return id.replaceAll('\\', '/');
 }
 
 /** The id a stubbed module is bundled under; what the dependency record lists it as. */
