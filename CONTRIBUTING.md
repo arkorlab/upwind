@@ -114,9 +114,14 @@ wrote.
 `@stayingupwind/auth` are read through the `dist` they are built into rather than through their
 sources, since an application's own bundler reads them and neither can therefore name `src` in
 `exports`. A sibling that imports one of them resolves it to declarations that do not exist until
-`build` has run, so everything type-aware comes after it — and `pnpm -r` builds in dependency order,
-which is also what proves that order is right. `pnpm lint` is type-aware over the whole workspace and
-wants more than Node's default heap; CI gives it 8 GB
+`build` has run, so everything type-aware comes after it — and `pnpm -r` builds in dependency order.
+Only packages that write artifacts have a `build` script. Keep `tsc --noEmit` checks in `typecheck`
+so that each runs once. With the declarations in place, these checks are independent. The root
+`typecheck` uses `--no-sort` to run them in any order within pnpm's normal concurrency limit.
+To check just the core package, run `pnpm --filter @stayingupwind/core typecheck`.
+
+`pnpm lint` is type-aware over the whole workspace and wants more than Node's default heap.
+CI gives it 8 GB
 (`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
 
 With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`

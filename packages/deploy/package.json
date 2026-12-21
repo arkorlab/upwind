@@ -31,7 +31,6 @@
     "./pack-readers": "./src/pack-readers.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
