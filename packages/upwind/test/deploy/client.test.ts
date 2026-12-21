@@ -177,4 +177,28 @@ describe('the Cloudflare client', () => {
     );
     expect(fake.requests).toStrictEqual([]);
   });
+
+  it('says what the attempt it sent came to where no token is given for the next', async () => {
+    const fake = fakeCloudflare();
+    fake.fail({ path: /\/workers\/subdomain$/u }, 503);
+    const tokens = ['token-1'];
+    const client = createCloudflareClient({
+      apiToken: () => {
+        const token = tokens.shift();
+        return token === undefined
+          ? Promise.reject(new Error('the cf login has expired'))
+          : Promise.resolve(token);
+      },
+      fetch: fake.fetch,
+      sleep: () => Promise.resolve(),
+    });
+    const refused = client.request('GET', '/accounts/account-1/workers/subdomain');
+
+    await expect(refused).rejects.not.toBeInstanceOf(TokenUnavailableError);
+    await expect(refused).rejects.toMatchObject({ status: 503 });
+    await expect(refused).rejects.toThrow(
+      'GET /accounts/account-1/workers/subdomain could not be made again after Cloudflare answered 503: the cf login has expired',
+    );
+    expect(fake.requests).toHaveLength(1);
+  });
 });
