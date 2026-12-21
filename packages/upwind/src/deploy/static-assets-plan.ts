@@ -59,7 +59,11 @@ function actionProblems(input: unknown): readonly string[] {
     : [];
 }
 
-export function staticAssetsPlan(bundle: DeploymentBundle, actions: unknown): readonly string[] {
+export function staticAssetsPlan(
+  bundle: DeploymentBundle,
+  actions: unknown,
+  prerenderManifest?: unknown,
+): readonly string[] {
   const problems = [...runtimeProblems(bundle), ...actionProblems(actions)];
   const isr = bundle.prerenders.find((page) => typeof page.initialRevalidate === 'number');
   if (isr !== undefined) problems.push(`ISR requires a runtime for ${isr.route}`);
@@ -68,14 +72,35 @@ export function staticAssetsPlan(bundle: DeploymentBundle, actions: unknown): re
   );
   const payloads = routePayloads(bundle, SERVE_COMPLETE);
   const withPayload = new Set(payloads.map(({ document }) => document.id));
-  const pages = new Set(docs.filter((doc) => withPayload.has(doc.id)).map((doc) => doc.route));
+  const pages = new Map(
+    docs.filter((doc) => withPayload.has(doc.id)).map((doc) => [doc.pathname, doc]),
+  );
+  const manifest = record(prerenderManifest);
+  const dynamicRoutes = record(manifest?.['dynamicRoutes']);
+  const generated = new Map<string, string[]>();
+  const routes = record(manifest?.['routes']);
+  if (routes !== undefined) {
+    for (const [pathname, value] of Object.entries(routes)) {
+      const source = record(value)?.['srcRoute'];
+      if (typeof source !== 'string') continue;
+      const paths = generated.get(source) ?? [];
+      paths.push(pathname);
+      generated.set(source, paths);
+    }
+  }
+  const completeRoute = (route: string): boolean => {
+    if (!route.includes('[')) return pages.get(route)?.route === route;
+    const paths = generated.get(route) ?? [];
+    return (
+      record(dynamicRoutes?.[route])?.['fallback'] === false &&
+      paths.length > 0 &&
+      paths.every((pathname) => pages.get(pathname)?.route === route)
+    );
+  };
   for (const entry of bundle.entrypoints) {
     if (entry.kind !== 'app-page') {
       problems.push(`only App Router pages are supported: ${entry.pathname}`);
-    } else if (
-      !INTERNAL_PAGES.has(entry.pathname) &&
-      (entry.pathname.includes('[') || !pages.has(entry.pathname))
-    ) {
+    } else if (!INTERNAL_PAGES.has(entry.pathname) && !completeRoute(entry.pathname)) {
       problems.push(`no complete static page and client payload found for ${entry.pathname}`);
     }
   }
@@ -133,7 +158,10 @@ export async function buildStaticAssetsPlan(projectDir: string): Promise<{
   const routing: unknown = JSON.parse(
     await readFile(path.join(distDir, 'routes-manifest.json'), 'utf8'),
   );
-  const problems = staticAssetsPlan(bundle, actions);
+  const prerenderManifest: unknown = JSON.parse(
+    await readFile(path.join(distDir, 'prerender-manifest.json'), 'utf8'),
+  );
+  const problems = staticAssetsPlan(bundle, actions, prerenderManifest);
   return {
     bundle,
     bundleDir,

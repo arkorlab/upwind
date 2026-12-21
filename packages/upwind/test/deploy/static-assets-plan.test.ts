@@ -57,6 +57,43 @@ describe('static assets plan', () => {
     );
   });
 
+  it('accepts only complete build-time paths of a route without runtime fallback', () => {
+    const bundle = fixture();
+    const route = '/blog/[slug]';
+    const pathname = '/blog/hello';
+    bundle.entrypoints.push({ id: 'blog', kind: 'app-page', pathname: route });
+    bundle.prerenders.push(
+      { ...page(pathname, 'text/html'), route, parentOutputId: 'blog', parentFallbackMode: false },
+      {
+        ...page(`${pathname}.rsc`, 'text/x-component'),
+        route,
+        parentOutputId: 'blog',
+        parentFallbackMode: false,
+      },
+    );
+    const manifest = {
+      dynamicRoutes: { [route]: { fallback: false } },
+      routes: { [pathname]: { srcRoute: route } },
+    };
+
+    expect(staticAssetsPlan(bundle, NO_ACTIONS, manifest)).toStrictEqual([]);
+
+    const error = `no complete static page and client payload found for ${route}`;
+
+    expect(
+      staticAssetsPlan(bundle, NO_ACTIONS, {
+        ...manifest,
+        dynamicRoutes: { [route]: { fallback: null } },
+      }),
+    ).toContain(error);
+    expect(
+      staticAssetsPlan(bundle, NO_ACTIONS, {
+        ...manifest,
+        routes: { ...manifest.routes, '/blog/missing': { srcRoute: route } },
+      }),
+    ).toContain(error);
+  });
+
   it('refuses a route that needs on-demand rendering', () => {
     const bundle = fixture();
     bundle.entrypoints.push({ id: 'blog', kind: 'app-page', pathname: '/blog/[slug]' });
