@@ -310,9 +310,9 @@ const upwindConfigSchema = projectConfigSchema
  * ASCII, at most 512 characters), that each schedule can be run, that there are no more than
  * `MAX_CRONS_PER_PROJECT` jobs and no path twice on one schedule, and that a budget is positive.
  *
- * It resolves only where this package resolves to its TypeScript sources, as in a workspace. The
- * published adapter entry has no declarations for this type. The generic `project-config`
- * subpath declares its file reader API separately, without the adapter's configuration schema.
+ * The published main entry carries a standalone copy of this type (`types/index.d.ts`), which
+ * `test/published-types.ts` holds to this one. The generic `project-config` subpath declares its
+ * file reader API separately, without the adapter's configuration schema.
  */
 export type UpwindConfig = z.input<typeof upwindConfigSchema>;
 
