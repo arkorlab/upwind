@@ -75,6 +75,8 @@ const config: KnipConfig = {
         'src/deploy/workers/{agent,edge}.ts',
         // A program the star question's suite runs under a PTY, by path.
         'test/star/driver.ts',
+        // Runs separately with Node's test runner to exercise the local Workerd fixture.
+        'test/deploy/owned-object-review/retained-owner.check.mjs',
       ],
       // Imported by `@stayingupwind/local`, which the command's `dist` bundles, and kept out of that
       // bundle for the Public Suffix List it carries: the command installs it instead.
