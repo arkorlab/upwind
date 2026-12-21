@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { parse as parseYaml } from 'yaml';
+import { isMap, isNode, isScalar, parseDocument } from 'yaml';
 
 import { readProjectFile } from './files.ts';
 import type { ProjectFacts } from './project.ts';
@@ -21,23 +21,12 @@ const ANSWERS: readonly (readonly [string, boolean])[] = [
 ];
 
 const FILE = 'pnpm-workspace.yaml';
-/** Bound YAML alias expansion when reading an untrusted checkout's `pnpm-workspace.yaml`. */
+/** Bound YAML alias expansion when converting build-setting nodes from an untrusted checkout. */
 const MAX_ALIAS_COUNT = 25;
 
-/** Parse `pnpm-workspace.yaml` into a `Map` (avoiding prototype-key issues), or nothing if unreadable. */
-function readWorkspaceMap(yaml: string): Map<unknown, unknown> | undefined {
-  try {
-    const parsed: unknown = parseYaml(yaml, {
-      logLevel: 'silent',
-      mapAsMap: true,
-      maxAliasCount: MAX_ALIAS_COUNT,
-      uniqueKeys: false,
-    });
-    return parsed instanceof Map ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
+type WorkspaceBuilds =
+  | { readonly kind: 'ok'; readonly allowAll: boolean; readonly answered: Set<string> }
+  | { readonly kind: 'invalid' };
 
 /** Record package names from `allowBuilds` where each entry holds a boolean or string decision. */
 function addAllowBuilds(allowBuilds: unknown, names: Set<string>): void {
@@ -51,29 +40,67 @@ function addAllowBuilds(allowBuilds: unknown, names: Set<string>): void {
   }
 }
 
-/** Record package names from pnpm 10's `*BuiltDependencies` lists. */
-function addBuiltLists(workspace: Map<unknown, unknown>, names: Set<string>): void {
-  for (const [key, value] of workspace) {
-    if (typeof key !== 'string' || !key.endsWith('BuiltDependencies') || !Array.isArray(value)) {
-      continue;
-    }
-    for (const item of value) {
-      if (typeof item === 'string') {
-        names.add(item);
-      }
+/** Record package names from one pnpm 10 `*BuiltDependencies` list. */
+function addBuiltList(list: unknown, names: Set<string>): void {
+  if (!Array.isArray(list)) {
+    return;
+  }
+  for (const item of list) {
+    if (typeof item === 'string') {
+      names.add(item);
     }
   }
 }
 
-/** The packages a `pnpm-workspace.yaml` answers: `allowBuilds` keys and `*BuiltDependencies` items. */
-function answeredIn(workspace: Map<unknown, unknown> | undefined): Set<string> {
-  const names = new Set<string>();
-  if (workspace === undefined) {
-    return names;
+function isBuildSettingKey(key: string): boolean {
+  return (
+    key === 'dangerouslyAllowAllBuilds' ||
+    key === 'allowBuilds' ||
+    key.endsWith('BuiltDependencies')
+  );
+}
+
+/**
+ * Parse `pnpm-workspace.yaml` as a YAML AST and convert only the build-setting values, so unrelated
+ * aliases (for example in `catalog` / `catalogs`) do not exhaust the alias budget while syntax and
+ * duplicate-key errors still report the file as unverified.
+ */
+function readWorkspaceBuilds(yaml: string): WorkspaceBuilds {
+  const doc = parseDocument(yaml, { logLevel: 'silent' });
+  if (doc.errors.length > 0) {
+    return { kind: 'invalid' };
   }
-  addAllowBuilds(workspace.get('allowBuilds'), names);
-  addBuiltLists(workspace, names);
-  return names;
+  if (doc.contents === null) {
+    return { kind: 'ok', allowAll: false, answered: new Set() };
+  }
+  if (!isMap(doc.contents)) {
+    return { kind: 'invalid' };
+  }
+  const answered = new Set<string>();
+  let allowAll = false;
+  for (const pair of doc.contents.items) {
+    if (!isScalar(pair.key) || typeof pair.key.value !== 'string') {
+      continue;
+    }
+    const key = pair.key.value;
+    if (!isBuildSettingKey(key) || !isNode(pair.value)) {
+      continue;
+    }
+    let value: unknown;
+    try {
+      value = pair.value.toJS(doc, { mapAsMap: true, maxAliasCount: MAX_ALIAS_COUNT });
+    } catch {
+      return { kind: 'invalid' };
+    }
+    if (key === 'dangerouslyAllowAllBuilds') {
+      allowAll = value === true;
+    } else if (key === 'allowBuilds') {
+      addAllowBuilds(value, answered);
+    } else {
+      addBuiltList(value, answered);
+    }
+  }
+  return { kind: 'ok', allowAll, answered };
 }
 
 /** The packages a manifest's `pnpm` field answers, in the lists pnpm 10 read from there. */
@@ -112,11 +139,14 @@ export async function pnpmBuildsStep(
     // Only a file that is not there is one to create: one there and unread is added to, as it is.
     present = !(error instanceof Error && 'code' in error && error.code === 'ENOENT');
   }
-  const workspaceMap = readWorkspaceMap(yaml);
-  if (workspaceMap?.get('dangerouslyAllowAllBuilds') === true) {
+  const workspaceBuilds = readWorkspaceBuilds(yaml);
+  if (workspaceBuilds.kind === 'invalid') {
+    return `before you install: ${file} could not be parsed as valid YAML (for example, due to a syntax error or duplicate keys), so upwind migrate could not verify its build-script settings — fix ${file} and run upwind migrate again so pnpm 11 and later have answers for esbuild and workerd`;
+  }
+  if (workspaceBuilds.allowAll) {
     return undefined;
   }
-  const answered = answeredIn(workspaceMap);
+  const answered = workspaceBuilds.answered;
   for (const name of answeredInManifest(facts)) {
     answered.add(name);
   }

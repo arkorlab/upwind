@@ -414,4 +414,63 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
       stepFor({ ...PLAIN, 'pnpm-workspace.yaml': anchoredDocStart }),
     ).resolves.toBeUndefined();
   });
+
+  it('preserves build answers when unrelated catalog aliases exceed the alias limit', async () => {
+    const lines = [
+      'catalog:',
+      '  a: &v1 1.0.0',
+      '  b: &v2 2.0.0',
+      '  c: &v3 3.0.0',
+      '  d: &v4 4.0.0',
+      '  e: &v5 5.0.0',
+      'catalogs:',
+    ];
+    for (let group = 1; group <= 6; group += 1) {
+      lines.push(
+        `  group${String(group)}:`,
+        '    a: *v1',
+        '    b: *v2',
+        '    c: *v3',
+        '    d: *v4',
+        '    e: *v5',
+      );
+    }
+    lines.push('allowBuilds:', '  esbuild: false', '  workerd: false', '');
+
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': lines.join('\n') }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('reports unverified policy on excessive aliases inside allowBuilds, duplicate keys, and syntax errors', async () => {
+    const excessiveInAllowBuilds = [
+      'allowBuilds:',
+      '  seed: &flag false',
+      ...Array.from({ length: 26 }, (_, index) => `  pkg${String(index)}: *flag`),
+      '  esbuild: false',
+      '  workerd: false',
+      '',
+    ].join('\n');
+    const duplicateAllowBuilds = [
+      'allowBuilds:',
+      '  sharp: false',
+      'allowBuilds: { esbuild: true, workerd: false }',
+      '',
+    ].join('\n');
+    const syntaxErrorWithRefusal = [
+      'catalog: [1, 2',
+      'allowBuilds:',
+      '  esbuild: false',
+      '  workerd: false',
+      '',
+    ].join('\n');
+
+    for (const content of [excessiveInAllowBuilds, duplicateAllowBuilds, syntaxErrorWithRefusal]) {
+      const step = await stepFor({ ...PLAIN, 'pnpm-workspace.yaml': content });
+
+      expect(step).toContain('could not be parsed as valid YAML');
+      expect(step).toContain('run upwind migrate again');
+      expect(step).not.toContain('`esbuild: true`');
+    }
+  });
 });
