@@ -162,7 +162,8 @@ export interface Client {
   createDeployment(bundle: DeploymentBundle): Promise<string[]>;
   putBlob(deploymentId: string, sha256: string, bytes: Uint8Array): Promise<void>;
   finalize(deploymentId: string): Promise<string>;
-  getDeployment(deploymentId: string): Promise<DeploymentDetail>;
+  /** `signal` ends this read — and any wait it is in — sooner than the client's own deadline. */
+  getDeployment(deploymentId: string, signal?: AbortSignal): Promise<DeploymentDetail>;
 }
 
 function isRateLimited(error: unknown): boolean {
@@ -201,11 +202,18 @@ function isServerFailure(error: unknown): boolean {
  * `retry-after` in milliseconds, as either form HTTP gives it — delay-seconds or an HTTP-date — or
  * nothing for a header that is absent or says neither.
  */
-function retryAfterOf(header: string | null, now = Date.now()): number | undefined {
+export function retryAfterOf(header: string | null, now = Date.now()): number | undefined {
   const value = header?.trim() ?? '';
   if (/^\d+$/u.test(value)) return Number(value) * MS_PER_SECOND;
   const at = httpDateMs(value);
   return at === undefined ? undefined : Math.max(0, at - now);
+}
+
+/** How long a host's "not now" is waited for: as long as it asked, and never past the bound. */
+export function unavailableWait(error: unknown): number | undefined {
+  return isUnavailableFor(error)
+    ? Math.min(error.retryAfterMs, UNAVAILABLE_MAX_WAIT_MS)
+    : undefined;
 }
 
 interface Retries {
@@ -275,6 +283,23 @@ function refusalOf(
   );
 }
 
+/** What a call sends beside its method and path, and where its caller stops waiting for it. */
+interface Sent {
+  readonly body?: BodyInit;
+  readonly contentType?: string;
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** The signal that ends with whichever of the two ends first; either may be absent. */
+function eitherEnds(
+  first: AbortSignal | undefined,
+  second: AbortSignal | undefined,
+): AbortSignal | undefined {
+  if (first === undefined) return second;
+  if (second === undefined) return first;
+  return AbortSignal.any([first, second]);
+}
+
 /**
  * The API, as this tool asks it. `until` is where its caller stops waiting — the suite's hook
  * (`hook.ts`) — and a request under way then, or a retry not yet made, ends there: an answer that
@@ -293,9 +318,10 @@ export function createClient(config: Config, until?: AbortSignal): Client {
   async function once(
     method: string,
     path: string,
-    body?: BodyInit,
-    contentType?: string,
+    sent: Sent,
+    ends: AbortSignal | undefined,
   ): Promise<unknown> {
+    const { body, contentType } = sent;
     const response = await fetch(new URL(path, config.baseUrl), {
       method,
       headers: {
@@ -305,9 +331,9 @@ export function createClient(config: Config, until?: AbortSignal): Client {
       },
       ...(body !== undefined && { body }),
       signal:
-        until === undefined
+        ends === undefined
           ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-          : AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), until]),
+          : AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), ends]),
     });
     const text = await response.text();
     if (!response.ok) {
@@ -317,19 +343,25 @@ export function createClient(config: Config, until?: AbortSignal): Client {
     return text === '' ? {} : (JSON.parse(text) as unknown);
   }
 
-  function request(
-    method: string,
-    path: string,
-    body?: BodyInit,
-    contentType?: string,
-  ): Promise<unknown> {
+  function request(method: string, path: string, sent: Sent = {}): Promise<unknown> {
+    // Where this call stops: the client's deadline, or the caller's own for this call, whichever
+    // comes first — a read its caller has stopped waiting for is not waited out behind its back.
+    const ends = eitherEnds(until, sent.signal);
+    // The host's "not now" is waited out a dozen times for the whole call, however the rate limit
+    // around it starts it again.
+    let waitsLeft = UNAVAILABLE_ATTEMPTS - 1;
+    function waitedFor(error: unknown): boolean {
+      if (!isUnavailableFor(error) || waitsLeft <= 0) return false;
+      waitsLeft -= 1;
+      return true;
+    }
     function arrived(): Promise<unknown> {
-      return retrying(() => once(method, path, body, contentType), {
+      return retrying(() => once(method, path, sent, ends), {
         attempts: NETWORK_ATTEMPTS,
         first: NETWORK_FIRST_WAIT_MS,
         max: NETWORK_FIRST_WAIT_MS * 2 ** NETWORK_ATTEMPTS,
         retry: isNetworkFailure,
-        until,
+        until: ends,
       });
     }
     function answered(): Promise<unknown> {
@@ -338,7 +370,7 @@ export function createClient(config: Config, until?: AbortSignal): Client {
         first: SERVER_FIRST_WAIT_MS,
         max: SERVER_MAX_WAIT_MS,
         retry: isServerFailure,
-        until,
+        until: ends,
       });
     }
     function available(): Promise<unknown> {
@@ -346,9 +378,9 @@ export function createClient(config: Config, until?: AbortSignal): Client {
         attempts: UNAVAILABLE_ATTEMPTS,
         first: UNAVAILABLE_MAX_WAIT_MS,
         max: UNAVAILABLE_MAX_WAIT_MS,
-        retry: isUnavailableFor,
-        waitOf: (error) => (isUnavailableFor(error) ? error.retryAfterMs : undefined),
-        until,
+        retry: waitedFor,
+        waitOf: unavailableWait,
+        until: ends,
       });
     }
     // Innermost first: a call that never arrived has not used the API's patience at all, a `5xx` has
@@ -359,7 +391,7 @@ export function createClient(config: Config, until?: AbortSignal): Client {
       first: RATE_LIMIT_FIRST_WAIT_MS,
       max: RATE_LIMIT_MAX_WAIT_MS,
       retry: isRateLimited,
-      until,
+      until: ends,
     });
   }
 
@@ -403,23 +435,27 @@ export function createClient(config: Config, until?: AbortSignal): Client {
     },
     async putEnv(env: readonly EnvEntry[]): Promise<void> {
       rememberSecrets(env);
-      await request('PUT', `${project}/env`, JSON.stringify({ env }), 'application/json');
+      await request('PUT', `${project}/env`, {
+        body: JSON.stringify({ env }),
+        contentType: 'application/json',
+      });
     },
     async createDeployment(bundle: DeploymentBundle): Promise<string[]> {
       const answer = asRecord(
-        await request('POST', `${project}/deployments`, JSON.stringify(bundle), 'application/json'),
+        await request('POST', `${project}/deployments`, {
+          body: JSON.stringify(bundle),
+          contentType: 'application/json',
+        }),
       );
       return asStrings(answer['missing']);
     },
     async putBlob(deploymentId: string, sha256: string, bytes: Uint8Array): Promise<void> {
       // The content type a blob is served under comes from the bundle, which the host already holds;
       // what travels here is the bytes.
-      await request(
-        'PUT',
-        `${project}/deployments/${deploymentId}/blobs/${sha256}`,
-        bytes as BodyInit,
-        'application/octet-stream',
-      );
+      await request('PUT', `${project}/deployments/${deploymentId}/blobs/${sha256}`, {
+        body: bytes as BodyInit,
+        contentType: 'application/octet-stream',
+      });
     },
     async finalize(deploymentId: string): Promise<string> {
       const answer = asRecord(
@@ -427,8 +463,9 @@ export function createClient(config: Config, until?: AbortSignal): Client {
       );
       return asString(asRecord(answer['run'])['id']);
     },
-    async getDeployment(deploymentId: string): Promise<DeploymentDetail> {
-      const answer = asRecord(await request('GET', `${project}/deployments/${deploymentId}`));
+    async getDeployment(deploymentId: string, signal?: AbortSignal): Promise<DeploymentDetail> {
+      const path = `${project}/deployments/${deploymentId}`;
+      const answer = asRecord(await request('GET', path, { signal }));
       const detail = asRecord(answer['deployment']);
       const run = optionalRecord(answer['run']);
       return {

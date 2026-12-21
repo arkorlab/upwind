@@ -1,6 +1,8 @@
+import { setTimeout as sleepFor } from 'node:timers/promises';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError, createClient } from '../src/client.ts';
+import { ApiError, createClient, retryAfterOf, unavailableWait } from '../src/client.ts';
 import type { Config } from '../src/config.ts';
 
 const config: Config = {
@@ -280,5 +282,77 @@ describe('a host that asks to be called again later', () => {
 
     expect(error.retryAfterMs).toBe(60_000);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits as long as a positive retry-after asks before calling again', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(notNow('1'))
+      .mockResolvedValueOnce(answer(project, 200));
+    vi.stubGlobal('fetch', fetch);
+    const started = performance.now();
+
+    await expect(createClient(config).getProject()).resolves.toMatchObject({ id: 'prj_test' });
+    expect(performance.now() - started).toBeGreaterThanOrEqual(990);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops a wait already under way when the caller stops waiting for the call', async () => {
+    const stop = new AbortController();
+    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(notNow('60')));
+    vi.stubGlobal('fetch', fetch);
+    const started = performance.now();
+    const read = createClient(config).getDeployment('dpl_test', stop.signal);
+    await sleepFor(50);
+    stop.abort();
+
+    await expect(read).rejects.toMatchObject({ name: 'AbortError' });
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits out a dozen windows for the whole call, however a rate limit starts it again', async () => {
+    let calls = 0;
+    const fetch = vi.fn<typeof globalThis.fetch>(() => {
+      calls += 1;
+      return Promise.resolve(
+        calls === 7 ? answer({ error: { code: 'rate_limited' } }, 429) : notNow('0'),
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    const error = await refusal(createClient(config).getProject());
+
+    expect(error).toMatchObject({ status: 503, code: 'unavailable' });
+    // Twelve answers of "not now" and the one rate limit between them, not twelve on each side.
+    expect(fetch).toHaveBeenCalledTimes(13);
+  });
+});
+
+/** A refusal of `status` that asked, or did not ask, to be called again after `retryAfterMs`. */
+function asked(status: number, retryAfterMs?: number): ApiError {
+  return new ApiError(`HTTP ${String(status)}`, { code: 'unavailable', status, retryAfterMs });
+}
+
+describe('what a host asks to be waited for', () => {
+  it('reads retry-after as delay-seconds or as an HTTP-date from now, and nothing else', () => {
+    // Ten seconds into 1970.
+    const now = 10_000;
+
+    expect(retryAfterOf('5', now)).toBe(5000);
+    expect(retryAfterOf(' 5 ', now)).toBe(5000);
+    expect(retryAfterOf('Thu, 01 Jan 1970 00:00:40 GMT', now)).toBe(30_000);
+    expect(retryAfterOf('Thu, 01 Jan 1970 00:00:01 GMT', now)).toBe(0);
+    expect(retryAfterOf(null, now)).toBeUndefined();
+    expect(retryAfterOf('soon', now)).toBeUndefined();
+    expect(retryAfterOf('-5', now)).toBeUndefined();
+    expect(retryAfterOf('1.5', now)).toBeUndefined();
+  });
+
+  it('never waits longer than two minutes, and only for a 503 that asked', () => {
+    expect(unavailableWait(asked(503, 3_600_000))).toBe(120_000);
+    expect(unavailableWait(asked(503, 30_000))).toBe(30_000);
+    expect(unavailableWait(asked(502, 30_000))).toBeUndefined();
+    expect(unavailableWait(asked(503))).toBeUndefined();
   });
 });
