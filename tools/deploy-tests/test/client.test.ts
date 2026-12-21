@@ -3,6 +3,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createClient } from '../src/client.ts';
 import type { Config } from '../src/config.ts';
 
+/** Its waits on the fake clock, which `vi.useFakeTimers` leaves this module's out of. */
+vi.mock(import('node:timers/promises'), () => {
+  return {
+    setTimeout: (
+      ms?: number,
+      value?: unknown,
+      { signal }: { signal?: AbortSignal | undefined } = {},
+    ) => {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, ms, value);
+        signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    },
+  };
+});
+
 const config: Config = {
   baseUrl: 'https://api.example.test',
   projectId: 'prj_test',
@@ -23,6 +42,113 @@ async function refusal(request: Promise<unknown>): Promise<ApiError> {
   }
   throw new Error('the request did not return an API refusal');
 }
+
+/** `503` with what the host sends while it takes no deployment. */
+function paused(retryAfter: string | undefined): Response {
+  return Response.json(
+    { error: { code: 'deploys_paused', message: 'the platform is being deployed' } },
+    { status: 503, ...(retryAfter !== undefined && { headers: { 'retry-after': retryAfter } }) },
+  );
+}
+
+/** A host that answers every call so, each with an answer of its own to read. */
+function answering(times: number, retryAfter: string | undefined) {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  for (let asked = 0; asked < times; asked += 1) fetch.mockResolvedValueOnce(paused(retryAfter));
+  return fetch;
+}
+
+const FINALIZED = { run: { id: 'run_test' } };
+
+describe('a host that takes no deployment for now', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('is asked again once the time it gives is over, for as long as a deploy of its own takes', async () => {
+    vi.useFakeTimers();
+    const fetch = answering(5, '60').mockResolvedValue(answer(FINALIZED, 200));
+    vi.stubGlobal('fetch', fetch);
+    let done = false;
+    const finalized = (async () => {
+      const answered = await createClient(config).finalize('dpl_test');
+      done = true;
+      return answered;
+    })();
+
+    await vi.advanceTimersByTimeAsync(59_999);
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(done).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(finalized).resolves.toBe('run_test');
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it('is given up on at the end of the suite’s hook, saying what it was waiting for', async () => {
+    vi.useFakeTimers();
+    const fetch = answering(3, '60');
+    vi.stubGlobal('fetch', fetch);
+    const hook = new AbortController();
+    const refused = refusal(createClient(config, hook.signal).finalize('dpl_test'));
+    setTimeout(() => {
+      hook.abort();
+    }, 90_000);
+    await vi.advanceTimersByTimeAsync(90_000);
+
+    await expect(refused).resolves.toMatchObject({ status: 503, code: 'deploys_paused' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { said: 'nothing', header: undefined, calls: 4 },
+    { said: 'nonsense', header: 'soon', calls: 4 },
+  ])('is a failure like any other where it says $said of when', async ({ header, calls }) => {
+    vi.useFakeTimers();
+    const fetch = answering(calls + 1, header);
+    vi.stubGlobal('fetch', fetch);
+    const refused = refusal(createClient(config).finalize('dpl_test'));
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await expect(refused).resolves.toMatchObject({ status: 503, code: 'deploys_paused' });
+    expect(fetch).toHaveBeenCalledTimes(calls);
+  });
+
+  it('is asked again after a second at least, and a minute at most, whatever it says', async () => {
+    vi.useFakeTimers();
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(paused('0'))
+      .mockResolvedValueOnce(paused('3600'))
+      .mockResolvedValue(answer(FINALIZED, 200));
+    vi.stubGlobal('fetch', fetch);
+    const finalized = createClient(config).finalize('dpl_test');
+    await vi.advanceTimersByTimeAsync(999);
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    // The hour it says next, held to a minute.
+    await vi.advanceTimersByTimeAsync(59_999);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(finalized).resolves.toBe('run_test');
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});
 
 describe('api refusal diagnostics', () => {
   afterEach(() => vi.unstubAllGlobals());

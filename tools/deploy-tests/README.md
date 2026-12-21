@@ -68,6 +68,11 @@ process can read what another process of its own user can. What it removes is th
 escapes, which is something printing the environment it was handed. So use a credential whose loss is
 survivable: one project's worth of write access, rotatable, and nothing else.
 
+**A host that takes no deployment for now is waited out.** One being deployed itself can refuse a
+deployment for a few minutes, and a full run is hours long. A `503` that says when to come back
+(`retry-after`) is asked again then, for up to about ten minutes and within the time the suite's hook
+has, rather than failing the fixture.
+
 **The project has to be dedicated.** Each fixture's deployment _replaces_ the project's whole runtime
 environment with that fixture's own, so a project anything else uses would have its environment taken
 out from under it. Create one however the host creates projects — its public API deploys into a project
