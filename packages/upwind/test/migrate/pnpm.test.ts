@@ -221,4 +221,84 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
       stepFor({ ...PLAIN, 'pnpm-workspace.yaml': indentedAll }),
     ).resolves.toBeUndefined();
   });
+
+  it('preserves YAML tag semantics on dangerouslyAllowAllBuilds', async () => {
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds: !!bool true\n' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds: &a true\n' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds: !!str true\n' }),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds:\n  !!str true\n' }),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+    await expect(
+      stepFor({
+        ...PLAIN,
+        'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds:\n  !!str\n  true\n',
+      }),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+  });
+
+  it('rejects multiline scalar continuations after true on dangerouslyAllowAllBuilds', async () => {
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds:\n  true\n  story\n' }),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds: true\n  story\n' }),
+    ).resolves.toContain('`esbuild: true` and `workerd: false`');
+    await expect(
+      stepFor({
+        ...PLAIN,
+        'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds:\n  true\npackages: []\n',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('keeps waiting across anchor-only and tag-only lines before wrapped true', async () => {
+    await expect(
+      stepFor({ ...PLAIN, 'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds:\n  &a\n  true\n' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      stepFor({
+        ...PLAIN,
+        'pnpm-workspace.yaml': 'dangerouslyAllowAllBuilds:\n  &a\n  !!bool\n  true\n',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('ignores nested allowBuilds and dangerouslyAllowAllBuilds inside flow mappings after ---', async () => {
+    const docFlowCatalog = [
+      '--- {packages: [], catalogs: {',
+      '  allowBuilds: { esbuild: ^0.25.0, workerd: ^1.20260601.0 }',
+      '}}',
+      '',
+    ].join('\n');
+    const docFlowAll = [
+      '--- {packages: [], catalogs: {',
+      '  dangerouslyAllowAllBuilds: true',
+      '}}',
+      '',
+    ].join('\n');
+    const blockFlowCatalog = [
+      'packages: []',
+      'catalogs: {',
+      '  allowBuilds: { esbuild: ^0.25.0, workerd: ^1.20260601.0 }',
+      '}',
+      '',
+    ].join('\n');
+
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': docFlowCatalog })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': docFlowAll })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+    await expect(stepFor({ ...PLAIN, 'pnpm-workspace.yaml': blockFlowCatalog })).resolves.toContain(
+      '`esbuild: true` and `workerd: false`',
+    );
+  });
 });

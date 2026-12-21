@@ -25,8 +25,12 @@ const PACKAGE_NAME = /^[\w@./-]+$/u;
 const KEY_VALUE = /:(?:[\t ]|$)/u;
 /** A comment marker at the start of a line or after horizontal whitespace, as YAML defines it. */
 const COMMENT = /(?:^|[\t ])#/u;
-/** A YAML document boundary marker (`---` or `...`) at column 0. */
-const DOC_MARKER = /^(?:---|\.\.\.)(?:[\t ]|$)/u;
+/** A YAML document-start marker (`---`) at column 0. */
+const DOC_START = /^---(?:[\t ]|$)/u;
+/** A YAML document-end marker (`...`) at column 0. */
+const DOC_END = /^\.\.\.(?:[\t ]|$)/u;
+/** Explicit YAML tags that still denote a boolean scalar. */
+const BOOL_TAGS: ReadonlySet<string> = new Set(['!!bool', '!<tag:yaml.org,2002:bool>']);
 /** An item of a block sequence, quoted or not, as pnpm 10's `*BuiltDependencies` lists are written. */
 const ITEM = /^[\t ]*-[\t ]+([^\t ].*)$/u;
 /** What YAML line endings look like on POSIX and Windows. */
@@ -81,17 +85,60 @@ function indentOf(line: string): number {
   return count;
 }
 
-/** Strip leading YAML `&anchor` and `!tag` properties from a mapping value. */
-function withoutNodeProperties(value: string): string {
-  let rest = value.trimStart();
+/** Strip leading YAML `&anchor` and `!tag` properties, preserving the last explicit tag. */
+function stripNodeProperties(raw: string): {
+  readonly value: string;
+  readonly tag: string | undefined;
+} {
+  let rest = raw.trimStart();
+  let tag: string | undefined;
   while (rest.startsWith('&') || rest.startsWith('!')) {
     const space = /[\t ]/u.exec(rest)?.index;
+    const token = space === undefined ? rest : rest.slice(0, space);
+    if (token.startsWith('!')) {
+      tag = token;
+    }
     if (space === undefined) {
-      return '';
+      return { value: '', tag };
     }
     rest = rest.slice(space).trimStart();
   }
-  return rest;
+  return { value: rest, tag };
+}
+
+/** Whether a node tag allows interpreting the scalar `true` as a YAML boolean. */
+function allowsBoolTag(tag: string | undefined): boolean {
+  return tag === undefined || BOOL_TAGS.has(tag);
+}
+
+function bracketDelta(char: string | undefined): number {
+  if (char === '{' || char === '[') {
+    return 1;
+  }
+  return char === '}' || char === ']' ? -1 : 0;
+}
+
+/** Net change in YAML flow nesting (`{`/`[` minus `}`/`]`) outside quoted strings. */
+function flowDelta(text: string): number {
+  let delta = 0;
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote !== undefined) {
+      if (quote === '"' && char === '\\') {
+        index += 1;
+      } else if (char === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+    } else {
+      delta += bracketDelta(char);
+    }
+  }
+  return delta;
 }
 
 /** Extract a YAML flow-mapping key, including JSON-style quoted keys with no space after `:`. */
@@ -129,7 +176,7 @@ function topLevelSection(line: string, names: Set<string>): Section {
   if (entry === undefined) {
     return 'other';
   }
-  const value = withoutNodeProperties(entry.rest);
+  const value = stripNodeProperties(entry.rest).value;
   if (entry.key === 'allowBuilds') {
     if (value === '') {
       return 'allowBuilds';
@@ -151,66 +198,105 @@ function topLevelSection(line: string, names: Set<string>): Section {
   return 'other';
 }
 
-/** Yield non-empty, comment-stripped YAML lines with indentation, or `undefined` at document markers. */
+/** Match a leading `---` or `...` marker, returning any trailing content on the same line. */
+function docBoundary(line: string): { readonly rest: string } | undefined {
+  if (DOC_END.test(line)) {
+    return { rest: '' };
+  }
+  return DOC_START.test(line) ? { rest: line.slice('---'.length).trimStart() } : undefined;
+}
+
+function isFlowCollection(line: string): boolean {
+  const { value } = stripNodeProperties(line);
+  return value.startsWith('{') || value.startsWith('[');
+}
+
+/** Yield non-empty, comment-stripped YAML lines with indentation, skipping flow continuations. */
 function* yamlLines(
   yaml: string,
 ): Generator<{ readonly line: string; readonly indent: number } | undefined> {
+  let flowDepth = 0;
   for (const rawLine of yaml.split(LINE_END)) {
-    const line = withoutComment(rawLine);
+    let line = withoutComment(rawLine);
     if (line === '') {
       continue;
     }
-    if (DOC_MARKER.test(line)) {
+    const boundary = docBoundary(line);
+    if (boundary !== undefined) {
+      flowDepth = 0;
       yield;
+      line = boundary.rest;
+      if (line === '') {
+        continue;
+      }
+    }
+    const delta = flowDelta(line);
+    if (flowDepth > 0) {
+      flowDepth = Math.max(0, flowDepth + delta);
+      continue;
+    }
+    if (delta > 0) {
+      flowDepth = delta;
+    }
+    if (isFlowCollection(line)) {
       continue;
     }
     yield { line, indent: indentOf(line) };
   }
 }
 
+interface AllBuildsState {
+  readonly mode: 'idle' | 'pending' | 'candidate';
+  readonly tag: string | undefined;
+}
+
+const IDLE_ALL_BUILDS: AllBuildsState = { mode: 'idle', tag: undefined };
+
+/** Evaluate a scalar (with optional inherited tag) as a boolean-true candidate or pending line. */
+function evalAllBuildsValue(raw: string, inheritedTag: string | undefined): AllBuildsState {
+  const parsed = stripNodeProperties(raw);
+  const tag = parsed.tag ?? inheritedTag;
+  if (parsed.value === '') {
+    return { mode: 'pending', tag };
+  }
+  return parsed.value === 'true' && allowsBoolTag(tag)
+    ? { mode: 'candidate', tag: undefined }
+    : IDLE_ALL_BUILDS;
+}
+
 /** Decide whether a root-level mapping line turns `dangerouslyAllowAllBuilds` on or awaits its next line. */
-function allowAllState(text: string): 'true' | 'pending' | 'no' {
+function rootAllBuildsState(text: string): AllBuildsState {
   const entry = mappingKey(text);
-  if (entry?.key !== 'dangerouslyAllowAllBuilds') {
-    return 'no';
-  }
-  const value = withoutNodeProperties(entry.rest);
-  if (value === 'true') {
-    return 'true';
-  }
-  return value === '' ? 'pending' : 'no';
+  return entry?.key === 'dangerouslyAllowAllBuilds'
+    ? evalAllBuildsValue(entry.rest, undefined)
+    : IDLE_ALL_BUILDS;
 }
 
 /** Whether a `pnpm-workspace.yaml` sets `dangerouslyAllowAllBuilds: true` at root level. */
 function allowsAllBuilds(yaml: string): boolean {
   let rootIndent: number | undefined;
-  let expectingBool = false;
+  let state: AllBuildsState = IDLE_ALL_BUILDS;
   for (const item of yamlLines(yaml)) {
     if (item === undefined) {
+      if (state.mode === 'candidate') {
+        return true;
+      }
       rootIndent = undefined;
-      expectingBool = false;
+      state = IDLE_ALL_BUILDS;
       continue;
     }
     rootIndent ??= item.indent;
     const text = item.line.slice(item.indent);
-    if (expectingBool && item.indent > rootIndent) {
-      if (withoutNodeProperties(text) === 'true') {
-        return true;
-      }
-      expectingBool = false;
+    if (item.indent > rootIndent) {
+      state = state.mode === 'pending' ? evalAllBuildsValue(text, state.tag) : IDLE_ALL_BUILDS;
       continue;
     }
-    expectingBool = false;
-    if (item.indent !== rootIndent) {
-      continue;
-    }
-    const state = allowAllState(text);
-    if (state === 'true') {
+    if (state.mode === 'candidate') {
       return true;
     }
-    expectingBool = state === 'pending';
+    state = item.indent === rootIndent ? rootAllBuildsState(text) : IDLE_ALL_BUILDS;
   }
-  return false;
+  return state.mode === 'candidate';
 }
 
 /** Record a block sequence item if `line` is one, returning whether it matched. */
