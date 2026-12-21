@@ -8,7 +8,39 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { nativeBindings, walk } from '../src/native-ast.ts';
 import { nativeLoadsPlugin } from '../src/native-loads.ts';
-import { hasRetainedWorkerCapability } from '../src/native-worker.ts';
+import { hasRetainedWorkerCapability, mayUseNodeWorker } from '../src/native-worker.ts';
+
+const WORKER_DATA = "var { workerData } = require('worker_threads');";
+
+describe('the inputs to Node Worker analysis', () => {
+  it.each([
+    'const Worker = class {}; new Worker();',
+    `${WORKER_DATA} if (workerData?.__turbopack_globals__) Object.assign(globalThis, workerData);`,
+    `${WORKER_DATA} const {workerData: data} = require("node:worker_threads"); use(data);`,
+  ])('rules out only code the full analysis also clears: %s', (source) => {
+    const program = parseAst(source);
+    const tree = walk(program);
+
+    expect(mayUseNodeWorker(tree)).toBe(false);
+    expect(hasRetainedWorkerCapability(tree, nativeBindings(program))).toBe(false);
+  });
+
+  it.each([
+    "const {Worker} = require('worker_threads'); new Worker('child.js');",
+    "const {workerData: data, ...rest} = require('worker_threads'); new rest.Worker('child.js');",
+    "const {[key]: Thread} = require('node:worker_threads'); new Thread('child.js');",
+    "{ const {Worker: workerData} = require('worker_threads'); new workerData('child.js'); }",
+    String.raw`const threads = require('worker\x5fthreads'); new threads.Worker('child.js');`,
+    'const threads = await import(`node:worker_threads`); new threads.Worker("child.js");',
+    "export {Worker} from 'worker_threads';",
+  ])('checks every other Worker source beside a data read: %s', (source) => {
+    const program = parseAst(WORKER_DATA + source);
+    const tree = walk(program);
+
+    expect(mayUseNodeWorker(tree)).toBe(true);
+    expect(hasRetainedWorkerCapability(tree, nativeBindings(program))).toBe(true);
+  });
+});
 
 interface FixtureOptions {
   readonly placementProbe?: boolean;

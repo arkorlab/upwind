@@ -9,7 +9,7 @@ import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { nativeBindings } from './native-ast.ts';
 import { ownedNativeFiles } from './native-ownership.ts';
 import { renderedWorkerRequires } from './native-worker-requires.ts';
-import { retainedWorkerCapabilityNodes } from './native-worker.ts';
+import { mayUseNodeWorker, retainedWorkerCapabilityNodes } from './native-worker.ts';
 
 function nativeTraceFiles(trace: NativeAddonEntryTrace): ReadonlySet<string> {
   const files = new Set(trace.importers);
@@ -44,6 +44,7 @@ export async function assertRetainedNativeWorkerCapability(
 ): Promise<void> {
   if (!(await retainedNativeSource(chunk, options.traces))) return;
   if (program.type !== 'Program') throw new AuditError('Invalid retained native Worker program');
+  if (!mayUseNodeWorker(tree)) return;
   const bindings = nativeBindings(program);
   const guards = options.nodeTarget ? undefined : nativeOperationGuards(program);
   if (
