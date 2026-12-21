@@ -1,9 +1,14 @@
-import type { LocalStack } from '@stayingupwind/local';
+import { once } from 'node:events';
+import http from 'node:http';
+import net, { type AddressInfo } from 'node:net';
+
+import { BROWSER_NAVIGATION, type LocalStack } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { answerOf, edgeAccountOf, refusalOfPath } from '../src/inspect/answer.ts';
 import { parseInspectRequest } from '../src/inspect/args.ts';
 import { runInspect } from '../src/inspect/command.ts';
+import { send } from '../src/inspect/send.ts';
 import { ownVersion } from '../src/manifest.ts';
 import { bundleOf, deployableFunction, projectDir, writeBundle } from './deploy/bundle.ts';
 import { projectWith } from './deploy/project.ts';
@@ -85,56 +90,81 @@ describe('what an answer says of how it was served', () => {
   });
 });
 
-/** A project with a build, served by a stack that answers as the test says. */
-async function served(): Promise<{
+/** What a server here was sent: the path asked, and the headers as they came. */
+interface Received {
+  readonly url: string;
+  readonly headers: http.IncomingHttpHeaders;
+}
+
+/** The servers a test started, closed once it has ended (`closeServers`). */
+const servers: http.Server[] = [];
+
+async function closeServers(): Promise<void> {
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    server.close();
+    await once(server, 'close');
+  }
+}
+
+/**
+ * A server on this machine that answers as the test says and keeps what it was sent: what a stack
+ * is sent, which a stubbed `fetch` never shows — `fetch` replaces some of what it is given on its
+ * way out, `sec-fetch-mode` among it.
+ */
+async function listening(
+  answer: http.RequestListener,
+): Promise<{ readonly origin: URL; readonly received: Received[] }> {
+  const received: Received[] = [];
+  const server = http.createServer((request, response) => {
+    received.push({ url: request.url ?? '', headers: request.headers });
+    answer(request, response);
+  });
+  servers.push(server);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  return { origin: new URL(`http://127.0.0.1:${String(port)}/`), received };
+}
+
+/** The headers a request was sent with, but for the two `node:http` puts on every one. */
+function sentWith(headers: http.IncomingHttpHeaders): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name]) => name !== 'host' && name !== 'connection'),
+  );
+}
+
+/** A project with a build, served by a stack that is a server here, answering as the test says. */
+async function served(answer: http.RequestListener): Promise<{
   readonly dir: string;
-  readonly asked: {
-    readonly url: string;
-    readonly headers: Headers;
-    readonly redirect: string;
-  }[];
+  readonly received: Received[];
   readonly disposed: { count: number };
-  readonly fetch: typeof fetch;
   readonly start: () => Promise<LocalStack>;
 }> {
   const dir = projectDir();
   projectWith({ dir, adapterVersion: await ownVersion() });
   writeBundle(dir, bundleOf(deployableFunction(dir)));
-  const asked: { url: string; headers: Headers; redirect: string }[] = [];
+  const { origin, received } = await listening(answer);
   const disposed = { count: 0 };
   const stack = {
-    url: new URL('http://127.0.0.1:4321/'),
+    url: origin,
     deploymentId: 'dpl_inspected',
     dispose: () => {
       disposed.count += 1;
       return Promise.resolve();
     },
   } as unknown as LocalStack;
-  const fetch: typeof globalThis.fetch = (input, init) => {
-    const request = new Request(input, init);
-    asked.push({ url: request.url, headers: request.headers, redirect: init?.redirect ?? '' });
-    return Promise.resolve(
-      new Response('moved', {
-        status: 307,
-        headers: {
-          location: 'https://elsewhere.example/sign-in',
-          'x-nextjs-cache': 'HIT',
-          'x-arkor-edge': 'passthrough;reason=middleware',
-        },
-      }),
-    );
-  };
-  return { dir, asked, disposed, fetch, start: () => Promise.resolve(stack) };
+  return { dir, received, disposed, start: () => Promise.resolve(stack) };
 }
 
-/** A redirect whose location would set the terminal's clipboard (OSC 52) if printed as it is. */
-const clipboardRedirect: typeof globalThis.fetch = () => {
-  return Promise.resolve(
-    new Response(null, {
-      status: 307,
-      headers: { location: 'https://elsewhere.example/\u{1B}]52;c;aGk=\u{7}' },
-    }),
-  );
+/** A redirect to another page of the same server: one followed would be asked of it. */
+const redirected: http.RequestListener = (_request, response) => {
+  response.writeHead(307, {
+    location: '/sign-in',
+    'x-nextjs-cache': 'HIT',
+    'x-arkor-edge': 'passthrough;reason=middleware',
+  });
+  response.end('moved');
 };
 
 describe('an inspection', () => {
@@ -153,33 +183,35 @@ describe('an inspection', () => {
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    await closeServers();
   });
 
-  it('asks the path twice of the build here, follows no redirect, and sends nothing of the user’s', async () => {
+  it('asks the path twice of the build here, each with what it names and nothing else, and follows no redirect', async () => {
     vi.stubEnv('COOKIE', 'session=secret');
-    const { dir, asked, disposed, fetch, start } = await served();
+    const { dir, received, disposed, start } = await served(redirected);
 
     await expect(
-      runInspect(
-        { path: '/account', projectDir: dir, envFiles: [], json: false },
-        { fetch, start },
-      ),
+      runInspect({ path: '/account', projectDir: dir, envFiles: [], json: false }, { start }),
     ).resolves.toBe(0);
 
-    expect(asked.map(({ url, redirect }) => ({ url, redirect }))).toStrictEqual([
-      { url: 'http://127.0.0.1:4321/account', redirect: 'manual' },
-      { url: 'http://127.0.0.1:4321/account', redirect: 'manual' },
+    expect(received.map(({ url }) => url)).toStrictEqual(['/account', '/account']);
+    // Exactly these, as the server got them: nothing of the user's, and nothing `fetch` would have
+    // put in — an `accept-language` or an `accept-encoding` the request did not name.
+    expect(received.map(({ headers }) => sentWith(headers))).toStrictEqual([
+      { accept: '*/*', 'user-agent': 'upwind-inspect/1.0' },
+      {
+        ...BROWSER_NAVIGATION,
+        'sec-fetch-dest': 'document',
+        'sec-fetch-mode': 'navigate',
+        'sec-fetch-site': 'none',
+        'sec-fetch-user': '?1',
+      },
     ]);
-
-    for (const { headers } of asked) {
-      expect([headers.get('cookie'), headers.get('authorization')]).toStrictEqual([null, null]);
-    }
-
-    expect(asked[1]?.headers.get('sec-fetch-mode')).toBe('navigate');
-    expect(asked[0]?.headers.get('sec-fetch-mode')).toBeNull();
+    // What `fetch` sends as `cors`, whatever it is given — and the edge passes a request on for.
+    expect(received[1]?.headers['sec-fetch-mode']).toBe('navigate');
 
     const said = printed.join('\n');
 
@@ -189,72 +221,145 @@ describe('an inspection', () => {
         /browser navigation GET: 307/u,
         /Next\.js cache \(x-nextjs-cache\): HIT/u,
         /Upwind edge: passthrough — handed the request to the Function/u,
+        /edge reason: middleware/u,
         /edge cache source: unknown/u,
-        /location: https:\/\/elsewhere\.example\/sign-in \(not followed\)/u,
+        /location: \/sign-in \(not followed\)/u,
       ].filter((pattern) => !pattern.test(said)),
     ).toStrictEqual([]);
     expect(disposed.count).toBe(1);
   });
 
-  it('reads each answer to its last byte without holding it whole', async () => {
-    const { dir, start } = await served();
-    const chunks = 16;
-    let pulled = 0;
-    const fetch: typeof globalThis.fetch = () => {
-      const body = new ReadableStream<Uint8Array>({
-        pull: (controller) => {
-          pulled += 1;
-          if (pulled > chunks * 2) {
-            controller.close();
-            return;
-          }
-          controller.enqueue(new Uint8Array(1024 * 1024));
-        },
-      });
-      const response = new Response(body, { status: 200 });
-      // Held whole, the answer would come back through arrayBuffer(): it is never asked for.
-      Object.defineProperty(response, 'arrayBuffer', {
-        value: () => Promise.reject(new Error('read whole')),
-      });
-      return Promise.resolve(response);
-    };
+  it('reads each answer to its last byte, and says how long that took', async () => {
+    // The body begins with the headers and ends this long after them.
+    const lateMs = 200;
+    const { dir, start } = await served((_request, response) => {
+      response.writeHead(200, { 'content-type': 'video/mp4' });
+      response.flushHeaders();
+      setTimeout(() => {
+        response.end(Buffer.alloc(16 * 1024 * 1024));
+      }, lateMs);
+    });
 
     await expect(
-      runInspect(
-        { path: '/video.mp4', projectDir: dir, envFiles: [], json: false },
-        { fetch, start },
-      ),
+      runInspect({ path: '/video.mp4', projectDir: dir, envFiles: [], json: false }, { start }),
     ).resolves.toBe(0);
-    expect(pulled).toBeGreaterThan(chunks * 2);
-    expect(errors.join('\n')).not.toContain('read whole');
+
+    const times = [
+      ...printed.join('\n').matchAll(/time: \d+ ms to the headers, (\d+) ms to the last byte/gu),
+    ].map(([, totalMs]) => Number(totalMs));
+
+    expect(times).toHaveLength(2);
+    // Each is timed from before it was asked, so to its last byte it took no less than the body's
+    // wait — but for a millisecond of rounding, and one of a timer that fires a little early.
+    expect(times.filter((totalMs) => totalMs < lateMs - 2)).toStrictEqual([]);
   });
 
   it('prints what an answer says with its control characters escaped', async () => {
-    const { dir, start } = await served();
+    // OSC 52, which sets a terminal's clipboard, in its 8-bit form: a header can carry that one,
+    // where the escape that begins the 7-bit form is refused by Node's parser.
+    const { dir, start } = await served((_request, response) => {
+      response.writeHead(307, { location: 'https://elsewhere.example/\u{9D}52;c;aGk=\u{9C}' });
+      response.end();
+    });
 
     await expect(
-      runInspect(
-        { path: '/', projectDir: dir, envFiles: [], json: false },
-        { fetch: clipboardRedirect, start },
-      ),
+      runInspect({ path: '/', projectDir: dir, envFiles: [], json: false }, { start }),
     ).resolves.toBe(0);
-    expect(printed.join('\n')).toContain(String.raw`elsewhere.example/\u001b]52;c;aGk=\u0007`);
-    expect(printed.join('\n')).not.toContain('\u{1B}');
-    expect(printed.join('\n')).not.toContain('\u{7}');
+
+    const said = printed.join('\n');
+
+    expect(said).toContain(String.raw`elsewhere.example/\u009d52;c;aGk=\u009c`);
+    expect(said).not.toMatch(/[\u{9C}\u{9D}]/u);
+  });
+
+  it('says why an answer did not come, and exits 1', async () => {
+    const { dir, disposed, start } = await served((request) => {
+      request.socket.destroy();
+    });
+
+    await expect(
+      runInspect({ path: '/', projectDir: dir, envFiles: [], json: false }, { start }),
+    ).resolves.toBe(1);
+    expect(printed.join('\n')).toMatch(/^anonymous GET: not answered: socket hang up$/mu);
+    expect(disposed.count).toBe(1);
   });
 
   it('refuses a URL before it starts anything', async () => {
-    const { dir, asked, fetch, start } = await served();
+    const { dir, received, start } = await served(redirected);
     const starting = vi.fn(start);
 
     await expect(
       runInspect(
         { path: 'https://example.com/', projectDir: dir, envFiles: [], json: false },
-        { fetch, start: starting },
+        { start: starting },
       ),
     ).resolves.toBe(1);
     expect(starting).not.toHaveBeenCalled();
-    expect(asked).toStrictEqual([]);
+    expect(received).toStrictEqual([]);
     expect(errors.join('\n')).toMatch(/asks a path of the build served here/u);
+  });
+});
+
+describe('a request as `upwind inspect` sends it', () => {
+  afterEach(closeServers);
+
+  it('has its headers as `fetch` would: each name once, its values joined', async () => {
+    const { origin } = await listening((_request, response) => {
+      response.setHeader('server-timing', ['edge;dur=1', 'app;dur=2']);
+      response.end();
+    });
+
+    const sent = await send(origin, {}, 5000);
+
+    expect(sent.status).toBe(200);
+    expect(sent.headers.get('server-timing')).toBe('edge;dur=1, app;dur=2');
+  });
+
+  it('is let go of at its deadline, whether its answer had begun or not', async () => {
+    const closed: Promise<unknown>[] = [];
+    const { origin } = await listening((request, response) => {
+      closed.push(
+        new Promise((resolve) => {
+          request.socket.once('close', resolve);
+        }),
+      );
+      if (request.url === '/begun') {
+        response.writeHead(200);
+        response.write('the first of it');
+      }
+    });
+
+    for (const path of ['/unanswered', '/begun']) {
+      await expect(send(new URL(path, origin), {}, 100)).rejects.toMatchObject({
+        name: 'TimeoutError',
+      });
+    }
+    // Let go of: the server sees each connection end, rather than held open.
+    await Promise.all(closed);
+
+    expect(closed).toHaveLength(2);
+  });
+
+  it('fails where the connection closes with no answer, rather than waiting on', async () => {
+    // A switch of protocols it did not ask for: `node:http` closes such a connection, and says
+    // nothing of it but that it closed.
+    const server = net.createServer((socket) => {
+      socket.once('data', () => {
+        socket.end(
+          'HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: upgrade\r\n\r\n',
+        );
+      });
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    const url = new URL(`http://127.0.0.1:${String(port)}/`);
+
+    try {
+      // A deadline far past the test's own: only an answer that does not wait for it passes.
+      await expect(send(url, {}, 60_000)).rejects.toThrow('the connection closed with no answer');
+    } finally {
+      server.close();
+    }
   });
 });
