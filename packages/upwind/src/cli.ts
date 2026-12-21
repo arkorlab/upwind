@@ -230,6 +230,13 @@ async function inspect(rest: readonly string[]): Promise<void> {
   process.exit(exitCode);
 }
 
+/** The credentials the environment held, for a run that looks for no login. */
+function environmentOnly(taken: EnvironmentCredentials): CloudflareCredentials | undefined {
+  return taken.apiToken === undefined
+    ? undefined
+    : { apiToken: taken.apiToken, accountId: taken.accountId };
+}
+
 /**
  * The credentials of a command that reaches the account: `CLOUDFLARE_API_TOKEN` where the
  * environment held one, and a login of `cf` or Wrangler where it did not (`deploy/login.ts`). Read
@@ -241,7 +248,7 @@ async function credentialsFor(
   projectDir: string,
 ): Promise<CloudflareCredentials | undefined> {
   if (taken.apiToken !== undefined) {
-    return { apiToken: taken.apiToken, accountId: taken.accountId };
+    return environmentOnly(taken);
   }
   const { describeLogin, loginCredentials } = await import('./deploy/login.ts');
   const credentials = await loginCredentials({ cwd: projectDir, accountId: taken.accountId });
@@ -269,10 +276,9 @@ async function deploy(rest: readonly string[]): Promise<void> {
   if (options.json === true) {
     startJsonOutput('deploy');
   }
-  const credentials =
-    options.buildOnly && taken.apiToken === undefined
-      ? undefined
-      : await credentialsFor(taken, options.projectDir);
+  const credentials = options.buildOnly
+    ? environmentOnly(taken)
+    : await credentialsFor(taken, options.projectDir);
   noteProject(options.projectDir);
   note({
     has_credentials: credentials !== undefined,
@@ -370,7 +376,11 @@ async function rollback(rest: readonly string[]): Promise<void> {
   await concluded('rollback', await runRollback(request.options, credentials));
 }
 
-/** `upwind destroy`, with the credentials taken out of the environment as `deploy` takes them. */
+/**
+ * `upwind destroy`, with the credentials taken out of the environment as `deploy` takes them. One
+ * not confirmed with `--yes` is refused before the account is reached, so it looks for no login:
+ * reading one can renew its token.
+ */
 async function destroy(rest: readonly string[]): Promise<void> {
   const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
   const taken = takeEnvironmentCredentials();
@@ -380,7 +390,9 @@ async function destroy(rest: readonly string[]): Promise<void> {
     await answer(request.answer, 'destroy');
     return;
   }
-  const credentials = await credentialsFor(taken, request.options.projectDir);
+  const credentials = request.options.yes
+    ? await credentialsFor(taken, request.options.projectDir)
+    : environmentOnly(taken);
   noteProject(request.options.projectDir);
   note({
     has_credentials: credentials !== undefined,

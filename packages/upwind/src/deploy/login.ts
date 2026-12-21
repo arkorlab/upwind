@@ -47,7 +47,10 @@ export interface OpenedLogin {
 /** Where a CLI keeps its logins. */
 export interface LoginSource {
   readonly cli: LoginCli;
-  /** The login of the profile the CLI would use in `cwd`; nothing where that profile holds none. */
+  /**
+   * The login of the profile the CLI would use in `cwd`; nothing where that profile holds none, and
+   * a rejection where it holds one that cannot be read.
+   */
   open(cwd: string): Promise<OpenedLogin | undefined>;
 }
 
@@ -177,6 +180,8 @@ interface CliAuth {
   readonly createAuth: (context: AuthContext) => CloudflareAuth;
   readonly createProfileStore: (context: Pick<AuthContext, 'logger'>) => {
     resolve(args: { readonly cwd: string }): string;
+    /** Whether the profile's credentials are stored, in a file or the file a keychain unlocks. */
+    readonly configs: { exists(profile: string): boolean };
   };
 }
 
@@ -234,7 +239,11 @@ function cliSource(cli: LoginCli): LoginSource {
     async open(cwd) {
       const { createAuth, createProfileStore } = await cliAuth(cli);
       const logger = loggerFor(cli);
-      const profile = createProfileStore({ logger }).resolve({ cwd });
+      const profiles = createProfileStore({ logger });
+      const profile = profiles.resolve({ cwd });
+      if (!profiles.configs.exists(profile)) {
+        return;
+      }
       const auth = createAuth({
         logger,
         userAgent: `upwind/${(await ownVersion()) ?? 'unknown'}`,
@@ -243,8 +252,12 @@ function cliSource(cli: LoginCli): LoginSource {
         isNoDefaultValueProvidedError: () => false,
       });
       auth.setProfile(profile);
+      // The store answers nothing, too, for a file it cannot read: one whose keychain key is gone,
+      // or that no longer parses. That is a login that is there and cannot be used, not none.
       if (auth.readAuthCredentials()?.oauth_token === undefined) {
-        return;
+        throw new Error(
+          `profile ${profile} is stored, and no token could be read from it; run \`${loginCommand({ cli, profile })}\`, or set CLOUDFLARE_API_TOKEN`,
+        );
       }
       return {
         profile,

@@ -1,8 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { writeAuthConfigFile as writeCfLogin } from '@cloudflare/workers-auth/cf';
+import {
+  getEncryptedAuthConfigFilePath as cfEncryptedLoginPath,
+  writeAuthConfigFile as writeCfLogin,
+} from '@cloudflare/workers-auth/cf';
 import { writeAuthConfigFile as writeWranglerLogin } from '@cloudflare/workers-auth/wrangler';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -301,6 +304,22 @@ describe('the logins the CLIs keep', () => {
       login: { cli: 'cf', profile: 'work' },
       token: 'work-token',
     });
+  });
+
+  it("stop at one stored that cannot be read, rather than taking Wrangler's", async () => {
+    writeWranglerLogin(unexpired('wrangler-token'));
+    // A login kept in the keychain's file, read where the keychain is not: no token comes of it.
+    const encrypted = cfEncryptedLoginPath();
+    mkdirSync(path.dirname(encrypted), { recursive: true });
+    writeFileSync(encrypted, '{}');
+    const warn = vi.fn();
+
+    await expect(
+      loginCredentials({ cwd: home, accountId: undefined, warn }),
+    ).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'the cf login could not be read: profile default is stored, and no token could be read from it; run `cf auth login`, or set CLOUDFLARE_API_TOKEN',
+    );
   });
 
   it('are none where neither CLI has logged in', async () => {
