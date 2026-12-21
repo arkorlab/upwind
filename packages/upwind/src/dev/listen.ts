@@ -37,16 +37,32 @@ async function listenOnce(
   hostname: string | undefined,
 ): Promise<void> {
   const { promise, resolve, reject }: PromiseWithResolvers<void> = Promise.withResolvers();
-  const failed = (error: Error): void => {
-    reject(error);
-  };
+  // Both of this attempt's callbacks come off however the attempt ends: success, a failed bind, or
+  // a `listen` that throws before it can emit either. A failed bind emits no `listening`, so the
+  // callback `listen` registered for it would otherwise stay on the server and stack up across
+  // the retry loop's attempts — eleven of them trip Node's listener limit. Only these two
+  // references are removed: callbacks other code put on this server are not ours to take.
+  function cleanup(): void {
+    server.off('error', failed);
+    server.off('listening', listening);
+  }
   // Only this attempt's failure: the handler goes away as soon as the attempt succeeds, so a later
   // error on a listening server is not reported as a failure to start.
-  server.once('error', failed);
-  server.listen(port, hostname, () => {
-    server.off('error', failed);
+  function failed(error: Error): void {
+    cleanup();
+    reject(error);
+  }
+  function listening(): void {
+    cleanup();
     resolve();
-  });
+  }
+  server.once('error', failed);
+  try {
+    server.listen(port, hostname, listening);
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
   return promise;
 }
 
