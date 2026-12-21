@@ -383,7 +383,6 @@ function isAllowedExternal(specifier: string, native = false): boolean {
  * (see `loader-hooks.ts`). Allowed only when auditing linked ES modules (`linked-externals.ts`).
  */
 const LINKED_ESM_BUILTINS: ReadonlySet<string> = new Set(['process']);
-const PROCESS_REQUIRE = /\b(?:__)?require\(\s*['"](?:node:)?process['"]\s*\)/u;
 
 type AuditMode = 'worker' | 'node-placement' | 'node';
 
@@ -576,9 +575,8 @@ function problemsIn(
   const problems = forbidden
     .filter(([pattern]) => pattern.test(source) && isForbiddenCode(pattern, bundle))
     .map(([pattern, what]) => `${what} survived bundling (${String(pattern)})`);
-  const allowProcessImport = linked && !PROCESS_REQUIRE.test(source);
   for (const external of bundle.externals) {
-    if (!isAllowedTargetExternal(external, mode, allowProcessImport)) {
+    if (!isAllowedTargetExternal(external, mode, linked)) {
       problems.push(
         `${external} is imported but not known to be provided by the deployment runtime`,
       );
