@@ -462,6 +462,12 @@ behind it, and each deployment's Functions as Workers of their own, the edge swi
 deployment only once the new one answers. `--dry-run` builds the project, checks the build and the
 account, and says what a deploy would make there, changing nothing.
 
+If a build declares its own Durable Objects, the dry run also checks their bundled exports and
+shows the proposed owner Workers and conditional SQLite initialization. This is a preview only:
+it does not verify namespace ownership or migration history, and normal deployment still rejects
+these app-owned classes. Existing namespaces named in `deploy.bindings` are separate from this
+proposal and remain untouched.
+
 - **The build is a deploy's own.** It is `upwind build` with the deployment's id chosen first, so
   that every asset carries it; with the runtime cache's host in every Function, named to the
   adapter through the environment, so that the project's `next.config` needs no change; and with no

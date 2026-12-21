@@ -1,4 +1,4 @@
-import type { JsonValue } from '../output.ts';
+import { type JsonValue, toJson } from '../output.ts';
 import type { AccountView } from './account.ts';
 import type { DeploySettings } from './config.ts';
 import { cronTableOf, triggersOf } from './crons.ts';
@@ -194,6 +194,9 @@ export function planJson(input: {
     cronJobs: plan.bundle.crons?.length ?? 0,
     images: settings.images,
     reachedAt: reachedAt(settings, account),
+    ...(plan.ownedDurableObjects !== undefined && {
+      ownedDurableObjects: toJson({ ...plan.ownedDurableObjects, deploySupported: false }),
+    }),
   };
 }
 
@@ -307,6 +310,20 @@ export function describePlan(input: {
   describeWorkers(plan, settings, account);
   describeStorage(settings, account);
   describeBindings(settings, input.bound);
+  if (plan.ownedDurableObjects !== undefined) {
+    line('owned Durable Objects (preview only; normal deploy still refuses these classes):');
+    for (const object of plan.ownedDurableObjects.objects) {
+      line(
+        `  ${object.binding}: ${object.sourceClass} -> ${object.ownerWorker}/${object.classExport}`,
+      );
+      line(
+        '    SQLite initialization only if absent and verified in a later deploy implementation',
+      );
+    }
+    line(
+      '  owner and migration state were not verified; these proposed Workers are not in the counts above',
+    );
+  }
   if (secrets.size > 0) {
     // Names only: a plan is printed to logs, and a secret's value is never anyone's to read there.
     line(`secrets: ${[...secrets.keys()].join(', ')}`);
