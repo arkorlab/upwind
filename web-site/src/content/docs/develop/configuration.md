@@ -53,14 +53,14 @@ A project that moves from Vercel can keep its `vercel.json`: its `crons` are rea
 
 **Use `upwind.config.ts`** when a value depends on something, such as an environment variable. Export a plain object, without a type annotation from Upwind.
 
-:::caution[The adapter in 0.6.0 has no type for the config]
-The adapter's source exports a type, `UpwindConfig`, and some examples write `import type { UpwindConfig } from '@stayingupwind/adapter'` with `satisfies UpwindConfig`. In 0.6.0 the package's main entry ships JavaScript only, with no type declarations, so in a project installed from npm that import fails type-checking:
+:::caution[The adapter in 0.7.0 has no type for the config]
+The adapter's source exports a type, `UpwindConfig`, and some examples write `import type { UpwindConfig } from '@stayingupwind/adapter'` with `satisfies UpwindConfig`. In 0.7.0 the package's main entry ships JavaScript only, with no type declarations, so in a project installed from npm that import fails type-checking:
 
 ```text nocopy
 error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
 ```
 
-`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. 0.6.0 declares only the `@stayingupwind/adapter/project-config` reader (below). :badge[Next release]{tone="next"} The main entry ships its declarations too, so the import resolves from the next release on under `moduleResolution` `bundler`, `node16` and `nodenext`, which read the `types` condition of `exports`. `node10` (`node`) reads the `types` and `typings` fields instead, and the package sets neither, so it finds no declarations. Until then, and under `node10`, export a plain object.
+`next build` type-checks the files your `tsconfig.json` includes, so this fails the build. 0.7.0 declares only the `@stayingupwind/adapter/project-config` reader (below). :badge[Next release]{tone="next"} The main entry ships its declarations too, so the import resolves from the next release on under `moduleResolution` `bundler`, `node16` and `nodenext`, which read the `types` condition of `exports`. `node10` (`node`) reads the `types` and `typings` fields instead, and the package sets neither, so it finds no declarations. Until then, and under `node10`, export a plain object.
 :::
 
 ### `upwind.config.ts`
@@ -352,7 +352,7 @@ Check which file is read: the first of `upwind.config.ts`, `upwind.jsonc`, `upwi
 :::
 
 :::details[`TS7016: Could not find a declaration file for module '@stayingupwind/adapter'`]
-Remove the `import type { UpwindConfig }` line and the `satisfies UpwindConfig`, and export a plain object, or move to `upwind.jsonc`. The 0.6.0 package has no declarations for that type. :badge[Next release]{tone="next"} The next release has.
+Remove the `import type { UpwindConfig }` line and the `satisfies UpwindConfig`, and export a plain object, or move to `upwind.jsonc`. The 0.7.0 package has no declarations for that type. :badge[Next release]{tone="next"} The next release has.
 :::
 
 :::details[Node.js refuses the syntax of `upwind.config.ts`]

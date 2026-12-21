@@ -57,7 +57,7 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 
 | 項目         | 値                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| エクスポート | `.`（`dist/index.js`。型宣言は次のリリースで :badge[次のリリース]{tone="next"}、0.6.0 にはなし）、`./project-config`（型宣言あり）                                 |
+| エクスポート | `.`（`dist/index.js`。型宣言は次のリリースで :badge[次のリリース]{tone="next"}、0.7.0 にはなし）、`./project-config`（型宣言あり）                                 |
 | 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 | ピア依存関係 | `next >=16.2.0 <17`。ビルド対応は 16.2〜16.5                                                                                                                       |
 | Node.js      | `>=24`                                                                                                                                                             |
