@@ -93,8 +93,8 @@ const config: KnipConfig = {
         'src/serve-cloudflare.ts',
         'src/runner-watchdog.ts',
       ],
-      // Local release-verification fixtures use the host's GnuPG installation.
-      ignoreBinaries: ['gpg', 'gpgconf'],
+      // Local release-verification fixtures use the host's GnuPG and OpenSSH utilities.
+      ignoreBinaries: ['gpg', 'gpgconf', 'ssh-keygen'],
     },
     // The lifetime control is run directly by CI, beside the Next.js matrix runner.
     'tools/next-matrix': { entry: ['src/node-handler-lifetime.ts'] },
