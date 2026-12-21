@@ -64,14 +64,23 @@ function publishedOf(held: unknown): Reading {
     return { state: 'unreadable', saw: `version ${String(version)}` };
   }
   // `null` is an object, and `Object.values(null)` throws — which a reader of a global anything at
-  // all may have written must not do.
-  if (
-    typeof resources !== 'object' ||
-    resources === null ||
-    Array.isArray(resources) ||
-    (Object.getPrototypeOf(resources) !== Object.prototype &&
-      Object.getPrototypeOf(resources) !== null)
-  ) {
+  // all may have written must not do. Records with a prototype are accepted because `byName` reads
+  // only own properties, while built-in containers such as Date and Map are not resource maps.
+  const prototype =
+    typeof resources === 'object' && resources !== null
+      ? Reflect.getPrototypeOf(resources)
+      : undefined;
+  const isRecord =
+    typeof resources === 'object' &&
+    resources !== null &&
+    !Array.isArray(resources) &&
+    Object.prototype.toString.call(resources) === '[object Object]' &&
+    (prototype === null ||
+      prototype === Object.prototype ||
+      (typeof prototype === 'object' &&
+        (Reflect.getPrototypeOf(prototype) === Object.prototype ||
+          Reflect.getPrototypeOf(prototype) === null)));
+  if (!isRecord) {
     return { state: 'unreadable', saw: 'a version 1 with no resources' };
   }
   // Every entry, checked. What is published is frozen and built by one function, so this is not

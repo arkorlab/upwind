@@ -43,6 +43,21 @@ describe('reading published storage', () => {
     expect(published()?.resources['db']?.type).toBe('d1');
   });
 
+  it('accepts a resource record with a prototype while ignoring inherited entries', () => {
+    const resources = Object.assign(
+      Object.create({ INHERITED: { type: 'service', binding: {} } }) as Record<string, unknown>,
+      { db: { type: 'd1', binding: {} } },
+    );
+    put({ version: RESOURCES_API_VERSION, resources });
+
+    expect(read()).toMatchObject({
+      state: 'present',
+      published: { version: RESOURCES_API_VERSION, resources: { db: { type: 'd1' } } },
+    });
+    expect(Object.keys(published()?.resources ?? {})).toStrictEqual(['db']);
+    expect(Object.hasOwn(published()?.resources ?? {}, 'INHERITED')).toBe(false);
+  });
+
   it.each([
     ['array', []],
     ['date', Reflect.construct(Date, [0])],
