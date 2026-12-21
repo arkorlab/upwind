@@ -226,3 +226,59 @@ describe('api refusal diagnostics', () => {
     expect(error.message).toMatch(/…$/u);
   });
 });
+
+const project = { project: { id: 'prj_test', previewUrl: 'https://prj.example.test' } };
+/** An HTTP-date already past: `retry-after`'s other form, asking for no wait at all. */
+const PAST_HTTP_DATE = 'Thu, 01 Jan 1970 00:00:00 GMT';
+
+/** A host's "not now", fresh each time: a `Response` body is read once. */
+function notNow(retryAfter: string): Response {
+  return Response.json(
+    { error: { code: 'unavailable', message: 'not taking requests for a while' } },
+    { status: 503, headers: { 'retry-after': retryAfter } },
+  );
+}
+
+describe('a host that asks to be called again later', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('calls again once each wait it asked for is over, in either form, and is answered', async () => {
+    // More windows than the quick attempts at a failure would ever sit through.
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(notNow('0'))
+      .mockResolvedValueOnce(notNow(PAST_HTTP_DATE))
+      .mockResolvedValueOnce(notNow('0'))
+      .mockResolvedValueOnce(notNow('0'))
+      .mockResolvedValueOnce(notNow('0'))
+      .mockResolvedValueOnce(answer(project, 200));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(createClient(config).getProject()).resolves.toMatchObject({ id: 'prj_test' });
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it('gives up after a dozen windows with the host’s own refusal, one call to each', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(notNow('0')));
+    vi.stubGlobal('fetch', fetch);
+
+    const error = await refusal(createClient(config).getProject());
+
+    expect(error).toMatchObject({ status: 503, code: 'unavailable', retryAfterMs: 0 });
+    expect(fetch).toHaveBeenCalledTimes(12);
+  });
+
+  it('does not wait past the caller’s deadline', async () => {
+    const until = new AbortController();
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() => {
+      until.abort();
+      return Promise.resolve(notNow('60'));
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    const error = await refusal(createClient(config, until.signal).getProject());
+
+    expect(error.retryAfterMs).toBe(60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
