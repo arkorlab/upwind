@@ -242,6 +242,15 @@ function environmentOnly(taken: EnvironmentCredentials): CloudflareCredentials |
  * environment held one, and a login of `cf` or Wrangler where it did not (`deploy/login.ts`). Read
  * once the arguments name the project, whose directory can select a CLI's profile, and before
  * anything of the project's runs. Nothing where there are none.
+ *
+ * Holding a login's token here gives the project's code nothing it does not have already. That code
+ * — its `upwind.config.ts` and the adapter in its `node_modules`, both evaluated in this process,
+ * and its build below it — runs as the user the login belongs to, and can read the login itself
+ * where its CLI keeps it: the file, or the keychain through the same `security` or `secret-tool`
+ * the CLI reads it with, along with the refresh token this process never hands on. Guarding the
+ * token in this process (keeping `fetch` aside, say) would not change that, and could not hold
+ * against code that can change any of this process's built-ins. As with a token from the
+ * environment (`deploy/credentials.ts`), a project deployed is code run as its deployer.
  */
 async function credentialsFor(
   taken: EnvironmentCredentials,
