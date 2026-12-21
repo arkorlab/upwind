@@ -35,6 +35,33 @@ export function builtNameOf(path: string): string | undefined {
   }
 }
 
+/** What a URL keeps in a path as it is written and `encodeURIComponent` escapes. */
+const KEPT_BY_URL = /[$&+,:;=@[\]|]/u;
+
+/**
+ * The name a file of `public/` is filed under, read off a path that writes it unescaped: each
+ * segment behind `basePath` escaped with `encodeURIComponent`, as the adapter and Next.js name such
+ * a file. A browser asks for `icon@2x.png` by `/icon@2x.png`, and the file is `/icon%402x.png`; the
+ * last of the three ways Next.js's filesystem check looks a path up (`getItem`,
+ * `server/lib/router-utils/filesystem.ts`; vercel/next.js#54008) finds it so. `undefined` for a
+ * path that holds nothing a URL keeps and the encoder escapes, which most are.
+ */
+export function encodedNameOf(path: string, basePath = ''): string | undefined {
+  if (!KEPT_BY_URL.test(path)) {
+    return undefined;
+  }
+  const base = basePath !== '' && path.startsWith(`${basePath}/`) ? basePath : '';
+  try {
+    return `${base}${path
+      .slice(base.length)
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/')}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The base an escape writes a byte in. */
 const HEX = 16;
 

@@ -834,6 +834,30 @@ describe('what a resolved route is looked up as', () => {
     );
   });
 
+  it('resolves a file of public/ by its name unescaped, as a browser asks for it', () => {
+    const manifest = manifestOf(false);
+    const store = storeOf({
+      ...manifest,
+      staticFiles: [
+        ...manifest.staticFiles,
+        { pathname: '/docs/icon%402x.png', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/a%20b%402x.png', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/a%2520b.txt', blob: NO_BLOB, immutable: false },
+      ],
+    });
+    // Handed to the router whatever the request, for a rewrite whose destination is spelled so.
+    const offered = pathnamesFor(store, new URL('https://docs.example/docs/hello'));
+
+    expect(offered).toContain('/docs/icon@2x.png');
+    // No URL holds a space, so a path spells this name with an escape or not at all.
+    expect(offered.filter((name) => name.includes('a b'))).toStrictEqual([]);
+    // A percent sign a name holds is no character a URL keeps: `/docs/a%20b.txt` asks for `a b.txt`.
+    expect(offered).not.toContain('/docs/a%20b.txt');
+    expect(lookedUpIn(store, '/docs/icon@2x.png')).toBe('/docs/icon%402x.png');
+    expect(lookedUpIn(store, '/docs/icon%402x.png')).toBe('/docs/icon%402x.png');
+    expect(lookedUpIn(store, '/docs/icon@3x.png')).toBe('/docs/icon@3x.png');
+  });
+
   it('offers a page the build wrote as a file, a literal escape in its name, its spellings', () => {
     const manifest = manifestOf(false);
     const store = storeOf({

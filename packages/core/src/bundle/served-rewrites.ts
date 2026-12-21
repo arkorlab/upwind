@@ -1,3 +1,4 @@
+import { encodedNameOf } from '../manifest/built-names.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
 import type { Route, StaticFile } from './schema.ts';
 import { reproducesDynamicRouting, type ServingBundle } from './serving.ts';
@@ -49,7 +50,9 @@ function rewriteCandidate(
   ) {
     return undefined;
   }
-  const file = files.get(destination);
+  // A destination names a file unescaped as readily as a request does (`/icon@2x.png`).
+  const file =
+    files.get(destination) ?? files.get(encodedNameOf(destination, basePath) ?? destination);
   return file === undefined || travelsWithFunction(file, basePath)
     ? undefined
     : { rule, pathname: source, file };
@@ -85,6 +88,8 @@ export function edgeServedRewrites(
   const claimed = new Set(
     [...files.keys(), ...named].flatMap((pathname) => routerSpellings(bundle, pathname)),
   );
+  const isClaimed = (pathname: string): boolean =>
+    claimed.has(pathname) || claimed.has(encodedNameOf(pathname, basePath) ?? pathname);
   const served: ServedRewrite[] = [];
   // Every earlier rule counts, including one serving a small file, a conditional rule and a
   // redirect before middleware. Failing to promote one does not mean routing skipped it.
@@ -103,7 +108,7 @@ export function edgeServedRewrites(
       if (
         candidate === undefined ||
         prior ||
-        (!phase.beforeFiles && claimed.has(candidate.pathname))
+        (!phase.beforeFiles && isClaimed(candidate.pathname))
       ) {
         continue;
       }
@@ -113,7 +118,9 @@ export function edgeServedRewrites(
         phase.beforeFiles &&
         phase.rules
           .slice(index + 1)
-          .some((route) => mayRoutePath(route, candidate.file.pathname, patterns))
+          .some((route) =>
+            mayRoutePath(route, rule.destination ?? candidate.file.pathname, patterns),
+          )
       ) {
         continue;
       }

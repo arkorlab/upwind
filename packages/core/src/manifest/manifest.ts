@@ -17,6 +17,7 @@ import {
   requestPathOf,
   spellingReaching,
 } from './built-names.ts';
+import { type FileLookup, keyOf } from './file-keys.ts';
 import { pageKeyOf } from './page-keys.ts';
 import { pagesDataFields, unaddressedProps } from './pages-data.ts';
 import { routeBodyFields } from './route-bodies.ts';
@@ -43,7 +44,6 @@ import {
   type StaticFileEntry,
   type StaticFileLocales,
 } from './schema.ts';
-import { spellsPrefixOf } from './spelled-prefix.ts';
 import { staticPageFields } from './static-pages.ts';
 import { fromStoredManifest, headersFlag, readManifestJson, toStoredManifest } from './stored.ts';
 
@@ -382,52 +382,6 @@ export function staticFileStatus(pathname: string, basePath = ''): number {
 }
 
 /**
- * The key a record of files holds a pathname under: as the request spelled it, and then decoded
- * whole, as Next.js's filesystem check looks a file up both ways (`getItem`,
- * `server/lib/router-utils/filesystem.ts`) — decoded, where the path writes the base path and a
- * locale in front of the file as the router reads them, as written (`spellsPrefixOf`): the check
- * finds no file under the base path for `/b%61se/logo.png`. A pathname with nothing to decode costs
- * the one lookup it always did. A page Next.js built is looked up as Next.js finds it
- * (`pageKeyOf`).
- */
-function keyOf(
-  record: Readonly<Record<string, unknown>>,
-  pathname: string,
-  prefix: SpelledPrefix | undefined,
-  manifest?: FileLookup,
-): string | undefined {
-  if (Object.hasOwn(record, pathname)) {
-    return pathname;
-  }
-  if (!pathname.includes('%')) {
-    return undefined;
-  }
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return undefined;
-  }
-  if (!Object.hasOwn(record, decoded) || !spellsPrefixOf(prefix, pathname, decoded)) {
-    return undefined;
-  }
-  // Request-key aliases may sit outside the base path. Only the decoded-hit branch needs to
-  // verify the literal asset prefix too; raw hits and ordinary misses never read this flag.
-  const assetPrefix = manifest?.staticFileAssetPrefix;
-  if (
-    assetPrefix !== undefined &&
-    manifest?.staticFileRequestKeys === true &&
-    manifest.schemaVersion !== undefined &&
-    manifest.schemaVersion >= REQUEST_FILE_KEYS_SCHEMA_VERSION &&
-    decoded.startsWith(`${assetPrefix.assetPrefix}/_next/`) &&
-    !spellsPrefixOf({ basePath: assetPrefix.assetPrefix }, pathname, decoded)
-  ) {
-    return undefined;
-  }
-  return decoded;
-}
-
-/**
  * The path with one of the application's default locales taken out from behind its base path, as
  * Next.js's filesystem check takes it out of a static file's path ("legacy behavior allows
  * visiting static assets under default locale but no other locale", `getItem`,
@@ -464,20 +418,9 @@ export function withoutAssetPrefix(
     : undefined;
 }
 
-/** What of a manifest finds a file the build shipped (`staticFileKey`). */
-type FileLookup = Pick<
-  ProjectManifest,
-  | 'staticFiles'
-  | 'staticFileLocales'
-  | 'staticFileAssetPrefix'
-  | 'staticFileRequestKeys'
-  | 'staticFileTrailingSlash'
-  | 'spelledPrefix'
-> & { readonly schemaVersion?: ProjectManifest['schemaVersion'] };
-
 /**
- * The pathname the manifest ships a file under, for a pathname a request names: as spelled or
- * decoded (`keyOf`), by the slash the router finds it by too (`slashedFileKey`), and in an
+ * The pathname the manifest ships a file under, for a pathname a request names: as spelled,
+ * decoded or escaped (`keyOf`), by the slash the router finds it by too (`slashedFileKey`), and in an
  * application with `i18n` behind a default locale as well (`withoutDefaultLocale`) — by the slash
  * there too, which Next.js takes off before the locale (`getItem`). Next.js's middleware puts the
  * locale in front of every path it rewrites to (`forceLocale`), a file's among them, so the rewrite
