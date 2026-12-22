@@ -10,6 +10,7 @@ import {
   prefetchSegments,
   routePayloads,
 } from '@stayingupwind/core/bundle';
+import { imageOptimizerNames } from '@stayingupwind/core/images';
 import { requestPathOf } from '@stayingupwind/core/manifest';
 
 import type { CloudflareAsset } from './cloudflare/static-assets.ts';
@@ -146,12 +147,27 @@ export async function prepareStaticAssets(
   notFoundHtml: string,
 ): Promise<{ readonly worker: Uint8Array; readonly uploadFiles: readonly CloudflareAsset[] }> {
   const { files, pages } = packageFiles(bundle);
+  const optimizers = imageOptimizerNames(bundle.config);
+  const routes = new Map([...pages].map(([route, page]) => [page.html, route]));
+  const checkImages = (html: string, name: string) => {
+    for (const [, src] of html.matchAll(/\s(?:src|srcset|imagesrcset)="([^"?]+)\?url=/giu)) {
+      if (src !== undefined && optimizers.includes(src)) {
+        throw new Error(
+          `Static Assets cannot optimize next/image at ${name}. Use the unoptimized prop or images.unoptimized: true`,
+        );
+      }
+    }
+  };
   const uploadFiles: CloudflareAsset[] = [];
   for (const [pathname, blob] of files) {
     const file = path.join(bundleDir, 'blobs', blob.sha256);
     const info = await stat(file);
     if (!info.isFile() || info.size !== blob.byteLength) {
       throw new Error(`missing or incomplete Static Assets file: ${pathname}`);
+    }
+    const route = routes.get(pathname);
+    if (route !== undefined && optimizers.length > 0) {
+      checkImages(await readFile(file, 'utf8'), route);
     }
     uploadFiles.push({
       pathname,
@@ -163,6 +179,7 @@ export async function prepareStaticAssets(
     });
   }
   const notFound = await readFile(notFoundHtml);
+  checkImages(notFound.toString('utf8'), '/404.html');
   const sha256 = await sha256Hex(notFound);
   const contentType = 'text/html; charset=utf-8';
   uploadFiles.push({

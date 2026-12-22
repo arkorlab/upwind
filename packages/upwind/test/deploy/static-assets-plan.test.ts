@@ -1,17 +1,23 @@
+import path from 'node:path';
+
 import type { Prerender } from '@stayingupwind/core/bundle';
+import { imagesConfigFromNextManifest } from '@stayingupwind/core/images';
 import { describe, expect, it } from 'vitest';
 
+import { prepareStaticAssets } from '../../src/deploy/static-assets-package.ts';
 import { staticAssetsPlan } from '../../src/deploy/static-assets-plan.ts';
-import { bundleOf, deployableFunction, projectDir } from './bundle.ts';
+import { bundleOf, deployableFunction, moduleOf, projectDir } from './bundle.ts';
 
-function page(pathname: string, contentType: string): Prerender {
+const placeholder = { sha256: 'a'.repeat(64), byteLength: 12 };
+
+function page(pathname: string, contentType: string, blob = placeholder): Prerender {
   return {
     id: pathname,
     pathname,
     route: '/about',
     parentOutputId: 'about',
     groupId: 0,
-    body: { sha256: 'a'.repeat(64), byteLength: 12, contentType },
+    body: { ...blob, contentType },
     routeType: 'page',
     response: 'complete',
     compute: 'static',
@@ -101,5 +107,56 @@ describe('static assets plan', () => {
     expect(staticAssetsPlan(bundle, NO_ACTIONS)).toContain(
       'no complete static page and client payload found for /blog/[slug]',
     );
+  });
+});
+
+function prepare(html: string, pathname = '/about') {
+  const dir = projectDir();
+  const bundle = fixture();
+  const body = moduleOf(dir, 'page', 'esm', html).blob;
+  const images = imagesConfigFromNextManifest(
+    {
+      version: 1,
+      images: {
+        loader: 'default',
+        path: '/optimize',
+        deviceSizes: [640],
+        imageSizes: [],
+        formats: [],
+        minimumCacheTTL: 60,
+        remotePatterns: [],
+        dangerouslyAllowSVG: false,
+        contentSecurityPolicy: '',
+        contentDispositionType: 'attachment',
+      },
+    },
+    '',
+  );
+  const prerenders = [
+    page(pathname, 'text/html', body),
+    page(`${pathname}.rsc`, 'text/x-component', body),
+  ];
+  return prepareStaticAssets(
+    { ...bundle, config: { ...bundle.config, images }, prerenders },
+    path.join(dir, '.arkor'),
+    import.meta.filename,
+  );
+}
+
+describe('static page packaging', () => {
+  it('refuses pages under the private asset prefix', async () => {
+    await expect(prepare('page', '/__upwind_static/about')).rejects.toThrow(
+      /reserved Static Assets path/u,
+    );
+  });
+
+  it.each(['/_next/image', '/optimize'])('rejects optimizer URLs at %s', async (optimizer) => {
+    await expect(
+      prepare(`<img src="${optimizer}?url=%2Fa.png&amp;w=640&amp;q=75"/>`),
+    ).rejects.toThrow(/unoptimized/u);
+  });
+
+  it('allows unoptimized images and text mentioning the optimizer', async () => {
+    await expect(prepare('<img src="/a.png"/><p>/_next/image?url=test</p>')).resolves.toBeDefined();
   });
 });
