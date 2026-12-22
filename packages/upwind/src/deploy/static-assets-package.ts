@@ -11,7 +11,7 @@ import {
   routePayloads,
 } from '@stayingupwind/core/bundle';
 import { imageOptimizerNames } from '@stayingupwind/core/images';
-import { requestPathOf } from '@stayingupwind/core/manifest';
+import { requestPathOf, staticFileStatus } from '@stayingupwind/core/manifest';
 
 import type { CloudflareAsset } from './cloudflare/static-assets.ts';
 import { SERVE_COMPLETE } from './static-assets-plan.ts';
@@ -22,6 +22,7 @@ interface PageFiles {
   readonly segments: Record<string, string>;
 }
 
+const HTTP_OK = 200;
 const MANIFEST_HASH_LENGTH = 32;
 const ASSET_PREFIX = '/__upwind_static/';
 
@@ -44,8 +45,14 @@ function assetsHash(contents: string | Uint8Array, mediaType: string): string {
     .slice(0, MANIFEST_HASH_LENGTH);
 }
 
-function routerSource(pages: ReadonlyMap<string, PageFiles>, deploymentId: string): string {
-  return `const pages = new Map(${JSON.stringify([...pages])});
+function routerSource(pages: ReadonlyMap<string, PageFiles>, bundle: DeploymentBundle): string {
+  const errors = new Map<string, number>();
+  for (const { pathname } of bundle.staticFiles) {
+    const status = staticFileStatus(pathname, bundle.config.basePath);
+    if (status !== HTTP_OK) errors.set(pathname, status);
+  }
+  return `const errors = new Map(${JSON.stringify([...errors])});
+const pages = new Map(${JSON.stringify([...pages])});
 export default {
   async fetch(request, env) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -58,7 +65,7 @@ export default {
     } catch {
       return new Response(null, { status: 404 });
     }
-    if (key.startsWith('${ASSET_PREFIX}')) return new Response(null, { status: 404 });
+    if (key === '/404.html' || key.startsWith('${ASSET_PREFIX}')) return new Response(null, { status: 404 });
     if (url.pathname !== '/' && url.pathname.endsWith('/') && pages.has(key.slice(0,-1))) {
       url.pathname = url.pathname.slice(0,-1);
       return Response.redirect(url, 308);
@@ -66,7 +73,10 @@ export default {
     const page = pages.get(key);
     if (!page) {
       if (key.includes('%2F') || key.includes('%5C')) return new Response(null, { status: 404 });
-      return env.ASSETS.fetch(request);
+      const asset = await env.ASSETS.fetch(request);
+      const status = errors.get(key);
+      if (status === undefined || asset.status !== 200) return asset;
+      return new Response(asset.body, { status, headers: asset.headers });
     }
     const flight = request.headers.get('RSC') === '1';
     const segment = request.headers.get('Next-Router-Segment-Prefetch');
@@ -80,7 +90,7 @@ export default {
     const headers = new Headers(asset.headers);
     if (flight) {
       headers.set('Content-Type', 'text/x-component');
-      headers.set('x-nextjs-deployment-id', ${JSON.stringify(deploymentId)});
+      headers.set('x-nextjs-deployment-id', ${JSON.stringify(bundle.deploymentId)});
     }
     headers.set('Vary', 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch');
     headers.set('Cache-Control', 'no-store');
@@ -194,7 +204,7 @@ export async function prepareStaticAssets(
     contentType,
   });
   return {
-    worker: new TextEncoder().encode(routerSource(pages, bundle.deploymentId)),
+    worker: new TextEncoder().encode(routerSource(pages, bundle)),
     uploadFiles,
   };
 }

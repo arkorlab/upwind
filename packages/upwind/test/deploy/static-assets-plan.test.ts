@@ -113,9 +113,16 @@ describe('static assets plan', () => {
   });
 });
 
-function prepare(html: string, pathname = '/about') {
+function prepare(html: string, pathname = '/about', files: string[] = []) {
   const dir = projectDir();
   const bundle = fixture();
+  const staticFiles = files.map((name) => {
+    return {
+      pathname: name,
+      blob: moduleOf(dir, name, 'esm', name).blob,
+      immutable: false,
+    };
+  });
   const body = moduleOf(dir, 'page', 'esm', html).blob;
   const images = imagesConfigFromNextManifest(
     {
@@ -140,15 +147,24 @@ function prepare(html: string, pathname = '/about') {
     page(`${pathname}.rsc`, 'text/x-component', body),
   ];
   return prepareStaticAssets(
-    { ...bundle, config: { ...bundle.config, images }, prerenders },
+    { ...bundle, config: { ...bundle.config, images }, prerenders, staticFiles },
     path.join(dir, '.arkor'),
     import.meta.filename,
   );
 }
 
 describe('static page packaging', () => {
-  it('serves generated slugs with encoded separators and returns 404 for unmatched ones', async () => {
-    const { worker, uploadFiles } = await prepare('generated', '/posts/a%2Fb%5Cc');
+  it('preserves page and error statuses with the real Assets binding', async () => {
+    const statuses = new Map([
+      ['/404', 404],
+      ['/500', 500],
+      ['/_next/static/app.css', 200],
+      ['/_next/static/app.js', 200],
+      ['/sample.txt', 200],
+    ]);
+    const { worker, uploadFiles } = await prepare('generated', '/posts/a%2Fb%5Cc', [
+      ...statuses.keys(),
+    ]);
     const directory = await mkdtemp(path.join(tmpdir(), 'upwind-assets-'));
     try {
       for (const asset of uploadFiles) {
@@ -171,17 +187,33 @@ describe('static page packaging', () => {
         }),
       );
       try {
-        const get = (pathname: string) =>
-          mf.dispatchFetch(`https://test.invalid${pathname}`, { redirect: 'manual' });
-        for (const pathname of ['/posts%2Fhello', '/posts%5Chello']) {
+        const get = (pathname: string, headers: Record<string, string> = {}) =>
+          mf.dispatchFetch(`https://test.invalid${pathname}`, { redirect: 'manual', headers });
+        for (const [pathname, status] of statuses) {
+          const response = await get(pathname);
+
+          expect(response.status).toBe(status);
+          await expect(response.text()).resolves.toBe(pathname);
+        }
+        const head = await mf.dispatchFetch('https://test.invalid/500', { method: 'HEAD' });
+
+        expect(head.status).toBe(500);
+        await expect(head.text()).resolves.toBe('');
+
+        for (const pathname of ['/posts%2Fhello', '/posts%5Chello', '/missing', '/404.html']) {
           const response = await get(pathname);
 
           expect([response.status, response.headers.get('location')]).toStrictEqual([404, null]);
         }
         const pageResponse = await get('/posts/a%2fb%5cc');
+        const rsc = await get('/posts/a%2fb%5cc', { RSC: '1' });
 
-        expect(pageResponse.status).toBe(200);
-        await expect(pageResponse.text()).resolves.toBe('generated');
+        expect(rsc.headers.get('content-type')).toBe('text/x-component');
+
+        for (const response of [pageResponse, rsc]) {
+          expect(response.status).toBe(200);
+          await expect(response.text()).resolves.toBe('generated');
+        }
       } finally {
         await mf.dispose();
       }
