@@ -7,7 +7,8 @@ correctly, and only then measures how long the builds took, how much memory they
 would put on a host.
 
 Nothing here deploys. Every build is served on this machine: by `next start`, by `upwind preview`,
-or by Wrangler's local `workerd`. No account, no credential and no upload is involved.
+by Wrangler's local `workerd`, or by `vite preview`. No account, no credential and no upload is
+involved.
 
 This directory is a project of its own. It is outside the repository's pnpm workspace, depends on
 no package of it, and is independent of [`tools/benchmark`](../../tools/benchmark), which measures
@@ -84,12 +85,33 @@ not, and a comparison of builds should not be a comparison of who ran `tsc`.
 
 Each target's changes to a fixture are files under [`overlays/<target>/<fixture>`](overlays), copied
 over the fixture when the application is written. `summary.md` lists them, with the reason for
-each; nothing else differs.
+each; nothing else differs. No target needed a change to anything under `app/`.
+
+## The targets
+
+Every version is pinned, and each application installs from a lockfile of its own with `npm ci`.
+
+| Target     | What builds                                                                                                      | Build command                                                   | Served locally by                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
+| `next`     | Next.js 16.5.3, Turbopack. The reference for behaviour.                                                          | `next build`                                                    | `next start`, on Node.js                                |
+| `upwind`   | The same `next build`, with the published `@stayingupwind/adapter` 0.7.0 on Next.js's Adapter API.               | `upwind build`                                                  | `upwind preview`: edge, cache and Function in `workerd` |
+| `opennext` | The same `next build` with standalone output, post-processed by `@opennextjs/cloudflare` 1.21.2 into one Worker. | `opennextjs-cloudflare build`, then `wrangler deploy --dry-run` | `opennextjs-cloudflare preview`: `wrangler dev`         |
+| `vinext`   | vinext 1.4.9: the Next.js API surface as a Vite plugin. Next.js is not installed.                                | `vite build`                                                    | `vite preview`, running the built Worker in `workerd`   |
+
+`upwind` is the release on npm, not the sources beside this directory, for the reason
+[`web-site`](../../web-site) gives: what is measured should be what a reader installs.
+
+`wrangler deploy --dry-run` uploads nothing. It is part of the OpenNext build here because
+`opennextjs-cloudflare build` does not write the Worker a deploy uploads: it writes an entry that
+Wrangler bundles when it deploys. The other two Worker targets write their upload during the build.
+`summary.md` times the two commands separately as well as together.
 
 ## What counts as working
 
 Every fact a probe checks is written by the fixture into an element marked `data-bench="…"`, and
-read back over HTTP as it arrives.
+read back over HTTP as it arrives. A page is asked for the way a browser asks when somebody opens
+it — the `Accept` and `Sec-Fetch-*` headers of a navigation — because a host may answer that
+differently from a bare request, and it is the request a visitor makes.
 
 | Feature                    | What has to be true                                                                                                                                                                                                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -126,9 +148,21 @@ target once. The target that goes first advances by one each round. Before the f
 application is built clean once and probed in full — the functional comparison, which is also the
 warm-up.
 
-**Time.** Wall-clock, from starting a build command to its exit, by a monotonic clock. A target
-whose build is two commands has each timed on its own; the report says, per target, how the
-framework's build was told apart from the adapter's work.
+**Time.** Wall-clock, from starting a build command to its exit, by a monotonic clock, and divided
+three ways:
+
+- _Framework build_ — Next.js's own work. For the three targets that run `next build`, it is the
+  `next-build` span of the trace Next.js itself writes (`.next/trace-build`), less the span in
+  which it calls an adapter. For vinext it is the whole `vite build`, which has no adapter step and
+  prints no timestamps.
+- _Adapter work_ — for Upwind, that adapter span (`adapter-handle-build-complete`): the adapter runs
+  inside `next build`, so there is no second command to time. For OpenNext, everything in
+  `opennextjs-cloudflare build` outside the `next-build` span, plus `wrangler deploy --dry-run`.
+- _Outside both_ — what is left of the wall time: a CLI starting, a command wrapping another.
+
+Reading the trace changes nothing about the build and patches nothing. It is an internal of
+Next.js 16, not a documented interface; a trace without the expected spans, or one left by an
+earlier build, fails the run rather than being guessed at.
 
 **Memory.** Each build command is started as the leader of a new session, and every process of
 that session is sampled every 25 ms from `/proc`. _Peak RSS, process tree_ is the largest sum of
@@ -137,8 +171,29 @@ it is an upper bound on what the tree held. _Peak RSS, largest process_ is the k
 high-water mark (`VmHWM`) for the single largest process.
 
 **Sizes.** Each target names the files it would upload as Worker code and the files it would
-upload as static assets; `summary.md` says which. Every file is also gzipped on its own, at zlib's
-default level, and the sizes are summed. The largest single file is the largest of both groups.
+upload as static assets; `summary.md` says which, per target. Every file is also gzipped on its
+own, at zlib's default level, and the sizes are summed. The largest single file is the largest of
+both groups.
+
+| Target     | Worker code                                                                                                                                        | Assets                                                                            |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `next`     | None. `.next/server` is listed for reference.                                                                                                      | `.next/static` and `public`                                                       |
+| `upwind`   | Every module of the app Function in `.arkor/bundle.json`, **plus** the five Workers `upwind deploy` uploads from its own package (edge, cache, …). | Every static file, prerender body and postponed state the bundle names, each once |
+| `opennext` | What `wrangler deploy --dry-run --outdir` writes, less the source map                                                                              | `.open-next/assets`, plus the cache seed in `.open-next/cache`                    |
+| `vinext`   | Every module under `.cloudflare/output/v1/workers/default/bundle`                                                                                  | `.cloudflare/output/v1/workers/default/assets`                                    |
+
+Upwind's deployment is several Workers where the others' is one, and the shared ones are the same
+for every application and uploaded once per project rather than once per build. They are counted
+all the same, and `summary.md` gives both parts.
+
+## What the tools reach for
+
+Every command runs with telemetry off (`NEXT_TELEMETRY_DISABLED`, `UPWIND_TELEMETRY_DISABLED`,
+`WRANGLER_SEND_METRICS`, `DO_NOT_TRACK`) and `CI=1`. Two requests remain that the harness does not
+make and does not stop: `next build` asks the npm registry whether a newer Next.js exists, and
+Wrangler asks it the same about itself, at most once an hour. Neither is needed; all four targets
+build and serve with no network at all. Miniflare's request for a `request.cf` object at server
+start is switched off (`CLOUDFLARE_CF_FETCH_ENABLED=false`).
 
 ## What does not count
 
