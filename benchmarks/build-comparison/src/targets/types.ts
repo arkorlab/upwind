@@ -20,6 +20,12 @@ export interface Step {
   readonly env?: Readonly<Record<string, string>>;
 }
 
+/** The command that serves a build, and how it says it is ready. */
+export interface ServeStep extends Step {
+  /** A line the server prints once it can answer; see `ServerSpec.readyLog`. */
+  readonly readyLog?: RegExp;
+}
+
 /** A timed part of the build, counted as the framework's own build or as adapter work. */
 export interface BuildStep extends Step {
   readonly phase: Phase;
@@ -77,7 +83,7 @@ export interface Target {
   /** Run, untimed, after the build and before the server; a failure fails the run. */
   readonly beforeServe?: readonly Step[];
   /** `sparePort` is a second free port, for a server that insists on opening one more. */
-  readonly serve: (port: number, sparePort: number) => Step;
+  readonly serve: (port: number, sparePort: number) => ServeStep;
   /** Run, untimed, before `artifacts` reads the disk; a failure fails the run. */
   readonly beforeArtifacts?: readonly Step[];
   readonly artifacts: (appDir: string) => Promise<ArtifactFiles>;

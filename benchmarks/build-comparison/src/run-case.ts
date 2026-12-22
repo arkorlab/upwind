@@ -309,6 +309,7 @@ export async function runCase(input: CaseInput): Promise<RunRecord> {
     port,
     logFile: serveLog,
     readyPath: '/',
+    readyLog: serve.readyLog,
     readyTimeoutMs: SERVER_READY_TIMEOUT_MS,
   });
   if ('failure' in server) {

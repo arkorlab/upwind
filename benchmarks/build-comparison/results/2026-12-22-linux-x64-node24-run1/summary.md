@@ -198,9 +198,9 @@ How the framework build and the adapter work were told apart:
 | Target | Worker, all modules | Worker JS only | Worker gzip | Assets | Assets gzip | Largest single file | Builds weighed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Next.js | no Worker | — | — | 559.8 KiB in 10 files | 173.2 KiB | 224.2 KiB `.next/static/chunks/1w998bag4a2ul.js` (assets) | 16 |
-| Upwind | 6.79 MiB (6.79 MiB–6.79 MiB) in 51 files | 5.04 MiB (5.04 MiB–5.04 MiB) | 2.07 MiB (2.07 MiB–2.07 MiB) | 596.2 KiB (596.2 KiB–596.3 KiB) in 19 files | 185.6 KiB (185.6 KiB–185.6 KiB) | 2.02 MiB `app Function: app.cjs` (worker) | 16 |
-| OpenNext | 6.24 MiB (6.24 MiB–6.24 MiB) in 4 files | 4.74 MiB (4.74 MiB–4.74 MiB) | 1.61 MiB (1.61 MiB–1.61 MiB) | 614.3 KiB (614.3 KiB–614.3 KiB) in 14 files | 183.9 KiB (183.8 KiB–183.9 KiB) | 4.74 MiB `.build-comparison-upload/worker.js` (worker) | 16 |
-| vinext | 3.28 MiB (3.28 MiB–3.28 MiB) in 137 files | 1.53 MiB (1.53 MiB–1.53 MiB) | 1.20 MiB (1.20 MiB–1.20 MiB) | 483.2 KiB (483.2 KiB–483.2 KiB) in 15 files | 145.9 KiB (145.9 KiB–145.9 KiB) | 1.31 MiB `.cloudflare/output/v1/workers/default/bundle/_next/static/media/resvg.kUBXx0UJ.wasm` (worker) | 16 |
+| Upwind | 6.79 MiB in 51 files | 5.04 MiB | 2.07 MiB | 596.2 KiB (596.2 KiB–596.3 KiB) in 19 files | 185.6 KiB | 2.02 MiB `app Function: app.cjs` (worker) | 16 |
+| OpenNext | 6.24 MiB in 4 files | 4.74 MiB | 1.61 MiB | 614.3 KiB in 14 files | 183.9 KiB (183.8 KiB–183.9 KiB) | 4.74 MiB `.build-comparison-upload/worker.js` (worker) | 16 |
+| vinext | 3.28 MiB in 137 files | 1.53 MiB | 1.20 MiB | 483.2 KiB in 15 files | 145.9 KiB | 1.31 MiB `.cloudflare/output/v1/workers/default/bundle/_next/static/media/resvg.kUBXx0UJ.wasm` (worker) | 16 |
 
 - **Next.js** — Builds no Worker. `.next/server` is what `next start` loads on Node.js and is listed for reference only.
 - **Next.js** — .next/server (Node.js server output, not a Worker): 4.26 MiB in 144 files, 1.13 MiB gzipped.
@@ -216,7 +216,7 @@ How the framework build and the adapter work were told apart:
 | Target | Worker, all modules | Worker JS only | Worker gzip | Assets | Assets gzip | Largest single file | Builds weighed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Next.js | no Worker | — | — | 560.3 KiB in 10 files | 173.2 KiB | 224.2 KiB `.next/static/chunks/3r70-368iukne.js` (assets) | 16 |
-| Upwind | 5.09 MiB (5.09 MiB–5.09 MiB) in 45 files | 5.00 MiB (5.00 MiB–5.00 MiB) | 1.44 MiB (1.44 MiB–1.44 MiB) | 601.0 KiB (601.0 KiB–601.0 KiB) in 21 files | 187.8 KiB (187.8 KiB–187.8 KiB) | 1.99 MiB `app Function: app.cjs` (worker) | 16 |
+| Upwind | 5.09 MiB in 45 files | 5.00 MiB | 1.44 MiB | 601.0 KiB in 21 files | 187.8 KiB | 1.99 MiB `app Function: app.cjs` (worker) | 16 |
 
 For reference only — these builds failed a functional check above, so what they weigh is the weight of a build that does less, and is compared with nothing:
 

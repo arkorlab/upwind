@@ -66,6 +66,9 @@ export const upwind: Target = {
     command: ['upwind', 'preview', '--port', String(port)],
     // Miniflare otherwise asks workers.cloudflare.com for a `request.cf` object at start.
     env: { CLOUDFLARE_CF_FETCH_ENABLED: 'false' },
+    // The preview's port opens a moment before its deployment is in place. A request in that
+    // moment is answered 404, and in 0.7.0 so is every request for about ten seconds after it.
+    readyLog: /^upwind: serving /mu,
   }),
   async artifacts(appDir) {
     const bundle = JSON.parse(

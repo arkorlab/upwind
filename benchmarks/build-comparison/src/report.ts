@@ -251,7 +251,9 @@ function formatBytes(value: Spread | null): string {
   if (value === null) {
     return '—';
   }
-  if (value.min === value.max) {
+  // A build id or a timestamp moves a size by a few bytes; a range that rounds to one number is
+  // that number.
+  if (bytes(value.min) === bytes(value.max)) {
     return bytes(value.median);
   }
   return `${bytes(value.median)} (${bytes(value.min)}–${bytes(value.max)})`;

@@ -6,7 +6,7 @@
  * render on demand.
  */
 import { spawn } from 'node:child_process';
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, openSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import { performance } from 'node:perf_hooks';
 
@@ -14,6 +14,7 @@ import { request } from './http.ts';
 import { activeSessions, endSession } from './process.ts';
 
 const READY_POLL_MS = 200;
+const READY_LOG_POLL_MS = 25;
 const READY_REQUEST_TIMEOUT_MS = 20_000;
 
 export interface ServerSpec {
@@ -23,6 +24,12 @@ export interface ServerSpec {
   readonly port: number;
   readonly logFile: string;
   readonly readyPath: string;
+  /**
+   * A line the server prints once it is ready. Where given, nothing is asked of the server until
+   * the log has it: a server may accept connections before it can answer them, and what it says
+   * to a request that came too early is not what a visitor would ever be told.
+   */
+  readonly readyLog: RegExp | undefined;
   readonly readyTimeoutMs: number;
 }
 
@@ -103,6 +110,14 @@ export async function startServer(spec: ServerSpec): Promise<RunningServer | Ser
       warmup.push(line);
     }
   };
+  if (spec.readyLog !== undefined) {
+    while (exited === undefined && performance.now() - started < spec.readyTimeoutMs) {
+      if (spec.readyLog.test(readFileSync(spec.logFile, 'utf8'))) {
+        break;
+      }
+      await sleep(READY_LOG_POLL_MS);
+    }
+  }
   while (performance.now() - started < spec.readyTimeoutMs) {
     if (exited !== undefined) {
       await stop();
