@@ -179,6 +179,27 @@ async function modulesOf(
 }
 
 /**
+ * Each name to carry, by the module it is carried as. A package imported whole and by its own
+ * `index.mjs` subpath would be one module under two names, either of which could be the wrong one:
+ * refused, naming both, rather than one of them silently carried for the other.
+ */
+function entriesOf(ids: readonly string[]): Map<string, string> {
+  const entries = new Map<string, string>();
+  const sorted = ids.toSorted((a, b) => a.localeCompare(b));
+  for (const id of sorted) {
+    const name = linkedModuleName(id);
+    const other = entries.get(name);
+    if (other !== undefined) {
+      throw new Error(
+        `@stayingupwind/adapter: the Function would carry ${other} and ${id} as one module, ${name}`,
+      );
+    }
+    entries.set(name, id);
+  }
+  return entries;
+}
+
+/**
  * Refuse modules one of which is named as another's directory, which workerd's `/bundle` cannot
  * mount (`WHOLE_PACKAGE_MODULE`): a subpath imported beside a deeper one of its own, say. At run
  * time it would fail every read under `/bundle`; here it fails the build, naming both.
@@ -233,9 +254,7 @@ export async function bundleLinkedExternals(input: {
     // Where the runtime that imports them lives: Node.js resolves the name from there, up to the
     // link in `.next/node_modules`.
     cwd: path.join(input.distDir, 'server', 'chunks'),
-    input: Object.fromEntries(
-      linked.toSorted((a, b) => a.localeCompare(b)).map((id) => [linkedModuleName(id), id]),
-    ),
+    input: Object.fromEntries(entriesOf(linked)),
     platform: 'node',
     plugins: [
       globalObjectPlugin(),

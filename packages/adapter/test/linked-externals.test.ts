@@ -303,6 +303,23 @@ describe('a package imported whole and by a subpath', () => {
     );
   });
 
+  it('refuses a package imported whole and by its own `index.mjs`, which would be one module', async () => {
+    const root = await wholeAndSubpath();
+    const directory = path.join(root, '.next', 'node_modules', WHOLE);
+    await writeFile(
+      path.join(directory, 'package.json'),
+      JSON.stringify({
+        name: 'subpath-package',
+        type: 'module',
+        exports: { '.': './index.js', './index.mjs': './core.js' },
+      }),
+    );
+
+    await expect(carried(root, [WHOLE, `${WHOLE}/index.mjs`])).rejects.toThrow(
+      `would carry ${WHOLE} and ${WHOLE}/index.mjs as one module, ${WHOLE}/index.mjs`,
+    );
+  });
+
   it('leaves the Function’s own files readable under `/bundle`', async () => {
     const files = await carried(await wholeAndSubpath(), [WHOLE, `${WHOLE}/core`]);
 
