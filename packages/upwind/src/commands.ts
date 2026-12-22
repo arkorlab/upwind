@@ -235,7 +235,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
       { long: 'dry-run', description: 'Show the plan, and change nothing' },
       {
         long: 'static-assets',
-        description: 'Use Cloudflare Static Assets for a fully prerendered App Router site',
+        description: 'Deploy prerendered pages with Cloudflare Static Assets',
       },
       ENV_FILE,
       { long: 'message', value: 'text', description: 'Describe this deployment' },
