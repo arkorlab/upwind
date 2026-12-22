@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,10 +23,22 @@ import { projectWith } from './deploy/project.ts';
  */
 
 const CLI = path.join(import.meta.dirname, '../src/cli.ts');
+/** Empty, as each project's directory starts: left like those, for the system's temporary files. */
+const HOME = mkdtempSync(path.join(tmpdir(), 'upwind-output-home-'));
 
-/** What the CLI prints when run in `dir`, with no Cloudflare credential in its environment. */
+/**
+ * What the CLI prints when run in `dir`, with no Cloudflare credential in its environment and no
+ * login of `cf` or Wrangler to find: a home of its own, which neither CLI has written to.
+ */
 function run(args: readonly string[]): { status: number | null; stdout: string; stderr: string } {
-  const env: NodeJS.ProcessEnv = { ...process.env, UPWIND_TELEMETRY_DISABLED: '1' };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    UPWIND_TELEMETRY_DISABLED: '1',
+    HOME,
+    USERPROFILE: HOME,
+    XDG_CONFIG_HOME: path.join(HOME, '.config'),
+    APPDATA: path.join(HOME, 'AppData', 'Roaming'),
+  };
   for (const name of Object.keys(env)) {
     if (name.startsWith('CLOUDFLARE_') || name.startsWith('CF_')) {
       Reflect.deleteProperty(env, name);

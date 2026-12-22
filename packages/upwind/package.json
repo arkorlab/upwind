@@ -39,6 +39,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@cloudflare/workers-auth": "catalog:",
     "@stayingupwind/core": "workspace:*",
     "jsonc-parser": "catalog:",
     "miniflare": "catalog:",

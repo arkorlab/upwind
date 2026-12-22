@@ -145,7 +145,7 @@ describe('`upwind deploy --dry-run`', () => {
       '  kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 12 Workers (500 is the most a deploy lets an account hold)',
       "  upwind's own storage: KV upwind:shop:edge-state, upwind:shop:cache-state; R2 shop-artifacts; the R2 bucket upwind--shop--deploy-lock only while a deploy runs",
       '  reached at: shop-edge on workers.dev',
-      '  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)',
+      '  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN, or log in with `cf auth login` or `wrangler login`, to check them)',
       'upwind: a dry run: nothing on the account was changed',
     ]);
     expect(errors).toStrictEqual([]);
@@ -319,7 +319,7 @@ describe('`upwind deploy --dry-run`', () => {
     expect(errors).toStrictEqual([expect.stringMatching(/nothing it built is here/u)]);
   });
 
-  it('stops before building where the token that reaches the account is not set', async () => {
+  it('stops before building where neither a token nor a login reaches the account', async () => {
     // No build is here, and none is made: a deploy that would build first stops before it does.
     const dir = projectWith({ adapterVersion: await ownVersion(), packageName: 'shop' });
 
@@ -329,8 +329,8 @@ describe('`upwind deploy --dry-run`', () => {
     expect(errors).toStrictEqual([
       [
         'upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.',
-        '  - CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it',
-        "    fix: make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository",
+        '  - CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them',
+        "    fix: log in with `cf auth login` or `wrangler login`; or make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository",
         `  then run: upwind deploy ${dir}`,
         `  to see the plan without an account: upwind deploy ${dir} --dry-run`,
       ].join('\n'),

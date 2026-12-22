@@ -53,11 +53,11 @@ export type CommandSection = 'Develop' | 'Deploy' | 'Project';
 const TOKEN: VariableSpec = {
   name: 'CLOUDFLARE_API_TOKEN',
   description: 'API token for your Cloudflare account',
-  note: 'required',
+  note: 'or a cf or wrangler login',
 };
 const ACCOUNT: VariableSpec = {
   name: 'CLOUDFLARE_ACCOUNT_ID',
-  description: 'Which account, where the token reaches more than one',
+  description: 'Which account, where the token or login reaches more than one',
 };
 const ENV_FILE: OptionSpec = {
   long: 'env-file',

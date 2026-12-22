@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { NO_CREDENTIALS } from './credentials.ts';
 import { isHostBound } from './env.ts';
 
 /**
@@ -10,9 +11,10 @@ import { isHostBound } from './env.ts';
  *
  * Each is said the same way, on stderr: what is wrong, that nothing was built or changed and
  * whatever is live stays live, how to fix it, and the command to run again. A token is never asked
- * for or printed: where one is missing, the person is pointed at Cloudflare's own guide to making
- * one and told to set it in the environment — where `takeCredentials` reads it, and from where it
- * never reaches the project's configuration or its build.
+ * for or printed: where there is neither one nor a login of `cf` or Wrangler, the person is told to
+ * log in with one of those, or pointed at Cloudflare's own guide to making a token and told to set
+ * it in the environment — where `takeCredentials` reads it, and from where it never reaches the
+ * project's configuration or its build.
  */
 
 /** Cloudflare's own guide to making an API token. */
@@ -86,13 +88,12 @@ function deployCommand(mode: DeployMode, cwd: string, flags: readonly string[]):
   return ['upwind deploy', ...directory, ...flags, ...files].join(' ');
 }
 
-/** No token, where the deploy has to reach the account. */
+/** No token and no login, where the deploy has to reach the account. */
 export function missingToken(): Refusal {
   return {
     stage: 'no-credentials',
-    problem:
-      'CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it',
-    fix: `make an API token (${TOKEN_GUIDE}) with the permissions upwind deploy needs (${PERMISSIONS_DOC}), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository`,
+    problem: `${NO_CREDENTIALS}, and a deploy reaches your Cloudflare account with one of them`,
+    fix: `log in with \`cf auth login\` or \`wrangler login\`; or make an API token (${TOKEN_GUIDE}) with the permissions upwind deploy needs (${PERMISSIONS_DOC}), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository`,
   };
 }
 
