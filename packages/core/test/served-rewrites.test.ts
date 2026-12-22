@@ -78,4 +78,44 @@ describe('the rewrites the edge serves as files', () => {
 
     expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual(['/post/a@b']);
   });
+
+  it('finds no page by a destination that writes its name another way, as Next.js answers it 404', () => {
+    const bundle = bundleOf([
+      rule('/own', '/about%40us'),
+      rule('/unescaped', '/about@us'),
+      rule('/escaped', '/about%2540us'),
+    ]);
+    const file = firstOf(bundle.staticFiles);
+    const blob = { ...file.blob, contentType: 'text/html; charset=utf-8' };
+    bundle.staticFiles = [{ ...file, pathname: '/about%40us', blob }];
+
+    expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual(['/own']);
+  });
+
+  it('finds the file its destination names decoded ahead of the one it names escaped', () => {
+    const bundle = bundleOf([rule('/@app/file', '/@app/a%2520b.txt')]);
+    const file = firstOf(bundle.staticFiles);
+    const decoded = { ...file, pathname: '/@app/a%20b.txt' };
+    const escaped = { ...file, pathname: '/@app/a%252520b.txt' };
+    bundle.config.basePath = '/@app';
+    bundle.staticFiles = [escaped, decoded];
+
+    expect(edgeServedRewrites(bundle).map((served) => served.file.pathname)).toStrictEqual([
+      '/@app/a%20b.txt',
+    ]);
+
+    // One the Function carries is the router's to answer, and no reason to serve the other.
+    bundle.staticFiles = [escaped, { ...decoded, blob: { ...file.blob, byteLength: 5 } }];
+
+    expect(edgeServedRewrites(bundle)).toStrictEqual([]);
+  });
+
+  it('decodes no base path its destination writes escaped', () => {
+    const bundle = bundleOf([rule('/base/file', '/b%61se/icon.png')]);
+    const file = firstOf(bundle.staticFiles);
+    bundle.config.basePath = '/base';
+    bundle.staticFiles = [{ ...file, pathname: '/base/icon.png' }];
+
+    expect(edgeServedRewrites(bundle)).toStrictEqual([]);
+  });
 });

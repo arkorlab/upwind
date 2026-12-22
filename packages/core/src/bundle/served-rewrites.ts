@@ -1,7 +1,10 @@
-import { encodedNameOf } from '../manifest/built-names.ts';
+import { encodedNameOf, isPageFile } from '../manifest/built-names.ts';
+import type { SpelledPrefix } from '../manifest/schema.ts';
+import { spellsPrefixOf } from '../manifest/spelled-prefix.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
 import type { Route, StaticFile } from './schema.ts';
 import { reproducesDynamicRouting, type ServingBundle } from './serving.ts';
+import { spelledPrefixOf } from './spelled-prefix.ts';
 import { routerSpellings } from './spelling.ts';
 import { travelsWithFunction } from './static-files.ts';
 
@@ -33,11 +36,49 @@ function mayRoutePath(rule: Route, pathname: string, patterns: BuildPatternMatch
   return patterns.test(rule.sourceRegex, 'i', pathname);
 }
 
+/** `destination` decoded whole, where it writes the prefix as the router reads it. */
+function decodedDestination(
+  destination: string,
+  prefix: SpelledPrefix | undefined,
+): string | undefined {
+  try {
+    const decoded = decodeURIComponent(destination);
+    return spellsPrefixOf(prefix, destination, decoded) ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The file a destination names, in the order Next.js's filesystem check looks for one: as written,
+ * decoded whole, and then escaped (`encodedNameOf`), as `keyOf` finds a request's. The first found
+ * is the only one, whether or not the edge may serve it. A page found by anything but its own name
+ * is answered 404, and is no file here.
+ */
+function destinationFile(
+  files: ReadonlyMap<string, StaticFile>,
+  destination: string,
+  prefix: SpelledPrefix | undefined,
+): StaticFile | undefined {
+  const written = files.get(destination);
+  if (written !== undefined) {
+    return written;
+  }
+  const file = [
+    decodedDestination(destination, prefix),
+    encodedNameOf(destination, prefix?.basePath),
+  ]
+    .map((name) => (name === undefined ? undefined : files.get(name)))
+    .find((found) => found !== undefined);
+  return file === undefined || isPageFile(file.pathname, file.blob.contentType) ? undefined : file;
+}
+
 /** The literal file a rule can name, before routing precedence is considered. */
 function rewriteCandidate(
   rule: Route,
   files: ReadonlyMap<string, StaticFile>,
   basePath: string,
+  prefix: SpelledPrefix | undefined,
 ): ServedRewrite | undefined {
   const { source, destination } = rule;
   if (
@@ -50,9 +91,7 @@ function rewriteCandidate(
   ) {
     return undefined;
   }
-  // A destination names a file unescaped as readily as a request does (`/icon@2x.png`).
-  const file =
-    files.get(destination) ?? files.get(encodedNameOf(destination, basePath) ?? destination);
+  const file = destinationFile(files, destination, prefix);
   return file === undefined || travelsWithFunction(file, basePath)
     ? undefined
     : { rule, pathname: source, file };
@@ -81,6 +120,7 @@ export function edgeServedRewrites(
     return [];
   }
   const { basePath } = bundle.config;
+  const prefix = spelledPrefixOf(bundle);
   const files = new Map(bundle.staticFiles.map((file) => [file.pathname, file]));
   // A page or a file is found under every spelling the router finds it by (`routerSpellings`):
   // `/about/` is the page `/about`, and `/manual/` the file `/manual`, ahead of `afterFiles`.
@@ -107,7 +147,7 @@ export function edgeServedRewrites(
   ];
   for (const phase of phases) {
     for (const [index, rule] of phase.rules.entries()) {
-      const candidate = rewriteCandidate(rule, files, basePath);
+      const candidate = rewriteCandidate(rule, files, basePath, prefix);
       const prior =
         candidate !== undefined &&
         earlier.some((route) => mayRoutePath(route, candidate.pathname, patterns));
