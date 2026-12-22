@@ -1,26 +1,54 @@
 # Static Assets deploy fixture
 
-This App Router site uses a regular Next.js build, not `output: 'export'`.
-Install the fixture dependencies and link the matching workspace `@stayingupwind/adapter`.
-Then, from the repository root, run:
+This App Router fixture uses a regular Next.js build with the Upwind adapter and the
+default `.next` directory. From a checkout with workspace dependencies installed, run
+the following once to install the fixture and link the matching adapter.
+
+```sh
+cd fixtures/next-static-assets
+npm install --no-package-lock
+mkdir -p node_modules/@stayingupwind
+ln -s ../../../../packages/adapter node_modules/@stayingupwind/adapter
+cd ../..
+```
+
+## Check locally
 
 ```sh
 node packages/upwind/src/cli.ts deploy fixtures/next-static-assets --static-assets --dry-run --json
-node packages/upwind/scripts/check-static-assets.ts fixtures/next-static-assets
+pnpm check:static-assets
 ```
 
-The first command shows one routing Worker and no KV or R2. The second exercises the
-actual publishing code with a simulated Cloudflare API and no writes to an account.
+The plan lists one routing Worker, zero KV namespaces and zero R2 buckets. The second
+command builds the site, simulates the Cloudflare upload and runs the uploaded Worker
+against the uploaded files. Neither command writes to Cloudflare.
 
-Omit `--dry-run` only on a disposable Cloudflare project when you intend to publish.
-Open `/about` directly and navigate there from `/` without another document request.
-Also open `/posts/hello` directly and from its link on `/` without a reload;
-`/posts/missing` must return 404. Check JS/CSS and `/sample.txt` return 200. A dynamic
-route, ISR, or a Server Action should stop before account writes.
+## Publish and verify
 
-Static mode uses one separate `<project>-static` Worker and native Cloudflare Worker
-versions. Roll back through Cloudflare rather than the normal Upwind history or
-`--keep`. The mode supports App Router paths and `workers.dev`. Parameterized routes must
-be generated at build time with no runtime fallback; custom
-Next.js routing and headers, runtime image optimization, bindings, middleware and
-background services are not supported.
+Only publish to a disposable project. With Cloudflare credentials set, run:
+
+```sh
+node packages/upwind/src/cli.ts deploy fixtures/next-static-assets --static-assets
+```
+
+Open `/about` and `/posts/hello` directly and via the links on `/`. Link navigation
+should not fetch another document. Check `/posts/こんにちは`, `/posts/hello%20world`,
+JS, CSS and `/sample.txt` return 200. Expect 404 for `/posts/missing` and `/posts%2Fhello`.
+
+## Scope and rollback
+
+- One `<project>-static` Worker on `workers.dev` selects HTML, React Server Component
+  payloads or prefetch segments for the same URL using Next.js request headers.
+- Only fully prerendered App Router pages with default URL settings are supported.
+  Generate all parameters at build time and set `dynamicParams = false`. ISR, on-demand
+  rendering, Server Actions, middleware, custom routing or headers, runtime bindings
+  and background services are unsupported.
+- Use `unoptimized` on `next/image` or set `images.unoptimized: true`. The check detects
+  optimizer URLs in prerendered HTML. It cannot inspect images created only in the browser.
+- Reserve `/__upwind_static/` and `/404.html`. Public file paths must not contain
+  `%`, `?`, `#`, backslashes, empty segments, `.` or `..` segments, or collide with pages.
+- Publication does not run Upwind health checks. Verify the published URL yourself.
+  A failed workers.dev update can leave the uploaded version live.
+- Roll back the dedicated Worker through Cloudflare's version history. Cloudflare
+  controls retention. Upwind's rollback, `--keep` and versioned app Workers do not
+  apply, and old tabs may lose access to assets from a previous build.
