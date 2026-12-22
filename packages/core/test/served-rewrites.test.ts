@@ -118,4 +118,30 @@ describe('the rewrites the edge serves as files', () => {
 
     expect(edgeServedRewrites(bundle)).toStrictEqual([]);
   });
+
+  it('leaves a source that is a file’s or a page’s name once decoded to that file or page', () => {
+    const bundle = bundleOf([
+      rule('/manual%2Epdf', '/icon%402x.png'),
+      rule('/ab%6Fut', '/icon%402x.png'),
+      rule('/post/%61bc', '/icon%402x.png'),
+    ]);
+    const file = firstOf(bundle.staticFiles);
+    const page = firstOf(bundle.entrypoints);
+    const member = firstOf(bundle.prerenders);
+    bundle.staticFiles = [...bundle.staticFiles, { ...file, pathname: '/manual.pdf' }];
+    bundle.entrypoints = [...bundle.entrypoints, { ...page, pathname: '/about' }];
+    bundle.prerenders = [{ ...member, pathname: '/post/abc', route: '/post/[slug]' }];
+
+    expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual([
+      '/post/%61bc',
+    ]);
+  });
+
+  it('leaves a destination a URL resolves a segment out of to the router', () => {
+    const bundle = bundleOf([rule('/dots', '/dir@/%2e%2e/icon.png')]);
+    const file = firstOf(bundle.staticFiles);
+    bundle.staticFiles = [{ ...file, pathname: '/dir%40/%252e%252e/icon.png' }];
+
+    expect(edgeServedRewrites(bundle)).toStrictEqual([]);
+  });
 });

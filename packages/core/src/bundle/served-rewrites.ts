@@ -1,4 +1,5 @@
 import { encodedNameOf, isPageFile } from '../manifest/built-names.ts';
+import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
 import type { SpelledPrefix } from '../manifest/schema.ts';
 import { spellsPrefixOf } from '../manifest/spelled-prefix.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
@@ -36,24 +37,18 @@ function mayRoutePath(rule: Route, pathname: string, patterns: BuildPatternMatch
   return patterns.test(rule.sourceRegex, 'i', pathname);
 }
 
-/** `destination` decoded whole, where it writes the prefix as the router reads it. */
-function decodedDestination(
-  destination: string,
-  prefix: SpelledPrefix | undefined,
-): string | undefined {
-  try {
-    const decoded = decodeURIComponent(destination);
-    return spellsPrefixOf(prefix, destination, decoded) ? decoded : undefined;
-  } catch {
-    return undefined;
-  }
+/** `pathname` decoded whole, where it writes the prefix as the router reads it. */
+function decodedNameOf(pathname: string, prefix: SpelledPrefix | undefined): string | undefined {
+  const decoded = decodedPath(pathname);
+  return decoded !== undefined && spellsPrefixOf(prefix, pathname, decoded) ? decoded : undefined;
 }
 
 /**
  * The file a destination names, in the order Next.js's filesystem check looks for one: as written,
  * decoded whole, and then escaped (`encodedNameOf`), as `keyOf` finds a request's. The first found
  * is the only one, whether or not the edge may serve it. A page found by anything but its own name
- * is answered 404, and is no file here.
+ * is answered 404, and is no file here. A destination a URL writes otherwise is found as written or
+ * not at all: the router looks up what the URL makes of it (`/i.png` for `/dir@/%2e%2e/i.png`).
  */
 function destinationFile(
   files: ReadonlyMap<string, StaticFile>,
@@ -61,13 +56,10 @@ function destinationFile(
   prefix: SpelledPrefix | undefined,
 ): StaticFile | undefined {
   const written = files.get(destination);
-  if (written !== undefined) {
+  if (written !== undefined || requestSpelling(destination) !== destination) {
     return written;
   }
-  const file = [
-    decodedDestination(destination, prefix),
-    encodedNameOf(destination, prefix?.basePath),
-  ]
+  const file = [decodedNameOf(destination, prefix), encodedNameOf(destination, prefix?.basePath)]
     .map((name) => (name === undefined ? undefined : files.get(name)))
     .find((found) => found !== undefined);
   return file === undefined || isPageFile(file.pathname, file.blob.contentType) ? undefined : file;
@@ -128,12 +120,13 @@ export function edgeServedRewrites(
   const own = bundle.entrypoints.map((output) => output.pathname);
   const found = new Set([...files.keys(), ...own].flatMap((pathname) => spellings(pathname)));
   const prerendered = new Set(bundle.prerenders.flatMap(({ pathname }) => spellings(pathname)));
-  // Next.js's filesystem check finds a file and a page of its own by its name unescaped as well
-  // (`encodedNameOf`), and a page it finds so answers 404. It holds no member of a dynamic route.
+  // Next.js's filesystem check finds a file and a page of its own by its name decoded and unescaped
+  // as well (`encodedNameOf`), ahead of `afterFiles`. It holds no member of a dynamic route.
   const isClaimed = (pathname: string): boolean => {
     return (
       found.has(pathname) ||
       prerendered.has(pathname) ||
+      found.has(decodedNameOf(pathname, prefix) ?? pathname) ||
       found.has(encodedNameOf(pathname, basePath) ?? pathname)
     );
   };
