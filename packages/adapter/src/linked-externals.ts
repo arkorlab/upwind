@@ -133,7 +133,9 @@ export function linkedImportsPlugin(distDir: string, onLinked: (id: string) => v
           }
           const name = linkedModuleName(id);
           if (name === id || !(await linked(id))) continue;
-          // The name between the quotes, which the pattern begins at the first one.
+          // The name between the quotes, which the pattern begins at the first one. Read off the
+          // text, as the names are collected: only Turbopack's chunks write a link's hashed name,
+          // which is this build's own, so no string an application writes holds one by chance.
           const start = match.index + match[0].indexOf('"') + 1;
           rewritten ??= new RolldownMagicString(code);
           rewritten.overwrite(start, start + id.length, name);
@@ -181,7 +183,9 @@ async function modulesOf(
 /**
  * Each name to carry, by the module it is carried as. A package imported whole and by its own
  * `index.mjs` subpath would be one module under two names, either of which could be the wrong one:
- * refused, naming both, rather than one of them silently carried for the other.
+ * refused, naming both, rather than one of them silently carried for the other. Refused as the
+ * routes are bundled together, before a split could have put the two apart: a package exporting an
+ * `./index.mjs` of its own beside its root, imported both ways, is a known limit.
  */
 function entriesOf(ids: readonly string[]): Map<string, string> {
   const entries = new Map<string, string>();
