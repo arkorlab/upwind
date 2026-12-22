@@ -300,8 +300,8 @@ catalogs:
       specifier: 4.173.1
       version: 4.173.1
     ws:
-      specifier: 8.23.1
-      version: 8.23.1
+      specifier: 8.23.4
+      version: 8.23.4
     zod:
       specifier: 4.6.7
       version: 4.6.7
@@ -738,7 +738,7 @@ importers:
         version: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       ws:
         specifier: 'catalog:'
-        version: 8.23.1
+        version: 8.23.4
 
   packages/telemetry:
     devDependencies:
@@ -780,7 +780,7 @@ importers:
         version: 4.173.1(@types/node@24.19.2)(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       ws:
         specifier: 'catalog:'
-        version: 8.23.1
+        version: 8.23.4
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -876,7 +876,7 @@ importers:
         version: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       ws:
         specifier: 'catalog:'
-        version: 8.23.1
+        version: 8.23.4
 
   tools/vocabulary:
     devDependencies:
@@ -5015,6 +5015,18 @@ packages:
       utf-8-validate:
         optional: true
 
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   xtend@4.0.2:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
     engines: {node: '>=0.4'}
@@ -8419,6 +8431,8 @@ snapshots:
       - vitest
 
   ws@8.23.1: {}
+
+  ws@8.23.4: {}
 
   xtend@4.0.2: {}
 
