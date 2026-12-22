@@ -1,0 +1,266 @@
+diff --git a/packages/adapter/src/node-artifact-files.ts b/packages/adapter/src/node-artifact-files.ts
+index 736c190..0dc1393 100644
+--- a/packages/adapter/src/node-artifact-files.ts
++++ b/packages/adapter/src/node-artifact-files.ts
+@@ -21,6 +21,7 @@ import type { NodeFunctionProof } from './node-proof.ts';
+ import { fetchCacheWaitUntilPatch } from './patches/fetch-cache-wait-until.ts';
+ import { resourceCacheBridgePatch } from './patches/resource-cache-bridge.ts';
+ import type { AppliedPatch } from './patches/rolldown.ts';
++import { targets } from './patches/types.ts';
+ 
+ /** Only shared-cache/render semantics. No Worker loader, VM, native, fs or process substitutes. */
+ const NODE_PATCHES = [fetchCacheWaitUntilPatch, resourceCacheBridgePatch];
+@@ -128,7 +129,7 @@ function rewrittenNextFile(
+   let contents = certified ?? source;
+   if (certified === undefined) {
+     for (const patch of NODE_PATCHES) {
+-      if (patch.target.test(original) && (patch.marker === undefined || patch.marker(contents)))
++      if (targets(patch, original) && (patch.marker === undefined || patch.marker(contents)))
+         contents = patch.apply(contents, original, patchContext).contents;
+     }
+   }
+diff --git a/packages/adapter/src/node-next-pinned-rewrite.ts b/packages/adapter/src/node-next-pinned-rewrite.ts
+index a415030..68c985e 100644
+--- a/packages/adapter/src/node-next-pinned-rewrite.ts
++++ b/packages/adapter/src/node-next-pinned-rewrite.ts
+@@ -9,6 +9,7 @@ import { fetchCacheWaitUntilPatch } from './patches/fetch-cache-wait-until.ts';
+ import { instrumentationPatch } from './patches/instrumentation.ts';
+ import { resourceCacheBridgePatch } from './patches/resource-cache-bridge.ts';
+ import type { AppliedPatch } from './patches/rolldown.ts';
++import { targets } from './patches/types.ts';
+ 
+ const SHARED_PATCHES = [fetchCacheWaitUntilPatch, resourceCacheBridgePatch];
+ 
+@@ -40,7 +41,7 @@ export function rewritePinnedNodeNextFile(
+   const { file, code } = original;
+   const applied: AppliedPatch[] = [];
+   let contents = code;
+-  if (instrumentationPatch.target.test(file)) {
++  if (targets(instrumentationPatch, file)) {
+     if (nextRelative(file) !== LOADER || digest(code) !== LOADER_SHA)
+       refuse('pinned instrumentation loader');
+     const result = instrumentationPatch.apply(code, file, {
+@@ -49,7 +50,7 @@ export function rewritePinnedNodeNextFile(
+     });
+     applied.push({ patch: instrumentationPatch.name, file, result });
+     contents = result.contents;
+-  } else if (nodeCachePolicyPatch.target.test(file)) {
++  } else if (targets(nodeCachePolicyPatch, file)) {
+     const relative = nextRelative(file);
+     // The bytes of the release the package is, never another release's copy of the same file.
+     const release =
+@@ -61,7 +62,7 @@ export function rewritePinnedNodeNextFile(
+     contents = result.contents;
+   }
+   for (const shared of SHARED_PATCHES) {
+-    if (shared.target.test(file) && (shared.marker === undefined || shared.marker(contents))) {
++    if (targets(shared, file) && (shared.marker === undefined || shared.marker(contents))) {
+       const result = shared.apply(contents, file, input.patch);
+       applied.push({ patch: shared.name, file, result });
+       contents = result.contents;
+diff --git a/packages/adapter/src/node-next-rewrite-proof.ts b/packages/adapter/src/node-next-rewrite-proof.ts
+index b94d80d..4ac209e 100644
+--- a/packages/adapter/src/node-next-rewrite-proof.ts
++++ b/packages/adapter/src/node-next-rewrite-proof.ts
+@@ -36,6 +36,7 @@ import { instrumentationPatch } from './patches/instrumentation.ts';
+ import { resourceCacheBridgePatch } from './patches/resource-cache-bridge.ts';
+ import type { AppliedPatch } from './patches/rolldown.ts';
+ import { turbopackRuntimePatch } from './patches/turbopack-runtime.ts';
++import { targets } from './patches/types.ts';
+ 
+ /** Next.js 16.4.3's instrumentation hook loader, by its path in the package and its reviewed bytes. */
+ export const LOADER = 'dist/server/lib/router-utils/instrumentation-globals.external.js';
+@@ -139,7 +140,7 @@ function instrumentationCallerRoot(
+       approved === undefined ||
+       approved.sha256 !== caller?.sha256 ||
+       (approved.relative !== 'dist/server/route-modules/route-module.js' &&
+-        !nodeCachePolicyPatch.target.test(approved.relative)) ||
++        !targets(nodeCachePolicyPatch, approved.relative)) ||
+       path.join(approved.root, LOADER) !== loader.file ||
+       graph.imports?.get(parent)?.some((edge) => edge.target === id) !== true ||
+       (root !== undefined && root !== approved.root)
+@@ -290,7 +291,7 @@ export function nodeNextBundledImports(
+ }
+ 
+ function patchFor(file: string) {
+-  return POLICY_PATCHES.find((patch) => patch.target.test(file));
++  return POLICY_PATCHES.find((patch) => targets(patch, file));
+ }
+ 
+ /** Preview only completed native policies; do not expose instrumentation or mutate the ledger. */
+@@ -306,7 +307,7 @@ export function previewCertifiedNodeNextPolicy(
+   const record = state.records.get(file);
+   const patch = NATIVE_POLICIES.find((policy) => policy.name === record?.patch);
+   if (record === undefined || patch === undefined) return undefined;
+-  if (!patch.target.test(file) || record.sha256 !== digest(code))
++  if (!targets(patch, file) || record.sha256 !== digest(code))
+     refuse('inspection source lacks a matching native policy certificate');
+   const result = patch.apply(code, file, input.patch);
+   if (
+@@ -363,7 +364,7 @@ export function rewriteCertifiedNodeNextFile(
+     instrumentation: state.hook === undefined ? undefined : '/bundle/upwind/instrumentation.cjs',
+   }).contents;
+   for (const shared of SHARED_PATCHES) {
+-    if (shared.target.test(file) && (shared.marker === undefined || shared.marker(contents)))
++    if (targets(shared, file) && (shared.marker === undefined || shared.marker(contents)))
+       contents = shared.apply(contents, file, input.patch).contents;
+   }
+   state.archive.set(name, digest(contents));
+diff --git a/packages/adapter/src/node-original-graph-source.ts b/packages/adapter/src/node-original-graph-source.ts
+index a882f22..b126da3 100644
+--- a/packages/adapter/src/node-original-graph-source.ts
++++ b/packages/adapter/src/node-original-graph-source.ts
+@@ -3,7 +3,7 @@ import { nativeTurbopackSelectorPatch } from './node-turbopack-selector.ts';
+ import { instrumentationPatch } from './patches/instrumentation.ts';
+ import type { AppliedPatch } from './patches/rolldown.ts';
+ import { turbopackRuntimePatch } from './patches/turbopack-runtime.ts';
+-import type { PatchContext } from './patches/types.ts';
++import { type PatchContext, targets } from './patches/types.ts';
+ 
+ // These expose the original Node graph. No Worker-specific code or dependency is substituted.
+ const GRAPH_LINKS = [
+@@ -28,8 +28,7 @@ export function linkedOriginalNodeSource(
+   let contents = code;
+   for (const patch of GRAPH_LINKS) {
+     const file = patch === nativeTurbopackSelectorPatch ? (graph.sources.get(id)?.file ?? id) : id;
+-    if (!patch.target.test(file) || (patch.marker !== undefined && !patch.marker(contents)))
+-      continue;
++    if (!targets(patch, file) || (patch.marker !== undefined && !patch.marker(contents))) continue;
+     // Raw Node loads each original chunk with its own CommonJS coordinates. Worker-only
+     // copy substitution must not change the physical sources this analysis inspects.
+     const context =
+diff --git a/packages/adapter/src/patches/rolldown.ts b/packages/adapter/src/patches/rolldown.ts
+index 0d4ea68..4a170c1 100644
+--- a/packages/adapter/src/patches/rolldown.ts
++++ b/packages/adapter/src/patches/rolldown.ts
+@@ -13,7 +13,7 @@ import {
+   PREVIEW_DATA_MODULE,
+   stubSourceFor,
+ } from './loader-hooks.ts';
+-import type { Patch, PatchContext, PatchResult } from './types.ts';
++import { type Patch, type PatchContext, type PatchResult, targets } from './types.ts';
+ import { OTEL_API, VENDORED_OTEL_API } from './vendored-otel.ts';
+ 
+ /**
+@@ -49,10 +49,8 @@ export function patchesPlugin(
+         // the targets as it is, no target naming a directory matched there: the file passed the
+         // filter above, and was then loaded unpatched. `matchesFile` and `apply` still read the
+         // id as it is, since they hand it to `node:path` and `node:fs`.
+-        const target = slashed(id);
+         const matching = enabled.filter(
+-          (candidate) =>
+-            candidate.target.test(target) && (candidate.matchesFile?.(id, ctx) ?? true),
++          (candidate) => targets(candidate, id) && (candidate.matchesFile?.(id, ctx) ?? true),
+         );
+         if (matching.length === 0) {
+           return null;
+@@ -74,14 +72,6 @@ export function patchesPlugin(
+   };
+ }
+ 
+-/**
+- * A module id as a patch's `target` reads it: with `/` separators, as `Patch.target` says. On
+- * Windows a `\` in an id is the separator of the machine that built it, never part of a name.
+- */
+-function slashed(id: string): string {
+-  return id.replaceAll('\\', '/');
+-}
+-
+ /** The id a stubbed module is bundled under; what the dependency record lists it as. */
+ const STUB_ID_PREFIX = 'arkor-stub:';
+ 
+diff --git a/packages/adapter/src/patches/types.ts b/packages/adapter/src/patches/types.ts
+index c108c0f..40be143 100644
+--- a/packages/adapter/src/patches/types.ts
++++ b/packages/adapter/src/patches/types.ts
+@@ -104,6 +104,16 @@ export interface Patch {
+   apply(source: string, file: string, ctx: PatchContext): PatchResult;
+ }
+ 
++/**
++ * Whether `patch` names `file`, a path as the platform writes it. A target is written with `/`
++ * separators whatever the platform's (`Patch.target`), so the path is read with them: on Windows a
++ * `\\` in a path is a separator, never part of a name. Everything that asks whether a patch is for
++ * a file asks here, so that no caller has to remember the separators.
++ */
++export function targets(patch: Pick<Patch, 'target'>, file: string): boolean {
++  return patch.target.test(file.replaceAll('\\', '/'));
++}
++
+ /**
+  * How many times `pattern` is in `contents`; a regular expression has to be global to be counted.
+  * A global pattern carries a `lastIndex` from whatever looked at it last — a patch is applied to
+diff --git a/packages/adapter/test/external-pages-api-dist.test.ts b/packages/adapter/test/external-pages-api-dist.test.ts
+index 79c05da..52240f4 100644
+--- a/packages/adapter/test/external-pages-api-dist.test.ts
++++ b/packages/adapter/test/external-pages-api-dist.test.ts
+@@ -12,7 +12,7 @@ import {
+   externalPagesApiDistPatch,
+ } from '../src/patches/external-pages-api-dist.ts';
+ import { patchesPlugin } from '../src/patches/rolldown.ts';
+-import { type PatchContext, PatchError } from '../src/patches/types.ts';
++import { type PatchContext, PatchError, targets } from '../src/patches/types.ts';
+ 
+ const EXTERNAL: PatchContext = {
+   projectDir: '/workspace/apps/web',
+@@ -49,7 +49,7 @@ describe('the private Pages API route output directory', () => {
+       const source = await readFile(file, 'utf8');
+       const result = externalPagesApiDistPatch.apply(source, file, EXTERNAL);
+ 
+-      expect(externalPagesApiDistPatch.target.test(file)).toBe(true);
++      expect(targets(externalPagesApiDistPatch, file)).toBe(true);
+       expect(result.edits).toBe(1);
+       expect(result.contents).toContain('this.distDir=".upwind-build",this.relativeProjectDir=');
+     },
+diff --git a/packages/adapter/test/node-turbopack-selector.test.ts b/packages/adapter/test/node-turbopack-selector.test.ts
+index 52cf9cb..972b8d6 100644
+--- a/packages/adapter/test/node-turbopack-selector.test.ts
++++ b/packages/adapter/test/node-turbopack-selector.test.ts
+@@ -6,6 +6,7 @@ import {
+   nativeTurbopackSelectorTargets,
+   nodeNextPolicySourcePins,
+ } from '../src/node-turbopack-selector.ts';
++import { targets } from '../src/patches/types.ts';
+ 
+ const ROOT = '/authored/node_modules/next';
+ const RELATIVES = [
+@@ -59,7 +60,7 @@ describe('negative selector specialization with authored strings only', () => {
+       contents: AUTHORED,
+       edits: 0,
+     });
+-    expect(nativeTurbopackSelectorPatch.target.test(file)).toBe(true);
++    expect(targets(nativeTurbopackSelectorPatch, file)).toBe(true);
+   });
+ 
+   it.each([
+diff --git a/packages/adapter/test/use-cache-cross-request.test.ts b/packages/adapter/test/use-cache-cross-request.test.ts
+index 85d6b21..319fad7 100644
+--- a/packages/adapter/test/use-cache-cross-request.test.ts
++++ b/packages/adapter/test/use-cache-cross-request.test.ts
+@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
+ 
+ import { describe, expect, it } from 'vitest';
+ 
+-import { type PatchContext, PatchError } from '../src/patches/types.ts';
++import { type PatchContext, PatchError, targets } from '../src/patches/types.ts';
+ import { useCacheCrossRequestPatch } from '../src/patches/use-cache-cross-request.ts';
+ 
+ const CONTEXT: PatchContext = {
+@@ -91,7 +91,7 @@ describe('the "use cache" wrapper Next.js ships', () => {
+   it.each([CJS, ESM])('is claimed in %s', async (relative) => {
+     const { file, source } = await installed(relative);
+ 
+-    expect(useCacheCrossRequestPatch.target.test(file)).toBe(true);
++    expect(targets(useCacheCrossRequestPatch, file)).toBe(true);
+     expect(useCacheCrossRequestPatch.marker?.(source)).toBe(true);
+   });
+ 
+@@ -213,7 +213,7 @@ describe('what the patch is not for', () => {
+     '/workspace/app/.next/server/edge/chunks/wrapper.js',
+     '/workspace/app/node_modules/next/dist/server/use-cache/handlers.js',
+   ])('does not target %s', (file) => {
+-    expect(useCacheCrossRequestPatch.target.test(file)).toBe(false);
++    expect(targets(useCacheCrossRequestPatch, file)).toBe(false);
+   });
+ 
+   it.each([
