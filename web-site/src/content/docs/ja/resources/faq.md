@@ -167,7 +167,7 @@ Arkor とコントリビューターが [github.com/arkorlab/upwind](https://git
 
 ## バグ報告や質問はどこで受け付けていますか？
 
-Upwind と Next.js のバージョン、出力の全文を添えて GitHub で [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。Upwind がまだ扱ったことのないビルドの報告は特に役立ちます。セキュリティー上の問題は公開せず、`security@arkor.ai` にお知らせください。[コントリビューション](/docs/resources/contributing#report-a-security-issue)をご覧ください。Issue を作成する前に、該当するメッセージが[トラブルシューティング](/docs/resources/troubleshooting)に載っているかどうかもご確認ください。
+Upwind と Next.js のバージョン、出力の全文を添えて GitHub で [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。Upwind がまだ扱ったことのないビルドの報告は特に役立ちます。セキュリティー上の問題は公開せず、[`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md)（英語）の手順に従って報告してください。Issue を作成する前に、該当するメッセージが[トラブルシューティング](/docs/resources/troubleshooting)に載っているかどうかもご確認ください。
 
 ## 関連ページ
 

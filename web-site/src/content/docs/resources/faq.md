@@ -167,7 +167,7 @@ Arkor and contributors, in the open at [github.com/arkorlab/upwind](https://gith
 
 ## Where do I report a bug or ask a question?
 
-[Open an issue](https://github.com/arkorlab/upwind/issues/new) on GitHub, with your Upwind and Next.js versions and the complete output. A build Upwind has never seen is the most useful report there is. Security issues go privately to `security@arkor.ai` — see [Contributing](/docs/resources/contributing#report-a-security-issue). Before you open one, [Troubleshooting](/docs/resources/troubleshooting) may already have the message you see.
+[Open an issue](https://github.com/arkorlab/upwind/issues/new) on GitHub, with your Upwind and Next.js versions and the complete output. A build Upwind has never seen is the most useful report there is. Report security issues privately, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes. Before you open one, [Troubleshooting](/docs/resources/troubleshooting) may already have the message you see.
 
 ## Related
 

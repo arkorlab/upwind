@@ -227,10 +227,7 @@ export function normalizeRemote(url: string): string {
   while (rest.endsWith('/')) {
     rest = rest.slice(0, -1);
   }
-  if (rest.endsWith('.git')) {
-    rest = rest.slice(0, -'.git'.length);
-  }
-  return rest.toLowerCase();
+  return rest.replace(/\.git$/iu, '').toLowerCase();
 }
 
 /** The dist-tags public packages publish under; any other tag is somebody's own word. */

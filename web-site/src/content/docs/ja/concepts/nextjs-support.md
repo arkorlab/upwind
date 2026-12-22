@@ -329,7 +329,7 @@ $ jq -r '.app.patches[].patch' .arkor/dependencies.json | sort | uniq -c
 1. **エラーを読みます。** 末尾が `this Next.js version is not supported` のメッセージは、パッチまたは Next.js の require フックをたどるバンドラーが出しています。パッチ名（またはモジュール名）とファイル名が表示されます。アプリの不具合ではありません。
 2. **最後にビルドできたバージョンに固定します。** 以前使っていた Next.js とまったく同じバージョンをインストールして再ビルドします。バージョンはロックファイルの履歴で確認できます。
 3. **マトリクスを確認します。** [Next.js matrix](https://github.com/arkorlab/upwind/actions/workflows/next-matrix.yaml) ワークフローで、そのリリースがすでに失敗しているか確認できます。
-4. **未報告なら [GitHub Issues](https://github.com/arkorlab/upwind/issues/new) で報告します。** Next.js のバージョン、`next.config`、エラー全文を添えてください。セキュリティーの問題は security@arkor.ai に連絡してください。
+4. **未報告なら [GitHub Issues](https://github.com/arkorlab/upwind/issues/new) で報告します。** Next.js のバージョン、`next.config`、エラー全文を添えてください。セキュリティーの問題は公開せず、[`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md)（英語）の手順に従って報告してください。
 5. **リリース前の修正を試します。** `main` に修正があれば、[コントリビューション](/docs/resources/contributing)に従って Upwind をソースからビルドしてください。npm からインストールできるのは次のリリースからです。
 
 問題を避けるには、`next` を特定のバージョンに固定し、意図的に更新して、そのたびにビルドしてください。`^` を使った範囲指定では、新規インストール時にまだビルドしたことのないリリースに変わる可能性があります。

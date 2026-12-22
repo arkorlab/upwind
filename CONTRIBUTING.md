@@ -326,8 +326,7 @@ error — are genuinely welcome. Please don't let any of this stop you:
   the relevant `next.config`, and what was served instead of what you expected go a long way; a
   one-line "this is broken" still beats not reporting it. If we cannot reproduce it we will ask on
   the issue — most stalled bugs are waiting on context only the reporter has.
-- **Security**: please email security@arkor.ai rather than filing a public issue. We will
-  acknowledge within 48 hours.
+- **Security**: please do not file a public issue. Report it as [SECURITY.md](SECURITY.md) describes.
 
 ## Code of conduct
 

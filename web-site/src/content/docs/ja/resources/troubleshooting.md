@@ -485,7 +485,7 @@ Upwind の全パッケージを現在のリリース（0.6.0）にアップグ�
 - 実行したコマンドと、`upwind:` および `@stayingupwind/adapter:` の全行を含む出力の全文
 - 関係しそうなアプリの構成。ルーター、`runtime = 'edge'` のルート、独自のキャッシュハンドラー、モノレポ、pnpm 以外のパッケージマネージャーなど
 
-プロジェクトがまだ扱ったことのないビルドの報告は特に役立ちます。セキュリティー上の問題は[コントリビューション](/docs/resources/contributing#report-a-security-issue)に従って非公開で報告してください。
+プロジェクトがまだ扱ったことのないビルドの報告は特に役立ちます。セキュリティー上の問題は[`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md)（英語）の手順に従って非公開で報告してください。
 
 ## 関連ページ
 
