@@ -167,6 +167,9 @@ catalogs:
     '@cloudflare/vitest-plugin':
       specifier: 1.8.1
       version: 1.8.1
+    '@cloudflare/workers-auth':
+      specifier: 0.20.3
+      version: 0.20.3
     '@cloudflare/workers-types':
       specifier: 5.20261113.1
       version: 5.20261113.1
@@ -751,6 +754,9 @@ importers:
 
   packages/upwind:
     dependencies:
+      '@cloudflare/workers-auth':
+        specifier: 'catalog:'
+        version: 0.20.3(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@stayingupwind/core':
         specifier: workspace:*
         version: link:../core
@@ -1050,6 +1056,18 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@cloudflare/workers-auth@0.20.3':
+    resolution: {integrity: sha512-fMkrM0I9d4WEx1zj3oIJugY85UB8AQJJSsU2kaPQs9FxEq85qKLPq5kPTWzZX538AnEcem9n25HN+h24G9dgjg==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      msw: 2.14.6
+      vitest: ^4.1.0 || ^5.0.0
+    peerDependenciesMeta:
+      msw:
+        optional: true
+      vitest:
+        optional: true
+
   '@cloudflare/workers-types@5.20261113.1':
     resolution: {integrity: sha512-FhF8hRtsQCr/BWZyUN7wm2x+jqAOkRIpLOW+2fJu5OQyIDOv+c3PxY8duEAkOYXuprLImxjW+PHTbvz9+Px5cw==}
 
@@ -1058,6 +1076,15 @@ packages:
 
   '@cloudflare/workers-utils@0.64.0':
     resolution: {integrity: sha512-zTdNDrMpMIjDNU1dAT82/oiPbzdZEQLCQ4cW2FahzfPu0TeyjDRvbfk633MCqcu4W+LOAMYixLQv6fzbEzQJAg==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      vitest: ^4.1.0 || ^5.0.0
+    peerDependenciesMeta:
+      vitest:
+        optional: true
+
+  '@cloudflare/workers-utils@0.67.0':
+    resolution: {integrity: sha512-7ZCqJV2qiOYJ91rF+2GZXSlT9IJnTEnVsYUhgujRsnd1OYw3Eq2FBlpsSxHVTG2TWF1vS+0OReZWUStmkPkV8w==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       vitest: ^4.1.0 || ^5.0.0
@@ -5140,11 +5167,27 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20261208.1':
     optional: true
 
+  '@cloudflare/workers-auth@0.20.3(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
+    dependencies:
+      '@cloudflare/workers-utils': 0.67.0(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      undici: 8.13.1
+    optionalDependencies:
+      vitest: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   '@cloudflare/workers-types@5.20261113.1': {}
 
   '@cloudflare/workers-types@5.20261208.1': {}
 
   '@cloudflare/workers-utils@0.64.0(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
+    dependencies:
+      '@cspotcode/source-map-support': 0.8.1
+      chalk: 5.3.0
+      dotenv: 16.3.1
+      undici: 8.13.1
+    optionalDependencies:
+      vitest: 5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  '@cloudflare/workers-utils@0.67.0(vitest@5.0.5(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       chalk: 5.3.0
