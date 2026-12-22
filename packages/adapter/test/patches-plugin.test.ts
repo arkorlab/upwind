@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { patchesPlugin } from '../src/patches/rolldown.ts';
-import type { Patch, PatchContext } from '../src/patches/types.ts';
+import { type Patch, type PatchContext, targets } from '../src/patches/types.ts';
 
 const CTX: PatchContext = {
   projectDir: '/workspace/apps/web',
@@ -23,9 +23,9 @@ const PATCH: Patch = {
   apply: (source) => ({ contents: `${source}\n// patched`, edits: 1, notes: [] }),
 };
 
-async function load(id: string) {
+async function load(id: string, patch: Patch = PATCH) {
   const applied = vi.fn();
-  const plugin = patchesPlugin([PATCH], CTX, applied);
+  const plugin = patchesPlugin([patch], CTX, applied);
   const hook = plugin.load;
   assert.ok(hook !== undefined && typeof hook !== 'function');
   const result = await hook.handler.call({} as never, id, { rawId: id, attributes: {} });
@@ -66,13 +66,26 @@ describe('patchesPlugin', () => {
     const id = `${root}${path.sep}${['node_modules', 'next', 'dist', 'server', 'load-manifest.external.js'].join('\\')}`;
     await mkdir(path.dirname(id), { recursive: true });
     await writeFile(id, 'module.exports = {};');
+    const handed: string[] = [];
 
-    const { result, applied } = await load(id);
+    const { result, applied } = await load(id, {
+      ...PATCH,
+      matchesFile: (file) => {
+        handed.push(file);
+        return true;
+      },
+      apply: (source, file, ctx) => {
+        handed.push(file);
+        return PATCH.apply(source, file, ctx);
+      },
+    });
 
     expect(result).toStrictEqual({ code: 'module.exports = {};\n// patched', moduleType: 'js' });
     expect(applied).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ patch: 'directories', file: id }),
     );
+    // Only the target reads the id with `/`: `matchesFile` and `apply` are handed it as it came.
+    expect(handed).toStrictEqual([id, id]);
   });
 
   it('leaves a file no target names unpatched', async () => {
@@ -84,5 +97,18 @@ describe('patchesPlugin', () => {
 
     expect(result).toBeNull();
     expect(applied).not.toHaveBeenCalled();
+  });
+});
+
+describe('targets', () => {
+  it.each([
+    '/app/node_modules/next/dist/server/load-manifest.external.js',
+    String.raw`C:\app\node_modules\next\dist\server\load-manifest.external.js`,
+  ])('reads %s as the target names it', (file) => {
+    expect(targets(PATCH, file)).toBe(true);
+  });
+
+  it('claims no file the target does not name, whatever its separators', () => {
+    expect(targets(PATCH, String.raw`C:\app\node_modules\next\dist\server\other.js`)).toBe(false);
   });
 });
