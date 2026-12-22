@@ -1,0 +1,19 @@
+{
+  "name": "build-comparison-cache-components",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "upwind build",
+    "preview": "upwind preview",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@stayingupwind/adapter": "0.7.0",
+    "upwind": "0.7.0"
+  }
+}
