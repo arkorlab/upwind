@@ -6,7 +6,6 @@ import {
   type DeploymentBundle,
   routePayloads,
 } from '@stayingupwind/core/bundle';
-import { UPWIND_UNSHIPPED_OUTPUTS_ENV } from '@stayingupwind/core/paas';
 
 import { buildForDeploy } from './build.ts';
 import { readBundle } from './preflight.ts';
@@ -143,8 +142,7 @@ export async function buildStaticAssetsPlan(projectDir: string): Promise<{
   readonly notFoundHtml: string;
   readonly problems: readonly string[];
 }> {
-  // Static deployment cannot hand prefetches off to a separate app Worker.
-  const built = await buildForDeploy(projectDir, { [UPWIND_UNSHIPPED_OUTPUTS_ENV]: '' });
+  const built = await buildForDeploy(projectDir);
   if ('exitCode' in built)
     throw new Error(`build for static assets failed (exit ${built.exitCode})`);
   const { bundle, bundleDir } = await readBundle(projectDir);

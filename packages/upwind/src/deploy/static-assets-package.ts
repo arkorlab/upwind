@@ -10,6 +10,7 @@ import {
   prefetchSegments,
   routePayloads,
 } from '@stayingupwind/core/bundle';
+import { requestPathOf } from '@stayingupwind/core/manifest';
 
 import type { CloudflareAsset } from './cloudflare/static-assets.ts';
 import { SERVE_COMPLETE } from './static-assets-plan.ts';
@@ -50,12 +51,18 @@ export default {
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
     }
     const url = new URL(request.url);
-    if (url.pathname.startsWith('${ASSET_PREFIX}')) return new Response(null, { status: 404 });
-    if (url.pathname !== '/' && url.pathname.endsWith('/') && pages.has(url.pathname.slice(0,-1))) {
+    let key;
+    try {
+      key = url.pathname.split('/').map(part => encodeURIComponent(decodeURIComponent(part))).join('/');
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+    if (key.startsWith('${ASSET_PREFIX}')) return new Response(null, { status: 404 });
+    if (url.pathname !== '/' && url.pathname.endsWith('/') && pages.has(key.slice(0,-1))) {
       url.pathname = url.pathname.slice(0,-1);
       return Response.redirect(url, 308);
     }
-    const page = pages.get(url.pathname);
+    const page = pages.get(key);
     if (!page) return env.ASSETS.fetch(request);
     const flight = request.headers.get('RSC') === '1';
     const segment = request.headers.get('Next-Router-Segment-Prefetch');
@@ -102,7 +109,17 @@ function packageFiles(bundle: DeploymentBundle): {
   for (const { document, prerender } of routePayloads(bundle, SERVE_COMPLETE)) {
     const html = docs.get(document.id)?.body;
     if (html === undefined || prerender.body === undefined) continue;
-    if (pages.has(document.pathname) || files.has(document.pathname)) {
+    const requestPath = requestPathOf(document.pathname);
+    if (requestPath === undefined)
+      throw new Error(`unsupported Static Assets route: ${document.pathname}`);
+    const key = requestPath
+      .split('/')
+      .map((part) => encodeURIComponent(decodeURIComponent(part)))
+      .join('/');
+    if (key === '/404.html' || key.startsWith(ASSET_PREFIX)) {
+      throw new Error(`reserved Static Assets path: ${document.pathname}`);
+    }
+    if (pages.has(key) || files.has(document.pathname)) {
       throw new Error(`conflicting Static Assets route: ${document.pathname}`);
     }
     const prefix = `${ASSET_PREFIX}${pages.size}`;
@@ -111,7 +128,7 @@ function packageFiles(bundle: DeploymentBundle): {
       payload: add(`${prefix}/page.rsc`, prerender.body),
       segments: Object.create(null) as Record<string, string>,
     };
-    pages.set(document.pathname, page);
+    pages.set(key, page);
     byId.set(document.id, page);
   }
   for (const { document, prerender, segmentPath } of prefetchSegments(bundle, SERVE_COMPLETE)) {

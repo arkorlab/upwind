@@ -1,6 +1,6 @@
 export const dynamicParams = false;
 export function generateStaticParams() {
-  return [{ slug: 'hello' }];
+  return ['hello', 'こんにちは', 'hello world'].map((slug) => ({ slug }));
 }
 export default async function Post({ params }) {
   const { slug } = await params;

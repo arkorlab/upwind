@@ -12,8 +12,58 @@ takeCredentials();
 const command = parseDeployRequest([fixture, '--static-assets']);
 assert.ok(command.answer === undefined);
 const requests: string[] = [];
-const hashes = new Set<string>();
-const outcome = { published: false };
+const OK = 200;
+const NOT_FOUND = 404;
+const paths = new Map<string, string>();
+const assets = new Map<string, Blob>();
+
+async function checkRouter(worker: Blob): Promise<void> {
+  const source = Buffer.from(await worker.arrayBuffer()).toString('base64');
+  const { default: router } = (await import(`data:text/javascript;base64,${source}`)) as {
+    default: {
+      fetch(
+        request: Request,
+        env: { ASSETS: { fetch(request: Request): Response } },
+      ): Promise<Response>;
+    };
+  };
+  const ASSETS = {
+    fetch(request: Request) {
+      const asset = assets.get(paths.get(new URL(request.url).pathname) ?? '');
+      return asset ? new Response(asset) : new Response(null, { status: 404 });
+    },
+  };
+  const get = (path: string, headers: HeadersInit = {}) =>
+    router.fetch(new Request(new URL(path, 'https://test.invalid'), { headers }), { ASSETS });
+  for (const path of ['/', '/about', '/posts/hello', '/posts/こんにちは', '/posts/hello world']) {
+    const html = await get(path);
+    assert.equal(html.status, OK, path);
+    assert.match(await html.text(), /<h1>/u);
+    for (const headers of [{ RSC: '1' }, { RSC: '1', 'Next-Router-Segment-Prefetch': '/_tree' }]) {
+      const flight = await get(path, headers);
+      assert.equal(flight.status, OK, path);
+      assert.equal(flight.headers.get('content-type'), 'text/x-component');
+      assert.ok((await flight.text()).length > 0);
+    }
+  }
+  for (const path of [
+    '/posts/missing',
+    '/posts%2Fhello',
+    '/posts%5Chello',
+    '/__upwind_static/0/index.html',
+  ]) {
+    assert.equal((await get(path)).status, NOT_FOUND, path);
+  }
+  const names = [...paths.keys()];
+  for (const suffix of ['.js', '.css']) {
+    const path = names.find((name) => name.endsWith(suffix));
+    assert.ok(path !== undefined);
+    assert.equal((await get(path)).status, OK);
+  }
+  assert.equal((await (await get('/sample.txt')).text()).trim(), 'demo');
+}
+
+const outcome: { worker?: Blob } = {};
 const CREATED = 201;
 const reply = (result: unknown, status = 200) =>
   Response.json({ success: true, result }, { status });
@@ -40,13 +90,19 @@ const code = await runDeploy(
         assert.ok(manifest['/404.html']);
         assert.ok(manifest['/sample.txt']);
         assert.ok(Object.keys(manifest).some((name) => name.endsWith('.rsc')));
-        for (const { hash } of Object.values(manifest)) hashes.add(hash);
-        return reply({ jwt: 'mock-upload', buckets: [[...hashes]] });
+        for (const [name, { hash }] of Object.entries(manifest)) paths.set(name, hash);
+        return reply({ jwt: 'mock-upload', buckets: [[...new Set(paths.values())]] });
       }
       if (pathname.endsWith('/assets/upload')) {
         assert.equal(request.headers.get('authorization'), 'Bearer mock-upload');
         const form = await request.formData();
-        for (const hash of hashes) assert.ok(form.has(hash));
+        const hashes = new Set(paths.values());
+        for (const hash of hashes) {
+          const part = form.get(hash);
+          assert.ok(part instanceof Blob);
+          const bytes = Buffer.from(await part.text(), 'base64');
+          assets.set(hash, new Blob([bytes], { type: part.type }));
+        }
         return reply({ jwt: 'mock-complete' }, CREATED);
       }
       if (request.method === 'PUT') {
@@ -68,8 +124,9 @@ const code = await runDeploy(
             },
           },
         });
-        assert.ok(form.get('worker.mjs') instanceof Blob);
-        outcome.published = true;
+        const worker = form.get('worker.mjs');
+        assert.ok(worker instanceof Blob);
+        outcome.worker = worker;
         return reply({});
       }
       if (pathname.endsWith('/subdomain')) return reply({});
@@ -78,6 +135,7 @@ const code = await runDeploy(
   },
 );
 assert.equal(code, 0);
-assert.ok(outcome.published);
+assert.ok(outcome.worker);
+await checkRouter(outcome.worker);
 assert.ok(requests.every((request) => !/\/storage\/|\/r2\//u.test(request)));
 console.log('Verified Static Assets upload and activation without Cloudflare access.');
