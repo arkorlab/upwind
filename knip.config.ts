@@ -20,9 +20,14 @@ const config: KnipConfig = {
     },
     // The native server and the Rust route's Webpack loader are loaded by generated paths.
     // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
-    // it writes, not by a module of its own.
+    // it writes, not by a module of its own. `test/published-types.ts` is read by `tsc` alone: it
+    // holds the main entry's declarations to the sources.
     'packages/adapter': {
-      entry: ['src/native/server.ts', 'src/rust-routes/webpack-wasm-loader.mjs'],
+      entry: [
+        'src/native/server.ts',
+        'src/rust-routes/webpack-wasm-loader.mjs',
+        'test/published-types.ts',
+      ],
       ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres'],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement
@@ -93,7 +98,7 @@ const config: KnipConfig = {
         'src/serve-cloudflare.ts',
         'src/runner-watchdog.ts',
       ],
-      // Local release-verification fixtures use the host's GnuPG and OpenSSH utilities.
+      // Local release-verification fixtures use the host's GnuPG and OpenSSH installations.
       ignoreBinaries: ['gpg', 'gpgconf', 'ssh-keygen'],
     },
     // The lifetime control is run directly by CI, beside the Next.js matrix runner.

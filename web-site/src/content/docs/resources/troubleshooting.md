@@ -485,7 +485,7 @@ See [Preview](/docs/deploy/preview), [Deploy to Cloudflare](/docs/deploy/cloudfl
 - the command you ran and its complete output, including every `upwind:` and `@stayingupwind/adapter:` line;
 - what your app uses that might matter: the router, `runtime = 'edge'` routes, a custom cache handler, a monorepo, a package manager other than pnpm.
 
-A build the project has never seen is the most useful thing you can send. Report security problems privately, as [Contributing](/docs/resources/contributing#report-a-security-issue) describes.
+A build the project has never seen is the most useful thing you can send. Report security problems privately, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes.
 
 ## Related
 

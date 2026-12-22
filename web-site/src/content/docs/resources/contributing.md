@@ -25,9 +25,7 @@ A one-line "this is broken" still beats not reporting it. If a bug cannot be rep
 
 ## Report a security issue
 
-**Do not open a public issue.** Email [security@arkor.ai](mailto:security@arkor.ai) instead. The maintainers acknowledge a report within 48 hours.
-
-Say which package and version is affected, what an attacker can do, and how to reproduce it.
+**Do not open a public issue.** Report it privately, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes.
 
 ## Before you begin
 
