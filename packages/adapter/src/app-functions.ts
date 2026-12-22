@@ -475,7 +475,10 @@ export async function appFunctionsOf<
     carries: (laidOut, name, blob) => carriesBlob(blob, heldBy(context, laidOut, name), known),
     replans: budget !== undefined,
   });
-  // Each Worker of the layout uploaded, whichever pass weighed it: one workerd can mount.
+  // Each Worker of the layout uploaded, whichever pass weighed it: one workerd can mount. Checked
+  // once the layout is chosen, not as it is chosen: a layout with bodies left out that puts a
+  // linked subpath and a deeper one of its own in one Worker is refused, though the first layout
+  // kept them apart. That layout was chosen before as well, and failed every request instead.
   for (const { name, built } of functions.built) {
     if (!isNodeContainerFunction(built.spec)) auditModuleNames(name, built.spec.modules);
   }
