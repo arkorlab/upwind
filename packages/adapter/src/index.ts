@@ -798,6 +798,9 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       return config;
     },
     async onBuildComplete(handed) {
+      // First, before anything that can throw: what was declared is this build's alone, and is
+      // forgotten here whatever becomes of the build. It reads no output name but in a warning.
+      const botPrerenders = capabilities.botPrerendersOf(handed);
       // A Windows build hands some output names over `\`-separated; everything below reads `/`.
       const ctx = {
         ...handed,
@@ -807,7 +810,6 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           supportsImmutableAssets: handed.config.supportsImmutableAssets,
         }),
       };
-      const botPrerenders = capabilities.botPrerendersOf(ctx);
       if (target === 'node') {
         await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');
