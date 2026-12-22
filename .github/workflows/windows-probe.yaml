@@ -34,10 +34,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 75
     env:
-      PROBE_LOG: ${{ runner.temp }}/probe.txt
       PROBE_NORMALIZE: '1'
     steps:
       - run: git config --global core.autocrlf false
+      - run: echo "PROBE_LOG=$RUNNER_TEMP/probe.txt" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.PR_HEAD }}
