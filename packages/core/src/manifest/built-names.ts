@@ -252,9 +252,15 @@ export interface Reading {
 }
 
 /**
+ * How many spellings of one reading a name is found by ahead of what every other reads as: the one
+ * it is spelled as, and the one it is found by once escaped (`encodedNameOf`).
+ */
+const OWN_SPELLINGS = 2;
+
+/**
  * The spelling of one reading a request reaches `key` by (`spellingReaching`): the first whose
  * path, read out of a URL it is written into, `read` finds `key` by; `undefined` once one reads as
- * nothing, or as a name another read as already.
+ * nothing, or as a name more than `OWN_SPELLINGS` read as.
  */
 function spellingOf(
   key: string,
@@ -262,7 +268,7 @@ function spellingOf(
   reading: Reading,
 ): string | undefined {
   const tried = new Set<string>();
-  const readAs = new Set<string>();
+  const readAs = new Map<string, number>();
   for (const spelling of readableFirst(reading.readable, reading.values)) {
     const { pathname } = new URL(spelling, REQUEST_ORIGIN);
     if (tried.has(pathname)) {
@@ -273,10 +279,11 @@ function spellingOf(
     if (name === key) {
       return spelling;
     }
-    if (name === undefined || readAs.has(name)) {
+    const times = name === undefined ? 0 : (readAs.get(name) ?? 0);
+    if (name === undefined || times === OWN_SPELLINGS) {
       return undefined;
     }
-    readAs.add(name);
+    readAs.set(name, times + 1);
   }
   return undefined;
 }
@@ -284,14 +291,15 @@ function spellingOf(
 /**
  * The spelling a request reaches `key` by: of each of `readings` in turn, its readable spelling and
  * then every other (`spellingsOf`), the first whose path, read out of a URL it is written into,
- * `read` finds `key` by. The edge finds a name as spelled before it reads a path any other way —
- * decoded, or as the name it builds to — and every spelling of one reading reads alike those ways:
- * a spelling reads as the name spelled as it, or as what every spelling of the reading no name is
- * spelled as reads as. So once one reads as nothing, or as a name another of its reading read as
- * already, none left of the reading reaches `key` — `key`'s own spelling, where it has one, is the
- * most readable, and was first — and the search goes on to the next reading. Of each, it tries at
- * most two spellings more than there are names spelled as one of them. `undefined` where none
- * reaches `key`.
+ * `read` finds `key` by. The edge finds a name as spelled before it reads a path decoded, or as the
+ * name it builds to, and a file by its name unescaped as well (`encodedNameOf`) — and every spelling
+ * of one reading reads alike decoded or built: a spelling reads as the name spelled as it, as the
+ * file named as it once escaped, or as what every other spelling of the reading reads as. A name is
+ * the first of one spelling and the second of one, so once one reads as nothing, or as a name two
+ * others of its reading read as already, none left of the reading reaches `key` — `key`'s own
+ * spelling, where it has one, is the most readable, and was first — and the search goes on to the
+ * next reading. Of each, it tries at most two spellings for each name read, and one more.
+ * `undefined` where none reaches `key`.
  */
 export function spellingReaching(
   key: string,

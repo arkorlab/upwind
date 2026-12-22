@@ -7,6 +7,7 @@ import {
   memberValuesOf,
   readablePathOf,
   requestPathOf,
+  spellingReaching,
   spellingsOf,
 } from '../src/manifest/built-names.ts';
 import { fileRequestPathOf, staticFileKey } from '../src/manifest/manifest.ts';
@@ -283,6 +284,39 @@ describe('the file a path that writes its name unescaped asks for', () => {
   it('finds nothing for a path that names no file escaped either', () => {
     expect(staticFileKey(shipping(['/icon%402x.png']), '/icon@3x.png')).toBeUndefined();
     expect(staticFileKey(shipping(['/a b.txt']), '/a+b.txt')).toBeUndefined();
+  });
+});
+
+/** What each spelling of a value of 40 bytes, more than could ever be tried, is read as. */
+function searching(read: (tried: number) => string | undefined) {
+  const value = '+'.repeat(40);
+  let tried = 0;
+  const spelling = spellingReaching(
+    '/page',
+    () => {
+      tried += 1;
+      return read(tried);
+    },
+    [{ readable: `/${value}`, values: ['', value] }],
+  );
+  return { spelling, tried };
+}
+
+describe('the search for a spelling that reaches a name', () => {
+  it('goes on past a file read twice, as written and escaped', () => {
+    const { spelling, tried } = searching((at) => (at < 3 ? '/file' : '/page'));
+
+    expect(spelling).toBeDefined();
+    expect(tried).toBe(3);
+  });
+
+  it('ends once a name is read a third time, or nothing is', () => {
+    expect(searching(() => '/file')).toStrictEqual({ spelling: undefined, tried: 3 });
+    expect(searching((at) => `/file-${at % 2}`)).toStrictEqual({ spelling: undefined, tried: 5 });
+    expect(searching((at) => (at === 1 ? undefined : '/page'))).toStrictEqual({
+      spelling: undefined,
+      tried: 1,
+    });
   });
 });
 
