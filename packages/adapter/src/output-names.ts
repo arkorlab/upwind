@@ -24,6 +24,10 @@ interface Outputs {
  * where every other name, the bundle's schema and the URL a browser asks for all speak `/`. There
  * a `\` is the separator of the machine that built, never part of a name.
  *
+ * A segment's `pathname` also went without the base path: Next.js puts it in front of a pathname
+ * only when that starts with `/` (`normalizePathnames`), and this one started with `\`. It is given
+ * the prefix as a POSIX build has it; its `id`, never prefixed, is not.
+ *
  * The same `\` costs the static files their hashes: Next.js asks for each one by the file's `id`,
  * and the hashes are written with `/`. So a file the build hashed, and handed over without one, is
  * given the hash under its `/` name, as a POSIX build gives it — only when the build offers
@@ -33,7 +37,11 @@ interface Outputs {
  */
 export async function posixOutputNames<O extends Outputs>(
   outputs: O,
-  build: { readonly distDir: string; readonly supportsImmutableAssets: boolean },
+  build: {
+    readonly distDir: string;
+    readonly basePath: string;
+    readonly supportsImmutableAssets: boolean;
+  },
   separator: string = path.sep,
 ): Promise<O> {
   if (separator !== '\\') return outputs;
@@ -41,19 +49,32 @@ export async function posixOutputNames<O extends Outputs>(
   return {
     ...outputs,
     staticFiles: outputs.staticFiles.map((file: O['staticFiles'][number]) => {
-      const named = renamed(file);
+      const named = renamed(file, build.basePath);
       if (named === file || file.immutableHash !== undefined) return named;
       const hash = hashes?.get(named.id);
       return hash === undefined ? named : { ...named, immutableHash: hash };
     }),
-    prerenders: outputs.prerenders.map((prerender: O['prerenders'][number]) => renamed(prerender)),
+    prerenders: outputs.prerenders.map((prerender: O['prerenders'][number]) =>
+      renamed(prerender, build.basePath),
+    ),
   };
 }
 
 /** `output` with its names read with `/`, or `output` itself when neither holds a `\`. */
-function renamed<T extends Named>(output: T): T {
+function renamed<T extends Named>(output: T, basePath: string): T {
   if (!output.id.includes('\\') && !output.pathname.includes('\\')) return output;
-  return { ...output, id: slashed(output.id), pathname: slashed(output.pathname) };
+  const pathname = slashed(output.pathname);
+  return {
+    ...output,
+    id: slashed(output.id),
+    pathname: output.pathname.startsWith('/') ? pathname : prefixed(pathname, basePath),
+  };
+}
+
+/** `pathname` under the base path, as `normalizePathnames` writes one: no trailing `/` but the root. */
+function prefixed(pathname: string, basePath: string): string {
+  if (basePath === '') return pathname;
+  return `${basePath}${pathname}`.replace(/\/$/u, '') || '/';
 }
 
 /**

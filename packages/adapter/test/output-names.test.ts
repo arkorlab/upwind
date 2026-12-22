@@ -68,7 +68,7 @@ describe('posixOutputNames', () => {
   it('names a Windows build’s static files and prefetch segments as a POSIX build does', async () => {
     const outputs = await posixOutputNames(
       windowsOutputs(),
-      { distDir, supportsImmutableAssets: true },
+      { distDir, basePath: '', supportsImmutableAssets: true },
       '\\',
     );
 
@@ -102,7 +102,7 @@ describe('posixOutputNames', () => {
 
     const outputs = await posixOutputNames(
       windowsOutputs(),
-      { distDir, supportsImmutableAssets: true },
+      { distDir, basePath: '', supportsImmutableAssets: true },
       '\\',
     );
 
@@ -117,7 +117,11 @@ describe('posixOutputNames', () => {
     const given = windowsOutputs();
     given.staticFiles[0] = { ...given.staticFiles[0]!, immutableHash: 'given' };
 
-    const outputs = await posixOutputNames(given, { distDir, supportsImmutableAssets: true }, '\\');
+    const outputs = await posixOutputNames(
+      given,
+      { distDir, basePath: '', supportsImmutableAssets: true },
+      '\\',
+    );
 
     expect(outputs.staticFiles[0]?.immutableHash).toBe('given');
   });
@@ -127,7 +131,7 @@ describe('posixOutputNames', () => {
 
     const outputs = await posixOutputNames(
       windowsOutputs(),
-      { distDir, supportsImmutableAssets: false },
+      { distDir, basePath: '', supportsImmutableAssets: false },
       '\\',
     );
 
@@ -143,7 +147,7 @@ describe('posixOutputNames', () => {
   it('renames without hashes when the build wrote none', async () => {
     const outputs = await posixOutputNames(
       windowsOutputs(),
-      { distDir, supportsImmutableAssets: true },
+      { distDir, basePath: '', supportsImmutableAssets: true },
       '\\',
     );
 
@@ -153,12 +157,50 @@ describe('posixOutputNames', () => {
     ]);
   });
 
+  it('puts the base path in front of a segment Next.js left without it', async () => {
+    // `normalizePathnames` prefixed the document and the static file, which start with `/`, and
+    // not the segment, which started with `\`.
+    const outputs = await posixOutputNames(
+      {
+        staticFiles: [
+          {
+            id: String.raw`static\immutable\chunks\a.js`,
+            pathname: String.raw`/docs/_next/static/\immutable\chunks\a.js`,
+          },
+        ],
+        prerenders: [
+          { id: '/guide', pathname: '/docs/guide' },
+          {
+            id: String.raw`\guide.segments\_tree.segment.rsc`,
+            pathname: String.raw`\guide.segments\_tree.segment.rsc`,
+          },
+        ],
+      },
+      { distDir, basePath: '/docs', supportsImmutableAssets: true },
+      '\\',
+    );
+
+    expect(outputs.staticFiles).toStrictEqual([
+      {
+        id: 'static/immutable/chunks/a.js',
+        pathname: '/docs/_next/static/immutable/chunks/a.js',
+      },
+    ]);
+    expect(outputs.prerenders).toStrictEqual([
+      { id: '/guide', pathname: '/docs/guide' },
+      {
+        id: '/guide.segments/_tree.segment.rsc',
+        pathname: '/docs/guide.segments/_tree.segment.rsc',
+      },
+    ]);
+  });
+
   it('leaves the outputs of a POSIX build as they are', async () => {
     await hashes({ 'static/immutable/chunks/0cz1d0mv5g_q7.js': 'q7hash' });
     const outputs = windowsOutputs();
 
     await expect(
-      posixOutputNames(outputs, { distDir, supportsImmutableAssets: true }, '/'),
+      posixOutputNames(outputs, { distDir, basePath: '', supportsImmutableAssets: true }, '/'),
     ).resolves.toBe(outputs);
   });
 });

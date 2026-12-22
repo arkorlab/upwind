@@ -803,6 +803,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         ...handed,
         outputs: await posixOutputNames(handed.outputs, {
           distDir: handed.distDir,
+          basePath: handed.config.basePath,
           supportsImmutableAssets: handed.config.supportsImmutableAssets,
         }),
       };
