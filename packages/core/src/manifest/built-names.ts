@@ -35,6 +35,26 @@ export function builtNameOf(path: string): string | undefined {
   }
 }
 
+/**
+ * The name a pathname looks a file up by beyond its own spelling: decoded whole where it holds
+ * an escape, and with each segment encoded where it holds nothing to decode, as Next.js looks a
+ * file up each way (`getItem`, `server/lib/router-utils/filesystem.ts`). `undefined` where the
+ * path does not decode.
+ */
+export function lookupNameOf(pathname: string): string | undefined {
+  if (!pathname.includes('%')) {
+    return pathname
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+  }
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The base an escape writes a byte in. */
 const HEX = 16;
 

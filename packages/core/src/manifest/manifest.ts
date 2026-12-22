@@ -11,6 +11,7 @@ import type { ImagesConfig } from '../images/config.ts';
 import { compareCodeUnits } from '../util/bytes.ts';
 import {
   escapedPathOf,
+  lookupNameOf,
   memberValuesOf,
   type Reading,
   readablePathOf,
@@ -382,12 +383,15 @@ export function staticFileStatus(pathname: string, basePath = ''): number {
 }
 
 /**
- * The key a record of files holds a pathname under: as the request spelled it, and then decoded
- * whole, as Next.js's filesystem check looks a file up both ways (`getItem`,
+ * The key a record of files holds a pathname under: as the request spelled it, then decoded
+ * whole, and then with each segment encoded, as Next.js's filesystem check looks a file up
+ * each way (`getItem`,
  * `server/lib/router-utils/filesystem.ts`) — decoded, where the path writes the base path and a
  * locale in front of the file as the router reads them, as written (`spellsPrefixOf`): the check
- * finds no file under the base path for `/b%61se/logo.png`. A pathname with nothing to decode costs
- * the one lookup it always did. A page Next.js built is looked up as Next.js finds it
+ * finds no file under the base path for `/b%61se/logo.png`. A pathname with nothing to decode
+ * is encoded segment by segment instead, because a file name holding a character a URL carries
+ * as it is (`/icon@2x.png`) is named in the record encoded (`/icon%402x.png`). A page Next.js
+ * built is looked up as Next.js finds it
  * (`pageKeyOf`).
  */
 function keyOf(
@@ -399,32 +403,29 @@ function keyOf(
   if (Object.hasOwn(record, pathname)) {
     return pathname;
   }
-  if (!pathname.includes('%')) {
+  const candidate = lookupNameOf(pathname);
+  if (
+    candidate === undefined ||
+    !Object.hasOwn(record, candidate) ||
+    !spellsPrefixOf(prefix, pathname, candidate)
+  ) {
     return undefined;
   }
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return undefined;
-  }
-  if (!Object.hasOwn(record, decoded) || !spellsPrefixOf(prefix, pathname, decoded)) {
-    return undefined;
-  }
-  // Request-key aliases may sit outside the base path. Only the decoded-hit branch needs to
-  // verify the literal asset prefix too; raw hits and ordinary misses never read this flag.
+  // Request key aliases may sit outside the base path. Only a branch that reads the path
+  // again needs to verify the literal asset prefix too; raw hits and ordinary misses never
+  // read this flag.
   const assetPrefix = manifest?.staticFileAssetPrefix;
   if (
     assetPrefix !== undefined &&
     manifest?.staticFileRequestKeys === true &&
     manifest.schemaVersion !== undefined &&
     manifest.schemaVersion >= REQUEST_FILE_KEYS_SCHEMA_VERSION &&
-    decoded.startsWith(`${assetPrefix.assetPrefix}/_next/`) &&
-    !spellsPrefixOf({ basePath: assetPrefix.assetPrefix }, pathname, decoded)
+    candidate.startsWith(`${assetPrefix.assetPrefix}/_next/`) &&
+    !spellsPrefixOf({ basePath: assetPrefix.assetPrefix }, pathname, candidate)
   ) {
     return undefined;
   }
-  return decoded;
+  return candidate;
 }
 
 /**

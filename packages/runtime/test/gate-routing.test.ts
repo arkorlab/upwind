@@ -264,7 +264,7 @@ describe('where the router lands a request a gate is asked of', () => {
     const store = deployment({
       trailingSlash: true,
       pages: ['/café', '/sticks & stones', "/rock'n"],
-      files: ['/files/read%20me.txt', '/files/menü.txt'],
+      files: ['/files/read%20me.txt', '/files/menü.txt', '/files/icon%402x.png'],
       prerenders: [
         { pathname: '/posts/記事', route: POST, parentFallbackMode: false },
         { pathname: '/posts/a%2Fb', route: POST, parentFallbackMode: false },
@@ -281,10 +281,12 @@ describe('where the router lands a request a gate is asked of', () => {
       '/posts/%E8%A8%98%E4%BA%8B',
       '/posts/a%2fb',
       '/files/men%C3%BC.txt',
+      '/files/icon@2x.png',
     ].flatMap((path) => pathnamesFor(store, new URL(path, 'https://app.test')));
     const beyond = handed.filter((name) => !named.has(name));
 
     expect(beyond).toContain('/caf%c3%A9');
+    expect(beyond).toContain('/files/icon@2x.png');
     expect(beyond.filter((name) => namesSpelledBy(name, named).length === 0)).toStrictEqual([]);
   });
 

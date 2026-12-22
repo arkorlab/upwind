@@ -91,6 +91,17 @@ describe('a file found by decoding a path', () => {
     expect(staticFileKey(based, '/base/x%2Epng')).toBe('/base/x.png');
   });
 
+  it('is the file a browser asks for by its raw name, under its encoded manifest name', () => {
+    const plain = shipping(['/icon%402x.png', '/a%26b.txt']);
+    const based = shipping(['/base/icon%402x.png'], BASE);
+
+    expect(staticFileKey(plain, '/icon@2x.png')).toBe('/icon%402x.png');
+    expect(staticFileKey(plain, '/icon%402x.png')).toBe('/icon%402x.png');
+    expect(staticFileKey(plain, '/a&b.txt')).toBe('/a%26b.txt');
+    expect(staticFileKey(based, '/base/icon@2x.png')).toBe('/base/icon%402x.png');
+    expect(staticFileKey(based, '/b%61se/icon@2x.png')).toBeUndefined();
+  });
+
   /**
    * A path made here out of the one the request spelled — the asset prefix put back as the base
    * path, as Next.js's rewrite of it does — writes the base path as the configuration does, past

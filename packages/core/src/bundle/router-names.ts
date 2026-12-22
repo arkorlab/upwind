@@ -127,12 +127,18 @@ function withoutTrailingSlash(path: string): string {
  * spells may be, whether or not the path is a name itself. Each such spelling holds an escape, and
  * is read back decoded whole or by the name Next.js builds a member under (`builtNameOf`), with or
  * without a trailing slash: so is a path here, and every name it may be read as is said — whether
- * the router is handed it depends on the request, and on which of them it finds first. None for a
- * path with no escape, which the router resolves only as it is.
+ * the router is handed it depends on the request, and on which of them it finds first. A path
+ * with no escape may still name a file the build named escaped, so its encoded form is also a
+ * reading of it.
  */
 export function namesSpelledBy(path: string, names: ReadonlySet<string>): string[] {
   if (!path.includes('%')) {
-    return [];
+    const encoded = path
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+    const readings = [encoded, withoutTrailingSlash(encoded)];
+    return [...new Set(readings)].filter((reading) => reading !== path && names.has(reading));
   }
   const readings = [path, decodedPath(path), builtNameOf(path)].flatMap((reading) =>
     reading === undefined ? [] : [reading, withoutTrailingSlash(reading)],
