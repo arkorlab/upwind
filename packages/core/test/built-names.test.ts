@@ -243,6 +243,33 @@ describe('the file a path that writes its name unescaped asks for', () => {
     expect(staticFileKey(localized, '/docs/en/icon@2x.png')).toBe('/docs/icon%402x.png');
   });
 
+  it('finds a file behind a default locale under a base path a URL keeps and the encoder escapes', () => {
+    const manifest = {
+      ...shipping(['/@app/icon%402x.png']),
+      spelledPrefix: { basePath: '/@app', locales: ['en', 'ja'] },
+      staticFileLocales: { basePath: '/@app', locales: ['en'] },
+    };
+
+    expect(staticFileKey(manifest, '/@app/en/icon@2x.png')).toBe('/@app/icon%402x.png');
+    expect(staticFileKey(manifest, '/@app/ja/icon@2x.png')).toBeUndefined();
+  });
+
+  it('finds a rewrite’s source by no spelling its rule does not match', () => {
+    const manifest = { staticFiles: { '/download%40latest': { ...FILE, status: 200 } } };
+
+    expect(staticFileKey(manifest, '/download%40latest')).toBe('/download%40latest');
+    expect(staticFileKey(manifest, '/download@latest')).toBeUndefined();
+  });
+
+  it('finds no page the build wrote as a file, which Next.js renders by its own name alone', () => {
+    const html = { ...FILE, contentType: 'text/html; charset=utf-8' };
+    const manifest = { staticFiles: { '/about%40us': html, '/a%40b.html': html } };
+
+    expect(staticFileKey(manifest, '/about%40us')).toBe('/about%40us');
+    expect(staticFileKey(manifest, '/about@us')).toBeUndefined();
+    expect(staticFileKey(manifest, '/a@b.html')).toBe('/a%40b.html');
+  });
+
   it('finds nothing for a path that names no file escaped either', () => {
     expect(staticFileKey(shipping(['/icon%402x.png']), '/icon@3x.png')).toBeUndefined();
     expect(staticFileKey(shipping(['/a b.txt']), '/a+b.txt')).toBeUndefined();

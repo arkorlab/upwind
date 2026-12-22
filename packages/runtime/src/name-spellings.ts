@@ -3,6 +3,7 @@ import { isImageOptimizerName } from '@stayingupwind/core/images';
 import {
   builtNameOf,
   encodedNameOf,
+  isPageFile,
   type SpelledPrefix,
   spellsPrefixOf,
 } from '@stayingupwind/core/manifest';
@@ -181,9 +182,17 @@ function unescapedFileOf(store: Store, pathname: string): string | undefined {
   return name !== undefined &&
     store.pathnames.includes(name) &&
     !store.pathnames.includes(pathname) &&
-    isFile(store, name)
+    isPublicFile(store, name)
     ? name
     : undefined;
+}
+
+/** Whether a name is a file of the build that is no page: no prerender, and none written as a file. */
+function isPublicFile(store: Store, name: string): boolean {
+  const file = store.staticFiles.get(store.slashSpellings.get(name) ?? name);
+  return (
+    file !== undefined && isFile(store, name) && !isPageFile(file.pathname, file.blob.contentType)
+  );
 }
 
 /** The name `escapedNameOf` finds a pathname with an escape in it under, its prefix unasked. */
@@ -212,16 +221,25 @@ interface Named {
  * The names of `public/`'s files written unescaped, those a path can write so — where a URL keeps
  * every character of one (`/icon@2x.png` for `/icon%402x.png`) — and `unescapedFileOf` takes back.
  */
-function unescapedFileNames(store: Store, named: Named): string[] {
-  const basePath = routerPrefix(store)?.basePath;
+function unescapedFileNames(store: Store, entrypoints: ReadonlySet<string>): string[] {
+  const basePath = routerPrefix(store)?.basePath ?? '';
   const names: string[] = [];
   for (const name of store.pathnames) {
-    if (!isEscapedFile(named, name)) {
+    const base = name.startsWith(`${basePath}/`) ? basePath : '';
+    const decoded = name.includes('%') ? decodedOnce(name.slice(base.length)) : undefined;
+    if (decoded === undefined) {
       continue;
     }
-    const unescaped = decodeURIComponent(name);
-    const asUrl = new URL(unescaped, SPELLING_BASE).pathname;
-    if (asUrl === unescaped && encodedNameOf(unescaped, basePath) === name) {
+    const unescaped = `${base}${decoded}`;
+    // Set as a path and not parsed as an address, which may name a host (`/\[1].png`).
+    const url = new URL(SPELLING_BASE);
+    url.pathname = unescaped;
+    if (
+      url.pathname === unescaped &&
+      encodedNameOf(unescaped, basePath) === name &&
+      !entrypoints.has(withoutTrailingSlash(name)) &&
+      isPublicFile(store, name)
+    ) {
       names.push(unescaped);
     }
   }
@@ -289,7 +307,7 @@ export function namesWithSpellings(store: Store): string[] {
       offered.add(spelling);
     }
   }
-  for (const name of unescapedFileNames(store, named)) {
+  for (const name of unescapedFileNames(store, entrypoints)) {
     offered.add(name);
   }
   // A rewrite's path written out in full is a spelling as it is written, whatever case its escapes

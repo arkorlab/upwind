@@ -467,7 +467,7 @@ export function staticFileKey(manifest: FileLookup, pathname: string): string | 
     (unlocalized === undefined
       ? undefined
       : withoutAssetPrefix(staticFileAssetPrefix, unlocalized));
-  return unprefixed === undefined ? undefined : keyOf(staticFiles, unprefixed, undefined);
+  return unprefixed === undefined ? undefined : keyOf(staticFiles, unprefixed, undefined, manifest);
 }
 
 /**

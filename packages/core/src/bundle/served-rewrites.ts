@@ -84,12 +84,19 @@ export function edgeServedRewrites(
   const files = new Map(bundle.staticFiles.map((file) => [file.pathname, file]));
   // A page or a file is found under every spelling the router finds it by (`routerSpellings`):
   // `/about/` is the page `/about`, and `/manual/` the file `/manual`, ahead of `afterFiles`.
-  const named = [...bundle.entrypoints, ...bundle.prerenders].map((output) => output.pathname);
-  const claimed = new Set(
-    [...files.keys(), ...named].flatMap((pathname) => routerSpellings(bundle, pathname)),
-  );
-  const isClaimed = (pathname: string): boolean =>
-    claimed.has(pathname) || claimed.has(encodedNameOf(pathname, basePath) ?? pathname);
+  const spellings = (pathname: string): readonly string[] => routerSpellings(bundle, pathname);
+  const own = bundle.entrypoints.map((output) => output.pathname);
+  const found = new Set([...files.keys(), ...own].flatMap((pathname) => spellings(pathname)));
+  const prerendered = new Set(bundle.prerenders.flatMap(({ pathname }) => spellings(pathname)));
+  // Next.js's filesystem check finds a file and a page of its own by its name unescaped as well
+  // (`encodedNameOf`), and a page it finds so answers 404. It holds no member of a dynamic route.
+  const isClaimed = (pathname: string): boolean => {
+    return (
+      found.has(pathname) ||
+      prerendered.has(pathname) ||
+      found.has(encodedNameOf(pathname, basePath) ?? pathname)
+    );
+  };
   const served: ServedRewrite[] = [];
   // Every earlier rule counts, including one serving a small file, a conditional rule and a
   // redirect before middleware. Failing to promote one does not mean routing skipped it.

@@ -858,6 +858,51 @@ describe('what a resolved route is looked up as', () => {
     expect(lookedUpIn(store, '/docs/icon@3x.png')).toBe('/docs/icon@3x.png');
   });
 
+  it('offers no unescaped name a URL reads as a host, and the other names still', () => {
+    const manifest = manifestOf(false);
+    const store = storeOf({
+      ...manifest,
+      config: { ...manifest.config, basePath: '' },
+      staticFiles: [
+        { pathname: '/%5C%5B1%5D.png', blob: NO_BLOB, immutable: false },
+        { pathname: '/icon%402x.png', blob: NO_BLOB, immutable: false },
+      ],
+    });
+    const offered = pathnamesFor(store, new URL('https://docs.example/hello'));
+
+    expect(offered).toContain('/icon@2x.png');
+    expect(offered).toContain('/%5C%5B1%5D.png');
+    expect(offered).not.toContain('/\\[1].png');
+  });
+
+  it('offers a file of public/ unescaped under a base path a URL keeps and the encoder escapes', () => {
+    const manifest = manifestOf(false);
+    const store = storeOf({
+      ...manifest,
+      config: { ...manifest.config, basePath: '/@app' },
+      staticFiles: [{ pathname: '/@app/icon%402x.png', blob: NO_BLOB, immutable: false }],
+    });
+    // A rewrite to the file asks for another path, so the name is offered whatever the request.
+    const offered = pathnamesFor(store, new URL('https://docs.example/@app/download'));
+
+    expect(offered).toContain('/@app/icon@2x.png');
+    expect(offered.filter((name) => name.startsWith('/%40app'))).toStrictEqual([]);
+    expect(lookedUpIn(store, '/@app/icon@2x.png')).toBe('/@app/icon%402x.png');
+  });
+
+  it('finds no page the build wrote as a file by its name unescaped', () => {
+    const manifest = manifestOf(false);
+    const html = { ...NO_BLOB, contentType: 'text/html; charset=utf-8' };
+    const store = storeOf({
+      ...manifest,
+      staticFiles: [{ pathname: '/docs/about%40us', blob: html, immutable: false }],
+    });
+    const offered = pathnamesFor(store, new URL('https://docs.example/docs/about@us'));
+
+    expect(offered).not.toContain('/docs/about@us');
+    expect(lookedUpIn(store, '/docs/about@us')).toBe('/docs/about@us');
+  });
+
   it('offers a page the build wrote as a file, a literal escape in its name, its spellings', () => {
     const manifest = manifestOf(false);
     const store = storeOf({

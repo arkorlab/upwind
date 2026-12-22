@@ -7,12 +7,17 @@ import { fixtureBundle } from './fixtures/bundle.ts';
 /** Too large to travel with the Function, so only the edge can answer a rewrite to it. */
 const LARGE = 100_000_000;
 
+function firstOf<T>(outputs: readonly T[]): T {
+  const [first] = outputs;
+  if (first === undefined) {
+    throw new Error('the fixture has one');
+  }
+  return first;
+}
+
 function bundleOf(rules: DeploymentBundle['routing']['afterFiles']): DeploymentBundle {
   const bundle = fixtureBundle();
-  const [file] = bundle.staticFiles;
-  if (file === undefined) {
-    throw new Error('the fixture ships a file');
-  }
+  const file = firstOf(bundle.staticFiles);
   const blob = { ...file.blob, byteLength: LARGE };
   bundle.staticFiles = [
     { ...file, pathname: '/icon%402x.png', blob },
@@ -56,5 +61,21 @@ describe('the rewrites the edge serves as files', () => {
     const bundle = bundleOf([rule('/taken@2x.png', '/icon@2x.png')]);
 
     expect(edgeServedRewrites(bundle)).toStrictEqual([]);
+  });
+
+  it('leaves a source a page of its own answers to that page, as Next.js finds one escaped', () => {
+    const bundle = bundleOf([rule('/about@us', '/icon@2x.png')]);
+    const page = firstOf(bundle.entrypoints);
+    bundle.entrypoints = [...bundle.entrypoints, { ...page, pathname: '/about%40us' }];
+
+    expect(edgeServedRewrites(bundle)).toStrictEqual([]);
+  });
+
+  it('serves a source that is a member’s name only once escaped, which Next.js finds no member by', () => {
+    const bundle = bundleOf([rule('/post/a@b', '/icon@2x.png')]);
+    const member = firstOf(bundle.prerenders);
+    bundle.prerenders = [{ ...member, pathname: '/post/a%40b', route: '/post/[slug]' }];
+
+    expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual(['/post/a@b']);
   });
 });
