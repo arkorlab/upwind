@@ -65,6 +65,7 @@ import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
 import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
+import { posixOutputNames } from './output-names.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
@@ -796,7 +797,15 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       }
       return config;
     },
-    async onBuildComplete(ctx) {
+    async onBuildComplete(handed) {
+      // A Windows build hands some output names over `\`-separated; everything below reads `/`.
+      const ctx = {
+        ...handed,
+        outputs: await posixOutputNames(handed.outputs, {
+          distDir: handed.distDir,
+          supportsImmutableAssets: handed.config.supportsImmutableAssets,
+        }),
+      };
       const botPrerenders = capabilities.botPrerendersOf(ctx);
       if (target === 'node') {
         await refusePythonOnNode(ctx.projectDir);
