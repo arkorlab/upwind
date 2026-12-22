@@ -1,7 +1,10 @@
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { Prerender } from '@stayingupwind/core/bundle';
 import { imagesConfigFromNextManifest } from '@stayingupwind/core/images';
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { describe, expect, it } from 'vitest';
 
 import { prepareStaticAssets } from '../../src/deploy/static-assets-package.ts';
@@ -144,6 +147,49 @@ function prepare(html: string, pathname = '/about') {
 }
 
 describe('static page packaging', () => {
+  it('serves generated slugs with encoded separators and returns 404 for unmatched ones', async () => {
+    const { worker, uploadFiles } = await prepare('generated', '/posts/a%2Fb%5Cc');
+    const directory = await mkdtemp(path.join(tmpdir(), 'upwind-assets-'));
+    try {
+      for (const asset of uploadFiles) {
+        const file = path.join(directory, asset.pathname);
+        await mkdir(path.dirname(file), { recursive: true });
+        await copyFile(asset.file, file);
+      }
+      const mf = new Miniflare(
+        convertV4MiniflareOptions({
+          modules: true,
+          script: new TextDecoder().decode(worker),
+          compatibilityDate: '2026-12-20',
+          assets: {
+            directory,
+            binding: 'ASSETS',
+            routerConfig: { has_user_worker: true },
+            run_worker_first: ['/*', '!/_next/static/*'],
+            assetConfig: { html_handling: 'none', not_found_handling: '404-page' },
+          },
+        }),
+      );
+      try {
+        const get = (pathname: string) =>
+          mf.dispatchFetch(`https://test.invalid${pathname}`, { redirect: 'manual' });
+        for (const pathname of ['/posts%2Fhello', '/posts%5Chello']) {
+          const response = await get(pathname);
+
+          expect([response.status, response.headers.get('location')]).toStrictEqual([404, null]);
+        }
+        const pageResponse = await get('/posts/a%2fb%5cc');
+
+        expect(pageResponse.status).toBe(200);
+        await expect(pageResponse.text()).resolves.toBe('generated');
+      } finally {
+        await mf.dispose();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('refuses pages under the private asset prefix', async () => {
     await expect(prepare('page', '/__upwind_static/about')).rejects.toThrow(
       /reserved Static Assets path/u,

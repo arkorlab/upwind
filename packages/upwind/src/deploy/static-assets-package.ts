@@ -64,7 +64,10 @@ export default {
       return Response.redirect(url, 308);
     }
     const page = pages.get(key);
-    if (!page) return env.ASSETS.fetch(request);
+    if (!page) {
+      if (key.includes('%2F') || key.includes('%5C')) return new Response(null, { status: 404 });
+      return env.ASSETS.fetch(request);
+    }
     const flight = request.headers.get('RSC') === '1';
     const segment = request.headers.get('Next-Router-Segment-Prefetch');
     const target = flight
