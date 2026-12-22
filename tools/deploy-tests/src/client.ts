@@ -14,7 +14,7 @@ import {
 
 /**
  * The host's public API, as much of it as deploying a fixture takes: six calls, a bearer token, and
- * the two retries the protocol asks for.
+ * the retries the protocol asks for.
  *
  * Deliberately not a restatement of the API's contract. The platform publishes an OpenAPI document and
  * a typed client of its own; this reads the handful of fields it acts on and nothing else, so that a
@@ -84,23 +84,43 @@ const SERVER_ATTEMPTS = 4;
 const SERVER_FIRST_WAIT_MS = 1000;
 const SERVER_MAX_WAIT_MS = 8000;
 const SERVER_ERROR = 500;
+
+/**
+ * How a host that takes no deployment for now is waited out.
+ *
+ * A `503` with `retry-after` is a refusal that says when to come back: the host is being deployed
+ * itself, say, which is minutes, not the seconds a `5xx` without one is given. A full run is hours
+ * long, so it can meet one, and each fixture that gave up in it was a failure of this tool's making,
+ * a whole suite at a time. Each wait is the host's own, held to a sane length, and they are bounded by
+ * the time they take together, however short each is; the suite's hook (`until`) ends them sooner
+ * where its time runs out.
+ */
+const UNAVAILABLE = 503;
+const PAUSE_TOTAL_MS = 600_000;
+const SECOND_MS = 1000;
+const PAUSE_MIN_WAIT_MS = SECOND_MS;
+const PAUSE_MAX_WAIT_MS = 60_000;
 /** An API refusal is one bounded log line, even when the host returned a much larger message. */
 const MAX_REFUSAL_MESSAGE = 2048;
 
 export interface ApiErrorOptions extends ErrorOptions {
   readonly code: string;
   readonly status: number;
+  /** When a `503` says to come back (`retry-after`), from its answer; nothing where it says nothing. */
+  readonly retryAfterMs?: number | undefined;
 }
 
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly retryAfterMs: number | undefined;
 
   constructor(message: string, options: ApiErrorOptions) {
     super(message, options);
     this.name = 'ApiError';
     this.code = options.code;
     this.status = options.status;
+    this.retryAfterMs = options.retryAfterMs;
   }
 }
 
@@ -164,8 +184,22 @@ function isNetworkFailure(error: unknown): boolean {
   );
 }
 
+/** How long a refusal says to wait before it is asked again, where it says so (`PAUSE_TOTAL_MS`). */
+function pauseOf(error: unknown): number | undefined {
+  return error instanceof ApiError ? error.retryAfterMs : undefined;
+}
+
+/** A failure of the host's own that says nothing of when it will be over. */
 function isServerFailure(error: unknown): boolean {
-  return error instanceof ApiError && error.status >= SERVER_ERROR;
+  return (
+    error instanceof ApiError && error.status >= SERVER_ERROR && error.retryAfterMs === undefined
+  );
+}
+
+/** `retry-after`'s seconds in milliseconds, within the wait's bounds; nothing where it is not a number. */
+function retryAfterMs(header: string | null): number | undefined {
+  if (header === null || !/^\d+$/u.test(header.trim())) return undefined;
+  return Math.min(Math.max(Number(header) * SECOND_MS, PAUSE_MIN_WAIT_MS), PAUSE_MAX_WAIT_MS);
 }
 
 interface Retries {
@@ -177,6 +211,29 @@ interface Retries {
   readonly until: AbortSignal | undefined;
 }
 
+/** Waits `ms` past `error`: cut off at the end of the caller's wait, `error` is the failure. */
+async function waitPast(error: unknown, ms: number, until: AbortSignal | undefined): Promise<void> {
+  try {
+    await sleepFor(ms, undefined, { signal: until });
+  } catch {
+    throw error;
+  }
+}
+
+/** `call`, asked again while the host says to come back later (`PAUSE_TOTAL_MS`). */
+async function waitingOut<T>(call: () => Promise<T>, until: AbortSignal | undefined): Promise<T> {
+  const end = Date.now() + PAUSE_TOTAL_MS;
+  for (;;) {
+    try {
+      return await call();
+    } catch (error) {
+      const wait = pauseOf(error);
+      if (wait === undefined || until?.aborted === true || Date.now() + wait > end) throw error;
+      await waitPast(error, wait, until);
+    }
+  }
+}
+
 async function retrying<T>(call: () => Promise<T>, options: Retries): Promise<T> {
   let wait = options.first;
   for (let attempt = 1; attempt < options.attempts; attempt += 1) {
@@ -186,7 +243,7 @@ async function retrying<T>(call: () => Promise<T>, options: Retries): Promise<T>
       if (options.until?.aborted === true || !options.retry(error)) {
         throw error;
       }
-      await sleepFor(wait, undefined, { signal: options.until });
+      await waitPast(error, wait, options.until);
       wait = Math.min(wait * 2, options.max);
     }
   }
@@ -206,7 +263,11 @@ function diagnosticText(value: string, privateValues: ReadonlySet<string>): stri
 }
 
 /** Keep the host's reason beside its status and code, without printing arbitrary response bodies. */
-function refusalOf(status: number, body: string, privateValues: ReadonlySet<string>): ApiError {
+function refusalOf(
+  { status, headers }: Response,
+  body: string,
+  privateValues: ReadonlySet<string>,
+): ApiError {
   let code = 'unknown';
   let detail = '';
   try {
@@ -223,7 +284,11 @@ function refusalOf(status: number, body: string, privateValues: ReadonlySet<stri
     message.length > MAX_REFUSAL_MESSAGE
       ? `${message.slice(0, MAX_REFUSAL_MESSAGE - 1)}…`
       : message,
-    { code, status },
+    {
+      code,
+      status,
+      retryAfterMs: status === UNAVAILABLE ? retryAfterMs(headers.get('retry-after')) : undefined,
+    },
   );
 }
 
@@ -263,7 +328,7 @@ export function createClient(config: Config, until?: AbortSignal): Client {
     });
     const text = await response.text();
     if (!response.ok) {
-      throw refusalOf(response.status, text, privateValues);
+      throw refusalOf(response, text, privateValues);
     }
     return text === '' ? {} : (JSON.parse(text) as unknown);
   }
@@ -292,16 +357,19 @@ export function createClient(config: Config, until?: AbortSignal): Client {
         until,
       });
     }
+    function admitted(): Promise<unknown> {
+      return retrying(answered, {
+        attempts: RATE_LIMIT_ATTEMPTS,
+        first: RATE_LIMIT_FIRST_WAIT_MS,
+        max: RATE_LIMIT_MAX_WAIT_MS,
+        retry: isRateLimited,
+        until,
+      });
+    }
     // Innermost first: a call that never arrived has not used the API's patience at all, a `5xx` has
-    // used none of its window either, and a rate limit is the one that wants the longest wait — so it
-    // is the budget the other two spend inside.
-    return retrying(answered, {
-      attempts: RATE_LIMIT_ATTEMPTS,
-      first: RATE_LIMIT_FIRST_WAIT_MS,
-      max: RATE_LIMIT_MAX_WAIT_MS,
-      retry: isRateLimited,
-      until,
-    });
+    // used none of its window either, a rate limit wants a longer wait than both, and a host that
+    // takes nothing for now the longest — so each is the budget the ones before it spend inside.
+    return waitingOut(admitted, until);
   }
 
   const project = `/v1/projects/${config.projectId}`;
