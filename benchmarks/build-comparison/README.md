@@ -14,10 +14,10 @@ This directory is a project of its own. It is outside the repository's pnpm work
 no package of it, and is independent of [`tools/benchmark`](../../tools/benchmark), which measures
 two public deployments over the network. This one measures builds, on one machine.
 
-- [`results/`](results) — measured results: `results.json` (every run), `summary.json` (medians and
-  ranges), `summary.md` (the tables).
-- [`REPORT.md`](REPORT.md) — what the latest results say, in prose, and what they do not let anybody
-  claim.
+- [`REPORT.md`](REPORT.md) — what the latest results say, in prose ready to quote, and the list of
+  what they do not let anybody claim.
+- [`results/`](results) — measured results, one directory per run: `results.json` (every build,
+  every probe), `summary.json` (medians and ranges) and `summary.md` (the tables).
 
 ## Run it
 
@@ -35,6 +35,9 @@ node src/bench.ts --work-dir /path/outside/any/repository --out results/my-run
 
 # 3. Rebuild the tables from results.json at any time.
 node src/report.ts results/my-run
+
+# 4. Set two runs side by side, to see how far a rerun moves the numbers.
+node src/compare.ts results/my-run results/another-run
 ```
 
 `--work-dir` defaults to `<tmpdir>/upwind-build-comparison` (or `BUILD_COMPARISON_WORK_DIR`). It
@@ -58,7 +61,10 @@ node src/probe-url.ts --fixture core --url http://127.0.0.1:3000 --started-at "$
 ```
 
 `node --test 'test/*.test.ts'` runs the harness's own tests, which need no build: the probes are
-held to a fake server that is right, and then to the same server with one thing wrong at a time.
+held to a fake server that is right, and then to the same server with one thing wrong at a time —
+a body cut short, an error status, a response shared between visitors, a document held back until
+all of it is ready, a tag that revalidates nothing — and each fault has to fail exactly the checks
+it should.
 With the repository's dependencies installed, `pnpm exec tsc -p benchmarks/build-comparison` from
 the repository root type-checks the scripts.
 
@@ -217,6 +223,8 @@ src/lib/                        timing and memory, the local server, HTTP, PNG, 
 src/prepare.ts                  writes the applications and installs them
 src/bench.ts                    preflight, then the timed rounds; writes results.json
 src/report.ts                   results.json → summary.json, summary.md
+src/compare.ts                  two runs, side by side
+src/probe-url.ts                the probes, against a server you started yourself
 test/                           the harness's own tests
 results/                        measured results
 ```
