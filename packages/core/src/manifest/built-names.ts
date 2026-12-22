@@ -44,16 +44,16 @@ const KEPT_BY_URL = /[$&+,:;=@[\]|]/u;
  * a file. A browser asks for `icon@2x.png` by `/icon@2x.png`, and the file is `/icon%402x.png`; the
  * last of the three ways Next.js's filesystem check looks a path up (`getItem`,
  * `server/lib/router-utils/filesystem.ts`; vercel/next.js#54008) finds it so. `undefined` for a
- * path that holds nothing a URL keeps and the encoder escapes, which most are.
+ * path that holds nothing behind `basePath` a URL keeps and the encoder escapes, which most are.
  */
 export function encodedNameOf(path: string, basePath = ''): string | undefined {
-  if (!KEPT_BY_URL.test(path)) {
+  const base = basePath !== '' && path.startsWith(`${basePath}/`) ? basePath : '';
+  const rest = path.slice(base.length);
+  if (!KEPT_BY_URL.test(rest)) {
     return undefined;
   }
-  const base = basePath !== '' && path.startsWith(`${basePath}/`) ? basePath : '';
   try {
-    return `${base}${path
-      .slice(base.length)
+    return `${base}${rest
       .split('/')
       .map((segment) => encodeURIComponent(segment))
       .join('/')}`;

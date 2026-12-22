@@ -254,6 +254,16 @@ describe('the file a path that writes its name unescaped asks for', () => {
     expect(staticFileKey(manifest, '/@app/ja/icon@2x.png')).toBeUndefined();
   });
 
+  it('escapes no path for what its base path alone holds', () => {
+    const manifest = {
+      ...shipping(['/@app/a%20b.txt', '/@app/en/a%2520b.txt']),
+      spelledPrefix: { basePath: '/@app', locales: ['en', 'ja'] },
+      staticFileLocales: { basePath: '/@app', locales: ['en'] },
+    };
+
+    expect(staticFileKey(manifest, '/@app/en/a%20b.txt')).toBe('/@app/a%20b.txt');
+  });
+
   it('finds a rewrite’s source by no spelling its rule does not match', () => {
     const manifest = { staticFiles: { '/download%40latest': { ...FILE, status: 200 } } };
 
