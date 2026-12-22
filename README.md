@@ -732,7 +732,7 @@ pnpm check:agent-rules
 
 This is a useful local preflight, not an exact CI transcript. CI shards lint and Vitest, splits the deploy-contract checks across jobs, and also checks vocabulary, Durable Objects, Cloudflare Workflows and AI. The Next.js range and the fixture matrix run in a separate daily workflow. CI gives lint an 8 GB heap (`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
 
-**Found a security issue?** Email [security@arkor.ai](mailto:security@arkor.ai) rather than opening a public issue. We acknowledge within 48 hours.
+**Found a security issue?** Please do not open a public issue. Report it as [SECURITY.md](SECURITY.md) describes.
 
 <a href="https://github.com/arkorlab/upwind/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=arkorlab/upwind" alt="Contributors to Upwind">

@@ -375,7 +375,7 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
 
 ## リリースの問題を報告する
 
-リリースに動かない部分がある、またはドキュメントの記述と実際の動作が違う場合は、[Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。インストールしたバージョン、Next.js のバージョン、アプリの動作を記載してください。プロジェクトがまだ扱ったことのないビルドの報告は特に役立ちます。セキュリティー上の問題は Issue に書かず、`security@arkor.ai` にご連絡ください。[コントリビューション](/docs/resources/contributing#report-a-security-issue)をご覧ください。
+リリースに動かない部分がある、またはドキュメントの記述と実際の動作が違う場合は、[Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。インストールしたバージョン、Next.js のバージョン、アプリの動作を記載してください。プロジェクトがまだ扱ったことのないビルドの報告は特に役立ちます。セキュリティー上の問題は Issue に書かず、[`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md)（英語）の手順に従って報告してください。
 
 ## 関連ページ
 

@@ -100,6 +100,11 @@ describe('the Next.js versions a host admits', () => {
     ['16.3.0-canary..1', 'unsupported'],
     ['16.3.0-canary_1', 'unsupported'],
     ['16.3.0-rc.1+build+7', 'unsupported'],
+    ['016.2.0', 'unsupported'],
+    ['16.02.0', 'unsupported'],
+    ['16.2.00', 'unsupported'],
+    ['16.2.0-canary.01', 'unsupported'],
+    ['16.3.0-01', 'unsupported'],
   ] as const)('%j → %s', (version, support) => {
     expect(nextSupportOf(version)).toBe(support);
     expect(nextVersionSupported(version)).toBe(support !== 'unsupported');
