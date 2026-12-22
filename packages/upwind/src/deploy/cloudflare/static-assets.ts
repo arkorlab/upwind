@@ -2,11 +2,41 @@ import { readFile } from 'node:fs/promises';
 
 import { sha256Hex } from '@stayingupwind/core/artifact';
 
-import { createCloudflareClient, type CloudflareClient, UPLOAD_TIMEOUT_MS } from './client.ts';
+import {
+  CloudflareApiError,
+  createCloudflareClient,
+  type CloudflareClient,
+  UPLOAD_TIMEOUT_MS,
+} from './client.ts';
 import { type WorkerMetadata, workerForm } from './form.ts';
 import { type AccountScope, putScript } from './workers.ts';
 
-export const STATIC_ASSETS_TAG = 'upwind-static-assets';
+const STATIC_ASSETS_TAG = 'upwind-static-assets';
+const WORKER_NOT_FOUND = 10_007;
+
+export async function checkStaticWorker(scope: AccountScope, name: string): Promise<void> {
+  const path = `/accounts/${encodeURIComponent(scope.accountId)}/workers/scripts/${encodeURIComponent(name)}/script-settings`;
+  try {
+    const { result } = await scope.client.request<{ readonly tags?: unknown } | null>('GET', path);
+    const tags = result?.tags;
+    if (
+      !Array.isArray(tags) ||
+      tags.some((tag: unknown) => typeof tag !== 'string' || tag.trim() === '') ||
+      !tags.includes(STATIC_ASSETS_TAG)
+    ) {
+      throw new Error(`will not replace ${name}: it is not an Upwind Static Assets Worker`);
+    }
+  } catch (error) {
+    if (
+      error instanceof CloudflareApiError &&
+      error.notFound &&
+      error.codes.length === 1 &&
+      error.codes[0] === WORKER_NOT_FOUND
+    )
+      return;
+    throw error;
+  }
+}
 
 export interface CloudflareAsset {
   readonly pathname: string;

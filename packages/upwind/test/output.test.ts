@@ -49,6 +49,16 @@ async function builtProject(): Promise<string> {
 }
 
 describe('`upwind deploy --json`', () => {
+  it('reports conflicting static flags in JSON', () => {
+    const result = run(['deploy', '--static-assets', '--keep', '3', '--json']);
+
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      stage: 'refused-before-build',
+      problems: [expect.stringContaining('--keep')],
+    });
+  });
+
   it('refuses a static deploy without credentials before building', () => {
     const result = run(['deploy', '--static-assets', '--json']);
 

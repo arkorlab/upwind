@@ -6,8 +6,8 @@ import { noteBundle } from '../telemetry.ts';
 import { type AccountView, readAccount, resolveAccount } from './account.ts';
 import type { DeployOptions } from './args.ts';
 import { buildForDeploy, readBuildNote } from './build.ts';
-import { createCloudflareClient, unlessMissing } from './cloudflare/client.ts';
-import { STATIC_ASSETS_TAG, uploadStaticAssets } from './cloudflare/static-assets.ts';
+import { createCloudflareClient } from './cloudflare/client.ts';
+import { checkStaticWorker, uploadStaticAssets } from './cloudflare/static-assets.ts';
 import { accountSubdomain, type AccountScope, setScriptSubdomain } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
 import type { CloudflareCredentials } from './credentials.ts';
@@ -283,7 +283,7 @@ function preflightForDeploy(
   });
 }
 
-function assertStaticSettings(settings: DeploySettings, options: DeployOptions): void {
+function assertStaticSettings(settings: DeploySettings): void {
   if (
     !settings.workersDev ||
     settings.hostnames.length > 0 ||
@@ -292,8 +292,6 @@ function assertStaticSettings(settings: DeploySettings, options: DeployOptions):
     settings.secrets.length > 0 ||
     settings.cspNonce !== undefined ||
     settings.images ||
-    options.envFiles.length > 0 ||
-    options.message !== undefined ||
     settings.checks.some((check) => check !== '/')
   ) {
     throw new Error(
@@ -307,30 +305,25 @@ async function runStaticAssetsDeploy(
   credentials: CloudflareCredentials | undefined,
   io: DeployIo,
 ): Promise<number> {
-  if (
-    options.prebuilt ||
-    options.buildOnly ||
-    options.resetCacheKey ||
-    options.keep !== undefined
-  ) {
-    stageIs('refused-before-build');
-    reportProblems([
-      '--static-assets needs a fresh build and does not use the standard runtime cache or retention options',
-    ]);
-    return 1;
-  }
-  if (credentials === undefined && !options.dryRun) {
-    stageIs('no-credentials');
-    const problems = ['CLOUDFLARE_API_TOKEN is not set'];
-    setJson({ problems });
-    reportProblems(problems);
-    return 1;
-  }
-
-  let touchedAccount = false;
+  const conflicts = [
+    options.prebuilt && '--prebuilt',
+    options.buildOnly && '--build-only',
+    options.resetCacheKey && '--reset-cache-key',
+    options.keep !== undefined && '--keep',
+    options.envFiles.length > 0 && '--env-file',
+    options.message !== undefined && '--message',
+  ].filter(Boolean);
+  let stage = 'refused-before-build';
   try {
+    if (conflicts.length > 0)
+      throw new Error(`--static-assets cannot be used with ${conflicts.join(', ')}`);
+    if (credentials === undefined && !options.dryRun) {
+      stage = 'no-credentials';
+      throw new Error('CLOUDFLARE_API_TOKEN is not set');
+    }
     const settings = await readDeploySettings(options.projectDir);
-    assertStaticSettings(settings, options);
+    assertStaticSettings(settings);
+    stage = 'refused-locally';
     const { problems, bundle, bundleDir, notFoundHtml } = await buildStaticAssetsPlan(
       options.projectDir,
     );
@@ -345,22 +338,15 @@ async function runStaticAssetsDeploy(
       return 0;
     }
 
+    stage = 'refused-by-account';
     const scope = await scopeOf(credentials, io);
     if (scope === undefined) throw new Error('no Cloudflare account was selected');
     const subdomain = await accountSubdomain(scope);
-    if (subdomain === undefined) throw new Error('the account has no workers.dev subdomain');
-    const existing = await unlessMissing(
-      scope.client.request<{ readonly tags?: readonly string[] }>(
-        'GET',
-        `/accounts/${encodeURIComponent(scope.accountId)}/workers/scripts/${encodeURIComponent(workerName)}/script-settings`,
-      ),
-    );
-    if (existing !== undefined && existing.result.tags?.includes(STATIC_ASSETS_TAG) !== true) {
-      throw new Error(`will not replace ${workerName}: it is not an Upwind Static Assets Worker`);
-    }
     setJson({ plan: { ...planned, accountRead: true } });
-    touchedAccount = true;
-    stageIs('deploying');
+    if (subdomain === undefined) throw new Error('the account has no workers.dev subdomain');
+    await checkStaticWorker(scope, workerName);
+    stage = 'deploying';
+    stageIs(stage);
     await uploadStaticAssets({
       scope,
       name: workerName,
@@ -368,14 +354,22 @@ async function runStaticAssetsDeploy(
       worker: prepared.worker,
       uploadClient: (apiToken) => createCloudflareClient({ apiToken, fetch: io.fetch }),
     });
-    await setScriptSubdomain(scope, workerName, { enabled: true, previews_enabled: false });
+    stage = 'activation-failed';
+    try {
+      await setScriptSubdomain(scope, workerName, { enabled: true, previews_enabled: false });
+    } catch (error) {
+      throw new Error(
+        `${workerName} was uploaded and may already be live. Check its workers.dev settings: ${messageOf(error)}`,
+        { cause: error },
+      );
+    }
     const url = `https://${workerName}.${subdomain}.workers.dev`;
     setJson({ url });
     console.log(url);
     stageIs('deployed');
     return 0;
   } catch (error) {
-    stageIs(touchedAccount ? 'deploying' : 'refused-locally');
+    stageIs(stage);
     const problems = [messageOf(error)];
     setJson({ problems });
     reportProblems(problems);
