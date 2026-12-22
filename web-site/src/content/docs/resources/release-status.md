@@ -375,7 +375,7 @@ Do not install, upgrade or remove any of this project's packages, and do not com
 
 ## Report a problem with a release
 
-If something in a release does not work, or a feature this documentation describes does not behave as it says, [open an issue](https://github.com/arkorlab/upwind/issues/new). Say which version you installed, which Next.js, and what your app does. A build the project has never seen is the most useful thing you can send. Security problems go to `security@arkor.ai`, not to an issue — see [Contributing](/docs/resources/contributing#report-a-security-issue).
+If something in a release does not work, or a feature this documentation describes does not behave as it says, [open an issue](https://github.com/arkorlab/upwind/issues/new). Say which version you installed, which Next.js, and what your app does. A build the project has never seen is the most useful thing you can send. Report security problems as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes, not in an issue.
 
 ## Related
 

@@ -25,9 +25,7 @@ Upwind は [github.com/arkorlab/upwind](https://github.com/arkorlab/upwind) で�
 
 ## セキュリティー上の問題を報告する
 
-**公開の Issue は作成しないでください。** [security@arkor.ai](mailto:security@arkor.ai) までメールでお知らせください。メンテナーが 48 時間以内に受領をお知らせします。
-
-影響を受けるパッケージとバージョン、攻撃者に何ができるか、再現方法を記載してください。
+**公開の Issue は作成しないでください。** [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md)（英語）の手順に従って、非公開で報告してください。
 
 ## 始める前に
 
