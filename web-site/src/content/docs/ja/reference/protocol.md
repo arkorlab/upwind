@@ -34,7 +34,7 @@ sidebar: プロトコル
 | `x-arkor-cache-upgrade`             | `1`                                        | クラス共通のシェルに代えて、個別メンバーの具体的なパス名で再生成                                                                    |
 | `x-arkor-generation`                | 世代 ID                                    | エッジが配信した世代。再生成時に置き換える元の世代                                                                                  |
 | `x-arkor-generation-seq`            | 10 進数                                    | その世代のシーケンス番号                                                                                                            |
-| `x-arkor-served`                    | `<generationId>[;colo=<colo>];at=<ms>`     | エッジが再生成をリクエストしたときに観測した情報                                                                                    |
+| `x-arkor-served`                    | `<generationId>[;colo=<colo>];at=<ms>`     | エッジが再生成をリクエストしたときに観測した情報。`at` は整数のミリ秒で、10 進数字のみ                                              |
 | `x-arkor-scope-revision`            | `<revision>;<invalidatedAt ms \| ->`       | エッジが最後に把握したスコープ内のタグの状態。遅れている Function は判定前に同期する。整数で指定し、一度も無効化していなければ `-`  |
 | `x-arkor-routed`                    | 不透明な値                                 | 別の Function で実施済みのルーティング。`421` からコピー。[転送先が誤っているリクエスト](#misdirected-requests)を参照               |
 | `x-arkor-test-clock`                | ミリ秒                                     | テスト用バインディングがある場合のみ。キャッシュハンドラーが使う時刻                                                                |
