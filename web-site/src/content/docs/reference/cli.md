@@ -27,10 +27,12 @@ Run it through a package script (`"dev": "upwind dev"`) or with your package man
 ## Synopsis
 
 ```console nocopy
+upwind migrate [directory] [--dry-run | --apply] [--json]
 upwind dev [directory]
 upwind build [directory]
 upwind start [directory]
 upwind preview [directory]
+upwind inspect <path> [directory]
 upwind deploy [directory]
 upwind deployments [directory]
 upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
@@ -39,18 +41,36 @@ upwind destroy [directory] --yes
 
 - **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``.
 - **`--`** ends the options. Everything after it is the directory, even `--help`.
-- **Options are strict.** An option a command does not know, or an option given to the wrong command, is an error. The CLI prints `upwind: <message>` followed by the usage text and exits `1`.
+- **Options are strict.** An option a command does not know, or an option given to the wrong command, is an error. The CLI prints `upwind: <message>` and exits `1`. :badge[Next release]{tone="next"} It no longer prints the whole usage text after the message. It names the option you most likely meant, if one is close, and points to that command's own help: ``upwind: `upwind deploy` does not take --dryrun. Did you mean --dry-run?``. It never repeats an option's value.
 
 ## Global behaviour
 
-| Invocation                      | What happens                                                                                                                                                             | Exit |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- |
-| `upwind` (no command)           | Prints the usage text to stdout.                                                                                                                                         | `0`  |
-| `upwind -h`, `upwind --help`    | Prints the usage text. Every command also accepts `-h`/`--help`.                                                                                                         | `0`  |
-| `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                | `0`  |
-| `upwind <unknown>`              | ``upwind: unknown command `x`; the commands are `dev`, `build`, `start`, `preview`, `deploy`, `deployments`, `rollback` and `destroy` `` on stderr, then the usage text. | `1`  |
-| A malformed option              | `upwind: <message>` and the usage text on stderr.                                                                                                                        | `1`  |
-| Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                           | `1`  |
+| Invocation                      | What happens                                                                                                                                                                                                                                                                        | Exit |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `upwind` (no command)           | Prints `upwind --help`'s page to stdout.                                                                                                                                                                                                                                            | `0`  |
+| `upwind -h`, `upwind --help`    | Prints what upwind is and every command in a line, grouped by what it is for: Develop, Deploy and Project.                                                                                                                                                                          | `0`  |
+| `upwind <command> --help`       | :badge[Next release]{tone="next"} Prints that command's own help: what it is for, its usage, the ways it is most often run, and the options most runs need, in groups. It ends with `All options: upwind <command> --help-all`. On 0.6.0 every command prints the whole usage text. | `0`  |
+| `upwind <command> --help-all`   | :badge[Next release]{tone="next"} Prints the same page with every option the command takes, its advanced ones too, and the options every command takes (`-h`, `--help-all`, `-v`, `--`). `upwind --help-all` lists the commands and those options.                                  | `0`  |
+| `upwind -v`, `upwind --version` | Prints the CLI's version, or `unknown` if its `package.json` cannot be read. Every command also accepts `-v`/`--version`.                                                                                                                                                           | `0`  |
+| `upwind <unknown>`              | :badge[Next release]{tone="next"} ``upwind: `deplyo` is not an upwind command. Did you mean `upwind deploy`?``, that command's usage line and where its help is, on stderr. A word close to no command is not repeated back.                                                        | `1`  |
+| A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                    | `1`  |
+| Any other uncaught error        | `upwind: <message>` on stderr.                                                                                                                                                                                                                                                      | `1`  |
+
+## `upwind migrate` :badge[Next release]{tone="next"}
+
+Reads an existing Next.js app, prints a diagnosis and the change to each file it would make, and writes them only when told to. `upwind init` is the same command. To start a new app, use [`create-upwind`](/docs/reference/create-upwind).
+
+```console nocopy
+upwind migrate [directory] [--dry-run | --apply] [--json]
+```
+
+| Option      | What it does                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| `--dry-run` | Reads and prints. Writes nothing, installs nothing, runs none of the app's code, reaches no account. |
+| `--apply`   | Writes the changes it prints without asking.                                                         |
+| `--json`    | One JSON report on stdout. Writes only with `--apply`.                                               |
+
+Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
 ## `upwind dev`
 
@@ -84,11 +104,11 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.5.0 dev
+  upwind 0.6.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
-  ✓ Next.js 16.4.5 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 It may also print these lines:
@@ -279,6 +299,30 @@ upwind preview --check          # CI-friendly: exits 1 if anything fails
 upwind preview --crons --env-file .env.local
 ```
 
+## `upwind inspect` :badge[Next release]{tone="next"}
+
+Asks one path of the build `upwind build` left, served on your machine as `upwind preview` serves it, and says how each answer was served. It asks twice: once as an anonymous `GET`, and once as a desktop browser's navigation to the page.
+
+```console nocopy
+upwind inspect <path> [directory] [--env-file <file>]... [--json]
+```
+
+For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own cache behind the edge; the edge's decision (`shell`, `static-page`, `static`, `passthrough` and others), its reason and the cache it read from, from the edge's `x-arkor-edge` header; `cache-control`, `age` and `server-timing` where present; a redirect's `location`; and the time to the headers and to the last byte. A field that no header gives is `unknown`. `x-nextjs-cache: HIT` is not read as the edge serving from storage. It does not guess whether a page has a static shell, which parts are dynamic, or what Cache Components did.
+
+`path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with an `answers` array. It exits `0` when both requests are answered, whatever their status, and `1` otherwise.
+
+```console nocopy
+upwind: /blog of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
+anonymous GET: 200
+  Next.js cache (x-nextjs-cache): unknown
+  Upwind edge: shell — composed the page from the build's stored shell
+  edge reason: unknown
+  edge cache source: kv
+  time: 18 ms to the headers, 22 ms to the last byte, asked on this machine
+browser navigation GET: 200
+  …
+```
+
 ## `upwind deploy`
 
 Builds the project and deploys it to a Cloudflare account of your own. It deploys the edge in front, the runtime cache behind it, and each deployment's Functions as separate Workers. It switches the edge to the new deployment once that deployment answers. Only one deploy or rollback of a project runs at a time. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
@@ -296,6 +340,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 | `--keep <n>`        | integer `0`–`50`           | `deploy.keep`, else `5` | How many earlier deployments stay ready to roll back to.                                                                                           |
 | `--message <text>`  | string, ≤ 200 UTF-16 units | none                    | A note recorded with the deployment and shown by `upwind deployments`.                                                                             |
 | `--reset-cache-key` | boolean                    | off                     | Give the runtime cache a new key.                                                                                                                  |
+| `--json`            | boolean                    | off                     | :badge[Next release]{tone="next"} Print one JSON result on stdout, everything else on stderr.                                                      |
 
 Argument errors:
 
@@ -338,6 +383,8 @@ upwind: 2 things stop this deployment:
 | `1`   | Any problem; no token without `--dry-run` (`upwind: a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`); `--prebuilt` with nothing built; a bundle that is not the one the build note names. |
 | other | The exit code of a failed build.                                                                                                                                                                                    |
 
+:badge[Next release]{tone="next"} **Before the build, `--json` and the result.** A deploy stops before it builds when `CLOUDFLARE_API_TOKEN` is not set (except with `--dry-run` or `--build-only`), when the adapter is missing or of another version, and when `deploy` settings or `deploy.secrets` cannot be used (`--build-only` reads no secret: they are read by the `--prebuilt` deploy that takes its build). With `--json`, arguments it cannot use also end with one JSON object. It prints each problem, `fix:` and `then run:`, and exits `1`. The plan separates this deployment's Functions, the five shared Workers, what it creates and what is kept for rollback. A successful run prints the URL, the time it took and each check's status first. `--json` prints one JSON object on stdout, on success or failure; everything else goes to stderr. It always has `command`, `ok` and `exitCode`. `stage`, `plan`, `outcome`, `problems`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. A failed run ends with a summary line that holds no path, account, secret or log ([Deploy to Cloudflare](/docs/deploy/cloudflare#what-the-next-release-prints)).
+
 **What a deploy creates**, for a project named `shop`:
 
 | Resource                          | Names                                                                                                                                                                                                                                 |
@@ -348,6 +395,27 @@ upwind: 2 things stop this deployment:
 | Storage named in `deploy.storage` | The D1 databases, KV namespaces and R2 buckets you declared                                                                                                                                                                           |
 
 The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. See [Configuration reference](/docs/reference/configuration#deploy).
+
+**After a successful deploy: one question about a GitHub star.** :badge[Next release]{tone="next"} After a deploy that makes a new deployment live, `upwind deploy` may ask once:
+
+```console nocopy
+Star arkorlab/upwind on GitHub using your current gh account? [y/N]
+```
+
+- **When.** Only after the new deployment is live and confirmed, the cleanup is done, the project lock is released, and the result and URL are printed. Only when stdin, stdout and stderr are all a terminal. It is never asked in CI, by a known coding agent, with `--json`, `--dry-run` or `--build-only`, after a failure or an unconfirmed switch (exit `3`), after a run of a deployment that was already live, after a deploy that printed a warning (older deployments not cleaned up, or a project lock not released, among others), or by another command.
+- **Turning it off.** `UPWIND_NO_STAR_PROMPT=1` turns it off. It is also not asked when `GH_PROMPT_DISABLED`, `GH_TOKEN` or `GITHUB_TOKEN` is set, or when `GH_HOST` names a host other than `github.com`.
+- **Once per user.** Before asking, it creates an empty file `star-prompt-shown` in upwind's configuration directory, the same one that holds `telemetry.json` (`$UPWIND_TELEMETRY_CONFIG_DIR`, else `$XDG_CONFIG_HOME/upwind`, else `~/.config/upwind` on Linux, `~/Library/Preferences/upwind` on macOS, `%APPDATA%\upwind` on Windows). If the file is already there, or cannot be created, it does not ask. This applies across projects and versions. The file records only that the question was shown, not your answer or your account. Nothing is written to your repository.
+- **The answer.** Only `y` or `Y` followed by Enter is yes. Enter alone, `n`, anything else, end of input, Ctrl+C, or 15 seconds without an answer each mean no. It is not asked again.
+- **What runs.** On yes, and only then, it runs once, without a shell, using a `gh` found on `PATH` outside the project (never `node_modules/.bin`):
+
+  ```sh
+  gh api -X PUT /user/starred/arkorlab/upwind --hostname github.com
+  ```
+
+  `gh` is given at most 5 seconds and is told not to prompt or check for updates. It is never asked to log in or to add a scope. If it is missing, not signed in, lacks the permission or times out, the deploy prints `https://github.com/arkorlab/upwind` once so you can star it yourself. It does not retry.
+
+- **Network.** Before you answer, nothing about this runs `gh`, checks whether you are signed in, checks whether you have already starred the repository, or contacts GitHub. So someone who has already starred it may still be asked once.
+- **No effect on the deploy.** The deployment's result, what is live and the exit code are settled before the question, and none of them changes. Telemetry for the run is completed before it asks, so the time spent waiting is not counted. Nothing about the question, your answer, or `gh` is sent to telemetry or an error report.
 
 **Account limits to know.** The deploy checks its plan against Workers Paid's limits as Cloudflare documents them, which Upwind holds as 500 Workers per account and 128 variables per Worker. Cloudflare documents Cron Triggers as limited to 5 per account on Workers Free and 250 on Workers Paid, and says a new trigger can take up to 15 minutes to fire.
 
@@ -368,7 +436,7 @@ Lists the deployments `upwind deploy` made of the project, newest first.
 upwind deployments [directory]
 ```
 
-It takes no options other than `--help` and `--version`. It needs `CLOUDFLARE_API_TOKEN`. Without it, it prints `upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set` and exits `1`. Each line shows the deployment ID, its status, its version ID, its number and its message:
+It takes no options other than `--help` and `--version`, and :badge[Next release]{tone="next"} `--json`, which prints one JSON object on stdout with a `deployments` array (`deploymentId`, `status`, `versionId`, `number`, `message`). It needs `CLOUDFLARE_API_TOKEN`. Without it, it prints `upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set` and exits `1`. Each line shows the deployment ID, its status, its version ID, its number and its message:
 
 ```console nocopy
 upwind: shop, 3 deployments on shop-edge
@@ -416,23 +484,46 @@ upwind destroy [directory] --yes [--include-storage]
 
 It needs `CLOUDFLARE_API_TOKEN` (`upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`). It exits `0` or `1`.
 
-## Usage text
+## Help pages
 
-The usage text that `upwind --help` prints lists these options.
+:badge[Next release]{tone="next"} Every page has the same layout: a sentence on what the command is for, **Usage**, **Examples**, then the options in groups (**Options**, then groups such as **Build options** or **Deployment options** where a command has them), the **Environment variables** it reads, and a link to its section of this page.
 
-| Option                                                                                | Commands                                 |
-| ------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                |
-| `-H`, `--hostname`                                                                    | `dev`, `start`                           |
-| `--target`                                                                            | `build`                                  |
-| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                  |
-| `--remote-ai`                                                                         | `dev`                                    |
-| `--check`, `--crons`                                                                  | `preview`                                |
-| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                 |
-| `--env-file`                                                                          | `deploy`, `preview`, `start`, `rollback` |
-| `--to`                                                                                | `rollback`                               |
-| `--yes`, `--include-storage`                                                          | `destroy`                                |
-| `-v`, `-h`, `--`                                                                      | all                                      |
+- **One line per option**, with its default and whether it can be repeated in brackets after what it does. An option that has both forms is shown once, as `--[no-]name`.
+- **Examples** are lines you can copy and run as they are. What each one does follows it as a shell comment (`# …`). Where the terminal is too narrow for both, the comment goes on the line above.
+- **The width is the terminal's**, between 40 and 100 columns, and 80 when the output is not a terminal. Descriptions wrap under themselves.
+- **Colour** marks headings, commands and defaults only. It is off when the output is not a terminal, when `NO_COLOR` is set, when `TERM` is `dumb`, and in CI. `FORCE_COLOR` turns it on.
+
+**`--help` and `--help-all`.** A command's `--help` shows the options most runs need. Its `--help-all` adds the advanced ones, in their groups, any example that uses them, and **Other options**: `-h`/`--help`, `--help-all`, `-v`/`--version` and `--`. The advanced options are:
+
+| Command    | Advanced options and variables                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| `dev`      | `--remote-ai`                                                                                  |
+| `preview`  | `--crons`, `--json`                                                                            |
+| `inspect`  | `--env-file`                                                                                   |
+| `start`    | `--origin`, `--cache-dir`, `--keepAliveTimeout`, `UPWIND_NODE_HOSTNAME`                        |
+| `deploy`   | `--build-only`, `--prebuilt`, `--keep`, `--reset-cache-key`, `--json`, `UPWIND_NO_STAR_PROMPT` |
+| `rollback` | `--env-file`                                                                                   |
+| `migrate`  | `--json`                                                                                       |
+
+**Help has no side effects.** `--help`, `-h` and `--help-all` print the page and exit `0`. They work outside a project, without `upwind.config.ts` or credentials, and without arguments a command otherwise needs, such as `upwind inspect`'s path. They read no project, reach no account or network, write no file, build and deploy nothing, start no telemetry (not even its first-run notice) and ask nothing. After `--` a `--help` is the directory, as before.
+
+`upwind --help`, the commands' pages and each command's parser are built from one definition. An option a command's help does not show is one its parser does not take.
+
+| Option                                                                                | Commands                                                 |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
+| `--target`                                                                            | `build`                                                  |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
+| `--remote-ai`                                                                         | `dev`                                                    |
+| `--check`, `--crons`                                                                  | `preview`                                                |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
+| `--to`                                                                                | `rollback`                                               |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                |
+| `-v`, `-h`, `--`                                                                      | all                                                      |
 
 The CLI's source is [`packages/upwind/src/cli.ts`](https://github.com/arkorlab/upwind/blob/main/packages/upwind/src/cli.ts).
 

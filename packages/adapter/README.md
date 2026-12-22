@@ -91,6 +91,13 @@ bundle or adds a request-time file lookup. The external mount's name is reserved
 an output that is the project or its ancestor, overlaps `.arkor/`, or supplies data through a
 symlink escaping its output is refused before deployment.
 
+An output that is `public/`, or inside it, however it is spelled or linked, is refused before Next.js
+writes to it, on every supported release: every file of `public/` is served, and the build's server
+code and keys would be with it. A static export is not asked this, as its `distDir` is where the
+finished site goes. A file of a build that holds its keys (`server-reference-manifest.json`,
+`prerender-manifest.json`, and their twins in the build's cache) is refused wherever it would be
+served from, as when an earlier `distDir` left a build in `public/`.
+
 The Pages API template keeps its route module private in Next.js 16.4.2. For external outputs alone,
 the adapter rewrites that runtime's constructor to use the mount before any manifest is read;
 ordinary outputs skip this rewrite and its record. The build refuses an unknown constructor shape or
@@ -245,13 +252,14 @@ the project's own (`src/project-config.ts`). Four names are looked for directly 
 **the first that exists is the whole of the configuration**; they are not merged, because merging
 means deciding which file wins a key neither meant to share.
 
-| Read                  | Bundle field             | Held to                                                                                                                                                                           |
-| --------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crons[]`             | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
-| `functions.split`     | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
-| `rootRewriteHint`     | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                        |
-| `documentRewriteHint` | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                            |
-| anything else         | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
+| Read                   | Bundle field             | Held to                                                                                                                                                                           |
+| ---------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crons[]`              | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
+| `functions.split`      | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
+| `rootRewriteHint`      | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                        |
+| `documentRewriteHint`  | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                            |
+| `documentRewriteHints` | `documentRewriteHints`   | Up to 16 literal document rewrite prefix pairs                                                                                                                                    |
+| anything else          | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
 
 When middleware commonly rewrites `/` to a partially prerendered page, set
 `"rootRewriteHint": "/welcome"` in `upwind.json` to let the edge prepare that page while
@@ -271,6 +279,19 @@ concrete, resumable page in the build. When the source
 already resolves to a generated page, including through a dynamic route, the edge uses its existing
 document read. Middleware still determines the response, including redirects.
 
+For several rewrites, use `documentRewriteHints` in place of the singular option. Supply one
+to sixteen pairs with distinct source prefixes. Only the longest matching published prefix is
+tried. The edge starts at most one predicted record read, even for overlapping prefixes.
+
+```json
+{
+  "documentRewriteHints": [
+    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+    { "fromPrefix": "/guides/api", "toPrefix": "/reference" }
+  ]
+}
+```
+
 An `upwind.config.ts` is evaluated by Node itself — type stripping, no build step, erasable syntax
 only — and may export a function, so what a project declares can be computed. A file that will not
 parse, a key whose shape is wrong, or a schedule that cannot be run fails the build with the file
@@ -283,7 +304,11 @@ it. The reader returns `{ file, value }`, preserving settings for the caller to 
 file returns `{ file: undefined, value: {} }`. TypeScript evaluation runs project code, so callers
 must provide the same isolation and time limits they use for a build.
 The published subpath includes standalone type declarations; `value` remains `unknown` until
-the caller validates it.
+the caller validates it. The main entry publishes standalone declarations as well (`UpwindConfig`,
+`createAdapter`, `AdapterOptions` and the rest of its exports), written by hand in `types/index.d.ts`
+because the sources build on `@stayingupwind/core`, which is bundled and not published as
+declarations; `test/published-types.ts` and `test/published-types-names.test.ts` fail when they drift
+from the sources.
 
 ## A large application, split across Functions
 
@@ -832,6 +857,31 @@ drivers as they are. A project that uses neither driver gets the same bundle as 
 PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
 app bundle, and as the linked ES modules a Turbopack chunk imports.
 
+## MCP route handlers
+
+On Cloudflare, `@next/mcp` validates tool schemas with the MCP SDK's Workers validator. The SDK's
+server package, `@modelcontextprotocol/server`, picks its JSON Schema validator through a subpath
+it imports by its own name, `@modelcontextprotocol/server/_shims`: the `workerd` export is
+`@cfworker/json-schema`, which interprets a schema, and the `node` export is Ajv, which compiles a
+schema into code that workerd refuses to run ("Code generation from strings disallowed for this
+context"). Bundled for Node.js, as Turbopack bundles the server chunks, the package would carry
+Ajv, and every tool call that validated a schema would answer 500. A Function built for Cloudflare
+takes the Workers validator instead (`mcp-server.ts`):
+
+- **`modifyConfig`** adds `@modelcontextprotocol/server` to `serverExternalPackages`, as it does
+  `postgres`, where the project neither lists it already nor transpiles it. `@next/mcp` stays in
+  the chunks: Turbopack leaves a listed package out wherever it is imported from, `@next/mcp`'s
+  own `require` included, and links it under `.next/node_modules`.
+- **The Function's bundler** — the app bundle's and the linked modules' — resolves
+  `@modelcontextprotocol/server/_shims` to that subpath's `workerd` export, under `require` or
+  `import` as it is asked for. Only that subpath: the rest of the package, Ajv's own subpath
+  (`validators/ajv`) included, and every other package resolve as they did.
+
+`next dev`, the prerendering in `next build`, the `node` target and native Node Functions use the
+package as it is. With `next build --webpack`, Next.js leaves a package out only where the project
+directory resolves the same copy, so where only `@next/mcp` resolves the server package (as pnpm
+installs it), the package is bundled into the chunks with Ajv.
+
 ## Python Functions
 
 A build finds the project's Python Functions as Vercel finds them in a Next.js project
@@ -1056,15 +1106,15 @@ against a Next.js older than `SECURITY_FLOOR` (`@stayingupwind/core/next`, the n
 carrying security fixes that this release of upwind knows of, and for a canary numbered past it
 `SECURITY_CANARY_FLOOR`, the first canary carrying the same fixes) ends with a warning naming it,
 and `upwind dev` says the same thing under its own version line. What answers a request is the
-Next.js the project installed, and the fixes of Next.js's own code that matter to a deployment — how
-`use cache` keys what it stores, and what the Edge adapter and the Node response writer leave on an
-answer — are ones no rewrite here could supply. A development run is exposed to one more, which is
-why `upwind dev` says it too: it optimizes `/_next/image` itself, where a deployment answers that
-path without Next.js in it. A
+Next.js the project installed, and the fixes of Next.js's own code that matter to a deployment —
+where a Server Action's redirect takes the request's headers, whether a `HEAD` request ends the
+stream a Route Handler began, and which origin a link is prefetched from — are ones no rewrite here
+supplies. A development run is exposed to one more, which is why `upwind dev` says it too: it
+optimizes `/_next/image` itself, where a deployment answers that path without Next.js in it. A
 project that has to stay on 16.2 keeps a deployment that works and is told what it is;
 `check-patches.ts` holds the floor to being inside the range, and nothing can tell either of them
-that a newer security release exists. A static export is warned for nothing: it carries no Next.js
-server code.
+that a newer security release exists. A static export is told of the prefetch alone: it carries no
+Next.js server code, and does carry the client that prefetches.
 
 Routing is the other side of that line. A deployment's requests are routed by upwind — its edge,
 and its runtime through the `@next/routing` upwind ships with — rather than by Next.js's own server,

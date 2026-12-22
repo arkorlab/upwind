@@ -383,6 +383,8 @@ async function fromCopy(
     revision: copy.revision,
     extendedOnly: edge.runtime.now() - copy.keptAt >= read.maxAgeMs,
   });
+  if (adopted.kind !== 'unusable')
+    read.options.documentSample?.copySelected(copy.keptAt, read.startedAt, read.maxAgeMs);
   switch (adopted.kind) {
     case 'unusable': {
       return { kind: 'unusable' };
@@ -399,7 +401,6 @@ async function fromCopy(
         source: 'cache-api',
         lookupMs,
       } as const;
-      read.options.documentSample?.copySelected(copy.keptAt, read.startedAt, read.maxAgeMs);
       return { kind: 'served', load };
     }
   }
@@ -487,6 +488,8 @@ async function afterLocalMiss(
     if ('candidate' in first && first.candidate !== undefined) {
       const candidate = first.candidate;
       const load = await acceptTiered(edge, read, candidate);
+      // A verified hit can still yield a newer in-memory generation during adoption.
+      read.options.documentSample?.tierResult(load === undefined ? 'verification-failed' : 'hit');
       if (load !== undefined) {
         const { revision } = candidate.decoded.pack.header;
         // KV in this data center can still name an older revision. Reconcile a verified

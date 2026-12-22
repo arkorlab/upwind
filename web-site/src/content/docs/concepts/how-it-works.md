@@ -197,21 +197,21 @@ export default createAdapter({
 
 and naming that file in `NEXT_ADAPTER_PATH` when it runs the app's `next build`.
 
-| `createAdapter` option                                          | What the host gives                                                                                                          |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `cacheHostModule`                                               | The module the runtime reads and writes the cache through                                                                    |
-| `workflowWorldModule`                                           | The World the Workflow SDK keeps its runs in                                                                                 |
-| `durableObjects`                                                | Durable Object classes the host registers, each built as a Function                                                          |
-| `functions.split`                                               | Permission, and budgets, to split a large app across Functions                                                               |
-| `instrumentationModules`                                        | Modules of the host's own whose `register` and `onRequestError` run first, beside the app's `instrumentation.ts`             |
-| `clientInstrumentationSource`                                   | Source run in the browser before React hydrates                                                                              |
-| `hostConfigFiles`                                               | Further file names a project's configuration is read from, after `upwind.*` and before `vercel.json`                         |
-| `sourceMaps`                                                    | Carry source maps as blobs nothing serves (`true` or `'project'`)                                                            |
-| `unshippedOutputs`                                              | Ship no bytes of prefetch segments in the Function (`'prefetch-segments'`), for a host that serves them from its own storage |
-| `unshippedPrerenderBodies`                                      | Leave large prerendered bodies out of the Function                                                                           |
-| `target`                                                        | Build for Workers (default) or a native Node.js server                                                                       |
-| `cloudflareWorkflows`, `edgeInstrumentationModules`             | Cloudflare Workflows classes; instrumentation for the edge runtime                                                           |
-| `classInstrumentationModules` :badge[Next release]{tone="next"} | Modules of the host's own whose `register` runs in every Durable Object and Workflow Worker, before the class                |
+| `createAdapter` option                              | What the host gives                                                                                                          |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `cacheHostModule`                                   | The module the runtime reads and writes the cache through                                                                    |
+| `workflowWorldModule`                               | The World the Workflow SDK keeps its runs in                                                                                 |
+| `durableObjects`                                    | Durable Object classes the host registers, each built as a Function                                                          |
+| `functions.split`                                   | Permission, and budgets, to split a large app across Functions                                                               |
+| `instrumentationModules`                            | Modules of the host's own whose `register` and `onRequestError` run first, beside the app's `instrumentation.ts`             |
+| `clientInstrumentationSource`                       | Source run in the browser before React hydrates                                                                              |
+| `hostConfigFiles`                                   | Further file names a project's configuration is read from, after `upwind.*` and before `vercel.json`                         |
+| `sourceMaps`                                        | Carry source maps as blobs nothing serves (`true` or `'project'`)                                                            |
+| `unshippedOutputs`                                  | Ship no bytes of prefetch segments in the Function (`'prefetch-segments'`), for a host that serves them from its own storage |
+| `unshippedPrerenderBodies`                          | Leave large prerendered bodies out of the Function                                                                           |
+| `target`                                            | Build for Workers (default) or a native Node.js server                                                                       |
+| `cloudflareWorkflows`, `edgeInstrumentationModules` | Cloudflare Workflows classes; instrumentation for the edge runtime                                                           |
+| `classInstrumentationModules`                       | Modules of the host's own whose `register` runs in every Durable Object and Workflow Worker, before the class                |
 
 The [adapter reference](/docs/reference/adapter) documents each option. The [protocol reference](/docs/reference/protocol) lists every header between an edge and a Function. [Other hosts](/docs/deploy/other-hosts) is the guide for building a host.
 

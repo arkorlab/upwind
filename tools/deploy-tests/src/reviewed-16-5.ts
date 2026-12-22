@@ -1,16 +1,20 @@
 /**
- * The readings of Next.js 16.5.0 and 16.5.1 (`REVIEWED.md`): those of 16.4.5 read again, and those
- * 16.5 adds. One record holds both releases, since 16.5.1 changes no suite read here and none of what
- * Next.js serves but its native Go routes. `reviewed.ts` holds them beside every other release's.
+ * The readings of Next.js 16.5.0 to 16.5.3 (`REVIEWED.md`): those of 16.4.5 read again, and
+ * those 16.5 adds. One record holds the first two, since 16.5.1 changes no suite read here and none of
+ * what Next.js serves but its native Go routes. 16.5.2, the security release of 2026-12-15, holds it
+ * for the suites it leaves byte for byte, not for the two it rewrites, and adds the one of images whose
+ * EXIF leads back to itself (`readingsAt1652`). 16.5.3 changes neither a suite read here nor what
+ * Next.js serves, and holds 16.5.2's. `reviewed.ts` holds them beside every other release's.
  *
- * Read from both targets: at 16.5.1 over the whole manifest under Node.js 24 (runs 48827780527 and
- * 48827785317) and 26 (48840616511 and 48840642097), and over what Next.js skips in deploy mode under
- * both (48840629773 and 48840651811); at 16.5.0 over the whole manifest under Node.js 24 (48249978161
- * and 48249982945).
+ * Read from both targets: at 16.5.2 over the whole manifest under Node.js 24 (runs 49805473284 and
+ * 49792639553), and over the suites it adds or changes under 26 (49805483333 and 49805490860); at
+ * 16.5.1 over the whole manifest under 24 (48827780527 and 48827785317) and 26 (48840616511 and
+ * 48840642097), and over what Next.js skips in deploy mode under both (48840629773 and 48840651811);
+ * at 16.5.0 over the whole manifest under 24 (48249978161 and 48249982945).
  */
 
 import { FETCHED_AGAIN_16_5 } from './reviewed-app-static.ts';
-import { IMAGE_CDN_16_5 } from './reviewed-images.ts';
+import { IMAGE_CDN_16_5, IMAGE_CDN_16_5_2 } from './reviewed-images.ts';
 import {
   headerMissing,
   inOrder,
@@ -27,6 +31,14 @@ export const NEXT_16_5_0 = {
 export const NEXT_16_5_1 = {
   version: '16.5.1',
   commit: '22ab07987c4de8e903097dd651c3a8ee99816a2a',
+};
+export const NEXT_16_5_2 = {
+  version: '16.5.2',
+  commit: '48b4194cf6864e85853d656e8f0a12ad090726bc',
+};
+export const NEXT_16_5_3 = {
+  version: '16.5.3',
+  commit: '975316f40fa35190800c810527eeeeba42f09310',
 };
 
 /**
@@ -149,6 +161,12 @@ const ADDED = [
   ...FETCHED_AGAIN_16_5,
 ] as const;
 
+/**
+ * The records whose suites 16.5.2 rewrites: both `third-parties` suites answer Google's scripts
+ * themselves there (vercel/next.js#103153), so what Google answers no longer reaches them.
+ */
+const REWRITTEN_AT_16_5_2: ReadonlySet<string> = new Set(['googles-tag-manager']);
+
 /** A reading 16.5 holds to beside those of 16.4.5. */
 type OfItsOwn = (typeof IMAGE_CDN_16_5)[number] | (typeof ADDED)[number];
 
@@ -160,4 +178,14 @@ export function readingsAt165<Group extends { readonly record: string }>(
   at1645: readonly Group[],
 ): readonly (Group | OfItsOwn)[] {
   return [...at1645.filter(({ record }) => CARRIED_OVER.has(record)), ...IMAGE_CDN_16_5, ...ADDED];
+}
+
+/**
+ * The readings of 16.5.2 and 16.5.3: those of 16.5 (`at165`) whose suites, and the harness that runs
+ * them, 16.5.2 leaves byte for byte, and what it adds.
+ */
+export function readingsAt1652<Group extends { readonly record: string }>(
+  at165: readonly Group[],
+): readonly (Group | (typeof IMAGE_CDN_16_5_2)[number])[] {
+  return [...at165.filter(({ record }) => !REWRITTEN_AT_16_5_2.has(record)), ...IMAGE_CDN_16_5_2];
 }

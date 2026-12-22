@@ -76,6 +76,29 @@ export interface DocumentRecordTiming {
   readonly abandoned: boolean;
   /** A selected Cache API result already older than its standard retention at request start. */
   readonly usedExtendedRetention?: true;
+  /** The tier race is distinct from the chosen source, including on a refused candidate. */
+  readonly tieredOutcome?:
+    | 'hit'
+    | 'skipped'
+    | 'miss'
+    | 'kv-first'
+    | 'verification-failed'
+    | 'timeout'
+    | 'failed';
+  readonly tieredSkipReason?:
+    | 'disabled'
+    | 'route'
+    | 'headers'
+    | 'query'
+    | 'request'
+    | 'private'
+    | 'gate'
+    | 'member'
+    | 'capacity'
+    | 'size'
+    | 'local-hit'
+    | 'abandoned'
+    | 'prediction';
   /** The foreground record lookup's result. A copy may have already answered while KV ran. */
   readonly source:
     | 'kv'

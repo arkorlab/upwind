@@ -5,6 +5,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
 import { PLATFORM_REQUEST_HEADERS } from '@stayingupwind/core/paas';
 import { handedOnAsSent, PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
+import { releaseStream } from '@stayingupwind/core/util';
 
 import { compressAnswer, compressor } from './compression.ts';
 import { nativeBody } from './request-body.ts';
@@ -125,7 +126,9 @@ export async function writeNativeResponse(
   const bodiless = req.method === 'HEAD' || BODYLESS.has(response.status) || response.body === null;
   const coding = options.compress === true ? compressAnswer(req, res, !bodiless) : undefined;
   if (bodiless) {
-    await response.body?.cancel();
+    // Not awaited: a body that never acknowledges the cancel must not hold the headers back, nor one
+    // that refuses it fail them.
+    releaseStream(response.body, 'no body to send');
     res.end();
     return;
   }

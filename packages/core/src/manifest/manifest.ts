@@ -78,6 +78,7 @@ export interface BuildProjectManifestInput {
   readonly middleware?: { readonly matchers: readonly MiddlewareMatcher[] } | undefined;
   readonly rootRewriteHint?: string | undefined;
   readonly documentRewriteHint?: DocumentRewriteHint | undefined;
+  readonly documentRewriteHints?: DocumentRewriteHint[] | undefined;
   readonly dynamicRoutes?: readonly DynamicRoute[] | undefined;
   readonly trailingSlash?: boolean | undefined;
   readonly reservedRoutes?: readonly ReservedRoute[] | undefined;

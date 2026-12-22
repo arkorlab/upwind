@@ -59,17 +59,39 @@ export const documentRewriteHintSchema = z
   .refine(({ fromPrefix, toPrefix }) => fromPrefix !== toPrefix, 'expected distinct path prefixes');
 export type DocumentRewriteHint = z.infer<typeof documentRewriteHintSchema>;
 
+const MAX_DOCUMENT_REWRITE_HINTS = 16;
+
+export const documentRewriteHintsSchema = z
+  .array(documentRewriteHintSchema)
+  .min(1)
+  .max(MAX_DOCUMENT_REWRITE_HINTS)
+  .refine(
+    (hints) => new Set(hints.map((hint) => hint.fromPrefix)).size === hints.length,
+    'expected distinct source prefixes',
+  );
+
 interface RewriteHints {
   readonly rootRewriteHint?: string | undefined;
   readonly documentRewriteHint?: DocumentRewriteHint | undefined;
+  readonly documentRewriteHints?: DocumentRewriteHint[] | undefined;
 }
+
+export function exclusiveRewriteHints(value: RewriteHints): boolean {
+  return value.documentRewriteHint === undefined || value.documentRewriteHints === undefined;
+}
+
+export const rewriteHintConflict = {
+  message: 'choose either documentRewriteHint or documentRewriteHints',
+  path: ['documentRewriteHints'],
+};
 
 /** The middleware rewrites the project has opted into reading ahead of document navigation. */
 export function rewriteHintsOf(project: RewriteHints): RewriteHints {
-  const { rootRewriteHint, documentRewriteHint } = project;
+  const { rootRewriteHint, documentRewriteHint, documentRewriteHints } = project;
   return {
     ...(rootRewriteHint !== undefined && { rootRewriteHint }),
     ...(documentRewriteHint !== undefined && { documentRewriteHint }),
+    ...(documentRewriteHints !== undefined && { documentRewriteHints }),
   };
 }
 

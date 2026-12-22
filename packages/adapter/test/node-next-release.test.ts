@@ -25,6 +25,8 @@ const INSTALLED = [
   { version: '16.4.6', root: path.dirname(require.resolve('next-16-4-6/package.json')) },
   { version: '16.5.0', root: path.dirname(require.resolve('next-16-5-0/package.json')) },
   { version: '16.5.1', root: path.dirname(require.resolve('next-16-5-1/package.json')) },
+  { version: '16.5.2', root: path.dirname(require.resolve('next-16-5-2/package.json')) },
+  { version: '16.5.3', root: path.dirname(require.resolve('next-16-5-3/package.json')) },
 ] as const;
 /** Reviewed sources every release publishes with the same bytes. */
 const SHARED = [
@@ -37,8 +39,8 @@ const SHARED = [
   'dist/server/route-modules/pages/module.js',
 ];
 /**
- * Sources 16.4.3 to 16.4.6 publish alike and 16.5.0 anew, which each release now pins; 16.5.1
- * publishes them as 16.5.0 does.
+ * Sources 16.4.3 to 16.4.6 publish alike and 16.5.0 anew, which each release now pins; 16.5.1 to
+ * 16.5.3 publish them as 16.5.0 does.
  */
 const LATER = [
   'dist/build/templates/app-route.js',
@@ -82,10 +84,17 @@ function ownSource(release: NativeNextRelease, relative: string, other: NativeNe
   return !isForeignReleaseSource(release, relative, other.source(relative) ?? '');
 }
 
-/** How often a file names 16.5.0 and 16.5.1. */
-function versionCounts(root: string, relative: string): readonly number[] {
-  const text = readFileSync(path.join(root, relative), 'utf8');
-  return [text.split('16.5.0').length - 1, text.split('16.5.1').length - 1];
+/** The installed package of a release. */
+function installed(version: string): string {
+  const found = INSTALLED.find((candidate) => candidate.version === version);
+  if (found === undefined) throw new Error(`Expected Next.js ${version} installed`);
+  return found.root;
+}
+
+/** How often a file names each of two versions. */
+function versionCounts(file: string, versions: readonly [string, string]): readonly number[] {
+  const text = readFileSync(file, 'utf8');
+  return versions.map((version) => text.split(version).length - 1);
 }
 
 function sha256(file: string): string {
@@ -222,7 +231,6 @@ describe('the Next.js releases the native Node path qualifies', () => {
 
     // 16.5.1 changes no reviewed source but the four App Router page runtimes, each of which
     // embeds the release's version string; every other one, `LATER` among them, is 16.5.0's bytes.
-    expect(NATIVE_NEXT_RELEASES.at(-1)).toBe(latest);
     expect([alike.length, LATER.filter((relative) => !alike.includes(relative))]).toStrictEqual([
       17,
       [],
@@ -251,26 +259,97 @@ describe('the Next.js releases the native Node path qualifies', () => {
     ]).toStrictEqual([latest, undefined, undefined]);
   });
 
-  it('finds the published 16.5.1 App Router page runtimes to be 16.5.0’s but for the version', () => {
-    const [previous, latest] = INSTALLED.slice(-2);
+  it.each([
+    ['16.5.1', '16.5.0'],
+    ['16.5.3', '16.5.2'],
+  ] as const)(
+    'finds the published %s App Router page runtimes to be those of %s but for the version',
+    (latest, previous) => {
+      for (const name of PAGE_RUNTIMES) {
+        const relative = `${RUNTIME}${name}.runtime.prod.js`;
+        const before = path.join(installed(previous), relative);
+        const after = path.join(installed(latest), relative);
 
-    expect([previous?.version, latest?.version]).toStrictEqual(['16.5.0', '16.5.1']);
+        expect(
+          [before, after].map((file) => versionCounts(file, [previous, latest])),
+        ).toStrictEqual([
+          [2, 0],
+          [0, 2],
+        ]);
+        expect(readFileSync(after, 'utf8').replaceAll(latest, () => previous)).toBe(
+          readFileSync(before, 'utf8'),
+        );
+      }
+    },
+  );
 
-    for (const name of PAGE_RUNTIMES) {
-      const relative = `${RUNTIME}${name}.runtime.prod.js`;
-      const before = readFileSync(path.join(previous!.root, relative), 'utf8');
-      const after = readFileSync(path.join(latest!.root, relative), 'utf8');
+  it('pins 16.5.2’s own twelve server runtimes, and every other source as 16.5.1 does', () => {
+    const previous = releaseOf('16.5.1');
+    const latest = releaseOf('16.5.2');
+    const relatives = latest.sources.map(([relative]) => relative);
+    const runtimes = relatives.filter((relative) => relative.startsWith(RUNTIME));
+    const alike = relatives.filter((relative) => !relative.startsWith(RUNTIME));
 
-      expect([
-        versionCounts(previous!.root, relative),
-        versionCounts(latest!.root, relative),
-      ]).toStrictEqual([
-        [2, 0],
-        [0, 2],
-      ]);
-      expect(after.replaceAll('16.5.1', '16.5.0')).toBe(before);
-    }
+    expect(runtimes).toHaveLength(12);
+    expect(new Set(alike)).toStrictEqual(
+      new Set(['dist/build/templates/app-page-runtime.js', ...LATER]),
+    );
+    expect(
+      alike.filter((relative) => latest.source(relative) !== previous.source(relative)),
+    ).toStrictEqual([]);
+    expect(
+      runtimes.filter(
+        (relative) =>
+          ownSource(latest, relative, previous) || ownSource(previous, relative, latest),
+      ),
+    ).toStrictEqual([]);
+    expect([
+      nativeNextReleaseOf(latest.packageJsonSha256, '16.5.2'),
+      nativeNextReleaseOf(previous.packageJsonSha256, '16.5.2'),
+      nativeNextReleaseOf(latest.packageJsonSha256, '16.5.1'),
+    ]).toStrictEqual([latest, undefined, undefined]);
   });
+
+  it('pins 16.5.3’s own App Router page runtimes, and every other source as 16.5.2 does', () => {
+    const previous = releaseOf('16.5.2');
+    const latest = releaseOf('16.5.3');
+    const own = latest.sources
+      .map(([relative]) => relative)
+      .filter((relative) => latest.source(relative) !== previous.source(relative));
+
+    expect(NATIVE_NEXT_RELEASES.at(-1)).toBe(latest);
+    expect(new Set(own)).toStrictEqual(
+      new Set(PAGE_RUNTIMES.map((name) => `${RUNTIME}${name}.runtime.prod.js`)),
+    );
+    expect(
+      own.filter(
+        (relative) =>
+          ownSource(latest, relative, previous) || ownSource(previous, relative, latest),
+      ),
+    ).toStrictEqual([]);
+    expect([
+      nativeNextReleaseOf(latest.packageJsonSha256, '16.5.3'),
+      nativeNextReleaseOf(previous.packageJsonSha256, '16.5.3'),
+      nativeNextReleaseOf(latest.packageJsonSha256, '16.5.2'),
+    ]).toStrictEqual([latest, undefined, undefined]);
+  });
+
+  it.each(['16.5.2', '16.5.3'])(
+    'finds no %s runtime to ask its rewrite matcher for every value of a repeated key',
+    (version) => {
+      const root = installed(version);
+      const runtimes = releaseOf(version)
+        .sources.map(([relative]) => relative)
+        .filter((relative) => relative.startsWith(RUNTIME));
+      const texts = runtimes.map((relative) => readFileSync(path.join(root, relative), 'utf8'));
+
+      // The mode's name stands once in each, in the matcher's own comparison: no call passes it.
+      expect(texts.map((text) => text.split('"every-value"').length - 1)).toStrictEqual(
+        texts.map(() => 1),
+      );
+      expect(texts.every((text) => /"every-value"===\w+&&Array\.isArray\(/u.test(text))).toBe(true);
+    },
+  );
 
   it.each(INSTALLED.filter(({ version }) => version !== '16.4.3'))(
     'publishes in $version the fast-jwt, ws and require hook bytes the guards qualify',

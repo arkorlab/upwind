@@ -55,7 +55,20 @@ export function CodeBlock({
           <code className="docs-code" dangerouslySetInnerHTML={{ __html: html }} />
         </pre>
         {nocopy ? null : (
-          <CopyButton value={code} labels={labels} iconOnly className="absolute top-2 right-2" />
+          <CopyButton
+            value={code}
+            labels={labels}
+            iconOnly
+            className="absolute top-2 right-2"
+            tracking={{
+              event: 'docs:code_block_copy',
+              properties: {
+                code_language: lang,
+                ...(title === '' ? {} : { code_title: title }),
+                is_terminal: terminal,
+              },
+            }}
+          />
         )}
       </div>
     </figure>

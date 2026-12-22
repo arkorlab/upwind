@@ -9,6 +9,7 @@ import { databasePoolsPlugin } from './database-pools.ts';
 import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { mcpServerPlugin } from './mcp-server.ts';
 import { externalsPlugin } from './patches/index.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
@@ -176,6 +177,8 @@ export async function bundleLinkedExternals(input: {
       globalObjectPlugin(),
       // The PostgreSQL drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
+      // And the MCP server's validator (`mcp-server.ts`).
+      mcpServerPlugin(),
       typescriptVfsPlugin(input),
       externalsPlugin((specifier) => externals.add(specifier)),
       linkedModuleURLsPlugin(),
@@ -207,6 +210,7 @@ export async function bundleLinkedExternals(input: {
     entryFileNames: '[name]',
     chunkFileNames: SHARED_CHUNKS,
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
+    charset: 'ascii',
     comments: { legal: false },
     sourcemap: false,
   });

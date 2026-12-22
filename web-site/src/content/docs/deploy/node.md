@@ -80,7 +80,7 @@ You can also select the target without the flag: set `UPWIND_BUILD_TARGET=node` 
 
 - **Self-contained.** `files/` holds every file the server needs from your project and its dependencies, laid out as they are installed, with relative symbolic links where your package manager uses them. The artifact does not need your project's `node_modules` at runtime, and can be moved elsewhere and started there.
 - **No `.env` files.** `.env` and `.env.*` are never copied into the artifact. Give the server its environment when it starts (see [Environment variables](#environment-variables)).
-- **Image optimization.** `/_next/image` resizes and re-encodes with `sharp`, as `next start` does. The build copies `sharp`, its platform binding and `libvips` from beside your project's `next` (of which it is an optional dependency) into the artifact. Without `sharp`, images are served as their sources are, and the server says so once.
+- **Image optimization.** `/_next/image` resizes and re-encodes with `sharp`, as `next start` does. The build copies `sharp`, its platform binding and `libvips` from beside your project's `next` (of which it is an optional dependency) into the artifact. Without `sharp`, images are served as their sources are, and the server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever supported release your app has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as its source is; a PNG with more than 1,000 chunks ahead of its image data is refused with `400`; and of an image's EXIF only the orientation is read.
 - **Every prerender is included.** Unlike a Cloudflare deployment, nothing is left out of the artifact to be fetched later.
 - **Cloudflare-only modules are refused.** A build whose server code imports a Cloudflare-only module fails with `native output imports a Cloudflare-only module: <file>`.
 
@@ -162,6 +162,8 @@ upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
 With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-next-*`, `x-nextjs-*`, `x-invoke-*`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
+
+**A Server Action's own requests.** :badge[Next release]{tone="next"} Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
 server {

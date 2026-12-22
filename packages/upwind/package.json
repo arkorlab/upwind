@@ -1,6 +1,6 @@
 {
   "name": "upwind",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "description": "The upwind CLI: `upwind dev` runs a Next.js development server behind upwind's own front door, which answers `/__upwind` itself; `upwind build` writes the deployment bundle, `upwind preview` serves it on this machine as it is served deployed, and `upwind deploy` deploys it to a Cloudflare account of your own.",
   "license": "MIT OR Apache-2.0",
   "repository": {
@@ -40,8 +40,10 @@
   },
   "dependencies": {
     "@stayingupwind/core": "workspace:*",
+    "jsonc-parser": "catalog:",
     "miniflare": "catalog:",
     "rolldown": "catalog:",
+    "smol-toml": "catalog:",
     "tldts": "catalog:",
     "wrangler": "catalog:",
     "ws": "catalog:"
@@ -53,6 +55,7 @@
     "@stayingupwind/edge": "workspace:*",
     "@stayingupwind/host": "workspace:*",
     "@stayingupwind/local": "workspace:*",
+    "@stayingupwind/telemetry": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "next": "catalog:",

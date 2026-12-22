@@ -155,10 +155,6 @@ UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 
 A project whose `next.config` names an adapter module of its own configures this there, and the variable does not apply to it.
 
-:::note[In 0.5.0]
-0.5.0 leaves bodies out the same way, but all at once and only from 1 MiB: every completed body from 1 MiB to 32 MiB, whether or not the Function needs that many gone, and none smaller. Leaving out the largest first, only as many as it takes, from 16 KiB, is in the next release.
-:::
-
 ## Making a Function smaller
 
 Before splitting, look at what makes the Function heavy. `.arkor/dependencies.json` lists every package by bytes.

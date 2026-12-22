@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { DeploymentBundle } from '@stayingupwind/core/bundle';
@@ -14,7 +14,7 @@ import { deployToAccount } from '../../src/deploy/deploy-run.ts';
 import { runDeployments } from '../../src/deploy/deployments.ts';
 import { runDestroy } from '../../src/deploy/destroy.ts';
 import { deploymentLabel, functionScriptName, projectNames } from '../../src/deploy/names.ts';
-import { preflight } from '../../src/deploy/preflight.ts';
+import { BUNDLE_PATH, preflight } from '../../src/deploy/preflight.ts';
 import { projectLockBucket } from '../../src/deploy/project-lock.ts';
 import { runRollback } from '../../src/deploy/rollback.ts';
 import { ownVersion } from '../../src/manifest.ts';
@@ -93,6 +93,11 @@ function workerOn(fake: FakeCloudflare, name: string): void {
   fake.scripts.set(name, script);
 }
 
+/** Whether anything was built in the project: the directory the bundle is written to. */
+function built(dir: string): boolean {
+  return existsSync(path.dirname(path.join(dir, BUNDLE_PATH)));
+}
+
 function optionsFor(dir: string, overrides: Partial<DeployOptions> = {}): DeployOptions {
   return {
     projectDir: dir,
@@ -130,12 +135,18 @@ describe('`upwind deploy --dry-run`', () => {
     const { dir, deploymentId } = await builtProject();
 
     await expect(runDeploy(optionsFor(dir), undefined)).resolves.toBe(0);
+    // The project's own Workers apart from this deployment's, and a first deploy's six never
+    // mistaken for the twelve the project holds at most with five deployments kept.
     expect(printed).toStrictEqual([
       `upwind: shop, deployment ${deploymentId}`,
-      `  Functions: app as shop-${deploymentLabel(deploymentId)}-app`,
-      '  Workers: up to 12 for this project, keeping 5 deployments to roll back to',
+      `  this deployment: 1 Worker of its own — app as shop-${deploymentLabel(deploymentId)}-app`,
+      '  shared by every deployment: shop-edge, shop-cache, shop-cache-read, shop-prefetch, shop-agent',
+      "  to create (an estimate, the account was not read): 6 Workers on the project's first deploy, 1 Worker on a later one",
+      '  kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 12 Workers (500 is the most a deploy lets an account hold)',
+      "  upwind's own storage: KV upwind:shop:edge-state, upwind:shop:cache-state; R2 shop-artifacts; the R2 bucket upwind--shop--deploy-lock only while a deploy runs",
       '  reached at: shop-edge on workers.dev',
-      '  account: not read, since CLOUDFLARE_API_TOKEN is not set',
+      '  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)',
+      'upwind: a dry run: nothing on the account was changed',
     ]);
     expect(errors).toStrictEqual([]);
   });
@@ -156,7 +167,7 @@ describe('`upwind deploy --dry-run`', () => {
   });
 
   it('reads the account it would deploy to, and changes nothing on it', async () => {
-    const { dir } = await builtProject();
+    const { dir, deploymentId } = await builtProject();
     const fake = fakeCloudflare();
 
     await expect(
@@ -171,6 +182,12 @@ describe('`upwind deploy --dry-run`', () => {
       "  account account-1: 0 Workers, 0 of them this project's; with this project's at most, 12 of 500",
     );
     expect(printed).toContain('  live: nothing yet; this would be the first deployment');
+    expect(printed).toContain(
+      `  to create: 6 Workers — shop-${deploymentLabel(deploymentId)}-app, shop-edge, shop-cache, shop-cache-read, shop-prefetch, shop-agent`,
+    );
+    expect(printed).toContain(
+      "  upwind's own storage: KV upwind:shop:edge-state (to create), upwind:shop:cache-state (to create); R2 shop-artifacts (to create); the R2 bucket upwind--shop--deploy-lock only while a deploy runs",
+    );
     expect(fake.requests.every((request) => request.method === 'GET')).toBe(true);
   });
 
@@ -302,13 +319,92 @@ describe('`upwind deploy --dry-run`', () => {
     expect(errors).toStrictEqual([expect.stringMatching(/nothing it built is here/u)]);
   });
 
-  it('goes no further than the plan without the token that reaches the account', async () => {
+  it('stops before building where the token that reaches the account is not set', async () => {
+    // No build is here, and none is made: a deploy that would build first stops before it does.
+    const dir = projectWith({ adapterVersion: await ownVersion(), packageName: 'shop' });
+
+    await expect(
+      runDeploy(optionsFor(dir, { dryRun: false, prebuilt: false }), undefined),
+    ).resolves.toBe(1);
+    expect(errors).toStrictEqual([
+      [
+        'upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.',
+        '  - CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it',
+        "    fix: make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with the permissions upwind deploy needs (https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token), and set CLOUDFLARE_API_TOKEN in this shell's environment or your CI's secrets — never in upwind.config.ts or the repository",
+        `  then run: upwind deploy ${dir}`,
+        `  to see the plan without an account: upwind deploy ${dir} --dry-run`,
+      ].join('\n'),
+    ]);
+    expect(printed).toStrictEqual([]);
+    expect(built(dir)).toBe(false);
+  });
+
+  it('stops before building where the adapter is another version, and says how to match them', async () => {
+    const dir = projectWith({ adapterVersion: '0.0.1', packageName: 'shop' });
+
+    await expect(
+      runDeploy(optionsFor(dir, { prebuilt: false }), { apiToken: 'token', accountId: 'a' }),
+    ).resolves.toBe(1);
+    expect(errors.join('\n')).toMatch(/the deploy stopped before building/u);
+    expect(errors.join('\n')).toMatch(/@stayingupwind\/adapter 0\.0\.1 is installed/u);
+    expect(errors.join('\n')).toMatch(
+      /install `upwind` and `@stayingupwind\/adapter` at the same version/u,
+    );
+    expect(built(dir)).toBe(false);
+  });
+
+  it('stops before building on settings and secrets no deploy could use, saying each', async () => {
+    const dir = projectWith({
+      adapterVersion: await ownVersion(),
+      packageName: 'shop',
+      config: {
+        file: 'upwind.config.ts',
+        crons: [],
+        deploy: { workersDev: false, secrets: ['STRIPE_KEY'] },
+      },
+    });
+
+    await expect(runDeploy(optionsFor(dir, { prebuilt: false }), undefined)).resolves.toBe(1);
+
+    const said = errors.join('\n');
+
+    expect(said).toMatch(/deploy\.workersDev is false and deploy\.hostnames names nothing/u);
+    expect(said).toMatch(
+      /deploy\.secrets names STRIPE_KEY, which neither the environment nor an --env-file sets/u,
+    );
+    expect(said).toContain(`then run: upwind deploy ${dir} --dry-run`);
+    expect(said).not.toMatch(/CLOUDFLARE_API_TOKEN is not set/u);
+    expect(built(dir)).toBe(false);
+  });
+
+  it('asks no secret of a build for a later deploy: the deploy that takes it reads them', async () => {
+    const dir = projectWith({
+      adapterVersion: await ownVersion(),
+      packageName: 'shop',
+      config: {
+        file: 'upwind.config.ts',
+        crons: [],
+        deploy: { workersDev: false, secrets: ['STRIPE_KEY'] },
+      },
+    });
+
+    await expect(
+      runDeploy(optionsFor(dir, { prebuilt: false, buildOnly: true, dryRun: false }), undefined),
+    ).resolves.toBe(1);
+
+    const said = errors.join('\n');
+
+    // Refused for what a build cannot do without, and not for a secret only the deploy needs.
+    expect(said).toMatch(/deploy\.workersDev is false and deploy\.hostnames names nothing/u);
+    expect(said).not.toMatch(/STRIPE_KEY/u);
+  });
+
+  it('says a build made for a deploy is the one --prebuilt deploys, and that the account was not read', async () => {
     const { dir } = await builtProject();
 
-    await expect(runDeploy(optionsFor(dir, { dryRun: false }), undefined)).resolves.toBe(1);
-    expect(errors).toStrictEqual([
-      expect.stringMatching(/CLOUDFLARE_API_TOKEN, which is not set/u),
-    ]);
+    await expect(runDeploy(optionsFor(dir, { prebuilt: true }), undefined)).resolves.toBe(0);
+    // A dry run of what is built already has nothing to point --prebuilt at.
+    expect(printed.join('\n')).not.toMatch(/--prebuilt/u);
   });
 
   it('refuses every mutating command before reading the project while another host holds it', async () => {

@@ -90,6 +90,13 @@ Routes on the edge runtime have no ISR: Next.js runs no response cache for them.
 
 A `"use cache"` function's result is a `data:use-cache` entry, keyed by Next.js's own cache key and the handler kind. `cacheLife` profiles set its `revalidate` and `expire`; `cacheTag` tags it. With `cacheComponents`, the components a page caches are what makes its shell, and the shell is an `app-page` generation.
 
+How long an entry is served past its `revalidate` depends on the kind, as it does on Vercel:
+
+- `"use cache"` (the `default` kind) follows `next start`: past `revalidate` the entry is a miss, and the request that finds it so waits for the function to run again.
+- `"use cache: remote"` follows the remote handler of a deployment on Vercel: from `revalidate` until `expire` the entry is served stale, at once, and Next.js runs the function again behind the response; only past `expire` is it a miss. Before it serves a stale entry, the Function takes a newer one that another isolate of its data center has stored since, if it finds one within 50 ms. A regeneration never reads a stale entry, so a regenerated page is built from a fresh one. This takes Next.js 16.4 or later, whose `"use cache"` runs a stale entry's function again apart from the response; on 16.2 and 16.3 a `remote` entry is served as a `default` one. It is in the next release; 0.6.0 serves `remote` entries as it does `default` ones.
+
+An entry a tag made stale (`revalidateTag(tag, profile)`) is served stale the same way, within those bounds and until the profile's `expire`, and computed again behind the response.
+
 ### Cached `fetch` and `unstable_cache`
 
 Each is a `data:fetch` entry. A value a tag made stale is answered stale, and Next.js fetches it again behind the response. A regeneration never reads such a value, so a regenerated page is built from fresh data.
@@ -114,6 +121,8 @@ Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout
 | `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
 
 An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
+
+The edge checks for new invalidations behind a request, not before its first byte, and what a check learns applies once it lands, which may be after the request that began it has been answered. So an isolate may answer with the page as it was until it has learned of an invalidation. Busy isolates learn of one within a few seconds; one that has had no requests since learns of it only from its next request, which may itself get the old page, even minutes later. Waiting before the next request does not rule that out. A client that needs its own write back at once should take it from the response of the Server Action that made it, which is never answered from before it.
 
 An invalidation that takes effect at once is also listed on the response, in `x-arkor-invalidated-tags`, so the edge stops serving what it holds before the caller reloads. The response waits until the host has recorded the invalidation, for at most two seconds.
 

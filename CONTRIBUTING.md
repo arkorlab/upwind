@@ -42,6 +42,8 @@ upwind/
 │   ├── local/     # @stayingupwind/local — a build served on one machine as it is served deployed:
 │   │              #   the edge, the runtime cache and the build's Functions under Miniflare
 │   ├── upwind/    # upwind — the CLI; `upwind dev` runs a Next.js dev server behind its own door
+│   ├── telemetry/ # @stayingupwind/telemetry — what both commands report to PostHog, anonymously,
+│   │              #   and the switches that turn it off; bundled into each, never published
 │   └── create-upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per runtime
@@ -60,7 +62,8 @@ upwind/
     ├── workflows/benchmark-publish.yaml # and what records them, apart from what takes them
     ├── workflows/release.yaml           # where a release enters; npm's trusted publisher names this file
     ├── workflows/publish.yaml           # what a release does
-    └── release-signers.asc              # the keys a release tag may be signed with
+    ├── release-signers.asc              # OpenPGP keys allowed to sign release tags
+    └── release-signers.ssh              # SSH keys allowed to sign release tags
 ```
 
 The packages under `packages/` are what a release publishes, and all of them move together — all
@@ -77,7 +80,7 @@ uncommitted beside it. It has its own lockfile and its own install, `pnpm lint`,
 
 ## Development setup
 
-Node 26 — the repository names `26.15.0` — and pnpm 12. You do not install pnpm yourself:
+Node 26 — the repository names `26.15.1` — and pnpm 12. You do not install pnpm yourself:
 `packageManager` names the exact version, and Corepack fetches it. Node 26 requires installing Corepack
 separately and enabling it once per machine.
 
@@ -115,6 +118,9 @@ sources, since an application's own bundler reads them and neither can therefore
 which is also what proves that order is right. `pnpm lint` is type-aware over the whole workspace and
 wants more than Node's default heap; CI gives it 8 GB
 (`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
+
+With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
+to exercise local KV in a real prerender thread and verify storage cleanup on shutdown.
 
 **Suites are few.** `pnpm test` runs what a package or a tool keeps under its own `test/`, each in
 the environment its `vitest.config.mts` names; beyond those, the checks above are the whole of it,
@@ -178,13 +184,22 @@ Maintainers only. The version of every package moves in lockstep, in a pull requ
 other; a tag is not a place to make a change. A package published for the first time also gets a row
 in `PACKAGES` in [`web-site/src/lib/site.ts`](web-site/src/lib/site.ts) — but **after** the release,
 not in the bump: that table links to npm, the site deploys when a change lands on `main`, and the
-bump lands there before anything is published. Once the bump is on `main`:
+bump lands there before anything is published.
+
+Sign the tag with an OpenPGP key in [`release-signers.asc`](.github/release-signers.asc) or an SSH
+key in [`release-signers.ssh`](.github/release-signers.ssh). The verifier reads both lists from
+`main`. To add or rotate a signer, submit the public key for review and check its fingerprint with
+the maintainer. For SSH, use one OpenSSH allowed signers entry per key, with the maintainer's
+GitHub login as the principal and `namespaces="git"`. Configure Git with `gpg.format=ssh` and
+`user.signingkey` pointing to the signing key.
+
+Once the bump and signer are on `main`:
 
 ```bash
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted.
-git tag -s v0.5.0 -m v0.5.0
-git push origin v0.5.0
+git tag -s v0.7.0 -m v0.7.0
+git push origin v0.7.0
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`
@@ -192,11 +207,10 @@ refuses a tag whose packages include one npm has never heard of, because there i
 that could publish it — which is a refusal and not a half-made release. The steps below are what to
 do when that is the release you are making.
 
-Everything else is in [`publish.yaml`](.github/workflows/publish.yaml). A release refuses a tag that
-is not signed by a key in [`release-signers.asc`](.github/release-signers.asc), that does not stand
-on `main`, or that names a version the packages do not — which is why the bump has to be merged
-before the tag exists rather than carried by it. It publishes through npm's trusted publishing, with
-a provenance attestation it reads back off the registry afterwards.
+Everything else is in [`publish.yaml`](.github/workflows/publish.yaml). The workflow verifies the
+signature, checks that the signed tag names the requested version and points to a commit on `main`,
+and checks that every package has that version. It publishes through npm's trusted publishing,
+with a provenance attestation it reads back off the registry afterwards.
 
 **A package published for the first time takes one release that cannot come through there.** npm will
 not hold a trusted publisher for a name that does not exist yet, and publishing such a name by hand
@@ -312,8 +326,7 @@ error — are genuinely welcome. Please don't let any of this stop you:
   the relevant `next.config`, and what was served instead of what you expected go a long way; a
   one-line "this is broken" still beats not reporting it. If we cannot reproduce it we will ask on
   the issue — most stalled bugs are waiting on context only the reporter has.
-- **Security**: please email security@arkor.ai rather than filing a public issue. We will
-  acknowledge within 48 hours.
+- **Security**: please do not file a public issue. Report it as [SECURITY.md](SECURITY.md) describes.
 
 ## Code of conduct
 

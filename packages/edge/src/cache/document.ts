@@ -104,12 +104,13 @@ export function startRecordRead(
   }
   const sample = sampleDocumentRecord(edge, key);
   const tiered = tieredDocumentRead(edge, key, settings, build?.hint?.prefetch);
+  if (sample && !tiered && edge.extendedRecordCopies === true) sample.tierSkipped('disabled');
   const options =
     sample === undefined && tiered === undefined
       ? build?.hint
       : { ...build?.hint, documentSample: sample, tiered };
   const load = readGeneration(edge, key, settings, options);
-  sample?.observe(load);
+  sample?.observe(load, tiered !== undefined);
   // Nor while reads the request keeps past its answer are still out (`keptReadsOut`): a pointer's
   // refresh, a policy's, the slower of a manifest's two copies. Beside them, the shell's two would
   // take the last of the six requests a Worker may have waiting for headers, which the record's

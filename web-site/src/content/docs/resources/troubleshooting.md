@@ -11,7 +11,7 @@ Three things answer most questions before you look anything up:
 
 - **Which package printed it.** Every message starts with its source: `create-upwind:`, `upwind:` (the CLI), or `@stayingupwind/adapter:` (the adapter, during `next build`). An error from `@stayingupwind/sdk` starts with the accessor you used, such as `` `db` ``, or with `@stayingupwind/sdk`. Anything else is Next.js, Node.js, or your own code.
 - **Which version you run.** Check `upwind --version`, and that `upwind`, `@stayingupwind/adapter` and any other `@stayingupwind/*` packages in the project are the same version. Mixed versions cause failures no single message can name. [Release status](/docs/resources/release-status) says what each version has.
-- **Whether your version has the feature.** This documentation describes the npm release, 0.5.0; a page marked :badge[Next release]{tone="next"} describes `main`, which is ahead of it. Following a page on an older version fails with "unknown command", an unknown option, or an import that does not resolve. [What changed from 0.4.0](/docs/resources/release-status#what-changed-from-040) lists what a 0.4.0 project lacks.
+- **Whether your version has the feature.** This documentation describes the npm release, 0.6.0; a page marked :badge[Next release]{tone="next"} describes `main`, which is ahead of it. Following a page on an older version fails with "unknown command", an unknown option, or an import that does not resolve. [What changed from 0.4.0](/docs/resources/release-status#what-changed-from-040) lists what a 0.4.0 project lacks.
 
 :::prompt{title="Diagnose an Upwind error in this project" description="An agent reproduces the failure, finds the message on this page, applies the documented fix and verifies it."}
 This Next.js project uses Upwind, and something fails. Find the cause and fix it.
@@ -51,15 +51,34 @@ create-upwind: `bun` could not be run; it may not be installed. The application 
 
 **Cause.** The files are written, but the package manager failed or is not on your `PATH`. The first form is the package manager's own failure — its output is just above, usually a network or registry problem. The second means the command itself could not start, typically after `--use-bun` or `--use-yarn` on a machine without it.
 
-**Fix.** Read the package manager's output, fix what it says, then run the install yourself in the new directory. Nothing else needs redoing: the application is complete, it only lacks `node_modules`. Without a `--use-*` option, `create-upwind` uses the package manager that ran it (`pnpm create`, `npm create`, `yarn create`, `bun create`), and npm when it cannot tell.
+**Fix.** Read the package manager's output, fix what it says, then run the install yourself in the new directory. Nothing else needs redoing: the application is complete, it only lacks `node_modules`. :badge[Next release]{tone="next"} The repository is already started; `create-upwind` prints the `git add -A && git commit …` that makes its first commit once the install has finished, and exits `1`. Without a `--use-*` option, `create-upwind` uses the package manager that ran it (`pnpm create`, `npm create`, `yarn create`, `bun create`), and npm when it cannot tell.
+
+### pnpm stops at `ERR_PNPM_IGNORED_BUILDS`
+
+```text nocopy
+[ERR_PNPM_IGNORED_BUILDS] Ignored build scripts: esbuild@0.28.2, workerd@1.20261208.1
+```
+
+**Cause.** pnpm 11 and later refuse to finish an install while a dependency's build script has been neither allowed nor refused. `create-upwind` 0.6.0 wrote no answer for esbuild and workerd, which every app installs through `upwind`, so `pnpm create upwind` failed at its own install on pnpm 11 and later. :badge[Next release]{tone="next"} `create-upwind` writes a `pnpm-workspace.yaml` that answers both: esbuild's script runs, workerd's does not, which it does not need. Inside an existing pnpm workspace it writes nothing, and the workspace's own settings decide.
+
+**Fix.** In the new directory, add an `allowBuilds` entry for each package pnpm names, `true` to run its build script or `false` to skip it, then run `pnpm install`. For an app made by 0.6.0:
+
+```yaml title="pnpm-workspace.yaml"
+packages: []
+allowBuilds:
+  esbuild: true
+  workerd: false
+```
+
+Inside a workspace, add the two entries to the workspace's own `allowBuilds`. Do not allow every package's scripts to make the error go away. `create-upwind` itself prints this advice when a pnpm install fails.
 
 ### No first commit
 
-**Symptom.** The summary says `Created my-app.` rather than `Created my-app with a first commit.`, and `create-upwind` made no repository.
+**Symptom.** :badge[Next release]{tone="next"} The summary has a `Git:` line that says no repository was made, or that the new repository has no commit yet, with the reason. On 0.6.0 it said `Created my-app.` rather than `Created my-app with a first commit.`, and gave no reason.
 
-**Cause.** `create-upwind` makes a repository only when it can do all of it — `git init`, `git add`, and the first commit. It skips that silently when the target is already inside a Git repository, or already has a `.git`; when `git` is not installed; or when the commit fails — most often because Git has no `user.name` and `user.email`. A repository whose commit failed is removed, so you are not left with an empty one. `--no-git` skips it on purpose.
+**Cause.** `create-upwind` starts the repository (`git init -b main`) right after writing the files, and makes the first commit after the install. It makes no repository when `--no-git` is given, when the target already has a `.git`, when it is inside a Git repository (which is left as it is), or when `git` cannot be run. The commit fails most often because Git has no `user.name` and `user.email`. A repository it started is never removed: on 0.6.0 a repository whose commit failed was deleted.
 
-**Fix.** Configure Git's identity (`git config --global user.name …` and `user.email …`) and run `git init`, `git add -A` and `git commit` yourself.
+**Fix.** Run the commands the `Git:` line prints, in the new directory. For a missing identity, set `user.name` and `user.email` first (`create-upwind` never changes Git's configuration itself), then run `git add -A && git commit -m "Initial commit from create-upwind"`. Without a repository, install Git and run `git init -b main` before those.
 
 ### `AGENTS.md` says Next.js could not be reached
 
@@ -81,7 +100,7 @@ upwind: upwind: failed to bridge Next cache module file:///home/you/app/node_mod
 
 **Cause.** A bug in `upwind` 0.4.0, in every project: the dev server's module hook takes the adapter's own bundle for one of Next.js's cache modules. 0.5.0 fixes it.
 
-**Fix.** Upgrade every Upwind package to 0.5.0. If the project's `dev` script was changed to work around this — `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` — set it back to `upwind dev`. See [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
+**Fix.** Upgrade every Upwind package to the current release (0.6.0). If the project's `dev` script was changed to work around this — `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` — set it back to `upwind dev`. See [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
 
 ### Next.js is not installed
 
@@ -162,7 +181,7 @@ upwind: upwind: this Next.js devtools restart module has an unsupported exit con
 upwind: Next.js 16.4.4 is older than 16.4.5, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/november-2026-security-release
 ```
 
-**Cause.** The installed Next.js predates the newest security release Upwind knows of, 16.4.5. The installed version above is an example.
+**Cause.** The installed Next.js predates the newest security release Upwind knows of: 16.4.5 in 0.6.0, 16.5.2 in the next release. The installed version above is an example.
 
 **Fix.** Upgrade `next`. The server runs either way; the warning repeats until you do.
 
@@ -308,7 +327,7 @@ The general forms are:
 
 **The most common case is Next.js 16.5 with Upwind 0.4.0** — the `load-manifest` message above. The 0.4.0 adapter cannot build 16.5, although its peer range lets npm install it, and a project made by `create-upwind` 0.4.0 gets 16.5, because it asks for `^16.4.2`.
 
-**Fix.** On 0.4.0, upgrade every Upwind package to 0.5.0, which builds 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040). Otherwise, use a Next.js in `>=16.2.0 <17`. If yours is in range and the adapter is the newest release, [open an issue](https://github.com/arkorlab/upwind/issues/new) with the Next.js version.
+**Fix.** On 0.4.0, upgrade every Upwind package to the current release (0.6.0), which builds 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040). Otherwise, use a Next.js in `>=16.2.0 <17`. If yours is in range and the adapter is the newest release, [open an issue](https://github.com/arkorlab/upwind/issues/new) with the Next.js version.
 
 ### Webpack
 
@@ -440,7 +459,7 @@ On 0.4.0, `upwind preview`, `deploy`, `deployments`, `rollback`, `destroy` and `
 upwind: unknown command `deploy`; the commands are `dev` and `build`
 ```
 
-Upgrade every Upwind package to 0.5.0. Messages these commands print:
+Upgrade every Upwind package to the current release (0.6.0). Messages these commands print:
 
 | Message                                                                                                                   | Cause and fix                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -466,7 +485,7 @@ See [Preview](/docs/deploy/preview), [Deploy to Cloudflare](/docs/deploy/cloudfl
 - the command you ran and its complete output, including every `upwind:` and `@stayingupwind/adapter:` line;
 - what your app uses that might matter: the router, `runtime = 'edge'` routes, a custom cache handler, a monorepo, a package manager other than pnpm.
 
-A build the project has never seen is the most useful thing you can send. Report security problems privately, as [Contributing](/docs/resources/contributing#report-a-security-issue) describes.
+A build the project has never seen is the most useful thing you can send. Report security problems privately, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes.
 
 ## Related
 
