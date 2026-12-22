@@ -431,13 +431,9 @@ export function runtimeManifestJson(
   return JSON.stringify({ ...manifest, prerenders: packPrerenders(manifest.prerenders) });
 }
 
-/**
- * A Function the build will upload as it is: held to Cloudflare's limit, which nothing raises, and to
- * names workerd can mount (`auditModuleNames`).
- */
+/** A Function the build will upload as it is: held to Cloudflare's limit, which nothing raises. */
 function finalSize(name: string, built: BuiltFunction): void {
   auditFunctionSize(name, { modules: built.spec.modules, size: built.dependencies.size });
-  auditModuleNames(name, built.spec.modules);
 }
 
 /**
@@ -462,7 +458,7 @@ export async function appFunctionsOf<
   budget: PlanBudget | undefined,
 ): Promise<AppFunctions<M>> {
   const known = new Set(context.routes.map((route) => route.id));
-  return withinTheLimit<AppFunctions<M>>(context, {
+  const functions = await withinTheLimit<AppFunctions<M>>(context, {
     layOut: async (layout, weighOnly) => {
       const selected = { ...context, ...layout };
       try {
@@ -479,6 +475,11 @@ export async function appFunctionsOf<
     carries: (laidOut, name, blob) => carriesBlob(blob, heldBy(context, laidOut, name), known),
     replans: budget !== undefined,
   });
+  // Each Worker of the layout uploaded, whichever pass weighed it: one workerd can mount.
+  for (const { name, built } of functions.built) {
+    if (!isNodeContainerFunction(built.spec)) auditModuleNames(name, built.spec.modules);
+  }
+  return functions;
 }
 
 /**

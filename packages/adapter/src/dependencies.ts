@@ -552,8 +552,9 @@ export function auditFunctionSize(kind: string, upload: FunctionUpload, deferred
  * Refuse a Function one of whose modules is named as another's directory. workerd mounts every
  * module under `/bundle` as a file system, which cannot hold both, and then answers every read there
  * with an internal error: a linked package's subpath beside a deeper one of its own, say
- * (`linked-externals.ts`). Held to it as to the size, once the Function is final: a layout that
- * puts the two in Functions of their own has nothing to refuse.
+ * (`linked-externals.ts`). Deferred, as the size is, while a layout is only weighed: one that puts
+ * the two in Functions of their own has nothing to refuse. Every Worker of the layout uploaded is
+ * held to it (`appFunctionsOf`), whichever pass weighed it.
  */
 export function auditModuleNames(
   kind: string,
