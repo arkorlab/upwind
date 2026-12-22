@@ -1,0 +1,64 @@
+name: Windows probe (temporary)
+
+# Temporary, for the review of pull request 785: builds real fixtures on Windows with `main` and
+# with the pull request's head, so the two can be compared. Not for `main`; remove with the branch.
+
+on:
+  push:
+    branches: ['claude/fervent-albattani-25cnyt']
+    paths: ['.github/workflows/windows-probe.yaml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UPWIND_TELEMETRY_DISABLED: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  probe:
+    name: ${{ matrix.variant.name }}
+    runs-on: windows-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - { name: main, ref: 9ab92975646d37b8494066acf24b77cbe0d6eb25 }
+          - { name: pr-785, ref: 04e386f476c70ef7552485889f9c8d646f03a13d }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.variant.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: next-minimal (every patch, proxy.js, instrumentation, wasm)
+        if: ${{ !cancelled() }}
+        run: pnpm check:matrix --fixture next-minimal --versions 16.5.3
+      - name: next-edge
+        if: ${{ !cancelled() }}
+        run: pnpm check:matrix --fixture next-edge --versions 16.5.3
+      - name: next-webpack
+        if: ${{ !cancelled() }}
+        run: pnpm check:matrix --fixture next-webpack --versions 16.5.3
+      - name: next-external-output (also serves a request in workerd)
+        if: ${{ !cancelled() }}
+        run: pnpm check:matrix --fixture next-external-output --versions 16.5.3
+      - name: next-workflow
+        if: ${{ !cancelled() }}
+        run: pnpm check:matrix --fixture next-workflow --versions 16.5.3
+      - name: Adapter unit suites
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run --project adapter
