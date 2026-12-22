@@ -29,12 +29,18 @@ defaults:
     shell: bash
 
 jobs:
-  beyond:
-    name: PR 785, output names rewritten with /
+  probe:
+    name: PR 785, names ${{ matrix.names.label }}
     runs-on: windows-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        names:
+          - { label: as Next.js handed them, normalize: '0' }
+          - { label: rewritten with /, normalize: '1' }
     env:
-      PROBE_NORMALIZE: '1'
+      PROBE_NORMALIZE: ${{ matrix.names.normalize }}
     steps:
       - run: git config --global core.autocrlf false
       - run: echo "PROBE_LOG=$RUNNER_TEMP/probe.txt" >> "$GITHUB_ENV"
@@ -57,62 +63,15 @@ jobs:
         run: |
           mv packages/adapter/dist/index.js packages/adapter/dist/index.real.js
           cp _probe/.github/windows-probe/wrapper.mjs packages/adapter/dist/index.js
-      - name: next-edge
-        if: ${{ !cancelled() }}
-        run: pnpm check:matrix --fixture next-edge --versions 16.5.3
-      - name: next-minimal
-        if: ${{ !cancelled() }}
-        run: pnpm check:matrix --fixture next-minimal --versions 16.5.3
-      - name: next-webpack
-        if: ${{ !cancelled() }}
-        run: pnpm check:matrix --fixture next-webpack --versions 16.5.3
-      - name: next-workflow
-        if: ${{ !cancelled() }}
-        run: pnpm check:matrix --fixture next-workflow --versions 16.5.3
       - name: next-external-output
         if: ${{ !cancelled() }}
         run: pnpm check:matrix --fixture next-external-output --versions 16.5.3
-      - name: What Next.js handed the adapter, and what the adapter did with it
+      - name: next-minimal
+        if: ${{ !cancelled() }}
+        run: pnpm check:matrix --fixture next-minimal --versions 16.5.3
+      - name: next-use-cache-concurrency
+        if: ${{ !cancelled() }}
+        run: pnpm check:matrix --fixture next-use-cache-concurrency --versions 16.5.3
+      - name: What Next.js handed the adapter, and what the adapter wrote
         if: ${{ always() }}
         run: cat "$PROBE_LOG"
-
-  helper:
-    name: PR 785, one helper for every target match
-    runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      TARGET_SUITES: >-
-        packages/adapter/test/external-pages-api-dist.test.ts
-        packages/adapter/test/use-cache-cross-request.test.ts
-        packages/adapter/test/node-turbopack-selector.test.ts
-        packages/adapter/test/patches-plugin.test.ts
-        packages/adapter/test/graph-manifests.test.ts
-        packages/adapter/test/webpack-runtime.test.ts
-    steps:
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.PR_HEAD }}
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: _probe
-          sparse-checkout: .github/windows-probe
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.24.0
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - name: The suites that match a target, as the pull request leaves them
-        continue-on-error: true
-        run: pnpm exec vitest run --project adapter $TARGET_SUITES
-      - name: Apply the helper
-        run: git apply --verbose _probe/.github/windows-probe/helper-prototype.patch
-      - name: The same suites, with the helper
-        run: pnpm exec vitest run --project adapter $TARGET_SUITES
-      - name: Every adapter suite, from a checkout with LF line endings
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: pnpm exec vitest run --project adapter
