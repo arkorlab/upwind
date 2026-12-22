@@ -199,25 +199,6 @@ function entriesOf(ids: readonly string[]): Map<string, string> {
   return entries;
 }
 
-/**
- * Refuse modules one of which is named as another's directory, which workerd's `/bundle` cannot
- * mount (`WHOLE_PACKAGE_MODULE`): a subpath imported beside a deeper one of its own, say. At run
- * time it would fail every read under `/bundle`; here it fails the build, naming both.
- */
-function refuseNested(names: readonly string[]): void {
-  const all = new Set(names);
-  for (const name of names) {
-    for (let at = name.indexOf('/'); at !== -1; at = name.indexOf('/', at + 1)) {
-      const directory = name.slice(0, at);
-      if (all.has(directory)) {
-        throw new Error(
-          `@stayingupwind/adapter: the Function would carry a module named ${directory} and another under it, ${name}; workerd cannot mount a module as a directory of another`,
-        );
-      }
-    }
-  }
-}
-
 export interface LinkedExternals {
   /** Each module the Function carries: the name it is imported by, and the file it was written to. */
   readonly modules: readonly { readonly name: string; readonly file: string }[];
@@ -299,7 +280,6 @@ export async function bundleLinkedExternals(input: {
     sourcemap: false,
   });
   const chunks = output.filter((item): item is OutputChunk => item.type === 'chunk');
-  refuseNested(chunks.map((chunk) => chunk.fileName));
   return {
     modules: await modulesOf(outDir, chunks),
     trace: {

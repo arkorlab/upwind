@@ -11,7 +11,7 @@ import type { AdapterOutput } from 'next';
 
 import type { BlobStore } from './blobs.ts';
 import type { BuildContext, RouteCode, ShippedBlob } from './collect.ts';
-import { auditFunctionSize } from './dependencies.ts';
+import { auditFunctionSize, auditModuleNames } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import type { EdgeEntry } from './edge.ts';
 import {
@@ -431,9 +431,13 @@ export function runtimeManifestJson(
   return JSON.stringify({ ...manifest, prerenders: packPrerenders(manifest.prerenders) });
 }
 
-/** A Function the build will upload as it is: held to Cloudflare's limit, which nothing raises. */
+/**
+ * A Function the build will upload as it is: held to Cloudflare's limit, which nothing raises, and to
+ * names workerd can mount (`auditModuleNames`).
+ */
 function finalSize(name: string, built: BuiltFunction): void {
   auditFunctionSize(name, { modules: built.spec.modules, size: built.dependencies.size });
+  auditModuleNames(name, built.spec.modules);
 }
 
 /**

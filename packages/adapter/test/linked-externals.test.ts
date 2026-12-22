@@ -7,6 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterEach, assert, describe, expect, it } from 'vitest';
 
+import { auditModuleNames } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import {
   bundleLinkedExternals,
@@ -285,7 +286,7 @@ describe('a package imported whole and by a subpath', () => {
     ).resolves.toStrictEqual({ whole: true, state: { from: 'core' }, shared: true });
   }, 20_000);
 
-  it('refuses a subpath imported beside a deeper one of its own, which nothing could mount', async () => {
+  it('is carried beside a deeper subpath of its own, which only a final Function is refused for', async () => {
     const root = await wholeAndSubpath();
     const directory = path.join(root, '.next', 'node_modules', WHOLE);
     await writeFile(
@@ -298,9 +299,15 @@ describe('a package imported whole and by a subpath', () => {
     );
     await writeFile(path.join(directory, 'deep.js'), 'export const deep = true;');
 
-    await expect(carried(root, [`${WHOLE}/core`, `${WHOLE}/core/deep`])).rejects.toThrow(
-      `a module named ${WHOLE}/core and another under it, ${WHOLE}/core/deep`,
-    );
+    const files = await carried(root, [`${WHOLE}/core`, `${WHOLE}/core/deep`]);
+
+    // A layout may still put the two in Functions of their own; one that carries both is refused.
+    expect(() => {
+      auditModuleNames('app', files, true);
+    }).not.toThrow();
+    expect(() => {
+      auditModuleNames('app', files);
+    }).toThrow(`a module named ${WHOLE}/core and another under it, ${WHOLE}/core/deep`);
   });
 
   it('refuses a package imported whole and by its own `index.mjs`, which would be one module', async () => {
