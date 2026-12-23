@@ -7,16 +7,43 @@ import { runInNewContext } from 'node:vm';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterEach, assert, describe, expect, it } from 'vitest';
 
+import { auditModuleNames } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import {
   bundleLinkedExternals,
   linkedImportsPlugin,
   linkedModuleBanner,
+  linkedModuleName,
 } from '../src/linked-externals.ts';
 
 const IDS = ['@scope/linked-one-1111111111111111', '@scope/linked-two-2222222222222222'];
 const roots: string[] = [];
 const runtimes: Miniflare[] = [];
+
+async function disposed(): Promise<void> {
+  for (const runtime of runtimes.splice(0)) await runtime.dispose();
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+}
+
+/** The modules a project under `root` carries for the names `ids`, each read back. */
+async function carried(root: string, ids: readonly string[]) {
+  const result = await bundleLinkedExternals({
+    projectDir: root,
+    files: [],
+    distDir: path.join(root, '.next'),
+    workDir: root,
+    kind: 'app',
+    ids,
+  });
+  assert.ok(result !== undefined);
+  const files = await Promise.all(
+    result.modules.map(async (module) => {
+      const contents = await readFile(module.file, 'utf8');
+      return { ...module, contents };
+    }),
+  );
+  return files;
+}
 
 async function emitted() {
   const root = await mkdtemp(path.join(tmpdir(), 'upwind-linked-urls-'));
@@ -34,7 +61,7 @@ async function emitted() {
     path.join(modules, 'value.cjs'),
     `const { basename } = require('node:path');
 function localPaths(__filename, __dirname) { return { filename: __filename, dirname: __dirname }; }
-module.exports = { marker: basename('/linked/ready'), filename: __filename, dirname: __dirname, bound: localPaths('local-file', 'local-dir') };`,
+module.exports = { marker: basename('/linked/日本語 😀'), filename: __filename, dirname: __dirname, bound: localPaths('local-file', 'local-dir') };`,
   );
   for (const id of IDS) {
     const directory = path.join(modules, id);
@@ -48,33 +75,22 @@ module.exports = { marker: basename('/linked/ready'), filename: __filename, dirn
       "export { marker, filename, dirname, bound, url as sharedUrl } from '../../shared.mjs'; export const url = import.meta.url;",
     );
   }
-  const result = await bundleLinkedExternals({
-    projectDir: root,
-    files: [],
-    distDir,
-    workDir: root,
-    kind: 'app',
-    ids: IDS,
-  });
-  assert.ok(result !== undefined);
-  const files = await Promise.all(
-    result.modules.map(async (module) => {
-      const contents = await readFile(module.file, 'utf8');
-      return { ...module, contents };
-    }),
-  );
-  return files;
+  return carried(root, IDS);
 }
 
-type Emitted = Awaited<ReturnType<typeof emitted>>;
+type Emitted = Awaited<ReturnType<typeof carried>>;
 
-async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown> {
+/** What `fetch` answers, run as the body of a Worker's handler beside the carried modules. */
+async function served(
+  files: Emitted,
+  withFallback: boolean,
+  fetch: string,
+  others: readonly { type: 'Text'; path: string; contents: string }[] = [],
+): Promise<unknown> {
   const source = `export default {
     async fetch() {
       try {
-        const first = await import(${JSON.stringify(`./${IDS[0]}`)});
-        const second = await import(${JSON.stringify(`./${IDS[1]}`)});
-        return Response.json([first, second]);
+        ${fetch}
       } catch (error) {
         return Response.json({ error: error?.code });
       }
@@ -95,7 +111,11 @@ async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown>
       compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
       compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
       modulesRoot: '/bundle',
-      modules: [{ type: 'ESModule', path: '/bundle/test.mjs', contents: source }, ...modules],
+      modules: [
+        { type: 'ESModule', path: '/bundle/test.mjs', contents: source },
+        ...modules,
+        ...others,
+      ],
       cf: false,
       telemetry: { enabled: false },
       log: new Log(LogLevel.NONE),
@@ -113,11 +133,24 @@ async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown>
   return value;
 }
 
+/** The specifier a Worker's main module imports the carried module `name` by. */
+function specifierOf(name: string | undefined): string {
+  return JSON.stringify(`./${String(name)}`);
+}
+
+async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown> {
+  const [first, second] = IDS.map((id) => specifierOf(linkedModuleName(id)));
+  return served(
+    files,
+    withFallback,
+    `const first = await import(${String(first)});
+    const second = await import(${String(second)});
+    return Response.json([first, second]);`,
+  );
+}
+
 describe('linked external module URLs', () => {
-  afterEach(async () => {
-    for (const runtime of runtimes.splice(0)) await runtime.dispose();
-    for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-  });
+  afterEach(disposed);
 
   it('loads scoped entries and their shared require helper under the legacy Worker registry', async () => {
     const files = await emitted();
@@ -129,6 +162,7 @@ describe('linked external module URLs', () => {
     assert.ok(sharedFile !== undefined);
 
     expect(sharedFile.contents).toContain('createRequire(import.meta.url)');
+    expect(Buffer.byteLength(sharedFile.contents)).toBe(sharedFile.contents.length);
 
     await expect(inWorker(files, false)).resolves.toStrictEqual({ error: 'ERR_INVALID_ARG_VALUE' });
 
@@ -141,12 +175,12 @@ describe('linked external module URLs', () => {
     await expect(inWorker(files, true)).resolves.toStrictEqual(
       IDS.map((id) => {
         return {
-          marker: 'ready',
+          marker: '日本語 😀',
           filename,
           dirname,
           bound: { filename: 'local-file', dirname: 'local-dir' },
           sharedUrl,
-          url: `file:///bundle/${id}`,
+          url: `file:///bundle/${linkedModuleName(id)}`,
         };
       }),
     );
@@ -154,18 +188,28 @@ describe('linked external module URLs', () => {
 
   it('preserves native module URLs when Node supplies them', async () => {
     const files = await emitted();
-    const first = files.find((file) => file.name === IDS[0]);
+    // Each module at the path its name makes, as a registry that supplies URLs holds them.
+    const named = await mkdtemp(path.join(tmpdir(), 'upwind-linked-named-'));
+    roots.push(named);
+    await writeFile(path.join(named, 'package.json'), '{"type":"module"}');
+    for (const file of files) {
+      const target = path.join(named, file.name);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, file.contents);
+    }
+    const first = files.find((file) => file.name === linkedModuleName(String(IDS[0])));
     const shared = files.find((file) => file.name.startsWith('__linked/'));
     assert.ok(first !== undefined && shared !== undefined);
-    const nativeUrl = pathToFileURL(first.file).href;
+    const sharedFile = path.join(named, shared.name);
+    const nativeUrl = pathToFileURL(path.join(named, first.name)).href;
     const loaded: unknown = await import(nativeUrl);
 
     expect(loaded).toMatchObject({
-      marker: 'ready',
-      filename: shared.file,
-      dirname: path.dirname(shared.file),
+      marker: '日本語 😀',
+      filename: sharedFile,
+      dirname: path.dirname(sharedFile),
       bound: { filename: 'local-file', dirname: 'local-dir' },
-      sharedUrl: pathToFileURL(shared.file).href,
+      sharedUrl: pathToFileURL(sharedFile).href,
       url: nativeUrl,
     });
   });
@@ -191,6 +235,113 @@ describe('linked external module URLs', () => {
       expect(state.meta).toStrictEqual({ url: expected, filename: `/bundle/${name}`, dirname });
     },
   );
+});
+
+/** A package a chunk imports whole and by a subpath, as `shiki` and `shiki/core` are imported. */
+const WHOLE = 'subpath-package-3333333333333333';
+
+async function wholeAndSubpath(): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), 'upwind-linked-subpath-'));
+  roots.push(root);
+  const directory = path.join(root, '.next', 'node_modules', WHOLE);
+  await mkdir(path.join(root, '.next', 'server', 'chunks'), { recursive: true });
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    path.join(directory, 'package.json'),
+    JSON.stringify({
+      name: 'subpath-package',
+      type: 'module',
+      exports: { '.': './index.js', './core': './core.js' },
+    }),
+  );
+  await writeFile(path.join(directory, 'core.js'), "export const state = { from: 'core' };");
+  await writeFile(
+    path.join(directory, 'index.js'),
+    "export { state } from './core.js'; export const whole = true;",
+  );
+  return root;
+}
+
+describe('a package imported whole and by a subpath', () => {
+  afterEach(disposed);
+
+  it('is carried under the link, the whole package beside the subpath', async () => {
+    const ids = [WHOLE, `${WHOLE}/core`];
+    const files = await carried(await wholeAndSubpath(), ids);
+    const names = ids.map((id) => linkedModuleName(id));
+
+    expect(names).toStrictEqual([`${WHOLE}/index.mjs`, `${WHOLE}/core`]);
+    expect(files.map((file) => file.name).toSorted((a, b) => a.localeCompare(b))).toStrictEqual(
+      names.toSorted((a, b) => a.localeCompare(b)),
+    );
+    // Each name loads, and the two share the one instance of the module they both hold.
+    await expect(
+      served(
+        files,
+        true,
+        `const whole = await import(${specifierOf(names[0])});
+        const core = await import(${specifierOf(names[1])});
+        return Response.json({ whole: whole.whole, state: core.state, shared: whole.state === core.state });`,
+      ),
+    ).resolves.toStrictEqual({ whole: true, state: { from: 'core' }, shared: true });
+  }, 20_000);
+
+  it('is carried beside a deeper subpath of its own, which only a final Function is refused for', async () => {
+    const root = await wholeAndSubpath();
+    const directory = path.join(root, '.next', 'node_modules', WHOLE);
+    await writeFile(
+      path.join(directory, 'package.json'),
+      JSON.stringify({
+        name: 'subpath-package',
+        type: 'module',
+        exports: { './core': './core.js', './core/deep': './deep.js' },
+      }),
+    );
+    await writeFile(path.join(directory, 'deep.js'), 'export const deep = true;');
+
+    const files = await carried(root, [`${WHOLE}/core`, `${WHOLE}/core/deep`]);
+
+    // A layout may still put the two in Functions of their own; one that carries both is refused.
+    expect(() => {
+      auditModuleNames('app', files, true);
+    }).not.toThrow();
+    expect(() => {
+      auditModuleNames('app', files);
+    }).toThrow(`a module named ${WHOLE}/core and another under it, ${WHOLE}/core/deep`);
+  });
+
+  it('refuses a package imported whole and by its own `index.mjs`, which would be one module', async () => {
+    const root = await wholeAndSubpath();
+    const directory = path.join(root, '.next', 'node_modules', WHOLE);
+    await writeFile(
+      path.join(directory, 'package.json'),
+      JSON.stringify({
+        name: 'subpath-package',
+        type: 'module',
+        exports: { '.': './index.js', './index.mjs': './core.js' },
+      }),
+    );
+
+    await expect(carried(root, [WHOLE, `${WHOLE}/index.mjs`])).rejects.toThrow(
+      `would carry ${WHOLE} and ${WHOLE}/index.mjs as one module, ${WHOLE}/index.mjs`,
+    );
+  });
+
+  it('leaves the Function’s own files readable under `/bundle`', async () => {
+    const files = await carried(await wholeAndSubpath(), [WHOLE, `${WHOLE}/core`]);
+
+    // workerd mounts every module under `/bundle` as a file system; one module named as another's
+    // directory made it answer every read there with an internal error.
+    await expect(
+      served(
+        files,
+        true,
+        `const { readFileSync } = await import('node:fs');
+        return Response.json({ read: readFileSync('/bundle/runtime.json', 'utf8') });`,
+        [{ type: 'Text', path: '/bundle/runtime.json', contents: '{"routes":[]}' }],
+      ),
+    ).resolves.toStrictEqual({ read: '{"routes":[]}' });
+  }, 20_000);
 });
 
 /**
@@ -280,24 +431,53 @@ describe('a package the build links for the runtime to import', () => {
   });
 });
 
-/** What the plugin collects from one chunk's code, run as Rolldown runs its hook. */
-function namesIn(code: string): string[] {
+/** What the plugin makes of one chunk's code, run as Rolldown runs its hook. */
+async function transformed(
+  code: string,
+  distDir = path.join(tmpdir(), 'upwind-no-links'),
+): Promise<{ names: string[]; code: string }> {
   const names: string[] = [];
-  const { transform } = linkedImportsPlugin((id) => {
+  const { transform } = linkedImportsPlugin(distDir, (id) => {
     names.push(id);
   });
   const handler = typeof transform === 'object' ? transform.handler : transform;
-  (handler as unknown as (code: string) => void)(code);
-  return names;
+  const result = await (
+    handler as unknown as (code: string) => Promise<{ code: { toString(): string } } | null>
+  )(code);
+  return { names, code: result === null ? code : result.code.toString() };
 }
 
 describe('the names a chunk imports linked packages by', () => {
-  it('are the hashed names alone: not a built-in, not an application method called `y`', () => {
-    expect(
-      namesIn(
-        `var d=await a.y("${ID}");var f=await e.y("node:fs");chart.y("value");` +
-          'var s=b.y("@scope/pkg-0123456789abcdef");',
-      ),
-    ).toStrictEqual([ID, '@scope/pkg-0123456789abcdef']);
+  afterEach(disposed);
+
+  it('are the hashed names alone: not a built-in, not an application method called `y`', async () => {
+    const { names } = await transformed(
+      `var d=await a.y("${ID}");var f=await e.y("node:fs");chart.y("value");` +
+        'var s=b.y("@scope/pkg-0123456789abcdef");var t=c.y("@scope/pkg-0123456789abcdef");',
+    );
+
+    expect(names).toStrictEqual([ID, '@scope/pkg-0123456789abcdef']);
+  });
+
+  it('name a linked package imported whole by the module it is carried as', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'upwind-linked-rename-'));
+    roots.push(root);
+    const distDir = path.join(root, '.next');
+    await mkdir(path.join(distDir, 'node_modules', WHOLE), { recursive: true });
+    await mkdir(path.join(distDir, 'node_modules', '@scope', 'pkg-0123456789abcdef'), {
+      recursive: true,
+    });
+
+    const { code } = await transformed(
+      `a.y("${WHOLE}");a.y("${WHOLE}/core");b.y("@scope/pkg-0123456789abcdef");` +
+        'c.y("unlinked-0123456789abcdef");',
+      distDir,
+    );
+
+    // The subpath keeps its name, and a name with no link is left as it was written.
+    expect(code).toBe(
+      `a.y("${WHOLE}/index.mjs");a.y("${WHOLE}/core");` +
+        'b.y("@scope/pkg-0123456789abcdef/index.mjs");c.y("unlinked-0123456789abcdef");',
+    );
   });
 });

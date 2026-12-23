@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 /* eslint-disable n/no-process-exit, unicorn/no-process-exit -- emitted executable owns its process and shutdown deadline */
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import path from 'node:path';
 
 import {
@@ -10,7 +10,7 @@ import {
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
 import { TaskGroup } from '@stayingupwind/runtime/native';
-import entry, { closeNodeBridge, configureImageCache } from 'arkor:native-function';
+import entry, { closeNodeBridge, configureImageCache, ownRequestHost } from 'arkor:native-function';
 
 // Private host sources are embedded into the published executable, never imported by its user.
 import { createNativeCache } from '../../../cache/src/native/index.ts';
@@ -89,6 +89,12 @@ function portOf(value: string | undefined): number {
   return port;
 }
 
+/** The origin a request of the server's own is for, where it was given none (`ownRequestHost`). */
+function ownOrigin(req: IncomingMessage): URL | undefined {
+  const host = ownRequestHost(req.headers);
+  return host === undefined ? undefined : nativeOrigin(`http://${host}`);
+}
+
 function report(error: unknown): void {
   console.error('upwind: native request failed', error);
 }
@@ -149,7 +155,7 @@ async function main(): Promise<void> {
   const server = createServer((req, res) => {
     let request: Request;
     try {
-      request = nativeRequest(req, res, origin);
+      request = nativeRequest(req, res, origin ?? ownOrigin(req));
     } catch {
       res.writeHead(HTTP_BAD_REQUEST, {
         'content-type': 'text/plain; charset=utf-8',
@@ -226,7 +232,7 @@ async function main(): Promise<void> {
         // Before any request is taken: the first render may already read the port.
         const address = server.address();
         if (address !== null && typeof address !== 'string')
-          listening = listeningOn(address, process.env);
+          listening = listeningOn(address, process.env, origin);
         resolve();
       });
     });

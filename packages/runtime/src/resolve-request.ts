@@ -10,7 +10,7 @@ import { edgeJudgesHeaderRules } from './incoming.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
 import { withRequestQueryPassed } from './redirect-query.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
-import { withRoutingHeaders } from './routing-headers.ts';
+import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
 import {
   noteLaterHeaderRules,
   parametersDecode,
@@ -183,7 +183,11 @@ export async function withRoutingOf(
   if (exit instanceof URL) {
     const proxied = await exitAnswer(input, answer, async () => {
       const forwarded = new Request(input.request, { headers });
-      return withRoutingHeaders(await externalRewrite(forwarded, exit), routed.resolvedHeaders);
+      return withRoutingHeadersOverProxied(
+        input.request,
+        await externalRewrite(forwarded, exit),
+        routed.resolvedHeaders,
+      );
     });
     return withHeaderRulesLeft(input.request, proxied);
   }

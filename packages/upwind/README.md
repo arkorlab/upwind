@@ -83,16 +83,20 @@ pnpm add -D upwind
 pnpm upwind dev
 ```
 
+To run the development server on Bun, use `bun --bun upwind dev`. This experimental mode
+uses Bun's CommonJS loader for Next.js development hooks. Fast Refresh and WebSocket
+routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
+
 `upwind` alone is enough to serve an application and to answer `/__upwind`. A project that also has
 `@stayingupwind/adapter` installed — which is what builds the deployment — gets the second half of the
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.4.0 dev
-  - Local:     http://localhost:3000
-  - Internal:  http://localhost:3000/__upwind
+  upwind 0.7.0 dev
+  - Local:     http://127.0.0.1:3000
+  - Internal:  http://127.0.0.1:3000/__upwind
 
-  ✓ Next.js 16.5.1 ready in 1127ms
+  ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
 A deployment has an edge in front of it, and the platform's own paths are the edge's to serve. Under
@@ -181,10 +185,10 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.4.0",
-  "next": "16.5.1",
+  "upwind": "0.7.0",
+  "next": "16.5.3",
   "ready": true,
-  "address": "http://localhost:3000",
+  "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
@@ -247,6 +251,21 @@ way. A build whose environment names an adapter (`NEXT_ADAPTER_PATH`) or a host
 another version than `upwind` is built without the host, and says so: the host is `upwind`'s own,
 made for the runtime of its version.
 
+### Experimental Bun builds
+
+Run `bun --bun upwind build` for the default Cloudflare target. The adapter uses Next.js
+worker threads because forked workers can stall while collecting page data. When the
+TypeScript compiler API is available, Next.js uses it for type checking because Bun can
+lose output from the detached compiler process.
+
+For Cloudflare builds that use local storage, the CLI loads the storage runtime before
+prerendering. Bun threads share a process ID, so the adapter uses a single rendering
+worker even if `experimental.cpus` specifies more. This keeps the local database under
+one writer. Custom adapters that enable worker threads must also set `experimental.cpus`
+to `1` and `experimental.memoryBasedWorkersCount` to `false` for local storage. The CLI
+rejects concurrent prerender threads and waits for an exiting pool to release storage
+before the final static export starts using it.
+
 ## Native Node.js
 
 ```bash
@@ -257,6 +276,10 @@ upwind start [directory] --port 3000 --hostname 0.0.0.0
 The native target emits `.arkor/node/` and runs on Node.js 24.10 or later. An explicit adapter
 `target` conflicting with the CLI's target fails the build. Cloudflare remains the default.
 Node builds neither start local Cloudflare storage nor include Workers-only compatibility patches.
+
+For an experimental native build with Bun, run `bun --bun upwind build --target=node`
+and then `bun --bun upwind start` or `bun .arkor/node/server.mjs`. Use Node.js for raw
+TypeScript dependencies that require Node's strip-only syntax validation.
 
 `start` accepts `-p, --port` (`PORT`, otherwise 3000), `-H, --hostname` (otherwise `0.0.0.0`),
 `--origin`, `--cache-dir`, `--keepAliveTimeout`, and repeated `--env-file` arguments.
@@ -269,6 +292,9 @@ open longer, set it above the proxy's idle timeout. Existing environment variabl
 win over environment files; a later file wins over an earlier one. With `--origin`, the application
 sees that public origin even behind a TLS-terminating proxy. Client forwarding and internal control
 headers are removed at the public boundary. Without it, the direct HTTP request's Host is used.
+A Server Action's own requests, for the page it redirects to or for an action another page holds,
+then go to the address the server bound, whatever that Host names. They do not pass the proxy in
+front of the server, as they do not with `next start`; with `--origin` they go to that origin.
 
 The artifact can be relocated and started with `node server.mjs`. For direct execution set `PORT`,
 `UPWIND_NODE_HOSTNAME`, `UPWIND_NODE_ORIGIN`, `UPWIND_NODE_CACHE_DIR`, or `UPWIND_NODE_KEEP_ALIVE_TIMEOUT`
@@ -284,7 +310,12 @@ Routing, middleware/proxy, PPR streaming, Server Actions, RSC, ISR and tag inval
 runtime. `/_next/image` resizes and re-encodes with `sharp`, as `next start` does: the build copies
 it, with its platform binding and `libvips`, from beside the project's `next` (of which it is an
 optional dependency) into the artifact. Without it, images are served as their sources are, and the
-server says so once. Transformations are not cached yet. Responses are gzip-compressed as `next start`
+server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever
+supported release the project has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as
+its source is; a PNG with more than 1,000 chunks ahead of its image data is refused; and of an
+image's EXIF only the orientation is read. An optimized image of up to 8 MiB is kept on disk under
+the cache directory for as long as clients are told they may keep it: as many bytes as
+`images.maximumDiskCacheSize` allows, by default half the free disk. Responses are gzip-compressed as `next start`
 compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,
 Cloudflare Workflows, hosted Workflow Worlds, route gates, host cron jobs, and edge CSP nonce handling
 are unavailable on this target and are rejected when declared. Project instrumentation remains
@@ -307,10 +338,9 @@ Two consequences worth knowing before you meet them.
 - **A plain `next build` publishes no storage.** It still produces the same bundle, with the adapter
   named in `next.config`; what it cannot do is prerender a page that reads storage, and
   `@stayingupwind/sdk` says exactly that when it happens.
-- **Pages are collected by one worker rather than several** for a project that has the reader
-  installed, which a large application will notice. `experimental.cpus` is yours to set if you would
-  rather decide it yourself; a build that renders in several processes is one where all but the first
-  find the storage taken.
+- **One worker collects pages** when the project has the storage reader installed. On Node.js
+  you can override the count with `experimental.cpus`, but only the first process can access
+  the storage. On Bun the adapter always uses one rendering worker for this build.
 
 Neither applies to a project that never reads storage: without `@stayingupwind/sdk` installed, a
 build is exactly what it was.
@@ -408,12 +438,20 @@ nothing, so a change is seen once the project is built again, and it deploys not
 - **`--check` asks the build once and ends**, for a job in CI: every route and file of the build, as
   a deployment's edge has to answer it, and each of `deploy.checks`, as a deploy asks it before it
   switches. It ends with `1` where anything answered otherwise, and listens on a free port unless
-  `--port` names one.
+  `--port` names one. It says which phase it is in and how long it has taken as it goes — a line
+  redrawn on a terminal, a line a phase anywhere else — and ends with what it judged, passed, failed
+  and did not judge; `--json` prints that as one JSON object.
 - **It listens on the loopback alone**: on `--port`, else `$PORT`, else 3000. A port something
   answers on already is refused rather than moved from. Ctrl-C stops it; a second stops it at once.
 
 Whether a deploy would take the project — its name on an account, the account's limits — is not a
 preview's to say; `upwind deploy --dry-run` says it.
+
+`upwind inspect /path` asks one path of the same build, served the same way, as an anonymous GET and
+as a browser's navigation, and says how each was answered: its status, `x-nextjs-cache`, the edge's
+decision, reason and cache source, and the time it took. Next.js's cache and the edge's are said
+apart, and what no header says is `unknown`. Only a path of the build is asked: no URL, no redirect
+followed, nothing of yours sent with it.
 
 ## `upwind deploy`
 
@@ -426,6 +464,12 @@ behind it, and each deployment's Functions as Workers of their own, the edge swi
 deployment only once the new one answers. `--dry-run` builds the project, checks the build and the
 account, and says what a deploy would make there, changing nothing.
 
+If a build declares its own Durable Objects, the dry run also checks their bundled exports and
+shows the proposed owner Workers and conditional SQLite initialization. This is a preview only:
+it does not verify namespace ownership or migration history, and normal deployment still rejects
+these app-owned classes. Existing namespaces named in `deploy.bindings` are separate from this
+proposal and remain untouched.
+
 - **The build is a deploy's own.** It is `upwind build` with the deployment's id chosen first, so
   that every asset carries it; with the runtime cache's host in every Function, named to the
   adapter through the environment, so that the project's `next.config` needs no change; and with no
@@ -435,17 +479,47 @@ account, and says what a deploy would make there, changing nothing.
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
   environment before the project's configuration or its build runs, so neither is handed them.
+  Without a token, the login `cf auth login` left on the machine is used, or else the one
+  `wrangler login` left: the profile that CLI uses in the project's directory, read where it keeps
+  it, file or OS keychain, before the project's code runs, its token renewed as it expires. A login
+  that is there and cannot be used is said, and no other is tried in its place.
 - **The project says what it is given.** Its `deploy` section, in `upwind.config.ts` (or
   `upwind.jsonc`, `upwind.json`), names the project on the account, the hostnames the edge is
   reached on beside `workers.dev`, how many deployments to keep for rolling back to, the storage
   every Function is bound to, and the secrets read from the environment on every deploy.
   `--env-file` adds a file's variables to those secrets. Nothing is guessed from the code: storage
   a project does not name is not made.
+- **Resources already on the account are bound, never owned.** `deploy.bindings` binds every
+  Function to a Hyperdrive configuration, another Worker (with an entrypoint), a Durable Object
+  namespace another Worker owns, a Secrets Store secret or Images, by the identifiers Cloudflare's
+  API takes. Each is checked before anything changes where the token can read it — one it cannot
+  is said to be unchecked, and Cloudflare checks it at upload — and none is made, changed or
+  deleted by a deploy, a rollback or a destroy. A preview binds none of them.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
   with no secret among its secrets is warned of, since its auth configuration may name one itself;
   so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
+- **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` and no
+  login of `cf` or Wrangler for a deploy that reaches the account, an adapter missing or of another version, settings no deploy
+  could use, a secret `deploy.secrets` names that nothing sets (not for `--build-only`, whose
+  build holds no secret). Each is said with how to fix it and what to run again; the token is never
+  asked for or printed. `--build-only` needs no token, looks for no login and reads no account.
+  `--dry-run` needs neither: without one it says the account was not read, and with one it reads
+  the account, and changes nothing on it.
+- **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,
+  the five Workers every deployment shares, what this deploy creates, the deployments kept to roll
+  back to, and the most the project holds at a switch — estimates where the account was not read.
+- **The result leads with the URL, the time it took and each check**, then what the cleanup did,
+  and tells apart a new deployment live, one live already, one not switched to, and one switched to
+  and not confirmed (exit `3`). `deploy.checks` takes `{ path, expect: [200] }` beside a path, for a
+  path meant to answer with one status. `--json` prints one JSON result on stdout, and a failed run
+  ends with a summary to share that holds no path, account, secret or log.
+- **After a new deployment goes live, a terminal may be asked once** whether to star
+  `arkorlab/upwind` with the `gh` you are signed in to (`[y/N]`); only `y` and Enter runs `gh api -X
+  PUT /user/starred/arkorlab/upwind --hostname github.com`, nothing reaches GitHub before it, and the
+  deploy's result and exit code are settled first. Never in CI, for a coding agent, with `--json`,
+  or after a deploy that warned of anything; `UPWIND_NO_STAR_PROMPT=1` turns it off.
 - **The account is on Workers Paid.** Its limits are the ones held to — 500 Workers an account,
   128 variables a Worker — and a deployment of a Next.js application needs them; on Workers Free,
   Cloudflare refuses at upload what goes past its lower ones.
@@ -575,41 +649,83 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 
 ## Options
 
-```
-upwind dev [directory]
-upwind build [directory]
-upwind start [directory]
-upwind preview [directory]
-upwind deploy [directory]
-upwind deployments [directory]
-upwind rollback [directory] [--to <deployment>] [--env-file <file>]...
-upwind destroy [directory] --yes
+`upwind --help` lists every command:
 
-  -p, --port <port>      Port to listen on, `dev`, `preview` and `start` (default: $PORT, else 3000)
-  -H, --hostname <host>  Hostname to bind, `dev` (default: 127.0.0.1) and `start`
-                         (default: $UPWIND_NODE_HOSTNAME, else 0.0.0.0)
-      --target <target>  Build for `cloudflare` (default) or native `node`
-      --origin <url>     Trusted public origin, `start` only
-      --cache-dir <dir>  Persistent native cache directory, `start` only
-      --keepAliveTimeout <ms>  Idle connection lifetime after an answer, `start` only (default: Node.js's)
-      --remote-ai        Enable declared Workers AI bindings, `dev` only
-      --check            Ask the build once and stop, rather than serve it, `preview` only
-      --crons            Fire the build's cron jobs on their schedules, `preview` only
-      --dry-run          Say what a deploy would do and change nothing, `deploy` only
-      --build-only       Build for a deploy and stop, `deploy` only
-      --prebuilt         Deploy what --build-only built, `deploy` only
-      --env-file <file>  Secrets for the Functions, for `deploy` and `preview`; the server's
-                         environment, for `start`; CRON_SECRET, for `rollback`; may repeat
-      --keep <n>         Deployments kept to roll back to, `deploy` only (default: 5)
-      --message <text>   What the deployment is noted as, `deploy` only
-      --reset-cache-key  Give the runtime cache a new key, `deploy` only
-      --yes              Delete everything a deploy made, `destroy` only
-      --include-storage  And the storage deploy.storage names, with its data, `destroy` only
-      --to <deployment>  The deployment to go back to, `rollback` only (default: the one before)
-  -v, --version          Print upwind's version
-  -h, --help             Print the usage
-      --                 Everything after this is the directory, even `--help`
 ```
+upwind runs, builds and deploys your Next.js app.
+
+Usage
+  upwind <command> [options]
+
+Examples
+  upwind dev     # Start the development server
+  upwind deploy  # Build and deploy to your Cloudflare account
+
+Develop
+  dev            Start the development server
+  build          Build the app
+  preview        Serve the build locally, as it runs deployed
+  inspect        Show how the build serves one path
+  start          Serve a Node.js build
+
+Deploy
+  deploy         Build and deploy to your Cloudflare account
+  deployments    List the project's deployments
+  rollback       Go back to an earlier deployment
+  destroy        Delete everything a deploy made
+
+Project
+  migrate        Set up an existing Next.js app (also: init)
+  telemetry      Show or change anonymous usage data
+
+Options
+  -h, --help     Show help, for upwind or for a command
+  -v, --version  Show upwind's version
+
+Run `upwind <command> --help` for a command's options.
+Docs: https://www.stayingupwind.com/docs/reference/cli
+All options: upwind <command> --help-all
+```
+
+Each command has a page of its own, `upwind <command> --help`: what it is for, how it is run, the
+ways it is most often run, and then its options alone, in groups, each in a line with its default.
+An option taken both ways is one line, `--[no-]name`. The pages are laid out to the terminal's width
+and coloured only in a terminal outside CI, or wherever `FORCE_COLOR` asks for it, and never with
+`NO_COLOR` set.
+
+`--help` shows the options most runs need. `upwind <command> --help-all` shows every one — for
+`deploy`, `--build-only`, `--prebuilt`, `--keep`, `--reset-cache-key` and `--json` too — and the
+options every command takes. Help is only printed: it works outside a project, without
+configuration or credentials and without the arguments a command needs, and reads, writes, sends
+and asks nothing.
+
+| Option                                                                                | Commands                                                 |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                |
+| `-H`, `--hostname`                                                                    | `dev`, `start`                                           |
+| `--target`                                                                            | `build`                                                  |
+| `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                  |
+| `--remote-ai`                                                                         | `dev`                                                    |
+| `--check`, `--crons`                                                                  | `preview`                                                |
+| `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                 |
+| `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate` |
+| `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`      |
+| `--to`                                                                                | `rollback`                                               |
+| `--yes`, `--include-storage`                                                          | `destroy`                                                |
+| `--dry-run`, `--apply`                                                                | `migrate`                                                |
+| `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                      |
+| `--`                                                                                  | all but `telemetry`                                      |
+
+`--` ends the options: everything after it is the directory, even `--help`.
+
+`upwind migrate` (or `upwind init`) brings an existing Next.js app: it says what it found — the
+Node.js, Next.js, package manager, workspace, scripts, and what Vercel, OpenNext and Wrangler
+configure, each part ready, manual, unsupported or not needed — and the change it would make to
+each file, and writes them only with `--apply` or once you answer yes. `--dry-run` writes nothing.
+
+A mistyped command or option is answered with the one likeliest meant
+and where its help is, not with this list again, and nothing typed is said back unless it is close
+to a command or an option's name.
 
 Under `upwind dev`, a port already in use moves up, up to ten times, as `next dev` does; `upwind
 preview` refuses one, as `next start` does. `next dev`'s other flags —
@@ -617,6 +733,10 @@ preview` refuses one, as `next start` does. `next dev`'s other flags —
 ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag to a production
 build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
 SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
+
+`upwind telemetry` says whether this machine reports anonymous usage data, which it does until it is
+turned off, in CI too. `upwind telemetry disable` turns it off for `upwind` and `create-upwind`
+both; `UPWIND_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
 
 ## Licence
 

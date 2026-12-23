@@ -21,16 +21,15 @@ The choice is baked into the Function, so it has to be made before the build, no
 
 At run time, the Function calls the module's `createCacheHost({ env, fetchImpl? })` with its own environment. The host answers with how the cache is reached — `{ host, scopeId, clockOf }` — or with `undefined` when the Function's bindings reach no cache. The app Functions and the `workflow` Function carry the cache host; the `middleware` Function does not.
 
-| Built with                                                     | Cache host in the Functions | What the deployed app does                                                                 |
-| -------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
-| A host's adapter that sets `cacheHostModule`                   | The host's                  | Keeps a cache wherever the host binds one                                                  |
-| `upwind build`, next release :badge[Next release]{tone="next"} | Upwind's runtime cache      | Keeps a cache under `upwind preview` and `upwind deploy`; does nothing where none is bound |
-| `upwind build` in 0.4.0                                        | None                        | Serves what the build produced, and revalidates nothing                                    |
-| A plain `next build` with `adapterPath` set                    | None                        | Serves what the build produced, and revalidates nothing                                    |
+| Built with                                   | Cache host in the Functions | What the deployed app does                                                                 |
+| -------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
+| A host's adapter that sets `cacheHostModule` | The host's                  | Keeps a cache wherever the host binds one                                                  |
+| `upwind build`                               | Upwind's runtime cache      | Keeps a cache under `upwind preview` and `upwind deploy`; does nothing where none is bound |
+| A plain `next build` with `adapterPath` set  | None                        | Serves what the build produced, and revalidates nothing                                    |
 
-### What `upwind build` names :badge[Next release]{tone="next"}
+### What `upwind build` names
 
-In the next release, `upwind build` gives the adapter Upwind's own runtime cache host. It writes the host into your project as `.upwind/deploy/cache-host.mjs`, resolved against the runtime your adapter bundles, and names it to the adapter through the environment (`UPWIND_CACHE_HOST_MODULE`). Your `next.config` needs no change. The host it names finds a cache only where one is bound — under `upwind preview` and in a deployment made by `upwind deploy` — and stays out of the way anywhere else.
+`upwind build` gives the adapter Upwind's own runtime cache host. It writes the host into your project as `.upwind/deploy/cache-host.mjs`, resolved against the runtime your adapter bundles, and names it to the adapter through the environment (`UPWIND_CACHE_HOST_MODULE`). Your `next.config` needs no change. The host it names finds a cache only where one is bound — under `upwind preview` and in a deployment made by `upwind deploy` — and stays out of the way anywhere else.
 
 `upwind build` leaves the environment as it is, and names no host, when:
 
@@ -53,7 +52,7 @@ With `adapterPath` set in `next.config`, a plain `next build` writes the same `.
 - A cached `fetch` is fetched again.
 - `revalidateTag`, `revalidatePath` and `updateTag` have nothing to invalidate.
 
-That is correct, only slower. It is what 0.4.0 does in every case, because 0.4.0 has no Upwind host to name. To serve a 0.4.0 bundle with a cache, the host builds with `createAdapter({ cacheHostModule })`.
+That is correct, only slower. To serve the app with a cache, build it with `upwind build`, or, as a host, with `createAdapter({ cacheHostModule })`.
 
 ### In development
 
@@ -85,11 +84,20 @@ After that:
 
 A regeneration takes a **lease** on the entry first, so a burst of requests renders the page once. If another isolate already published a newer generation, the lease is given back rather than rendering the same thing again. The bodies are uploaded, and the commit publishes them as the entry's current generation in one step.
 
+When a regeneration fails, because the render throws or answers a server error, nothing of it is published. The page's last generation keeps answering, even after it has expired, and is then sent with `Cache-Control: private, no-store` so that no other cache keeps it. A later request tries the regeneration again.
+
 Routes on the edge runtime have no ISR: Next.js runs no response cache for them. Their cached `fetch` calls still use the data cache.
 
 ### `"use cache"`
 
 A `"use cache"` function's result is a `data:use-cache` entry, keyed by Next.js's own cache key and the handler kind. `cacheLife` profiles set its `revalidate` and `expire`; `cacheTag` tags it. With `cacheComponents`, the components a page caches are what makes its shell, and the shell is an `app-page` generation.
+
+How long an entry is served past its `revalidate` depends on the kind, as it does on Vercel:
+
+- `"use cache"` (the `default` kind) follows `next start`: past `revalidate` the entry is a miss, and the request that finds it so waits for the function to run again.
+- `"use cache: remote"` follows the remote handler of a deployment on Vercel: from `revalidate` until `expire` the entry is served stale, at once, and Next.js runs the function again behind the response; only past `expire` is it a miss. Before it serves a stale entry, the Function takes a newer one that another isolate of its data center has stored since, if it finds one within 50 ms. A regeneration never reads a stale entry, so a regenerated page is built from a fresh one. This takes Next.js 16.4 or later, whose `"use cache"` runs a stale entry's function again apart from the response; on 16.2 and 16.3 a `remote` entry is served as a `default` one.
+
+An entry a tag made stale (`revalidateTag(tag, profile)`) is served stale the same way, within those bounds and until the profile's `expire`, and computed again behind the response.
 
 ### Cached `fetch` and `unstable_cache`
 
@@ -115,6 +123,8 @@ Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout
 | `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
 
 An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
+
+The edge checks for new invalidations behind a request, not before its first byte, and what a check learns applies once it lands, which may be after the request that began it has been answered. So an isolate may answer with the page as it was until it has learned of an invalidation. Busy isolates learn of one within a few seconds; one that has had no requests since learns of it only from its next request, which may itself get the old page, even minutes later. Waiting before the next request does not rule that out. A client that needs its own write back at once should take it from the response of the Server Action that made it, which is never answered from before it.
 
 An invalidation that takes effect at once is also listed on the response, in `x-arkor-invalidated-tags`, so the edge stops serving what it holds before the caller reloads. The response waits until the host has recorded the invalidation, for at most two seconds.
 
@@ -170,7 +180,7 @@ What to know before you rely on one:
 - **The file must exist.** A handler path recorded in `required-server-files.json` that is not on disk fails the build: `@stayingupwind/adapter: cacheHandler names <file>, which is not there to bundle into the Function`.
 - **A static export bundles none**, since its Function runs none of your code.
 
-## Upwind's runtime cache :badge[Next release]{tone="next"}
+## Upwind's runtime cache
 
 `upwind preview` and `upwind deploy` bind Upwind's own runtime cache, `@stayingupwind/cache`. It is not published as a package of its own; the `upwind` CLI carries it.
 

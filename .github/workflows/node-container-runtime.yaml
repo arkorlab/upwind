@@ -12,6 +12,11 @@ concurrency:
   group: node-container-runtime-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   node-runtime:
     name: Linux Node Container runtime
@@ -20,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [24.22.3, 26.13.1]
+        node: [24.24.0, 26.15.1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

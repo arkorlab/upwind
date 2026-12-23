@@ -225,7 +225,13 @@ describe('mixed native and Worker prerender body limits', () => {
           deferred: false,
           cacheHost: '/host/cache.mjs',
         },
-        native: { blobs: [], reader: true, deferred: false, cacheHost: '/host/cache.mjs' },
+        // The archive is held to no limit of a Worker's, and keeps the body it answers with.
+        native: {
+          blobs: [NATIVE_BODY.sha256],
+          reader: true,
+          deferred: false,
+          cacheHost: '/host/cache.mjs',
+        },
       });
       expect({
         left: built.bodiesLeftOut,
@@ -233,7 +239,7 @@ describe('mixed native and Worker prerender body limits', () => {
         nativeCount: built.built.filter((entry) => isNodeContainerFunction(entry.built.spec))
           .length,
       }).toStrictEqual({
-        left: { count: 3, bytes: 6 * MIB },
+        left: { count: 2, bytes: 4 * MIB },
         workerBytes: WORKER_CODE + SMALL.bytes.byteLength,
         nativeCount: 1,
       });

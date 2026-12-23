@@ -11,7 +11,7 @@ Three things answer most questions before you look anything up:
 
 - **Which package printed it.** Every message starts with its source: `create-upwind:`, `upwind:` (the CLI), or `@stayingupwind/adapter:` (the adapter, during `next build`). An error from `@stayingupwind/sdk` starts with the accessor you used, such as `` `db` ``, or with `@stayingupwind/sdk`. Anything else is Next.js, Node.js, or your own code.
 - **Which version you run.** Check `upwind --version`, and that `upwind`, `@stayingupwind/adapter` and any other `@stayingupwind/*` packages in the project are the same version. Mixed versions cause failures no single message can name. [Release status](/docs/resources/release-status) says what each version has.
-- **Whether the feature is released.** A page marked :badge[Next release]{tone="next"} describes `main`, not npm's 0.4.0. Following it on 0.4.0 fails with "unknown command", an unknown option, or an import that does not resolve.
+- **Whether your version has the feature.** This documentation describes the npm release, 0.7.0; what is marked :badge[Next release]{tone="next"} is on `main`, which is ahead of it. Following a page on an older version fails with "unknown command", an unknown option, or an import that does not resolve. [Release status](/docs/resources/release-status#what-changed-from-060) lists what changed from 0.6.0, and [what a 0.4.0 project lacks](/docs/resources/release-status#what-changed-from-040).
 
 :::prompt{title="Diagnose an Upwind error in this project" description="An agent reproduces the failure, finds the message on this page, applies the documented fix and verifies it."}
 This Next.js project uses Upwind, and something fails. Find the cause and fix it.
@@ -40,7 +40,12 @@ These come from `create-upwind`. Everything it can refuse is refused **before** 
 | `create-upwind: only one package manager can be asked for, and <n> were`                                                 | More than one of `--use-npm`, `--use-pnpm`, `--use-yarn`, `--use-bun`                 | Pass one, or none to use the one you ran `create-upwind` with |
 | `create-upwind: one directory at most, and <n> were given`                                                               | More than one positional argument. A typo in an option can read as a second directory | Pass one directory; check the spelling of every option        |
 
-An option `create-upwind` does not know is refused by Node.js's argument parser, with Node.js's own message, followed by the usage.
+An option `create-upwind` does not know is refused by name, and the exit code is `1`:
+
+```text nocopy
+create-upwind: it does not take --foo
+Run `create-upwind --help` for its examples and options.
+```
 
 ### The install failed
 
@@ -51,25 +56,55 @@ create-upwind: `bun` could not be run; it may not be installed. The application 
 
 **Cause.** The files are written, but the package manager failed or is not on your `PATH`. The first form is the package manager's own failure — its output is just above, usually a network or registry problem. The second means the command itself could not start, typically after `--use-bun` or `--use-yarn` on a machine without it.
 
-**Fix.** Read the package manager's output, fix what it says, then run the install yourself in the new directory. Nothing else needs redoing: the application is complete, it only lacks `node_modules`. Without a `--use-*` option, `create-upwind` uses the package manager that ran it (`pnpm create`, `npm create`, `yarn create`, `bun create`), and npm when it cannot tell.
+**Fix.** Read the package manager's output, fix what it says, then run the install yourself in the new directory. Nothing else needs redoing: the application is complete, it only lacks `node_modules`. The repository is already started; `create-upwind` prints the `git add -A && git commit …` that makes its first commit once the install has finished, and exits `1`. Without a `--use-*` option, `create-upwind` uses the package manager that ran it (`pnpm create`, `npm create`, `yarn create`, `bun create`), and npm when it cannot tell.
+
+### pnpm stops at `ERR_PNPM_IGNORED_BUILDS`
+
+```text nocopy
+[ERR_PNPM_IGNORED_BUILDS] Ignored build scripts: esbuild@0.28.2, workerd@1.20261208.1
+```
+
+**Cause.** pnpm 11 and later refuse to finish an install while a dependency's build script has been neither allowed nor refused. `create-upwind` 0.6.0 and earlier wrote no answer for esbuild and workerd, which every app installs through `upwind`, so `pnpm create upwind` failed at its own install on pnpm 11 and later. From 0.7.0, an app created with pnpm gets a `pnpm-workspace.yaml` that answers both: esbuild's script runs, workerd's does not, which it does not need. Inside an existing pnpm workspace it writes nothing, and the workspace's own settings decide.
+
+**Fix.** In the new directory, add an `allowBuilds` entry for each package pnpm names, `true` to run its build script or `false` to skip it, then run `pnpm install`. For an app made by 0.6.0 or earlier:
+
+```yaml title="pnpm-workspace.yaml"
+packages: []
+allowBuilds:
+  esbuild: true
+  workerd: false
+```
+
+Inside a workspace, add the two entries to the workspace's own `allowBuilds`. Do not allow every package's scripts to make the error go away. `create-upwind` itself prints this advice when a pnpm install fails.
 
 ### No first commit
 
-**Symptom.** The summary says `Created my-app.` rather than `Created my-app with a first commit.`, and `create-upwind` made no repository.
+**Symptom.** The summary has a `Git:` line that says no repository was made, or that the new repository has no commit yet, with the reason.
 
-**Cause.** `create-upwind` makes a repository only when it can do all of it — `git init`, `git add`, and the first commit. It skips that silently when the target is already inside a Git repository, or already has a `.git`; when `git` is not installed; or when the commit fails — most often because Git has no `user.name` and `user.email`. A repository whose commit failed is removed, so you are not left with an empty one. `--no-git` skips it on purpose.
+**Cause.** `create-upwind` starts the repository (`git init -b main`) right after writing the files, and makes the first commit after the install. It makes no repository when `--no-git` is given, when the target already has a `.git`, when it is inside a Git repository (which is left as it is), or when `git` cannot be run. The commit fails most often because Git has no `user.name` and `user.email`. A repository it started is never removed.
 
-**Fix.** Configure Git's identity (`git config --global user.name …` and `user.email …`) and run `git init`, `git add -A` and `git commit` yourself.
+**Fix.** Run the commands the `Git:` line prints, in the new directory. For a missing identity, set `user.name` and `user.email` first (`create-upwind` never changes Git's configuration itself), then run `git add -A && git commit -m "Initial commit from create-upwind"`. Without a repository, install Git and run `git init -b main` before those.
 
 ### `AGENTS.md` says Next.js could not be reached
 
 ```text nocopy
 AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's
-Next.js could not be reached to write its own. The first `upwind dev` a coding agent runs
-brings it up to date.
+Next.js could not be reached to write its own. The first `upwind dev` brings it up to date.
 ```
 
 This is not an error. After the install, `create-upwind` asks the project's Next.js to write its own agent rules, and with Yarn Plug'n'Play the packages are zipped where it cannot read them. The file is still complete. See [Coding agents](/docs/get-started/agents).
+
+### A notice about telemetry
+
+```text nocopy
+Attention: create-upwind collects anonymous telemetry about how it is used — which commands run, how
+long they take, whether they succeed, and on what kind of machine and project — and never the
+contents of a project or anything that names you. It helps decide what to fix and build next.
+Turn it off with `upwind telemetry disable`, `--no-telemetry` for one run, or UPWIND_TELEMETRY_DISABLED=1 or DO_NOT_TRACK=1.
+https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md
+```
+
+This is not an error. `upwind` and `create-upwind` send anonymous usage data from 0.7.0 on, and the first run that sends any prints this notice on stderr, once per machine. A CI job on a fresh machine prints it each time. To turn it off, use any of the ways it names. See [Telemetry](/docs/reference/environment-variables#telemetry).
 
 ## Starting the dev server
 
@@ -79,9 +114,9 @@ This is not an error. After the install, `create-upwind` asks the project's Next
 upwind: upwind: failed to bridge Next cache module file:///home/you/app/node_modules/@stayingupwind/adapter/dist/index.js: resource-cache-bridge: Next revalidateTag provider was not found
 ```
 
-**Cause.** A bug in `upwind` 0.4.0, in every project: the dev server's module hook takes the adapter's own bundle for one of Next.js's cache modules. It is fixed on `main`.
+**Cause.** A bug in `upwind` 0.4.0, in every project: the dev server's module hook takes the adapter's own bundle for one of Next.js's cache modules. 0.5.0 fixes it.
 
-**Fix.** Until the next release, start `upwind dev` with the adapter already loaded. Set the `dev` script to `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev`. [`upwind dev` stops at start in 0.4.0](/docs/resources/release-status#upwind-dev-stops-at-start-in-040) explains it in full.
+**Fix.** Upgrade every Upwind package to the current release (0.7.0). If the project's `dev` script was changed to work around this — `node --import @stayingupwind/adapter node_modules/upwind/dist/cli.js dev` — set it back to `upwind dev`. See [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040).
 
 ### Next.js is not installed
 
@@ -98,21 +133,23 @@ A related message from `upwind build`, ``upwind: the `next` installed in <direct
 ### An option is refused
 
 ```text nocopy
-upwind: Unknown option '--turbopack'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- "--turbopack"
+upwind: `upwind dev` does not take --turbopack.
+Run `upwind dev --help` for its examples and options.
 ```
 
-**Cause.** `upwind dev` takes `-p`/`--port`, `-H`/`--hostname`, `--remote-ai`, `-v` and `-h`, and refuses everything else rather than ignoring it. `next dev`'s other flags — `--turbopack`, `--webpack`, `--experimental-https`, `--inspect` — are among those refused. The wording after `upwind:` is Node.js's, and varies with your Node.js version. The usage follows it, and the exit code is `1`.
+**Cause.** `upwind dev` takes `-p`/`--port`, `-H`/`--hostname`, `--remote-ai`, `-h`/`--help`, `--help-all` and `-v`/`--version`, and refuses everything else rather than ignoring it. `next dev`'s other flags — `--turbopack`, `--webpack`, `--experimental-https`, `--inspect` — are among those refused. Where the option is close to one the command has, the message suggests it: `Did you mean --port?`. The exit code is `1`. The other commands that take options refuse an unknown one the same way, each under its own name.
 
 **Fix.** Remove the flag. Turbopack is already the default. To pass Node.js options, use `NODE_OPTIONS`.
 
 Other argument errors:
 
-| Message                                                                           | Fix                                                                                                                |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| ``upwind: a port has to be a whole number from 0 to 65535, and `<value>` is not`` | Pass a number to `--port`, or fix `PORT` in the environment, which is read when `--port` is not given              |
-| `upwind: Option '-p, --port <value>' argument missing`                            | Give `--port` a value                                                                                              |
-| ``upwind: `upwind dev` takes at most one directory, and was given <n>``           | Pass one directory. Any stray word on the command line counts as a directory                                       |
-| ``upwind: unknown command `<name>`; the commands are `dev` and `build` ``         | On 0.4.0 there are two commands. The others are in the next release — see [below](#commands-from-the-next-release) |
+| Message                                                                              | Fix                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ``upwind: a port has to be a whole number from 0 to 65535, and `<value>` is not``    | Pass a number to `--port`, or fix `PORT` in the environment, which is read when `--port` is not given                                                                                                        |
+| `upwind: Option '-p, --port <value>' argument missing`                               | Give `--port` a value                                                                                                                                                                                        |
+| ``upwind: `upwind dev` takes at most one directory, and was given <n>``              | Pass one directory. Any stray word on the command line counts as a directory                                                                                                                                 |
+| ``upwind: `<name>` is not an upwind command. Did you mean `upwind <command>`?``      | A name close to a command's. The message goes on with that command's usage                                                                                                                                   |
+| ``upwind: that is not an upwind command. Run `upwind --help` to see every command.`` | No command has a name close to it. 0.6.0 and earlier answer ``unknown command `<name>`; the commands are …`` instead: for a command that list lacks, upgrade Upwind — see [below](#preview-deploy-and-start) |
 
 ### The port moves
 
@@ -152,17 +189,17 @@ upwind: cannot watch <path>, so changes to the watched config or class sources w
 upwind: upwind: this Next.js devtools restart module has an unsupported exit contract
 ```
 
-**Cause.** `upwind dev` hooks a few internal modules of Next.js — here, how the dev overlay's "restart server" button ends the process — and this Next.js version changed one. The dev server stops as Next.js starts, and the exit code is `1`. The next release adds two more checks of the same kind, whose messages read `this Next.js router has an unsupported middleware rewrite contract` and `this Next.js <module> has an unsupported WebSocket contract`.
+**Cause.** `upwind dev` hooks a few internal modules of Next.js — here, how the dev overlay's "restart server" button ends the process — and this Next.js version changed one. The dev server stops as Next.js starts, and the exit code is `1`. Two more checks of the same kind read `this Next.js router has an unsupported middleware rewrite contract` and `this Next.js <module> has an unsupported WebSocket contract`. Under Bun there is one more: `unsupported Next.js Turbopack project initialization under Bun`.
 
 **Fix.** The Next.js version is newer or older than what this Upwind release knows. Use a Next.js the release supports (`>=16.2.0 <17`), and upgrade Upwind when a new Next.js minor version comes out. [Report it](https://github.com/arkorlab/upwind/issues/new) if it happens on a supported version.
 
 ### Security warning on start
 
 ```text nocopy
-upwind: Next.js 16.4.0 is older than 16.4.1, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/nextjs-security-update-october-14-2026
+upwind: Next.js 16.5.1 is older than 16.5.2, the first release with the newest security fixes that upwind knows of, and a development run is the one that optimizes images itself — https://nextjs.org/blog/december-2026-security-release
 ```
 
-**Cause.** The installed Next.js predates the newest security release Upwind knows of. In 0.4.0 that is 16.4.1; the next release knows of 16.4.5. The versions above are an example.
+**Cause.** The installed Next.js predates the newest security release Upwind knows of: 16.5.2 in 0.7.0. The installed version above is an example.
 
 **Fix.** Upgrade `next`. The server runs either way; the warning repeats until you do.
 
@@ -306,17 +343,20 @@ The general forms are:
 
 **Cause.** Where Next.js's Adapter API is not enough, the adapter rewrites parts of Next.js's own output, and it insists on finding exactly what it rewrites. This Next.js is shaped differently from every release the adapter knows: a release newer than the adapter, a canary, or a version outside the supported range.
 
-**The most common case is Next.js 16.5 with Upwind 0.4.0** — the `load-manifest` message above. The 0.4.0 adapter cannot build 16.5, although its peer range lets npm install it. A project made by `create-upwind` 0.4.0 gets 16.5 too, because it asks for `^16.4.2`.
+**The most common case is Next.js 16.5 with Upwind 0.4.0** — the `load-manifest` message above. The 0.4.0 adapter cannot build 16.5, although its peer range lets npm install it, and a project made by `create-upwind` 0.4.0 gets 16.5, because it asks for `^16.4.2`.
 
-**Fix.** On 0.4.0, pin `next` to a 16.4 release in `package.json` — `"next": "16.4.5"` — and install again; the next release builds 16.5. See [Release status](/docs/resources/release-status#nextjs-165-and-the-040-adapter). Otherwise, use a Next.js in `>=16.2.0 <17`. If yours is in range and the adapter is the newest release, [open an issue](https://github.com/arkorlab/upwind/issues/new) with the Next.js version.
+**Fix.** On 0.4.0, upgrade every Upwind package to the current release (0.7.0), which builds 16.5 — see [Upgrading from 0.4.0](/docs/resources/release-status#upgrading-from-040). Otherwise, use a Next.js in `>=16.2.0 <17`. If yours is in range and the adapter is the newest release, [open an issue](https://github.com/arkorlab/upwind/issues/new) with the Next.js version.
 
 ### Webpack
 
 ```text nocopy
-@stayingupwind/adapter: only Turbopack builds are supported (no server runtime chunk found)
+@stayingupwind/adapter: no supported Turbopack or Webpack server runtime found
+@stayingupwind/adapter: found both Turbopack and Webpack server runtimes; clean the build output
 ```
 
-**Cause.** On 0.4.0, a `next build --webpack` with server-rendered routes. **Fix.** Build with Turbopack, Next.js 16's default. A static export builds with either. Webpack server builds are experimental in the next release; see [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+**Cause.** The first: the build output has neither bundler's server runtime where the adapter looks for it, which happens with a Next.js the adapter does not know. The second: `.next/` holds the output of a Turbopack build and a webpack build at once. **Fix.** For the first, use a Next.js in the supported range. For the second, delete `.next/` and build again. Webpack builds of server-rendered routes are experimental; see [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+
+On 0.4.0, a `next build --webpack` with server-rendered routes fails with `only Turbopack builds are supported (no server runtime chunk found)`: build with Turbopack, or upgrade to 0.5.0.
 
 ### The Function would not run
 
@@ -346,6 +386,8 @@ The general forms are:
 ```
 
 **Cause.** The adapter holds each Function's bundle to 64 MiB, uncompressed — the Worker size limit Cloudflare documents. The message names the five largest modules. The sizes above are an example.
+
+A build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages), and fails only if that is not enough. It does not with `UPWIND_UNSHIPPED_PRERENDER_BODIES=none`.
 
 **Fix.** Look at the named modules: a large dependency imported on the server by mistake, data files bundled in, or a library that has a lighter entry point. If the app is simply large, [split it into several Functions](/docs/develop/large-apps) with `functions.split`, on a host that offers it.
 
@@ -380,32 +422,39 @@ A project may declare at most 100 cron jobs. See [Scheduled work](/docs/storage/
 
 ### Other build errors
 
-| Message                                                                                                                                                                                                                  | Cause and fix                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| ``@stayingupwind/adapter: the build's output (`distDir`, <dir>) is outside the project (<project>); …``                                                                                                                  | A `distDir` outside the project directory. Keep it inside                                         |
-| `@stayingupwind/adapter: the application reads <file>, which the app Function carries a module of its own under; rename the file`                                                                                        | A file your app reads has the same path as a module the Function itself carries. Rename your file |
-| `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`                                                                                                                                | `NEXT_DEPLOYMENT_ID` is set to something else. Unset it, and the adapter makes one                |
-| `@stayingupwind/adapter: <option> names <file>, which is not there to bundle into the Function`                                                                                                                          | `cacheHandler` or a `cacheHandlers` entry names a file that does not exist. Fix the path          |
-| A cache handler written as an ES module that uses top-level `await` is refused by the bundler                                                                                                                            | The Function's bundle is CommonJS. Move the `await` into a function                               |
-| ``@stayingupwind/adapter: `workflow` <version> runs workflows on `node:vm`, which workerd does not implement; 5.0.0 is the first release with an engine that runs there (QuickJS). Upgrade `workflow` and build again.`` | Upgrade the Workflow SDK to 5.x or later                                                          |
-| ``@stayingupwind/adapter: this build carries the Workflow SDK's routes, but `workflow` cannot be resolved from <project>``                                                                                               | Install `workflow` in the project                                                                 |
-| `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got <n>`, `functions.split.maxCodeMiB must be more than 0, got <n>`                                                                  | Fix the value in your configuration file                                                          |
-| ``@stayingupwind/adapter: this Next.js has no `instrumentationClientInject`, which arrived in 16.3; …``                                                                                                                  | A host that injects client instrumentation needs Next.js 16.3 or later. Upgrade `next`            |
+| Message                                                                                                                                                                                                                  | Cause and fix                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@stayingupwind/adapter: distDir must not be the project directory or an ancestor of it: <dir>`                                                                                                                          | A `distDir` may be outside the project directory, but may not contain it. Name a directory of its own                                                                                                                                                                          |
+| `@stayingupwind/adapter: distDir must not be public/ or inside it, where every file is served: the build's server code and its keys would be public. …`                                                                  | Every file in `public/` is served. Set `distDir` to a directory outside it, and delete what an earlier build wrote there                                                                                                                                                       |
+| ``@stayingupwind/adapter: <file> is private output of `next build`, which holds the build's keys, and would be served. …``                                                                                               | `public/` holds the output of an earlier build, or a link into one. Delete it from `public/`                                                                                                                                                                                   |
+| `@stayingupwind/adapter: the application reads <file>, which the app Function carries a module of its own under; rename the file`                                                                                        | A file your app reads has the same path as a module the Function itself carries. Rename your file                                                                                                                                                                              |
+| `@stayingupwind/adapter: the <kind> Function carries a module named <a> and another under it, <a>/<b>; workerd cannot mount a module as the directory of another`                                                        | :badge[Next release]{tone="next"} A package the build leaves out of the server chunks (one in `serverExternalPackages` or on Next.js's own list, for example) is imported by two paths, one inside the other, such as `pkg/core` and `pkg/core/deep`. Import it by one of them |
+| `@stayingupwind/adapter: the Function would carry <link> and <link>/index.mjs as one module, <link>/index.mjs`                                                                                                           | :badge[Next release]{tone="next"} Such a package is imported both whole (`pkg`) and by its own `pkg/index.mjs`. Import it one way                                                                                                                                              |
+| `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`                                                                                                                                | `NEXT_DEPLOYMENT_ID` is set to something else. Unset it, and the adapter makes one                                                                                                                                                                                             |
+| `@stayingupwind/adapter: <option> names <file>, which is not there to bundle into the Function`                                                                                                                          | `cacheHandler` or a `cacheHandlers` entry names a file that does not exist. Fix the path                                                                                                                                                                                       |
+| A cache handler written as an ES module that uses top-level `await` is refused by the bundler                                                                                                                            | The Function's bundle is CommonJS. Move the `await` into a function                                                                                                                                                                                                            |
+| ``@stayingupwind/adapter: `workflow` <version> runs workflows on `node:vm`, which workerd does not implement; 5.0.0 is the first release with an engine that runs there (QuickJS). Upgrade `workflow` and build again.`` | Upgrade the Workflow SDK to 5.x or later                                                                                                                                                                                                                                       |
+| ``@stayingupwind/adapter: this build carries the Workflow SDK's routes, but `workflow` cannot be resolved from <project>``                                                                                               | Install `workflow` in the project                                                                                                                                                                                                                                              |
+| `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got <n>`, `functions.split.maxCodeMiB must be more than 0, got <n>`                                                                  | Fix the value in your configuration file                                                                                                                                                                                                                                       |
+| ``@stayingupwind/adapter: this Next.js has no `instrumentationClientInject`, which arrived in 16.3; …``                                                                                                                  | A host that injects client instrumentation needs Next.js 16.3 or later. Upgrade `next`                                                                                                                                                                                         |
+| `upwind: local storage on Bun requires a single prerender worker. Set experimental.cpus to 1 and experimental.memoryBasedWorkersCount to false in your Next.js adapter.`                                                 | Under Bun, a build with local storage prerenders in one worker, and an adapter of your own asked Next.js for more. Set the two options there                                                                                                                                   |
+| `upwind: could not confirm release of local storage by the previous Bun prerender worker.`                                                                                                                               | Under Bun, the worker that held the local storage ended without saying it had closed it, so the next one was not started on the same storage. Build again                                                                                                                      |
 
 ### Warnings that do not fail the build
 
 The adapter says what it does differently, and these lines are worth reading once. None stops the build.
 
-| Warning                                                                                                                                                   | What it means                                                                                                                                                                   |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.`                                              | Every local build says this. A host sets `NEXT_DEPLOYMENT_ID`; you do not need to                                                                                               |
-| `@stayingupwind/adapter: Next.js <version> is older than <floor>, the first release with the newest Next.js security fixes that this adapter knows of. …` | Upgrade `next` and build again. The deployment runs the Next.js you installed                                                                                                   |
-| `@stayingupwind/adapter: on the deprecated edge runtime: <routes>. …`                                                                                     | Those routes run on the edge runtime, and a page among them is answered in full, with no shell served ahead                                                                     |
-| `@stayingupwind/adapter: Next.js <version> does not classify its prerenders, which Next.js 16.3 is the first to do. …`                                    | On Next.js 16.2, `/_next/static/immutable/*` is off. Upgrade to 16.3 or later to have it                                                                                        |
-| `@stayingupwind/adapter: this build configures its own cache handler: <handler>.`                                                                         | Your `cacheHandler` or `cacheHandlers` is bundled into the Function and runs in each isolate. See [Caching](/docs/concepts/caching)                                             |
-| `@stayingupwind/adapter: this build has the project's local storage in it, so its pages are rendered in one process. …`                                   | `upwind build` published local storage, so prerendering runs in one process unless you set `experimental.cpus` yourself                                                         |
-| `@stayingupwind/adapter: <file> asks for functions.split, which this host does not offer: every route stays in one Function`                              | Splitting is the host's to offer. The build still works, in one Function                                                                                                        |
-| `@stayingupwind/adapter: this build uses the Workflow SDK (<package>), and the host named no World for it …`                                              | Workflow runs need a World to keep their state in: one the host names, or one your instrumentation hook sets with `setWorld()`. Without either, every run fails where it starts |
+| Warning                                                                                                                                                                                            | What it means                                                                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_…. Assets will not carry a deployment id.`                                                                                       | Every local build says this. A host sets `NEXT_DEPLOYMENT_ID`; you do not need to                                                                                                                                                                         |
+| `@stayingupwind/adapter: Next.js <version> is older than <floor>, the first release with the newest Next.js security fixes that this adapter knows of. …`                                          | Upgrade `next` and build again. The deployment runs the Next.js you installed                                                                                                                                                                             |
+| `@stayingupwind/adapter: on the deprecated edge runtime: <routes>. …`                                                                                                                              | Those routes run on the edge runtime, and a page among them is answered in full, with no shell served ahead                                                                                                                                               |
+| `@stayingupwind/adapter: Next.js <version> does not classify its prerenders, which Next.js 16.3 is the first to do. …`                                                                             | On Next.js 16.2, `/_next/static/immutable/*` is off. Upgrade to 16.3 or later to have it                                                                                                                                                                  |
+| `@stayingupwind/adapter: this build configures its own cache handler: <handler>.`                                                                                                                  | Your `cacheHandler` or `cacheHandlers` is bundled into the Function and runs in each isolate. See [Caching](/docs/concepts/caching)                                                                                                                       |
+| `@stayingupwind/adapter: this build has the project's local storage in it, so its pages are rendered in one process. …`                                                                            | `upwind build` published local storage, so prerendering runs in one process unless you set `experimental.cpus` yourself. Under [Bun](/docs/resources/common-questions#does-it-work-with-bun) it always runs in one, whatever you set, and no line says so |
+| `@stayingupwind/adapter: <file> asks for functions.split, but this host has no size-based split budgets`                                                                                           | Splitting by size is the host's to offer. The build still works, in one Function                                                                                                                                                                          |
+| `@stayingupwind/adapter: Next.js <version> was told this deployment serves the agents htmlLimitedBots names a prerender (supportsHtmlLimitedBotPrerenders), and still bypasses <path> for them. …` | The bots in `htmlLimitedBots` get partially prerendered pages from the Function instead of the edge. Pages are still served to them                                                                                                                       |
+| `@stayingupwind/adapter: this build uses the Workflow SDK (<package>), and the host named no World for it …`                                                                                       | Workflow runs need a World to keep their state in: one the host names, or one your instrumentation hook sets with `setWorld()`. Without either, every run fails where it starts                                                                           |
 
 A build that worked ends with a line like `@stayingupwind/adapter: wrote .arkor/bundle.json (<n> prerenders, <n> static files, <n> blobs)`.
 
@@ -427,31 +476,29 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 | `node:vm.<name> cannot run on workerd, which evaluates no code at run time; the Workflow SDK's workflows run on its QuickJS engine (WORKFLOW_VM=quickjs)` | Something reached `node:vm` in a Function. Under the Workflow SDK, its QuickJS engine is the one that runs on Workers                                                                                  |
 | A page or route answers `500` in the deployment but not under `upwind dev`                                                                                | Read the Function's logs on your host. Code that relies on a writable disk, a long-lived process, or native modules works in development and not in a Function. See [Runtimes](/docs/develop/runtimes) |
 
-## Commands from the next release :badge[Next release]{tone="next"}
+## Preview, deploy and start
 
-On 0.4.0, every one of these fails before it starts:
+On 0.4.0, `upwind preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start` fail before they start, because that release has none of them:
 
 ```text nocopy
 upwind: unknown command `deploy`; the commands are `dev` and `build`
 ```
 
-**Cause.** `upwind preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start` are on `main`, not in 0.4.0. **Fix.** Wait for the next release, or [try `main`](/docs/resources/release-status#try-main-before-the-release). On `main`, the unknown-command message lists all eight commands.
+Upgrade every Upwind package to the current release (0.7.0). Messages these commands print:
 
-Messages these commands print on `main`:
-
-| Message                                                                                                                   | Cause and fix                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ``upwind: .arkor/bundle.json is not in <directory>; build the project first, with `upwind build` ``                       | `upwind preview` serves a build and makes none. Build first                                                                                                                 |
-| `upwind: something answers on port <port> already; serve on another with --port`                                          | `upwind preview` does not move to another port. Pass `--port`                                                                                                               |
-| `upwind: a deploy reaches the account with CLOUDFLARE_API_TOKEN, which is not set`                                        | Set `CLOUDFLARE_API_TOKEN`. `rollback` and `destroy` say the same in their own words                                                                                        |
-| ``upwind: --prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first`` | `--prebuilt` deploys an earlier `--build-only`, and there is none. Build first, or drop `--prebuilt`                                                                        |
-| ``.arkor/bundle.json is not in <directory>; build first (`upwind deploy --build-only`), or deploy without --prebuilt``    | `--prebuilt` deploys an earlier `--build-only`. Build first, or drop `--prebuilt`                                                                                           |
-| `--prebuilt deploys a build and --build-only stops before deploying; give one`                                            | Pass one of the two                                                                                                                                                         |
-| `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`                 | Pass one of the two                                                                                                                                                         |
-| `--keep takes a whole number from 0 to <max>, and was given <value>`                                                      | Fix the value                                                                                                                                                               |
-| `--to takes a deployment's id, dpl_ and 21 more, and was given <value>`                                                   | Pass a deployment id from `upwind deployments`                                                                                                                              |
-| ``no native artifact was found; run `upwind build --target=node` first``                                                  | `upwind start` serves a Node.js build. Build one                                                                                                                            |
-| ``a native Node artifact is started with `upwind start`, not uploaded as Workers``                                        | `upwind deploy` deploys Workers builds, and `UPWIND_BUILD_TARGET=node` in its environment asked for a native one. Unset it; run a `--target=node` build with `upwind start` |
+| Message                                                                                                                       | Cause and fix                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ``upwind: .arkor/bundle.json is not in <directory>; build the project first, with `upwind build` ``                           | `upwind preview` serves a build and makes none. Build first                                                                                                                                                                                                                                                                                                                                                                          |
+| `upwind: something answers on port <port> already; serve on another with --port`                                              | `upwind preview` does not move to another port. Pass `--port`                                                                                                                                                                                                                                                                                                                                                                        |
+| `CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it`                                       | One of the reasons `upwind deploy` lists after `upwind: the deploy stopped before building`. Set `CLOUDFLARE_API_TOKEN`; `upwind deploy --dry-run` shows the plan without it. `deployments`, `rollback` and `destroy` say the same in their own words. :badge[Next release]{tone="next"} A `cf` or `wrangler` login does as well, and the message starts `CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used` |
+| ``upwind: --prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first — …`` | `--prebuilt` deploys an earlier `--build-only`, and there is none. Build first, or drop `--prebuilt`                                                                                                                                                                                                                                                                                                                                 |
+| ``.arkor/bundle.json is not in <directory>; build first (`upwind deploy --build-only`), or deploy without --prebuilt``        | `--prebuilt` deploys an earlier `--build-only`. Build first, or drop `--prebuilt`                                                                                                                                                                                                                                                                                                                                                    |
+| `--prebuilt deploys a build and --build-only stops before deploying; give one`                                                | Pass one of the two                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`                     | Pass one of the two                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `--keep takes a whole number from 0 to <max>, and was given <value>`                                                          | Fix the value                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `--to takes a deployment's id, dpl_ and 21 more, and was given <value>`                                                       | Pass a deployment id from `upwind deployments`                                                                                                                                                                                                                                                                                                                                                                                       |
+| ``no native artifact was found; run `upwind build --target=node` first``                                                      | `upwind start` serves a Node.js build. Build one                                                                                                                                                                                                                                                                                                                                                                                     |
+| ``a native Node artifact is started with `upwind start`, not uploaded as Workers``                                            | `upwind deploy` deploys Workers builds, and `UPWIND_BUILD_TARGET=node` in its environment asked for a native one. Unset it; run a `--target=node` build with `upwind start`                                                                                                                                                                                                                                                          |
 
 See [Preview](/docs/deploy/preview), [Deploy to Cloudflare](/docs/deploy/cloudflare) and [Node.js](/docs/deploy/node).
 
@@ -460,10 +507,18 @@ See [Preview](/docs/deploy/preview), [Deploy to Cloudflare](/docs/deploy/cloudfl
 [Open an issue](https://github.com/arkorlab/upwind/issues/new). Include:
 
 - the output of `upwind --version` and the versions of `next` and every `@stayingupwind/*` package;
-- the command you ran and its complete output, including every `upwind:` and `@stayingupwind/adapter:` line;
+- the command you ran and its complete output, including every `upwind:` and `@stayingupwind/adapter:` line, and the summary `upwind` ends a failure with, where it prints one;
 - what your app uses that might matter: the router, `runtime = 'edge'` routes, a custom cache handler, a monorepo, a package manager other than pnpm.
 
-A build the project has never seen is the most useful thing you can send. Report security problems privately, as [Contributing](/docs/resources/contributing#report-a-security-issue) describes.
+`preview`, `inspect`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end a failure with a summary you can paste as it is:
+
+```text nocopy
+upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
+  upwind 0.7.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  next: upwind deploy --dry-run
+```
+
+A build the project has never seen is the most useful thing you can send. Report security problems privately, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes.
 
 ## Related
 

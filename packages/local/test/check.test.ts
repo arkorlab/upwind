@@ -56,7 +56,7 @@ import { scanPreloadLinks } from '@stayingupwind/host/preloads';
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { type CheckResult, checkStack } from '../src/check.ts';
+import { type CheckProgress, type CheckResult, checkStack } from '../src/check.ts';
 import { jarOf, NO_COOKIE_CHANGES } from '../src/cookie-jar.ts';
 import { documentAnswerAt } from '../src/document-adoption.ts';
 import { expectationOf, fileFailure, fileHeadFailure } from '../src/file-expectations.ts';
@@ -2321,7 +2321,27 @@ describe('what the check makes of the middleware', () => {
         { source: '/api/:path*', sourceRegex: '^/api(?:/(.*))?$' },
       ]);
       const original = JSON.stringify({ bundle: stack.bundle, manifest: stack.manifest });
-      const whole = await checkStack(stack);
+      const told: CheckProgress[] = [];
+      const whole = await checkStack(stack, {
+        progress: (progress) => {
+          told.push(progress);
+        },
+      });
+      const last = told.at(-1);
+
+      // Each part in turn, and the counts as they stood when each request was judged.
+      expect([...new Set(told.map((progress) => progress.phase))]).toStrictEqual([
+        'rules',
+        'routes',
+        'files',
+        'functions',
+      ]);
+      expect([last?.checked, last?.failed, last?.skipped]).toStrictEqual([
+        whole.checked,
+        whole.failures.length,
+        whole.skipped.length,
+      ]);
+
       const shares = await Promise.all(
         [1, 2, 3, 4].map((index) => checkStack(stack, { shard: { index, total: 4 } })),
       );
@@ -14551,6 +14571,39 @@ describe('what the check makes of the middleware', () => {
       expect(chrome?.cookie).toBe('seen=1');
       expect(safari?.['user-agent']).toContain('iPhone');
       expect(safari?.cookie).toBeUndefined();
+    });
+
+    it('expects the middleware Link alone on a stored part with a configured Link', async () => {
+      const configured = '</old.js>; rel=preload; as=script';
+      const middleware = '</new.js>; rel=preload; as=script';
+      const part = {
+        sourceRegex: '^/$',
+        has: [{ type: 'header' as const, key: 'rsc', value: '1' }],
+      };
+      const routes = [await routeOf('/', FRONT, { segments: { '/_tree': 'tree bytes' } })];
+      const stack = withMiddleware(
+        stackOf(
+          routes,
+          {},
+          {
+            headerRules: [{ ...part, headers: { link: configured } }],
+          },
+        ),
+        [part],
+      );
+      answers.set('/', documentAnswer(FRONT, 'mw=miss;route=/'));
+      decidedForSegment.set('/|/_tree', { 'x-middleware-next': '1', link: middleware });
+      const tree = segmentBehindMiddleware('tree bytes');
+      const withLink = (link: string): void => {
+        partAnswers.set('/|/_tree', { ...tree, headers: { ...tree.headers, link } });
+      };
+      withLink(middleware);
+      const valid = await checkStack(stack);
+      withLink(`${middleware}, ${configured}`);
+      const stale = await checkStack(stack);
+
+      expect(valid.failures).toStrictEqual([]);
+      expect(stale.failures[0]?.reason).toContain(`not the ${middleware} the application set`);
     });
 
     it('carries what the application set on it, behind the middleware where it covers the page', async () => {

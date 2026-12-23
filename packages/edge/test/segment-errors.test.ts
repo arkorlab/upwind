@@ -1,4 +1,5 @@
 import { sha256Hex } from '@stayingupwind/core/artifact';
+import { kvGenerationKey } from '@stayingupwind/core/cache';
 import { EDGE_DEBUG_HEADER, EDGE_VALIDATED_HEADER } from '@stayingupwind/core/request';
 import { encodeUtf8 } from '@stayingupwind/core/util';
 import { DEFAULT_DELIVERY_POLICY, type ShellRead } from '@stayingupwind/host/delivery';
@@ -8,12 +9,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { handleSegment, type RouterPart, type SegmentInput } from '../src/handlers/segment.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
+import { rememberTieredRevision } from '../src/memory/tiered-revisions.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import type { EdgeContext } from '../src/strategies/context.ts';
 
 const BODY = encodeUtf8('the stored router part');
 const CSP = "default-src 'none'";
 const ORIGIN = 'https://reader.example';
+const CONFIGURED_LINK = '</configured.js>; rel=preload; as=script';
+const MIDDLEWARE_LINK = '</middleware.js>; rel=preload; as=script';
 const HOP_FIELDS = [
   'connection',
   'keep-alive',
@@ -92,6 +96,7 @@ async function inputFor(kind: RouterPart = 'segment') {
       headers: {
         'access-control-allow-origin': ORIGIN,
         'content-security-policy': CSP,
+        link: CONFIGURED_LINK,
         'content-type': 'text/configured',
         'content-encoding': 'gzip',
         'content-length': '123',
@@ -111,6 +116,7 @@ async function inputFor(kind: RouterPart = 'segment') {
       requestHeaders: request.headers,
       responseHeaders: new Headers({
         'x-middleware-added': 'kept',
+        link: MIDDLEWARE_LINK,
         'set-cookie': 'middleware=1; Domain=.example.test; Path=/',
         'surrogate-control': 'max-age=600',
         'content-type': 'text/middleware',
@@ -195,6 +201,7 @@ describe.each(['segment', 'payload', 'data'] as const)('a failed stored %s', (ki
       expect.soft(response.headers.get('access-control-allow-origin')).toBe(ORIGIN);
       expect.soft(response.headers.get('x-route')).toBe('kept');
       expect.soft(response.headers.get('x-middleware-added')).toBe('kept');
+      expect.soft(response.headers.get('link')).toBe(MIDDLEWARE_LINK);
       expect
         .soft(response.headers.getSetCookie())
         .toStrictEqual(['configured=1; Path=/', 'middleware=1; Path=/']);
@@ -256,6 +263,7 @@ describe('configured transport fields on router parts', () => {
       expect(response.status).toBe(200);
       expect(HOP_FIELDS.filter((name) => response.headers.has(name))).toStrictEqual([]);
       expect(response.headers.has('x-internal')).toBe(false);
+      expect(response.headers.get('link')).toBe(CONFIGURED_LINK);
       expect(response.headers.getSetCookie()).toStrictEqual([]);
       expect({
         policy: response.headers.get('content-security-policy'),
@@ -288,6 +296,7 @@ describe('configured transport fields on router parts', () => {
       expect(response.status).toBe(200);
       expect(HOP_FIELDS.filter((name) => response.headers.has(name))).toStrictEqual([]);
       expect(response.headers.get('x-internal')).toBe('middleware-only');
+      expect(response.headers.get('link')).toBe(MIDDLEWARE_LINK);
       expect(response.headers.getSetCookie()).toStrictEqual(['middleware=1; Path=/']);
       expect(response.headers.get('cache-control')).toBe('private, max-age=0, must-revalidate');
       await expect(response.text()).resolves.toBe('the stored router part');
@@ -353,6 +362,23 @@ describe('the ownership of a segment delivery', () => {
       expect(metric).not.toHaveBeenCalled();
     },
   );
+
+  it('hands off an already selected record superseded during its artifact read', async () => {
+    const { input, metric, getShell } = await inputFor();
+    const key = { scopeId: 'scope', entryId: 'entry', revision: 6 };
+    const { memory, now } = input.edge.runtime;
+    getShell.mockImplementationOnce(() => {
+      rememberTieredRevision(memory, kvGenerationKey(key.scopeId, key.entryId), 7, now);
+      return Promise.resolve({ bytes: BODY, source: 'kv', latencyMs: 0 });
+    });
+    const fresh = new Response('current application part');
+    const fallback = vi.fn(() => Promise.resolve(fresh));
+    const response = await handleSegment({ ...input, selectedRecord: { key, fallback } });
+
+    expect(response).toBe(fresh);
+    expect(fallback).toHaveBeenCalledExactlyOnceWith(1);
+    expect(metric).not.toHaveBeenCalled();
+  });
 
   it('keeps a successful delivery and its read count', async () => {
     const { input, metric, getShell } = await inputFor();

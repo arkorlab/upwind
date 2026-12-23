@@ -11,7 +11,7 @@ import type { RollbackOptions } from './args.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
 import type { AccountScope, ScriptSubdomain } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
-import type { CloudflareCredentials } from './credentials.ts';
+import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
 import { type CronTable, holdCrons, rollbackCronSecret, rollbackCrons } from './crons.ts';
 import { narrowReach, report, siteOf } from './deploy-run.ts';
 import { uploadEdgeVersion } from './edge-version.ts';
@@ -500,14 +500,17 @@ export async function runRollback(
 ): Promise<number> {
   if (credentials === undefined) {
     console.error(
-      'upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN, which is not set',
+      `upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and ${NO_CREDENTIALS}`,
     );
     return 1;
   }
   const settings = await readDeploySettings(options.projectDir);
   const names = projectNames(settings.project);
   const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
-  const accountScope = { client, accountId: await resolveAccount(client, credentials.accountId) };
+  const accountScope = {
+    client,
+    accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
+  };
   return withProjectLock(
     accountScope,
     names,

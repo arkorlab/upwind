@@ -65,8 +65,18 @@ on:
         required: false
         default: false
         type: boolean
+      recover-070:
+        description: Recover the npm packages for the already published v0.7.0 release.
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
+
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
 
 jobs:
   verify:
@@ -98,12 +108,33 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: bash .github/scripts/verify-release.sh
 
+      # The immutable GitHub release went live before npm. Limit this exception to
+      # the signed tag verified above, and check it again after environment approval.
+      - name: Check the original v0.7.0 release for npm recovery
+        if: ${{ inputs.recover-070 }}
+        env:
+          TAG: ${{ inputs.tag }}
+          TAG_OBJECT: ${{ steps.release.outputs.tag-object }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: &check-recovery-070 |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = arkorlab/upwind
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$TAG" = v0.7.0
+          test "$TAG_OBJECT" = 13cbd847dc76b84ced80347ac1fb808675187db6
+          test "$(git rev-parse HEAD)" = 11850aa213938765ccc506500aa3a363705efc5f
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.7.0" |
+            jq -e '.id == 489767120 and .tag_name == "v0.7.0" and .draft == false and
+                   .immutable == true and .published_at != null' >/dev/null
+
       # Asked here, where nothing has been published yet, and asked again in the draft job, which is
       # the one that has to tell a draft from a published release. A tag whose release has already
       # been told about is not a tag to release: immutability means there is nothing to add to it, and
       # finding that out before npm rather than after is the difference between a refused release and
       # a published one with nowhere to say so.
       - name: Nothing has published a release for this tag
+        if: ${{ !inputs.recover-070 }}
         env:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -230,7 +261,10 @@ jobs:
   build:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # What `ci.yaml` spreads over three lint and eight test jobs runs here in sequence: the lint
+    # partitions alone take about ten minutes and the suites about as long again, on top of the
+    # install, build and type-check. Twenty minutes no longer held it.
+    timeout-minutes: 60
     # Everything that runs this repository's code and its dependencies' — the install, the build,
     # every check, the packing — runs here, and this job holds no `id-token`: whatever a dependency
     # was made to do, it cannot publish anything, and the tarballs it leaves are checked by the job
@@ -286,7 +320,21 @@ jobs:
       # pull request does is a release that can publish what a pull request would have stopped.
       - run: pnpm build
       - run: pnpm typecheck
-      - run: pnpm lint
+      # In `ci.yaml`'s three partitions, and not as one `pnpm lint`: type-aware linting of the whole
+      # tree in one process outgrew an 8 GB heap, and the 0.5.0 release died here of it, ten minutes
+      # in, with nothing published. The two prefixes and the complementary scan cover every target.
+      - run: pnpm exec eslint packages/adapter packages/runtime --max-warnings 0
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: pnpm exec eslint packages/cache packages/local --max-warnings 0
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: >-
+          pnpm lint
+          --ignore-pattern 'packages/adapter/**'
+          --ignore-pattern 'packages/runtime/**'
+          --ignore-pattern 'packages/cache/**'
+          --ignore-pattern 'packages/local/**'
         env:
           NODE_OPTIONS: --max-old-space-size=8192
       - run: pnpm format
@@ -497,11 +545,20 @@ jobs:
           fi
           printf '%s\n' "${packed}"
 
+      - name: Recheck the original v0.7.0 release before publishing to npm
+        if: ${{ inputs.recover-070 }}
+        env:
+          TAG: ${{ inputs.tag }}
+          TAG_OBJECT: ${{ needs.verify.outputs.tag-object }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: *check-recovery-070
+
       # Asked in `verify` too, and asked again here on purpose. `verify` runs before the environment
       # gate above, and an approval can wait hours; what it was asked about can change while it waits,
       # if somebody tired of waiting makes the release by hand. This is the last step before the one
       # thing here that cannot be undone, which is where the answer has to still be true.
       - name: Still nothing has published a release for this tag
+        if: ${{ !inputs.recover-070 }}
         env:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -667,7 +724,7 @@ jobs:
 
   draft:
     needs: [verify, provenance]
-    if: ${{ !inputs.dry-run }}
+    if: ${{ !inputs.dry-run && !inputs.recover-070 }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

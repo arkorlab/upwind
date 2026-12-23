@@ -5,7 +5,9 @@ import path from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-/* eslint-disable sonarjs/no-os-command-from-path -- integration fixtures run the installed Git, GPG, and Bash using only private temporary files. */
+import { REVIEWED } from '../src/reviewed.ts';
+
+/* eslint-disable sonarjs/no-os-command-from-path -- integration fixtures run the installed Git, GPG, OpenSSH, and Bash using only private temporary files. */
 
 /** `count` different projects of a host, as `ADAPTER_TEST_PROJECT_IDS` lists them. */
 function projects(count: number): string[] {
@@ -53,6 +55,7 @@ function lanes(targets: readonly string[], nodes: readonly string[], total: numb
 describe('workflow security', () => {
   const repository = path.resolve(import.meta.dirname, '../../..');
   const script = path.join(repository, '.github/scripts/verify-release.sh');
+  const sshPolicy = '.github/release-signers.ssh';
   const dirs: string[] = [];
   // GPG agent socket names must fit the Unix socket path limit, including on macOS.
   const tempRoot = process.platform === 'win32' ? os.tmpdir() : '/tmp';
@@ -105,7 +108,14 @@ describe('workflow security', () => {
     rmSync(keys, { recursive: true, force: true });
   });
 
-  function fixture(): { work: string; trusted: string } {
+  function sshSigner() {
+    const key = path.join(temporary(), 'signing-key');
+    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
+    const publicKey = readFileSync(`${key}.pub`, 'utf8');
+    return { format: 'ssh', key, policy: `release namespaces="git" ${publicKey}` };
+  }
+
+  function fixture(allowedSigners = ''): { work: string; trusted: string } {
     const base = temporary();
     const remote = path.join(base, 'remote.git');
     const work = path.join(base, 'work');
@@ -122,13 +132,21 @@ describe('workflow security', () => {
       env: { ...process.env, GNUPGHOME: keys },
     });
     writeFileSync(path.join(work, '.github/release-signers.asc'), policy);
+    writeFileSync(path.join(work, sshPolicy), allowedSigners);
     git(work, 'add', '.');
     git(work, 'commit', '-m', 'trusted policy');
     git(work, 'push', 'origin', 'main');
     return { work, trusted: git(work, 'rev-parse', 'HEAD') };
   }
-  function tag(work: string, name: string, signer: string, message = 'test release'): void {
-    git(work, '-c', 'gpg.format=openpgp', 'tag', '-s', '-u', signer, '-m', message, name);
+  function tag(
+    work: string,
+    name: string,
+    signer: string | ReturnType<typeof sshSigner>,
+    message = 'test release',
+  ): void {
+    const { format, key } =
+      typeof signer === 'string' ? { format: 'openpgp', key: signer } : signer;
+    git(work, '-c', `gpg.format=${format}`, 'tag', '-s', '-u', key, '-m', message, name);
     git(work, 'push', 'origin', `refs/tags/${name}`);
   }
   function verify(work: string, name: string) {
@@ -164,7 +182,53 @@ describe('workflow security', () => {
       expect(git(work, 'rev-parse', 'HEAD')).not.toBe(git(work, 'rev-parse', 'refs/heads/v1.0.0'));
     });
 
-    it('refuses a valid signature from an untrusted key', () => {
+    it('accepts an SSH tag once main approves the signer and checks out the original commit', () => {
+      const signer = sshSigner();
+      const { work, trusted } = fixture();
+      tag(work, 'v1.0.5', signer);
+      const object = git(work, 'rev-parse', 'refs/tags/v1.0.5');
+      writeFileSync(path.join(work, sshPolicy), signer.policy);
+      git(work, 'commit', '-am', 'approve SSH signer');
+
+      const result = verify(work, 'v1.0.5');
+
+      expect(result.status).toBe(0);
+      expect(readFileSync(result.output, 'utf8')).toBe(`commit=${trusted}\ntag-object=${object}\n`);
+      expect(git(work, 'rev-parse', 'HEAD')).toBe(trusted);
+    });
+
+    it('refuses an SSH signer removed on main even if the tag and local Git still trust it', () => {
+      const signer = sshSigner();
+      const { work } = fixture(signer.policy);
+      tag(work, 'v1.0.6', signer);
+      writeFileSync(path.join(work, sshPolicy), sshSigner().policy);
+      git(work, 'commit', '-am', 'rotate SSH signer');
+      const current = git(work, 'rev-parse', 'HEAD');
+      const local = path.join(temporary(), 'allowed_signers');
+      writeFileSync(local, signer.policy);
+      git(work, 'config', 'gpg.ssh.allowedSignersFile', local);
+
+      const result = verify(work, 'v1.0.6');
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('release tag signature is not trusted');
+      expect(existsSync(result.output)).toBe(false);
+      expect(git(work, 'rev-parse', 'HEAD')).toBe(current);
+    });
+
+    it('refuses an unsigned annotated tag', () => {
+      const { work } = fixture();
+      git(work, 'tag', '-a', 'v1.0.7', '-m', 'unsigned');
+      git(work, 'push', 'origin', 'refs/tags/v1.0.7');
+
+      const result = verify(work, 'v1.0.7');
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('release tag signature is not trusted');
+      expect(existsSync(result.output)).toBe(false);
+    });
+
+    it('refuses a valid OpenPGP signature from an untrusted key', () => {
       const { work } = fixture();
       tag(work, 'v1.0.1', keyNames[1] ?? '');
 
@@ -394,6 +458,15 @@ describe('workflow security', () => {
     },
   );
 
+  it('defaults a dispatch to the release the nights run, which the reviewed cases read', () => {
+    const nightly = workflowSetting('NIGHTLY_NEXTJS_REF');
+
+    expect(deployTestsWorkflow()).toContain(
+      `        default: '${nightly}'\n        type: string\n`,
+    );
+    expect(REVIEWED.some(({ next }) => `v${next.version}` === nightly)).toBe(true);
+  });
+
   it('runs what the supported release skips in deploy mode on both local targets, on its own schedule', () => {
     const result = plan('ignored', {
       EVENT: 'schedule',
@@ -424,13 +497,6 @@ describe('workflow security', () => {
     expect(result.status).toBe(0);
     expect(output).toContain(`total=${workflowSetting('SKIPPED_SHARDS')}\n`);
     expect(output).toContain('population=skipped\n');
-  });
-
-  it('takes the deploy manifest’s suites on a pull request, whatever was asked', () => {
-    const result = plan('ignored', { EVENT: 'pull_request', POPULATION: 'skipped' });
-
-    expect(result.status).toBe(0);
-    expect(readFileSync(result.output, 'utf8')).toContain('population=upstream\n');
   });
 
   it.each(['everything', 'skipped\nmatrix={}'])(
@@ -485,20 +551,17 @@ describe('workflow security', () => {
     expect(output).toContain('population=skipped\n');
   });
 
-  it('runs node alone under Node.js 24 over the whole manifest on a pull request', () => {
-    const result = plan('ignored', {
-      EVENT: 'pull_request',
-      TARGET: 'host',
-      TESTS: 'ignored',
-      NODE: '26',
-      ONLY: '9',
-    });
-    const matrix = { include: lanes(['node'], ['24'], 64) };
-    const output = readFileSync(result.output, 'utf8');
+  it('starts on a schedule or a dispatch alone, and never for a pull request', () => {
+    const workflow = deployTestsWorkflow();
+    const triggers = workflow.slice(
+      workflow.indexOf('\non:\n'),
+      workflow.indexOf('\npermissions:'),
+    );
 
-    expect(result.status).toBe(0);
-    expect(output).toContain(`matrix=${JSON.stringify(matrix)}\n`);
-    expect(output).toContain(`nextjs=${workflowSetting('NIGHTLY_NEXTJS_REF')}\n`);
+    expect([...triggers.matchAll(/^ {2}(\w+):/gmu)].map(([, name]) => name)).toStrictEqual([
+      'schedule',
+      'workflow_dispatch',
+    ]);
   });
 
   it('runs a dispatch under the Node.js versions it names', () => {
@@ -672,6 +735,57 @@ describe('workflow security', () => {
     expect(readFileSync(result.output, 'utf8')).toContain(
       `total=${String(most)}\nparallel=${String(most)}\nconcurrency=1\n`,
     );
+  });
+
+  /** What the deploy hook tells a build for `target` of the host's limit, handed `limit`. */
+  function limitTold(target: string, limit: string): string {
+    const hook = readFileSync(
+      path.join(repository, 'tools/deploy-tests/scripts/e2e-deploy.sh'),
+      'utf8',
+    );
+    const start = hook.indexOf('case "$target" in\n  host)\n');
+    const end = hook.indexOf('\nesac\n', start);
+    if (start === -1 || end === -1) {
+      throw new Error('the deploy hook tells a build nothing by target');
+    }
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        `set -euo pipefail\n${hook.slice(start, end)}\nesac\nprintf '%s' "\${UPWIND_FUNCTION_LIMIT_BYTES-unset}"`,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env['PATH'],
+          target,
+          cache: 'hosted',
+          adapter_dir: repository,
+          ADAPTER_TEST_FUNCTION_LIMIT_BYTES: limit,
+        },
+      },
+    );
+    if (result.status !== 0 || result.stderr !== '') {
+      throw new Error(`the deploy hook failed for ${target}: ${result.stderr}`);
+    }
+    return result.stdout;
+  }
+
+  it('tells a host’s builds the most the host takes a Worker at, and the runner’s nothing', () => {
+    const limit = workflowSetting('HOST_FUNCTION_LIMIT_BYTES');
+    const workflow = deployTestsWorkflow();
+    const suite = workflow.slice(workflow.indexOf('      - name: Run the suite\n'));
+    const step = suite.slice(0, suite.indexOf('\n      - name: ', 1));
+
+    // 60 MiB: the host refused a Worker of 62.4 MiB, which the platform's 64 MiB let a build make.
+    expect(Number(limit)).toBe(60 * 1024 * 1024);
+    expect(step).toMatch(
+      /^ {10}ADAPTER_TEST_FUNCTION_LIMIT_BYTES: \$\{\{ matrix\.target == 'host' && env\.HOST_FUNCTION_LIMIT_BYTES \|\| '' \}\}$/mu,
+    );
+    expect(limitTold('host', limit)).toBe(limit);
+    expect(limitTold('host', '')).toBe('unset');
+    expect(limitTold('cloudflare', limit)).toBe('unset');
+    expect(limitTold('node', limit)).toBe('unset');
   });
 
   it('pins every downstream release checkout to the verification output', () => {

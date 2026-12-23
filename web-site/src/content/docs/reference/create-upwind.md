@@ -3,7 +3,7 @@ title: create-upwind
 description: Every option of `create-upwind`, the rules for the directory name, how the package manager is chosen, and exactly what it writes, prints and exits with.
 ---
 
-`create-upwind` creates a new Next.js application that is already wired to Upwind. It writes the application, installs its dependencies, writes `AGENTS.md` for coding agents, and makes a first git commit. This page covers every argument and option, each file it writes, and every way it can fail. For a walkthrough, see [Quick start](/docs/get-started/quick-start).
+`create-upwind` creates a new Next.js application that is already wired to Upwind. It writes the application, starts a Git repository, installs the dependencies, writes `AGENTS.md` for coding agents, and makes a first commit. This page covers every argument and option, each file it writes, and every way it can fail. For a walkthrough, see [Quick start](/docs/get-started/quick-start).
 
 ## Running it
 
@@ -12,32 +12,41 @@ description: Every option of `create-upwind`, the rules for the directory name, 
 Each form runs the `create-upwind` package's `create-upwind` binary. The package manager you run it with is the one it installs with, unless you pass a `--use-*` option.
 
 ```console nocopy
-create-upwind [directory] [--skip-install] [--no-git] [--no-agents-md] [--use-npm | --use-pnpm | --use-yarn | --use-bun]
+create-upwind [directory] [--skip-install] [--no-git] [--no-agents-md] [--no-telemetry] [--use-npm | --use-pnpm | --use-yarn | --use-bun]
 ```
 
-| Requirement | Value                                                   |
-| ----------- | ------------------------------------------------------- |
-| Node.js     | `>=24` (`engines.node`)                                 |
-| Network     | Only for the install step. `--skip-install` needs none. |
-| git         | Optional. Without it, no first commit is made.          |
+| Requirement | Value                                                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js     | `>=24` (`engines.node`)                                                                                                             |
+| Network     | For the install step, unless you pass `--skip-install`, and for the [anonymous usage data](#telemetry) it sends unless that is off. |
+| git         | Optional. Without it, no repository is made.                                                                                        |
 
 ## Arguments and options
 
-| Argument or option               | Type    | Default                                     | Release | Description                                                                |
-| -------------------------------- | ------- | ------------------------------------------- | ------- | -------------------------------------------------------------------------- |
-| `directory`                      | path    | asked for; `my-upwind-app` if it cannot ask | 0.4.0   | Where to write the application. Its last segment becomes the package name. |
-| `--skip-install`                 | boolean | off                                         | 0.4.0   | Write the application and install nothing.                                 |
-| `--git` / `--no-git`             | boolean | `--git`                                     | 0.4.0   | Make (or skip) the first commit.                                           |
-| `--agents-md` / `--no-agents-md` | boolean | `--agents-md`                               | 0.4.0   | Write (or skip) `AGENTS.md`.                                               |
-| `--use-npm`                      | boolean | —                                           | 0.4.0   | Install with npm, and print npm commands.                                  |
-| `--use-pnpm`                     | boolean | —                                           | 0.4.0   | Install with pnpm.                                                         |
-| `--use-yarn`                     | boolean | —                                           | 0.4.0   | Install with Yarn.                                                         |
-| `--use-bun`                      | boolean | —                                           | 0.4.0   | Install with Bun.                                                          |
-| `-v`, `--version`                | boolean | —                                           | 0.4.0   | Print `create-upwind`'s version, or `unknown`, and exit `0`.               |
-| `-h`, `--help`                   | boolean | —                                           | 0.4.0   | Print the usage text and exit `0`.                                         |
-| `--`                             | —       | —                                           | 0.4.0   | Ends the options. Everything after it is the directory, even `--help`.     |
+| Argument or option               | Type    | Default                                     | Description                                                                |
+| -------------------------------- | ------- | ------------------------------------------- | -------------------------------------------------------------------------- |
+| `directory`                      | path    | asked for; `my-upwind-app` if it cannot ask | Where to write the application. Its last segment becomes the package name. |
+| `--skip-install`                 | boolean | off                                         | Write the application and install nothing.                                 |
+| `--git` / `--no-git`             | boolean | `--git`                                     | Start a Git repository and make its first commit, or make neither.         |
+| `--agents-md` / `--no-agents-md` | boolean | `--agents-md`                               | Write (or skip) `AGENTS.md`.                                               |
+| `--telemetry` / `--no-telemetry` | boolean | `--telemetry`                               | Send [anonymous usage data](#telemetry) from this run, or none.            |
+| `--use-npm`                      | boolean | —                                           | Install with npm, and print npm commands.                                  |
+| `--use-pnpm`                     | boolean | —                                           | Install with pnpm.                                                         |
+| `--use-yarn`                     | boolean | —                                           | Install with Yarn.                                                         |
+| `--use-bun`                      | boolean | —                                           | Install with Bun.                                                          |
+| `-v`, `--version`                | boolean | —                                           | Print `create-upwind`'s version, or `unknown`, and exit `0`.               |
+| `-h`, `--help`                   | boolean | —                                           | Print the help and exit `0`.                                               |
+| `--help-all`                     | boolean | —                                           | Print the help with every option, and exit `0`.                            |
+| `--`                             | —       | —                                           | Ends the options. Everything after it is the directory, even `--help`.     |
 
 The parser accepts `--no-<option>` for every boolean, so `--no-git` and `--no-agents-md` are the forms you use. Options are strict: an unknown option is an error.
+
+The help is laid out as `upwind`'s is: what it does, its usage, examples, then the options in groups, `--git` and `--no-git` shown once as `--[no-]git` with its default. `--help` leaves out `--[no-]agents-md` and the options every run takes; `--help-all` shows them. Neither sends telemetry or writes anything. An option it does not take is answered with that option's name and where the help is, not with the whole help again, and never with a value given with it:
+
+```console nocopy
+create-upwind: it does not take --foo
+Run `create-upwind --help` for its examples and options.
+```
 
 | Error                                                   | Cause                              |
 | ------------------------------------------------------- | ---------------------------------- |
@@ -53,6 +62,8 @@ Where should the application go? (my-upwind-app)
 ```
 
 An empty answer or Ctrl-D accepts `my-upwind-app`. If stdin is not a terminal (in CI, or when piped), it uses `my-upwind-app` without asking.
+
+:badge[Next release]{tone="next"} Ctrl-C cancels: it prints `create-upwind: Cancelled.`, writes nothing and exits `1`. 0.7.0 takes Ctrl-C as an empty answer, and creates the application in `my-upwind-app`.
 
 ## Name rules
 
@@ -89,6 +100,23 @@ The package manager decides three things:
 
 npm and Bun run scripts with `run` (`npm run dev`); pnpm and Yarn use the bare name (`pnpm dev`). With npm, arguments to a script follow `--` (`npm run preview -- --check`).
 
+### pnpm's build scripts
+
+With pnpm, and outside an existing pnpm workspace, it writes a `pnpm-workspace.yaml` beside `package.json`:
+
+```yaml title="pnpm-workspace.yaml"
+packages: []
+allowBuilds:
+  esbuild: true
+  workerd: false
+```
+
+pnpm 11 and later refuse to finish an install while a dependency's build script has been neither allowed nor refused (`ERR_PNPM_IGNORED_BUILDS`). This answers the two that every app installs through `upwind`: esbuild's script runs, and workerd's does not, since Miniflare finds its binary without it. Nothing else is allowed, and pnpm's own settings and yours still apply. `packages: []` keeps the directory one project, which pnpm 9 needs before it reads the rest. npm, Yarn and Bun get no such file.
+
+Inside an existing pnpm workspace it writes nothing, because the workspace's settings govern the install. If that install fails, the error says to add `esbuild: true` and `workerd: false` to the workspace's `allowBuilds`. If a pnpm install fails outside a workspace, the error says to answer each package pnpm names under `allowBuilds`.
+
+`create-upwind` 0.6.0 and earlier did not write this file. An application one of them made needs it on pnpm 11 and later: see [Troubleshooting](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds).
+
 ## What it writes
 
 ### Template files
@@ -96,12 +124,12 @@ npm and Bun run scripts with `run` (`npm run dev`); pnpm and Yarn use the bare n
 | File                 | What it is                                                                                                                 |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `app/layout.tsx`     | Root layout. Metadata title `upwind app`, description `A Next.js application, run by upwind.`; imports `globals.css`.      |
-| `app/page.tsx`       | A home page that links to `/__upwind`.                                                                                     |
+| `app/page.tsx`       | A home page that links to `/__upwind` under `upwind dev`, and to the documentation in a build.                             |
 | `app/globals.css`    | `@import "tailwindcss";`                                                                                                   |
 | `next.config.ts`     | Sets `adapterPath` to `@stayingupwind/adapter`, resolved from the project, so a plain `next build` builds the same bundle. |
 | `postcss.config.mjs` | The `@tailwindcss/postcss` plugin.                                                                                         |
 | `tsconfig.json`      | Next.js's TypeScript settings with the `@/*` path alias.                                                                   |
-| `README.md`          | How to run and build the app (and, on `main`, preview it), with its commands rewritten for your package manager.           |
+| `README.md`          | How to run, build and preview the app, with its commands rewritten for your package manager.                               |
 | `.gitignore`         | Shipped as `gitignore` and renamed when it is written.                                                                     |
 
 The `next.config.ts` it writes:
@@ -118,11 +146,11 @@ const config: NextConfig = {
 export default config;
 ```
 
-The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`, `/.arkor/` (the deployment bundle), `/.upwind/` (local storage and the development auth key), `.env*`, `*.pem`, debug logs, `*.tsbuildinfo` and `next-env.d.ts`. On `main` it also ignores `route.upwind-rust.js`, the Next.js route entries Upwind's adapter generates from `route.rs` files.
+The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`, `/.arkor/` (the deployment bundle), `/.upwind/` (local storage and the development auth key), `.env*`, `*.pem`, debug logs, `*.tsbuildinfo` and `next-env.d.ts`. It also ignores `route.upwind-rust.js`, the Next.js route entries Upwind's adapter generates from `route.rs` files.
 
 ### `package.json`
 
-```json title="package.json (main)"
+```json title="package.json"
 {
   "name": "my-app",
   "version": "0.1.0",
@@ -133,38 +161,30 @@ The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`,
     "preview": "upwind preview"
   },
   "dependencies": {
-    "next": "^16.5.1",
+    "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.4.0",
+    "@stayingupwind/adapter": "^0.7.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.4.0"
+    "upwind": "^0.7.0"
   }
 }
 ```
 
 `upwind` and `@stayingupwind/adapter` get `^` followed by `create-upwind`'s own version, so all three always come from one release. If `create-upwind` cannot read its own version, both are `latest`.
 
-| Field                         | 0.4.0       | `main` (next release) |
-| ----------------------------- | ----------- | --------------------- |
-| `scripts.preview`             | not written | `upwind preview`      |
-| `dependencies.next`           | `^16.4.2`   | `^16.5.1`             |
-| `devDependencies.@types/node` | `^24.13.4`  | `^24.19.2`            |
-| `devDependencies.typescript`  | `^5.9.3`    | `^6.0.3`              |
-| Everything else               | same        | same                  |
-
 There is no `start` script. See [the FAQ](/docs/resources/faq#why-is-there-no-start-script).
 
 ### `AGENTS.md`
 
-Unless you pass `--no-agents-md`, it writes `AGENTS.md` with Next.js's own agent-rules block, the same text `create-next-app` writes. After installing, it asks the Next.js that was installed to write its own version, through `next/dist/server/lib/generate-agent-files.js`. On `main`, that also writes the upgrade-reminder block that Next.js 16.5 adds. If the installed Next.js cannot be reached, as with Yarn Plug'n'Play, it keeps its own copy and says so (on `main`; 0.4.0 ends the second line with "The first `upwind dev` a coding agent runs" and prints "brings it up to date." on a third):
+Unless you pass `--no-agents-md`, it writes `AGENTS.md` with Next.js's own agent-rules block, the same text `create-next-app` writes. After installing, it asks the Next.js that was installed to write its own version, through `next/dist/server/lib/generate-agent-files.js`. That also writes the upgrade-reminder block that Next.js 16.5 adds. If the installed Next.js cannot be reached, as with Yarn Plug'n'Play, it keeps its own copy and says so:
 
 ```console nocopy
 AGENTS.md holds create-upwind's own copy of Next.js's agent rules: this project's
@@ -184,24 +204,44 @@ See [Use with coding agents](/docs/get-started/agents).
 
    It prints `Creating <name> in <absolute path>`, copies the template, rewrites the README's commands for your package manager, writes `package.json`, and writes `AGENTS.md`.
 
-3. Install
+3. Start the Git repository
+
+   With `--git` (the default) it runs `git init -b main` (`git init` and `git symbolic-ref HEAD refs/heads/main` on a git older than 2.28). It skips this when the target already has a `.git` or is inside a git work tree, and leaves that repository as it is. It removes `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the other variables that would point git at another repository from git's environment.
+
+4. Install
 
    It runs `<pm> install` in the new directory with output shown, unless you passed `--skip-install`. Then it refreshes `AGENTS.md` from the installed Next.js.
 
-4. Make the first commit
+5. Make the first commit
 
-   With `--git` (the default) it runs `git init -b main`, `git add -A` and `git commit -m "Initial commit from create-upwind"`. It skips this when the target already has a `.git` or is inside a git work tree. A failure is never fatal: the half-made `.git` is removed, and the closing `Created …` line leaves out `with a first commit`.
+   It runs `git add -A` and `git commit -m "Initial commit from create-upwind"`, so the lockfile is in the first commit. With `--skip-install` it commits the written files.
 
-5. Print the next steps
+6. Print the result and the next steps
 
-   It prints what to run next.
+   It says what became of the repository and of its first commit, each on its own, with the reason and the commands to finish where either was not made.
 :::
+
+**The repository is never removed.** A failure of the install, `git add` or `git commit` leaves it in place. Git failures are never fatal. create-upwind never changes git's configuration (global or the repository's), adds no remote and pushes nothing.
+
+| Git outcome                       | What it prints                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Repository and first commit       | `Git: a new repository on main, with a first commit.`                                                                |
+| `--no-git`                        | `Git: no repository was made (--no-git).`                                                                            |
+| The target has a `.git`           | `Git: the directory already has a .git, which was left as it is.`                                                    |
+| The target is inside a repository | `Git: the directory is inside a repository, which was left as it is.`                                                |
+| git cannot be run                 | `Git: no repository was made: git could not be run.` and the `git init -b main && git add -A && git commit …` to run |
+| `git init` failed                 | ``Git: no repository was made: `git init` failed.`` and the same commands                                            |
+| git has no name and email         | `Git: a new repository on main, with no commit yet: git has no name and email to commit as.` and how to set them     |
+| `git add` or `git commit` failed  | ``Git: a new repository on main, with no commit yet: `git commit` failed.`` and the command to commit                |
 
 ## What it prints at the end
 
 ```console nocopy
-Created my-app with a first commit.
+Created my-app.
 
+Git: a new repository on main, with a first commit.
+
+Next:
   cd my-app
   pnpm dev
 
@@ -209,24 +249,27 @@ Created my-app with a first commit.
 upwind itself. `pnpm build` writes the deployment bundle under .arkor/.
 ```
 
-- `with a first commit` appears only if the commit was made.
 - The `cd` line is left out when the app is in the current directory. A path that a shell would split is quoted, and a path starting with `-` is written as `./-…`.
-- On Windows, `main` prints `# PowerShell` and `Set-Location -LiteralPath '<path>'` instead of `cd`. The 0.4.0 release prints `cd`, with the path in double quotes where it needs quoting.
+- On Windows, it prints `# PowerShell` and `Set-Location -LiteralPath '<path>'` instead of `cd`.
 - With `--skip-install`, a `<pm> install` line comes before the dev command.
-
-With the 0.4.0 packages, the `dev` script this prints stops at start; see [Release status](/docs/resources/release-status#upwind-dev-stops-at-start-in-040) for the workaround.
 
 ## Exit codes and failures
 
-| Exit | When                                                                                                                            |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The application was created, or `--help`/`--version`.                                                                           |
-| `1`  | An option was malformed (`create-upwind: <message>` and the usage text), or any later step failed (`create-upwind: <message>`). |
+| Exit | When                                                                                                                                                                                         |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The application was created, or `--help`, `--help-all` or `--version`.                                                                                                                       |
+| `1`  | An option was malformed (`create-upwind: <message>` and where the help is), or any later step failed (`create-upwind: <message>`). :badge[Next release]{tone="next"} Ctrl-C at the question. |
 
-Install failures leave the written application in place:
+An install failure is not reported as success. The run prints, on stderr, that the application was written but the install did not finish, what became of the repository (started, with no commit yet), and the commands that finish it: `<pm> install`, then `git add -A && git commit -m "Initial commit from create-upwind"`, then the dev command. It then prints the error and exits `1`.
+
+Install failures leave the written application, and the repository, in place:
 
 - ``create-upwind: `pnpm` could not be run; it may not be installed. The application is written; run `pnpm install` in it once you know why.``
 - ``create-upwind: `pnpm install` failed. The application is written; run `pnpm install` in it once you know why.``
+
+## Telemetry
+
+`create-upwind` reports [anonymous usage data](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md), such as the names of the options it was given, how long the install took, whether it succeeded, and the operating system and Node.js version. It never sends the directory's name or path. The first run on a machine that sends anything says so once, on stderr. `--no-telemetry` turns it off for one run. `UPWIND_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` and [`upwind telemetry disable`](/docs/reference/cli#upwind-telemetry) turn it off for `upwind` too, and `--telemetry` does not turn it back on where one of them did.
 
 ## Examples
 
@@ -239,17 +282,7 @@ npm create upwind@latest my-app -- --use-bun
 
 ```
 
-## Release and main
-
-| Behaviour                                                        | 0.4.0                            | `main` (next release)                |
-| ---------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
-| `preview` script and its README section                          | no                               | yes                                  |
-| Versions of `next`, `@types/node`, `typescript`                  | `^16.4.2`, `^24.13.4`, `^5.9.3`  | `^16.5.1`, `^24.19.2`, `^6.0.3`      |
-| `.gitignore` entry for Rust route entries                        | no                               | yes                                  |
-| Next step on Windows                                             | `cd`, double-quoted where needed | `Set-Location -LiteralPath '<path>'` |
-| `AGENTS.md` refresh writes Next.js 16.5's upgrade-reminder block | no                               | yes                                  |
-
-Options, name rules, detection and exit codes are the same in both. Source: [`packages/create-upwind/src`](https://github.com/arkorlab/upwind/blob/main/packages/create-upwind/src/create.ts).
+Source: [`packages/create-upwind/src`](https://github.com/arkorlab/upwind/blob/main/packages/create-upwind/src/create.ts).
 
 ## Related
 

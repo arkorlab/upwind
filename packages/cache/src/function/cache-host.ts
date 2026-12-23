@@ -31,6 +31,7 @@ import {
   type CommitOutput,
   type CommitRequest,
   type CurrentSummary,
+  type DataReach,
   type DataRead,
   type DataReadRequest,
   type DataWriteRequest,
@@ -515,8 +516,8 @@ class GatewayHost implements CacheHost {
     return await this.#records?.find(entryId, than);
   }
 
-  readArtifact(artifactId: string): Promise<Uint8Array | undefined> {
-    return this.#gateway.readArtifact(artifactId);
+  readArtifact(artifactId: string, reach?: DataReach): Promise<Uint8Array | undefined> {
+    return this.#gateway.readArtifact(artifactId, reach);
   }
 
   /** The value KV answers with, or where it has none, the data center's copy of one written. */
@@ -534,12 +535,20 @@ class GatewayHost implements CacheHost {
    * read nowhere here but from the authority, and each isolate here would compute it again — and
    * differently. An answer that comes after the runtime stopped waiting is kept all the same. A
    * copy the runtime then finds no better than stale — written here before an invalidation it knows
-   * of — it asks past (`laterIfAny`), and the authority answers that.
+   * of — it asks past (`laterIfAny`), and the authority answers that. Asked no further than the data
+   * center (`reach`), the copy is the whole of the answer, and the authority is not asked.
    */
-  async getNewerData(request: DataReadRequest, than: number): Promise<DataRead | undefined> {
+  async getNewerData(
+    request: DataReadRequest,
+    than: number,
+    reach?: DataReach,
+  ): Promise<DataRead | undefined> {
     const copy = await this.#copies?.find(request);
     if (copy !== undefined && copy.dependencyRevision > than) {
       return copy;
+    }
+    if (reach === 'data-center') {
+      return undefined;
     }
     const later = currentLaterThan(this.#gateway, request, than);
     const copies = this.#copies;

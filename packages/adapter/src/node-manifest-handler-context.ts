@@ -13,6 +13,7 @@ import {
 import {
   NODE_MANIFEST_HANDLER_MODULE,
   NODE_MANIFEST_HANDLER_PROFILES,
+  nodeManifestHandlerProfileRelease,
   type NodeManifestHandlerProfile,
 } from './node-manifest-handler-catalog.ts';
 import { compareNodeManifestHandlerGraphs } from './node-manifest-handler-graph.ts';
@@ -187,7 +188,8 @@ function current(context: NodeManifestHandlerContext): State {
 
 /**
  * The pinned sources of each static profile that applies to the release the package at `nextRoot`
- * is: a reference compiled with another release's handler never applies to it. A release that no
+ * is: one compiled with that release, pinning its handler bytes. A reference compiled with another
+ * release never applies, even where that release publishes the same handler. A release that no
  * reference applies to is refused by name.
  */
 async function releasePins(
@@ -201,14 +203,17 @@ async function releasePins(
     const producers = profile.sources.filter(
       (pin) => pin.relative === NODE_MANIFEST_HANDLER_MODULE,
     );
+    const compiledWith = nodeManifestHandlerProfileRelease(profile);
     if (
+      compiledWith === undefined ||
       ![1].includes(profile.version) ||
       !['getHandler'].includes(profile.exportName) ||
       profile.declaredExport.length === 0 ||
       producers.every((pin) => !isReleaseSource(NODE_MANIFEST_HANDLER_MODULE, pin.sha256))
     )
       return refuse('unqualified static profile producer');
-    if (producers.every((pin) => pin.sha256 !== handler)) continue;
+    if (compiledWith !== release.version || producers.every((pin) => pin.sha256 !== handler))
+      continue;
     const files: NodeManifestHandlerFile[] = [];
     for (const pin of profile.sources)
       files.push(await checkedNodeManifestHandlerPin(nextRoot, pin));

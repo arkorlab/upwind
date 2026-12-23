@@ -1,6 +1,6 @@
 {
   "name": "upwind",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "private": true,
   "description": "A Next.js deployment adapter and runtime with support for PPR and Cache Components.",
   "license": "MIT OR Apache-2.0",
@@ -32,7 +32,7 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --max-warnings 0 --fix",
     "test": "vitest run",
-    "typecheck": "pnpm -r typecheck && tsc --noEmit -p tsconfig.json",
+    "typecheck": "pnpm -r --no-sort typecheck && tsc --noEmit -p tsconfig.json",
     "check:ai": "node packages/upwind/scripts/check-ai.ts"
   },
   "devDependencies": {
@@ -61,7 +61,7 @@
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "26.13.1",
+      "version": "26.15.1",
       "onFail": "warn"
     }
   },

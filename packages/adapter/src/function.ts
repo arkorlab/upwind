@@ -14,13 +14,14 @@ import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
 import { appEntrySource } from './app-entry.ts';
-import { type BlobStore, contentTypeFor } from './blobs.ts';
+import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildPaths } from './build-paths.ts';
 import {
   auditTracedFiles,
   AuditError,
   auditNativePlacement,
   auditFunctionSize,
+  auditModuleNames,
   bundled,
   bundleDependencies,
   type BundleTrace,
@@ -31,6 +32,7 @@ import {
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { bundleEdge, type EdgeEntry } from './edge.ts';
+import { forbiddenInChunks } from './forbidden-code.ts';
 import { functionSize } from './function-size.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import type { KeptMaps } from './kept-maps.ts';
@@ -83,7 +85,6 @@ export const FUNCTION_COMPATIBILITY_FLAGS: readonly WorkerCompatibilityFlag[] = 
 
 const RUNTIME_MODULE = 'index.mjs';
 const RUNTIME_MANIFEST_MODULE = 'runtime.json';
-const BLOB_MODULE_PREFIX = 'blobs/';
 
 export interface EntryModule {
   /** Key the runtime asks for (`/[locale]`, `/api/auth/[...all]`, `/_middleware`). */
@@ -179,11 +180,6 @@ export function middlewareManifest<T extends Readonly<Record<keyof ManifestHead,
   return manifestHead(manifest);
 }
 
-/** Module name a blob is shipped under; the runtime reads it back at `/bundle/blobs/<sha256>`. */
-function blobModuleName(sha256: string): string {
-  return `${BLOB_MODULE_PREFIX}${sha256}`;
-}
-
 function runtimeEntry(): string {
   return fileURLToPath(import.meta.resolve('@stayingupwind/runtime/function'));
 }
@@ -191,7 +187,7 @@ function runtimeEntry(): string {
 /**
  * The app Function's code: Next.js's CommonJS output, bundled by Rolldown into one CommonJS module
  * with the patches applied as each file is loaded. Rolldown's output is 5% smaller than esbuild's
- * for the same graph and comes 40% sooner (see EXPERIMENTS.md, V-03); the runtime bundle is
+ * for the same graph and comes 40% sooner; the runtime bundle is
  * Rolldown's as well (`bundleRuntime`). Whitespace and syntax are minified, and the local names of
  * the CommonJS modules bundled from a package's own files, one module at a time
  * (`manglePackagesPlugin`); no function or class is renamed, and nothing of Turbopack's: the audit
@@ -237,6 +233,7 @@ async function bundleApp(
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
       dynamicLoads: dynamicLoadsInChunk(chunk),
+      forbidden: forbiddenInChunks([chunk]),
     },
     linked: sinks.linked,
     native: await native.retained(chunk),
@@ -296,6 +293,7 @@ async function writeAppBundle(
     // prerender's postponed state is read back by (`manglePackagesPlugin`, which renames what is
     // worth renaming one module at a time).
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
+    charset: 'ascii',
     comments: { legal: false },
     ...sourcemapOutput(carriesMaps(input.sourceMaps)),
   });
@@ -584,6 +582,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     entryTraces: input.entryTraces ?? [],
   });
   auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
+  auditModuleNames(name, modules, input.deferSizeAudit === true);
   return {
     spec: {
       mainModule: RUNTIME_MODULE,
