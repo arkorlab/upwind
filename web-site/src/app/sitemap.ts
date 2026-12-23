@@ -7,7 +7,7 @@ import { localeAlternates, localePath } from '@/lib/routes.ts';
 import { SITE_URL } from '@/lib/site.ts';
 
 /**
- * One page, twice: the English one and the Japanese one, each naming the other as its alternate.
+ * Every page, twice: the English one and the Japanese one, each naming the other as its alternate.
  *
  * `x-default` is the English URL rather than a third address, because that is what a reader who
  * matches neither language is served — the same answer the proxy gives a browser that asks for
