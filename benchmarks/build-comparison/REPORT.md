@@ -9,6 +9,10 @@ Ubuntu 24.04, x64, 4 logical CPUs (a virtual machine), 15.7 GiB of memory, Node.
   the run this report quotes, made with the harness as it is now.
 - [`results/2026-12-22-linux-x64-node24-run1`](results/2026-12-22-linux-x64-node24-run1/summary.md) —
   an earlier run of the same builds, kept to show how far two runs differ.
+- [`results/2026-12-23-linux-x64-node24-run3`](results/2026-12-23-linux-x64-node24-run3/summary.md) —
+  a third run, made a day later with Upwind packed from this repository after the findings below
+  were acted on. It is quoted only in [its own section](#a-third-run-upwind-from-this-repository);
+  everything else here is about the published release.
 
 Every number below is a median of five builds, with the two runs given as _run 1 / run 2_ where
 both are shown. Each of the 180 timed builds was served locally and probed after it was built; all
@@ -290,6 +294,101 @@ Peak memory moved by under 9%. So a difference in build time between two targets
 than roughly a quarter should not be read as a difference at all. The orderings this report states
 — Next.js, then vinext, then the two adapters — are far outside that; the order of the two adapters
 is not.
+
+## A third run: Upwind from this repository
+
+The first two runs measured `upwind@0.7.0` as published. Four of their findings were then acted on
+in this repository: the native audit that `sharp` sets off, the work the adapter repeats on every
+rebuild, the five shared Workers shipped as written, and the three seconds a revalidated shell took
+to show. A third run, on 2026-12-23, measured the result. Its Upwind is not a release: it is the
+four packages packed from commit `e90819d` (`node src/pack-workspace.ts`, then
+`node src/prepare.ts --upwind-tarballs`). The other three targets are the same installs as before,
+rerun as they were, so that the day's drift can be read off them.
+
+All 90 timed builds passed every stage, and Upwind passed the same checks on both fixtures as it
+did before.
+
+**Build time.** Medians of five; adapter work is the `adapter-handle-build-complete` span.
+
+| Fixture, scenario          | Adapter, 0.7.0 | Adapter, this repository | Total, 0.7.0 | Total, this repository | Next.js alone, run 2 / run 3 |
+| -------------------------- | -------------- | ------------------------ | ------------ | ---------------------- | ---------------------------- |
+| `core`, clean              | 7.84 s         | 1.91 s                   | 11.11 s      | 5.21 s                 | 3.24 s / 3.03 s              |
+| `core`, cached             | 7.55 s         | 1.61 s                   | 9.07 s       | 3.21 s                 | 1.05 s / 1.06 s              |
+| `core`, edit               | 6.82 s         | 1.77 s                   | 8.13 s       | 3.29 s                 | 0.89 s / 1.17 s              |
+| `cache-components`, clean  | 3.26 s         | 2.16 s                   | 6.31 s       | 6.12 s                 | 3.35 s / 3.69 s              |
+| `cache-components`, cached | 3.44 s         | 1.86 s                   | 5.18 s       | 3.58 s                 | 1.15 s / 1.29 s              |
+| `cache-components`, edit   | 3.68 s         | 1.87 s                   | 5.52 s       | 3.79 s                 | 1.09 s / 1.22 s              |
+
+On `core` the adapter's work fell to about a quarter and the whole build to less than half. On
+`cache-components` the adapter's work fell by a third to a half. The clean total there barely moved
+(6.31 s to 6.12 s) although its adapter span fell by 1.1 s: the framework part of that build
+measured 3.18 s in this run against 2.76 s in the last, on a day when plain Next.js measured 10%
+slower on the same fixture. That row is inside the noise; the others are far outside it.
+
+In this run a clean build of `core` took 3.03 s with plain Next.js, 5.21 s with Upwind, 5.92 s with
+vinext and 13.75 s with OpenNext, and a rebuild with one file changed 1.17 s, 3.29 s, 5.04 s and
+11.81 s. On the clean build Upwind and vinext are closer than the quarter this report asks for
+before it reads a difference; on the rebuilds they are not.
+
+**Memory.** Peak resident memory of a clean build of `core` went from 1364 MiB to 1012 MiB, and of
+`cache-components` from 1249 MiB to 1020 MiB. Parsing fewer megabytes is the likely reason; it was
+not measured on its own.
+
+**What would be uploaded.** The application's Function is unchanged, byte for byte in its code:
+4.17 MiB (1.34 MiB gzipped) for `core`. The five shared Workers went from 2.62 MiB (743.3 KiB
+gzipped) to 1.44 MiB (376.4 KiB), minified with every name kept. Together, `core` would upload
+5.61 MiB (1.71 MiB gzipped) where it uploaded 6.79 MiB (2.07 MiB).
+
+**Revalidation by tag.** After `revalidateTag(tag, 'max')` in a route handler, the probe asks for
+the page every 250 ms and records when the `"use cache"` entry in the prerendered shell is new.
+Fifteen measurements per run:
+
+|                         | Shell entry new after | On request |
+| ----------------------- | --------------------- | ---------- |
+| Next.js, all three runs | 0.27–0.30 s           | 2nd        |
+| Upwind 0.7.0, run 2     | 3.16–3.44 s           | 13th–14th  |
+| Upwind, this repository | 1.33–1.40 s           | 6th        |
+
+The edge is now told of a windowed invalidation on the response of the request that made it,
+where it used to hear of it from its own poll two seconds later. What is left is the 0.8 s the
+edge waits before it first reads what a regeneration published, which was left as it is: read
+sooner, it would read for nothing on every regeneration of a deployed page.
+
+**What was changed** is in the commits this run was packed from:
+
+1. A module is parsed for native loads only where its text carries a mark of one, the bundled
+   chunk only where its text does not already answer, and a chunk with no native binary in any
+   trace not at all. This is the audit described [above](#where-upwinds-adapter-time-goes).
+2. A module is parsed for uses of the loader the bundler could not follow only where its text
+   holds a `require` or an `import(` that is not one of the plain shapes.
+3. The two answers that depend on nothing but the text they are given (how a module of Next.js's
+   or React's is renamed, and whether the pinned mangler can be trusted with the runtime's bundle)
+   are kept under `.next/cache/upwind` from one build to the next.
+4. The five shared Workers are shipped minified.
+5. A Function's response names the tags its request invalidated with a window.
+6. `upwind preview` holds a request that arrives before the build is deployed to the stack,
+   instead of answering `404` and then remembering that answer for ten seconds.
+
+**What was looked at and not done.**
+
+- The Function's bundle itself is not cached between builds. It is the largest part of what is
+  left (2.1 s of the adapter's 2.5 s in one instrumented build, on a busy machine), and with
+  nothing changed it comes out byte for byte the same, so a cache would hit. But the bundle is
+  built from files read by more than a dozen plugins and the patches they apply, and an answer
+  kept from the build before is right only if every one of those files is known and unchanged.
+  The adapter cannot say today which they are, and a cache that guessed would sooner or later ship
+  an old Function as a new one.
+- `sharp`'s two declaration files (180,856 bytes) are still shipped in the `core` Function. The
+  adapter ships a traced declaration on purpose, for an application that runs TypeScript in its
+  Function, and nothing in a trace tells a declaration listed because a package's directory was
+  traced from one the application reads.
+
+**What this run does not show.** Everything in the next section applies to it as well. Beyond
+that: it measures a commit, not a release; it was made on another day than the run it is set
+against, and the unchanged targets moved by between −7% and +31% between the two (`core`, edit,
+Next.js: 0.89 s to 1.17 s), so a difference of that size here is not the change; and the builds
+where the kept answers apply are the ones that keep `.next/cache`, which a clean build, as this
+benchmark defines it, does not.
 
 ## What cannot be claimed
 
