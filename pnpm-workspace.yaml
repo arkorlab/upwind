@@ -145,8 +145,12 @@ overrides:
   'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
   # GHSA-37g9-w4hg-h9qr: Miniflare before 5.20261208 pins `ws` 8.21.0 exactly, and its unbounded
   # pong replies are a memory-exhaustion DoS. The catalog's Miniflare is past that; the one
-  # `@cloudflare/vitest-plugin` brings to the suites is not.
-  'ws@>=8.0.0 <8.23.1': 8.23.1
+  # `@cloudflare/vitest-plugin` brings to the suites is not. Four more denials of service are fixed
+  # since — GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr in 8.23.2, GHSA-8862-65x6-997w and
+  # GHSA-25qv-j4h4-x525 in 8.23.4 — and the catalog's pin alone moves none of the copies the suites
+  # reach another way: Miniflare pins 8.23.1 exactly, and Engine.IO and Socket.IO's adapter keep the
+  # one the lockfile already resolved.
+  'ws@>=8.0.0 <8.23.4': 8.23.4
   # GHSA-v775-f652-7rv6 and GHSA-c8pq-854x-25q2: Engine.IO's two DoS advisories, reached through
   # `socket.io`, which the SDK's suites run.
   'engine.io@<6.6.13': 6.6.13
