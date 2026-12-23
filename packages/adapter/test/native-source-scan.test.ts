@@ -54,9 +54,10 @@ const ACTED_ON: readonly (readonly [string, string])[] = [
   ],
   ['process as a module, likewise', String.raw`const host = require('proce\ss'); host[key]();`],
   ['a string carried over a line separator', "module.exports = require('./addon.no\\\u{2028}de');"],
+  // Far enough that a look back of a fixed length would begin inside the word, and read `turn`.
   [
     'a return far from what it returns',
-    `export const load = (k) => { return${' '.repeat(80)}process[k]; };`,
+    `export const load = (k) => { return${' '.repeat(60)}process[k]; };`,
   ],
   ['an identifier spelled with an escape', 'export const load = (k) => \\u0070rocess[k]();'],
   ['a string carried over a line', "module.exports = require('./addon.no\\\nde');"],

@@ -60,10 +60,12 @@ const REPORTED: readonly (readonly [string, string])[] = [
   ['the loader as a value under its own name', 'module.exports = { require: require };'],
   ['the loader counted up under typeof', 'module.exports = typeof require++;'],
   ['the loader counted down under typeof', 'module.exports = typeof require--;'],
+  // Far enough that a look back of a fixed length would begin inside the word, and read `turn`.
   [
     'the loader far from what returns it',
-    `module.exports = function () { return${' '.repeat(80)}require; };`,
+    `module.exports = function () { return${' '.repeat(60)}require; };`,
   ],
+  ['a deferred import of a computed name', 'export const load = () => import.defer(name);'],
   ['the loader spelled with an escape', String.raw`module.exports = \u0072equire(name);`],
 ];
 
