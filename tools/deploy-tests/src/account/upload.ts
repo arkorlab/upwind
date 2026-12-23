@@ -163,10 +163,6 @@ function checkBindings(metadata: Fields, own: OwnResources, preview: boolean): v
       checkReach(type, binding, own);
     }
   }
-  const kept = itemsOf(metadata['keep_bindings'], 'keep_bindings');
-  if (preview && kept.length > 0) {
-    throw new RefusedUploadError('a preview may not keep bindings');
-  }
 }
 
 /** One migration's steps: Durable Object classes of the Worker's own, and none taken from another. */
@@ -190,7 +186,7 @@ export interface UploadRules {
   readonly preview: boolean;
 }
 
-/** An upload's metadata, checked; what is refused is thrown. */
+/** An upload's metadata, checked, as it is to be sent; what is refused is thrown. */
 export function checkMetadata(value: unknown, rules: UploadRules): Fields {
   const what = 'the metadata';
   const metadata = fieldsOf(value, what);
@@ -220,6 +216,12 @@ export function checkMetadata(value: unknown, rules: UploadRules): Fields {
   }
   if (metadata['assets'] !== undefined && metadata['assets'] !== null) {
     only(fieldsOf(metadata['assets'], 'assets'), ['jwt', 'config'], 'assets');
+  }
+  if (rules.preview) {
+    // The variables and secrets of whichever Worker has the preview's name. wrangler asks to keep
+    // them in every preview it makes, whoever started it, so this is left out rather than refused.
+    const asked = Object.entries(metadata).filter(([name]) => name !== 'keep_bindings');
+    return Object.fromEntries(asked);
   }
   return metadata;
 }

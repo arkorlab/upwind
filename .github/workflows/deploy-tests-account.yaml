@@ -11,7 +11,7 @@ name: Deploy tests on Cloudflare
 #
 # **What the token can do, and who holds it.** Deploying a Worker takes a token that can write every
 # Worker of the account, and each application is somebody else's code, installed and built here. So no
-# job runs that code beside the token. `preflight`, `sweep` and `cleanup` run this repository's own
+# job runs that code beside the token. `sweep`, `preflight` and `cleanup` run this repository's own
 # code alone, on Node.js alone, with nothing installed. In `suite` the token is one process's, under
 # a user of its own, and everything that is not this repository's runs as another
 # (`tools/deploy-tests/scripts/account-job.sh`); a step checks that before any application is built.
@@ -108,42 +108,14 @@ jobs:
           PARALLEL: ${{ inputs.parallel }}
         run: node tools/deploy-tests/src/account/write-plan.ts
 
-  # Whether a run can be made at all, before twenty minutes of building Next.js in every job: that the
-  # settings are there, that the token may write what a deployment writes, that the domain reaches a
-  # Worker, and that the account has room.
-  preflight:
+  # What a run of a day ago or more left, where its own clean-up was cut off. Before anything asks
+  # whether the account has room, since that may be what fills it. Something of it that stays is a
+  # warning: it is not in this run's way.
+  sweep:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Its secrets and its branch rule, without a deployment of this repository's for every job.
-    environment:
-      name: cloudflare-suite
-      deployment: false
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: tools/deploy-tests
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.24.0
-      - name: Look at the account, and deploy to it once
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DEPLOY_TESTS_DOMAIN: ${{ vars.DEPLOY_TESTS_DOMAIN }}
-          RUN_ID: ${{ github.run_id }}
-          API_BUDGET: ${{ needs.plan.outputs.budget }}
-        run: node tools/deploy-tests/src/account/job.ts preflight
-
-  # What a run of a day ago or more left, where its own clean-up was cut off. Something of it that
-  # stays is a warning: it is not in this run's way.
-  sweep:
-    needs: [plan, preflight]
-    runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Its secrets and its branch rule, without a deployment of this repository's for every job.
     environment:
       name: cloudflare-suite
       deployment: false
@@ -166,8 +138,37 @@ jobs:
           API_BUDGET: ${{ needs.plan.outputs.budget }}
         run: node tools/deploy-tests/src/account/job.ts sweep
 
-  suite:
+  # Whether a run can be made at all, before twenty minutes of building Next.js in every job: that the
+  # token may write what a deployment writes, that the domain reaches a Worker, and that the account
+  # has room.
+  preflight:
     needs: [plan, sweep]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: cloudflare-suite
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/deploy-tests
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - name: Look at the account, and deploy to it once
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_TESTS_DOMAIN: ${{ vars.DEPLOY_TESTS_DOMAIN }}
+          RUN_ID: ${{ github.run_id }}
+          API_BUDGET: ${{ needs.plan.outputs.budget }}
+        run: node tools/deploy-tests/src/account/job.ts preflight
+
+  suite:
+    needs: [plan, preflight]
     name: ${{ matrix.adapter }} ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
     runs-on: ubuntu-latest
     # Under the six hours a job is allowed, with time after the suite for the relay to delete what is
@@ -303,10 +304,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # What this run left where a shard was cut off before its relay could delete it; it fails where
-  # something of the run's is still there at the end.
+  # What this run left where a shard was cut off before its relay could delete it, or `preflight`; it
+  # fails where something of the run's is still there at the end.
   cleanup:
-    needs: [plan, sweep, suite]
+    needs: [plan, sweep, preflight, suite]
     if: ${{ always() && needs.sweep.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -333,8 +334,8 @@ jobs:
         run: node tools/deploy-tests/src/account/job.ts cleanup
 
   report:
-    needs: [plan, sweep, suite]
-    if: ${{ always() && needs.sweep.result == 'success' }}
+    needs: [plan, preflight, suite]
+    if: ${{ always() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -84,6 +84,11 @@ describe('the summary of a run', () => {
       `vinext 1: \`${B}\` left no result`,
     ],
     [
+      'a suite that left nothing after its application did not build',
+      [shard('vinext', [kept(A, 'passed')], { stopped: { [B]: 'build' } })],
+      `vinext 1: \`${B}\` left no result`,
+    ],
+    [
       'a relay that was cut off',
       [shard('vinext', [kept(A), kept(B)], { relay: undefined })],
       'vinext 1: the relay left no report',

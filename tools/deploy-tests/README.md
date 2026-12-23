@@ -386,8 +386,9 @@ protection rule, holds three settings:
   and upwind's edge and OpenNext's tag cache are built on it.
 - **The account**: a `workers.dev` subdomain, R2 turned on, and room for a hundred more Workers and routes.
 
-`preflight` looks at all of it first, and deploys one small Worker to see the domain reach it. It says
-which setting is wrong and stops there, before Next.js is built in any job.
+Two jobs look at all of it before Next.js is built in any other. `sweep` reads the settings, and deletes
+what a run of over a day ago left; `preflight` looks whether there is room, and deploys one small Worker to
+see the domain reach it. The run stops at whichever fails, which says what is wrong.
 
 ### Who holds the token
 
@@ -402,7 +403,8 @@ nothing that is not this repository's own ever runs beside the token:
 - The commands send their requests to the relay, with a token that is none. It asks Cloudflare for what a
   deployment is made of, on names it gave out itself, and refuses everything else
   (`src/account/policy.ts`). A Worker with a binding to anything but its own application's parts is
-  refused as it is uploaded (`src/account/upload.ts`).
+  refused as it is uploaded (`src/account/upload.ts`). The one that fills OpenNext's cache, which every
+  application's deployment runs under the same name, may bind any of the job's.
 - The jobs that look at the account and clean it up run this repository's code alone, on Node.js, with
   nothing installed.
 
@@ -419,7 +421,7 @@ the run made; `sweep`, before a run, what is over a day old. Nothing else on the
 Cloudflare refuses an account's every request for five minutes past
 [1,200 in five minutes](https://developers.cloudflare.com/fundamentals/api/reference/limits/). A run
 keeps to 600, cut evenly between the jobs that run at once, and waits as long as a `429` tells it to
-(`src/account/budget.ts`). Deploying and deleting one application took 54 requests with upwind, 18 with
+(`src/account/budget.ts`). Deploying and deleting one application took 54 requests with upwind, 21 with
 OpenNext and 16 with vinext, against an account held in memory.
 
 ### How to read its results
@@ -435,9 +437,9 @@ a message or an address, since anyone can read them.
 
 `pnpm check:deploy-tests-account` goes through a deployment without an account, on every pull request:
 `fixtures/next-minimal` is built and deployed by each adapter's command, through the relay, to an account
-held in memory, and taken down again. It does not show what only Cloudflare does — whether a token has the
-permissions it needs, a route takes effect, or OpenNext's cache reaches R2, which goes through a Worker of
-its own.
+held in memory, and taken down again. It does not show what only Cloudflare does: whether a token has the
+permissions it needs, whether a route takes effect in time, and whether the Worker that fills OpenNext's
+cache runs — here it is uploaded, and the account writes what would have been sent to it.
 
 ## What the numbers do and do not mean
 

@@ -115,6 +115,9 @@ async function build(appDir: string, deadline: number | undefined): Promise<{ bu
     depend(manifest, 'cf', cf);
   }
   writeManifest(appDir, manifest);
+  // Vite is started itself, and not by the application's `build`, which is `next build`: so what the
+  // application does ahead of that is done here.
+  await run('pnpm', ['run', '--if-present', 'prebuild'], options);
   await run('pnpm', ['exec', 'vite', 'build'], options);
   return { buildId: readFileSync(path.join(appDir, 'dist', 'server', 'BUILD_ID'), 'utf8').trim() };
 }

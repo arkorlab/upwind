@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
@@ -14,13 +14,6 @@ import { applicationEnv, run, type Variables } from './run.ts';
  */
 
 const ASSETS = path.join('.open-next', 'assets');
-/** What the build prerendered, which its deployment puts in the bucket first. */
-const CACHE = path.join('.open-next', 'cache');
-/**
- * Set by a check that has no account: the Worker OpenNext fills the bucket through is a remote
- * preview, which only Cloudflare can run.
- */
-export const EMPTY_CACHE_ENV = 'ADAPTER_TEST_EMPTY_CACHE';
 /** A date the Workers runtime has had for a while, so that a run a month from now is the same. */
 const COMPATIBILITY_DATE = '2026-12-01';
 
@@ -81,7 +74,8 @@ async function build(appDir: string, deadline: number | undefined): Promise<{ bu
   writeConfig(appDir, 'dt', []);
   const options = { cwd: appDir, env: applicationEnv(), deadline };
   await run('pnpm', ['install', '--no-frozen-lockfile', '--prod=false'], options);
-  // It runs the application's own `build` script, which is the one the harness wrote.
+  // It runs `pnpm build`: the script the harness wrote, and the application's own `prebuild` before
+  // it, which `applicationEnv` sees to.
   await run('pnpm', ['exec', 'opennextjs-cloudflare', 'build'], options);
   return { buildId: readFileSync(path.join(appDir, ASSETS, 'BUILD_ID'), 'utf8').trim() };
 }
@@ -92,9 +86,6 @@ async function deploy(deployment: Deployment): Promise<Deployed> {
   const marker = markerPath(name);
   mkdirSync(path.join(appDir, ASSETS, path.dirname(marker)), { recursive: true });
   writeFileSync(path.join(appDir, ASSETS, marker), name);
-  if (process.env[EMPTY_CACHE_ENV] === '1') {
-    rmSync(path.join(appDir, CACHE), { recursive: true, force: true });
-  }
   // Made ahead of it: it makes the bucket itself only where the build left something to put in it.
   await relay.createBucket(`${name}-cache`);
   await run('pnpm', ['exec', 'opennextjs-cloudflare', 'deploy'], {

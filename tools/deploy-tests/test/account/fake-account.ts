@@ -2,12 +2,13 @@ import { once } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buffer } from 'node:stream/consumers';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   type FakeCloudflare,
   fakeCloudflare,
 } from '../../../../packages/upwind/test/deploy/fake-cloudflare.ts';
-import { FAKE_URL_HEADER } from './fake-network.ts';
+import { FAKE_URL_HEADER, PREVIEW_HOST } from './fake-network.ts';
 
 /**
  * A Cloudflare account on this machine, for the checks that have no other: the API held in memory
@@ -27,6 +28,8 @@ const INNER_ACCOUNT = 'account-1';
 const API = '/client/v4';
 const API_URL = 'https://api.cloudflare.com/client/v4';
 const LOCK = /^upwind--(.+)--deploy-lock$/u;
+/** How long an entry of a cache waits for the Worker that is to write it. */
+const PREVIEW_MS = 60_000;
 
 function envelope(result: unknown): Response {
   return Response.json({ success: true, errors: [], messages: [], result });
@@ -70,12 +73,18 @@ const NOT_PASSED: ReadonlySet<string> = new Set(['connection', 'content-length',
 export class FakeAccount {
   readonly #assets = new Map<string, Assets>();
   readonly #server: http.Server;
+  /** The first remote preview, which the entries of a cache wait for. */
+  readonly #previewed = Promise.withResolvers<{ readonly bucket: string }>();
   cloudflare: FakeCloudflare = fakeCloudflare({ accountId: INNER_ACCOUNT });
   readonly routes = new Map<string, { readonly pattern: string; readonly script: string }>();
   /** The pattern of every route there ever was. */
   readonly routed: string[] = [];
   /** Every request to the API that came with another token than the account's. */
   readonly unauthorized: string[] = [];
+  /** The metadata of each Worker uploaded as a remote preview. */
+  readonly previews: unknown[] = [];
+  /** How many entries of a cache were written through one. */
+  populated = 0;
   /** Called with a project's name as `upwind deploy` first locks it; what makes its agent run. */
   onProject?: (name: string) => Promise<void>;
   /** Empties a bucket whose objects are not in `cloudflare`. */
@@ -111,7 +120,8 @@ export class FakeAccount {
         ? this.#api(request, url)
         : this.#site(request, new URL(elsewhere)));
     } catch (error) {
-      response = new Response(String(error), { status: 500 });
+      console.error('the account in memory:', error);
+      response = new Response('the account in memory failed', { status: 500 });
     }
     outgoing.writeHead(response.status, {
       'content-type': response.headers.get('content-type') ?? 'application/octet-stream',
@@ -137,6 +147,9 @@ export class FakeAccount {
       return refusal(404, 7003);
     }
     const rest = path.slice(own.length);
+    if (rest.endsWith('/edge-preview')) {
+      return this.#preview(request);
+    }
     return (await this.#beside(request, rest)) ?? this.#inner(request, rest, url.search);
   }
 
@@ -207,6 +220,35 @@ export class FakeAccount {
     return undefined;
   }
 
+  /** A Worker run without being deployed, which here is only ever the one that fills a bucket. */
+  async #preview(request: Request): Promise<Response> {
+    if (request.method === 'GET') {
+      return envelope({ token: 'session', exchange_url: `https://${PREVIEW_HOST}/exchange` });
+    }
+    const form = await request.formData();
+    const metadata = JSON.parse(await (form.get('metadata') as File).text()) as {
+      readonly bindings: readonly { readonly bucket_name?: string }[];
+    };
+    this.previews.push(metadata);
+    this.#previewed.resolve({ bucket: metadata.bindings[0]?.bucket_name ?? '' });
+    return envelope({ preview_token: 'preview' });
+  }
+
+  /** An entry sent to that Worker, written as it would be: once the Worker is there. */
+  async #populate(request: Request): Promise<Response> {
+    const late = sleep(PREVIEW_MS, undefined, { ref: false });
+    const preview = await Promise.race([this.#previewed.promise, late]);
+    const bucket = this.cloudflare.buckets.get(preview?.bucket ?? '');
+    if (bucket === undefined) {
+      return Response.json({ success: false, error: 'no Worker, or no bucket' }, { status: 400 });
+    }
+    const key = request.headers.get('x-opennext-cache-key') ?? '';
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    bucket.set(key, { bytes, contentType: 'application/octet-stream' });
+    this.populated += 1;
+    return Response.json({ success: true });
+  }
+
   async #empty(name: string): Promise<Response> {
     const bucket = this.cloudflare.buckets.get(name);
     if (bucket === undefined) {
@@ -261,6 +303,9 @@ export class FakeAccount {
 
   /** A site: a Worker by its name on `workers.dev`, or by the route of a hostname. */
   async #site(request: Request, asked: URL): Promise<Response> {
+    if (asked.hostname === PREVIEW_HOST) {
+      return this.#populate(request);
+    }
     const route = this.#routeOf(asked.hostname);
     if (route === undefined) {
       const body = request.method === 'GET' ? undefined : await request.arrayBuffer();

@@ -359,7 +359,7 @@ export class Policy {
           }
         : refuse('namespaces are only listed and made');
     }
-    const made = this.#ledger.all().find((app) => app.kv.has(id));
+    const made = this.ownerOfKv(id);
     return method === 'DELETE' && made !== undefined && rest.length === 1
       ? {
           ...this.#send(request, made, { as: 'none' }),
@@ -419,9 +419,9 @@ export class Policy {
     return this.#ledger.of(appOf(kind, name)?.name);
   }
 
-  /** Whether an application may bind a KV namespace: one the relay made for this job. */
-  ownsKv(id: string): boolean {
-    return this.#ledger.all().some((made) => made.kv.has(id));
+  /** The application of this job a KV namespace was made for. */
+  ownerOfKv(id: string): Made | undefined {
+    return this.#ledger.all().find((made) => made.kv.has(id));
   }
 
   /** What to do with a request to the account's part of the API. */

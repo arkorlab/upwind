@@ -202,6 +202,24 @@ describe('the relay, and the jobs that hold the token', () => {
     expect(account.cloudflare.scripts.size).toBe(0);
   });
 
+  it("refuses a Worker bound to another application's stores, and lets a preview fill any", async () => {
+    const client = relayClient(bench.url);
+    const { name } = await client.claim();
+    const { name: other } = await client.claim();
+    await client.createBucket(`${other}-cache`);
+    const bindings = [{ type: 'r2_bucket', name: 'R2', bucket_name: `${other}-cache` }];
+    const path = own(`/workers/scripts/${name}`);
+    const response = await cli(bench.url, 'PUT', path, workerOf(bindings));
+
+    expect(response.status).toBe(403);
+
+    const populate = own('/workers/scripts/open-next-cache-populate/edge-preview');
+    const preview = await cli(bench.url, 'POST', populate, workerOf(bindings));
+
+    expect(preview.status).toBe(200);
+    expect(account.previews).toMatchObject([{ bindings }]);
+  });
+
   it('lists what the job made, and nothing else the account has', async () => {
     await resultOf(bench.ask, 'PUT', `${bench.place.account}/workers/scripts/www`, {
       body: workerOf(),

@@ -18,7 +18,6 @@ import {
 import { FAKE_DOMAIN_ENV, FAKE_ORIGIN_ENV } from '../test/account/fake-network.ts';
 import { ADAPTER_ENV, ADAPTERS, type AdapterName } from './account/adapter.ts';
 import { RELAY_ENV } from './account/client.ts';
-import { EMPTY_CACHE_ENV } from './account/opennext.ts';
 import type { RelayReport } from './account/relay.ts';
 import { INSTALLED_ENV } from './account/upwind.ts';
 import { TARGET_ENV } from './target.ts';
@@ -40,8 +39,8 @@ import { TARGET_ENV } from './target.ts';
  * users of, so it is CI's; without it both run as whoever runs this.
  *
  * What it cannot say is what only Cloudflare can: whether the Workers serve the application, and
- * how long a route takes to be there. OpenNext's cache is left empty, since what fills it is a
- * Worker run on Cloudflare.
+ * how long a route takes to be there. What fills OpenNext's cache is a Worker run on Cloudflare; it
+ * is uploaded as in any deployment, and the account writes what is sent to it.
  */
 
 const TOOL = path.join(import.meta.dirname, '..');
@@ -197,7 +196,6 @@ async function checkAdapter(
         [ADAPTER_ENV]: adapter,
         [RELAY_ENV]: relay.url,
         [INSTALLED_ENV]: options.upwind,
-        [EMPTY_CACHE_ENV]: '1',
         ADAPTER_DIR: host.repository,
         NEXT_TELEMETRY_DISABLED: '1',
         [FAKE_ORIGIN_ENV]: account.origin,
@@ -220,6 +218,10 @@ async function checkAdapter(
   assert.deepEqual(report.forbidden, [], 'the account refused the token');
   assert.deepEqual(report.left, [], 'the relay left something on the account');
   assert.deepEqual(account.unauthorized, [], 'something asked the account without the relay');
+  if (adapter === 'opennext') {
+    assert.equal(account.previews.length, 1, "nothing was there to fill OpenNext's cache");
+    assert.ok(account.populated > 0, "nothing was put in OpenNext's cache");
+  }
 }
 
 const { values } = parseArgs({

@@ -97,9 +97,10 @@ export function problemsOf(
     .map(({ adapter, shard }) => `${adapter} ${String(shard)}`)
     .filter((shard) => !left.has(shard))
     .map((shard) => `${shard}: the shard left no results`);
-  const found = shards.flatMap(({ adapter, shard, listed, suites, stopped, relay }) => {
+  const found = shards.flatMap(({ adapter, shard, listed, suites, relay }) => {
     const paths = new Set(suites.map(({ path }) => path));
-    const none = listed.filter((path) => !paths.has(path) && stopped[path] === undefined);
+    // One whose application was never served too: the harness fails its cases, and Jest says so.
+    const none = listed.filter((path) => !paths.has(path));
     return [
       ...none.map((path) => `\`${path}\` left no result`),
       ...(relay === undefined

@@ -20,7 +20,7 @@ const jobs = new Map(
     .split(/^(?= {2}\w+:$)/mu)
     .map((body) => [/^ {2}(\w+):$/mu.exec(body)?.[1] ?? '', body]),
 );
-const HOLDS_THE_TOKEN = ['preflight', 'sweep', 'suite', 'cleanup'];
+const HOLDS_THE_TOKEN = ['sweep', 'preflight', 'suite', 'cleanup'];
 
 function job(name: string): string {
   return jobs.get(name) ?? '';
@@ -63,7 +63,7 @@ describe('the workflow that deploys to an account', () => {
   });
 
   it('installs nothing in a job that holds it, but as the user of the suite', () => {
-    for (const name of ['preflight', 'sweep', 'cleanup']) {
+    for (const name of ['sweep', 'preflight', 'cleanup']) {
       expect(job(name)).not.toMatch(/\b(?:corepack|npm|npx|pnpm)\b/u);
     }
     const outside = steps('suite').filter((step) => /\b(?:npm|npx|pnpm|playwright)\b/u.test(step));
@@ -72,6 +72,14 @@ describe('the workflow that deploys to an account', () => {
       '- run: npm install --global corepack@0.36.0 && corepack enable',
       "- name: Install Chromium, and the applications' pnpm",
     ]);
+  });
+
+  it('deletes what earlier runs left before it asks whether there is room', () => {
+    expect(job('sweep')).toMatch(/^ {4}needs: plan$/mu);
+    expect(job('preflight')).toMatch(/^ {4}needs: \[plan, sweep\]$/mu);
+    expect(job('suite')).toMatch(/^ {4}needs: \[plan, preflight\]$/mu);
+    // What `preflight` deployed is this run's too, where it failed before it deleted it.
+    expect(job('cleanup')).toContain("always() && needs.sweep.result == 'success'");
   });
 
   it('checks what the user of the suite can reach before the suite runs', () => {

@@ -7,6 +7,10 @@
  */
 
 export const FAKE_URL_HEADER = 'x-deploy-tests-url';
+/** Where a remote preview would be served: a name that resolves nowhere, and not on `workers.dev`. */
+export const PREVIEW_HOST = 'preview.workers.invalid';
+/** What OpenNext asks of the Worker that fills its cache, through wrangler's proxy on this machine. */
+const POPULATE = '/populate';
 /** Where the fake account listens, and the domain of its zone. */
 export const FAKE_ORIGIN_ENV = 'DEPLOY_TESTS_FAKE_ORIGIN';
 export const FAKE_DOMAIN_ENV = 'DEPLOY_TESTS_FAKE_DOMAIN';
@@ -18,15 +22,17 @@ if (origin !== undefined && domain !== undefined) {
   const direct = fetch;
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
-    const { hostname } = new URL(request.url);
+    const { hostname, pathname } = new URL(request.url);
     if (hostname === 'api.cloudflare.com') {
       throw new Error('a check without an account asked for Cloudflare');
     }
-    if (!hostname.endsWith('.workers.dev') && !hostname.endsWith(`.${domain}`)) {
+    const populates = pathname === POPULATE && ['127.0.0.1', 'localhost'].includes(hostname);
+    if (!populates && !hostname.endsWith('.workers.dev') && !hostname.endsWith(`.${domain}`)) {
       return direct(input, init);
     }
     const headers = new Headers(request.headers);
-    headers.set(FAKE_URL_HEADER, request.url);
+    // That proxy passes a request on over TLS to a host of Cloudflare's, so it is not asked.
+    headers.set(FAKE_URL_HEADER, populates ? `https://${PREVIEW_HOST}${POPULATE}` : request.url);
     const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
     return direct(origin, {
       method: request.method,

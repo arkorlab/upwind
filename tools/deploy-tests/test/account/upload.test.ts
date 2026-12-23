@@ -85,9 +85,12 @@ describe('what a Worker may be uploaded with', () => {
     const inherit = [{ type: 'inherit', name: 'SECRET' }];
 
     expect(() => checkMetadata({ ...base, bindings: inherit }, preview)).toThrow('inherit');
-    expect(() => checkMetadata({ ...base, keep_bindings: ['secret_text'] }, preview)).toThrow(
-      'keep bindings',
-    );
+
+    // As wrangler sends every preview.
+    const kept = { ...base, bindings: [], keep_bindings: ['plain_text', 'json', 'secret_text'] };
+
+    expect(checkMetadata(kept, preview)).toStrictEqual({ ...base, bindings: [] });
+    expect(checkMetadata(kept, rules)).toStrictEqual(kept);
   });
 });
 

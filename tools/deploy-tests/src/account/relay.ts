@@ -309,14 +309,18 @@ export class Relay {
         }
         case 'upload': {
           const policy = this.#policy;
+          // Of the application whose Worker this is. A preview has the name of none, and may bind
+          // what any application of this job has.
+          const its = (made: Made | undefined): boolean =>
+            made !== undefined && [made.name, undefined].includes(verdict.app);
           return {
             // A form says its own type, with the boundary it was written with.
             body: await rebuiltUpload(body, type, {
               preview: rule.preview,
               own: {
-                script: (name) => policy.owner('script', name) !== undefined,
-                kv: (id) => policy.ownsKv(id),
-                bucket: (name) => policy.owner('bucket', name) !== undefined,
+                script: (name) => its(policy.owner('script', name)),
+                kv: (id) => its(policy.ownerOfKv(id)),
+                bucket: (name) => its(policy.owner('bucket', name)),
               },
             }),
           };

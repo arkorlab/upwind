@@ -29,6 +29,8 @@ export function applicationEnv(extra: Variables = {}): NodeJS.ProcessEnv {
     // As the hook runs a fixture's own commands: whatever package manager it names, pnpm runs.
     COREPACK_ENABLE_STRICT: '0',
     COREPACK_DEFAULT_TO_LATEST: '0',
+    // And its `prebuild` with its `build`, whatever its settings for pnpm say.
+    pnpm_config_enable_pre_post_scripts: 'true',
     NEXT_TELEMETRY_DISABLED: '1',
     ...extra,
   };
