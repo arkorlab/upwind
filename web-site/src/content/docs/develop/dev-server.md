@@ -10,7 +10,7 @@ description: Run your app with `upwind dev` — the project's own `next dev` beh
 
 ## Before you begin
 
-- **Node.js 24.10 or later.** `upwind` declares `node >=24.10`.
+- **Node.js 24.10 or later.** `upwind` declares `node >=24.10`. Running it on Bun is [experimental](#nodejs-versions).
 - **Next.js installed in the project.** `upwind dev` carries no copy of Next.js. It runs the `next` your project depends on (16.2 or later 16.x), and refuses to start without one.
 - **`@stayingupwind/adapter` installed in the project** (recommended). Without it the server still runs, but nothing reserves `/__upwind` inside Next.js's own router, and local Durable Objects cannot run. See [The prefix is reserved twice](#the-prefix-is-reserved-twice).
 - **A `dev` script that runs `upwind dev`.** A project from `create-upwind` already has one. To add Upwind to an existing app, see [Add Upwind to an existing app](/docs/get-started/existing-app).
@@ -35,13 +35,13 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.6.0 dev
+  upwind 0.7.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
-✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.5.3 ready in 1127ms
+✓ Running next.config.ts took 130ms
+  ✓ Next.js 16.5.3 ready in 971ms
 ```
 
 The first three lines are printed as soon as the port is bound, before Next.js has compiled anything. The two lines after them are Next.js's own, printed as it loads `next.config`. The `✓ Next.js … ready` line follows once Next.js has prepared. Until then, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
@@ -61,7 +61,8 @@ upwind dev [directory] [options]
 | `-H`, `--hostname` | a hostname or IP address | see [Hostname](#hostname) | The address to bind. `[::1]` is accepted and the brackets removed.                                                                                                                      |
 | `--remote-ai`      | —                        | off                       | Connect the declared Workers AI bindings to your Cloudflare account. See [Workers AI](#workers-ai).                                                                                     |
 | `-v`, `--version`  | —                        | —                         | Print Upwind's version and exit.                                                                                                                                                        |
-| `-h`, `--help`     | —                        | —                         | Print the usage and exit.                                                                                                                                                               |
+| `-h`, `--help`     | —                        | —                         | Print the help, without the options few runs need, and exit.                                                                                                                            |
+| `--help-all`       | —                        | —                         | Print the help with every option, `--remote-ai` among them, and exit.                                                                                                                   |
 | `--`               | —                        | —                         | Everything after it is the directory, even `--help`.                                                                                                                                    |
 
 ```sh
@@ -78,7 +79,7 @@ When you run it through a package manager script, pass the options after the scr
 
 The port is decided in this order: `--port`, then the `PORT` environment variable, then `3000`. An empty `PORT` counts as unset.
 
-- **Digits only.** `1e3`, `0x10`, or `3000` with a space before it, are refused with `upwind: a port has to be a whole number from 0 to 65535, and \`1e3\` is not`. The same check applies to a `PORT` from the environment.
+- **Digits only.** `1e3`, `0x10`, or `3000` with a space before it, are refused with ``upwind: a port has to be a whole number from 0 to 65535, and `1e3` is not``. The same check applies to a `PORT` from the environment.
 - **A port in use moves up**, as `next dev` does. The server warns `upwind: port 3000 is in use, trying 3001 instead` and tries the next one, up to ten times. The banner shows the port it ended up on.
 - **The port survives restarts.** When the server restarts (below), it takes the same port again, including one the operating system picked for `--port 0`, so a browser tab or script keeps working.
 
@@ -88,7 +89,7 @@ Without `--hostname`, the server binds `127.0.0.1` only, so nothing else on the 
 
 ### Flags that are refused
 
-Apart from `--port` and `--hostname`, `next dev`'s flags are refused rather than quietly ignored. These include `--experimental-https`, `--inspect`, `--turbopack` and `--webpack`. An unknown flag prints `upwind: Unknown option '--inspect'…` with the usage, and exits with code `1`. So does a second directory: `` `upwind dev` takes at most one directory, and was given 2 ``.
+Apart from `--port` and `--hostname`, `next dev`'s flags are refused rather than quietly ignored. These include `--experimental-https`, `--inspect`, `--turbopack` and `--webpack`. An unknown flag prints ``upwind: `upwind dev` does not take --inspect.`` and where the help is, and exits with code `1`. So does a second directory: ``upwind: `upwind dev` takes at most one directory, and was given 2``.
 
 - **Bundler.** Development always uses Next.js's default, Turbopack.
 - **Inspector.** To debug the server, set `NODE_OPTIONS=--inspect` in the environment instead. Node.js reads it, not the CLI.
@@ -135,13 +136,13 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.6.0 dev
+  upwind 0.7.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
   Applying modifyConfig from upwind
-✓ Running next.config.ts took 84ms
-  ✓ Next.js 16.5.3 ready in 1127ms
+✓ Running next.config.ts took 130ms
+  ✓ Next.js 16.5.3 ready in 971ms
 ```
 
 - **The version line** is Upwind's own version.
@@ -164,15 +165,15 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.6.0",
+  "upwind": "0.7.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
-  "startedAt": "2026-09-26T08:22:21.884Z",
-  "readyInMs": 1127,
+  "startedAt": "2026-12-23T14:59:30.959Z",
+  "readyInMs": 971,
   "endpoints": [
     "/__upwind",
     "/__upwind/health"
@@ -259,10 +260,10 @@ With Next.js 16.4, a second dev server in the same directory then goes no furthe
 
 When storage cannot start, the dev server keeps running without it, and `db`, `kv` and `blob` find nothing:
 
-| Message                                                                                                                                                    | Cause                                                                 |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `upwind: this project's local storage did not come up within 20s, so nothing is published in this run`                                                     | Miniflare took longer than 20 seconds to start.                       |
-| `upwind: could not start this project's local storage (<reason>) — nothing is published, so \`db\`, \`kv()\` and \`blob()\` will find nothing in this run` | Any other startup failure. The reason is the first line of the error. |
+| Message                                                                                                                                                | Cause                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `upwind: this project's local storage did not come up within 20s, so nothing is published in this run`                                                 | Miniflare took longer than 20 seconds to start.                       |
+| ``upwind: could not start this project's local storage (<reason>) — nothing is published, so `db`, `kv()` and `blob()` will find nothing in this run`` | Any other startup failure. The reason is the first line of the error. |
 
 ## Local Durable Objects
 
@@ -320,14 +321,15 @@ Next.js loads `.env`, `.env.local`, `.env.development` and `.env.development.loc
 
 The variables `upwind dev` itself reads:
 
-| Variable                                        | Read for                                         |
-| ----------------------------------------------- | ------------------------------------------------ |
-| `PORT`                                          | The port, when `--port` is not given.            |
-| `UPWIND_DURABLE_OBJECTS`                        | [Local Durable Objects](#local-durable-objects). |
-| `UPWIND_AI_BINDINGS`                            | [Workers AI](#workers-ai) binding names.         |
-| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | `--remote-ai` only.                              |
-| `UPWIND_CLOUDFLARE_WORKFLOWS`                   | Local Workflows.                                 |
-| `NEXT_ADAPTER_PATH`                             | Left alone when set: an adapter you name wins.   |
+| Variable                                        | Read for                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `PORT`                                          | The port, when `--port` is not given.                                                |
+| `UPWIND_DURABLE_OBJECTS`                        | [Local Durable Objects](#local-durable-objects).                                     |
+| `UPWIND_AI_BINDINGS`                            | [Workers AI](#workers-ai) binding names.                                             |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | `--remote-ai` only.                                                                  |
+| `UPWIND_CLOUDFLARE_WORKFLOWS`                   | Local Workflows.                                                                     |
+| `NEXT_ADAPTER_PATH`                             | Left alone when set: an adapter you name wins.                                       |
+| `UPWIND_TELEMETRY_DISABLED`, `DO_NOT_TRACK`     | Turning off [anonymous usage data](/docs/reference/environment-variables#telemetry). |
 
 Set these in the shell or the script, not in `.env`: storage and the AI bindings are set up before Next.js reads `.env` files.
 
@@ -335,11 +337,12 @@ Set these in the shell or the script, not in `.env`: storage and the AI bindings
 
 - **`upwind` declares Node.js `>=24.10`.**
 - **Node.js 26 works.** Upwind's own development and CI run on Node.js 26.15.1, and its build tests run on both 24.24.0 and 26.15.1. Generated apps keep Node.js 24 support and its type definitions.
+- **Bun, experimentally.** `bun --bun upwind dev` runs the server on Bun instead, with Fast Refresh and WebSocket routes. See [Does it work with Bun?](/docs/resources/common-questions#does-it-work-with-bun)
 - `upwind.config.ts` is loaded with Node.js's built-in type stripping, so it needs no loader on either version. See [Project configuration](/docs/develop/configuration#upwindconfigts).
 
 ## Troubleshooting
 
-:::details[`no \`next\` is installed in <dir>`]
+:::details[``no `next` is installed in <dir>``]
 `upwind dev` runs the project's own Next.js. Install `next` in the project directory, or pass the right directory: `upwind dev apps/web`.
 :::
 

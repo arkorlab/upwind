@@ -45,9 +45,9 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 ### What it does not provide
 
 - **No native addons.** A Worker cannot load a `.node` file through `process.dlopen`. See [Native Node.js addons](#native-nodejs-addons).
-- **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits).
+- **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
 - **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly).
-- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared.
+- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged.
 - **No listening sockets.** Nothing in a Function can `listen()`.
 
 ### What libraries find on the global
@@ -160,9 +160,39 @@ A Node Container artifact needs a host that runs Containers, and the `upwind` CL
 - `upwind preview` refuses it: `app requires a native Node Container, which this local stack does not run`.
 - A native addon in `proxy.ts` or `middleware.ts` fails the build: `Native Node.js addons are unsupported in the middleware Function; automatic Container placement is limited to app Functions`.
 
-The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.6, 16.5.0 and 16.5.1, and to the exact Node.js versions 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1, 26.15.0 and 26.15.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
+The classification is strict. It recognizes direct `.node` loads, `process.dlopen` with a known file, and the `bindings` and `node-gyp-build` loaders; an unknown dynamic load is refused. The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3, and to the exact Node.js versions 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1, 26.15.0 and 26.15.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
 
 **For an app that depends on native addons today, use the Node.js target**: `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. Native addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
+
+## Python Functions
+
+A Next.js project can keep Vercel-style Python Functions beside the app (experimental). Each `.py` file under `api/` that defines a top-level `handler`, `app` or `application` answers its own path: `api/compute.py` answers `/api/compute`, and `api/v1/index.py` answers `/api/v1` and `/api/v1/index`. A file or directory whose name starts with `_` or `.` is left out, and a file that defines none of the three is a module the functions import.
+
+```python title="api/compute.py"
+from http.server import BaseHTTPRequestHandler
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(b'Hello from Python')
+```
+
+- **`handler`** is a `BaseHTTPRequestHandler` subclass. **`app` or `application`** is a WSGI or an ASGI application. WebSocket requests to an ASGI application are not served.
+- **Python 3.12** by default, or 3.13 or 3.14: the nearest `.python-version` says which, else the nearest `requires-python`, else the nearest `Pipfile.lock`. The dependencies are those of the nearest manifest: `pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.txt` or one of its usual variants. Every function must agree on both.
+- **`next.config`'s headers, redirects and rewrites, and the middleware**, apply to a function as to any route.
+- **The build refuses** a dynamic segment (`api/users/[id].py`), `basePath`, a static export, two functions that answer one path, and a path the Next.js app answers too.
+
+They run in a container, so the build succeeds but needs a host that runs Containers:
+
+- `upwind deploy` refuses it: `Python Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
+- `upwind preview` refuses it: `The Python Functions run in a container, which this local stack does not run`.
+- `next dev` and `upwind dev` do not run them.
+- The Node.js target fails the build: `Python Functions (api/compute.py) require the cloudflare target`.
+
+What the host provides is in the [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md#python-functions).
 
 ## Which route needs what
 
@@ -175,6 +205,7 @@ The classification is strict. It recognizes direct `.node` loads, `process.dlope
 | Rust or Go Route Handlers                    | Workers, in Functions of their own. See [Rust](/docs/develop/rust) and [Go](/docs/develop/go). |
 | A Cloudflare Container from a Durable Object | Workers, reaching the container through the SDK. See [Containers](/docs/storage/containers).   |
 | A native `.node` addon at request time       | The Node.js target, or a Container-capable host.                                               |
+| A Python Function (`api/**/*.py`)            | A Container-capable host. See [Python Functions](#python-functions).                           |
 | `node:vm`, `eval`, `new Function`            | Nowhere on Workers. Rewrite, or use the Node.js target.                                        |
 
 ## The build-time audits
@@ -254,6 +285,7 @@ try {
 
 - **Next.js 16.2 or later 16.x** (`>=16.2.0 <17`). 16.2 is where the Adapter API became stable. [Next.js support](/docs/concepts/nextjs-support) lists what is served.
 - **Node.js 24 or later for the build** (the adapter declares `>=24`; the `upwind` CLI declares `>=24.10`). Node.js 26 works. The Function does not run your machine's Node.js: it runs `workerd`.
+- **Bun, experimentally.** `bun --bun upwind dev` and `bun --bun upwind build` run Upwind itself on Bun instead of Node.js, and so do `--target=node` and `bun --bun upwind start`. What differs in such a build is in the [CLI's README](https://github.com/arkorlab/upwind/blob/main/packages/upwind/README.md#experimental-bun-builds). Installing packages with Bun does not need `--bun`.
 
 ## Related
 

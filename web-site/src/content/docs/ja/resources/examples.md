@@ -171,8 +171,8 @@ README では Arkor にデプロイします。`arkorlab/upwind` をインポー
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.6.0",
-    "upwind": "^0.6.0"
+    "@stayingupwind/adapter": "^0.7.0",
+    "upwind": "^0.7.0"
   }
 }
 ```

@@ -11,7 +11,7 @@ export const ja = {
   meta: {
     title: 'Upwind — Next.js のデプロイ用アダプター',
     description:
-      'Upwind は next build で動作し、すべてのルート情報、内容のハッシュで識別するプリレンダー済みの出力と静的ファイル、それらを配信する Function をデプロイ用のバンドルにまとめます。Next.js 16.3 以降の 16 系に対応しています。',
+      'Upwind は next build で動作し、すべてのルート情報、内容のハッシュで識別するプリレンダー済みの出力と静的ファイル、それらを配信する Function をデプロイ用のバンドルにまとめます。Next.js 16.2 以降の 16 系に対応しています。',
     siteName: 'Upwind',
     ogImageAlt:
       'Upwind — Next.js のデプロイ用バンドルを生成するアダプターと、アプリを配信するランタイム',

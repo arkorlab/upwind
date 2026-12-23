@@ -53,7 +53,7 @@ The edge classifies each request before it does anything else, with `classifyReq
 
 7. The route
 
-   A path with a repeated slash (`//`) goes to the Function, which redirects it as Next.js does. Otherwise the edge looks the pathname up among the routes the build proved it can serve. A crawler that Next.js would send a fully rendered page (`htmlLimitedBots`) goes to the Function (`bot`, `html-limited-bots`). A route the build did not prove goes to the Function (`route-not-proved`). What is left is a **document** the edge can answer.
+   A path with a repeated slash (`//`) goes to the Function, which redirects it as Next.js does. Otherwise the edge looks the pathname up among the routes the build proved it can serve. A crawler that needs a page rendered whole goes to the Function (`bot`, `html-limited-bots`): see [Crawlers](#crawlers). A route the build did not prove goes to the Function (`route-not-proved`). What is left is a **document** the edge can answer.
 :::
 
 The middleware runs inside this, before the edge answers anything that depends on the route: see [Middleware](#middleware). A host that publishes no manifest for a deployment sends everything to the Function (`no-manifest`).
@@ -91,6 +91,18 @@ Not every page can resume:
 - **A route on the edge runtime** renders with no postponed state, so it can never resume a shell. The bundle marks it `runtime: "edge"`, the edge is not told it may serve its shells, and the Function answers a resume asked of one with `500` and `<route> is on the edge runtime and cannot resume a shell`.
 - **A document that is not a navigation** (step 6 above) is answered whole by the Function.
 
+### Crawlers
+
+Some crawlers and link previews read only the HTML they are sent, so they need the page's metadata in its `<head>` rather than streamed after the shell. Next.js has a list of them (Bingbot, Twitterbot, Slackbot and others), which [`htmlLimitedBots`](https://nextjs.org/docs/app/api-reference/config/next-config-js/htmlLimitedBots) replaces. What they get on a partially prerendered page depends on the Next.js you build with:
+
+| Next.js   | A crawler on the list                                                                                                                     | Every other crawler            |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| 16.2      | Rendered whole by the Function                                                                                                            | Rendered whole by the Function |
+| 16.3–16.4 | Rendered whole by the Function                                                                                                            | Served the shell from storage  |
+| 16.5      | Served the shell from storage. Rendered whole by the Function only when the stored page lacks its metadata (`x-next-prelude-metadata: 0`) | Served the shell from storage  |
+
+The 16.5 behaviour needs a list of at most 4,096 bytes that the edge can run; with any other list, the build keeps the 16.3–16.4 behaviour. Under a list the edge cannot run, it hands every visitor that names a user agent to the Function, which judges the list itself. A page the build finished is served from storage to every crawler, on every version.
+
 ## ISR and the runtime cache
 
 A page with `revalidate`, a `"use cache"` result or a cached `fetch` is kept in the runtime cache, per deployment. When the edge has a cached generation of a page, it answers from it. When the generation is stale, it still answers from it and asks the Function to regenerate with `x-arkor-regenerate`:
@@ -102,6 +114,8 @@ A page with `revalidate`, a `"use cache"` result or a cached `fetch` is kept in 
 | `detached`           | A page nothing resumes        | Answers at once and regenerates in `waitUntil` |
 
 `x-arkor-cache-scope`, `x-arkor-cache-entry` and `x-arkor-cache-route` name what is regenerated; `x-arkor-generation` and `x-arkor-generation-seq` name the generation the new one replaces. The Function answers with `x-arkor-cache-outcome`, for the edge's metrics. One regeneration at a time holds a lease on an entry, so a burst of requests does not render the same page twice.
+
+When a regeneration fails, the generation the page already has keeps answering, even past its expiry. Such an answer is sent with `Cache-Control: private, no-store`, and a page that needs no resume also says `x-nextjs-cache: STALE`. A later request tries the regeneration again.
 
 [Caching](/docs/concepts/caching) explains entries, generations, tags and what happens without a cache host.
 
@@ -135,7 +149,7 @@ The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<pag
 
 ## `/_next/image`
 
-`next/image` stays as you configured it. `/_next/image` is answered by the edge, within the bundle's `config.images`: the allowed `sizes`, `formats`, `qualities`, `remotePatterns`, `localPatterns`, `minimumCacheTTL` and `dangerouslyAllowSVG`. A local source is read from storage; a remote one is fetched.
+`next/image` stays as you configured it. `/_next/image` is answered by the edge, within the bundle's `config.images`: the allowed `sizes`, `formats`, `qualities`, `remotePatterns`, `localPatterns`, `minimumCacheTTL` and `dangerouslyAllowSVG`. A local source is read from storage; a remote one is fetched. With `images.path` set, the edge answers at that path as well.
 
 - **Under `upwind deploy`**, the edge transforms images with Cloudflare Images when `deploy.images` is `true`. Without it, each image is answered as its source is. A TIFF is answered as its source is either way, as in Next.js 16.5.2.
 - **Under `upwind preview`**, `deploy.images` uses Miniflare's Images binding: the same widths and formats, encoded by Miniflare.
@@ -161,15 +175,16 @@ The build lists every edge-runtime route in a warning, since a page among them i
 
 A `POST` with `Next-Action` always reaches the `app` Function. An action that calls `updateTag`, or `revalidateTag` without a window, invalidates at once; the Function lists those tags on its response in `x-arkor-invalidated-tags`, so the edge drops what it holds before the caller reloads. Past 8,192 characters the header says `*`, every tag. When the host keeps revisions, `x-arkor-invalidated-revision` says which revision recorded them. The response waits until the host has recorded the invalidation, for at most 2 seconds.
 
-Next.js forwards an action to the page that has it, and fetches the RSC payload of the page an action redirects to, with `fetch()` to your own hostname. Every Function has the `global_fetch_strictly_public` flag, so that `fetch()` goes out the front door and reaches the app, as it would from `next start`.
+Next.js forwards an action to the page that has it, and fetches the RSC payload of the page an action redirects to, with `fetch()` to your own hostname. Every Function has the `global_fetch_strictly_public` flag, so that `fetch()` goes out the front door and reaches the app, as it would from `next start`. Where that page redirects in turn, the Function follows at most 5 redirects and only on your app's own origin; the client goes to any other itself.
 
 ## Headers, redirects and rewrites
 
 `headers`, `redirects` and `rewrites` from `next.config` are in `routing` exactly as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
 
-- **Redirects** are answered with the status and `Location` Next.js gives them.
+- **Redirects** are answered with the status and `Location` Next.js gives them, before the middleware runs.
 - **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
 - **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. The edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
+- **A `Link` header** from the middleware replaces one from a header rule, and is sent ahead of the preloads a page names itself.
 - **A static export** follows no rewrites, as under Next.js.
 
 ### Headers on an external rewrite
@@ -219,23 +234,25 @@ When a host allows it and an app is past the host's size budget, the build split
 
 Every header between the edge and a Function starts with `x-arkor-`. The runtime strips them all from the request before your app sees it, and the edge strips them from the response before the client does. In summary:
 
-| Header                                                                                       | Direction         | What it says                                                          |
-| -------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------- |
-| `x-arkor-middleware`                                                                         | edge → middleware | Run only the middleware                                               |
-| `x-arkor-middleware-done`                                                                    | edge → app        | The edge ran the middleware already                                   |
-| `x-arkor-middleware-rewrite-status`                                                          | edge → app        | The status the middleware gave its rewrite                            |
-| `x-arkor-original-url`                                                                       | edge → app        | The URL the client asked for, before a rewrite                        |
-| `x-arkor-prerender`, `x-arkor-prerender-escaped`                                             | edge → app        | Resume this prerender's shell                                         |
-| `x-arkor-resume-state`, `x-arkor-resume-state-length`                                        | edge → app        | The resume state is in the body, and how long it is                   |
-| `x-arkor-regenerate`                                                                         | edge → app        | Regenerate: `background`, `foreground` or `detached`                  |
-| `x-arkor-cache-scope`, `x-arkor-cache-entry`, `x-arkor-cache-route`, `x-arkor-cache-upgrade` | edge → app        | What a regeneration concerns                                          |
-| `x-arkor-generation`, `x-arkor-generation-seq`, `x-arkor-served`                             | edge → app        | The generation a regeneration replaces, and what the edge observed    |
-| `x-arkor-scope-revision`                                                                     | edge → app        | Where the scope's tags stand, so a Function that is behind catches up |
-| `x-arkor-routed`                                                                             | app → edge → app  | The routing a misdirected request already did                         |
-| `x-arkor-cache-outcome`                                                                      | app → edge        | What happened to a regeneration, for metrics                          |
-| `x-arkor-invalidated-tags`, `x-arkor-invalidated-revision`                                   | app → edge        | Tags the request invalidated at once                                  |
-| `x-arkor-function`                                                                           | app → edge        | With `421`: the Function that holds the route                         |
-| `x-arkor-ip-country`                                                                         | edge → app        | The visitor's country, left for your app to read                      |
+| Header                                                                                       | Direction         | What it says                                                                                  |
+| -------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------- |
+| `x-arkor-middleware`                                                                         | edge → middleware | Run only the middleware                                                                       |
+| `x-arkor-middleware-done`                                                                    | edge → app        | The edge ran the middleware already                                                           |
+| `x-arkor-middleware-rewrite-status`                                                          | edge → app        | The status the middleware gave its rewrite                                                    |
+| `x-arkor-original-url`                                                                       | edge → app        | The URL the client asked for, before a rewrite                                                |
+| `x-arkor-prerender`, `x-arkor-prerender-escaped`                                             | edge → app        | Resume this prerender's shell                                                                 |
+| `x-arkor-resume-state`, `x-arkor-resume-state-length`                                        | edge → app        | The resume state is in the body, and how long it is                                           |
+| `x-arkor-regenerate`                                                                         | edge → app        | Regenerate: `background`, `foreground` or `detached`                                          |
+| `x-arkor-cache-scope`, `x-arkor-cache-entry`, `x-arkor-cache-route`, `x-arkor-cache-upgrade` | edge → app        | What a regeneration concerns                                                                  |
+| `x-arkor-generation`, `x-arkor-generation-seq`, `x-arkor-served`                             | edge → app        | The generation a regeneration replaces, and what the edge observed                            |
+| `x-arkor-scope-revision`                                                                     | edge → app        | Where the scope's tags stand, so a Function that is behind catches up                         |
+| `x-arkor-metadata-withheld`                                                                  | edge → app        | The stored page lacks its metadata and the visitor is a listed crawler: render the page whole |
+| `x-arkor-routed`                                                                             | app → edge → app  | The routing a misdirected request already did                                                 |
+| `x-arkor-cache-outcome`                                                                      | app → edge        | What happened to a regeneration, for metrics                                                  |
+| `x-arkor-kept`                                                                               | app → edge        | The answer is an expired generation, kept because its regeneration failed                     |
+| `x-arkor-invalidated-tags`, `x-arkor-invalidated-revision`                                   | app → edge        | Tags the request invalidated at once                                                          |
+| `x-arkor-function`                                                                           | app → edge        | With `421`: the Function that holds the route                                                 |
+| `x-arkor-ip-country`                                                                         | edge → app        | The visitor's country, left for your app to read                                              |
 
 There are also `x-arkor-capture` and the `x-arkor-header-rules-*` headers, and `x-arkor-proxied-answer`. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
 
