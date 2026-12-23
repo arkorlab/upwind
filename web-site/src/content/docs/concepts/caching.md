@@ -84,6 +84,8 @@ After that:
 
 A regeneration takes a **lease** on the entry first, so a burst of requests renders the page once. If another isolate already published a newer generation, the lease is given back rather than rendering the same thing again. The bodies are uploaded, and the commit publishes them as the entry's current generation in one step.
 
+When a regeneration fails, because the render throws or answers a server error, nothing of it is published. The page's last generation keeps answering, even after it has expired, and is then sent with `Cache-Control: private, no-store` so that no other cache keeps it. A later request tries the regeneration again.
+
 Routes on the edge runtime have no ISR: Next.js runs no response cache for them. Their cached `fetch` calls still use the data cache.
 
 ### `"use cache"`
@@ -93,7 +95,7 @@ A `"use cache"` function's result is a `data:use-cache` entry, keyed by Next.js'
 How long an entry is served past its `revalidate` depends on the kind, as it does on Vercel:
 
 - `"use cache"` (the `default` kind) follows `next start`: past `revalidate` the entry is a miss, and the request that finds it so waits for the function to run again.
-- `"use cache: remote"` follows the remote handler of a deployment on Vercel: from `revalidate` until `expire` the entry is served stale, at once, and Next.js runs the function again behind the response; only past `expire` is it a miss. Before it serves a stale entry, the Function takes a newer one that another isolate of its data center has stored since, if it finds one within 50 ms. A regeneration never reads a stale entry, so a regenerated page is built from a fresh one. This takes Next.js 16.4 or later, whose `"use cache"` runs a stale entry's function again apart from the response; on 16.2 and 16.3 a `remote` entry is served as a `default` one. It is in the next release; 0.6.0 serves `remote` entries as it does `default` ones.
+- `"use cache: remote"` follows the remote handler of a deployment on Vercel: from `revalidate` until `expire` the entry is served stale, at once, and Next.js runs the function again behind the response; only past `expire` is it a miss. Before it serves a stale entry, the Function takes a newer one that another isolate of its data center has stored since, if it finds one within 50 ms. A regeneration never reads a stale entry, so a regenerated page is built from a fresh one. This takes Next.js 16.4 or later, whose `"use cache"` runs a stale entry's function again apart from the response; on 16.2 and 16.3 a `remote` entry is served as a `default` one.
 
 An entry a tag made stale (`revalidateTag(tag, profile)`) is served stale the same way, within those bounds and until the profile's `expire`, and computed again behind the response.
 

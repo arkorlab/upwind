@@ -8,7 +8,7 @@ Upwind は Cloudflare のほか、通常の Node.js 向けにもアプリをビ�
 
 ## 始める前に
 
-- **Node.js 24.10 以降**がビルド環境と実行環境の両方に必要です。`upwind start` は自身を実行しているのと同じ Node.js でサーバーを起動します。
+- **Node.js 24.10 以降**がビルド環境と実行環境の両方に必要です。`upwind start` は自身を実行しているのと同じ Node.js でサーバーを起動します。実験的に Bun も使えます。`bun --bun upwind build --target=node` でビルドし、`bun --bun upwind start` または `bun .arkor/node/server.mjs` で起動します。
 - ネイティブアドオン（`sharp` など）を使うアプリでは、**ビルド時と実行時の OS と CPU アーキテクチャーをそろえます**。ネイティブアドオンは実行環境の OS、アーキテクチャー、Node.js ABI に合っている必要があります。デプロイ先と同じ環境でビルドしてください。Linux サーバーなら Linux 上かコンテナーイメージ内でビルドします。
 - **Cloudflare 専用の機能を使っていないアプリ**が対象です。[このターゲットで使えない機能](#what-this-target-does-not-provide) を参照してください。
 
@@ -96,7 +96,7 @@ Upwind は Cloudflare のほか、通常の Node.js 向けにもアプリをビ�
 | `--cache-dir <dir>`       | `UPWIND_NODE_CACHE_DIR`          | `<project>/.upwind/node-cache`              | ランタイムキャッシュと画像キャッシュの保存先。[キャッシュディレクトリー](#the-cache-directory) を参照してください。                                                   |
 | `--keepAliveTimeout <ms>` | `UPWIND_NODE_KEEP_ALIVE_TIMEOUT` | Node.js の既定値（バッファー込みで約 6 秒） | `next start --keepAliveTimeout` と同様、最後の応答後にアイドル状態の接続を維持する時間。1～2147482647 ミリ秒の整数で指定します。                                      |
 | `--env-file <file>`       |                                  | なし                                        | ファイルの変数をサーバーの環境に読み込みます。複数回指定できます。                                                                                                    |
-| `-h`、`--help`            |                                  |                                             | 使い方を表示します。                                                                                                                                                  |
+| `-h`、`--help`            |                                  |                                             | コマンドのヘルプを表示します。`--help-all` では `--origin` や `--cache-dir` などの高度なオプションも表示します。                                                      |
 | `-v`、`--version`         |                                  |                                             | Upwind のバージョンを表示します。                                                                                                                                     |
 
 フラグの表記は `--keepAliveTimeout` を含めて `next start` と同じです。不正な値はサーバー起動前に拒否されます。
@@ -161,9 +161,9 @@ PORT=8080 UPWIND_NODE_HOSTNAME=127.0.0.1 UPWIND_NODE_CACHE_DIR=/var/lib/shop/cac
 upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
-オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-next-*`、`x-nextjs-*`、`x-invoke-*`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。そのため、このターゲットではアプリが `X-Forwarded-For` や `X-Real-IP` からクライアントのアドレスを読み取ることはできません。
+オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-nextjs-*`、`x-invoke-*`、Next.js の内部ヘッダー（`x-next-internal-*`、`next-resume`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-next-cache-tags`、`x-next-prelude-metadata`、`x-next-resume-state-length`、`x-next-revalidate-tag-token`、`x-next-revalidated-tags`）、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。それ以外の `x-next-*` と `x-prerender-*` ヘッダーはアプリに届きます。そのため、このターゲットではアプリが `X-Forwarded-For` や `X-Real-IP` からクライアントのアドレスを読み取ることはできません。
 
-**Server Action 自身のリクエスト**。:badge[次のリリース]{tone="next"} Next.js は、アクションのリダイレクト先のページと、別のページにあるアクションをサーバーにリクエストします。`--origin` がない場合、これらのリクエストは `next start` と同じく、クライアントが指定したホストではなくサーバーの待ち受けアドレスに直接送られ、プロキシーを通りません。プロキシーでパスへのアクセス可否を判断している場合は、これらのリクエストもプロキシーを通るように `--origin` を指定してください。
+**Server Action 自身のリクエスト**。Next.js は、アクションのリダイレクト先のページと、別のページにあるアクションをサーバーにリクエストします。`--origin` がない場合、これらのリクエストは `next start` と同じく、クライアントが指定したホストではなくサーバーの待ち受けアドレスに直接送られ、プロキシーを通りません。プロキシーでパスへのアクセス可否を判断している場合は、これらのリクエストもプロキシーを通るように `--origin` を指定してください。
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
 server {
@@ -244,6 +244,7 @@ WantedBy=multi-user.target
 | Durable Objects、Containers、Cloudflare Workflows              | `native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                     |
 | ホストの計測機能または Workflow World                          | `native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` |
 | Go プロキシー、Go ルートハンドラー                             | `Go Proxy requires the cloudflare target`、`Go Route Handlers require the cloudflare target`                                      |
+| [Python Functions](/docs/develop/runtimes#python-functions)    | `Python Functions (<file>) require the cloudflare target`                                                                         |
 
 [ストレージ](/docs/storage/overview) で説明するデータベース、キーバリューストア、バケットは Cloudflare のストレージなので、このターゲットでは使えません。ビルド時にローカルストレージは起動せず、サーバーもバインドしません。定期処理は自前のスケジューラー（systemd タイマー、cron、プラットフォームのジョブなど）からアプリのルートを呼び出してください。
 

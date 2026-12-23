@@ -313,7 +313,9 @@ optional dependency) into the artifact. Without it, images are served as their s
 server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever
 supported release the project has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as
 its source is; a PNG with more than 1,000 chunks ahead of its image data is refused; and of an
-image's EXIF only the orientation is read. Transformations are not cached yet. Responses are gzip-compressed as `next start`
+image's EXIF only the orientation is read. An optimized image of up to 8 MiB is kept on disk under
+the cache directory for as long as clients are told they may keep it: as many bytes as
+`images.maximumDiskCacheSize` allows, by default half the free disk. Responses are gzip-compressed as `next start`
 compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,
 Cloudflare Workflows, hosted Workflow Worlds, route gates, host cron jobs, and edge CSP nonce handling
 are unavailable on this target and are rejected when declared. Project instrumentation remains
@@ -688,7 +690,8 @@ All options: upwind <command> --help-all
 Each command has a page of its own, `upwind <command> --help`: what it is for, how it is run, the
 ways it is most often run, and then its options alone, in groups, each in a line with its default.
 An option taken both ways is one line, `--[no-]name`. The pages are laid out to the terminal's width
-and coloured only in a terminal, never with `NO_COLOR` set or in CI.
+and coloured only in a terminal outside CI, or wherever `FORCE_COLOR` asks for it, and never with
+`NO_COLOR` set.
 
 `--help` shows the options most runs need. `upwind <command> --help-all` shows every one — for
 `deploy`, `--build-only`, `--prebuilt`, `--keep`, `--reset-cache-key` and `--json` too — and the
@@ -710,7 +713,8 @@ and asks nothing.
 | `--to`                                                                                | `rollback`                                               |
 | `--yes`, `--include-storage`                                                          | `destroy`                                                |
 | `--dry-run`, `--apply`                                                                | `migrate`                                                |
-| `-v`, `-h`, `--`                                                                      | all                                                      |
+| `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                      |
+| `--`                                                                                  | all but `telemetry`                                      |
 
 `--` ends the options: everything after it is the directory, even `--help`.
 
@@ -730,9 +734,9 @@ ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag t
 build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
 SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
 
-`upwind telemetry` says whether this machine reports anonymous usage data, and `upwind telemetry
-disable` turns it off for `upwind` and `create-upwind` both; `UPWIND_TELEMETRY_DISABLED=1` or
-`DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
+`upwind telemetry` says whether this machine reports anonymous usage data, which it does until it is
+turned off, in CI too. `upwind telemetry disable` turns it off for `upwind` and `create-upwind`
+both; `UPWIND_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` turns it off wherever they are set. [What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
 
 ## Licence
 

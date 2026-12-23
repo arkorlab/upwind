@@ -32,9 +32,9 @@
  *
  * `scripts/check-patches.ts` holds every patch to the kinds a published package can show. The one it
  * cannot show is `build-output`, and `tools/next-matrix` holds a patch to that by building an
- * application and reading what the adapter recorded. Pull-request CI runs the first and not the
- * second, so a rewrite that quietly stopped reaching one of its kinds would otherwise ship in a
- * Function and fail at the first request that needed it.
+ * application and reading what the adapter recorded. Pull-request CI runs the first, and the second
+ * for a few of its fixtures only, so a rewrite that quietly stopped reaching one of its kinds would
+ * otherwise ship in a Function and fail at the first request that needed it.
  */
 export type Copy = 'build-output' | 'esm-module' | 'module' | 'server-runtime' | 'vendored';
 

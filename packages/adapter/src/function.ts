@@ -187,7 +187,7 @@ function runtimeEntry(): string {
 /**
  * The app Function's code: Next.js's CommonJS output, bundled by Rolldown into one CommonJS module
  * with the patches applied as each file is loaded. Rolldown's output is 5% smaller than esbuild's
- * for the same graph and comes 40% sooner (see EXPERIMENTS.md, V-03); the runtime bundle is
+ * for the same graph and comes 40% sooner; the runtime bundle is
  * Rolldown's as well (`bundleRuntime`). Whitespace and syntax are minified, and the local names of
  * the CommonJS modules bundled from a package's own files, one module at a time
  * (`manglePackagesPlugin`); no function or class is renamed, and nothing of Turbopack's: the audit
