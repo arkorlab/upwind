@@ -1,0 +1,73 @@
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+
+import { TOOL_ENV_PREFIXES } from '../config.ts';
+import { hookOver } from '../hook.ts';
+
+/**
+ * The commands an application is installed, built and deployed by, each in the application's own
+ * directory and with everything it says on standard error, since the hook's standard output is the
+ * deployment's URL alone.
+ */
+
+/** What this tool and the suite's harness are told, and an application is not. */
+const NOT_THE_APPLICATIONS: ReadonlySet<string> = new Set(['ADAPTER_DIR', 'NEXT_ADAPTER_PATH']);
+
+export type Variables = Readonly<Record<string, string | undefined>>;
+
+/** This process's environment without the tool's configuration, and with what is given. */
+export function applicationEnv(extra: Variables = {}): NodeJS.ProcessEnv {
+  const own = Object.entries(process.env).filter(
+    ([name]) =>
+      !NOT_THE_APPLICATIONS.has(name) &&
+      !TOOL_ENV_PREFIXES.some((prefix) => name.startsWith(prefix)),
+  );
+  return {
+    ...Object.fromEntries(own),
+    CI: '1',
+    // As the hook runs a fixture's own commands: whatever package manager it names, pnpm runs.
+    COREPACK_ENABLE_STRICT: '0',
+    COREPACK_DEFAULT_TO_LATEST: '0',
+    NEXT_TELEMETRY_DISABLED: '1',
+    ...extra,
+  };
+}
+
+export interface RunOptions {
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly deadline?: number | undefined;
+}
+
+/** Run a command to its end; it fails where the command does, or where the hook's time is over. */
+export async function run(
+  file: string,
+  args: readonly string[],
+  options: RunOptions,
+): Promise<void> {
+  const { deadline } = options;
+  const child = spawn(file, args, {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ['ignore', process.stderr, process.stderr],
+    ...(deadline !== undefined && {
+      signal: AbortSignal.timeout(Math.max(0, deadline - Date.now())),
+      killSignal: 'SIGKILL' as const,
+    }),
+  });
+  const what = `${path.basename(file)} ${args[0] ?? ''}`.trim();
+  let code: number | null;
+  try {
+    code = await new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+  } catch (error) {
+    throw hookOver(deadline)
+      ? new Error(`the suite's hook timeout came first, during ${what}`, { cause: error })
+      : error;
+  }
+  if (code !== 0) {
+    throw new Error(`${what} exited ${String(code)}`);
+  }
+}

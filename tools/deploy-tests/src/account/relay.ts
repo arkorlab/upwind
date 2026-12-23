@@ -1,0 +1,398 @@
+import http from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import type { Budget } from './budget.ts';
+import { type Ask, json, resultOf, shown, type Tally } from './cloudflare.ts';
+import type { Ledger, Made } from './ledger.ts';
+import { appOf, hostOf, routeOf } from './names.ts';
+import { Policy, PolicyRefusal, type Request, type Verdict } from './policy.ts';
+import { Emptying, type Place, takeDown } from './teardown.ts';
+import { rebuiltUpload, RefusedUpload } from './upload.ts';
+
+/**
+ * The relay: the one process of a shard that holds the Cloudflare token.
+ *
+ * It listens on this machine alone, for two kinds of request. The CLIs' are to Cloudflare's API, at
+ * the paths Cloudflare has them, and each is judged (`policy.ts`), kept to the budget (`budget.ts`)
+ * and asked with the token in place of whatever the CLI sent. The hooks' are its own, below
+ * `CONTROL`: a name for an application, leave to deploy it, its route, and its end.
+ *
+ * Whoever can reach it may do what a deployment of this job may, and no more; that is why who asks
+ * is not asked. What keeps the token here is that this runs as a user of its own, which nothing
+ * else in the job does.
+ */
+
+export const CONTROL = '/deploy-tests/';
+export const API = '/client/v4';
+/** What the CLIs are told the account is: the real one is the relay's to know. */
+export const PLACEHOLDER_ACCOUNT = '0'.repeat(32);
+
+/** The largest body taken: a Worker is at most 64 MiB, and files are uploaded some at a time. */
+const MAX_BODY_BYTES = 209_715_200;
+/** How long Cloudflare is given to empty a bucket before it is deleted. */
+const EMPTYING_MS = 30_000;
+const MAX_REFUSALS = 50;
+
+const OK = 200;
+const BAD_REQUEST = 400;
+const FORBIDDEN = 403;
+const SERVER_ERROR = 500;
+const BAD_GATEWAY = 502;
+const TOO_LARGE = 413;
+
+export interface RelayOptions {
+  readonly ask: Ask;
+  readonly budget: Budget;
+  readonly tally: Tally;
+  readonly ledger: Ledger;
+  /** The account's real id, its zone's, its name on `workers.dev`, and the domain of the zone. */
+  readonly account: string;
+  readonly zone: string;
+  readonly subdomain: string;
+  readonly domain: string;
+  readonly log: (line: string) => void;
+  /** How long a bucket is given to empty; a test makes it none. */
+  readonly emptyingMs?: number;
+}
+
+/** What a job did on the account, for the run's summary. */
+export interface RelayReport {
+  readonly applications: number;
+  readonly requests: number;
+  readonly throttled: number;
+  readonly forbidden: readonly string[];
+  /** What a CLI asked for that is not let through: the suites of those applications say nothing. */
+  readonly refused: readonly string[];
+  /** What is still on the account, for the run's clean-up to take. */
+  readonly left: readonly string[];
+}
+
+class Refused extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function bodyOf(request: http.IncomingMessage): Promise<Uint8Array<ArrayBuffer>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      throw new Refused(TOO_LARGE, 'the body is larger than any upload of a Worker');
+    }
+    chunks.push(chunk);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+function jsonOf(body: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    throw new Refused(BAD_REQUEST, 'the body is not JSON');
+  }
+}
+
+/** A path in decoded parts: a part that decodes to more than one is refused where it is judged. */
+function partsOf(pathname: string): string[] {
+  try {
+    return pathname
+      .split('/')
+      .slice(1)
+      .map((part) => decodeURIComponent(part));
+  } catch {
+    throw new Refused(BAD_REQUEST, 'the path does not decode');
+  }
+}
+
+function answer(response: http.ServerResponse, status: number, value: unknown): void {
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(value));
+}
+
+/** A refusal in the envelope the CLIs read, so that each says why in its own words. */
+function refusal(response: http.ServerResponse, status: number, message: string): void {
+  answer(response, status, {
+    success: false,
+    errors: [{ code: 1, message: `deploy-tests: ${message}` }],
+    messages: [],
+    result: null,
+  });
+}
+
+export class Relay {
+  readonly server: http.Server;
+  readonly #options: RelayOptions;
+  readonly #policy: Policy;
+  readonly #place: Place;
+  readonly #emptying: Emptying;
+  readonly #refused: string[] = [];
+  #claimed = 0;
+
+  constructor(options: RelayOptions) {
+    this.#options = options;
+    this.#policy = new Policy(options.ledger, PLACEHOLDER_ACCOUNT, options.subdomain);
+    this.#place = { account: `/accounts/${options.account}`, zone: `/zones/${options.zone}` };
+    this.#emptying = new Emptying(options.ask, this.#place);
+    this.server = http.createServer((request, response) => {
+      void this.#handle(request, response);
+    });
+    // A request can wait here for its place in the budget longer than any default gives it.
+    this.server.requestTimeout = 0;
+    this.server.timeout = 0;
+  }
+
+  async #handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+    try {
+      const url = new URL(request.url ?? '/', 'http://relay.invalid');
+      const body = await bodyOf(request);
+      if (url.pathname.startsWith(CONTROL)) {
+        const asked = jsonOf(body) as Readonly<Record<string, unknown>>;
+        answer(response, OK, await this.#control(url.pathname.slice(CONTROL.length), asked));
+      } else if (url.pathname.startsWith(`${API}/`)) {
+        await this.#api(request, response, url, body);
+      } else {
+        throw new Refused(FORBIDDEN, 'nothing is here');
+      }
+    } catch (error) {
+      if (response.headersSent) {
+        response.destroy();
+      } else if (error instanceof Refused) {
+        refusal(response, error.status, error.message);
+      } else {
+        this.#options.log(`failed: ${error instanceof Error ? error.message : String(error)}`);
+        refusal(response, SERVER_ERROR, 'the relay could not do this');
+      }
+    }
+  }
+
+  /** What the hooks ask for: see `client.ts`, which is their side of it. */
+  async #control(what: string, asked: Readonly<Record<string, unknown>>): Promise<unknown> {
+    const { budget, ledger, domain } = this.#options;
+    if (what === 'claim') {
+      const { name } = ledger.claim();
+      this.#claimed += 1;
+      return { name, host: hostOf(name, domain) };
+    }
+    const made = ledger.of(typeof asked['name'] === 'string' ? asked['name'] : undefined);
+    if (made === undefined) {
+      // Released already, or never given out: nothing of it is on the account.
+      if (what === 'release') {
+        return {};
+      }
+      throw new Refused(FORBIDDEN, 'not an application of this job');
+    }
+    switch (what) {
+      case 'admit': {
+        return { admitted: budget.admit(made.name, Number(asked['cost']) || 1) };
+      }
+      case 'route': {
+        await this.#route(made, String(asked['script']));
+        budget.settle(made.name);
+        return {};
+      }
+      case 'release': {
+        budget.settle(made.name);
+        await this.#release(made);
+        return {};
+      }
+      default: {
+        throw new Refused(FORBIDDEN, 'nothing is here');
+      }
+    }
+  }
+
+  /** Give an application its hostname: a route of the zone to its Worker. */
+  async #route(made: Made, script: string): Promise<void> {
+    if (appOf('script', script)?.name !== made.name || !made.scripts.has(script)) {
+      throw new Refused(FORBIDDEN, 'a route goes to a Worker of the application');
+    }
+    const { ask, domain } = this.#options;
+    const { id } = await resultOf<{ readonly id: string }>(
+      ask,
+      'POST',
+      `${this.#place.zone}/workers/routes`,
+      { ...json({ pattern: routeOf(made.name, domain), script }), app: made.name },
+    );
+    made.route = id;
+  }
+
+  async #release(made: Made): Promise<void> {
+    const problems = [
+      ...(await takeDown(this.#options.ask, this.#place, made, this.#emptying)),
+      ...(await this.#emptying.settle(this.#options.emptyingMs ?? EMPTYING_MS)),
+    ];
+    for (const problem of problems) {
+      this.#options.log(`not deleted: ${problem}`);
+    }
+    if (problems.length === 0) {
+      this.#options.ledger.forget(made.name);
+    }
+  }
+
+  async #api(
+    incoming: http.IncomingMessage,
+    response: http.ServerResponse,
+    url: URL,
+    body: Uint8Array<ArrayBuffer>,
+  ): Promise<void> {
+    const method = incoming.method ?? 'GET';
+    const parts = partsOf(url.pathname.slice(API.length));
+    const scoped = parts[0] === 'accounts' && parts.length > 2;
+    if (scoped && parts[1] !== PLACEHOLDER_ACCOUNT) {
+      this.#refuse(method, url.pathname, 'another account');
+    }
+    const request: Request = {
+      method,
+      parts: scoped ? parts.slice(2) : parts,
+      query: url.searchParams,
+    };
+    const verdict = scoped ? this.#policy.judge(request) : this.#policy.judgeUnscoped(request);
+    if (verdict.kind === 'refuse') {
+      this.#refuse(method, url.pathname, verdict.why);
+    }
+    if (verdict.kind === 'answer') {
+      answer(response, OK, {
+        success: true,
+        errors: [],
+        messages: [],
+        result: verdict.result,
+        ...(verdict.info !== undefined && { result_info: verdict.info }),
+      });
+      return;
+    }
+    if (verdict.kind === 'send') {
+      await this.#send(verdict, incoming, response, body);
+    }
+  }
+
+  #refuse(method: string, pathname: string, why: string): never {
+    const line = `${method} ${shown(pathname.slice(API.length))}: ${why}`;
+    this.#options.log(`refused ${line}`);
+    if (this.#refused.length < MAX_REFUSALS && !this.#refused.includes(line)) {
+      this.#refused.push(line);
+    }
+    throw new Refused(FORBIDDEN, why);
+  }
+
+  /** The body to send for what was asked, as its rule says. */
+  async #bodyFor(
+    verdict: Extract<Verdict, { kind: 'send' }>,
+    incoming: http.IncomingMessage,
+    body: Uint8Array<ArrayBuffer>,
+  ): Promise<{ readonly body?: BodyInit; readonly type?: string }> {
+    const type = incoming.headers['content-type'] ?? 'application/octet-stream';
+    const rule = verdict.body;
+    try {
+      switch (rule.as) {
+        case 'none': {
+          return {};
+        }
+        case 'bytes': {
+          return { body, type };
+        }
+        case 'json': {
+          return { body: JSON.stringify(rule.rewrite(jsonOf(body))), type: 'application/json' };
+        }
+        case 'upload': {
+          const policy = this.#policy;
+          return {
+            // A form says its own type, with the boundary it was written with.
+            body: await rebuiltUpload(body, type, {
+              preview: rule.preview,
+              own: {
+                script: (name) => policy.owner('script', name) !== undefined,
+                kv: (id) => policy.ownsKv(id),
+                bucket: (name) => policy.owner('bucket', name) !== undefined,
+              },
+            }),
+          };
+        }
+      }
+    } catch (error) {
+      if (error instanceof RefusedUpload || error instanceof PolicyRefusal) {
+        this.#refuse(incoming.method ?? 'GET', `${API}${verdict.path}`, error.message);
+      }
+      throw error;
+    }
+  }
+
+  async #send(
+    verdict: Extract<Verdict, { kind: 'send' }>,
+    incoming: http.IncomingMessage,
+    response: http.ServerResponse,
+    given: Uint8Array<ArrayBuffer>,
+  ): Promise<void> {
+    const { body, type } = await this.#bodyFor(verdict, incoming, given);
+    const headers: Record<string, string> = type === undefined ? {} : { 'content-type': type };
+    for (const name of verdict.headers ?? []) {
+      const value = incoming.headers[name];
+      if (typeof value === 'string') {
+        headers[name] = value;
+      }
+    }
+    const session = verdict.session === true ? (incoming.headers.authorization ?? '') : undefined;
+    verdict.before?.();
+    let answered: Response;
+    try {
+      answered = await this.#options.ask(
+        incoming.method ?? 'GET',
+        `${this.#place.account}${verdict.path}`,
+        { query: verdict.query, body, headers, authorization: session, app: verdict.app },
+      );
+    } catch (error) {
+      // Nothing was answered: said as what is between the CLI and Cloudflare says it.
+      this.#options.log(`no answer: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Refused(BAD_GATEWAY, 'Cloudflare did not answer');
+    }
+    const bytes = Buffer.from(await answered.arrayBuffer());
+    const said = answered.headers.get('content-type') ?? 'application/octet-stream';
+    const isJson = said.includes('json');
+    if (answered.ok && verdict.after !== undefined) {
+      verdict.after(
+        isJson ? (JSON.parse(bytes.toString('utf8')) as { result?: unknown }).result : undefined,
+      );
+    }
+    response.writeHead(answered.status, { 'content-type': said });
+    // The account's real id is in some answers, and has no business on the CLIs' side.
+    response.end(
+      isJson
+        ? bytes.toString('utf8').replaceAll(this.#options.account, PLACEHOLDER_ACCOUNT)
+        : bytes,
+    );
+  }
+
+  /** Delete everything still there, for as long as `ms` allows; what this job did, and what is left. */
+  async finish(ms: number): Promise<RelayReport> {
+    const { ledger, tally } = this.#options;
+    const until = Date.now() + ms;
+    const every = this.#options.emptyingMs ?? EMPTYING_MS;
+    for (const made of ledger.all()) {
+      await this.#release(made);
+    }
+    while (this.#emptying.left.length > 0 && Date.now() < until) {
+      await sleep(every);
+      await this.#emptying.settle(every);
+    }
+    const left = ledger
+      .all()
+      .flatMap((made) => [
+        ...(made.route === undefined ? [] : [`the route of ${made.name}`]),
+        ...made.scripts,
+        ...made.kv.values(),
+        ...made.buckets,
+      ]);
+    return {
+      applications: this.#claimed,
+      requests: tally.requests,
+      throttled: tally.throttled,
+      forbidden: [...new Set(tally.forbidden)].slice(0, MAX_REFUSALS),
+      refused: this.#refused,
+      left: [...left, ...this.#emptying.left],
+    };
+  }
+}

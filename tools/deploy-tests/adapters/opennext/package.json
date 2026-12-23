@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "What OpenNext adds to a test application. Pinned: a run is of these versions, and says so.",
+  "devDependencies": {
+    "@opennextjs/cloudflare": "1.21.2",
+    "wrangler": "4.177.0"
+  }
+}
