@@ -6,6 +6,7 @@
  * and is printed as it was recorded in both.
  */
 import type { Environment } from './lib/environment.ts';
+import type { PackedSource } from './prepare.ts';
 import { JA_PROSE } from './report-prose.ja.ts';
 import type { Scenario } from './run-case.ts';
 
@@ -23,6 +24,8 @@ export interface ReportText {
 
   readonly builtHeading: string;
   readonly versionColumns: readonly string[];
+  /** Says where a target's packages came from when it was not the registry. */
+  readonly packedSource: (source: PackedSource) => string;
   readonly then: string;
 
   readonly worksHeading: string;
@@ -114,6 +117,8 @@ export const EN: ReportText = {
 
   builtHeading: '## What was built',
   versionColumns: ['Target', 'Installed', 'Bundler', 'Build', 'Served locally by'],
+  packedSource: (source) =>
+    `not the release on npm: packed from this repository at \`${source.commit.slice(0, 12)}\`${source.dirty ? ' with uncommitted changes' : ''}`,
   then: ' then ',
 
   worksHeading: '## Does each build work?',
@@ -240,6 +245,8 @@ export const JA: ReportText = {
     'ビルド',
     'ローカルでの配信',
   ],
+  packedSource: (source) =>
+    `npm の公開版ではなく、このリポジトリの \`${source.commit.slice(0, 12)}\`${source.dirty ? '（未コミットの変更あり）' : ''} をパックしたもの`,
   then: ' のあとに ',
 
   worksHeading: '## 各ビルドは動くか',

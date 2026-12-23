@@ -74,7 +74,7 @@ function versionsSection(results: Results, text: ReportText): string {
       .join(', ');
     return [
       target.title,
-      versions,
+      app?.source === undefined ? versions : `${versions} — ${text.packedSource(app.source)}`,
       text.prose(target.bundler),
       target.buildCommands.map((step) => `\`${step.command}\``).join(text.then),
       text.prose(target.localServer),

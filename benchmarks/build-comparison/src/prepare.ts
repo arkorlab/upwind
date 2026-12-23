@@ -2,14 +2,19 @@
  * Writes each application under test and installs its dependencies.
  *
  *   node src/prepare.ts [--work-dir <dir>] [--fixtures core,cache-components] [--targets next,upwind,opennext,vinext]
+ *                       [--upwind-tarballs <dir>]
  *
  * For every fixture and target: an empty `<work>/<fixture>/<target>`, the fixture copied into it,
  * the target's overlay copied over that, and `npm ci` against the lockfile the overlay (or, for
  * plain Next.js, the fixture) carries. The versions that were actually installed are written to
  * `<work>/prepared.json`, which every later command reads rather than trusting a manifest.
+ *
+ * `--upwind-tarballs` installs the `upwind` target from tarballs `pack-workspace.ts` made of this
+ * checkout instead of from npm. There is no lockfile for that, so it is an `npm install`, and the
+ * report says which commit was packed.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { COMMON_OPTIONS, commonOptions, parseArgs } from './lib/options.ts';
@@ -26,6 +31,13 @@ export interface PreparedApp {
   readonly appDir: string;
   readonly install: string;
   readonly versions: Readonly<Record<string, string | undefined>>;
+  /** The commit of this repository the target's packages were packed from, when not from npm. */
+  readonly source?: PackedSource;
+}
+
+export interface PackedSource {
+  readonly commit: string;
+  readonly dirty: boolean;
 }
 
 export interface Prepared {
@@ -48,9 +60,62 @@ export async function readPrepared(workDir: string): Promise<Prepared> {
   return JSON.parse(await readFile(file, 'utf8')) as Prepared;
 }
 
+interface Tarballs {
+  readonly source: PackedSource;
+  /** Package name to the tarball's absolute path. */
+  readonly files: Readonly<Record<string, string>>;
+}
+
+async function readTarballs(directory: string): Promise<Tarballs> {
+  const manifest = JSON.parse(await readFile(path.join(directory, 'workspace.json'), 'utf8')) as {
+    commit: string;
+    dirty: boolean;
+    tarballs: string[];
+  };
+  const files: Record<string, string> = {};
+  for (const tarball of manifest.tarballs) {
+    // `pnpm pack` names `@stayingupwind/core` 0.7.0 `stayingupwind-core-0.7.0.tgz`.
+    const scoped = /^stayingupwind-(.+)-\d[^-]*\.tgz$/u.exec(tarball)?.[1];
+    const name =
+      scoped === undefined ? tarball.replace(/-\d[^-]*\.tgz$/u, '') : `@stayingupwind/${scoped}`;
+    files[name] = path.join(directory, tarball);
+  }
+  return { source: { commit: manifest.commit, dirty: manifest.dirty }, files };
+}
+
+/**
+ * Points an application at the packed packages: the two it names itself, and through `overrides`
+ * the two those depend on, which would otherwise come from the registry.
+ */
+async function useTarballs(appDir: string, tarballs: Tarballs): Promise<void> {
+  const file = path.join(appDir, 'package.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8')) as {
+    devDependencies?: Record<string, string>;
+    overrides?: Record<string, string>;
+  };
+  manifest.devDependencies ??= {};
+  manifest.overrides ??= {};
+  for (const [name, tarball] of Object.entries(tarballs.files)) {
+    manifest.devDependencies[name] = `file:${tarball}`;
+    manifest.overrides[name] = `$${name}`;
+  }
+  await writeFile(file, `${JSON.stringify(manifest, null, 2)}\n`);
+  // The lockfile the overlay carries pins the registry's packages.
+  const lockfile = path.join(appDir, 'package-lock.json');
+  if (existsSync(lockfile)) {
+    await unlink(lockfile);
+  }
+}
+
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: COMMON_OPTIONS });
+  const { values } = parseArgs({
+    options: { ...COMMON_OPTIONS, 'upwind-tarballs': { type: 'string' } },
+  });
   const options = commonOptions(values);
+  const tarballs =
+    values['upwind-tarballs'] === undefined
+      ? undefined
+      : await readTarballs(path.resolve(values['upwind-tarballs']));
   await mkdir(options.workDir, { recursive: true });
   const logDir = path.join(options.workDir, 'logs');
   await mkdir(logDir, { recursive: true });
@@ -64,6 +129,10 @@ async function main(): Promise<void> {
   for (const fixture of options.fixtures) {
     for (const target of options.targets) {
       const appDir = await materialise(options.workDir, fixture, target.name);
+      const packed = target.name === 'upwind' ? tarballs : undefined;
+      if (packed !== undefined) {
+        await useTarballs(appDir, packed);
+      }
       const locked = existsSync(path.join(appDir, 'package-lock.json'));
       const install = locked ? 'npm ci' : 'npm install';
       process.stdout.write(`${fixture}/${target.name}: ${install} in ${appDir}\n`);
@@ -90,6 +159,7 @@ async function main(): Promise<void> {
         appDir,
         install,
         versions,
+        ...(packed !== undefined && { source: packed.source }),
       });
       process.stdout.write(
         `  ${Object.entries(versions)
