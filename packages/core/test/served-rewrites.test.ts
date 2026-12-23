@@ -119,6 +119,29 @@ describe('the rewrites the edge serves as files', () => {
     expect(edgeServedRewrites(bundle)).toStrictEqual([]);
   });
 
+  it('serves a source outside the base path that only escaping it writes under it', () => {
+    const bundle = bundleOf([rule('/@app/taken.png', '/%40app/icon.png')]);
+    const file = firstOf(bundle.staticFiles);
+    bundle.config.basePath = '/%40app';
+    bundle.staticFiles = [
+      { ...file, pathname: '/%40app/icon.png' },
+      { ...file, pathname: '/%40app/taken.png' },
+    ];
+
+    expect(edgeServedRewrites(bundle).map(({ pathname }) => pathname)).toStrictEqual([
+      '/@app/taken.png',
+    ]);
+  });
+
+  it('escapes no base path its destination writes unescaped', () => {
+    const bundle = bundleOf([rule('/%40app/file', '/@app/icon.png')]);
+    const file = firstOf(bundle.staticFiles);
+    bundle.config.basePath = '/%40app';
+    bundle.staticFiles = [{ ...file, pathname: '/%40app/icon.png' }];
+
+    expect(edgeServedRewrites(bundle)).toStrictEqual([]);
+  });
+
   it('leaves a source that is a file’s or a page’s name once decoded to that file or page', () => {
     const bundle = bundleOf([
       rule('/manual%2Epdf', '/icon%402x.png'),

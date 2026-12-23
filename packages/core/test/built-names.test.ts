@@ -265,6 +265,32 @@ describe('the file a path that writes its name unescaped asks for', () => {
     expect(staticFileKey(manifest, '/@app/en/a%20b.txt')).toBe('/@app/a%20b.txt');
   });
 
+  it.each(['/app', '/@app', '/%40app'])(
+    'finds a file under the base path %s as written',
+    (basePath) => {
+      const manifest = {
+        ...shipping([`${basePath}/icon%402x.txt`, `${basePath}/file.txt`]),
+        spelledPrefix: { basePath },
+      };
+
+      expect(staticFileKey(manifest, `${basePath}/icon@2x.txt`)).toBe(`${basePath}/icon%402x.txt`);
+      expect(staticFileKey(manifest, `${basePath}/icon%402x.txt`)).toBe(
+        `${basePath}/icon%402x.txt`,
+      );
+      expect(staticFileKey(manifest, `${basePath}/file.txt`)).toBe(`${basePath}/file.txt`);
+    },
+  );
+
+  it('finds no file under a base path that only escaping the path writes', () => {
+    const manifest = {
+      ...shipping(['/%40app/icon%402x.txt', '/%40app/file.txt']),
+      spelledPrefix: { basePath: '/%40app' },
+    };
+
+    expect(staticFileKey(manifest, '/@app/file.txt')).toBeUndefined();
+    expect(staticFileKey(manifest, '/@app/icon@2x.txt')).toBeUndefined();
+  });
+
   it('finds a rewrite’s source by no spelling its rule does not match', () => {
     const manifest = { staticFiles: { '/download%40latest': { ...FILE, status: 200 } } };
 

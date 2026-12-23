@@ -43,9 +43,15 @@ function decodedNameOf(pathname: string, prefix: SpelledPrefix | undefined): str
   return decoded !== undefined && spellsPrefixOf(prefix, pathname, decoded) ? decoded : undefined;
 }
 
+/** `pathname` escaped (`encodedNameOf`), where it writes the prefix as the router reads it. */
+function escapedNameOf(pathname: string, prefix: SpelledPrefix | undefined): string | undefined {
+  const escaped = encodedNameOf(pathname, prefix?.basePath);
+  return escaped !== undefined && spellsPrefixOf(prefix, pathname, escaped) ? escaped : undefined;
+}
+
 /**
  * The file a destination names, in the order Next.js's filesystem check looks for one: as written,
- * decoded whole, and then escaped (`encodedNameOf`), as `keyOf` finds a request's. The first found
+ * decoded whole, and then escaped (`escapedNameOf`), as `keyOf` finds a request's. The first found
  * is the only one, whether or not the edge may serve it. A page found by anything but its own name
  * is answered 404, and is no file here. A destination a URL writes otherwise is found as written or
  * not at all: the router looks up what the URL makes of it (`/i.png` for `/dir@/%2e%2e/i.png`).
@@ -59,7 +65,7 @@ function destinationFile(
   if (written !== undefined || requestSpelling(destination) !== destination) {
     return written;
   }
-  const file = [decodedNameOf(destination, prefix), encodedNameOf(destination, prefix?.basePath)]
+  const file = [decodedNameOf(destination, prefix), escapedNameOf(destination, prefix)]
     .map((name) => (name === undefined ? undefined : files.get(name)))
     .find((found) => found !== undefined);
   return file === undefined || isPageFile(file.pathname, file.blob.contentType) ? undefined : file;
@@ -121,13 +127,13 @@ export function edgeServedRewrites(
   const found = new Set([...files.keys(), ...own].flatMap((pathname) => spellings(pathname)));
   const prerendered = new Set(bundle.prerenders.flatMap(({ pathname }) => spellings(pathname)));
   // Next.js's filesystem check finds a file and a page of its own by its name decoded and unescaped
-  // as well (`encodedNameOf`), ahead of `afterFiles`. It holds no member of a dynamic route.
+  // as well (`escapedNameOf`), ahead of `afterFiles`. It holds no member of a dynamic route.
   const isClaimed = (pathname: string): boolean => {
     return (
       found.has(pathname) ||
       prerendered.has(pathname) ||
       found.has(decodedNameOf(pathname, prefix) ?? pathname) ||
-      found.has(encodedNameOf(pathname, basePath) ?? pathname)
+      found.has(escapedNameOf(pathname, prefix) ?? pathname)
     );
   };
   const served: ServedRewrite[] = [];

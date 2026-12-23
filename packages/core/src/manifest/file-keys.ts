@@ -43,7 +43,8 @@ export function keyOf(
   const encoded = encodedNameOf(pathname, manifest.spelledPrefix?.basePath);
   return encoded !== undefined &&
     Object.hasOwn(record, encoded) &&
-    isFoundEscaped(encoded, record[encoded])
+    isFoundEscaped(encoded, record[encoded]) &&
+    writesPrefixOf(pathname, encoded, prefix, manifest)
     ? encoded
     : undefined;
 }
@@ -59,9 +60,8 @@ function isFoundEscaped(key: string, entry: StaticFileEntry | undefined): boolea
 }
 
 /**
- * The key a record of files holds a pathname under decoded whole, where the path writes the base
- * path and a locale in front of the file as the router reads them, as written (`spellsPrefixOf`):
- * Next.js's check finds no file under the base path for `/b%61se/logo.png`.
+ * The key a record of files holds a pathname under decoded whole, where the path writes what stands
+ * in front of the file as written (`writesPrefixOf`).
  */
 function decodedKeyOf(
   record: Readonly<Record<string, unknown>>,
@@ -78,21 +78,34 @@ function decodedKeyOf(
   } catch {
     return undefined;
   }
-  if (!Object.hasOwn(record, decoded) || !spellsPrefixOf(prefix, pathname, decoded)) {
-    return undefined;
+  return Object.hasOwn(record, decoded) && writesPrefixOf(pathname, decoded, prefix, manifest)
+    ? decoded
+    : undefined;
+}
+
+/**
+ * Whether a path writes the base path and a locale in front of `key`, a file found by decoding or
+ * escaping it, as the router reads them, as written (`spellsPrefixOf`): Next.js's check finds no
+ * file under the base path for `/b%61se/logo.png`, nor under `/%40app` for `/@app/logo.png`.
+ */
+function writesPrefixOf(
+  pathname: string,
+  key: string,
+  prefix: SpelledPrefix | undefined,
+  manifest: FileLookup,
+): boolean {
+  if (!spellsPrefixOf(prefix, pathname, key)) {
+    return false;
   }
-  // Request-key aliases may sit outside the base path. Only the decoded-hit branch needs to
-  // verify the literal asset prefix too; raw hits and ordinary misses never read this flag.
+  // Request-key aliases may sit outside the base path. Only a file found by another name needs its
+  // literal asset prefix verified too; raw hits and ordinary misses never read this flag.
   const assetPrefix = manifest.staticFileAssetPrefix;
-  if (
-    assetPrefix !== undefined &&
-    manifest.staticFileRequestKeys === true &&
-    manifest.schemaVersion !== undefined &&
-    manifest.schemaVersion >= REQUEST_FILE_KEYS_SCHEMA_VERSION &&
-    decoded.startsWith(`${assetPrefix.assetPrefix}/_next/`) &&
-    !spellsPrefixOf({ basePath: assetPrefix.assetPrefix }, pathname, decoded)
-  ) {
-    return undefined;
-  }
-  return decoded;
+  return (
+    assetPrefix === undefined ||
+    manifest.staticFileRequestKeys !== true ||
+    manifest.schemaVersion === undefined ||
+    manifest.schemaVersion < REQUEST_FILE_KEYS_SCHEMA_VERSION ||
+    !key.startsWith(`${assetPrefix.assetPrefix}/_next/`) ||
+    spellsPrefixOf({ basePath: assetPrefix.assetPrefix }, pathname, key)
+  );
 }

@@ -178,8 +178,10 @@ export function escapedNameOf(store: Store, pathname: string): string | undefine
  * the pathname is a name itself.
  */
 function unescapedFileOf(store: Store, pathname: string): string | undefined {
-  const name = encodedNameOf(pathname, routerPrefix(store)?.basePath);
+  const prefix = routerPrefix(store);
+  const name = encodedNameOf(pathname, prefix?.basePath);
   return name !== undefined &&
+    spellsPrefixOf(prefix, pathname, name) &&
     store.pathnames.includes(name) &&
     !store.pathnames.includes(pathname) &&
     isPublicFile(store, name)

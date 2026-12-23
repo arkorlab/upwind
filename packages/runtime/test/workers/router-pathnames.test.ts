@@ -890,6 +890,22 @@ describe('what a resolved route is looked up as', () => {
     expect(lookedUpIn(store, '/@app/icon@2x.png')).toBe('/@app/icon%402x.png');
   });
 
+  it('finds no file of public/ under a base path that only escaping the path writes', () => {
+    const manifest = manifestOf(false);
+    const store = storeOf({
+      ...manifest,
+      config: { ...manifest.config, basePath: '/%40app' },
+      staticFiles: [
+        { pathname: '/%40app/icon%402x.png', blob: NO_BLOB, immutable: false },
+        { pathname: '/%40app/file.txt', blob: NO_BLOB, immutable: false },
+      ],
+    });
+
+    expect(lookedUpIn(store, '/%40app/icon@2x.png')).toBe('/%40app/icon%402x.png');
+    expect(lookedUpIn(store, '/@app/icon@2x.png')).toBe('/@app/icon@2x.png');
+    expect(lookedUpIn(store, '/@app/file.txt')).toBe('/@app/file.txt');
+  });
+
   it('finds no page the build wrote as a file by its name unescaped', () => {
     const manifest = manifestOf(false);
     const html = { ...NO_BLOB, contentType: 'text/html; charset=utf-8' };
