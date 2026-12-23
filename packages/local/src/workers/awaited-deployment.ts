@@ -110,7 +110,13 @@ const deployment = new AwaitedDeployment({
  * deploying is, and which a client would be right to take for final.
  */
 export async function answeredBeforeDeployed(env: PointerPlace): Promise<Response | undefined> {
-  if (await deployment.inPlace(() => pointerWritten(env))) {
+  try {
+    if (await deployment.inPlace(() => pointerWritten(env))) {
+      return undefined;
+    }
+  } catch {
+    // The store failed, which says nothing of whether there is a pointer in it. The edge reads it
+    // for itself, and has an answer for a store that fails.
     return undefined;
   }
   const response = serviceUnavailableResponse('pointer-pending');

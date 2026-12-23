@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  answeredBeforeDeployed,
   AwaitedDeployment,
   pointerWritten,
   type WaitClock,
@@ -74,6 +75,28 @@ describe('the deployment a stack’s edge waits for', () => {
     await expect(held).resolves.toBe(true);
 
     expect(clock.now()).toBeLessThanOrEqual(50);
+  });
+});
+
+describe('a store that fails while a deployment is waited for', () => {
+  it('leaves the request to the edge, which answers for it', async () => {
+    const get = vi.fn().mockRejectedValue(new Error('the store is not there'));
+
+    await expect(
+      answeredBeforeDeployed({ POINTER_KEY: 'pointer', EDGE_STATE: { get } }),
+    ).resolves.toBeUndefined();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not taken for a deployment: the next request asks again', async () => {
+    const deployment = new AwaitedDeployment(steppedClock());
+    const written = vi.fn().mockResolvedValue(true);
+
+    await expect(deployment.inPlace(() => Promise.reject(new Error('gone')))).rejects.toThrow(
+      'gone',
+    );
+    await expect(deployment.inPlace(written)).resolves.toBe(true);
+    expect(written).toHaveBeenCalledTimes(1);
   });
 });
 
