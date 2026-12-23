@@ -12,7 +12,7 @@ import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { EdgeEntry } from './edge.ts';
 import type { BuiltFunction } from './function.ts';
 import type { AdapterOptions } from './index.ts';
-import { linkedImportsIn } from './linked-externals.ts';
+import { linkedImportsIn, linkedModuleName } from './linked-externals.ts';
 import type { TextModule } from './manifests.ts';
 import {
   type PlanBudget,
@@ -371,10 +371,12 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
   const files = codeFilesOf(route);
   const linked = await linkedOf(files.app, weights);
   for (const id of linked) {
-    const bytes = weights.modules.get(id);
+    // Weighed under the module it is carried as: a package imported whole is not its own name.
+    const name = linkedModuleName(id);
+    const bytes = weights.modules.get(name);
     if (bytes !== undefined) {
-      pieces.push(`l:${id}`);
-      weights.items.set(`l:${id}`, { bytes, code: true });
+      pieces.push(`l:${name}`);
+      weights.items.set(`l:${name}`, { bytes, code: true });
     }
   }
   const keys = [

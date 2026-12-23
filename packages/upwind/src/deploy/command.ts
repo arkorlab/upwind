@@ -9,7 +9,7 @@ import { buildForDeploy, readBuildNote } from './build.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
-import type { CloudflareCredentials } from './credentials.ts';
+import { type CloudflareCredentials, credentialsName } from './credentials.ts';
 import { type DeployOutcome, deployToAccount, took } from './deploy-run.ts';
 import { readSecrets, reservedNames } from './env.ts';
 import { type BindingCheck, bindingProblems, checkBindings } from './existing-bindings.ts';
@@ -77,7 +77,7 @@ async function buildToDeploy(options: DeployOptions): Promise<number | undefined
       `upwind: built ${built.deploymentId} for a deploy; the account was not read, and nothing on it was checked`,
     );
     console.log(
-      '  next: `upwind deploy --prebuilt` deploys this same build, with CLOUDFLARE_API_TOKEN set',
+      '  next: `upwind deploy --prebuilt` deploys this same build, with CLOUDFLARE_API_TOKEN set or a cf or wrangler login',
     );
     return 0;
   }
@@ -200,7 +200,10 @@ async function scopeOf(
     return undefined;
   }
   const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
-  return { client, accountId: await resolveAccount(client, credentials.accountId) };
+  return {
+    client,
+    accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
+  };
 }
 
 /** How a deploy's configuration is shaped, by counts and switches rather than by any of its names. */
@@ -240,7 +243,7 @@ function accountNotRead(
   bound: BindingCheck | undefined,
 ): string | undefined {
   if (options.dryRun) {
-    return 'account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)';
+    return 'account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN, or log in with `cf auth login` or `wrangler login`, to check them)';
   }
   return (bound?.problems.length ?? 0) > 0
     ? 'account: not read further, since deploy.bindings refers to what it does not hold'
