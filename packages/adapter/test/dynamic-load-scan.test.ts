@@ -35,6 +35,11 @@ const REPORTED: readonly (readonly [string, string])[] = [
   ["the main module's loader", 'exports.load = () => require.main.require("x");'],
   ["the main module's loader, by a string", 'exports.load = () => require["main"].require("x");'],
   ["the process's main module's loader", 'exports.load = () => process.mainModule.require("x");'],
+  [
+    'a method whose name only begins as a passive one',
+    'module.exports = require.cache\u00E9(name);',
+  ],
+  ['the same, spelled with an escape', String.raw`module.exports = require.cache\u00e9(name);`],
   ['a comment before the argument', 'module.exports = require(/* here */ name);'],
   ['a comment before the call', 'module.exports = require /* here */ (name);'],
   ['a line comment before the call', 'module.exports = require // here\n(name);'],

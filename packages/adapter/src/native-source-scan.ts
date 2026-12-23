@@ -25,6 +25,7 @@
  */
 
 import { spellsByEscape } from './escaped-text.ts';
+import { followsAnotherName } from './prose.ts';
 
 const PROCESS = 'process';
 /** The characters the names below, and the analysis's own markers, are written with. */
@@ -34,7 +35,6 @@ const QUOTES = new Set(['"', "'", '`']);
 /** Strings that are, whole, the name of something the analysis starts from. */
 const NAMED = /["'`](?:bindings|node-gyp-build|(?:node:)?worker_threads|(?:node:)?process)["'`]/u;
 const WORD = /[\w$]/u;
-const SPACE = /\s/u;
 /** How far back an opening quote or a callee is looked for before the answer is "it could be". */
 const REACH = 4096;
 
@@ -42,10 +42,10 @@ function isWord(character: string | undefined): boolean {
   return character !== undefined && WORD.test(character);
 }
 
-/** The index of the last character before `at` that is not white space, or -1. */
+/** The index of the last character before `at` on its line that is not a blank, or -1. */
 function before(source: string, at: number): number {
   let index = at - 1;
-  while (index >= 0 && SPACE.test(source[index] ?? '')) index -= 1;
+  while (source[index] === ' ' || source[index] === '\t') index -= 1;
   return index;
 }
 
@@ -60,8 +60,9 @@ function wordEndingAt(source: string, end: number): string {
  * Whether the string that closes at `close` could be the source of a `require` or an import.
  *
  * It cannot where it is an argument of a call to some other name — `Symbol.for("….node")` — which
- * is the one shape ruled out. A string that follows `from` or `import`, one whose opening cannot be
- * found nearby, and one with anything unexpected before it, a comment among them, all could.
+ * is the one shape ruled out, and only on one line, since a line before it may end in a comment. A
+ * string that follows `from` or `import`, one whose opening cannot be found nearby, and one with
+ * anything unexpected before it, a comment among them, all could.
  */
 function couldBeLoaded(source: string, close: number): boolean {
   const quote = source[close];
@@ -92,37 +93,43 @@ function loadsNativeFile(source: string): boolean {
   return false;
 }
 
-/** Whether the `process` at `at` ends an initializer: `= process` and then nothing more of it. */
-function isAliased(source: string, at: number): boolean {
-  let index = before(source, at);
-  while (source[index] === '(') index = before(source, index);
-  if (source[index] !== '=' || '=!<>'.includes(source[index - 1] ?? '')) return false;
-  let after = at + PROCESS.length;
-  for (;;) {
-    const character = source[after];
-    // The end of the text or of the line ends a statement; so may a comment, for all this reads.
-    if (character === undefined || character === '\n' || character === '/') return true;
-    if (character !== ')' && !SPACE.test(character)) return ',;}]'.includes(character);
-    after += 1;
-  }
+/** After `process`: a member it names. `process.dlopen` is found by its own name. */
+const NAMED_MEMBER = /\??\.[A-Za-z_$]/uy;
+/** After `process`: an operator that makes it an operand, and so not the value of anything. */
+const OPERATOR = /[ \t]*(?:[=!]==?(?!=)|&&|\|\||\?(?!\.)|-(?!-))/uy;
+/** After `typeof process`: the comparison a minifier writes for `!== 'undefined'`. */
+const COMPARED = /[ \t]*[<>][ \t]*["'`]/uy;
+const TYPEOF_BEFORE = /(?<![\w$.])typeof[ \t]+$/u;
+const TYPEOF_REACH = 16;
+
+function matchesAt(pattern: RegExp, source: string, at: number): boolean {
+  pattern.lastIndex = at;
+  return pattern.test(source);
 }
 
 /**
- * Whether `process` is used any way the analysis follows: as the object of a member it cannot name
- * (`process[key]`, and `process?.[key]`), or as the whole value another name is declared with.
- * `process.env`, `typeof process`, a property that happens to be called `process` and a longer
- * word that contains it are none of those; `process.dlopen` is, and is found by its own name.
+ * Whether the `process` at `at` is one of the uses the analysis does not follow. It follows a
+ * member it cannot name (`process[key]`) and the whole value another name is declared with, and
+ * both can be written many ways: in parentheses, past a comment, over lines, and in TypeScript,
+ * which is scanned before it is lowered, under `as`, `satisfies`, `!` or type arguments. So it is
+ * the harmless uses that are told here, and any other is taken to be one it follows.
  */
+function isHarmless(source: string, at: number): boolean {
+  const end = at + PROCESS.length;
+  // Part of a longer word, or the name of a member of something else; `...process` is neither.
+  if (isWord(source[at - 1]) || isWord(source[end])) return true;
+  if (source[at - 1] === '.' && source[at - 2] !== '.') return true;
+  if (matchesAt(NAMED_MEMBER, source, end) || matchesAt(OPERATOR, source, end)) return true;
+  if (followsAnotherName(source, at)) return true;
+  return (
+    matchesAt(COMPARED, source, end) &&
+    TYPEOF_BEFORE.test(source.slice(Math.max(0, at - TYPEOF_REACH), at))
+  );
+}
+
 function usesProcess(source: string): boolean {
   for (let at = source.indexOf(PROCESS); at !== -1; at = source.indexOf(PROCESS, at + 1)) {
-    const end = at + PROCESS.length;
-    if (isWord(source[at - 1]) || isWord(source[end]) || source[at - 1] === '.') continue;
-    let after = end;
-    while (SPACE.test(source[after] ?? '')) after += 1;
-    const next = source[after];
-    // A comment may stand before a bracket, for all this reads.
-    if (next === '[' || next === '/' || (next === '?' && source[after + 1] === '.')) return true;
-    if (isAliased(source, at)) return true;
+    if (!isHarmless(source, at)) return true;
   }
   return false;
 }

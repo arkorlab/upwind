@@ -19,6 +19,11 @@ const ACTED_ON: readonly (readonly [string, string])[] = [
   ['a native file after a line break', "module.exports = require(\n  './addon.node'\n);"],
   ['a native file after a comment', "module.exports = require(/* here */ './addon.node');"],
   ['a native file in parentheses', "module.exports = require(('./addon.node'));"],
+  ['a native file after a line comment', "module.exports = require // here\n('./addon.node');"],
+  [
+    'a native file after a comment that reads as a call',
+    "module.exports = require( // here(\n'./addon.node');",
+  ],
   ['an imported native file', "import addon from './addon.node'; export default addon;"],
   ['a native file imported for effect', "import './addon.node';"],
   ['a dynamically imported native file', "export const addon = import('./addon.node');"],
@@ -62,9 +67,6 @@ const LEFT_ALONE: readonly (readonly [string, string])[] = [
   ['a longer word', 'export const child_process = 1; export const processing = subprocess();'],
   ['a path that contains the word', 'load("next/dist/server/process-error-handlers.js");'],
   ['a message that contains the word', 'throw new Error("the process is not defined");'],
-  ['a default parameter', 'export function read(host = process) { return host.env; }'],
-  ['an arrow that returns it', 'export const host = () => process;'],
-  ['a spread', 'export const copy = { ...process };'],
   ['a condition', 'export const read = (k) => (process ? 1 : 2) + k;'],
   ['a symbol named like a native file', 'export const key = Symbol.for("next.manifests.node");'],
   ['a call with a string that ends in .node', 'export const kind = describe("element.node");'],
@@ -82,6 +84,10 @@ const LEFT_ALONE: readonly (readonly [string, string])[] = [
  */
 const HANDED_OVER_ANYWAY: readonly (readonly [string, string])[] = [
   ['a file name that is not required', 'const file = "./addon.node"; export { file };'],
+  ['a default parameter', 'export function read(host = process) { return host.env; }'],
+  ['an arrow that returns it', 'export const host = () => process;'],
+  ['a spread', 'export const copy = { ...process };'],
+  ['an argument', 'export const host = read(process);'],
   ['a pattern that reads a member', 'export const found = /process[a-z]+/u.test(name);'],
   ['an assignment that is not a declaration', 'let host; host = process;'],
 ];
@@ -99,6 +105,46 @@ describe('the text marks of a native operation', () => {
     expect(mayHoldNativeOperation(source)).toBe(false);
   });
 });
+
+/** `process` as an expression, written every way a person or a compiler might. */
+const WRITTEN: readonly string[] = [
+  'process',
+  '(process)',
+  '((process))',
+  '( process )',
+  '/* a */ process',
+  '/* a */process',
+  '// a\n process',
+  '// the\n process',
+  '\n  process',
+  '\r\nprocess',
+  '\tprocess',
+  'process /* a */',
+  'process // a\n',
+  '(process\n)',
+  '(/* the */ process /* of */)',
+];
+const WRITTEN_IN_TYPESCRIPT: readonly string[] = [
+  '(process as any)',
+  '(process as NodeJS.Process)',
+  '(process satisfies object)',
+  '(process!)',
+  'process!',
+  '(<any>process)',
+  '(process as unknown as Loader)',
+  '((process as any) as Loader)',
+  '(/* a */ process as any)',
+];
+/** The places the analysis follows it from. */
+const USES: readonly ((process: string) => string)[] = [
+  (process) => `const host = ${process};\nexport const load = (k) => host[k]();`,
+  (process) => `var host = ${process}, other = 1;\nhost[key]();`,
+  (process) => `const { [key]: load } = ${process};\nload();`,
+  (process) => `const { env, [key]: load } = ${process};\nload();`,
+  (process) => `export const load = (k) => ${process}[k](module, k);`,
+  (process) => `export const load = (k) => { ${process} [k](module, k); };`,
+  (process) => `export const load = (k) => ${process}?.[k](module, k);`,
+];
 
 /**
  * The scan decides which modules the analysis never sees, so it is held to the analysis itself:
@@ -126,8 +172,8 @@ describe('the scan against the analysis it stands in front of', () => {
    * left as it is. The comment appended is a mark the scan cannot rule out and the analysis does
    * not read, so the source reaches the analysis whatever the scan thinks of it.
    */
-  async function analysed(source: string, nodeTarget: boolean): Promise<string> {
-    const entry = path.join(directory, 'entry.js');
+  async function analysed(source: string, nodeTarget: boolean, extension = 'js'): Promise<string> {
+    const entry = path.join(directory, `entry.${extension}`);
     const forced = `${source}\n/* dlopen */\n`;
     await writeFile(entry, forced);
     const { plugin } = nativeLoadsPlugin([{ id: '/native', assets: { entry, binary } }], {
@@ -148,6 +194,25 @@ describe('the scan against the analysis it stands in front of', () => {
       await expect(analysed(source, true)).resolves.toBe('left');
     },
   );
+
+  // Every way of writing `process` here, in every place it is used: whichever of them the analysis
+  // acts on, the scan has to have handed over. TypeScript is scanned as it was written.
+  it.each([
+    ['js', WRITTEN],
+    ['ts', [...WRITTEN, ...WRITTEN_IN_TYPESCRIPT]],
+  ])('hands over every spelling the analysis acts on, in .%s', async (extension, spellings) => {
+    const sources = spellings.flatMap((spelling) => USES.map((use) => use(spelling)));
+    const outcomes = await Promise.all(
+      sources.map(async (source) => ({
+        source,
+        acted: (await analysed(source, false, extension)) !== 'left',
+        handedOver: mayHoldNativeOperation(source),
+      })),
+    );
+
+    expect(outcomes.filter(({ acted }) => acted).length).toBeGreaterThan(sources.length / 2);
+    expect(outcomes.filter(({ acted, handedOver }) => acted && !handedOver)).toStrictEqual([]);
+  });
 
   it('is not vacuous: the analysis does act on sources the scan hands it', async () => {
     const outcomes = await Promise.all(

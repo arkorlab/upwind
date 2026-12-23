@@ -18,26 +18,19 @@
  * that holds nothing to be parsed.
  */
 import { spellsByEscape } from './escaped-text.ts';
+import { followsAnotherName } from './prose.ts';
 
 const WORD = /[\w$]/u;
 const SPACE = /\s/u;
 const IDENTIFIER_CHARACTERS = /[A-Za-z_$]/u;
 /** The properties of the loader that resolve nothing (`PASSIVE_PROPERTIES` in `dynamic-loads.ts`). */
-const PASSIVE = /^\.(?:cache|extensions|length|main|name|toString)(?![\w$])/u;
+const PASSIVE =
+  /^\.(?:cache|extensions|length|main|name|toString)(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
+/** `import.meta`, and not `import.defer(…)`, which loads. */
+const IMPORT_META = /^\.\s*meta(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
+const LINE_END = /[\n\r\u2028\u2029]/u;
 /** The words before `.require` that make it a module object's own loader. */
 const MODULE_OBJECTS: ReadonlySet<string> = new Set(['main', 'mainModule', 'module']);
-/**
- * Every word that may stand directly before an expression, or before a name being declared. A
- * word that is none of these, followed on the same line by `require`, is two names side by side,
- * which is not code: it is prose, in a string or a comment — "utilities require that…".
- */
-const KEYWORDS: ReadonlySet<string> = new Set(
-  `abstract accessor as asserts async await break case catch class const continue debugger declare
-  default delete do else enum export extends false finally for from function get if implements
-  import in infer instanceof interface is keyof let module namespace new null of out override
-  package private protected public readonly return satisfies set static super switch this throw
-  true try type typeof using var void while with yield`.split(/\s+/u),
-);
 /** One module's name and nothing else: a string with no escape in it, then the end of the argument. */
 const ONE_NAME = /^\(\s*(?:"[^"\\\n]*"|'[^'\\\n]*'|`[^`\\$]*`)\s*[),]/u;
 
@@ -53,9 +46,10 @@ function isWord(character: string | undefined): boolean {
 function before(source: string, at: number): number {
   let index = at - 1;
   while (index >= 0 && SPACE.test(source[index] ?? '')) {
-    if (source[index] === '\n') {
-      const line = source.slice(source.lastIndexOf('\n', index - 1) + 1, index);
-      if (line.includes('//')) return -1;
+    if (LINE_END.test(source[index] ?? '')) {
+      let start = index;
+      while (start > 0 && !LINE_END.test(source[start - 1] ?? '')) start -= 1;
+      if (source.slice(start, index).includes('//')) return -1;
     }
     index -= 1;
   }
@@ -93,7 +87,7 @@ function isPlainRequire(source: string, at: number): boolean {
   if (previous === -1 ? at > 0 : source[previous] === '/') return false;
   if (source[previous] === '.') return isOrdinaryMethod(source, previous);
   const word = wordEndingAt(source, previous);
-  if (word !== '' && !KEYWORDS.has(word) && !source.slice(previous, at).includes('\n')) return true;
+  if (followsAnotherName(source, at)) return true;
   const rest = source.slice(after(source, at + 'require'.length));
   // The first key of an object or a pattern, or a label, names something and reads nothing. Only
   // the first: after a comma it may be the last of a `case`'s values, which reads the loader.
@@ -108,6 +102,7 @@ function isPlainImport(source: string, at: number): boolean {
   const rest = source.slice(after(source, at + 'import'.length));
   // A comment may stand before a parenthesis, for all this reads.
   if (rest.startsWith('/')) return false;
+  if (rest.startsWith('.')) return IMPORT_META.test(rest);
   return !rest.startsWith('(') || ONE_NAME.test(rest);
 }
 
