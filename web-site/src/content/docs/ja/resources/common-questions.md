@@ -15,13 +15,18 @@ Upwind は Next.js 公式の Adapter API に接続し、いつもの `next build
 
 ## Cloudflare Workers でも `next/image` を使えますか？
 
-はい。`<Image>` コンポーネントと Next.js 標準のローダーをそのまま使えます。`upwind deploy` の初期設定では元画像を配信します。リサイズや形式変換を有効にするには、`upwind.config.ts` の `deploy` に `images: true` を追加して再デプロイしてください。Upwind がエッジの Worker に Cloudflare Images をバインドします。
+はい。`<Image>` コンポーネントと Next.js 標準のローダーをそのまま使えます。`upwind deploy` の初期設定では元画像を配信します。リサイズや形式変換を有効にするには、プロジェクトにすでにある Upwind 設定の `deploy` セクションに `images: true` を追加して再デプロイしてください。Upwind がエッジの Worker に Cloudflare Images をバインドします。
 
 ```ts title="upwind.config.ts"
 export default {
-  deploy: { images: true },
+  deploy: {
+    name: 'shop', // …と、すでにある設定
+    images: true,
+  },
 };
 ```
+
+設定ファイルは新しく作らず、すでにあるファイル（`upwind.config.ts`、`upwind.jsonc`、`upwind.json` のいずれか）を編集してください。[読み込まれるのは最初に見つかった 1 つだけ](/docs/deploy/cloudflare#the-deploy-settings)なので、2 つ目のファイルは読み込まれないか、1 つ目の設定をすべて無効にします。
 
 ### Cloudflare Images Free の上限に達するとどうなりますか？
 

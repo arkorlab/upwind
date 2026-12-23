@@ -15,13 +15,18 @@ Run `upwind build`, then `upwind preview --check`. It starts the built stack loc
 
 ## Does `next/image` work on Cloudflare Workers?
 
-Yes. Keep your `<Image>` components and the default Next.js loader. `upwind deploy` serves original images by default. To enable resizing and format conversion, set `images: true` under `deploy` in `upwind.config.ts` and redeploy. Upwind connects the edge Worker to Cloudflare Images for you.
+Yes. Keep your `<Image>` components and the default Next.js loader. `upwind deploy` serves original images by default. To enable resizing and format conversion, add `images: true` to the `deploy` section of the Upwind config your project already has, and redeploy. Upwind connects the edge Worker to Cloudflare Images for you.
 
 ```ts title="upwind.config.ts"
 export default {
-  deploy: { images: true },
+  deploy: {
+    name: 'shop', // …and the settings you already have
+    images: true,
+  },
 };
 ```
+
+Edit the file that is already there (`upwind.config.ts`, `upwind.jsonc` or `upwind.json`) rather than adding one: [only the first of them is read](/docs/deploy/cloudflare#the-deploy-settings), so a second file is either never read or hides everything the first one sets.
 
 ### What happens if I hit the Cloudflare Images Free limit?
 

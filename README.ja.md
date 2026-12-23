@@ -327,7 +327,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 | Pages Router: `getStaticProps`、`getServerSideProps`、API ルート                        | クライアントのルーターが要求する `_next/data` も                                               |
 | `proxy.ts` と、非推奨の `middleware.ts`                                                 | 独立した Function にもなる                                                                     |
 | `export const runtime = 'edge'` のルート                                                | ビルド時の出力をそのまま配信するか、リクエストごとに全体をレンダリング                         |
-| `next/image`                                                                            | エッジで最適化                                                                                 |
+| `next/image`                                                                            | エッジで最適化（Workers では `deploy.images` が `true` のとき）                                |
 | `next/og`                                                                               | 静的ルートではビルド時に、動的ルートでは Function で生成                                       |
 | WebAssembly                                                                             | アップロード時に 1 度だけコンパイル                                                            |
 | Rust Route Handler                                                                      | Workers で `app/**/route.rs` を実行（[下記](#rust-route-handler)を参照）                       |
