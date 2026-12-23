@@ -14,10 +14,11 @@ This directory is a project of its own. It is outside the repository's pnpm work
 no package of it, and is independent of [`tools/benchmark`](../../tools/benchmark), which measures
 two public deployments over the network. This one measures builds, on one machine.
 
-- [`REPORT.md`](REPORT.md) — what the latest results say, in prose ready to quote, and the list of
-  what they do not let anybody claim.
+- [`REPORT.md`](REPORT.md) ([日本語](REPORT.ja.md)) — what the latest results say, in prose ready
+  to quote, and the list of what they do not let anybody claim.
 - [`results/`](results) — measured results, one directory per run: `results.json` (every build,
-  every probe), `summary.json` (medians and ranges) and `summary.md` (the tables).
+  every probe), `summary.json` (medians and ranges), and the tables as `summary.md` and, in
+  Japanese, `summary.ja.md`.
 
 ## Run it
 
@@ -33,7 +34,7 @@ node src/prepare.ts --work-dir /path/outside/any/repository
 # 2. Check every build works, then time them: 5 rounds of clean, cached and one-file-changed builds.
 node src/bench.ts --work-dir /path/outside/any/repository --out results/my-run
 
-# 3. Rebuild the tables from results.json at any time.
+# 3. Rebuild the tables, in English and in Japanese, from results.json at any time.
 node src/report.ts results/my-run
 
 # 4. Set two runs side by side, to see how far a rerun moves the numbers.
@@ -222,7 +223,8 @@ src/probes/                     what "works" means, per feature
 src/lib/                        timing and memory, the local server, HTTP, PNG, sizes
 src/prepare.ts                  writes the applications and installs them
 src/bench.ts                    preflight, then the timed rounds; writes results.json
-src/report.ts                   results.json → summary.json, summary.md
+src/report.ts                   results.json → summary.json, summary.md, summary.ja.md
+src/render.ts                   the tables; src/report-text.ts, the words around them, per language
 src/compare.ts                  two runs, side by side
 src/probe-url.ts                the probes, against a server you started yourself
 test/                           the harness's own tests

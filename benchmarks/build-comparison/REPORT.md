@@ -1,5 +1,7 @@
 # What the build comparison says, and what it does not
 
+**English** · [日本語](REPORT.ja.md)
+
 Measured on 2026-12-22. Two complete runs of the benchmark, each five rounds, on one machine:
 Ubuntu 24.04, x64, 4 logical CPUs (a virtual machine), 15.7 GiB of memory, Node.js 24.22.3.
 
@@ -53,7 +55,9 @@ runs of the same target. It is a consistent direction, not a robust margin.
 
 On the Cache Components fixture, where only Next.js and Upwind are timed, a clean build took
 3.2–3.4 s against 6.2–6.3 s, and a rebuild about 1.0–1.2 s against 4.2–5.5 s. Upwind's adapter
-work there is 2.8–3.7 s, less than half what it is on the first fixture.
+work there is 2.8–3.7 s, less than half what it is on the first fixture. A follow-up
+experiment outside the timed runs traced most of that difference to one audit, which Next.js's
+optional `sharp` dependency sets off; without it the first fixture's adapter work is about 3 s too.
 
 **Memory.** Peak resident memory over the whole build's process tree was about 530–555 MiB for
 Next.js, 965–1050 MiB for vinext, 1230 MiB for OpenNext and 1320–1365 MiB for Upwind on a clean
@@ -157,9 +161,13 @@ What these tables support:
 2. **Neither adapter caches its own work.** Upwind's adapter phase is 7.84 s clean, 7.55 s with
    nothing changed and 6.82 s with one file changed; OpenNext's is 9.70 s, 9.78 s and 9.67 s. So a
    rebuild that costs Next.js about a second costs about nine with either adapter.
-3. **Upwind's adapter work depends heavily on the application.** It is 7–8 s on `core` and
-   2.8–3.7 s on `cache-components`. `core` is the fixture with `next/og`; nothing here establishes that as
-   the cause.
+3. **More than half of Upwind's adapter work on `core` is one audit, set off by a package the
+   application never runs.** The phase is 7–8 s on `core` and 2.8–3.7 s on `cache-components`. The
+   difference is `sharp`: an optional dependency of Next.js, with a native addon, that Next.js's
+   own trace of the `/og` route lists. A native addon in any route's trace switches on the
+   adapter's analysis of native capabilities, for nearly every module and then again for the
+   bundled chunk. [The section after the tables](#where-upwinds-adapter-time-goes) has the
+   experiment.
 4. **OpenNext's adapter work includes a step the others do not have.** `opennextjs-cloudflare build`
    alone took 10.87 s clean and 9.14 s on a rebuild; `wrangler deploy --dry-run`, which bundles what
    it wrote into the Worker a deploy uploads, took about another 1.7 s. Without that step OpenNext's
@@ -171,11 +179,37 @@ What these tables support:
 6. **The command wrapper is visible.** Outside Next.js's own span, `next build` spends about 0.3 s
    and `upwind build` about 0.6–0.7 s.
 
-One CPU profile of one Upwind build of `core`, taken after the runs and not part of them,
-attributes about 4.4 s of the build process's main thread to the adapter's own JavaScript — walking
-the syntax trees of the chunks it bundles — and about 1.3 s to parsing on Rolldown's JavaScript
-side. It is a single profile with the profiler's overhead, and a place to start looking rather than
-a finding.
+### Where Upwind's adapter time goes
+
+Looked into after the runs, on the same machine and the same installs; none of it is in the timed
+results.
+
+A CPU profile of one build of `core` attributes about 4.4 s of the build process's main thread to
+the adapter's own JavaScript and 1.3 s to parsing on Rolldown's JavaScript side. The largest entry
+is `assertRetainedNativeWorkerCapability` at 2.5 s, with the per-module native analysis
+(`transform`, 1.4 s) and its parse (1.1 s) behind it.
+
+That analysis runs only when some route's trace names a `.node` file
+(`nativeLoadsPlugin` in `packages/adapter/src/native-loads.ts`). `core` uses no native addon. But
+Next.js's trace of the `/og` route lists `sharp` — an optional dependency of Next.js, installed
+beside it by default — and with it `sharp-linux-x64.node`. From then on every module that contains
+the word `process` is parsed and walked, and the bundled chunk is parsed and audited again.
+
+With `sharp` and `@img` moved out of `node_modules`, and nothing else changed:
+
+|                                   | Adapter phase, three builds | Function size |
+| --------------------------------- | --------------------------- | ------------- |
+| `core` as measured                | 7.66–8.01 s                 | 4,375,341 B   |
+| `core` with `sharp` not installed | 3.10–3.26 s                 | 4,194,485 B   |
+
+That build passed every probe, the OG image included, with a clean build at 5.9 s in total and a
+peak of 1155 MiB. So about 4.6 s of Upwind's 7–8 s on this fixture is spent establishing that a
+package the Worker never loads is not loaded. The 180,856 bytes are two of `sharp`'s TypeScript
+declaration files (`index.d.cts`, `index.d.mts`), which the trace lists and the adapter ships in
+the Function as data.
+
+This is one build per configuration times three, not a benchmark, and removing an optional
+dependency is a way to see the cost, not a recommendation.
 
 ## Memory
 
@@ -279,8 +313,9 @@ From these results, nobody can honestly say any of the following.
 
 5. That the build times hold for a real application. The fixtures have three and two routes. Most
    of what was timed is fixed cost. How any target scales with routes, modules or dependencies was
-   not measured, and the one hint there is — Upwind's adapter work more than doubling between two
-   small fixtures — says scaling should not be assumed.
+   not measured. The one large difference between the two fixtures — Upwind's adapter work — came
+   from a single optional dependency rather than from size, which shows how little two fixtures can
+   say about a third.
 6. That "Upwind is N% faster than OpenNext", for any N. Upwind's median was lower in six of six
    scenarios, by a margin the size of the run-to-run variation and of one Wrangler step. With that
    step left out the two cannot be told apart.
@@ -350,12 +385,24 @@ Not measurements, and not part of any number above.
   with no deployment"), and so does every request for about ten seconds afterwards, although the
   deployment is in place by then. Waiting for the line gives a 200 at 1.6 s. The harness now waits
   for it; run 1 predates that and spent those ten seconds in every Upwind verification, which
-  affected no build time.
+  affected no build time. The cause, from reading the code: the preview starts listening
+  (`packages/local/src/stack.ts`) before it publishes its deployment's pointer, and the edge
+  remembers that a pointer was absent for ten seconds (`POINTER_TTL_SECONDS` in
+  `packages/edge/src/memory/caches.ts`). `upwind deploy` gives the edge its pointer as a binding
+  and does not take this path.
 - **After `revalidateTag`, Upwind's prerendered shell took longer to change than its runtime entry.**
   Polling every 250 ms, the runtime entry was new on the 2nd request (about 0.3 s) for both Next.js
   and Upwind. The shell was new on the 2nd request for Next.js and on the 13th or 14th (3.2–3.5 s)
   for Upwind, in every one of 30 runs. Locally, on one instance; it says nothing about a
-  deployment.
+  deployment. Reading the code suggests two waits in series rather than a slow regeneration: the
+  edge asks the cache's authority about invalidations only when its copy is two seconds old
+  (`POLLED_FRESH_MS` in `packages/edge/src/cache/scope-signal.ts`), and a `revalidateTag` with a
+  profile is not reported to it on the response the way an immediate expiry is; then it first
+  looks for the regenerated shell 0.8 s after asking for it (`FOLLOW_FIRST_MS` in
+  `generation-current.ts`). That reading was not confirmed by instrumenting the edge.
+- **Upwind's five shared Workers ship unminified.** `edge.mjs`, `cache.mjs` and the rest are
+  2.62 MiB as published, comments included. Run through esbuild's minifier they are 0.96 MiB
+  (0.30 MiB gzipped instead of 0.74 MiB). The application's own Function is already minified.
 - **`opennextjs-cloudflare build` and `wrangler deploy --dry-run` each left processes running when
   they exited**, in every run. The harness ends whatever a build leaves behind before it starts the
   next thing.
