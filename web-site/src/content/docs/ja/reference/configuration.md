@@ -43,7 +43,7 @@ export default async () => ({
 
 ### ファイルの型チェック
 
-0.6.0 の npm パッケージにはこのファイルのチェックに使える型がありません。アダプターのソースは `UpwindConfig`（以下のスキーマの入力形式）と `DeployConfig`（`deploy` ブロック）を定義していますが、0.6.0 のパッケージの `.` エントリーに型宣言は付属しません。そのため `import type { UpwindConfig } from '@stayingupwind/adapter'` は `TS7016`（宣言ファイルなし）で失敗します。:badge[次のリリース]{tone="next"} メインエントリーが両方を宣言します。
+0.7.0 の npm パッケージにはこのファイルのチェックに使える型がありません。アダプターのソースは `UpwindConfig`（以下のスキーマの入力形式）と `DeployConfig`（`deploy` ブロック）を定義していますが、0.7.0 のパッケージの `.` エントリーに型宣言は付属しません。そのため `import type { UpwindConfig } from '@stayingupwind/adapter'` は `TS7016`（宣言ファイルなし）で失敗します。:badge[次のリリース]{tone="next"} メインエントリーが両方を宣言します。
 
 上の例のように通常のオブジェクトをエクスポートするか、`upwind.jsonc` を使ってください。どちらでもビルドが読み取る全キーを検証し、誤りは[検証エラー](#validation-errors)に示すとおり、デプロイに進む前にビルド時点で検出されます。
 
@@ -78,13 +78,14 @@ export default async () => ({
 
 ## トップレベルのキー
 
-| キー                  | 型                                                    | デフォルト   | 制限                                                 |
-| --------------------- | ----------------------------------------------------- | ------------ | ---------------------------------------------------- |
-| `crons`               | `{ path: string; schedule: string }[]`                | `[]`         | 最大 100 ジョブ。[`crons`](#crons) を参照            |
-| `functions.split`     | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | ホストが決定 | [`functions.split`](#functionssplit) を参照          |
-| `rootRewriteHint`     | `string`                                              | なし         | [`rootRewriteHint`](#rootrewritehint) を参照         |
-| `documentRewriteHint` | `{ fromPrefix: string; toPrefix: string }`            | なし         | [`documentRewriteHint`](#documentrewritehint) を参照 |
-| `deploy`              | object                                                | なし         | [`deploy`](#deploy) を参照                           |
+| キー                   | 型                                                    | デフォルト   | 制限                                                                                              |
+| ---------------------- | ----------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
+| `crons`                | `{ path: string; schedule: string }[]`                | `[]`         | 最大 100 ジョブ。[`crons`](#crons) を参照                                                         |
+| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | ホストが決定 | [`functions.split`](#functionssplit) を参照                                                       |
+| `rootRewriteHint`      | `string`                                              | なし         | [`rootRewriteHint`](#rootrewritehint) を参照                                                      |
+| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | なし         | [`documentRewriteHint`](#documentrewritehint) を参照                                              |
+| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | なし         | `documentRewriteHint` の代わりに 1〜16 組。[`documentRewriteHints`](#documentrewritehints) を参照 |
+| `deploy`               | object                                                | なし         | [`deploy`](#deploy) を参照                                                                        |
 
 `vercel.json` から読み取るのは `crons` だけです。
 
@@ -189,23 +190,40 @@ export default async () => ({
 { "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" } }
 ```
 
+## documentRewriteHints
+
+同じような書き換えが複数ある場合に使います。1〜16 組の配列で、各組には [`documentRewriteHint`](#documentrewritehint) と同じ規則が適用されます。`fromPrefix` は組ごとに異なる値にしてください。指定できるのは 2 つのキーのどちらか一方です。
+
+```json title="upwind.json"
+{
+  "documentRewriteHints": [
+    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+    { "fromPrefix": "/guides/api", "toPrefix": "/reference" }
+  ]
+}
+```
+
+試すのは一致する最も長いプレフィックスだけなので、1 回のリクエストで先読みするドキュメントは最大 1 つです。上の例では `/guides/api/auth` は `/reference/auth` とみなし、`/en/guides/api/auth` とはみなしません。
+
+エラーは `expected distinct source prefixes`、`choose either documentRewriteHint or documentRewriteHints` と、1 組の場合と同じものです。
+
 ## deploy
 
 [`upwind deploy`](/docs/reference/cli) が Cloudflare 上でプロジェクトを設定する方法を指定します。`upwind preview` も同じ設定を読み込むため、プレビューでも同じストレージ、シークレット、ホスト名、チェックを使います。トップレベルと異なり、`deploy` 内に未知のキーがあるとエラーになります。
 
-| キー         | 型                                                               | デフォルト                        | 制限                                                                                                             | 説明                                                                                                                                |
-| ------------ | ---------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string                                                           | `package.json` の `name` から取得 | 2〜24 文字。英小文字、数字、連続しないハイフンのみ。英字で始まり、末尾のハイフンは不可                           | アカウント上のプロジェクト名。すべての Worker、名前空間、バケットの名前のもとになる                                                 |
-| `workersDev` | boolean                                                          | `true`                            | —                                                                                                                | エッジが自身の `workers.dev` 名で応答するかどうか                                                                                   |
-| `hostnames`  | string[]                                                         | `[]`                              | 小文字のホスト名を最大 100 件。各ホスト名には 2 つ以上のラベルが必要                                             | ルートやカスタムドメイン経由でエッジに転送する追加のホスト名。関連付けは自分で行う                                                  |
-| `keep`       | 整数                                                             | `5`                               | `0`–`50`                                                                                                         | 稼働中のものより前のデプロイをロールバック用にいくつ残すか。`--keep` で上書き可能                                                   |
-| `storage`    | `Record<string, 'd1' \| 'kv' \| 'r2'>`                           | `{}`                              | バインディング名は `^[A-Za-z_$][\w$]{0,63}$` に一致                                                              | すべての Function にバインドするストレージをバインディング名ごとに指定                                                              |
-| `secrets`    | string[]                                                         | `[]`                              | 名前は最大 100 件。各名前は `^[A-Za-z_]\w{0,127}$` に一致                                                        | デプロイ環境から読み取り、すべての Function にシークレットとして渡す変数                                                            |
-| `images`     | boolean                                                          | `false`                           | —                                                                                                                | `next/image` が Cloudflare Images を使うかどうか                                                                                    |
-| `checks`     | `(string \| { path: string; expect: number[] })[]`               | `['/']`                           | 1〜20 個のパス。各パスに cron の `path` と同じ規則を適用。`expect` には `200`〜`499` のステータスを 1〜10 個指定 | 新しいデプロイに切り替える前にリクエストするパス。[チェック](#checks)を参照                                                         |
-| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only'; strictDynamic?: boolean }` | オフ                              | 未定義のキーを許可しないオブジェクト                                                                             | 指定するとエッジがドキュメントごとに CSP nonce を生成。`mode` のデフォルトは `'enforce'`、`strictDynamic` は `false`                |
-| `logs`       | boolean                                                          | `false`                           | —                                                                                                                | Cloudflare が Function のログを保存するかどうか                                                                                     |
-| `bindings`   | `Record<string, Binding>`                                        | `{}`                              | 最大 64 件。バインディング名は `^[A-Za-z_$][\w$]{0,63}$` に一致                                                  | :badge[次のリリース]{tone="next"} アカウントにすでにあるリソースを、すべての Function にバインド。[バインディング](#bindings)を参照 |
+| キー         | 型                                                               | デフォルト                        | 制限                                                                                                             | 説明                                                                                                                 |
+| ------------ | ---------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string                                                           | `package.json` の `name` から取得 | 2〜24 文字。英小文字、数字、連続しないハイフンのみ。英字で始まり、末尾のハイフンは不可                           | アカウント上のプロジェクト名。すべての Worker、名前空間、バケットの名前のもとになる                                  |
+| `workersDev` | boolean                                                          | `true`                            | —                                                                                                                | エッジが自身の `workers.dev` 名で応答するかどうか                                                                    |
+| `hostnames`  | string[]                                                         | `[]`                              | 小文字のホスト名を最大 100 件。各ホスト名には 2 つ以上のラベルが必要                                             | ルートやカスタムドメイン経由でエッジに転送する追加のホスト名。関連付けは自分で行う                                   |
+| `keep`       | 整数                                                             | `5`                               | `0`–`50`                                                                                                         | 稼働中のものより前のデプロイをロールバック用にいくつ残すか。`--keep` で上書き可能                                    |
+| `storage`    | `Record<string, 'd1' \| 'kv' \| 'r2'>`                           | `{}`                              | バインディング名は `^[A-Za-z_$][\w$]{0,63}$` に一致                                                              | すべての Function にバインドするストレージをバインディング名ごとに指定                                               |
+| `secrets`    | string[]                                                         | `[]`                              | 名前は最大 100 件。各名前は `^[A-Za-z_]\w{0,127}$` に一致                                                        | デプロイ環境から読み取り、すべての Function にシークレットとして渡す変数                                             |
+| `images`     | boolean                                                          | `false`                           | —                                                                                                                | `next/image` が Cloudflare Images を使うかどうか                                                                     |
+| `checks`     | `(string \| { path: string; expect: number[] })[]`               | `['/']`                           | 1〜20 個のパス。各パスに cron の `path` と同じ規則を適用。`expect` には `200`〜`499` のステータスを 1〜10 個指定 | 新しいデプロイに切り替える前にリクエストするパス。[チェック](#checks)を参照                                          |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only'; strictDynamic?: boolean }` | オフ                              | 未定義のキーを許可しないオブジェクト                                                                             | 指定するとエッジがドキュメントごとに CSP nonce を生成。`mode` のデフォルトは `'enforce'`、`strictDynamic` は `false` |
+| `logs`       | boolean                                                          | `false`                           | —                                                                                                                | Cloudflare が Function のログを保存するかどうか                                                                      |
+| `bindings`   | `Record<string, Binding>`                                        | `{}`                              | 最大 64 件。バインディング名は `^[A-Za-z_$][\w$]{0,63}$` に一致                                                  | アカウントにすでにあるリソースを、すべての Function にバインド。[バインディング](#bindings)を参照                    |
 
 ### プロジェクト名
 
@@ -226,11 +244,11 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 次のいずれかに該当するシークレットは拒否されます。
 
 - Cloudflare の認証情報（`CLOUDFLARE_` で始まる名前、または `CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` のいずれか）
-- デプロイ自身がバインドする名前（`ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_DEPLOYMENT_ID`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、または自分で指定した `storage` のバインディング名）
+- デプロイ自身がバインドする名前（`ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_DEPLOYMENT_ID`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、または自分で指定した `storage` か `bindings` のバインディング名）
 - 有効な Worker 変数名（`^[A-Za-z_]\w{0,127}$`）ではない
 - 値が 5120 バイトを超える
 
-### バインディング :badge[次のリリース]{tone="next"}
+### バインディング
 
 `bindings` の各項目は、アカウントにすでにあるリソースを参照します。デプロイはそのリソースをすべての Function にバインドしますが、作成、変更、削除は一切行いません。種類ごとに、Cloudflare の Workers API がその種類で受け付ける識別子だけを指定でき、それ以外のキーはエラーになります。そのため、Wrangler の設定項目をそのまま渡すことはできません。
 
@@ -248,7 +266,7 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 
 チェックはパスで指定します。`upwind preview --check`、`upwind deploy`、`upwind rollback` は、どれもリダイレクトをたどらずに各パスへ 1 回リクエストし、同じ基準で判定します。応答がない、エッジがデプロイなしと応答する、ステータスが 5xx である、のいずれかに当てはまるとチェックは失敗します。3xx と 4xx のステータスはすべて合格なので、文字列で書いたチェックでは 404 を返すパスも合格になります。
 
-:badge[次のリリース]{tone="next"} ステータスも確認するには、パスが返すべきステータスを指定して `{ path, expect }` と書きます。この場合はほかのステータスでもチェックが失敗し、デプロイは期待したステータスと実際のステータスを表示します。意図して返すリダイレクトや、サインインしていない訪問者に返すべき 401 の確認に使えます。5xx のステータス、デプロイなしという応答、応答なしは、`expect` の内容にかかわらず失敗します。`expect` に指定できるのは `200`〜`499` のステータスだけです。
+ステータスも確認するには、パスが返すべきステータスを指定して `{ path, expect }` と書きます。この場合はほかのステータスでもチェックが失敗し、デプロイは期待したステータスと実際のステータスを表示します。意図して返すリダイレクトや、サインインしていない訪問者に返すべき 401 の確認に使えます。5xx のステータス、デプロイなしという応答、応答なしは、`expect` の内容にかかわらず失敗します。`expect` に指定できるのは `200`〜`499` のステータスだけです。
 
 ```ts title="upwind.config.ts"
 export default {

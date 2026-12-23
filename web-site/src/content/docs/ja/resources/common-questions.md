@@ -19,13 +19,27 @@ Upwind は Next.js 公式の Adapter API に接続し、いつもの `next build
 
 ## Windows で動きますか？
 
-npm のリリースではまだ動きません。Upwind 0.6.0 での Windows のビルドは「noncanonical logical path」で失敗します（Issue [#686](https://github.com/arkorlab/upwind/issues/686)）。
+npm のリリースではまだ動きません。Upwind 0.7.0 での Windows のビルドは、Next.js 自身のファイルへの書き換えが Windows のパスに一致しないため、「a use of node:vm survived bundling」で拒否されます（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）。Upwind 0.6.0 では、その前に「noncanonical logical path」で止まっていました（Issue [#686](https://github.com/arkorlab/upwind/issues/686)）。こちらは 0.7.0 で修正済みです。
 
-:badge[次のリリース]{tone="next"} `main` では、Windows でこれまでに報告された 3 つの不具合を修正しています。上記の不具合（プルリクエスト [#687](https://github.com/arkorlab/upwind/pull/687)）、Next.js 自身のファイルへの書き換えが Windows のパスに一致せず、Function が「a use of node:vm survived bundling」で拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）、Next.js が Windows では静的ファイルとプリフェッチ用セグメントの名前を `\` で区切るため、ビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。リポジトリーのチェックはまだ Windows でアプリをビルドしていないため、Windows のビルドは macOS や Linux ほど多くのアプリでは試されていません。失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
+:badge[次のリリース]{tone="next"} `main` では、Windows でこれまでに報告された不具合を修正しています。上記の Function が拒否される不具合（プルリクエスト [#785](https://github.com/arkorlab/upwind/pull/785)）と、その後に Next.js が Windows では静的ファイルとプリフェッチ用セグメントの名前を `\` で区切るため、ビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。リポジトリーのチェックはまだ Windows でアプリをビルドしていないため、Windows のビルドは macOS や Linux ほど多くのアプリでは試されていません。失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## Bun で動きますか？
 
-Bun は[パッケージマネージャー](/docs/resources/faq#can-i-use-npm-yarn-or-bun-instead-of-pnpm)として使えます（`bun create upwind`）。Bun をランタイムとして Upwind を実行することはまだできません。実験的な取り組みとして対応を進めています（プルリクエスト [#689](https://github.com/arkorlab/upwind/pull/689)）。
+Bun は[パッケージマネージャー](/docs/resources/faq#can-i-use-npm-yarn-or-bun-instead-of-pnpm)として使えます（`bun create upwind`）。
+
+Node.js ではなく Bun で Upwind 自体を実行する機能は、0.7.0 から実験的に使えます。コマンドの前に `bun --bun` を付けます。
+
+```sh
+bun --bun upwind dev
+bun --bun upwind build
+bun --bun upwind build --target=node   # その後: bun --bun upwind start
+```
+
+- **テスト済みの環境。** 開発とビルドを Bun 1.4.5 でテストしています。
+- **ビルド中のローカルストレージ。** `experimental.cpus` の値にかかわらず、アダプターは 1 つのワーカーでページをレンダリングします。ワーカースレッドを有効にする独自のアダプターでは、`experimental.cpus` を `1`、`experimental.memoryBasedWorkersCount` を `false` に自分で設定する必要があります。設定しないと、その旨を表示してビルドが止まります。
+- **Node.js ターゲット。** 依存関係に生の TypeScript が含まれ、型の除去だけで実行できるかを調べる Node.js の構文チェックが必要なアプリは、Node.js でビルドしてください。
+
+Cloudflare へのデプロイはどちらの場合も Workers ランタイムで動くため、変わるのは開発とビルドを行うマシンだけです。詳しくは [CLI の README](https://github.com/arkorlab/upwind/blob/main/packages/upwind/README.md#experimental-bun-builds)（英語）をご覧ください。
 
 ## アプリが大きすぎて 1 つの Worker に収まらない場合はどうなりますか？
 
