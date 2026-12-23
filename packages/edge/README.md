@@ -27,6 +27,17 @@ apart, and an observer that is told what each answer cost. `EdgeRuntime` is how 
 what is outside it: a Function, the image transformer, the blob Worker, the clock, the isolate's
 memory, and whatever takes its reports. Everything else is the edge's.
 
+Hosts can supply `EdgeHost.tieredRecordCopies` alongside `recordCopies` for deployments that select
+`cacheApiRetention: "extended"`. On an anonymous HTML navigation, the edge waits for the selected
+public route and a regional miss before allowing a shared copy to compete with KV. It verifies the
+copy's bytes, freshness, and current published revision. A ready prediction or regional hit serves
+directly. When a prediction falls through to ordinary KV, the shared lookup can use the remaining
+capacity once the prediction and local reads finish. If KV fails before a shared copy is ready,
+the existing regional and application fallbacks take over immediately after the local check.
+An unhinted KV miss can recover a previously verified shared revision within the original read budget.
+A delivered document from ordinary KV can
+populate the shared cache in the background after pending reads and copy confirmations finish.
+
 `./standalone/worker` is the edge as a Worker of its own, for a host with no deployment service of
 its own. It serves one site, with its pointer pinned on the Worker or kept in `EDGE_STATE`, and its
 Functions reached over service bindings. The other entry points are its parts, for a host that
@@ -54,6 +65,7 @@ step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
 | `./reports`                                        | What the edge reports of a route as it serves it, for a host to act on                                                                   |
 | `./observability/{logger,metrics}`                 | Structured logging, and the measurements of each answer an observer is told                                                              |
 | `./handlers/{csp-nonce,layered-clients,responses}` | A document's CSP nonce, the clients sent a second brotli layer, and the edge's own responses                                             |
+| `./handlers/app-dispatch`                          | A request sent to the deployment's own app Function, and on to the one that holds its route where the build split them                   |
 | `./strategies/{asset-upstream,context}`            | How an asset is fetched and kept, and what every strategy is handed for a request                                                        |
 | `./request-context`                                | Request forwarding facts and the routing reason for a passthrough response                                                               |
 | `./internal/*`                                     | Every module by its file path, `.ts` included (`./internal/cache/decision.ts`), for suites and for a host that composes the parts itself |

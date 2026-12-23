@@ -12,6 +12,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   actions-lockfile:
     name: Actions lockfile
@@ -64,7 +69,8 @@ jobs:
       # *application's* bundler reads, and neither of which can therefore name `src` in `exports`.
       # A sibling that imports one of them resolves it to declarations that do not exist until this
       # has run, so everything type-aware below has to come after it. `pnpm -r` builds in dependency
-      # order, so this is also what proves that order is right.
+      # order, and only the packages that write artifacts have a `build`: each `tsc --noEmit` check is
+      # `pnpm typecheck`'s, below, so that it runs once.
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm format
@@ -222,7 +228,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [24.22.3, 26.13.1]
+        node: [24.24.0, 26.15.1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

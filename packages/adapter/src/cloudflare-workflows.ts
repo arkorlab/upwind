@@ -19,11 +19,18 @@ import {
   type BundledDurableObject,
   buildWorkerClassFunctions,
   bundleWorkerClass,
+  type WorkerClassKind,
 } from './durable-objects.ts';
 import type { SourceMapsOption } from './source-maps.ts';
 
 export type BundledCloudflareWorkflow = Omit<BundledDurableObject, 'declaration'> & {
   readonly declaration: CloudflareWorkflowDeclaration;
+};
+
+const CLOUDFLARE_WORKFLOW_KIND: WorkerClassKind = {
+  description: 'Cloudflare Workflow',
+  exportName: CLOUDFLARE_WORKFLOW_EXPORT,
+  label: 'cloudflare-workflow',
 };
 
 /** Framework-independent class bundling. No application router or cache runtime is included. */
@@ -32,13 +39,11 @@ export async function bundleCloudflareWorkflows(
   declarations: readonly CloudflareWorkflowDeclaration[],
   options: BundleOptions = {},
 ): Promise<BundledCloudflareWorkflow[]> {
+  const checked = cloudflareWorkflowDeclarationsSchema.parse(declarations);
   return Promise.all(
-    cloudflareWorkflowDeclarationsSchema.parse(declarations).map((declaration) => {
-      return bundleWorkerClass(projectDir, declaration, options, {
-        description: 'Cloudflare Workflow',
-        exportName: CLOUDFLARE_WORKFLOW_EXPORT,
-      });
-    }),
+    checked.map((declaration) =>
+      bundleWorkerClass(projectDir, declaration, options, CLOUDFLARE_WORKFLOW_KIND),
+    ),
   );
 }
 
@@ -50,6 +55,7 @@ export async function buildCloudflareWorkflowFunctions(input: {
   readonly declarations: readonly CloudflareWorkflowDeclaration[];
   readonly sourceMaps?: SourceMapsOption;
   readonly distDir?: string;
+  readonly hostModules?: readonly string[] | undefined;
 }): Promise<{
   functions: Readonly<Record<string, WorkerFunctionSpec>>;
   sourceMaps: SourceMapRef[];
@@ -63,7 +69,7 @@ export async function buildCloudflareWorkflowFunctions(input: {
     { ...input, blobs },
     await bundleCloudflareWorkflows(input.projectDir, declarations, input),
     {
-      label: 'cloudflare-workflow',
+      label: CLOUDFLARE_WORKFLOW_KIND.label,
       moduleName: 'cloudflare-workflow.mjs',
     },
   );
@@ -79,6 +85,7 @@ export async function cloudflareWorkflowParts(input: {
   readonly split: boolean;
   readonly sourceMaps?: SourceMapsOption;
   readonly distDir?: string;
+  readonly hostModules?: readonly string[] | undefined;
 }): Promise<{
   bundle: Partial<Pick<DeploymentBundle, 'v' | 'cloudflareWorkflows'>>;
   functions: Partial<Pick<DeploymentBundle['functions'], 'cloudflareWorkflows'>>;

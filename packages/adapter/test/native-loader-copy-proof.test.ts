@@ -45,7 +45,7 @@ describe('reviewed native loader physical closure', () => {
 
   it.each([
     ['16.4', 'fd4a2e414af0b19ae18ef43baed3eaa37a918db5'],
-    ['16.5.0', 'd8b0867382e70b5f2e9e6b279e1c403138f0e801'],
+    ['16.5', 'd8b0867382e70b5f2e9e6b279e1c403138f0e801'],
   ] as const)(
     'binds reviewed %s loader bytes to the copied artifact even when instrumentation bundles that source',
     async (next, pinned) => {

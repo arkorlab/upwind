@@ -9,6 +9,7 @@ import {
   isReserved,
   type RouteBodyEntry,
 } from '@stayingupwind/core/manifest';
+import { mergeMiddlewareResponseHeaders } from '@stayingupwind/core/paas';
 import {
   classifyRequest,
   EDGE_DEBUG_HEADER,
@@ -31,7 +32,7 @@ import { serveHostedFile } from './hosted-static-file.ts';
 import { handedHeaders } from './middleware.ts';
 import { observeMetric, observeServed } from './observer.ts';
 import { PATTERN_BUDGET, type PassthroughWait } from './passthrough.ts';
-import { carriesApplicationCredentials, mergeScopedMiddlewareHeaders } from './responses.ts';
+import { carriesApplicationCredentials, scopedMiddlewareHeaders } from './responses.ts';
 
 /** Only the host's manifest and authority record permit sharing; a Function's answer never does. */
 export interface RouteBodyInput extends HostedGateInput {
@@ -285,12 +286,15 @@ function serveCurrentBody(
   layStoredConfiguredOver(answered, configured, edge.forwarding, ENTITY_HEADERS);
   const configuredNoTransform = noTransform(answered);
   if (middleware !== undefined) {
-    mergeScopedMiddlewareHeaders(
-      answered,
+    const added = scopedMiddlewareHeaders(
       middleware.responseHeaders,
       edge.forwarding,
       ENTITY_HEADERS,
     );
+    // In place of a rule's `Link`, or the handler's own: Next.js's router keeps the middleware's in
+    // place of a rule's (`resolve-routes.ts`), and a route handler's `Link` goes out only where
+    // routing set none (`sendResponse`).
+    mergeMiddlewareResponseHeaders(answered, added, 'over');
   }
   if (
     answered.has(SET_COOKIE) ||

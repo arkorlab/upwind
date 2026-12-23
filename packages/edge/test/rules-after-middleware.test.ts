@@ -9,6 +9,7 @@ import type {
 import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
+  KEPT_GENERATION_HEADER,
   MIDDLEWARE_DONE_HEADER,
 } from '@stayingupwind/core/paas';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
@@ -83,6 +84,8 @@ interface Case {
   readonly reserved: (paths: Paths) => readonly ReservedRoute[];
   /** The header rules of `next.config`, judged on the request as the client sent it. */
   readonly headerRules?: readonly HeaderRule[];
+  /** What the application's Worker answers with besides its type, as the runtime made it. */
+  readonly answeredWith?: Readonly<Record<string, string>>;
 }
 
 function optimizerUrl(source: string): string {
@@ -139,6 +142,7 @@ async function answered(example: Case) {
           : new Response(fromWorker, {
               headers: {
                 'content-type': 'text/plain',
+                ...example.answeredWith,
                 ...(judged && { [HEADER_RULES_LEFT_HEADER]: '1' }),
               },
             }),
@@ -459,4 +463,40 @@ describe('the rules handed on beside a request the middleware moved', () => {
     expect(result.worker[0]?.headers.get(HEADER_RULES_JUDGED_HEADER)).toBeNull();
     expect(result.response.headers.get('cache-control')).not.toContain('immutable');
   });
+});
+
+describe('a page the Function kept past its expiry, under the rules the edge lays after the middleware', () => {
+  /** A rule of `next.config` that lets every cache keep the files for ten minutes. */
+  const SHARED: readonly HeaderRule[] = [
+    { sourceRegex: '^/files/.*$', headers: { 'cache-control': 'public, max-age=600' } },
+  ];
+
+  it.each([
+    {
+      answer: 'a page the Function kept, its regeneration failed',
+      answeredWith: { 'cache-control': 'private, no-store', [KEPT_GENERATION_HEADER]: '1' },
+      cacheControl: 'private, no-store',
+    },
+    {
+      answer: 'any other answer',
+      answeredWith: { 'cache-control': 'private, no-store' },
+      cacheControl: 'public, max-age=600',
+    },
+  ])(
+    'answers $answer as the rules leave it, with no header of the edge protocol',
+    async (example) => {
+      const result = await answered({
+        kind: 'file',
+        middleware: variant('b'),
+        reserved: (paths: Paths) => claimingVariantOf(paths.first),
+        headerRules: SHARED,
+        answeredWith: example.answeredWith,
+      });
+
+      expect(result.body).toStrictEqual(result.fromWorker);
+      expect(result.worker[0]?.headers.get(HEADER_RULES_JUDGED_HEADER)).toBe('1');
+      expect(result.response.headers.get('cache-control')).toBe(example.cacheControl);
+      expect(result.response.headers.has(KEPT_GENERATION_HEADER)).toBe(false);
+    },
+  );
 });

@@ -40,7 +40,7 @@ const DRIVER_SPECIFIER =
 /** The id of a module this plugin writes: the driver, its entry file and how it was asked for. */
 const SCOPED_PREFIX = '\0upwind-database-pool:';
 
-type ImportKind = 'import' | 'require';
+export type ImportKind = 'import' | 'require';
 
 /**
  * The postgres.js releases served per request: 3.x, whose Workers build is `cf/src` and whose
@@ -62,7 +62,7 @@ interface ScopedModule {
   readonly file: string;
 }
 
-interface OwningPackage {
+export interface OwningPackage {
   readonly name: string;
   readonly version: string | undefined;
   readonly directory: string;
@@ -74,11 +74,18 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 /**
- * The file a package's `exports` gives a Workers runtime, taking `workerd` over the other
- * conditions as Wrangler's bundler does, and then `import` or `require`, then `default`.
+ * The file a package's `exports` gives a Workers runtime for `subpath` (its entry, by default),
+ * taking `workerd` over the other conditions as Wrangler's bundler does, and then `import` or
+ * `require`, then `default`.
  */
-export function workerdTarget(exports: unknown, kind: ImportKind): string | undefined {
-  let node: unknown = isRecord(exports) && '.' in exports ? exports['.'] : exports;
+export function workerdTarget(
+  exports: unknown,
+  kind: ImportKind,
+  subpath = '.',
+): string | undefined {
+  let node: unknown;
+  if (isRecord(exports) && Object.hasOwn(exports, subpath)) node = exports[subpath];
+  else if (subpath === '.') node = exports;
   for (;;) {
     if (typeof node === 'string') return node;
     if (!isRecord(node)) return undefined;
@@ -90,7 +97,7 @@ export function workerdTarget(exports: unknown, kind: ImportKind): string | unde
 }
 
 /** The package a resolved file is part of: its nearest `package.json` that names one. */
-async function owningPackage(
+export async function owningPackage(
   file: string,
   packages: Map<string, OwningPackage | undefined>,
 ): Promise<OwningPackage | undefined> {
@@ -220,7 +227,7 @@ export function databasePoolsPlugin(): Plugin {
 }
 
 /** The part of the config this module touches, as Next.js declares it. */
-interface ExternalPackagesConfig {
+export interface ExternalPackagesConfig {
   serverExternalPackages?: string[] | undefined;
   transpilePackages?: string[] | undefined;
 }

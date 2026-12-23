@@ -169,4 +169,39 @@ describe('the headers routing collected, laid on an answer', () => {
     expect(laid.getSetCookie()).toStrictEqual(['hello=From API']);
     expect(laid.get('x-said')).toBe('routing');
   });
+
+  /**
+   * A `Link` routing collected is set on the response before the page renders, and the page appends
+   * its own preloads after it (`router-server.ts`, `app-page-runtime.ts`): a Proxy's alternate
+   * links and the font preloads of `next/font` both go out, routing's first
+   * (`proxy-link-header-cache-revalidation`).
+   */
+  it('put routing’s Link ahead of the handler’s preloads, not in their place', () => {
+    const alternate =
+      '</ru>; rel="alternate"; hreflang="ru", </>; rel="alternate"; hreflang="x-default"';
+    const preload = '</_next/static/media/font.woff2>; rel=preload; as="font"; crossorigin=""';
+    const answer = new Response('<html></html>', {
+      headers: [
+        ['link', preload],
+        ['x-said', 'handler'],
+      ],
+    });
+
+    const laid = withRoutingHeaders(
+      answer,
+      new Headers({ link: alternate, 'x-said': 'routing' }),
+    ).headers;
+
+    expect(laid.get('link')).toBe(`${alternate}, ${preload}`);
+    expect(laid.get('x-said')).toBe('routing');
+  });
+
+  it('send routing’s Link alone where the handler named none', () => {
+    const answer = new Response('<html></html>');
+    const alternate = '</en>; rel="alternate"; hreflang="en"';
+
+    expect(withRoutingHeaders(answer, new Headers({ link: alternate })).headers.get('link')).toBe(
+      alternate,
+    );
+  });
 });

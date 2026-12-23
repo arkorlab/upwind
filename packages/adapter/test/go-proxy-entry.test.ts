@@ -1,4 +1,4 @@
-import type { Route } from '@stayingupwind/core/bundle';
+import type { Route, RouteHas } from '@stayingupwind/core/bundle';
 import { describe, expect, it, vi } from 'vitest';
 
 import { goProxyCandidateMatchers } from '../src/go-proxy/matchers.ts';
@@ -42,29 +42,83 @@ describe('go Proxy entry', () => {
     expect(missed.headers.get('x-middleware-next')).toBe('1');
   });
 
-  it('uses the last repeated query value and Next’s presence semantics for arrays', async () => {
-    const invoke = vi.fn(terminal);
+  /**
+   * As Next.js's own matcher for `proxy.go` from 16.5.2 (GHSA-v3w4-h9c5-whmh), by the rows of its
+   * test (`go-config.test.ts`). The installed `matchHas` reads the last value of a repeated key alone.
+   */
+  it.each([
+    { query: '', present: { any: false, every: false }, valued: { any: false, every: false } },
+    { query: '?q=yes', present: { any: true, every: true }, valued: { any: true, every: true } },
+    { query: '?q=no', present: { any: true, every: true }, valued: { any: false, every: false } },
+    { query: '?q=', present: { any: false, every: false }, valued: { any: false, every: false } },
+    {
+      query: '?q=yes&q=no',
+      present: { any: true, every: true },
+      valued: { any: true, every: false },
+    },
+    {
+      query: '?q=no&q=yes',
+      present: { any: true, every: true },
+      valued: { any: true, every: false },
+    },
+    {
+      query: '?q=yes&%71=no',
+      present: { any: true, every: true },
+      valued: { any: true, every: false },
+    },
+    {
+      query: '?q=yes&q=yes',
+      present: { any: true, every: true },
+      valued: { any: true, every: true },
+    },
+    {
+      query: '?q=no&q=no',
+      present: { any: true, every: true },
+      valued: { any: false, every: false },
+    },
+    {
+      query: '?q=&q=yes',
+      present: { any: true, every: false },
+      valued: { any: true, every: false },
+    },
+    {
+      query: '?q=yes&q=',
+      present: { any: true, every: false },
+      valued: { any: true, every: false },
+    },
+    {
+      query: '?q=&q=',
+      present: { any: false, every: false },
+      valued: { any: false, every: false },
+    },
+  ])('tests every value of a repeated query key: $query', async ({ query, present, valued }) => {
+    const conditions: { condition: RouteHas; held: typeof present }[] = [
+      { condition: { type: 'query', key: 'q' }, held: present },
+      { condition: { type: 'query', key: 'q', value: 'yes' }, held: valued },
+      { condition: { type: 'query', key: 'q', value: '(?<answer>yes)' }, held: valued },
+    ];
+    const runs = async (rule: Pick<Route, 'has' | 'missing'>): Promise<boolean> => {
+      const handler = createGoProxyHandler([{ ...gate, ...rule }], terminal);
+      const response = await handler(new Request(`${origin}/%67ate${query}`));
+      return response.headers.get('x-middleware-next') !== '1';
+    };
+    for (const { condition, held } of conditions) {
+      await expect(runs({ has: [condition] })).resolves.toBe(held.any);
+      await expect(runs({ missing: [condition] })).resolves.toBe(!held.every);
+    }
+  });
+
+  it('finds no query key the request does not carry', async () => {
     const handler = createGoProxyHandler(
-      [{ ...gate, has: [{ type: 'query', key: 'q', value: 'yes' }] }],
-      invoke,
+      [{ ...gate, has: [{ type: 'query', key: 'toString' }] }],
+      terminal,
     );
-    const skipped = await handler(new Request(`${origin}/gate?q=yes&q=no`));
-    const matched = await handler(new Request(`${origin}/%67ate?q=no&q=yes`));
+    const skipped = await handler(new Request(`${origin}/gate`));
+    const matched = await handler(new Request(`${origin}/gate?toString=1`));
 
     expect(skipped.headers.get('x-middleware-next')).toBe('1');
     expect(skipped.body).toBeNull();
     await expect(matched.text()).resolves.toBe('proxy');
-    expect(invoke).toHaveBeenCalledTimes(1);
-
-    const present = createGoProxyHandler(
-      [{ ...gate, has: [{ type: 'query', key: 'q' }] }],
-      terminal,
-    );
-    const empty = await present(new Request(`${origin}/gate?q=`));
-    const repeated = await present(new Request(`${origin}/gate?q=&q=`));
-
-    expect(empty.headers.get('x-middleware-next')).toBe('1');
-    await expect(repeated.text()).resolves.toBe('proxy');
   });
 
   it('rejects ambiguous condition fields before any other matching rule or condition-based skip', async () => {

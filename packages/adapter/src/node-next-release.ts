@@ -4,7 +4,15 @@ import path from 'node:path';
 
 /** A published Next.js release whose native sources the SDK qualifies, by their exact bytes. */
 export interface NativeNextRelease {
-  readonly version: '16.4.3' | '16.4.4' | '16.4.5' | '16.4.6' | '16.5.0';
+  readonly version:
+    | '16.4.3'
+    | '16.4.4'
+    | '16.4.5'
+    | '16.4.6'
+    | '16.5.0'
+    | '16.5.1'
+    | '16.5.2'
+    | '16.5.3';
   /** The published `package.json`, by its exact bytes. */
   readonly packageJsonSha256: string;
   /**
@@ -63,6 +71,18 @@ const SOURCES_16_4 = [
   'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1',
 ] as const;
 
+/** The `LATER_PATHS` bytes 16.5.0 to 16.5.3 publish. */
+const SOURCES_16_5 = [
+  '6d33d27a41c5984c2268e1f22d280415f25286529a8a3ee978b44ca759ae73e7',
+  '2f7ebf3a38e316737a2858e6f975ce5509ca9c89314b5b3ad45c3ff6d0e0bda6',
+  'a7071389606aca50db97afd855c3161581a7f88ede49c8a24c0cc0fd85c63437',
+  '6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7',
+  'fa2e00630daaf8a90edb9396b2a84ebb8d432f51fdb6ed7c791bda832601d9fe',
+  '2fd926a8718e82fa3757fa04e8dd943ab3def8bdd682f7521460809f4ed2ca5f',
+  '9abbc6fbbd7ca1071e3b1cf50b92ac5e385bc8616b7db10cd3f2feb971cf815c',
+  'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945',
+] as const;
+
 function defineRelease(
   version: NativeNextRelease['version'],
   packageJsonSha256: string,
@@ -86,10 +106,17 @@ function defineRelease(
   });
 }
 
-// Exact published next@16.4.3 to next@16.4.6 and next@16.5.0 sources, from their
+// Exact published next@16.4.3 to next@16.4.6 and next@16.5.0 to next@16.5.3 sources, from their
 // integrity-verified registry packages. 16.4.5 publishes the Pages runtimes as 16.4.4 does, and
 // 16.4.6 publishes the page template and the Pages runtimes as 16.4.5 does. 16.5.0 publishes every
-// one of them anew.
+// one of them anew. 16.5.1 publishes every one as 16.5.0 does but the four App Router page
+// runtimes, whose only change is the version string each embeds twice. 16.5.2 publishes the page
+// template and the `LATER_PATHS` as 16.5.1 does, and the twelve runtimes anew: the matcher of a
+// rewrite's conditions in each gains a mode that tests every value of a repeated query key, which no
+// runtime asks for, and the App Router page ones follow a Server Action's redirects one by one, to
+// keep the forwarded headers on their own origin, and build a prefetch's URL on the page's origin.
+// 16.5.3 publishes every one as 16.5.2 does but the four App Router page runtimes, whose only change
+// is, again, the version string.
 export const NATIVE_NEXT_RELEASES: readonly NativeNextRelease[] = Object.freeze([
   defineRelease('16.4.3', 'b67bad7944d603b27dd2d2719b57203fd3b3e5c147b2efa6dea5ceb135274caf', [
     '0a6a5c726f95e2df2600b2fd6d71e37fd72f936f8f4dc5b94fa38d40fcd62a6b',
@@ -169,16 +196,67 @@ export const NATIVE_NEXT_RELEASES: readonly NativeNextRelease[] = Object.freeze(
       'bb28310e986afbb83eb95963d0959e6cfb37514839692b2d82e9d8f33015ac1c',
       'cb11b7ae8e9f874f631ab721f0011fb9d79f00705dc85bf2e97b3f8c56e77368',
     ],
+    SOURCES_16_5,
+  ),
+  defineRelease(
+    '16.5.1',
+    'f1ffcd62e448a0394080a030dd1dd26af46a23be34ec16bc180be46d2ac2ba2f',
     [
-      '6d33d27a41c5984c2268e1f22d280415f25286529a8a3ee978b44ca759ae73e7',
-      '2f7ebf3a38e316737a2858e6f975ce5509ca9c89314b5b3ad45c3ff6d0e0bda6',
-      'a7071389606aca50db97afd855c3161581a7f88ede49c8a24c0cc0fd85c63437',
-      '6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7',
-      'fa2e00630daaf8a90edb9396b2a84ebb8d432f51fdb6ed7c791bda832601d9fe',
-      '2fd926a8718e82fa3757fa04e8dd943ab3def8bdd682f7521460809f4ed2ca5f',
-      '9abbc6fbbd7ca1071e3b1cf50b92ac5e385bc8616b7db10cd3f2feb971cf815c',
-      'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945',
+      'c66a5ed99109b1613495f5cddd57610c31df2d33df20faddd61106ae987111fe',
+      '756243392d4faf1196a4cddf26f6f4e2316a88684ce8ae1af241eb0a79674eef',
+      '0fee49c1bcb63bcee5b88f49890843a244ce8bfe150ff24d09cd7bad404b78fe',
+      '7049436ac3ef33c79881efa3a84e83cf205d052e27e044874b2702bc44c2bccb',
+      '495102fc380cf1483abff1ce0a4fb1e3d9b7e793a890b4e5a316e97b34e886cf',
+      'e332e859f0632fe1784f5990127266abbb99842509ec1ad6c08501e772c934da',
+      '6eed82c96a6b377e56f68bf3bc12bbf8f046a5096396a11e415d71cc1af0d3e6',
+      '6f76795f1efd4bf7e066d3a1ec9385bec4195524069359e397635408bec2afd5',
+      'e50cf329aaeca33b9b970ef4bedfb6c7879f189c6ccd161740a9870614e019a5',
+      '6e0a21d75632b6c035711339a974f5f8ca6663b5de6becd7219ed9d5432c9795',
+      '9613f12904a20b86489ea73b011b4b40985b2a6c90353f39108169ab596c122f',
+      'bb28310e986afbb83eb95963d0959e6cfb37514839692b2d82e9d8f33015ac1c',
+      'cb11b7ae8e9f874f631ab721f0011fb9d79f00705dc85bf2e97b3f8c56e77368',
     ],
+    SOURCES_16_5,
+  ),
+  defineRelease(
+    '16.5.2',
+    'eae8089b05dbfc794edfb1eae38fd5a354aa281e6473527a7e5e4960e9a934d0',
+    [
+      'c66a5ed99109b1613495f5cddd57610c31df2d33df20faddd61106ae987111fe',
+      '0c1794da8ad20e4d8ed596882b58978336d8c5c5aeae351d2c95a25b8e7ff4a5',
+      '17ddfd575f5858a6c7964f47364ed7b9de49ef1fc47fdbba25b4fcee6c7e82e9',
+      '0f9d9342d537d9f0ec1ff7473e0762ae6978e3ddf399f2593996888166c5f8f3',
+      '73352942a8c6ba8a5ed6264ccc7895fb6ee102150d307f0add42d3f4755677b1',
+      '017ae17cf777346db79ced91696b07bcf077011cd45c42b782c2ebb4c834f7e5',
+      '0696b382a374c6bbfdf9442bdd2ca53f5b62d4da69d424835d13eec96c572cb2',
+      'a77354a38c3a13ddd3ae0dfbe6fc6d56650df05a1d749adf072e92243dad118d',
+      '48eca067dd5b67658226ae3029f0028b920e4e7db2ac0cbfc4c0b224be813c82',
+      'db4990b327d5a5a07d32f3f34200586a7a1b3282ff800c28510aa12a677f3111',
+      '029d30982f966b3ae8055a3ae7ec58dab843aad548ae11c68e9703c0a89965db',
+      '545f0161fde58c65022e6c6a6398ede8dc2ddb2b6ef755768a78d85c34c72675',
+      'e5fcc026dc6d782c1751ddfc01271d48474ba64a99e9fa2b2fbec87e5025efd1',
+    ],
+    SOURCES_16_5,
+  ),
+  defineRelease(
+    '16.5.3',
+    'ab687f610bb4ab4f0be52987927e59d7c212b57ca04277e3b8388c328c59749f',
+    [
+      'c66a5ed99109b1613495f5cddd57610c31df2d33df20faddd61106ae987111fe',
+      '9c5deacff86e0859b6941e926040e48dadcd6b966b2aff166bab78bc3aa741d3',
+      'd9a681dd3e055ebfb28136bf2cc3ff29481e7379317aa6ecac9d64ebb9d1e5fa',
+      '93f6c20a31ae4611a57d314994d5c42bc3b7a2f6e207c2a8f0436f54432913bd',
+      'd79b88530148fd3dbaf7ec851c644c08848555d114e07203f63397a186e9ca8b',
+      '017ae17cf777346db79ced91696b07bcf077011cd45c42b782c2ebb4c834f7e5',
+      '0696b382a374c6bbfdf9442bdd2ca53f5b62d4da69d424835d13eec96c572cb2',
+      'a77354a38c3a13ddd3ae0dfbe6fc6d56650df05a1d749adf072e92243dad118d',
+      '48eca067dd5b67658226ae3029f0028b920e4e7db2ac0cbfc4c0b224be813c82',
+      'db4990b327d5a5a07d32f3f34200586a7a1b3282ff800c28510aa12a677f3111',
+      '029d30982f966b3ae8055a3ae7ec58dab843aad548ae11c68e9703c0a89965db',
+      '545f0161fde58c65022e6c6a6398ede8dc2ddb2b6ef755768a78d85c34c72675',
+      'e5fcc026dc6d782c1751ddfc01271d48474ba64a99e9fa2b2fbec87e5025efd1',
+    ],
+    SOURCES_16_5,
   ),
 ]);
 

@@ -56,7 +56,7 @@ import { scanPreloadLinks } from '@stayingupwind/host/preloads';
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { type CheckResult, checkStack } from '../src/check.ts';
+import { type CheckProgress, type CheckResult, checkStack } from '../src/check.ts';
 import { jarOf, NO_COOKIE_CHANGES } from '../src/cookie-jar.ts';
 import { documentAnswerAt } from '../src/document-adoption.ts';
 import { expectationOf, fileFailure, fileHeadFailure } from '../src/file-expectations.ts';
@@ -2321,7 +2321,27 @@ describe('what the check makes of the middleware', () => {
         { source: '/api/:path*', sourceRegex: '^/api(?:/(.*))?$' },
       ]);
       const original = JSON.stringify({ bundle: stack.bundle, manifest: stack.manifest });
-      const whole = await checkStack(stack);
+      const told: CheckProgress[] = [];
+      const whole = await checkStack(stack, {
+        progress: (progress) => {
+          told.push(progress);
+        },
+      });
+      const last = told.at(-1);
+
+      // Each part in turn, and the counts as they stood when each request was judged.
+      expect([...new Set(told.map((progress) => progress.phase))]).toStrictEqual([
+        'rules',
+        'routes',
+        'files',
+        'functions',
+      ]);
+      expect([last?.checked, last?.failed, last?.skipped]).toStrictEqual([
+        whole.checked,
+        whole.failures.length,
+        whole.skipped.length,
+      ]);
+
       const shares = await Promise.all(
         [1, 2, 3, 4].map((index) => checkStack(stack, { shard: { index, total: 4 } })),
       );
@@ -7008,6 +7028,54 @@ describe('what the check makes of the middleware', () => {
       expect(result.failures).toStrictEqual([
         { path: '/', reason: `answered as ${TEXT}, not an HTML document` },
       ]);
+    });
+
+    it('is the page its record held, where the regeneration the edge had made in the foreground failed', async () => {
+      const routes = [await routeOf('/', FRONT, { complete: true })];
+      regenerations.set('/', { entry: await entryOf('/', '/'), route: '/', member: false });
+      // What the Function answers where the render failed: the page the record held, kept, and
+      // marked stale; and where it had none to keep, its error.
+      const answered = (status: number, cache: Record<string, string>): Answer => {
+        return {
+          status,
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'private, no-store',
+            'x-arkor-edge': 'passthrough;reason=regenerate;m=0000;policy=default;scope=dpl_site',
+            ...cache,
+          },
+          body: `${FRONT}${REST}`,
+        };
+      };
+      answers.set('/', answered(200, { 'x-nextjs-cache': 'STALE' }));
+      const kept = await checkStack(stackOf(routes, {}));
+      answers.set('/', answered(500, {}));
+      const failed = await checkStack(stackOf(routes, {}));
+
+      expect(kept).toStrictEqual({ checked: 1, failures: [], skipped: [] });
+      expect(failed.failures).toStrictEqual([{ path: '/', reason: 'answered 500' }]);
+    });
+
+    it('is the page its record held kept from every cache, under a rule that lets caches keep the route', async () => {
+      const routes = [await routeOf('/', FRONT, { complete: true })];
+      regenerations.set('/', { entry: await entryOf('/', '/'), route: '/', member: false });
+      const shared: HeaderRule = {
+        sourceRegex: '^/$',
+        headers: { 'cache-control': 'public, max-age=600' },
+      };
+      answers.set('/', {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          // As the edge keeps a page the Function kept, whatever the rule says.
+          'cache-control': 'private, no-store',
+          'x-nextjs-cache': 'STALE',
+          'x-arkor-edge': 'passthrough;reason=regenerate;m=0000;policy=default;scope=dpl_site',
+        },
+        body: `${FRONT}${REST}`,
+      });
+      const result = await checkStack(stackOf(routes, {}, { headerRules: [shared] }));
+
+      expect(result).toStrictEqual({ checked: 1, failures: [], skipped: [] });
     });
 
     it('is the not-found page a refresh found the page deleted with, where the edge regenerated it in the foreground', async () => {
@@ -14503,6 +14571,39 @@ describe('what the check makes of the middleware', () => {
       expect(chrome?.cookie).toBe('seen=1');
       expect(safari?.['user-agent']).toContain('iPhone');
       expect(safari?.cookie).toBeUndefined();
+    });
+
+    it('expects the middleware Link alone on a stored part with a configured Link', async () => {
+      const configured = '</old.js>; rel=preload; as=script';
+      const middleware = '</new.js>; rel=preload; as=script';
+      const part = {
+        sourceRegex: '^/$',
+        has: [{ type: 'header' as const, key: 'rsc', value: '1' }],
+      };
+      const routes = [await routeOf('/', FRONT, { segments: { '/_tree': 'tree bytes' } })];
+      const stack = withMiddleware(
+        stackOf(
+          routes,
+          {},
+          {
+            headerRules: [{ ...part, headers: { link: configured } }],
+          },
+        ),
+        [part],
+      );
+      answers.set('/', documentAnswer(FRONT, 'mw=miss;route=/'));
+      decidedForSegment.set('/|/_tree', { 'x-middleware-next': '1', link: middleware });
+      const tree = segmentBehindMiddleware('tree bytes');
+      const withLink = (link: string): void => {
+        partAnswers.set('/|/_tree', { ...tree, headers: { ...tree.headers, link } });
+      };
+      withLink(middleware);
+      const valid = await checkStack(stack);
+      withLink(`${middleware}, ${configured}`);
+      const stale = await checkStack(stack);
+
+      expect(valid.failures).toStrictEqual([]);
+      expect(stale.failures[0]?.reason).toContain(`not the ${middleware} the application set`);
     });
 
     it('carries what the application set on it, behind the middleware where it covers the page', async () => {

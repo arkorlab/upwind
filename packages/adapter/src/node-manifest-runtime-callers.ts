@@ -97,17 +97,21 @@ async function traceOwns(
     if (canonical !== file) continue;
     // Next29bbe mapBasePath uses path.relative(repoRoot, source), including ../ for external distDir.
     // Additional-root virtual destinations cannot prove this relation without their root metadata.
+    // A trace names the file by its path on the build machine, so the key may arrive
+    // `\`-separated from Windows or `/`-separated from POSIX — and host `path.normalize` would
+    // refuse the forward-slash form on Windows by rewriting it to backslashes. Read the key in
+    // the one canonical `/` form on every platform instead; the identity proof below is unchanged.
+    const name = logical.replaceAll('\\', '/');
     if (
-      logical.startsWith('next_additional_roots/') ||
-      path.isAbsolute(logical) ||
-      logical.length === 0 ||
-      logical.includes('\\') ||
-      path.normalize(logical) !== logical
+      name.startsWith('next_additional_roots/') ||
+      path.isAbsolute(name) ||
+      name.length === 0 ||
+      path.posix.normalize(name) !== name
     )
       refuse('unsupported shared trace key');
     let resolved: string;
     try {
-      resolved = await realpath(path.resolve(root, logical));
+      resolved = await realpath(path.resolve(root, name));
     } catch {
       return refuse('shared trace logical identity');
     }

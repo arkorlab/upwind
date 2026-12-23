@@ -44,6 +44,8 @@ const DEFAULT_CONFIG = {
 const WORKSPACE_HEADER_LINES = 3;
 const WORKSPACE_ITEM_PREFIX = '  - ';
 const EXPECTED_EXEMPTION_COUNT = 12;
+/** The most the host the workflow's runs deploy to takes a Worker at, in bytes (60 MiB). */
+const HOST_LIMIT = '62914560';
 
 const EXPECTED_NPM_ARGS = [
   'install',
@@ -81,6 +83,10 @@ interface ManagerCall {
   readonly cacheHost: string | null;
   /** What the command was told to leave out of its Functions beside it (`UPWIND_UNSHIPPED_OUTPUTS`). */
   readonly unshippedOutputs: string | null;
+  /** The most the host takes a Function at, as the command was told (`UPWIND_FUNCTION_LIMIT_BYTES`). */
+  readonly functionLimit: string | null;
+  /** Whether the command saw the hook's own setting of it (`ADAPTER_TEST_FUNCTION_LIMIT_BYTES`). */
+  readonly limitControl: boolean;
 }
 
 interface Scenario {
@@ -89,6 +95,8 @@ interface Scenario {
   /** `ADAPTER_TEST_CACHE`, and the target it is asked for on (`ADAPTER_TEST_TARGET`). */
   readonly cache?: string;
   readonly target?: string;
+  /** `ADAPTER_TEST_FUNCTION_LIMIT_BYTES`: the most the host takes a Function at. */
+  readonly functionLimit?: string;
   readonly fails?: boolean;
   readonly version?: string;
   readonly installExit?: number;
@@ -133,6 +141,15 @@ const SCENARIOS: Scenario[] = [
     cache: 'hosted',
     target: 'cloudflare',
     fails: true,
+  },
+  // The most the host takes a Function at, which a host's build is told whatever its cache: the
+  // adapter reads it beside the hosted one alone.
+  { name: 'host-limit', manager: undefined, functionLimit: HOST_LIMIT },
+  {
+    name: 'hosted-cache-host-limit',
+    manager: undefined,
+    cache: 'hosted',
+    functionLimit: HOST_LIMIT,
   },
 ];
 
@@ -303,6 +320,12 @@ function checkSuccess(
       .filter((call) => call.command === 'pnpm' && call.args.includes('run'))
       .every((call) => call.unshippedOutputs === unshippedOutputs),
   );
+  holds(
+    `${scenario.name}: the build is told the most the host takes a Function at where the run names it, and only then`,
+    calls
+      .filter((call) => call.command === 'pnpm' && call.args.includes('run'))
+      .every((call) => call.functionLimit === (scenario.functionLimit ?? null)),
+  );
 }
 
 function pnpmOnPath(): string {
@@ -332,6 +355,8 @@ appendFileSync('manager-calls.jsonl', JSON.stringify({
   cache: process.env.ADAPTER_TEST_CACHE !== undefined,
   cacheHost: process.env.UPWIND_CACHE_HOST_MODULE ?? null,
   unshippedOutputs: process.env.UPWIND_UNSHIPPED_OUTPUTS ?? null,
+  functionLimit: process.env.UPWIND_FUNCTION_LIMIT_BYTES ?? null,
+  limitControl: process.env.ADAPTER_TEST_FUNCTION_LIMIT_BYTES !== undefined,
 }) + '\n');
 `;
   const npm = String.raw`${shared}
@@ -420,6 +445,7 @@ export async function installManagerScenarios(input: {
           ADAPTER_TEST_INSTALL_MANAGER: scenario.manager,
           ADAPTER_TEST_CACHE: scenario.cache,
           ADAPTER_TEST_TARGET: scenario.target,
+          ADAPTER_TEST_FUNCTION_LIMIT_BYTES: scenario.functionLimit,
           ARKOR_API_URL: `http://127.0.0.1:${String(host.port)}`,
         });
       } catch (error) {
@@ -428,8 +454,11 @@ export async function installManagerScenarios(input: {
       const calls = callsFrom(dir);
       const result = { dir, scenario, calls, failure, output };
       input.holds(
-        `${scenario.name}: install commands see neither credentials nor the manager or cache control`,
-        calls.every((call) => !call.token && !call.tokenFile && !call.manager && !call.cache),
+        `${scenario.name}: install commands see neither credentials nor the manager, cache or limit control`,
+        calls.every(
+          (call) =>
+            !call.token && !call.tokenFile && !call.manager && !call.cache && !call.limitControl,
+        ),
       );
       if (scenario.fails === true) {
         checkFailure(result, host.registered(), input.holds);

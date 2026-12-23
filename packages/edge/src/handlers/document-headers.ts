@@ -5,7 +5,7 @@ import {
   type ProjectManifest,
   type RouteEntry,
 } from '@stayingupwind/core/manifest';
-import type { MiddlewareResult } from '@stayingupwind/core/paas';
+import type { LinkLaying, MiddlewareResult } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
   EDGE_VALIDATED_HEADER,
@@ -229,6 +229,8 @@ export interface DocumentHeaderInput {
   readonly hosted: string;
   /** What the application's middleware set, when the edge ran it and it let the request on. */
   readonly middleware: Extract<MiddlewareResult, { kind: 'continue' }> | undefined;
+  /** How the middleware's `Link` meets the one the document is prepared with (`documentLinkLaying`). */
+  readonly linkLaying: LinkLaying;
   /**
    * Where a hosted application's document complete without a resume came from, as Next.js says it
    * (`x-nextjs-cache`): `HIT` from the cache, `STALE` from it while it is regenerated. Its own
@@ -258,7 +260,8 @@ function takesNonce(
     return acceptsNonce(headers);
   }
   const laid = new Headers(headers);
-  mergeScopedMiddlewareHeaders(laid, middleware.responseHeaders, edge.forwarding);
+  // Only its policies are read here, which no laying of a `Link` changes.
+  mergeScopedMiddlewareHeaders(laid, middleware.responseHeaders, edge.forwarding, 'over');
   return acceptsNonce(laid);
 }
 
@@ -456,8 +459,9 @@ export function documentHeaders(header: DocumentHeaderInput): Headers {
   // Last, so nothing above can drop them: what the middleware set is part of what the application
   // answers with, whether the edge or its Worker composes the document.
   if (header.middleware !== undefined) {
-    mergeScopedMiddlewareHeaders(headers, header.middleware.responseHeaders, edge.forwarding);
-    joinServerTiming(headers, header.middleware.responseHeaders, timing);
+    const { responseHeaders } = header.middleware;
+    mergeScopedMiddlewareHeaders(headers, responseHeaders, edge.forwarding, header.linkLaying);
+    joinServerTiming(headers, responseHeaders, timing);
   }
   // Old immutable deployments permitted the previous default script. Rotate only that source,
   // after every replacing policy has had its say, without parsing policies or walking their rules.

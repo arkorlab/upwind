@@ -1,6 +1,6 @@
 {
   "name": "@stayingupwind/adapter",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "description": "Next.js deployment adapter: turns `next build` output into a content-addressed deployment bundle and the Functions that serve it.",
   "license": "MIT OR Apache-2.0",
   "repository": {
@@ -22,7 +22,10 @@
   },
   "publishConfig": {
     "exports": {
-      ".": "./dist/index.js",
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
       "./project-config": {
         "types": "./dist/project-config.d.ts",
         "default": "./dist/project-config.js"
@@ -54,6 +57,10 @@
     "next-16-4-4": "npm:next@16.4.4",
     "next-16-4-5": "npm:next@16.4.5",
     "next-16-4-6": "npm:next@16.4.6",
+    "next-16-5-0": "npm:next@16.5.0",
+    "next-16-5-1": "npm:next@16.5.1",
+    "next-16-5-2": "npm:next@16.5.2",
+    "next-16-5-3": "npm:next@16.5.3",
     "pg": "catalog:",
     "postgres": "catalog:",
     "typescript": "catalog:",
