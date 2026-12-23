@@ -128,6 +128,21 @@ export class SessionWatcher {
 /** Sessions this process started and has not yet seen end, for a caller that must stop early. */
 export const activeSessions = new Set<number>();
 
+/**
+ * Set once this process was asked to stop. What is running is then ended, which its caller takes for
+ * a command that finished and goes on to the next: nothing may be started for it after that.
+ */
+export const interruption = { requested: false };
+
+/** For whatever would start something after that: this process exits before it is answered. */
+export function unlessInterrupted<T>(start: () => Promise<T>): Promise<T> {
+  return interruption.requested
+    ? new Promise<T>(() => {
+        // Never settled.
+      })
+    : start();
+}
+
 function signalGroup(pid: number, signal: NodeJS.Signals): void {
   try {
     process.kill(-pid, signal);
@@ -178,6 +193,10 @@ export async function endSession(session: number): Promise<number> {
 }
 
 export function runMeasured(spec: CommandSpec): Promise<CommandResult> {
+  return unlessInterrupted(() => measured(spec));
+}
+
+function measured(spec: CommandSpec): Promise<CommandResult> {
   return new Promise((resolve) => {
     const [file, ...args] = spec.command;
     if (file === undefined) {

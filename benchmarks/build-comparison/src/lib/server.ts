@@ -11,7 +11,7 @@ import net from 'node:net';
 import { performance } from 'node:perf_hooks';
 
 import { request } from './http.ts';
-import { activeSessions, endSession } from './process.ts';
+import { activeSessions, endSession, unlessInterrupted } from './process.ts';
 
 const READY_POLL_MS = 200;
 const READY_LOG_POLL_MS = 25;
@@ -77,6 +77,7 @@ export async function startServer(spec: ServerSpec): Promise<RunningServer | Ser
   if (file === undefined) {
     throw new Error('a server needs a program to run');
   }
+  await unlessInterrupted(() => Promise.resolve());
   const log = openSync(spec.logFile, 'a');
   const startedAtMs = Date.now();
   const started = performance.now();

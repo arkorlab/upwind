@@ -21,7 +21,7 @@ import path from 'node:path';
 
 import { describeEnvironment } from './lib/environment.ts';
 import { COMMON_OPTIONS, commonOptions, parseArgs } from './lib/options.ts';
-import { activeSessions, endSession } from './lib/process.ts';
+import { activeSessions, endSession, interruption } from './lib/process.ts';
 import {
   BENCH_ROOT,
   fixtureDir,
@@ -204,6 +204,7 @@ async function main(): Promise<void> {
     writeJson(path.join(outDir, 'results.json'), snapshot(finishedAt));
 
   const stop = (): void => {
+    interruption.requested = true;
     process.stderr.write('\ninterrupted: stopping what was started\n');
     void Promise.all([...activeSessions].map((session) => endSession(session))).then(() => {
       process.exit(130);
