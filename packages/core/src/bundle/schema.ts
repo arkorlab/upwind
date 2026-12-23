@@ -23,6 +23,7 @@ import {
   CLOUDFLARE_WORKFLOW_SPLIT_BUNDLE_VERSION,
 } from './cloudflare-workflows.ts';
 import { CONTAINER_BUNDLE_VERSION, CONTAINER_SPLIT_BUNDLE_VERSION } from './containers.ts';
+import { functionLimitsSchema } from './cpu-limit.ts';
 import { deploymentIdSchema } from './deployment-id.ts';
 import {
   durableObjectDeclarationsSchema,
@@ -494,6 +495,16 @@ const bundleSchema = z.object({
    * this field existed.
    */
   crons: cronsSchema.optional(),
+  /**
+   * The CPU time each invocation of the app Functions may use, from the project's configuration
+   * (`functions.cpuMs`): the host gives it to every Function the build split the routes across,
+   * and to none of its own Workers. Absent for a build that named none, which is every build made
+   * before this field existed, and then the host's default holds.
+   *
+   * A reader that knew nothing of it would drop it and run the Functions at its default, so the
+   * host is rolled out before the adapter its builds name a limit with.
+   */
+  limits: functionLimitsSchema.optional(),
   /** An optional destination to read while the root request's middleware runs. */
   rootRewriteHint: rootRewriteHintSchema.optional(),
   /** Optional segment prefixes for preparing a generated document while middleware runs. */

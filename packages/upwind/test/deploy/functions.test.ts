@@ -279,6 +279,31 @@ describe("a deployment's Functions", () => {
     expect(version.metadata['observability']).toBeUndefined();
   });
 
+  it('give each app Function the CPU limit the project named, and the middleware none', async () => {
+    const fake = fakeCloudflare();
+    const { input } = build();
+    const bundle: DeploymentBundle = { ...input.bundle, limits: { cpuMs: 300_000 } };
+    await uploadFunctions({ ...input, bundle, scope: scopeOf(fake) });
+    const scripts = functionScripts(NAMES.project, bundle);
+    const limited = scripts.filter((script) => script.name !== 'middleware');
+
+    expect(limited.map((script) => script.name)).toStrictEqual(['app', 'app-2']);
+
+    for (const script of limited) {
+      expect(newest(fake, script.scriptName).metadata['limits']).toStrictEqual({ cpu_ms: 300_000 });
+    }
+
+    const middleware = scripts.find((script) => script.name === 'middleware');
+
+    expect(newest(fake, middleware?.scriptName ?? '').metadata['limits']).toBeUndefined();
+  });
+
+  it('leave the CPU limit to Cloudflare where the project named none', async () => {
+    const { version } = await uploadedApp();
+
+    expect(version.metadata['limits']).toBeUndefined();
+  });
+
   it('stop being taken up once one of them fails to upload, and settle before it is said', async () => {
     const fake = fakeCloudflare();
     const { input } = build();

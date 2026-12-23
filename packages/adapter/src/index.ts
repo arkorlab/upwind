@@ -42,6 +42,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from './collect.ts';
+import { limitsOf, reportCpuLimit } from './cpu-limit.ts';
 import { externalizeDatabaseDrivers } from './database-pools.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
@@ -386,6 +387,7 @@ async function onBuildComplete(
     // The cron jobs the project declared: the host schedules them, and the Function they reach
     // answers the request they make like any other.
     ...(projectConfig.crons.length > 0 && { crons: projectConfig.crons }),
+    ...limitsOf(projectConfig),
     ...rewriteHintsOf(projectConfig),
     // The gates the build declares for its routes, which the host asks before it serves one; left
     // out of the Function's manifest, as nothing in the Function reads them.
@@ -427,6 +429,7 @@ async function onBuildComplete(
   console.log(
     `@stayingupwind/adapter: wrote ${OUT_DIR_NAME}/${BUNDLE_FILE} (${bundle.prerenders.length} prerenders, ${bundle.staticFiles.length} static files, ${blobs.count} blobs)`,
   );
+  reportCpuLimit(bundle, projectConfig.file);
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);

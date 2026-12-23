@@ -157,12 +157,26 @@ function specsOf(bundle: DeploymentBundle): ReadonlyMap<string, FunctionSpec> {
   return specs;
 }
 
+/**
+ * The CPU limit a Function is uploaded with: the one the project named (`functions.cpuMs`) for each
+ * of its app Functions, and none for the middleware or the Go guest, which run no route's code.
+ */
+function cpuLimitOf(
+  bundle: DeploymentBundle,
+  name: string,
+): { readonly limits?: { readonly cpu_ms: number } } {
+  const limits = bundle.limits;
+  if (limits === undefined || appFunctions(bundle).every(([app]) => app !== name)) return {};
+  return { limits: { cpu_ms: limits.cpuMs } };
+}
+
 async function uploadOne(
   input: FunctionsInput,
-  scriptName: string,
+  script: { readonly name: string; readonly scriptName: string },
   spec: FunctionSpec,
   bindings: readonly WorkerBinding[],
 ): Promise<void> {
+  const { scriptName } = script;
   const main = spec.modules.filter((module) => module.name === spec.mainModule);
   if (main.length !== 1) {
     throw new Error(
@@ -183,6 +197,7 @@ async function uploadOne(
         bindings,
         annotations: { 'workers/tag': input.bundle.deploymentId },
         ...(input.logs && { observability: { enabled: true } }),
+        ...cpuLimitOf(input.bundle, script.name),
       },
       parts,
     ),
@@ -213,7 +228,7 @@ export async function uploadFunctions(input: FunctionsInput): Promise<readonly s
     const spec = specs.get(guest.name);
     if (spec === undefined) throw new Error(`the build has no Function called ${guest.name}`);
     // Cloudflare must know the private service when it accepts the caller's binding.
-    await uploadOne(input, guest.scriptName, spec, bindings);
+    await uploadOne(input, guest, spec, bindings);
     uploaded.push(guest.scriptName);
     queue.splice(queue.indexOf(guest), 1);
     callerBindings = [
@@ -228,7 +243,7 @@ export async function uploadFunctions(input: FunctionsInput): Promise<readonly s
         if (spec === undefined) {
           throw new Error(`the build has no Function called ${script.name}`);
         }
-        await uploadOne(input, script.scriptName, spec, callerBindings);
+        await uploadOne(input, script, spec, callerBindings);
       } catch (error) {
         queue.length = 0;
         throw error;

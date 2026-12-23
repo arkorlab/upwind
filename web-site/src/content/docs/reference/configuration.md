@@ -82,6 +82,7 @@ For example:
 | --------------------- | ----------------------------------------------------- | ------------- | ------------------------------------------------- |
 | `crons`               | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)           |
 | `functions.split`     | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)          |
+| `functions.cpuMs`     | `number`                                              | host's choice | See [`functions.cpuMs`](#functionscpums)          |
 | `rootRewriteHint`     | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)         |
 | `documentRewriteHint` | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint) |
 | `deploy`              | object                                                | none          | See [`deploy`](#deploy)                           |
@@ -156,6 +157,20 @@ The object is strict: any other key is an error. `functions.split` is never read
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }
+```
+
+## functions.cpuMs
+
+The CPU time, in milliseconds, that each invocation of your app Functions may use. Cloudflare allows 30 seconds by default and up to five minutes. Time spent waiting on I/O does not count. The limit applies to every app Function the build splits the routes across, but not to the middleware.
+
+| Type   | Constraints                       | Default                                      |
+| ------ | --------------------------------- | -------------------------------------------- |
+| number | A whole number from 1 to `300000` | The host's default: 30 seconds on Cloudflare |
+
+A value outside that range fails the build. `upwind deploy` gives each app Function this limit. `functions.cpuMs` is never read from `vercel.json`. A build for the [Node.js target](/docs/reference/adapter#the-nodejs-target) (`--target=node`) refuses it, because a Node.js server has no per-invocation CPU limit. See [Workers limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time).
+
+```json title="upwind.json"
+{ "functions": { "cpuMs": 300000 } }
 ```
 
 ## rootRewriteHint

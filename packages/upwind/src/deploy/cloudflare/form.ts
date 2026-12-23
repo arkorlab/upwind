@@ -85,6 +85,8 @@ export interface WorkerMetadata {
   readonly observability?: Readonly<Record<string, unknown>>;
   readonly logpush?: boolean;
   readonly tags?: readonly string[];
+  /** The CPU time each invocation may use, in milliseconds; absent, Cloudflare's default holds. */
+  readonly limits?: { readonly cpu_ms: number };
 }
 
 /**

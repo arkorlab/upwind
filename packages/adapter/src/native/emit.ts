@@ -29,7 +29,7 @@ import { declaredGates } from '../gates.ts';
 import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
-import { readProjectConfig } from '../project-config.ts';
+import { type ProjectConfig, readProjectConfig } from '../project-config.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
@@ -380,6 +380,14 @@ function assertNativeOptions(options: AdapterOptions): void {
   }
 }
 
+/** A Node.js server runs each request to its end: it has no per-invocation CPU limit to be given. */
+function refuseCpuLimit(project: ProjectConfig): void {
+  if (project.cpuMs === undefined) return;
+  throw new Error(
+    `@stayingupwind/adapter: ${project.file ?? 'the project configuration'} functions.cpuMs sets a Cloudflare CPU limit, which a native Node deployment has none of`,
+  );
+}
+
 /**
  * Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics.
  * `botPrerenders` is what the adapter held the build to of what it declared (`declaredCapabilities`).
@@ -409,6 +417,7 @@ export async function emitNativeDeployment(
       '@stayingupwind/adapter: native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces',
     );
   }
+  refuseCpuLimit(project);
   await rm(staging, { recursive: true, force: true });
   const outDir = path.join(staging, 'node');
   await mkdir(outDir, { recursive: true });

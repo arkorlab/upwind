@@ -82,6 +82,7 @@ export default async () => ({
 | --------------------- | ----------------------------------------------------- | ------------ | ---------------------------------------------------- |
 | `crons`               | `{ path: string; schedule: string }[]`                | `[]`         | 最大 100 ジョブ。[`crons`](#crons) を参照            |
 | `functions.split`     | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | ホストが決定 | [`functions.split`](#functionssplit) を参照          |
+| `functions.cpuMs`     | `number`                                              | ホストが決定 | [`functions.cpuMs`](#functionscpums) を参照          |
 | `rootRewriteHint`     | `string`                                              | なし         | [`rootRewriteHint`](#rootrewritehint) を参照         |
 | `documentRewriteHint` | `{ fromPrefix: string; toPrefix: string }`            | なし         | [`documentRewriteHint`](#documentrewritehint) を参照 |
 | `deploy`              | object                                                | なし         | [`deploy`](#deploy) を参照                           |
@@ -156,6 +157,20 @@ export default async () => ({
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }
+```
+
+## functions.cpuMs
+
+アプリ用 Function の 1 回の呼び出しで使える CPU 時間（ミリ秒）です。Cloudflare の既定は 30 秒で、最大 5 分まで設定できます。I/O を待っている時間は数えません。ビルドがルートを分割したすべてのアプリ用 Function に適用し、ミドルウェアには適用しません。
+
+| 型     | 制限                   | デフォルト                          |
+| ------ | ---------------------- | ----------------------------------- |
+| number | 1 から `300000` の整数 | ホストの既定。Cloudflare では 30 秒 |
+
+範囲外の値はビルドを失敗させます。`upwind deploy` は各アプリ用 Function にこの上限を設定します。`vercel.json` から `functions.cpuMs` を読み取ることはありません。[Node.js ターゲット](/docs/reference/adapter#the-nodejs-target)（`--target=node`）のビルドでは、Node.js サーバーに呼び出しごとの CPU 上限がないため、エラーになります。[Workers の制限](https://developers.cloudflare.com/workers/platform/limits/#cpu-time)を参照してください。
+
+```json title="upwind.json"
+{ "functions": { "cpuMs": 300000 } }
 ```
 
 ## rootRewriteHint

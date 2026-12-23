@@ -600,6 +600,30 @@ export default { crons };
     await expect(readProjectConfig(dir)).rejects.toThrow(/@stayingupwind\/adapter: upwind\.json/u);
   });
 
+  it.each([1, 30_000, 300_000])(
+    "reads a project's CPU limit of %i ms from an upwind.json",
+    async (cpuMs) => {
+      const dir = await projectDir({ 'upwind.json': JSON.stringify({ functions: { cpuMs } }) });
+
+      await expect(readProjectConfig(dir)).resolves.toStrictEqual({
+        file: 'upwind.json',
+        crons: [],
+        cpuMs,
+      });
+    },
+  );
+
+  it.each([0, 300_001, 1.5, '300000'])(
+    'refuses a CPU limit of %j, which Cloudflare would not take',
+    async (cpuMs) => {
+      const dir = await projectDir({ 'upwind.json': JSON.stringify({ functions: { cpuMs } }) });
+
+      await expect(readProjectConfig(dir)).rejects.toThrow(
+        /@stayingupwind\/adapter: upwind\.json: functions\.cpuMs/u,
+      );
+    },
+  );
+
   it("reads nothing of a vercel.json's functions, which are Vercel's own settings", async () => {
     const dir = await projectDir({
       'vercel.json': JSON.stringify({

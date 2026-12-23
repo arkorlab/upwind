@@ -7,6 +7,7 @@ import {
   documentRewriteHintSchema,
   documentRewriteHintsSchema,
   exclusiveRewriteHints,
+  functionCpuMsSchema,
   rewriteHintConflict,
   rewriteHintsOf,
   rootRewriteHintSchema,
@@ -87,6 +88,11 @@ export interface ProjectConfig {
   /** Read from this adapter's own files and a host's, never from `vercel.json`. */
   readonly split?: ProjectSplit | undefined;
   /**
+   * The CPU time each invocation of the app Functions may use (`functions.cpuMs`), read, like
+   * `split`, from this adapter's own files and a host's alone.
+   */
+  readonly cpuMs?: number | undefined;
+  /**
    * How `upwind deploy` puts the project on a Cloudflare account of its own (`deploySchema`). The
    * build reads none of it: it is here so that the one file a project configures upwind in, read
    * the one way this reads it, says both.
@@ -122,7 +128,14 @@ const splitBudgetSchema = z
     maxCodeMiB: z.number().positive().optional(),
   })
   .strict();
-const functionsSchema = z.object({ split: z.union([z.boolean(), splitBudgetSchema]).optional() });
+const functionsSchema = z.object({
+  split: z.union([z.boolean(), splitBudgetSchema]).optional(),
+  /**
+   * The CPU time, in milliseconds, each invocation of the app Functions may use: from 1 to five
+   * minutes, Cloudflare's own range. Absent, the host's default holds — 30 seconds on Cloudflare.
+   */
+  cpuMs: functionCpuMsSchema.optional(),
+});
 
 /**
  * A project's name on its Cloudflare account: the prefix of every Worker, namespace and bucket
@@ -451,12 +464,14 @@ export async function readProjectConfig(
     throw configError(file, describeIssues(parsed.error));
   }
   const split = parsed.data.functions?.split;
+  const cpuMs = parsed.data.functions?.cpuMs;
   const { deploy } = parsed.data;
   return {
     file,
     crons: parsed.data.crons ?? [],
     ...rewriteHintsOf(parsed.data),
     ...(split !== undefined && { split }),
+    ...(cpuMs !== undefined && { cpuMs }),
     ...(deploy !== undefined && { deploy }),
   };
 }
