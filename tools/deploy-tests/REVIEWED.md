@@ -22,11 +22,26 @@ A reading is one of four:
 - **The environment.** The target's runtime cannot run the application, or no deployment can run it
   as it is written.
 
+## Next.js 16.5.3
+
+A patch release on 16.5.2 (commit `975316f40fa35190800c810527eeeeba42f09310`) that carries no security
+fix, and the supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) from here. Of `next` it
+changes the version alone; the rest is `@next/mcp`, published again, a line of the upgrade codemod and a
+guide.
+
+It holds the readings of [16.5.2](#nextjs-1652): no suite read here differs between the two, nor does the
+harness (`test/lib`). Two suites change, each under `test/e2e/app-dir`:
+
+- `next-mcp-core` no longer skips a deployed run, so its ten cases run here for the first time.
+- `repeated-query-matchers` drops two `@gate !vercel`, which no run here was held by.
+
+The copies of what Next.js skips in deploy mode are taken from 16.5.3 (`src/population.ts`): all twelve
+suites' directories are as 16.5.2 had them.
+
 ## Next.js 16.5.2
 
 The security release of 2026-12-15 (commit `48b4194cf6864e85853d656e8f0a12ad090726bc`), 16.5.1 with
-eight advisories' fixes, and the supported release (`NIGHTLY_NEXTJS_REF`, and a dispatch's default) from
-here. Read over the whole manifest under Node.js 24, on `cloudflare` (run
+eight advisories' fixes, and the supported release until [16.5.3](#nextjs-1653). Read over the whole manifest under Node.js 24, on `cloudflare` (run
 [49805473284](https://github.com/arkorlab/upwind/actions/runs/49805473284)) and on `node`
 ([49792639553](https://github.com/arkorlab/upwind/actions/runs/49792639553)), and over the suites it adds
 or changes under Node.js 26, on both
@@ -60,7 +75,7 @@ All of them are in the deploy manifest but `third-parties/index`, which it exclu
   path), both `third-parties` suites, and the suites of `test/e2e/image-optimizer` that share its
   `util.ts` (a TIFF is now served as it is).
 
-The copies of what Next.js skips in deploy mode are taken from 16.5.2 (`src/population.ts`). Eleven of
+The copies of what Next.js skips in deploy mode were taken from 16.5.2 until 16.5.3. Eleven of
 the twelve suites' directories are as 16.5.1 had them; `non-root-project-monorepo`'s cases now hand the
 URL they read to a function of the suite that asserts on it, and the copy does the same. They have not been
 run at 16.5.2.

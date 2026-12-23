@@ -16,6 +16,11 @@ packages:
 # taken here first: 16.5.2 tests every value of a repeated query key in a middleware's matcher
 # (GHSA-v3w4-h9c5-whmh).
 catalog:
+  # How `cf` and Wrangler keep a login: the profile a directory uses, the credential file or the OS
+  # keychain it is in, and renewing its token. The deploy commands read a login through it where the
+  # environment holds no API token (`deploy/login.ts` in `upwind`). Pinned exactly: Cloudflare
+  # publishes it for its own CLIs and says its API may change without notice.
+  '@cloudflare/workers-auth': 0.20.3
   # Cloudflare's own types for the storage objects `@stayingupwind/sdk` hands an application. They
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
   '@cloudflare/workers-types': 5.20261113.1
@@ -25,7 +30,7 @@ catalog:
   # IDs are on, which a bundler does not compose through until they are one list (`flattened`).
   '@jridgewell/sourcemap-codec': 1.6.0
   '@jridgewell/trace-mapping': 0.3.31
-  '@next/routing': 16.5.2
+  '@next/routing': 16.5.3
   # The AST Rolldown's `this.parse` hands a plugin: the version Rolldown itself depends on.
   '@oxc-project/types': 0.158.0
   # The runtime's suites check that its random-safe request context keeps Sentry's own random
@@ -71,7 +76,7 @@ catalog:
   # (`FUNCTION_COMPATIBILITY_DATE` in `@stayingupwind/adapter`). Keep this aligned with the version
   # Wrangler uses.
   miniflare: 5.20261208.1
-  next: 16.5.2
+  next: 16.5.3
   # A whole output chunk's syntax tree, handed over in a buffer rather than as one JSON string
   # (`chunk-ast.ts` in `@stayingupwind/adapter`). Build-time only. The version rolldown parses
   # with, so that the tree is the one `parseAst` answers.
@@ -145,6 +150,13 @@ overrides:
   # GHSA-v775-f652-7rv6 and GHSA-c8pq-854x-25q2: Engine.IO's two DoS advisories, reached through
   # `socket.io`, which the SDK's suites run.
   'engine.io@<6.6.13': 6.6.13
+  # GHSA-p4f5-76q4-ffq7: a Vite dev server exposed to the network runs code a request carries. Vitest
+  # brings Vite to the suites, and nothing here serves with it.
+  'vite@>=8.3.0 <8.3.7': 8.3.8
+  # GHSA-rfgr-cjwv-66j6 and GHSA-wp8c-jm64-5g84: denials of service in semver's range parsing and in
+  # parse5, both reached only through the lint plugins.
+  'semver@>=7.0.0 <7.8.6': 7.8.6
+  'parse5@>=7.0.0 <8.1.1': 8.1.1
 
 # pnpm runs an implicit install before every `pnpm run` by default, and that install takes no lock
 # (pnpm/pnpm#14551), so a second checkout running a script at the same time races it over

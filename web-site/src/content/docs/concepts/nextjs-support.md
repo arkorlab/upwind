@@ -44,7 +44,7 @@ After a build, the version is also in the bundle:
 
 ```console
 $ jq -r .nextVersion .arkor/bundle.json
-16.5.2
+16.5.3
 ```
 
 ## Release by release
@@ -92,9 +92,9 @@ What each minor release changes for Upwind.
   ```
 
 - **Agent files.** 16.5's `next dev` keeps a second managed block, telling an agent to follow the upgrade reminders Next.js prints. `upwind dev` calls `syncAgentUpgradeForDev` after `syncAgentRulesForDev`, as `next dev` does.
-- **16.5.2** is the security floor of the next release, and the only 16.x release of its fixes: none was made for 16.4, 16.3 or 16.2.
+- **16.5.2** is the security floor of the next release, and the first 16.x release with its fixes: none was made for 16.4, 16.3 or 16.2.
 - **Canaries.** 0.6.0 holds 16.5 canaries to `16.5.0-canary.39`. The next release holds every one of them to 16.5.2, and 16.6 canaries to `16.6.0-canary.21`.
-- The repository builds and tests against 16.5.2.
+- The repository builds and tests against 16.5.3.
 
 ## What a build before 16.3 does not carry
 
@@ -329,7 +329,7 @@ A Next.js release inside the range can still move code a patch relies on, before
 1. **Read the error.** A message ending `this Next.js version is not supported` comes from a patch, or from the bundler following Next.js's require hook. It names the patch (or the module) and the file. It is not a bug in your application.
 2. **Pin the last version that built.** Install the exact Next.js version you had before, and build again. Your lockfile's history tells you which one.
 3. **Check the matrix.** The [Next.js matrix](https://github.com/arkorlab/upwind/actions/workflows/next-matrix.yaml) workflow shows whether the release already fails there.
-4. **Report it** on [GitHub Issues](https://github.com/arkorlab/upwind/issues/new) if it is not already known: your Next.js version, your `next.config`, and the full error. Security issues go to security@arkor.ai instead.
+4. **Report it** on [GitHub Issues](https://github.com/arkorlab/upwind/issues/new) if it is not already known: your Next.js version, your `next.config`, and the full error. Report security issues privately instead, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes.
 5. **Try a fix before it is released**, if one is on `main`: build Upwind from source as [Contributing](/docs/resources/contributing) describes. It is not installable from npm until the next release.
 
 To stay ahead of it, pin `next` to an exact version and upgrade it deliberately, building after each upgrade. A `^` range lets a fresh install move to a release you have not built with yet.

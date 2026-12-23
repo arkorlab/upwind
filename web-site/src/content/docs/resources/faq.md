@@ -5,6 +5,8 @@ description: Short answers to the questions people ask about Upwind first — ac
 
 Short answers, each with a link to the page that has the whole story. They describe the npm release, 0.6.0; [Release status](/docs/resources/release-status) says what changed from 0.4.0.
 
+For how Upwind differs from OpenNext and vinext, how to check an app after moving it, and whether invalidations reach other isolates, see [Common questions](/docs/resources/common-questions).
+
 ## What is Upwind, in one sentence?
 
 Upwind turns the `next build` you already run into one self-contained deployment, `.arkor/`, and serves it — on Cloudflare Workers, on a Node.js server, or on a host that takes the bundle — using Next.js's official Adapter API, with no fork of Next.js and no rewrite of your app. [What is Upwind](/docs/get-started/what-is-upwind) says what that means in practice.
@@ -165,7 +167,7 @@ Arkor and contributors, in the open at [github.com/arkorlab/upwind](https://gith
 
 ## Where do I report a bug or ask a question?
 
-[Open an issue](https://github.com/arkorlab/upwind/issues/new) on GitHub, with your Upwind and Next.js versions and the complete output. A build Upwind has never seen is the most useful report there is. Security issues go privately to `security@arkor.ai` — see [Contributing](/docs/resources/contributing#report-a-security-issue). Before you open one, [Troubleshooting](/docs/resources/troubleshooting) may already have the message you see.
+[Open an issue](https://github.com/arkorlab/upwind/issues/new) on GitHub, with your Upwind and Next.js versions and the complete output. A build Upwind has never seen is the most useful report there is. Report security issues privately, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes. Before you open one, [Troubleshooting](/docs/resources/troubleshooting) may already have the message you see.
 
 ## Related
 

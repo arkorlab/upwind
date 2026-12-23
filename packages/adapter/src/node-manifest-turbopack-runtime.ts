@@ -15,8 +15,9 @@ const REVIEWED_RUNTIME = Symbol('reviewed Next.js Node production runtime');
 // Normalized whole-body AST fingerprints from fixed Next.js 16.4.3 /
 // 29bbeab09981148ade186e8599ecdede15abc281, 16.4.4 / b175f52b05a5f6c6c39ca72565ea178542be323b
 // (which 16.4.5 and 16.4.6 keep) and 16.5.0 / 62f94d4a9a8fc30e79a6295413cfeba462ab75ac (which
-// 16.5.1 / 22ab07987c4de8e903097dd651c3a8ee99816a2a and 16.5.2 /
-// 48b4194cf6864e85853d656e8f0a12ad090726bc keep: their runtime crate and snapshots are 16.5.0's
+// 16.5.1 / 22ab07987c4de8e903097dd651c3a8ee99816a2a, 16.5.2 /
+// 48b4194cf6864e85853d656e8f0a12ad090726bc and 16.5.3 /
+// 975316f40fa35190800c810527eeeeba42f09310 keep: their runtime crate and snapshots are 16.5.0's
 // trees). The primary Node snapshot supplies the body. The exact shared async-module block, the
 // same in all three, may be inserted at the one position specified by nodejs_runtime.rs. Parsed
 // using pinned Rolldown 1.2.15. 16.4.4's runtime installs no strict factory table: Next.js reverted

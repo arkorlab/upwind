@@ -70,10 +70,14 @@ interface AccountSummary {
   readonly name?: string;
 }
 
-/** The account to deploy to: the one named, or the only one the token can see. */
+/**
+ * The account to deploy to: the one named, or the only one the token can see. `holder` is what the
+ * token is called where none or several are seen: the API token, or the login it is of.
+ */
 export async function resolveAccount(
   client: CloudflareClient,
   named: string | undefined,
+  holder = 'the API token',
 ): Promise<string> {
   if (named !== undefined) {
     return named;
@@ -83,8 +87,8 @@ export async function resolveAccount(
   if (only === undefined || accounts.length > 1) {
     throw new Error(
       accounts.length === 0
-        ? 'the API token reaches no account; give it access to the one to deploy to'
-        : `the API token reaches ${accounts.length} accounts; name one in CLOUDFLARE_ACCOUNT_ID`,
+        ? `${holder} reaches no account; give it access to the one to deploy to`
+        : `${holder} reaches ${accounts.length} accounts; name one in CLOUDFLARE_ACCOUNT_ID`,
     );
   }
   return only.id;

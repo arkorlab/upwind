@@ -22,6 +22,7 @@ import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
   type BuildConfig,
   configureBuildSourceMaps,
+  configureBunWorkers,
   refusePublicBuild,
   renderInOneProcessForStorage,
 } from './build-config.ts';
@@ -62,6 +63,7 @@ import { collectWorkerEntrypoints } from './go-route-modules.ts';
 import { instrumentationOf, writeClientInstrumentation } from './instrumentation.ts';
 import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
+import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
@@ -763,6 +765,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
+        configureBunWorkers(config, projectDir);
         // Content-addressed `/_next/static/immutable/*`: shared across deployments, cached
         // forever. Asked for unconditionally. Before 16.4 Next.js refuses it for a static export,
         // turning the option off in `finalizeConfig` after this hook has run; such a build's
@@ -776,8 +779,12 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
-        // postgres.js reaches the Function's bundler, which serves its clients per request.
-        if (target === 'cloudflare') externalizeDatabaseDrivers(config);
+        // postgres.js reaches the Function's bundler, which serves its clients per request; so does
+        // the MCP server, whose JSON Schema validator it resolves to the Workers one.
+        if (target === 'cloudflare') {
+          externalizeDatabaseDrivers(config);
+          externalizeMcpServer(config);
+        }
         configureBuildSourceMaps(config, options.sourceMaps);
         if (options.clientInstrumentationSource !== undefined) {
           await injectClientInstrumentation(

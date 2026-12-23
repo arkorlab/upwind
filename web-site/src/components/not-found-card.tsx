@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { NotFoundView } from '@/components/analytics/not-found-view.tsx';
 import { en } from '@/content/en.ts';
 import { ja } from '@/content/ja.ts';
 import { explicitLocalePath } from '@/lib/routes.ts';
@@ -30,8 +31,10 @@ export function NotFoundCard(): ReactNode {
       // focusable of itself, so without this the browser may move the viewport and leave the focus
       // where it was — on the link in the header, a keyboard reader's next Tab going nowhere useful.
       tabIndex={-1}
+      data-track-placement="not_found"
       className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 px-6 py-24"
     >
+      <NotFoundView />
       <div lang="en">
         <h1 className="text-2xl font-semibold tracking-tight">{en.notFound.title}</h1>
         <p className="mt-2 text-sm text-muted">{en.notFound.body}</p>

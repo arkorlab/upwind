@@ -35,7 +35,7 @@ It prints the bare version, `0.6.0`. A running dev server says the same in the `
 $ curl -s localhost:3000/__upwind
 {
   "upwind": "0.6.0",
-  "next": "16.5.2",
+  "next": "16.5.3",
   ...
 }
 ```
@@ -281,7 +281,7 @@ Releases are made by maintainers, and every step is in the repository: [`CONTRIB
    git push origin v0.6.0
    ```
 
-3. **The workflow verifies the tag.** It refuses a tag that is not signed by a key in [`.github/release-signers.asc`](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc), that does not stand on `main`, or that names a version the packages do not. It also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes.
+3. **The workflow verifies the tag.** It checks the signature against the [OpenPGP keys](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc) or [SSH keys](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.ssh) approved on `main`. The tag must point to a commit on `main` and name the version every package carries. The workflow also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes.
 
 4. **It runs every check again** on the tagged commit: the build, `typecheck`, `lint`, `format`, `knip`, the patch, deploy-test, Durable Object, AI, agent-rules and vocabulary checks, and the tests.
 
@@ -316,7 +316,7 @@ This runs code that has not been released. Use it on a copy of your app or a bra
 :::
 
 :::steps
-1. **Set up the repository** as [Contributing](/docs/resources/contributing) describes: Node.js 26 (the repository names `26.15.0`), and pnpm through Corepack.
+1. **Set up the repository** as [Contributing](/docs/resources/contributing) describes: Node.js 26 (the repository names `26.15.1`), and pnpm through Corepack.
 
    ```sh
    npm install -g corepack@latest
@@ -365,7 +365,7 @@ What this does not give you: the SDK and auth your app imports are still the one
 :::prompt{title="Run this app against Upwind's main branch" description="An agent builds a checkout of Upwind and runs this app's dev server and build with it, without changing the app's dependencies."}
 I want to try this Next.js app against the unreleased `main` branch of Upwind (https://github.com/arkorlab/upwind), without changing the app's dependencies.
 
-1. Clone https://github.com/arkorlab/upwind.git into a directory outside this project. It needs Node.js 26 (the repository names 26.15.0) and pnpm through Corepack: run `npm install -g corepack@latest` and `corepack enable` if `pnpm` is not available, then `pnpm install` and `pnpm build` in the checkout. Stop and tell me if the Node.js version on this machine is older than 24.10.
+1. Clone https://github.com/arkorlab/upwind.git into a directory outside this project. It needs Node.js 26 (the repository names 26.15.1) and pnpm through Corepack: run `npm install -g corepack@latest` and `corepack enable` if `pnpm` is not available, then `pnpm install` and `pnpm build` in the checkout. Stop and tell me if the Node.js version on this machine is older than 24.10.
 2. In this project's next.config, if `adapterPath` names `@stayingupwind/adapter` directly, change it to `process.env.NEXT_ADAPTER_PATH || <what it was>` so the environment can name a different adapter. Change nothing else in the project.
 3. From this project's directory, run `NEXT_ADAPTER_PATH=<checkout>/packages/adapter/dist/index.js node <checkout>/packages/upwind/dist/cli.js dev`. Wait until `http://localhost:3000/__upwind/health` answers 200 (or the port the output names), fetch `/__upwind`, and request the home page. Then stop the server.
 4. Run the build the same way, with `build` instead of `dev`, and confirm `.arkor/bundle.json` was written.
@@ -375,7 +375,7 @@ Do not install, upgrade or remove any of this project's packages, and do not com
 
 ## Report a problem with a release
 
-If something in a release does not work, or a feature this documentation describes does not behave as it says, [open an issue](https://github.com/arkorlab/upwind/issues/new). Say which version you installed, which Next.js, and what your app does. A build the project has never seen is the most useful thing you can send. Security problems go to `security@arkor.ai`, not to an issue — see [Contributing](/docs/resources/contributing#report-a-security-issue).
+If something in a release does not work, or a feature this documentation describes does not behave as it says, [open an issue](https://github.com/arkorlab/upwind/issues/new). Say which version you installed, which Next.js, and what your app does. A build the project has never seen is the most useful thing you can send. Report security problems as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes, not in an issue.
 
 ## Related
 

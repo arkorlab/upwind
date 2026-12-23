@@ -22,6 +22,11 @@ concurrency:
   group: native-runtime-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   transport:
     name: Native transport (${{ matrix.os }}, Node ${{ matrix.node }})
@@ -29,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [24.24.0, 26.15.0]
+        node: [24.24.0, 26.15.1]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -49,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [24.24.0, 26.15.0]
+        node: [24.24.0, 26.15.1]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

@@ -292,6 +292,7 @@ async function writeAppBundle(
     // prerender's postponed state is read back by (`manglePackagesPlugin`, which renames what is
     // worth renaming one module at a time).
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
+    charset: 'ascii',
     comments: { legal: false },
     ...sourcemapOutput(carriesMaps(input.sourceMaps)),
   });

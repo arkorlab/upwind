@@ -1,7 +1,7 @@
 # Writing the documentation
 
 The documentation at [stayingupwind.com/docs](https://www.stayingupwind.com/docs) is Markdown under
-`web-site/src/content/docs/`, one file per page. This file is how to write a page.
+`web-site/src/content/docs/`, one file per page and language. This file is how to write a page.
 
 ## A page
 
@@ -22,18 +22,27 @@ The first paragraph says what the page is for, and for whom.
   the page's "On this page"; `####` is allowed and is left out of it.
 - **The slug is the path.** `src/content/docs/develop/websockets.md` is `/docs/develop/websockets`;
   `index.md` is `/docs`.
-- **A new page** is three edits: the file, its line in `src/lib/docs/registry.ts`, and its slug in
+- **A new page** needs an English file and its Japanese translation under `ja/`, both imports in `src/lib/docs/registry.ts`, and its slug in
   `src/lib/docs/nav.ts`, whose order is the sidebar's and that of "Previous" and "Next".
 - **`status: next-release`** marks a page about something that is in the repository but not in the
   npm release yet. The page says so under its title, and the sidebar marks it. For one section of
   an otherwise released page, put `:badge[Next release]{tone="next"}` at the end of its heading.
+
+## Japanese translations
+
+Keep the same slug, status, heading order and heading levels as the English page.
+For example, `ja/develop/websockets.md` is the source of `/ja/docs/develop/websockets`.
+Translate prose, labels, diagrams and prompts. Preserve command output, API names and URLs.
+Keep final long vowels in loanwords and compounds, including words ending in -y
+(リポジトリー, ディレクトリー, ライブラリー, プロキシー, クエリー, セキュリティー).
+Keep exact third-party UI labels as written.
 
 ## Links
 
 - Between pages: `/docs/<slug>` and `/docs/<slug>#<heading-id>`, never a relative path. They are
   kept in the reader's language (`/ja/docs/…` on the Japanese side) and made absolute in the
   Markdown copy of the page.
-- A heading's id is GitHub's slug of its text: `## Why is there no start script?` is
+- Both languages use GitHub's slug of the English heading: `## Why is there no start script?` is
   `#why-is-there-no-start-script`.
 - Source code: `https://github.com/arkorlab/upwind/blob/main/<path>`.
 
@@ -114,9 +123,10 @@ or the sidebar. `pnpm exec next dev` shows a page as it will look; `/docs/<slug>
 `scripts/docs/loader.cjs` runs `scripts/docs/compile.mjs` when a page is imported, so `next dev`
 recompiles a page the moment it is saved. One page becomes:
 
-- the HTML of `/docs/<slug>` and `/ja/docs/<slug>` (Japanese navigation, the same English text);
-- `/docs/<slug>.md`, the page as plain Markdown with every directive written out;
-- its part of `/docs/search-index.json`, `/llms.txt` and `/llms-full.txt`.
+- the HTML of `/docs/<slug>` and `/ja/docs/<slug>` (one translation per locale);
+- `/docs/<slug>.md` and `/docs/<slug>.ja.md`, the page as plain Markdown with every directive written out;
+- its part of `/docs/search-index.json`, `/llms.txt` and `/llms-full.txt`, or
+  `/docs/search-index.ja.json`, `/llms.ja.txt` and `/llms-full.ja.txt` in Japanese.
 
 Code is highlighted at build time by Shiki, in GitHub's light and dark themes, so no highlighter
 ships to a browser or a Function.

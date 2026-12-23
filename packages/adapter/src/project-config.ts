@@ -146,12 +146,70 @@ const MAX_SECRETS = 100;
 const MAX_CHECKS = 20;
 /** A path long enough for any route with its parameters filled in, as a cron's may be. */
 const MAX_CHECK_PATH_LENGTH = 512;
+/** The statuses a check may expect: an answer, and never a server's failure, which always fails. */
+const MIN_EXPECTED_STATUS = 200;
+const MAX_EXPECTED_STATUS = 499;
+/** How many statuses one check may expect: a page's own, and the few a redirect may be sent with. */
+const MAX_EXPECTED_STATUSES = 10;
+
+/** How many existing resources a project may bind its Functions to: far past any one project's. */
+const MAX_BINDINGS = 64;
+/** A Worker's name on an account, as Cloudflare takes one: one DNS label, lowercase. */
+const WORKER_NAME = /^[a-z\d](?:[a-z\d_-]{0,61}[a-z\d])?$/u;
+/** An exported name of a module: an entrypoint, or a Durable Object's class. */
+const EXPORT_NAME = /^[A-Za-z_$][\w$]{0,127}$/u;
+/** An account resource's identifier as Cloudflare writes one: 32 lowercase hexadecimal digits. */
+const RESOURCE_ID = /^[\da-f]{32}$/u;
+/** A secret's name in a Secrets Store. */
+const STORE_SECRET_NAME = /^[\w-]{1,255}$/u;
 
 const hostnameSchema = z.string().regex(HOSTNAME);
 const bindingNameSchema = z.string().regex(BINDING_NAME);
 const variableNameSchema = z.string().regex(VARIABLE_NAME);
 const storageKindSchema = z.union([z.literal('d1'), z.literal('kv'), z.literal('r2')]);
 const nonceModeSchema = z.union([z.literal('enforce'), z.literal('report-only')]);
+
+/**
+ * A resource that is already on the account, which every Function is bound to and nothing of a
+ * deploy makes, changes or deletes: a Hyperdrive configuration, by its id; another Worker, by its
+ * name and the entrypoint it exports, where one is named; a Durable Object namespace another Worker
+ * defines, by its class and that Worker's name; a secret of a Secrets Store, by the store's id and
+ * the secret's name; and Cloudflare Images. Each is held to the identifiers Cloudflare's own API
+ * takes for it, and nothing else is passed through: an entry of Wrangler's own configuration is not
+ * one of these.
+ */
+const bindingSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('hyperdrive'), id: z.string().regex(RESOURCE_ID) }).strict(),
+  z
+    .object({
+      type: z.literal('service'),
+      service: z.string().regex(WORKER_NAME),
+      entrypoint: z.string().regex(EXPORT_NAME).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('durable-object'),
+      // eslint-disable-next-line unicorn/no-keyword-prefix -- Cloudflare's and Wrangler's own name for it, `class_name`.
+      className: z.string().regex(EXPORT_NAME),
+      scriptName: z.string().regex(WORKER_NAME),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('secrets-store-secret'),
+      storeId: z.string().regex(RESOURCE_ID),
+      secretName: z.string().regex(STORE_SECRET_NAME),
+    })
+    .strict(),
+  z.object({ type: z.literal('images') }).strict(),
+]);
+const bindingsSchema = z
+  .record(z.string().regex(BINDING_NAME), bindingSchema)
+  .refine(
+    (bindings) => Object.keys(bindings).length <= MAX_BINDINGS,
+    `expected at most ${String(MAX_BINDINGS)} bindings`,
+  );
 
 /**
  * A path a check requests: from `/`, printable ASCII, and never `//`, which a URL reads as a host
@@ -162,6 +220,22 @@ const checkPathSchema = z
   .max(MAX_CHECK_PATH_LENGTH)
   .regex(/^\/[\u{21}-\u{7E}]*$/u, 'expected a path beginning with "/"')
   .refine((checked) => !checked.startsWith('//'), 'expected a path, not a protocol-relative URL');
+
+/**
+ * A check: a path, judged as it always was — it fails where nothing answers it, where no deployment
+ * does, or where it is answered with a server error — or a path and the statuses it expects, which
+ * fails as well where it is answered with any other. `expect` names statuses below 500 alone: a
+ * server error is a failure whatever a check says, and an answer with no deployment behind it fails
+ * whatever its status.
+ */
+const expectedStatusesSchema = z
+  .array(z.number().int().min(MIN_EXPECTED_STATUS).max(MAX_EXPECTED_STATUS))
+  .min(1)
+  .max(MAX_EXPECTED_STATUSES);
+const expectingCheckSchema = z
+  .object({ path: checkPathSchema, expect: expectedStatusesSchema })
+  .strict();
+const checkSchema = z.union([checkPathSchema, expectingCheckSchema]);
 
 /**
  * `deploy`: how `upwind deploy` puts the project on a Cloudflare account of its own. Only this
@@ -188,8 +262,11 @@ const deploySchema = z
     secrets: z.array(variableNameSchema).max(MAX_SECRETS).optional(),
     /** Whether `next/image` is given Cloudflare Images; it is not unless this says so. */
     images: z.boolean().optional(),
-    /** What a new deployment is asked for before it is made the live one; `/` when absent. */
-    checks: z.array(checkPathSchema).min(1).max(MAX_CHECKS).optional(),
+    /**
+     * What a new deployment is asked for before it is made the live one; `/` when absent. Each is a
+     * path, or `{ path, expect }` with the statuses that path is meant to answer with.
+     */
+    checks: z.array(checkSchema).min(1).max(MAX_CHECKS).optional(),
     /** A nonce the edge mints for each document, as a deployment's policy would carry one. */
     cspNonce: z
       .object({ mode: nonceModeSchema.optional(), strictDynamic: z.boolean().optional() })
@@ -197,6 +274,11 @@ const deploySchema = z
       .optional(),
     /** Whether Cloudflare keeps the Functions' logs; it does not unless this says so. */
     logs: z.boolean().optional(),
+    /**
+     * Resources already on the account, by the binding name every Function reads each under: never
+     * made, changed or deleted by a deploy, a rollback or a destroy (`bindingSchema`).
+     */
+    bindings: bindingsSchema.optional(),
   })
   .strict();
 
@@ -228,9 +310,9 @@ const upwindConfigSchema = projectConfigSchema
  * ASCII, at most 512 characters), that each schedule can be run, that there are no more than
  * `MAX_CRONS_PER_PROJECT` jobs and no path twice on one schedule, and that a budget is positive.
  *
- * It resolves only where this package resolves to its TypeScript sources, as in a workspace. The
- * published adapter entry has no declarations for this type. The generic `project-config`
- * subpath declares its file reader API separately, without the adapter's configuration schema.
+ * The published main entry carries a standalone copy of this type (`types/index.d.ts`), which
+ * `test/published-types.ts` holds to this one. The generic `project-config` subpath declares its
+ * file reader API separately, without the adapter's configuration schema.
  */
 export type UpwindConfig = z.input<typeof upwindConfigSchema>;
 

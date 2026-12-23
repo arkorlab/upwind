@@ -1,6 +1,6 @@
 /**
- * The search index's shape, and the search itself: both the route that writes the index
- * (`app/docs/search-index.json/route.ts`) and the dialog that reads it import this.
+ * The search index's shape and the search itself, shared by the localized index builder and
+ * the dialog that reads the index.
  *
  * The documentation is small enough — tens of pages — for the whole index to be one file fetched
  * the first time the dialog opens, and for the search to be a scan rather than a library: every

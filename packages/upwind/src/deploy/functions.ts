@@ -20,6 +20,7 @@ import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
 import { type ModulePart, type WorkerBinding, workerForm } from './cloudflare/form.ts';
 import { type AccountScope, putScript } from './cloudflare/workers.ts';
 import type { StorageKind } from './config.ts';
+import { type ExistingBinding, uploadBindingOf } from './existing-bindings.ts';
 import { functionScripts, type ProjectNames } from './names.ts';
 import { workerCliFunction } from './preflight.ts';
 import type { MadeStorage, ProjectStores } from './stores.ts';
@@ -58,6 +59,8 @@ export interface FunctionsInput {
   /** Whether each Function's logs are kept (Workers Logs). */
   readonly logs: boolean;
   readonly existing: ReadonlySet<string>;
+  /** `deploy.bindings`: resources already on the account, bound to every Function as they are. */
+  readonly bindings?: readonly ExistingBinding[] | undefined;
 }
 
 /** A module's bytes, read from the build and checked against the digest its bundle names. */
@@ -113,6 +116,7 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
   return [
     ...[...input.secrets].map((secret) => secretBinding(secret)),
     ...stores.storage.map((store) => storageBinding(store)),
+    ...(input.bindings ?? []).map((binding) => uploadBindingOf(binding)),
     ...(listed.length === 0
       ? []
       : [
