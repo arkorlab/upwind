@@ -611,7 +611,7 @@ function layRouted(
   // too, as Next.js's router keeps the middleware's in place of a rule's: of another origin's
   // answer it renders nothing to lay one ahead of.
   const routed = new Headers();
-  mergeScopedMiddlewareHeaders(routed, rules, edge.forwarding);
+  mergeScopedMiddlewareHeaders(routed, rules, edge.forwarding, 'over');
   mergeMiddlewareResponseHeaders(
     routed,
     scopedMiddlewareHeaders(rewrite.responseHeaders, edge.forwarding),

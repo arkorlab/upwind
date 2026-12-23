@@ -8,6 +8,9 @@ import { blobRefSchema } from './blob.ts';
 import { bypassConditionIssues } from './bypass-conditions.ts';
 import {
   documentRewriteHintSchema,
+  documentRewriteHintsSchema,
+  exclusiveRewriteHints,
+  rewriteHintConflict,
   rootRewriteHintSchema,
   routeGatesSchema,
   routeHasSchema,
@@ -495,6 +498,7 @@ const bundleSchema = z.object({
   rootRewriteHint: rootRewriteHintSchema.optional(),
   /** Optional segment prefixes for preparing a generated document while middleware runs. */
   documentRewriteHint: documentRewriteHintSchema.optional(),
+  documentRewriteHints: documentRewriteHintsSchema.optional(),
   /**
    * The routes the build declares a gate for, each with the name of its gate (`ROUTE_GATES_ENV`):
    * the edge asks the gate a host binds under that name about each request of the route before it
@@ -659,6 +663,7 @@ function splitIssues(bundle: DeploymentBundle): string[] {
  * the tables the edge walks per request are held to what a request can afford.
  */
 export const deploymentBundleSchema = bundleSchema
+  .refine(exclusiveRewriteHints, rewriteHintConflict)
   .superRefine((bundle, ctx) => {
     const lengths = new Map<string, number>();
     forEachBlob(bundle, (ref) => {

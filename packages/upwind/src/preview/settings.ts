@@ -1,4 +1,6 @@
 import { adapterReader, type StorageBinding } from '../deploy/config.ts';
+import { type ExistingBinding, existingBindingsOf } from '../deploy/existing-bindings.ts';
+import type { DeployCheck } from '../deploy/path-checks.ts';
 
 /**
  * What a preview takes of the project's `deploy` section, read as a deploy reads it — through the
@@ -20,8 +22,8 @@ export interface PreviewSettings {
     | undefined;
   /** The hostnames the edge is reached on deployed: a Function that asks one of the site is the site. */
   readonly hostnames: readonly string[];
-  /** The paths a deploy asks before it switches to a deployment. */
-  readonly checks: readonly string[];
+  /** The paths a deploy asks before it switches to a deployment, each with what it expects. */
+  readonly checks: readonly DeployCheck[];
   /**
    * `deploy.storage`: each store by the name its Functions bind it under, and its kind. A preview
    * binds a store of its own of each, empty, and gone when it stops.
@@ -29,10 +31,15 @@ export interface PreviewSettings {
   readonly storage: readonly StorageBinding[];
   /** `deploy.images`: whether the edge transforms what `/_next/image` asks for. */
   readonly images: boolean;
+  /**
+   * `deploy.bindings`: resources a deployment's Functions are bound to on the account, which a
+   * preview reaches none of and binds nothing in place of.
+   */
+  readonly bindings: readonly ExistingBinding[];
 }
 
 /** The paths a deploy asks where the configuration names none. */
-const DEFAULT_CHECKS = ['/'];
+const DEFAULT_CHECKS: readonly DeployCheck[] = ['/'];
 
 /** Read the project's settings. Runs the project's `upwind.config.ts`, when it has one. */
 export async function readPreviewSettings(projectDir: string): Promise<PreviewSettings> {
@@ -53,5 +60,6 @@ export async function readPreviewSettings(projectDir: string): Promise<PreviewSe
     checks: deploy.checks ?? DEFAULT_CHECKS,
     storage: Object.entries(deploy.storage ?? {}).map(([name, kind]) => ({ name, kind })),
     images: deploy.images ?? false,
+    bindings: existingBindingsOf(deploy.bindings),
   };
 }

@@ -326,7 +326,7 @@ export default async function Posts() {
 - **Prerendering reads it.** `generateStaticParams` and any statically rendered page read your local rows during `upwind build`, in one prerendering process. See [Storage during a build](/docs/storage/overview#storage-during-a-build).
 - **A plain `next dev`, `next build` or test runner has no database.** `db` throws there: `` `db` found no storage published in this run, so there is no D1 database to reach: … ``. In unit tests, pass your functions a database of your own (a `D1Database` parameter that defaults to `db` makes that easy).
 
-## Deploy :badge[Next release]{tone="next"}
+## Deploy
 
 `upwind deploy` binds a database only when your configuration names one:
 
@@ -347,6 +347,22 @@ export default {
 - **`upwind preview` binds a fresh, empty database** under the same name, gone when the preview stops.
 
 A host other than `upwind deploy` attaches its own database; the SDK reads it the same way. The native Node.js target has no D1 database, and a build for it refuses `deploy.storage`.
+
+## PostgreSQL
+
+An app that keeps its data in PostgreSQL uses the driver it already has. On Workers a connection belongs to the request that opened it, so a pool kept at module scope would fail the second request that reaches it. In a Function built for Cloudflare, a module-scope client of `postgres` (postgres.js 3.x) or a `Pool` of `pg` serves each request from a client of its own, made from the options your code gave. The code those drivers document needs no change:
+
+```ts title="db/postgres.ts"
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
+```
+
+- **A request's connections are its own.** Its queries, its transactions and the work `after()` runs use them, and they close when the request is done. Where the database limits connections, reach it through a connection pooler.
+- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request.
+- **`postgres` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`: its clients are then not served per request.
+- **`next dev`, prerendering and the Node.js target** use the drivers as they are.
 
 ## Limits
 

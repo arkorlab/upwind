@@ -280,6 +280,39 @@ describe('middlewareApplies', () => {
     ).toBe(false);
   });
 
+  /** GHSA-v3w4-h9c5-whmh: a second value of the key passes no request by the middleware. */
+  it('runs the middleware where any value of a repeated query key asks for it', () => {
+    const having = [
+      {
+        sourceRegex: '^/api$',
+        has: [{ type: 'query' as const, key: 'resource', value: 'private' }],
+      },
+    ];
+    const lacking = [
+      {
+        sourceRegex: '^/api$',
+        missing: [{ type: 'query' as const, key: 'resource', value: 'public' }],
+      },
+    ];
+    const runs = (matcher: typeof having | typeof lacking, query: string): boolean =>
+      middlewareApplies(matcher, new URL(`https://app.example.app/api${query}`), new Headers());
+
+    for (const query of [
+      '?resource=private&resource=public',
+      '?resource=public&resource=private',
+      '?resource=public&%72esource=private',
+    ]) {
+      expect(runs(having, query)).toBe(true);
+      expect(runs(lacking, query)).toBe(true);
+    }
+
+    // Every value allows the middleware to be passed over: it is.
+    expect(runs(having, '?resource=public&resource=public')).toBe(false);
+    expect(runs(lacking, '?resource=public&resource=public')).toBe(false);
+    expect(runs(having, '')).toBe(false);
+    expect(runs(lacking, '')).toBe(true);
+  });
+
   it('honours has conditions on headers, cookies, queries and hosts', () => {
     const conditioned = [
       {
@@ -311,6 +344,7 @@ describe('mergeMiddlewareResponseHeaders', () => {
         'content-type': 'text/plain',
         'cache-control': 'public',
       }),
+      'ahead',
     );
 
     expect(target.getSetCookie()).toStrictEqual(['a=1', 'b=2']);
@@ -333,6 +367,7 @@ describe('mergeMiddlewareResponseHeaders', () => {
     mergeMiddlewareResponseHeaders(
       target,
       new Headers({ link: alternate, 'x-robots-tag': 'noindex' }),
+      'ahead',
     );
 
     expect(target.get('link')).toBe(`${alternate}, ${preload}`);
@@ -346,17 +381,26 @@ describe('mergeMiddlewareResponseHeaders', () => {
   ])('lays a Link over %s as the one that says something', (_, own, added, expected) => {
     const target = new Headers(own === undefined ? {} : { link: own });
 
-    mergeMiddlewareResponseHeaders(target, new Headers({ link: added }));
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: added }), 'ahead');
 
     expect(target.get('link')).toBe(expected);
   });
 
-  /** On another origin's answer an external rewrite proxied, where nothing is joined (`LinkLaying`). */
+  /** Where what is there is a rule's, or nothing a page appends (`LinkLaying`). */
   it('lays a Link over a rule’s where no page appends one', () => {
     const target = new Headers({ link: '</b>; rel=canonical' });
 
     mergeMiddlewareResponseHeaders(target, new Headers({ link: '</a>; rel=canonical' }), 'over');
 
     expect(target.get('link')).toBe('</a>; rel=canonical');
+  });
+
+  /** Next.js's router skips a middleware's empty header (`if (value)`, `resolve-routes.ts`). */
+  it('leaves a rule’s Link where the middleware’s is empty', () => {
+    const target = new Headers({ link: '</b>; rel=canonical' });
+
+    mergeMiddlewareResponseHeaders(target, new Headers({ link: '' }), 'over');
+
+    expect(target.get('link')).toBe('</b>; rel=canonical');
   });
 });

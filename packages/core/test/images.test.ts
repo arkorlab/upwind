@@ -4,7 +4,7 @@ import { checkedImagesConfigSchema, imagesConfigFromNextManifest } from '../src/
 import { classifyImageRequest } from '../src/images/classify.ts';
 import { type ImagesConfig, imagesConfigSchema } from '../src/images/config.ts';
 import { allowedImageDestination } from '../src/images/destination.ts';
-import { detectImageType, outputImageType } from '../src/images/detect.ts';
+import { BYPASS_IMAGE_TYPES, detectImageType, outputImageType } from '../src/images/detect.ts';
 import { imageFilename, imageResponseHeaders, upstreamMaxAge } from '../src/images/headers.ts';
 import { isLocalAddress } from '../src/images/local-address.ts';
 import { negotiateImageFormat } from '../src/images/negotiate.ts';
@@ -622,6 +622,11 @@ describe('detectImageType', () => {
       undefined,
     ],
     ['bmp', [0x42, 0x4d, 0, 0], 'image/bmp'],
+    ['tiff, little-endian', [0x49, 0x49, 0x2a, 0x00, 8], 'image/tiff'],
+    ['tiff, big-endian', [0x4d, 0x4d, 0x00, 0x2a, 0], 'image/tiff'],
+    ['BigTIFF, little-endian', [0x49, 0x49, 0x2b, 0x00, 8], 'image/tiff'],
+    ['BigTIFF, big-endian', [0x4d, 0x4d, 0x00, 0x2b, 0], 'image/tiff'],
+    ['a TIFF byte order that names no TIFF', [0x4d, 0x4d, 0x2a, 0x00, 0], undefined],
     ['html', bytesOf('<!doctype'), undefined],
     ['nothing', [], undefined],
   ])('recognises %s', (_label, bytes, expected) => {
@@ -633,7 +638,21 @@ describe('detectImageType', () => {
     expect(outputImageType('', 'image/png')).toBe('image/png');
     expect(outputImageType('', 'image/gif')).toBe('image/gif');
     expect(outputImageType('', 'image/webp')).toBe('image/jpeg');
-    expect(outputImageType('', 'image/tiff')).toBe('image/jpeg');
+    expect(outputImageType('', 'image/avif')).toBe('image/jpeg');
+  });
+
+  it('serves as they are the types no decoder is handed, TIFF among them', () => {
+    expect(BYPASS_IMAGE_TYPES).toStrictEqual(
+      new Set([
+        'image/bmp',
+        'image/heic',
+        'image/jxl',
+        'image/svg+xml',
+        'image/tiff',
+        'image/x-icns',
+        'image/x-icon',
+      ]),
+    );
   });
 });
 

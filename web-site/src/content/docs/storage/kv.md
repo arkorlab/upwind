@@ -235,7 +235,7 @@ The tag name is yours; only the database's tag is set by Upwind. `"use cache"` n
 - **One process at a time.** While `upwind dev` runs, an `upwind build` of the same project gets no storage. Stop the dev server before building.
 - **A plain `next dev`, `next build` or test runner has no namespace.** The default export throws there, at first use: `` `kv` found no storage published in this run, so there is no KV namespace to reach: … ``. In unit tests, pass your functions a `KVNamespace` of your own.
 
-## Deploy :badge[Next release]{tone="next"}
+## Deploy
 
 `upwind deploy` binds a namespace only when your configuration names one:
 

@@ -14,7 +14,6 @@ import {
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
-import { SECURITY_RELEASE_URL, securityFloorOf } from '@stayingupwind/core/next';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
@@ -23,6 +22,8 @@ import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
   type BuildConfig,
   configureBuildSourceMaps,
+  configureBunWorkers,
+  refusePublicBuild,
   renderInOneProcessForStorage,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
@@ -62,7 +63,9 @@ import { collectWorkerEntrypoints } from './go-route-modules.ts';
 import { instrumentationOf, writeClientInstrumentation } from './instrumentation.ts';
 import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
+import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
+import { posixOutputNames } from './output-names.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
@@ -70,6 +73,7 @@ import { projectDirOf } from './project-dir.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
+import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import {
@@ -443,9 +447,8 @@ async function onBuildComplete(
  * And a Next.js older than the newest release that carried security fixes (`SECURITY_FLOOR`, or
  * `SECURITY_CANARY_FLOOR` for a canary numbered past it; `@stayingupwind/core/next`) is said here
  * rather than refused, because the range this adapter
- * supports is a claim about what its rewrites still find and not a judgement about advisories. A
- * static export is the one build this says nothing to: it carries no Next.js server code for a fix
- * inside Next.js to be missing from.
+ * supports is a claim about what its rewrites still find and not a judgement about advisories
+ * (`securityNotice`).
  */
 function reportWhatTravels(
   bundle: DeploymentBundle,
@@ -466,11 +469,9 @@ function reportWhatTravels(
       `@stayingupwind/adapter: Next.js ${nextVersion} does not classify its prerenders, which Next.js 16.3 is the first to do. This deployment's ${String(bundle.prerenders.length)} prerenders are read as their outputs describe them instead; \`/_next/static/immutable/*\` is off, since 16.2 does not offer it.`,
     );
   }
-  const floor = exported ? undefined : securityFloorOf(nextVersion);
-  if (floor !== undefined) {
-    console.warn(
-      `@stayingupwind/adapter: Next.js ${nextVersion} is older than ${floor.version}, the first ${floor.canary ? 'canary' : 'release'} with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: how it keys what \`use cache\` stores, and what its Edge adapter and Node response writer leave on an answer, travel into the Function, and nothing here stands in for them. Upgrade and build again — ${SECURITY_RELEASE_URL}`,
-    );
+  const notice = securityNotice(nextVersion, exported);
+  if (notice !== undefined) {
+    console.warn(notice);
   }
 }
 
@@ -761,9 +762,11 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           config.rewrites = reserved;
         }
       } else if (phase === 'phase-production-build') {
+        refusePublicBuild(config, projectDir);
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
+        configureBunWorkers(config, projectDir);
         // Content-addressed `/_next/static/immutable/*`: shared across deployments, cached
         // forever. Asked for unconditionally. Before 16.4 Next.js refuses it for a static export,
         // turning the option off in `finalizeConfig` after this hook has run; such a build's
@@ -777,8 +780,12 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
-        // postgres.js reaches the Function's bundler, which serves its clients per request.
-        if (target === 'cloudflare') externalizeDatabaseDrivers(config);
+        // postgres.js reaches the Function's bundler, which serves its clients per request; so does
+        // the MCP server, whose JSON Schema validator it resolves to the Workers one.
+        if (target === 'cloudflare') {
+          externalizeDatabaseDrivers(config);
+          externalizeMcpServer(config);
+        }
         configureBuildSourceMaps(config, options.sourceMaps);
         if (options.clientInstrumentationSource !== undefined) {
           await injectClientInstrumentation(
@@ -790,8 +797,19 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       }
       return config;
     },
-    async onBuildComplete(ctx) {
-      const botPrerenders = capabilities.botPrerendersOf(ctx);
+    async onBuildComplete(handed) {
+      // First, before anything that can throw: what was declared is this build's alone, and is
+      // forgotten here whatever becomes of the build. It reads no output name but in a warning.
+      const botPrerenders = capabilities.botPrerendersOf(handed);
+      // A Windows build hands some output names over `\`-separated; everything below reads `/`.
+      const ctx = {
+        ...handed,
+        outputs: await posixOutputNames(handed.outputs, {
+          distDir: handed.distDir,
+          basePath: handed.config.basePath,
+          supportsImmutableAssets: handed.config.supportsImmutableAssets,
+        }),
+      };
       if (target === 'node') {
         await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');

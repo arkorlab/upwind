@@ -91,6 +91,90 @@ describe("a project's deploy settings", () => {
     expect(config).toStrictEqual({ file: 'upwind.json', crons: [], deploy });
   });
 
+  it('take a check that names the statuses its path is meant to answer with', async () => {
+    const deploy = {
+      checks: [
+        '/',
+        { path: '/checkout', expect: [200] },
+        { path: '/account', expect: [302, 307] },
+        { path: '/api/private', expect: [401] },
+      ],
+    };
+
+    await expect(readProjectConfig(projectWith('upwind.json', { deploy }))).resolves.toStrictEqual({
+      file: 'upwind.json',
+      crons: [],
+      deploy,
+    });
+  });
+
+  it('refuse a check that would pass a server error, or that expects nothing', async () => {
+    for (const check of [
+      { path: '/', expect: [500] },
+      { path: '/', expect: [503] },
+      { path: '/', expect: [] },
+      { path: '/', expect: [99] },
+      { path: '/', expect: [200.5] },
+      { path: '//evil.example', expect: [200] },
+      { path: '/', expect: [200], follow: true },
+      { expect: [200] },
+    ]) {
+      await expect(
+        readProjectConfig(projectWith('upwind.json', { deploy: { checks: [check] } })),
+      ).rejects.toThrow(/upwind\.json: deploy\.checks/u);
+    }
+  });
+
+  it('take bindings to resources already on the account, by the identifiers Cloudflare takes', async () => {
+    const deploy = {
+      bindings: {
+        HYPERDRIVE: { type: 'hyperdrive', id: '0123456789abcdef0123456789abcdef' },
+        IMAGES_API: { type: 'service', service: 'image-worker', entrypoint: 'ImageApi' },
+        SITE: { type: 'service', service: 'shop-edge' },
+        // eslint-disable-next-line unicorn/no-keyword-prefix -- the configuration's own key.
+        REPOS: { type: 'durable-object', className: 'Repository', scriptName: 'git-worker' },
+        STRIPE_KEY: {
+          type: 'secrets-store-secret',
+          storeId: 'fedcba9876543210fedcba9876543210',
+          secretName: 'stripe_key',
+        },
+        IMAGES: { type: 'images' },
+      },
+    };
+
+    await expect(readProjectConfig(projectWith('upwind.json', { deploy }))).resolves.toStrictEqual({
+      file: 'upwind.json',
+      crons: [],
+      deploy,
+    });
+  });
+
+  it('refuse a binding of a kind, or with a key, Cloudflare would not take, or one passed through', async () => {
+    for (const binding of [
+      { type: 'hyperdrive', id: 'not-an-id' },
+      { type: 'hyperdrive', id: '0123456789abcdef0123456789abcdef', localConnectionString: 'x' },
+      { type: 'service', service: 'Image Worker' },
+      { type: 'service', service: 'image-worker', entrypoint: 'not an export' },
+      // eslint-disable-next-line unicorn/no-keyword-prefix -- the configuration's own key.
+      { type: 'durable-object', className: 'Repository' },
+      { type: 'secrets-store-secret', storeId: 'store', secretName: 'k' },
+      { type: 'images', name: 'IMAGES' },
+      { type: 'kv_namespace', id: 'x' },
+      { binding: 'DB', type: 'd1' },
+    ]) {
+      await expect(
+        readProjectConfig(projectWith('upwind.json', { deploy: { bindings: { X: binding } } })),
+      ).rejects.toThrow(/upwind\.json: deploy\.bindings/u);
+    }
+    const many = Object.fromEntries(
+      Array.from({ length: 65 }, (_, index) => [`B${String(index)}`, { type: 'images' }]),
+    );
+
+    await expect(
+      readProjectConfig(projectWith('upwind.json', { deploy: { bindings: many } })),
+    ).rejects.toThrow(/at most 64 bindings/u);
+  });
+
   it('are not there where the project wrote none', async () => {
     await expect(readProjectConfig(projectWith('upwind.json', {}))).resolves.toStrictEqual({
       file: 'upwind.json',
@@ -181,6 +265,52 @@ describe('readProjectConfig', () => {
       file: 'upwind.json',
       crons: [CRON],
     });
+  });
+
+  it('reads up to sixteen distinct document prefixes from project config', async () => {
+    const documentRewriteHints = Array.from({ length: 16 }, (_, i) => {
+      return {
+        fromPrefix: `/topic-${i}`,
+        toPrefix: `/en/topic-${i}`,
+      };
+    });
+    const file = 'upwind.json';
+    const dir = projectWith(file, { documentRewriteHints });
+
+    await expect(readProjectConfig(dir)).resolves.toStrictEqual({
+      file,
+      crons: [],
+      documentRewriteHints,
+    });
+    await expect(
+      readProjectConfig(projectWith('vercel.json', { documentRewriteHints })),
+    ).resolves.not.toHaveProperty('documentRewriteHints');
+  });
+
+  it.each(
+    [
+      [],
+      [{ fromPrefix: '/bad/', toPrefix: '/good' }],
+      [
+        { fromPrefix: '/a', toPrefix: '/b' },
+        { fromPrefix: '/a', toPrefix: '/c' },
+      ],
+      Array.from({ length: 17 }, (_, i) => ({ fromPrefix: `/x${i}`, toPrefix: '/y' })),
+    ].map((documentRewriteHints) => ({ documentRewriteHints })),
+  )('rejects invalid prefix lists %#', async (config) => {
+    await expect(readProjectConfig(projectWith('upwind.json', config))).rejects.toThrow(
+      /documentRewriteHints/u,
+    );
+  });
+
+  it('rejects both prefix forms together', async () => {
+    const documentRewriteHint = { fromPrefix: '/a', toPrefix: '/b' };
+    const dir = projectWith('upwind.json', {
+      documentRewriteHint,
+      documentRewriteHints: [documentRewriteHint],
+    });
+
+    await expect(readProjectConfig(dir)).rejects.toThrow(/documentRewriteHints/u);
   });
 
   it('reads document rewrite hints only from the project or host configuration', async () => {

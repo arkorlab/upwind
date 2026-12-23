@@ -1,4 +1,5 @@
 import {
+  type LinkLaying,
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
@@ -181,14 +182,16 @@ export function forwardedResponse(
  * The middleware's `Connection` options exclude only its own additions, not the base answer's.
  * A handler may also reserve fields that describe or protect the representation it produced;
  * middleware cookies and the rest of its ordinary additions retain their existing precedence.
+ * Its `Link` is laid as the caller says of the answer (`LinkLaying`). A caller that keeps fields
+ * of the answer's own from the middleware merges what `scopedMiddlewareHeaders` leaves of them.
  */
 export function mergeScopedMiddlewareHeaders(
   target: Headers,
   added: Headers,
   scope: PassthroughResponseContext,
-  excluded?: ReadonlySet<string>,
+  laying: LinkLaying,
 ): void {
-  mergeMiddlewareResponseHeaders(target, scopedMiddlewareHeaders(added, scope, excluded));
+  mergeMiddlewareResponseHeaders(target, scopedMiddlewareHeaders(added, scope), laying);
 }
 
 /** A stored router part has only routing's Link. The middleware runs after configured headers. */
@@ -202,8 +205,7 @@ export function mergeRouterPartMiddlewareHeaders(
 
 /**
  * What of a middleware's headers is merged onto an answer, scoped as `mergeScopedMiddlewareHeaders`
- * scopes it: for a caller that lays the middleware's `Link` otherwise than ahead of the answer's own
- * (`LinkLaying`, `mergeMiddlewareResponseHeaders`).
+ * scopes it: for a caller that merges them itself (`mergeMiddlewareResponseHeaders`).
  */
 export function scopedMiddlewareHeaders(
   added: Headers,

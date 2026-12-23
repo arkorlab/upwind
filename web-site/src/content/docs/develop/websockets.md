@@ -1,25 +1,20 @@
 ---
 title: WebSockets
 description: Accept WebSocket connections in App Router Route Handlers — with Cloudflare's `WebSocketPair`, a Durable Object, or an existing `ws` or Socket.IO server — in `upwind dev`, a preview and a deployment.
-status: next-release
 ---
 
 A WebSocket Route Handler is an ordinary App Router `GET` that answers an upgrade request with status `101` and a socket, instead of an HTTP response. Upwind carries that `101` through Next.js's routing, middleware and cookies, and through the edge, to the client. The same route works in `upwind dev`, in `upwind preview` and on Cloudflare. This page shows the three ways to accept a connection, what runs before it, and the limits.
 
-:::note[Next release]
-WebSocket Route Handlers, `@stayingupwind/sdk/websocket` and the `upwind/websocket-dev` preload are on `main` and not in 0.4.0, the release on npm. To try them now, build Upwind from source as [Contributing](/docs/resources/contributing) describes. Running the checkout's CLI and adapter against your app ([Release status](/docs/resources/release-status#try-main-before-the-release)) is enough for a `WebSocketPair` route under `upwind dev`; `@stayingupwind/sdk/websocket` also needs the checkout's SDK in the app's own dependencies.
-:::
-
 ## Before you begin
 
-- **Upwind from `main`** for `upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk`, all from the same checkout. (`main`'s packages still carry the version number `0.4.0`, so the version does not tell them apart from the release.)
+- **`upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk` at the same version.**
 - **An App Router project.** WebSocket handlers are App Router Route Handlers (`app/**/route.ts`). The Pages Router's API routes are not covered.
 - **For a `ws` or Socket.IO server**: `ws` 8.22.0 or later 8.x (`>=8.22.0 <9`), and for Socket.IO also `socket.io` and `engine.io`.
 
-:::prompt{title="Add a WebSocket echo route" description="Paste into a coding agent in your Upwind project. It adds a native WebSocket Route Handler and checks it under `upwind dev`. Needs Upwind built from main."}
+:::prompt{title="Add a WebSocket echo route" description="Paste into a coding agent in your Upwind project. It adds a native WebSocket Route Handler and checks it under `upwind dev`."}
 Add a WebSocket echo endpoint to this Next.js app using Upwind's WebSocket Route Handlers, and check it works locally.
 
-1. Check that the `upwind` this project runs has WebSocket support: the file `src/websocket-dev.ts` must exist in it (in `node_modules/upwind/`, or in the Upwind checkout the project runs `upwind` from). 0.4.0 has no such file and no WebSocket routes; `main`'s packages still say version 0.4.0, so do not judge by the version number. If the file is missing, stop and tell me.
+1. Check that the `upwind` this project runs has WebSocket support: the file `src/websocket-dev.ts` must exist in it (in `node_modules/upwind/`, or in the Upwind checkout the project runs `upwind` from); an older `upwind` has no such file and no WebSocket routes. If the file is missing, stop and tell me.
 2. Create `app/api/echo/route.ts`:
    - export an `async function GET(request: Request)`;
    - if `request.headers.get('upgrade')?.toLowerCase()` is not `'websocket'`, return `new Response('Upgrade required', { status: 426 })` — this also makes the route dynamic;

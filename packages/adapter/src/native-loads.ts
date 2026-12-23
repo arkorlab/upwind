@@ -12,13 +12,14 @@ import { identifier, nativeBindings, stringOf, walk } from './native-ast.ts';
 import type { NativeLoaderSource } from './native-loaders.ts';
 import {
   isNativeOperation,
+  mayUseNativeOperation,
   nativeOperationEdit,
   type NativeEdit,
   type NativeOperationContext,
 } from './native-operations.ts';
 import { nativeSourceAnalysis } from './native-source-parser.ts';
 import { assertRetainedNativeWorkerCapability } from './native-worker-retained.ts';
-import { nativeWorkerEdit, type NativeWorkerSite } from './native-worker.ts';
+import { mayUseNodeWorker, nativeWorkerEdit, type NativeWorkerSite } from './native-worker.ts';
 
 const MARKER = '__UPWIND_NATIVE_CAPABILITY__';
 const CHILD_MARKER = '__UPWIND_NATIVE_WORKER_CHILD__';
@@ -134,16 +135,17 @@ function assertMarkerIdentifiers(tree: readonly Node[]): void {
 async function collectEdits(
   tree: readonly Node[],
   context: NativeOperationContext,
-  worker: Parameters<typeof nativeWorkerEdit>[1],
+  worker: Parameters<typeof nativeWorkerEdit>[1] | undefined,
   local: () => string,
 ): Promise<NativeEdit[]> {
   const edits: NativeEdit[] = [];
   for (const node of tree) {
     if (
-      node.type === 'CallExpression' ||
-      node.type === 'NewExpression' ||
-      node.type === 'ReturnStatement' ||
-      node.type === 'ArrowFunctionExpression'
+      worker !== undefined &&
+      (node.type === 'CallExpression' ||
+        node.type === 'NewExpression' ||
+        node.type === 'ReturnStatement' ||
+        node.type === 'ArrowFunctionExpression')
     ) {
       const child = await nativeWorkerEdit(node, worker);
       if (child !== undefined) {
@@ -202,6 +204,10 @@ export function nativeLoadsPlugin(
         const program = analysis.program;
         const tree = walk(program);
         assertMarkerIdentifiers(tree);
+        // A single traced binary puts even Next.js's own runtime through this plugin. Check
+        // decoded syntax before building scopes and guard information for every statement in it.
+        const checkWorker = mayUseNodeWorker(tree);
+        if (!checkWorker && tree.every((node) => !mayUseNativeOperation(node))) return null;
         const bindings = nativeBindings(program);
         const context: NativeOperationContext = {
           importer,
@@ -224,7 +230,7 @@ export function nativeLoadsPlugin(
         const edits = await collectEdits(
           tree,
           context,
-          worker,
+          checkWorker ? worker : undefined,
           () => `__upwindNativeImport${ordinal}`,
         );
         if (edits.length === 0) return null;

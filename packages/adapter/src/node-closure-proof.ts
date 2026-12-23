@@ -2,7 +2,7 @@ import { parseAst } from 'rolldown/parseAst';
 
 import { isNode, listOf, type Node, type Scope, scopeOpenedBy } from './lexical-scope.ts';
 import { nativeBindings, walk } from './native-ast.ts';
-import { hasRetainedWorkerCapability } from './native-worker.ts';
+import { hasRetainedWorkerCapability, mayUseNodeWorker } from './native-worker.ts';
 import {
   assignedNodeChoiceOrigin,
   nodeNamespaceAliasUse,
@@ -455,7 +455,8 @@ export function dynamicNodeClosureRefusal(
   const parsed = parseAst(code);
   const program: unknown = parsed;
   if (!isNode(program)) throw new TypeError('Node closure proof requires a JavaScript program');
-  if (hasRetainedWorkerCapability(walk(parsed), nativeBindings(parsed)))
+  const tree = walk(parsed);
+  if (mayUseNodeWorker(tree) && hasRetainedWorkerCapability(tree, nativeBindings(parsed)))
     return 'an unproved Node Worker native-child closure';
   const imports = importedOrigins(program);
   const { contexts: factories, unproved } = nodeClosureFactories(program);

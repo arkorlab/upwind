@@ -1,11 +1,11 @@
 import type { AppRuntime, ConfiguredHeaders, ProjectManifest } from '@stayingupwind/core/manifest';
 import {
-  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  mergeMiddlewareResponseHeaders,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
@@ -32,7 +32,13 @@ import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stripEdgeHeaders } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { laterHeaderRules, layConfiguredOver } from './configured-headers.ts';
+import {
+  functionAnswerLinkLaying,
+  laterHeaderRules,
+  layConfiguredOver,
+  standingOverRules,
+  takeLaterRuleCookies,
+} from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
@@ -43,8 +49,8 @@ import {
   badGatewayResponse,
   forwardedResponse,
   mergeScopedMiddlewareHeaders,
-  nominatedBy,
   safeDiagnosticField,
+  scopedMiddlewareHeaders,
 } from './responses.ts';
 import {
   type Dispatched,
@@ -479,43 +485,6 @@ function takeResponseInvalidation(input: PassthroughInput, response: Response): 
 }
 
 /**
- * Take only the Function's final routing-cookie block off the already-forwarded answer. Earlier
- * rules still follow handler cookies, then middleware, then these later rules: none loses a
- * distinct cookie, and the last same-name cookie keeps its phase's precedence. Legacy or invalid
- * counts keep the old non-destructive merge. Never restore a cookie forwarding or Connection
- * removed, nor let an earlier Connection's nominations be undone by reattaching this block.
- */
-function takeLaterRuleCookies(
-  headers: Headers,
-  answer: Response,
-  configured: ConfiguredHeaders,
-  later: Set<string> | undefined,
-): readonly string[] | undefined {
-  const cookie = 'set-cookie';
-  if (later?.has(cookie) !== true) return undefined;
-  const laterConnection = later.has('connection');
-  if (laterConnection && nominatedBy(answer.headers)?.has(cookie) === true) {
-    // This is the final Connection's exclusion, not a cookie field's replacement policy.
-    return undefined;
-  }
-  later.delete(cookie);
-  const connection = laterConnection ? undefined : configured.headers['connection'];
-  if (nominatedBy(answer.headers, connection)?.has(cookie) === true) return undefined;
-  const value = answer.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER);
-  if (value === null || !/^[1-9]\d*$/u.test(value)) return undefined;
-  const count = Number(value);
-  const cookies = headers.getSetCookie();
-  if (!Number.isSafeInteger(count) || count > cookies.length) return undefined;
-  const firstLater = cookies.length - count;
-  headers.delete(cookie);
-  for (let index = 0; index < firstLater; index += 1) {
-    const earlier = cookies[index];
-    if (earlier !== undefined) headers.append(cookie, earlier);
-  }
-  return cookies.slice(firstLater);
-}
-
-/**
  * What the edge lays on the Worker's answer to a request it ran the middleware for, over the
  * Worker's own: the header rules the runtime left to the edge (`HEADER_RULES_LEFT_HEADER`), read off
  * the answer as it came, before the edge's protocol is taken off it — a runtime from before it lays
@@ -548,7 +517,7 @@ function layAfterMiddleware(
     layConfiguredOver(headers, judgedRules, answer, {
       forwarding: input.forwarding,
       request: input.request,
-      standing: proxied ?? later,
+      standing: proxied ?? standingOverRules(later, middleware.responseHeaders),
       proxied: proxied !== undefined,
     });
     // A missing path here means the configured Connection options removed it. Keep that
@@ -559,7 +528,8 @@ function layAfterMiddleware(
   // (`splice/cookies.ts`): a browser keeps the last of a cookie set twice, and the middleware's is
   // the one it meant — a `Max-Age=0` that the copy before it lost, say.
   if (proxied === undefined) {
-    mergeScopedMiddlewareHeaders(headers, middleware.responseHeaders, scope, later);
+    const added = scopedMiddlewareHeaders(middleware.responseHeaders, scope, later);
+    mergeMiddlewareResponseHeaders(headers, added, functionAnswerLinkLaying(deferred, judgedRules));
   } else {
     layMiddlewareOverProxied(headers, middleware.responseHeaders, scope, proxied);
   }
@@ -586,7 +556,9 @@ function failedPassthrough(input: PassthroughInput, reason: string): Response {
       headers.delete('content-encoding');
       headers.delete('content-length');
     }
-    mergeScopedMiddlewareHeaders(headers, input.middleware.responseHeaders, input.forwarding);
+    // The edge's own body, which appends nothing: the middleware's `Link` in place of a rule's.
+    const { responseHeaders } = input.middleware;
+    mergeScopedMiddlewareHeaders(headers, responseHeaders, input.forwarding, 'over');
     keptByNobody(headers);
   }
   return response;

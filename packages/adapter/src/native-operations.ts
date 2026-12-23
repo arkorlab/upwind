@@ -9,7 +9,7 @@ import { identifier, nativePath, type NativeBindings, required, stringOf } from 
 import { nativeLoaderBinary, UnreviewedNativeLoaderError } from './native-loaders.ts';
 import type { NativeLoad } from './native-loads.ts';
 import { ownedBinary } from './native-ownership.ts';
-import { processDlopen } from './native-process.ts';
+import { mayUseProcessLoader, processDlopen } from './native-process.ts';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 const DLOPEN_ARGUMENTS = 2;
@@ -95,14 +95,27 @@ function namesNativeFile(value: string | undefined): boolean {
   return value?.endsWith('.node') === true;
 }
 
-/** Keep non-loading AST nodes off the asynchronous filesystem proof path. */
-export function isNativeOperation(node: Node, bindings: NativeBindings): boolean {
+function namesNativeOperation(node: Node): boolean {
   if (node.type === 'ImportDeclaration') return namesNativeFile(stringOf(node.source));
   if (node.type === 'ImportExpression') return namesNativeFile(stringOf(node.source));
   if (node.type !== 'CallExpression') return false;
   if (namesNativeFile(required(node))) return true;
-  if (node.callee.type === 'CallExpression') return isNativeLoader(required(node.callee));
-  return processDlopen(node.callee, bindings) !== undefined;
+  return node.callee.type === 'CallExpression' && isNativeLoader(required(node.callee));
+}
+
+/** A module needs bindings if it names an operation or introduces a possible process loader. */
+export function mayUseNativeOperation(node: Node): boolean {
+  return namesNativeOperation(node) || mayUseProcessLoader(node);
+}
+
+/** Keep non-loading AST nodes off the asynchronous filesystem proof path. */
+export function isNativeOperation(node: Node, bindings: NativeBindings): boolean {
+  return (
+    namesNativeOperation(node) ||
+    (node.type === 'CallExpression' &&
+      node.callee.type !== 'CallExpression' &&
+      processDlopen(node.callee, bindings) !== undefined)
+  );
 }
 
 function assertDlopenArguments(call: Call, context: NativeOperationContext): void {

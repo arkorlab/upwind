@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sourceResponse } from '../../src/image-fallback.ts';
 import { loadSharp } from '../../src/native/image-encoder.ts';
+import { crowdedPng, pngOf } from './image-sources.ts';
 
 /**
  * `/_next/image` answered on the native target: the image fallback the Function shares with Workers,
@@ -132,6 +133,59 @@ describe('an image on the native target', () => {
     expect(head.headers.get('etag')).toBe(get.headers.get('etag'));
 
     await get.body?.cancel();
+  });
+
+  it.each([
+    ['little-endian', [0x49, 0x49, 0x2a, 0x00]],
+    ['big-endian', [0x4d, 0x4d, 0x00, 0x2a]],
+    ['a little-endian BigTIFF', [0x49, 0x49, 0x2b, 0x00]],
+    ['a big-endian BigTIFF', [0x4d, 0x4d, 0x00, 0x2b]],
+  ])('passes a TIFF on as it is, asking nothing of the encoder (%s)', async (_order, mark) => {
+    const warn = vi.spyOn(console, 'warn');
+    const tiff = new Uint8Array([...mark, 8, 0, 0, 0]);
+
+    const response = await answer(asked(), tiff);
+
+    expect(response.status).toBe(HTTP_OK);
+    expect(response.headers.get('content-type')).toBe('image/tiff');
+    expect(response.headers.get('etag')).toBe('"source"');
+    await expect(response.bytes()).resolves.toStrictEqual(tiff);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('serves a PNG too long to decode as it is, and keeps it no longer than it must', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // The failure is said; the encoder's own suite reads it.
+    });
+    const long = pngOf({ width: 65_536, height: 1 });
+
+    const response = await answer(asked(), long);
+
+    expect(response.status).toBe(HTTP_OK);
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expect(response.headers.get('cache-control')).toBe('public, max-age=60, must-revalidate');
+    await expect(response.bytes()).resolves.toStrictEqual(new Uint8Array(long));
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Invalid PNG width: 65536 pixels'),
+    );
+  });
+
+  it('refuses a PNG of too many chunks, and keeps nothing of it', async () => {
+    const keep = vi.fn<() => void>();
+
+    const response = await sourceResponse({
+      source: sourceOf(crowdedPng(1000)),
+      params: PARAMS,
+      images: IMAGES,
+      internal: true,
+      request: asked(),
+      keep,
+    });
+
+    expect(response.status).toBe(HTTP_BAD_REQUEST);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    await expect(response.text()).resolves.toBe('Invalid PNG: too many chunks');
+    expect(keep).not.toHaveBeenCalled();
   });
 
   it('serves the source as it is, for the shortest lifetime, where the transformation fails', async () => {

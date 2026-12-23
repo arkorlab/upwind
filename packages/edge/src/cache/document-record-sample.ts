@@ -1,4 +1,4 @@
-import { kvGenerationKey } from '@stayingupwind/core/cache';
+import { kvGenerationKey, MAX_TIERED_RECORD_BYTES } from '@stayingupwind/core/cache';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import type { DocumentRecordTiming } from '../edge-runtime.ts';
@@ -20,7 +20,10 @@ export class DocumentRecordSample {
   #outcome: Outcome | undefined;
   #source: DocumentRecordTiming['source'] | undefined;
   #abandoned: boolean | undefined;
-  #extendedCopy = false;
+  #copyRetention: 'standard' | 'extended' | undefined;
+  #tiered = false;
+  #tieredOutcome: DocumentRecordTiming['tieredOutcome'];
+  #tieredSkip: DocumentRecordTiming['tieredSkipReason'];
   #bytes = 0;
 
   constructor(now: () => number, report: (timing: DocumentRecordTiming) => void) {
@@ -42,6 +45,11 @@ export class DocumentRecordSample {
     ) {
       return;
     }
+    if (this.#tiered && this.#tieredOutcome === undefined) {
+      if (this.#abandoned) this.tierSkipped('abandoned');
+      else if (this.#copyRetention === undefined) this.tierResult('kv-first');
+      else this.tierSkipped('local-hit');
+    }
     const start = this.#firstByteAt;
     try {
       this.#report({
@@ -53,7 +61,9 @@ export class DocumentRecordSample {
         outcome: this.#outcome,
         source: this.#source,
         abandoned: this.#abandoned,
-        ...(this.#extendedCopy &&
+        ...(this.#tieredOutcome !== undefined && { tieredOutcome: this.#tieredOutcome }),
+        ...(this.#tieredSkip !== undefined && { tieredSkipReason: this.#tieredSkip }),
+        ...(this.#copyRetention === 'extended' &&
           !this.#abandoned &&
           this.#source === 'cache-api' && {
             usedExtendedRetention: true,
@@ -101,6 +111,22 @@ export class DocumentRecordSample {
     return new Response(body).arrayBuffer();
   }
 
+  tierRefused(bytes: number | undefined): void {
+    if (bytes === undefined) this.tierResult('miss');
+    else if (bytes > MAX_TIERED_RECORD_BYTES) this.tierSkipped('size');
+    else this.tierResult('verification-failed');
+  }
+
+  tierSkipped(reason: NonNullable<DocumentRecordTiming['tieredSkipReason']>): void {
+    if (this.#tieredOutcome !== undefined) return;
+    this.#tieredSkip = reason;
+    this.#tieredOutcome = 'skipped';
+  }
+
+  tierResult(outcome: Exclude<DocumentRecordTiming['tieredOutcome'], 'skipped' | undefined>): void {
+    this.#tieredOutcome ??= outcome;
+  }
+
   async read(kv: KVNamespace, key: string, cacheTtl: number): Promise<ArrayBuffer | null> {
     // The ordinary binding may start after a speculative transfer was given a head start.
     this.#startedAt = this.#now();
@@ -139,6 +165,7 @@ export class DocumentRecordSample {
     byteLength: number,
   ): void {
     releaseStream(this.#reader, 'verified document record selected');
+    if (this.#tiered) this.tierSkipped('prediction');
     this.#startedAt = times.startedAt;
     this.#firstByteAt = times.firstByteAt;
     this.#eofAt = times.endedAt;
@@ -154,9 +181,9 @@ export class DocumentRecordSample {
     this.#publish();
   }
 
-  /** Count only copies that already needed a confirmed lease when the lookup started. */
+  /** The local read can win even when a newer memory generation supplies the bytes. */
   copySelected(keptAt: number, readStartedAt: number, standardMaxAgeMs: number): void {
-    this.#extendedCopy = readStartedAt - keptAt >= standardMaxAgeMs;
+    this.#copyRetention = readStartedAt - keptAt >= standardMaxAgeMs ? 'extended' : 'standard';
   }
 
   /** A guess may finish before middleware either uses or abandons it. */
@@ -166,7 +193,8 @@ export class DocumentRecordSample {
     this.#publish();
   }
 
-  observe(load: Promise<GenerationLoad>): void {
+  observe(load: Promise<GenerationLoad>, tiered = false): void {
+    this.#tiered = tiered;
     void load
       .then((result) => {
         this.#source = result.kind === 'generation' ? result.source : result.kind;

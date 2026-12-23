@@ -72,6 +72,7 @@ import {
   ownerOfResolved,
   withoutPlacementHeaders,
 } from './placement.ts';
+import { pythonUploadLength } from './python-route.ts';
 import { DEFAULT_PROXY_BODY_LIMIT, splitBody } from './request-body.ts';
 import { routingOf, untraced, withRoutingOf } from './resolve-request.ts';
 import { settleRewrittenPath } from './rewritten-path.ts';
@@ -365,13 +366,15 @@ async function routeAndServe(
     dropHandlerBody();
     return undecodedResponse(routed.resolvedHeaders);
   }
+  const bodySplit = bodies.handler !== request.body;
   const forwarded: RoutedInput = {
     ...input,
+    bodySplit,
     request: new Request(request, {
       headers: trace.requestHeaders ?? requestHeaders,
       // The handler's side of a body split for the middleware; one never split goes on as the
       // request's own, which the request hands over as it is copied.
-      ...(bodies.handler !== request.body && { body: bodies.handler, duplex: 'half' }),
+      ...(bodySplit && { body: bodies.handler, duplex: 'half' }),
     }),
     // What this routing came to, each set whatever the input said: a request routed within another
     // — an image's source — is not the outer one's, and its middleware may not have run for it.
@@ -423,7 +426,8 @@ async function serveLanded(
   };
   const owner = ownerOfResolved(store, routed.resolved);
   if (owner !== undefined) {
-    return misdirected(owner, forwarded.request.body, handOffOf(routed, landing.changes));
+    const length = pythonUploadLength(forwarded, store, routed.resolved);
+    return misdirected(owner, forwarded.request.body, handOffOf(routed, landing.changes, length));
   }
   const answer = await answerResolved(forwarded, store, url, routed);
   // An image whose source another Function holds: the image request goes there, routed as it was,
@@ -493,7 +497,8 @@ async function serveHandedOff(
     routedHeaders(input.request, url, store.manifest.config.basePath),
     handOff,
   );
-  const forwarded: RoutedInput = { ...input, request: new Request(input.request, { headers }) };
+  const request = new Request(input.request, { headers });
+  const forwarded: RoutedInput = { ...input, request, handedOffBodyLength: handOff.bodyLength };
   return answerResolved(forwarded, store, url, {
     resolved,
     image: handOff.image === true,
@@ -654,9 +659,9 @@ export async function handleRequest(given: HandleInput): Promise<Response> {
   });
   return context.run(async () => {
     const { cache, request, waitUntil } = handled;
-    const caughtUp = cache === undefined || (await catchUpWithScope(cache, request, waitUntil));
+    const scope = cache === undefined ? {} : await catchUpWithScope(cache, request, waitUntil);
     const initURL = initUrlOf(request);
-    const input: RoutedInput = { ...handled, initURL, run: context.run, tagsLate: !caughtUp };
+    const input: RoutedInput = { ...handled, ...scope, initURL, run: context.run };
     // Not answered before the host has recorded what the request invalidated — its headers neither,
     // nor a failure's (`onceRecorded`).
     const routed = withoutPlacementHeaders(await onceRecorded(context, routeRequest(input)));

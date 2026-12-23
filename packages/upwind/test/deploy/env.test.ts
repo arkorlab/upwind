@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { takeCredentials } from '../../src/deploy/credentials.ts';
+import { takeCredentials, takeEnvironmentCredentials } from '../../src/deploy/credentials.ts';
 import { readSecret, readSecrets, reservedNames } from '../../src/deploy/env.ts';
 
 function file(text: string): string {
@@ -124,5 +124,18 @@ describe('the credentials', () => {
 
   it('are nothing without a token', () => {
     expect(takeCredentials({ CLOUDFLARE_ACCOUNT_ID: 'account' })).toBeUndefined();
+  });
+
+  it('keep the account without a token, for a login to reach it with', () => {
+    const env: Record<string, string | undefined> = {
+      CLOUDFLARE_ACCOUNT_ID: ' account ',
+      CF_API_KEY: 'key',
+    };
+
+    expect(takeEnvironmentCredentials(env)).toStrictEqual({
+      apiToken: undefined,
+      accountId: 'account',
+    });
+    expect(env).toStrictEqual({});
   });
 });

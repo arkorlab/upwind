@@ -300,6 +300,19 @@ function linkTypes(
   }
 }
 
+/**
+ * A build output names each traced file by its path on the build machine: `/`-separated where
+ * the build ran on a POSIX system, `\`-separated where it ran on Windows. Every name read below
+ * — `isVfsName` and the package-entry patterns in `package-links.ts`, a link's own path in the
+ * repository — speaks only `/`, so on Windows each traced declaration was refused as
+ * noncanonical before it was ever proved against its file. Converting where the output's names
+ * enter here makes every caller downstream read the same name: a `\` in one is the separator of
+ * the machine that wrote it, and never a name the Function's file system could hold.
+ */
+function logicalName(logical: string): string {
+  return logical.replaceAll('\\', '/');
+}
+
 /** The data files the outputs on the Node.js runtime read, once each, in a stable order. */
 export function tracedFiles(
   outputs: readonly { readonly runtime?: string; readonly assets: Record<string, string> }[],
@@ -309,9 +322,13 @@ export function tracedFiles(
 ): TracedFile[] {
   const paths = buildPaths(projectDir, distDir);
   const files = new Map<string, TracedFile>();
-  const assets: Asset[] = outputs.flatMap((output) =>
-    output.runtime === 'edge' || output.runtime === 'go' ? [] : Object.entries(output.assets),
-  );
+  const assets: Asset[] = [];
+  for (const output of outputs) {
+    if (output.runtime === 'edge' || output.runtime === 'go') continue;
+    for (const [logical, filePath] of Object.entries(output.assets)) {
+      assets.push([logicalName(logical), filePath]);
+    }
+  }
   for (const [logical, filePath] of assets) {
     collectFile(files, paths, { projectDir, distDir, repoRoot, logical, filePath });
   }

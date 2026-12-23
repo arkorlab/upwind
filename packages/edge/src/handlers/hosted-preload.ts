@@ -12,7 +12,7 @@ import {
   type PredictedRecord,
   matchingRecord,
   predictedRecord,
-  publicRecordRoute,
+  recordAdmission,
 } from './document-record-hint.ts';
 import type { HostedDocumentInput } from './hosted-document.ts';
 import { generationKeyOf } from './hosted-route.ts';
@@ -141,7 +141,7 @@ export function selectedRecordRead(
   let recordHint = edge.documentRecordHint;
   if (recordHint !== undefined) {
     headerRules ??= judgeHeaderRulesAhead(edge, input.manifest, input.url, input.request.headers);
-    if (!publicRecordRoute(input, route, middleware, headerRules.response)) {
+    if (recordAdmission(input, route, middleware, headerRules.response) !== 'public') {
       discardUnclaimedRecord(recordHint);
       recordHint = undefined;
     }
@@ -160,19 +160,23 @@ export function selectedRecordRead(
     ready?.kind === 'generation' ? ready.read : startRecordRead(edge, key, settings, build);
   const tiered = generationRead.tiered;
   if (tiered === undefined) return { headerRules, recordHint, generationRead };
-  if (input.manifest.gates === undefined && !upgradesMember(settings, entry, pathname)) {
+  if (input.manifest.gates !== undefined) {
+    generationRead.sample?.tierSkipped('gate');
+  } else if (upgradesMember(settings, entry, pathname)) {
+    generationRead.sample?.tierSkipped('member');
+  } else {
     headerRules ??= judgeHeaderRulesAhead(edge, input.manifest, input.url, input.request.headers);
-    if (
-      publicRecordRoute(
-        input,
-        { ...route, afterNegotiation: true },
-        middleware,
-        headerRules.response,
-      )
-    ) {
-      tiered.selected(pathname, input.request.signal, generationRead.shell);
+    const admission = recordAdmission(
+      input,
+      { ...route, afterNegotiation: true },
+      middleware,
+      headerRules.response,
+    );
+    if (admission === 'public' || admission === 'shell') {
+      tiered.selected(pathname, input.request.signal, generationRead.shell, admission === 'shell');
       return { headerRules, recordHint, generationRead };
     }
+    generationRead.sample?.tierSkipped(admission);
   }
   // A regional record already known to be older cannot wait for approval of a refused route.
   tiered.cancel();

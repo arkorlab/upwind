@@ -22,7 +22,7 @@ export function SiteFooter({
   readonly copy: Copy;
 }): ReactNode {
   return (
-    <footer className="mt-auto border-t border-border">
+    <footer data-track-placement="footer" className="mt-auto border-t border-border">
       <div className="mx-auto w-full max-w-3xl px-6 py-10 text-sm text-muted">
         <p>
           <Prose>{copy.footer.builtWith}</Prose>

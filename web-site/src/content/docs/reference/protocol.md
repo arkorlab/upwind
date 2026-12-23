@@ -7,45 +7,46 @@ sidebar: Protocol
 A deployment has two halves. The **edge** is a Worker in front of every request: it serves static files and prerendered shells from storage, runs the middleware first where it can, and decides what to hand on. The **Functions** are the app's own Workers, built by the [adapter](/docs/reference/adapter) and running `@stayingupwind/runtime`. This page is the contract between them. The constants live in [`packages/core/src/paas/protocol.ts`](https://github.com/arkorlab/upwind/blob/main/packages/core/src/paas/protocol.ts) and [`packages/core/src/request`](https://github.com/arkorlab/upwind/blob/main/packages/core/src/request/constants.ts); both sides import them. For the picture before the details, read [Requests](/docs/concepts/requests) and [Caching](/docs/concepts/caching).
 
 :::note
-Every name below is the platform's. Nothing here is an API for app code: the edge strips every client-sent header that starts with `x-arkor-`, `x-upwind-`, `x-middleware-`, `x-nextjs-`, `x-next-`, `x-invoke-`, `cf-` or `x-forwarded-` (except `x-middleware-prefetch`, which Next.js's Pages Router sends and which is left on), and Next.js's two `x-prerender-` headers, `x-prerender-revalidate` and `x-prerender-revalidate-if-generated` (an app's own `x-prerender-*` header is left on), and the runtime strips the request headers below before Next.js sees the request.
+Every name below is the platform's. Nothing here is an API for app code: the edge strips every client-sent header that starts with `x-arkor-`, `x-upwind-`, `x-middleware-`, `x-nextjs-`, `x-next-internal-`, `x-invoke-`, `cf-` or `x-forwarded-` (except `x-middleware-prefetch`, which Next.js's Pages Router sends and which is left on). It also strips these headers of Next.js's own by name: `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token` and `x-next-revalidated-tags`. Any other `x-prerender-*` or `x-next-*` header is the app's own, and is left on. The runtime strips the request headers below before Next.js sees the request.
 :::
 
 ## Request headers
 
 Sent by the edge to a Function. All are in `PLATFORM_REQUEST_HEADERS` and removed by the runtime before the app sees the request.
 
-| Header                              | Value                                      | Meaning                                                                                                                                                  | Release      |
-| ----------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `x-arkor-middleware`                | `1`                                        | Run only the middleware and return its raw answer. See [Middleware](#middleware).                                                                        | 0.4.0        |
-| `x-arkor-middleware-done`           | `1`                                        | The edge already ran the middleware; do not run it again                                                                                                 | 0.4.0        |
-| `x-arkor-middleware-rewrite-status` | an HTTP status other than `200`            | The status the middleware gave its rewrite. Read only when the runtime routes a request whole.                                                           | 0.4.0        |
-| `x-arkor-header-rules-judged`       | `1`                                        | Beside `-done`: the edge judged `next.config` header rules on the request as the client sent it, and lays them itself                                    | Next release |
-| `x-arkor-original-url`              | absolute URL                               | The URL the client asked for, when the request's URL is a rewrite of it                                                                                  | 0.4.0        |
-| `x-arkor-prerender`                 | prerender id                               | Resume this prerender: render only what its postponed state left out                                                                                     | 0.4.0        |
-| `x-arkor-prerender-escaped`         | prerender id, escaped                      | The same, safe for any id. See [Path values](#path-values).                                                                                              | 0.4.0        |
-| `x-arkor-resume-state`              | `body`                                     | The resume state of a runtime generation is the request body                                                                                             | 0.4.0        |
-| `x-arkor-resume-state-length`       | decimal bytes                              | How much of the body is resume state                                                                                                                     | 0.4.0        |
-| `x-arkor-regenerate`                | `background` \| `foreground` \| `detached` | Regenerate the entry the request names. See [Regeneration](#regeneration).                                                                               | 0.4.0        |
-| `x-arkor-capture`                   | `1`                                        | Render statically and answer with the render instead of the page. See [Capture](#capture).                                                               | Next release |
-| `x-arkor-cache-scope`               | scope id                                   | The cache scope the request concerns                                                                                                                     | 0.4.0        |
-| `x-arkor-cache-entry`               | entry id                                   | The cache entry the request concerns                                                                                                                     | 0.4.0        |
-| `x-arkor-cache-route`               | route                                      | The route whose entry it is (`/blog/[slug]`)                                                                                                             | 0.4.0        |
-| `x-arkor-cache-route-escaped`       | route, escaped                             | The same, safe for any route                                                                                                                             | 0.4.0        |
-| `x-arkor-cache-upgrade`             | `1`                                        | Regenerate the concrete member's pathname, not the class shell                                                                                           | 0.4.0        |
-| `x-arkor-generation`                | generation id                              | The generation the edge served: the base a regeneration replaces                                                                                         | 0.4.0        |
-| `x-arkor-generation-seq`            | decimal                                    | That generation's sequence number                                                                                                                        | 0.4.0        |
-| `x-arkor-served`                    | `<generationId>[;colo=<colo>];at=<ms>`     | What the edge observed when it asked for a regeneration                                                                                                  | 0.4.0        |
-| `x-arkor-scope-revision`            | `<revision>;<invalidatedAt ms \| ->`       | Where the scope's tags stood when the edge last heard. A Function behind catches up before it judges anything. Whole numbers; `-` for never invalidated. | 0.4.0        |
-| `x-arkor-routed`                    | opaque                                     | Routing already done by another Function; copied from a `421`. See [Misdirected requests](#misdirected-requests).                                        | 0.4.0        |
-| `x-arkor-test-clock`                | ms                                         | Only under a test binding: the clock the cache handlers use                                                                                              | 0.4.0        |
-| `x-arkor-log-request-id`            | UUID v4, lower case                        | Set by the edge after sanitizing, on requests to hosted Workers; ties logs to one request                                                                | Next release |
+| Header                              | Value                                      | Meaning                                                                                                                                                       |
+| ----------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `x-arkor-middleware`                | `1`                                        | Run only the middleware and return its raw answer. See [Middleware](#middleware).                                                                             |
+| `x-arkor-middleware-done`           | `1`                                        | The edge already ran the middleware; do not run it again                                                                                                      |
+| `x-arkor-middleware-rewrite-status` | an HTTP status other than `200`            | The status the middleware gave its rewrite. Read only when the runtime routes a request whole.                                                                |
+| `x-arkor-header-rules-judged`       | `1`                                        | Beside `-done`: the edge judged `next.config` header rules on the request as the client sent it, and lays them itself                                         |
+| `x-arkor-original-url`              | absolute URL                               | The URL the client asked for, when the request's URL is a rewrite of it                                                                                       |
+| `x-arkor-prerender`                 | prerender id                               | Resume this prerender: render only what its postponed state left out                                                                                          |
+| `x-arkor-prerender-escaped`         | prerender id, escaped                      | The same, safe for any id. See [Path values](#path-values).                                                                                                   |
+| `x-arkor-resume-state`              | `body`                                     | The resume state of a runtime generation is the request body                                                                                                  |
+| `x-arkor-resume-state-length`       | decimal bytes                              | How much of the body is resume state                                                                                                                          |
+| `x-arkor-regenerate`                | `background` \| `foreground` \| `detached` | Regenerate the entry the request names. See [Regeneration](#regeneration).                                                                                    |
+| `x-arkor-capture`                   | `1`                                        | Render statically and answer with the render instead of the page. See [Capture](#capture).                                                                    |
+| `x-arkor-cache-scope`               | scope id                                   | The cache scope the request concerns                                                                                                                          |
+| `x-arkor-cache-entry`               | entry id                                   | The cache entry the request concerns                                                                                                                          |
+| `x-arkor-cache-route`               | route                                      | The route whose entry it is (`/blog/[slug]`)                                                                                                                  |
+| `x-arkor-cache-route-escaped`       | route, escaped                             | The same, safe for any route                                                                                                                                  |
+| `x-arkor-cache-upgrade`             | `1`                                        | Regenerate the concrete member's pathname, not the class shell                                                                                                |
+| `x-arkor-generation`                | generation id                              | The generation the edge served: the base a regeneration replaces                                                                                              |
+| `x-arkor-generation-seq`            | decimal                                    | That generation's sequence number                                                                                                                             |
+| `x-arkor-served`                    | `<generationId>[;colo=<colo>];at=<ms>`     | What the edge observed when it asked for a regeneration. `at` is whole milliseconds, in decimal digits only.                                                  |
+| `x-arkor-scope-revision`            | `<revision>;<invalidatedAt ms \| ->`       | Where the scope's tags stood when the edge last heard. A Function behind catches up before it judges anything. Whole numbers; `-` for never invalidated.      |
+| `x-arkor-routed`                    | opaque                                     | Routing already done by another Function; copied from a `421`. See [Misdirected requests](#misdirected-requests).                                             |
+| `x-arkor-test-clock`                | ms                                         | Only under a test binding: the clock the cache handlers use                                                                                                   |
+| `x-arkor-metadata-withheld`         | `1`                                        | The stored document went out without its metadata (`x-next-prelude-metadata: 0`), and the visitor is a crawler `htmlLimitedBots` names: render the page whole |
+| `x-arkor-log-request-id`            | UUID v4, lower case                        | Set by the edge after sanitizing, on requests to hosted Workers; ties logs to one request                                                                     |
 
 Two headers are left on the request for the app:
 
-| Header                    | Value        | Meaning                                                                                  | Release |
-| ------------------------- | ------------ | ---------------------------------------------------------------------------------------- | ------- |
-| `x-arkor-ip-country`      | country code | The visitor's country, as the platform observed it (Vercel's `x-vercel-ip-country`)      | 0.4.0   |
-| `x-middleware-set-cookie` | cookies      | Beside `x-arkor-middleware-done`: the cookies the middleware set, for the render to read | 0.4.0   |
+| Header                    | Value        | Meaning                                                                                  |
+| ------------------------- | ------------ | ---------------------------------------------------------------------------------------- |
+| `x-arkor-ip-country`      | country code | The visitor's country, as the platform observed it (Vercel's `x-vercel-ip-country`)      |
+| `x-middleware-set-cookie` | cookies      | Beside `x-arkor-middleware-done`: the cookies the middleware set, for the render to read |
 
 ### Path values
 
@@ -60,17 +61,18 @@ The reader prefers `-escaped` and decodes it with `decodeURIComponent`; an undec
 
 Sent by a Function to the edge. The edge removes every `x-arkor-*` header before the answer reaches a client.
 
-| Header                               | Value                                          | Meaning                                                                                                                                                                                                                                                                                                                                                        | Release      |
-| ------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `x-arkor-cache-outcome`              | `accepted`, `skipped`, or another outcome kind | What came of the regeneration the request asked for. For metrics; only `accepted` means one was taken on.                                                                                                                                                                                                                                                      | 0.4.0        |
-| `x-arkor-invalidated-tags`           | comma-separated URI-encoded tags, or `*`       | Tags the request invalidated at once (`updateTag`, `revalidateTag` with no window), so the edge stops serving what carries them. `*` is escaped as `%2A` in a tag; `*` alone means every tag, also sent when the value would pass 8192 characters or a tag has a lone surrogate.                                                                               | 0.4.0        |
-| `x-arkor-invalidated-revision`       | decimal                                        | Beside the tags: the scope revision the host recorded them at. A record written at or after it is untouched.                                                                                                                                                                                                                                                   | 0.4.0        |
-| `x-arkor-function`                   | Function name                                  | On a `421` only. See [Misdirected requests](#misdirected-requests).                                                                                                                                                                                                                                                                                            | 0.4.0        |
-| `x-arkor-routed`                     | opaque                                         | On a `421`, where the request was routed before the Function found the route elsewhere                                                                                                                                                                                                                                                                         | 0.4.0        |
-| `x-arkor-header-rules-left`          | `1`                                            | Answer to `x-arkor-header-rules-judged`: the runtime laid none of the earlier header rules, so the edge lays the ones it judged. A runtime that does not send it laid them itself.                                                                                                                                                                             | Next release |
-| `x-arkor-header-rules-after`         | field names                                    | Beside `-left`: response fields routing set after those rules; the edge keeps them above its earlier rules and the middleware's. Always written by the runtime, even empty.                                                                                                                                                                                    | Next release |
-| `x-arkor-header-rules-after-cookies` | decimal                                        | How many cookies those later fields append; the edge puts earlier cookies before that block                                                                                                                                                                                                                                                                    | Next release |
-| `x-arkor-proxied-answer`             | `1`, then field names, comma-separated         | Beside `x-arkor-middleware-done`: the answer is another origin's, fetched for an external rewrite. The names are the fields routing laid on it; any other is the origin's own. The edge lays its rules and the middleware's headers only where the origin named none, with the middleware's in place of a rule's. Cookies are not named: both sides' are sent. | Next release |
+| Header                               | Value                                          | Meaning                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `x-arkor-cache-outcome`              | `accepted`, `skipped`, or another outcome kind | What came of the regeneration the request asked for. For metrics; only `accepted` means one was taken on.                                                                                                                                                                                                                                                      |
+| `x-arkor-kept`                       | `1`                                            | The answer is a generation past its expiry, kept because its regeneration failed. The runtime sends it `private, no-store`, and the edge keeps it so after laying its own headers.                                                                                                                                                                             |
+| `x-arkor-invalidated-tags`           | comma-separated URI-encoded tags, or `*`       | Tags the request invalidated at once (`updateTag`, `revalidateTag` with no window), so the edge stops serving what carries them. `*` is escaped as `%2A` in a tag; `*` alone means every tag, also sent when the value would pass 8192 characters or a tag has a lone surrogate.                                                                               |
+| `x-arkor-invalidated-revision`       | decimal                                        | Beside the tags: the scope revision the host recorded them at. A record written at or after it is untouched.                                                                                                                                                                                                                                                   |
+| `x-arkor-function`                   | Function name                                  | On a `421` only. See [Misdirected requests](#misdirected-requests).                                                                                                                                                                                                                                                                                            |
+| `x-arkor-routed`                     | opaque                                         | On a `421`, where the request was routed before the Function found the route elsewhere                                                                                                                                                                                                                                                                         |
+| `x-arkor-header-rules-left`          | `1`                                            | Answer to `x-arkor-header-rules-judged`: the runtime laid none of the earlier header rules, so the edge lays the ones it judged. A runtime that does not send it laid them itself.                                                                                                                                                                             |
+| `x-arkor-header-rules-after`         | field names                                    | Beside `-left`: response fields routing set after those rules; the edge keeps them above its earlier rules and the middleware's. Always written by the runtime, even empty.                                                                                                                                                                                    |
+| `x-arkor-header-rules-after-cookies` | decimal                                        | How many cookies those later fields append; the edge puts earlier cookies before that block                                                                                                                                                                                                                                                                    |
+| `x-arkor-proxied-answer`             | `1`, then field names, comma-separated         | Beside `x-arkor-middleware-done`: the answer is another origin's, fetched for an external rewrite. The names are the fields routing laid on it; any other is the origin's own. The edge lays its rules and the middleware's headers only where the origin named none, with the middleware's in place of a rule's. Cookies are not named: both sides' are sent. |
 
 The edge also writes one header to clients, for debugging: `x-arkor-edge`. On a request it handed on, its value is `passthrough;reason=<reason>`, with `;m=`, `;policy=` and `;scope=` for a foreground regeneration (`reason=regenerate`), and `;fn=<Function>` for a validated request to a split deployment. `x-arkor-edge-validated: 1` says a validation request (`x-arkor-validation`, removed by the edge) was accepted.
 
@@ -78,20 +80,20 @@ The edge also writes one header to clients, for debugging: `x-arkor-edge`. On a 
 
 The edge classifies each request with `classifyRequest({ method, url, headers, manifest, deployment })` from `@stayingupwind/core/request`. The class decides whether the edge serves it from storage or hands it to a Function.
 
-| Class                       | Served by                                                                  | Release      |
-| --------------------------- | -------------------------------------------------------------------------- | ------------ |
-| `static-file`               | Storage. A file the manifest holds by content.                             | 0.4.0        |
-| `immutable-asset-candidate` | Storage, if it exists: `/_next/static/` with a content hash or build id    | 0.4.0        |
-| `document`                  | The edge: a prerendered shell, then a [resume](#ppr-resume) for the rest   | 0.4.0        |
-| `segment-prefetch`          | The edge, from the route's stored segments where it has them               | 0.4.0        |
-| `rsc-payload`               | The edge, from the build or a cached generation                            | 0.4.0        |
-| `pages-data`                | The edge, for a page whose props the build wrote                           | 0.4.0        |
-| `rsc`                       | A Function                                                                 | 0.4.0        |
-| `action`                    | A Function (`POST` with `next-action`)                                     | 0.4.0        |
-| `route-body`                | The edge, from a trusted cache record of a complete non-HTML body          | Next release |
-| `static-page`               | The edge, for an exact static Pages Router document with a versioned proof | Next release |
-| `pages-fallback`            | The edge, for a Pages Router `fallback: true` member                       | Next release |
-| `passthrough`               | A Function, whole, with a reason                                           | 0.4.0        |
+| Class                       | Served by                                                                  |
+| --------------------------- | -------------------------------------------------------------------------- |
+| `static-file`               | Storage. A file the manifest holds by content.                             |
+| `immutable-asset-candidate` | Storage, if it exists: `/_next/static/` with a content hash or build id    |
+| `document`                  | The edge: a prerendered shell, then a [resume](#ppr-resume) for the rest   |
+| `segment-prefetch`          | The edge, from the route's stored segments where it has them               |
+| `rsc-payload`               | The edge, from the build or a cached generation                            |
+| `pages-data`                | The edge, for a page whose props the build wrote                           |
+| `rsc`                       | A Function                                                                 |
+| `action`                    | A Function (`POST` with `next-action`)                                     |
+| `route-body`                | The edge, from a trusted cache record of a complete non-HTML body          |
+| `static-page`               | The edge, for an exact static Pages Router document with a versioned proof |
+| `pages-fallback`            | The edge, for a Pages Router `fallback: true` member                       |
+| `passthrough`               | A Function, whole, with a reason                                           |
 
 The checks run in this order; the first that decides wins:
 
@@ -99,20 +101,20 @@ The checks run in this order; the first that decides wins:
 1. **A static file** of the manifest, for `GET` or `HEAD`. More than one `dpl` query value, or one that does not match, is `dpl-mismatch`.
 2. **Method.** `POST` with `next-action` is `action`. Anything but `GET` and `HEAD` is `method`.
 3. **`service-worker` or `range` header**: `service-worker`, `range`.
-4. **Pages Router fallback (Next release) and `_next/data`** requests.
+4. **Pages Router fallback and `_next/data`** requests.
 5. **Path.** `/.well-known/` is `well-known`. `/_next/static/` is an `immutable-asset-candidate` when the name is hashed, else `next-internal`. Any other `/_next/` is `next-internal`.
 6. **Router headers.** `rsc: 1` without a segment prefetch is `rsc` (or `rsc-payload` where the edge can answer it). Any of `next-router-state-tree`, `next-router-prefetch`, `next-router-segment-prefetch` without `rsc: 1`, or `next-action`, is `router-header`.
-7. **Route bodies and static pages** (Next release), with their own bypass checks.
+7. **Route bodies and static pages**, with their own bypass checks.
 8. **Internal headers** on a document request: `internal-header`.
 9. **Pins.** A bypass cookie (`__prerender_bypass`, `__next_preview_data`, `next-instant-navigation-testing`, `__arkor_edge_bypass`) is `bypass-cookie`; a `__vdpl` cookie of another deployment is `vdpl-mismatch`. A bypass query (`__nextDataReq`, `__prerender_bypass`, keys starting `nxtP` or `nxtI`, `_rsc` without `rsc: 1`) is `bypass-query`. A `dpl` or router `x-deployment-id` of another deployment is `dpl-mismatch`.
 10. **Navigation hints.** `sec-fetch-dest` other than `document` is `sec-fetch-dest`; `sec-fetch-mode` other than `navigate` is `sec-fetch-mode`; an `accept` without HTML is `accept`. Crawler fetches and resource prefetches are judged by `accept` alone.
 11. **No manifest**: `no-manifest`. **A `//` in the path**: `repeated-slash`.
 12. **A segment prefetch**: `segment-prefetch`, with the route if the build proved one.
-13. **Bots.** A crawler the manifest renders whole for is `bot`; HTML-limited bots that need blocking metadata are `html-limited-bots`.
+13. **Bots.** A crawler the `htmlLimitedBots` list names is `bot`, and so is every crawler on a Next.js 16.2 build. Under a list the edge cannot run, every visitor that names a user agent is `html-limited-bots`, and the Function judges the list. A page the build finished is never passed on for this. Where the manifest has `htmlLimitedBotPrerenders` (Next.js 16.5), the list is not asked here but later, and only of a stored document that went out without its metadata. See [Crawlers](/docs/concepts/requests#crawlers).
 14. **A route the build proved** is a `document`; otherwise `route-not-proved`.
 :::
 
-Passthrough reasons: `method`, `service-worker`, `range`, `well-known`, `next-internal`, `router-header`, `internal-header`, `bot`, `html-limited-bots`, `bypass-cookie`, `vdpl-mismatch`, `bypass-query`, `dpl-mismatch`, `sec-fetch-dest`, `sec-fetch-mode`, `accept`, `no-manifest`, `repeated-slash`, `route-not-proved`, and on `main` `route-body-bypass` and `static-page-bypass`. The type also names `cookie`, which the classifier never returns. A route pathname may be at most 2048 characters.
+Passthrough reasons: `method`, `service-worker`, `range`, `well-known`, `next-internal`, `router-header`, `internal-header`, `bot`, `html-limited-bots`, `bypass-cookie`, `vdpl-mismatch`, `bypass-query`, `dpl-mismatch`, `sec-fetch-dest`, `sec-fetch-mode`, `accept`, `no-manifest`, `repeated-slash`, `route-not-proved`, `route-body-bypass` and `static-page-bypass`. The type also names `cookie`, which the classifier never returns. A route pathname may be at most 2048 characters.
 
 ## Middleware
 
@@ -155,7 +157,9 @@ The edge asks a Function to regenerate a stored generation with `x-arkor-regener
 | `foreground` | No valid generation exists    | The render is the response; the commit follows. Falls back to full handling if it cannot.                              |
 | `detached`   | A page nothing resumes        | Answers `202` at once, with `x-arkor-cache-outcome: accepted` (scheduled) or `skipped`, and regenerates in `waitUntil` |
 
-## Capture :badge[Next release]{tone="next"}
+When a foreground regeneration fails (the render throws or answers a server error) and the entry still has an expired generation, the runtime answers with that generation, marked `x-arkor-kept: 1`. It publishes nothing from the failed render.
+
+## Capture
 
 `x-arkor-capture: 1` on a `GET` of a page's own path (query ignored), with `x-arkor-cache-route` naming its route, asks the Function to render the page as a regeneration would and answer with the render instead of the page. Nothing is kept: no lease, upload, record, data-cache value or invalidation.
 
@@ -197,9 +201,9 @@ Before routing, the runtime removes `nxtP…` and `nxtI…` query keys and catch
 | ---- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | 1    | `x-arkor-middleware: 1`                        | Middleware only                                                                                 |
 | 2    | This is a middleware Function                  | `404 middleware function`                                                                       |
-| 3    | A WebSocket upgrade (Next release)             | Full handling                                                                                   |
+| 3    | A WebSocket upgrade                            | Full handling                                                                                   |
 | 4    | The route is in another Function               | `421` ([above](#misdirected-requests))                                                          |
-| 5    | `x-arkor-capture: 1` (Next release)            | Capture                                                                                         |
+| 5    | `x-arkor-capture: 1`                           | Capture                                                                                         |
 | 6    | `x-arkor-regenerate: detached`                 | Detached regeneration                                                                           |
 | 7    | `x-arkor-regenerate: foreground`               | Foreground regeneration                                                                         |
 | 8    | A prerender id or `x-arkor-resume-state: body` | Resume                                                                                          |
@@ -219,39 +223,41 @@ Before routing, the runtime removes `nxtP…` and `nxtI…` query keys and catch
 
 What a host binds to each app Function, and what the runtime publishes from it:
 
-| Binding                                                   | Kind       | Purpose                                                                                                                                                                                                                     |
-| --------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ARKOR_CACHE`, `ARKOR_CACHE_READ`                         | service    | The cache gateway, for writes and reads (origins `https://cache.upwind.internal`, `https://cache-read.upwind.internal`)                                                                                                     |
-| `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL` | text       | The same, by URL                                                                                                                                                                                                            |
-| `ARKOR_CACHE_TOKEN`                                       | secret     | The scope's cache token                                                                                                                                                                                                     |
-| `ARKOR_PREFETCH`                                          | service    | Blob reads (`https://prefetch.upwind.internal/v1/blobs/<sha256>`)                                                                                                                                                           |
-| `ARKOR_RESOURCES`                                         | text, JSON | `[{ name, type }]`, the storage and services bound; published to the app at `globalThis[Symbol.for('upwind.resources')]` as `{ version: 1, resources }` (see [SDK reference](/docs/reference/sdk#where-bindings-come-from)) |
-| `ARKOR_RESOURCE_CHANGES`                                  | service    | Resource change notifications (`ResourceChangesEntrypoint`)                                                                                                                                                                 |
-| `ARKOR_RUNTIME`                                           | text       | `workerd`                                                                                                                                                                                                                   |
-| `NEXT_DEPLOYMENT_ID`                                      | text       | The deployment id                                                                                                                                                                                                           |
-| `NEXT_PRIVATE_RESPONSE_CACHE_TTL`                         | text       | `1`                                                                                                                                                                                                                         |
+| Binding                                                   | Kind       | Purpose                                                                                                                                                                                                                                |
+| --------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ARKOR_CACHE`, `ARKOR_CACHE_READ`                         | service    | The cache gateway, for writes and reads (origins `https://cache.upwind.internal`, `https://cache-read.upwind.internal`)                                                                                                                |
+| `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL` | text       | The same, by URL                                                                                                                                                                                                                       |
+| `ARKOR_CACHE_TOKEN`                                       | secret     | The scope's cache token                                                                                                                                                                                                                |
+| `ARKOR_PREFETCH`                                          | service    | Blob reads (`https://prefetch.upwind.internal/v1/blobs/<sha256>`)                                                                                                                                                                      |
+| `ARKOR_RESOURCES`                                         | text, JSON | `[{ name, type }]`, the storage and services bound; published to the app at `globalThis[Symbol.for('upwind.resources')]` as `{ version: 1, resources }` (see [SDK reference](/docs/reference/sdk#where-bindings-come-from))            |
+| `ARKOR_RESOURCE_CHANGES`                                  | service    | Resource change notifications (`ResourceChangesEntrypoint`)                                                                                                                                                                            |
+| `UPWIND_GO_PROXY`                                         | service    | The Go Proxy's own Function, on every other Function of a deployment that has one (see [Go Proxy](/docs/develop/go-proxy))                                                                                                             |
+| `UPWIND_PYTHON`                                           | service    | The server that runs the deployment's [Python Functions](/docs/develop/runtimes#python-functions), on the first app Function alone. That Function names the route in `x-upwind-python-entry`, its pathname encoded as `encodeURI` does |
+| `ARKOR_RUNTIME`                                           | text       | `workerd`                                                                                                                                                                                                                              |
+| `NEXT_DEPLOYMENT_ID`                                      | text       | The deployment id                                                                                                                                                                                                                      |
+| `NEXT_PRIVATE_RESPONSE_CACHE_TTL`                         | text       | `1`                                                                                                                                                                                                                                    |
 
-A Node.js Function (next release) is configured through one variable instead, `ARKOR_NODE_RUNTIME`, from which the runtime builds these entries over the process's own environment: `ARKOR_RUNTIME` is `node-container`, `ARKOR_RESOURCES` lists only services, and the cache, prefetch, `ARKOR_MONITOR`, `ARKOR_MONITOR_TOKEN` and `ARKOR_OIDC` entries appear where the configuration names those capabilities (`ARKOR_CACHE_TOKEN` then reads `delegated`).
+A Node.js Function is configured through one variable instead, `ARKOR_NODE_RUNTIME`, from which the runtime builds these entries over the process's own environment: `ARKOR_RUNTIME` is `node-container`, `ARKOR_RESOURCES` lists only services, and the cache, prefetch, `ARKOR_MONITOR`, `ARKOR_MONITOR_TOKEN` and `ARKOR_OIDC` entries appear where the configuration names those capabilities (`ARKOR_CACHE_TOKEN` then reads `delegated`).
 
-The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__` and `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK); on `main` also `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__` and `__UPWIND_GO_PROXY__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`.
+The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`; Go routes add `enable_request_signal`, and a Go Proxy adds that and `request_signal_passthrough`.
 
 ## The manifest
 
-The edge reads a project manifest per deployment, built from the bundle. Its `schemaVersion`:
+The edge reads a project manifest per deployment, built from the bundle, and reads every `schemaVersion` below:
 
-| Version | Adds                                     | Written     | Read by 0.4.0 | Read on `main` |
-| ------- | ---------------------------------------- | ----------- | ------------- | -------------- |
-| 3, 4    | Earlier formats                          | —           | yes           | yes            |
-| 5       | `routerReferences`                       | —           | yes           | yes            |
-| 6       | Shared `tables`                          | default     | yes           | yes            |
-| 7       | Static-file keys that are request URLs   | when needed | no            | yes            |
-| 8       | Paired Pages members and loading classes | when needed | no            | yes            |
-| 9       | Compact tables                           | when needed | no            | yes            |
-| 10      | Exact routing                            | when needed | no            | yes            |
+| Version | Adds                                     | Written     |
+| ------- | ---------------------------------------- | ----------- |
+| 3, 4    | Earlier formats                          | —           |
+| 5       | `routerReferences`                       | —           |
+| 6       | Shared `tables`                          | default     |
+| 7       | Static-file keys that are request URLs   | when needed |
+| 8       | Paired Pages members and loading classes | when needed |
+| 9       | Compact tables                           | when needed |
+| 10      | Exact routing                            | when needed |
 
-Fields the edge routes by include `dynamicRoutes`, `trailingSlash`, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `routerReferences`, `images`, `htmlLimitedBots`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
+Fields the edge routes by include `dynamicRoutes`, `trailingSlash`, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `routerReferences`, `images`, `htmlLimitedBots`, `htmlLimitedBotPrerenders`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `documentRewriteHints`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
 
-### Route gate headers :badge[Next release]{tone="next"}
+### Route gate headers
 
 Between the edge and a host's gate service, for routes the build declared in `UPWIND_ROUTE_GATES`. Every name starts `x-upwind-gate`, and no visitor's header of that prefix reaches a gate.
 

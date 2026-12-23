@@ -406,6 +406,9 @@ export async function sourceResponse(input: SourceResponseInput): Promise<Respon
     ? undefined
     : encodeImage({ bytes, upstreamType: contentType, params });
   const encoded = encoding === undefined ? undefined : await encoding;
+  if (encoded?.kind === 'refused') {
+    return refusal(HTTP_BAD_REQUEST, encoded.message);
+  }
   // A transformation is tagged by its own bytes, as the edge tags one; a source keeps its own tag,
   // or, where it has none and the image is to be kept, is tagged by its bytes too, as the edge tags
   // every image it keeps.

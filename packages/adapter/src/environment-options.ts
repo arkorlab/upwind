@@ -1,10 +1,12 @@
 import {
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_FUNCTION_LIMIT_BYTES_ENV,
   UPWIND_UNSHIPPED_OUTPUTS_ENV,
   UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV,
 } from '@stayingupwind/core/paas';
 
+import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { UnshippedPrerenderBodies } from './page-bodies.ts';
 
 const KIB = 1024;
@@ -49,17 +51,49 @@ interface EnvironmentOptions {
 }
 
 /**
+ * The most the host takes an app Function at, as `UPWIND_FUNCTION_LIMIT_BYTES_ENV` says: a whole
+ * number of bytes from 1 to the platform's limit (`MAX_FUNCTION_BYTES`). Unset or empty, nothing,
+ * and the platform's limit is the one. Anything else fails the build rather than be read as some
+ * other size: a limit taken for a larger one leaves the host a Function it refuses at upload, after
+ * the whole build.
+ */
+function hostLimitBytes(): number | undefined {
+  const said = process.env[UPWIND_FUNCTION_LIMIT_BYTES_ENV];
+  if (said === undefined || said === '') {
+    return undefined;
+  }
+  const bytes = /^\d+$/u.test(said) ? Number(said) : 0;
+  if (bytes < 1 || bytes > MAX_FUNCTION_BYTES) {
+    throw new Error(
+      `@stayingupwind/adapter: ${UPWIND_FUNCTION_LIMIT_BYTES_ENV} must be a whole number of bytes from 1 to ${String(MAX_FUNCTION_BYTES)}, not ${JSON.stringify(said)}`,
+    );
+  }
+  return bytes;
+}
+
+/**
  * Which page bodies a build beside a named cache host leaves out of its Functions, as
  * `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` says: unset or `auto`, as many as it takes of those from 16
  * KiB, the largest first, and only in a build that could not be uploaded with them (`when:
  * 'over-limit'`), which leaves every build within the size limit exactly as it was and lets the rest
  * be uploaded at all; `large`, all of those from 1 MiB, in every build; `none`, no body. Anything
  * else fails the build rather than be taken for one of them.
+ *
+ * The limit of `auto` is the host's own where it names one (`hostLimitBytes`). `large` and `none`
+ * leave no body to a limit, and go without it rather than refuse it: the limit is the host's, the
+ * same for every build it makes, where either of those may be one project's or one build's choice,
+ * which a host's limit should not fail. It is still checked, so that a host's mistake shows in any
+ * of its builds rather than only in those it applies to.
  */
 function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
   const asked = process.env[UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV];
+  const limitBytes = hostLimitBytes();
   if (asked === undefined || asked === '' || asked === 'auto') {
-    return { ...OVER_LIMIT, when: 'over-limit' };
+    return {
+      ...OVER_LIMIT,
+      when: 'over-limit',
+      ...(limitBytes !== undefined && { limitBytes }),
+    };
   }
   if (asked === 'large') {
     return { ...EVERY_BUILD };
@@ -76,8 +110,9 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
  * The CLI declares split routing so the default adapter can give Go and Rust handlers their own Workers
  * in a mixed app. Independently, a named cache host can serve prefetch segments and completed
  * page bodies from bundle storage. Its `createBundleBlobReader` handles bodies that would put a
- * Function over its size limit. Hosts without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV`
- * to `none`.
+ * Function over its size limit, or over the host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts
+ * without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what
+ * is left out and the host's limit are not read at all.
  */
 export function environmentOptions(): EnvironmentOptions {
   const routing: EnvironmentOptions =

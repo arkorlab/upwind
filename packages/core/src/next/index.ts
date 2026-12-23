@@ -14,6 +14,7 @@ export {
 } from './resource-cache-bridge.ts';
 export { rendersFormActionsWithResumeData } from './form-actions.ts';
 export { rendersWholeForCrawlers } from './crawlers.ts';
+export { revalidatesStaleUseCacheBehind } from './use-cache.ts';
 export {
   isWebSocketResponseBridgeSource,
   webSocketResponseBridge,

@@ -39,6 +39,7 @@ async function fixture(
   { path: source, target } = ROOT,
   record = true,
   traceDocumentRecord?: EdgeRuntime['traceDocumentRecord'],
+  documentRewriteHints?: (typeof PREFIX)[],
 ) {
   const document = pprDocument();
   const site = await seedSite({
@@ -52,9 +53,12 @@ async function fixture(
     pathname: target,
   });
   const entry = site.manifest.routes[target]!;
+  const prefixHints = documentRewriteHints
+    ? { documentRewriteHints }
+    : { documentRewriteHint: PREFIX };
   const manifest = {
     ...site.manifest,
-    ...(source === '/' ? { rootRewriteHint: target } : { documentRewriteHint: PREFIX }),
+    ...(source === '/' ? { rootRewriteHint: target } : prefixHints),
     middleware: { matchers: [{ sourceRegex: '^/.*$' }] },
     cache: { scopeId: SCOPE, keySchemaVersion: 1 as const },
     routes: {
@@ -214,6 +218,39 @@ describe('a declared document rewrite can start a record read beside middleware'
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it.each([true, false])(
+    'selects the longest prefix regardless of order (reverse=%s)',
+    async (reverse) => {
+      const specific = { fromPrefix: '/manual/getting-started', toPrefix: '/intro' };
+      const hints = reverse ? [specific, PREFIX] : [PREFIX, specific];
+      const test = await fixture(
+        { path: NESTED.path, target: '/intro/install' },
+        true,
+        undefined,
+        hints,
+      );
+      const decision = Promise.withResolvers<Response>();
+
+      test.middleware.mockReturnValue(decision.promise);
+
+      const serving = test.serve();
+      try {
+        await vi.waitFor(() => {
+          expect(test.reads).toHaveBeenCalledWith(test.key, expect.anything());
+        });
+      } finally {
+        decision.resolve(Response.redirect(REDIRECT, 307));
+      }
+      const response = await serving;
+
+      expect(response.status).toBe(307);
+      expect(test.reads).toHaveBeenCalledTimes(1);
+      expect(test.shell).not.toHaveBeenCalled();
+
+      await waitOnExecutionContext(test.ctx);
+    },
+  );
 
   it('uses one bounded KV read only after middleware confirms the previously served public route', async () => {
     const test = await fixture(ROOT);

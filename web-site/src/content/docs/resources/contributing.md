@@ -25,9 +25,7 @@ A one-line "this is broken" still beats not reporting it. If a bug cannot be rep
 
 ## Report a security issue
 
-**Do not open a public issue.** Email [security@arkor.ai](mailto:security@arkor.ai) instead. The maintainers acknowledge a report within 48 hours.
-
-Say which package and version is affected, what an attacker can do, and how to reproduce it.
+**Do not open a public issue.** Report it privately, as [`SECURITY.md`](https://github.com/arkorlab/upwind/blob/main/SECURITY.md) describes.
 
 ## Before you begin
 
@@ -35,7 +33,7 @@ To work on the code you need:
 
 | Requirement    | Why                                                                                                                                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Node.js 26** | The repository names `26.15.0` (an LTS release). Development and ordinary CI run on it, while the published packages and generated apps keep supporting Node.js 24                                        |
+| **Node.js 26** | The repository names `26.15.1` (an LTS release). Development and ordinary CI run on it, while the published packages and generated apps keep supporting Node.js 24                                        |
 | **pnpm 12**    | You do not install it yourself: the root `package.json`'s `packageManager` names the exact version, and Corepack fetches it. On Node.js 26, Corepack is installed separately and enabled once per machine |
 | **Git**        | To clone and to send a pull request                                                                                                                                                                       |
 
@@ -44,7 +42,7 @@ Some checks need more: `pnpm check:matrix` downloads every Next.js version it bu
 :::prompt{title="Set up the Upwind repository and run its checks" description="An agent clones Upwind, installs it with the right toolchain, and runs the checks CI runs, reporting what passed."}
 Set up a development checkout of Upwind (https://github.com/arkorlab/upwind) and run the checks its CI runs.
 
-1. Check `node --version`. The repository uses Node.js 26 (it names 26.15.0). If this machine has an older major version, stop and tell me instead of installing Node.js.
+1. Check `node --version`. The repository uses Node.js 26 (it names 26.15.1). If this machine has an older major version, stop and tell me instead of installing Node.js.
 2. If `pnpm` is not available, run `npm install -g corepack@latest` and then `corepack enable`. Do not install pnpm any other way: the repository's `packageManager` field names the exact version Corepack fetches.
 3. Clone https://github.com/arkorlab/upwind.git (unless I point you to an existing checkout), `cd` into it, and run `pnpm install`.
 4. Run, in this order, stopping at the first failure: `pnpm build`, `pnpm typecheck`, `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`, `pnpm format`, `pnpm knip`, `pnpm check:patches`, `pnpm check:deploy-tests`, `pnpm check:durable-objects`, `pnpm check:cloudflare-workflows`, `pnpm check:ai`, `pnpm check:agent-rules`, `pnpm check:vocabulary`, then `pnpm test`.
@@ -79,11 +77,12 @@ pnpm build
 | `packages/auth/`                                         | `@stayingupwind/auth`: Better Auth with nothing to configure                                                                  |
 | `packages/upwind/`                                       | `upwind`, the CLI                                                                                                             |
 | `packages/create-upwind/`                                | `create-upwind`, and the app it writes                                                                                        |
+| `packages/telemetry/`                                    | The anonymous usage data both commands send. Private: bundled into each, never published on its own                           |
 | `packages/host/`, `deploy/`, `cache/`, `edge/`, `local/` | The edge, the runtime cache, deploying, and serving a build on one machine. Private: not published to npm yet                 |
 | `fixtures/`                                              | Apps built against every supported Next.js, one per feature — see [Examples](/docs/resources/examples#fixtures)               |
 | `examples/`                                              | Apps written to be read and run                                                                                               |
 | `web-site/`                                              | www.stayingupwind.com, including these docs                                                                                   |
-| `tools/`                                                 | The Next.js matrix, the deploy tests, the vocabulary check, the benchmark                                                     |
+| `tools/`                                                 | The Next.js matrix, the deploy tests, the vocabulary check, the benchmark, and scripts CI runs                                |
 | `docs/`                                                  | Notes that belong to no one package, such as [Node.js 26](#nodejs-26)                                                         |
 
 `fixtures/`, `examples/` and `web-site/` are deliberately outside the pnpm workspace. The fixtures must be buildable with Next.js versions other than the workspace's one; the site depends on the **published** packages, so that what serves stayingupwind.com is a release. Each has its own install.
@@ -114,25 +113,25 @@ What to know when you run them:
 
 - **`pnpm build` comes first, and the order matters.** `@stayingupwind/sdk` and `@stayingupwind/auth` are read through their built `dist`, because an app's own bundler reads them. A package that imports one resolves to declarations that do not exist until `build` has run.
 - **`pnpm lint` needs a larger heap** than Node.js's default. CI gives it 8 GB: `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`.
-- **Suites are few.** Beyond the suites under each package's `test/`, the checks above are the whole of it.
+- **A suite lives under its package's `test/`**, as `*.test.ts`. `pnpm test` stops at one kept anywhere else, which nothing would run. `pnpm test packages/adapter` runs one package's suites.
 
 ### Checks against Next.js itself
 
 What the repository matches against Next.js by text goes stale silently when Next.js changes, so it is checked against Next.js itself:
 
-| Command                     | What it does                                                                                                                                   | When                                       |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `pnpm check:patches`        | Applies the adapter's rewrites to the installed Next.js. No network, a second or two                                                           | Every pull request                         |
-| `pnpm check:patches:range`  | The same, for every release in the supported range                                                                                             | Daily                                      |
-| `pnpm check:patches:canary` | The same, for the Next.js canary, as a forecast                                                                                                | Daily, allowed to fail                     |
-| `pnpm check:agent-rules`    | Has the installed Next.js write its agent files into an empty directory, and compares them with what `create-upwind` writes                    | Every pull request                         |
-| `pnpm check:matrix`         | Builds `fixtures/` with several Next.js versions and checks the bundles — the only check that reaches the rewrites of what `next build` writes | Daily; minutes, and a download per version |
+| Command                     | What it does                                                                                                                                   | When                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm check:patches`        | Applies the adapter's rewrites to the installed Next.js. No network, a second or two                                                           | Every pull request                                                                  |
+| `pnpm check:patches:range`  | The same, for every release in the supported range                                                                                             | Daily                                                                               |
+| `pnpm check:patches:canary` | The same, for the Next.js canary, as a forecast                                                                                                | Daily, allowed to fail                                                              |
+| `pnpm check:agent-rules`    | Has the installed Next.js write its agent files into an empty directory, and compares them with what `create-upwind` writes                    | Every pull request                                                                  |
+| `pnpm check:matrix`         | Builds `fixtures/` with several Next.js versions and checks the bundles — the only check that reaches the rewrites of what `next build` writes | Daily, and some fixtures on every pull request; minutes, and a download per version |
 
 You only need `check:matrix` if you touched `packages/adapter/src/patches/`.
 
 ### Node.js 26
 
-Development and ordinary CI run on Node.js 26.15.0, while the published packages keep `engines` of Node.js 24 and generated apps keep Node.js 24's type definitions. The integration and native-Function CI lanes run on both 24.24.0 and 26.15.0. [`docs/node26.md`](https://github.com/arkorlab/upwind/blob/main/docs/node26.md) records what moving to Node.js 26 involved: Corepack installed separately, the Node.js versions reviewed for the fixed initialization profiles (24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1 and 26.15.0), and the compatibility shims — such as for `buffer.SlowBuffer`, which Node.js 26 removed.
+Development and ordinary CI run on Node.js 26.15.1, while the published packages keep `engines` of Node.js 24 and generated apps keep Node.js 24's type definitions. The integration and native-Function CI lanes run on both 24.24.0 and 26.15.1. [`docs/node26.md`](https://github.com/arkorlab/upwind/blob/main/docs/node26.md) records what moving to Node.js 26 involved: Corepack installed separately, the Node.js versions reviewed for the fixed initialization profiles (24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1, 26.15.0 and 26.15.1), and the compatibility shims — such as for `buffer.SlowBuffer`, which Node.js 26 removed.
 
 ### GitHub Actions dependencies
 
@@ -175,17 +174,17 @@ Be kind, assume good faith, and keep technical disagreement technical. Harassmen
 
 ## Write documentation
 
-These docs are Markdown files in the repository, one per page, under [`web-site/src/content/docs/`](https://github.com/arkorlab/upwind/tree/main/web-site/src/content/docs). The file's path is the page's address: `develop/websockets.md` is `/docs/develop/websockets`, and `index.md` is `/docs`. Every page has an **Edit this page** link at the bottom that opens its file on GitHub, which is the quickest way to fix a typo.
+These docs are Markdown files in the repository, one per page and language, under [`web-site/src/content/docs/`](https://github.com/arkorlab/upwind/tree/main/web-site/src/content/docs). The file's path is the page's address: `develop/websockets.md` is `/docs/develop/websockets`, and `index.md` is `/docs`. Every page has an **Edit this page** link at the bottom that opens its file on GitHub, which is the quickest way to fix a typo.
 
 The full authoring guide is [`web-site/scripts/docs/README.md`](https://github.com/arkorlab/upwind/blob/main/web-site/scripts/docs/README.md). The essentials follow.
 
 :::prompt{title="Fix or extend a page of the Upwind docs" description="An agent edits one documentation page in an Upwind checkout, checks it with the docs checker, and previews it."}
 In this checkout of the Upwind repository, I want to change the documentation page I name below. The docs are Markdown under `web-site/src/content/docs/`; the authoring rules are in `web-site/scripts/docs/README.md` — read it before editing.
 
-1. Edit only the page I name. Keep its frontmatter (`title`, `description`, optional `sidebar` and `status`). Do not add a `#` heading; the body starts at `##`.
+1. Edit only the page I name. Keep the Japanese translation under `ja/` in sync, with the same heading order and levels. Keep its frontmatter (`title`, `description`, optional `sidebar` and `status`). Do not add a `#` heading; the body starts at `##`.
 2. Every statement must be true of the code: check flags, options, defaults and messages against `packages/*/src` before writing them. Anything that is on `main` but not in the npm release gets `:badge[Next release]{tone="next"}` at the end of its heading, or a sentence saying so.
 3. Link other pages as `/docs/<slug>`, never by relative path. Use `::pm` for commands run with a package manager, and give code blocks of file contents a `title="path"`.
-4. If the page is new, also add its line to `web-site/src/lib/docs/registry.ts` and its slug to `web-site/src/lib/docs/nav.ts`, and nothing else in those files.
+4. If the page is new, add both imports to `web-site/src/lib/docs/registry.ts` and its slug to `web-site/src/lib/docs/nav.ts`, and nothing else in those files.
 5. In `web-site/`, run `node scripts/docs/check.mjs` and fix every problem it reports in the page. If `web-site/node_modules` is missing, run `pnpm install --frozen-lockfile` there first.
 
 Do not change components, other pages, or any file outside `web-site/src/content/docs/` (apart from step 4). Do not commit. Report the diff and the checker's output.
@@ -207,9 +206,9 @@ The first paragraph says what the page is for, and for whom.
 ```
 
 - **No `#` heading.** The title comes from the frontmatter. `##` and `###` headings make the page's "On this page" list.
-- **A new page is three edits:** the file, its line in `web-site/src/lib/docs/registry.ts`, and its slug in `web-site/src/lib/docs/nav.ts`. The order in `nav.ts` is the sidebar's, and that of "Previous" and "Next".
+- **A new page needs both languages:** the English file and its translation under `ja/`, both imports in `web-site/src/lib/docs/registry.ts`, and its slug in `web-site/src/lib/docs/nav.ts`. The order in `nav.ts` is the sidebar's, and that of "Previous" and "Next".
 - **Mark what is not released.** `status: next-release` marks a page about something on `main` but not on npm; `:badge[Next release]{tone="next"}` at the end of a heading marks one section.
-- **Links** between pages are `/docs/<slug>` or `/docs/<slug>#<heading-id>`, where the id is GitHub's slug of the heading. Source code links are `https://github.com/arkorlab/upwind/blob/main/<path>`.
+- **Links** between pages are `/docs/<slug>` or `/docs/<slug>#<heading-id>`, where the id is GitHub's slug of the English heading in both languages. Source code links are `https://github.com/arkorlab/upwind/blob/main/<path>`.
 
 ### What you can write
 
@@ -254,7 +253,7 @@ To see a page as it will look, run the site with Next.js's own dev server:
 pnpm exec next dev
 ```
 
-The site's `pnpm dev` is `upwind dev` from npm, which in 0.4.0 [stops at start](/docs/resources/release-status#upwind-dev-stops-at-start-in-040); the site reads no storage, so `next dev` serves it as it is. Open `http://localhost:3000/docs/<slug>`. A page recompiles the moment you save it. `/docs/<slug>.md` shows its Markdown copy — the text agents, `/llms.txt` and `/llms-full.txt` get — and `/ja/docs/<slug>` shows it with Japanese navigation; the body text is the same English.
+The site's `pnpm dev` is `upwind dev` from npm; the site reads no storage, so `next dev` serves it as it is too. Open `http://localhost:3000/docs/<slug>`. A page recompiles the moment you save it. `/docs/<slug>.md` shows its Markdown copy — the text agents, `/llms.txt` and `/llms-full.txt` get — and `/ja/docs/<slug>` shows the translation. Its Markdown is `/docs/<slug>.ja.md`, also used by `/llms.ja.txt` and `/llms-full.ja.txt`.
 
 `pnpm format`, from the repository root, also checks the formatting of the site's files; `pnpm format:write` fixes it.
 
