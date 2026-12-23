@@ -49,16 +49,34 @@ export async function run(
   options: RunOptions,
 ): Promise<void> {
   const { deadline } = options;
-  const left = deadline === undefined ? undefined : Math.max(0, deadline - Date.now());
+  // A process group of its own, so that all of it can be ended: what is started here is a package
+  // manager, and the work is done further down.
   const child = spawn(file, args, {
     cwd: options.cwd,
     env: options.env,
     stdio: ['ignore', process.stderr, process.stderr],
-    ...(left !== undefined && {
-      signal: AbortSignal.timeout(left),
-      killSignal: 'SIGKILL' as const,
-    }),
+    detached: true,
   });
+  const end = (): void => {
+    if (child.pid !== undefined) {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        // It is over already.
+      }
+    }
+  };
+  const timer =
+    deadline === undefined ? undefined : setTimeout(end, Math.max(0, deadline - Date.now()));
+  // Being a group of its own, it would outlive this process where that is ended.
+  const signals = ['SIGHUP', 'SIGINT', 'SIGTERM'] as const;
+  const interrupted = (signal: NodeJS.Signals): void => {
+    end();
+    process.kill(process.pid, signal);
+  };
+  for (const signal of signals) {
+    process.once(signal, interrupted);
+  }
   const what = `${path.basename(file)} ${args[0] ?? ''}`.trim();
   let code: number | null;
   try {
@@ -66,10 +84,14 @@ export async function run(
       child.once('error', reject);
       child.once('close', resolve);
     });
-  } catch (error) {
-    throw hookOver(deadline)
-      ? new Error(`the suite's hook timeout came first, during ${what}`, { cause: error })
-      : error;
+  } finally {
+    clearTimeout(timer);
+    for (const signal of signals) {
+      process.off(signal, interrupted);
+    }
+  }
+  if (code !== 0 && hookOver(deadline)) {
+    throw new Error(`the suite's hook timeout came first, during ${what}`);
   }
   if (code !== 0) {
     throw new Error(`${what} exited ${String(code)}`);

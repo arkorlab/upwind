@@ -18,6 +18,16 @@ export interface Made {
    * the pattern of a route. Each is here until that answer is, and looked for by name where none came.
    */
   readonly asked: { readonly kv: Set<string>; route?: string | undefined };
+  /** Whether it is being deleted: from then on nothing more is made for it. */
+  ending: boolean;
+}
+
+/** Something asked for too late, by a command that was cut off: refused, and nothing wrong with the run. */
+export class EndedError extends Error {
+  constructor(message = 'the application is being deleted', options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'EndedError';
+  }
 }
 
 /** More applications than any shard has: past this, something is asking for names in a loop. */
@@ -48,6 +58,7 @@ export class Ledger {
       kv: new Map(),
       buckets: new Set(),
       asked: { kv: new Set() },
+      ending: false,
     };
     this.#apps.set(name, made);
     return made;

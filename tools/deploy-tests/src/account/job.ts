@@ -152,6 +152,10 @@ async function main(): Promise<void> {
   for (const item of left) {
     say(`still there: ${item.kind} ${item.what}`);
   }
+  if (command === 'sweep' && tally.requests + ROOM > settings.limit) {
+    // `preflight` is next, with a budget that knows of none of these.
+    await sleep(WINDOW_MS);
+  }
   if (command === 'sweep' && left.length > 0) {
     console.log(
       `::warning::${String(left.length)} thing(s) an earlier run left could not be deleted`,

@@ -112,6 +112,8 @@ relay() {
   trap 'sudo rm -f -- "/run/${RELAY}.json"' EXIT
   jq --null-input 'env | {CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, DEPLOY_TESTS_DOMAIN, RUN_ID, API_BUDGET}' \
     | sudo sh -c 'umask 077 && cat >"$1"' sh "$settings"
+  # What an earlier one left, which would be read as this one's.
+  sudo rm -f -- "${RELAY_STATE}/ready.json" "${RELAY_STATE}/report.json"
   # Ended with time to delete what is still on the account, a wait for the API's budget included.
   sudo systemd-run --quiet --service-type=exec --expand-environment=no \
     --unit="$RELAY" --uid="$RELAY" --gid="$RELAY" \

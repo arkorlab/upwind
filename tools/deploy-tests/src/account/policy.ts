@@ -1,4 +1,4 @@
-import type { Ledger, Made } from './ledger.ts';
+import { EndedError, type Ledger, type Made } from './ledger.ts';
 import { appOf, type Kind } from './names.ts';
 
 /**
@@ -197,8 +197,13 @@ export class Policy {
     };
   }
 
+  /** The application something is made or read for, by its name. */
   #owned(kind: Kind, name = ''): Made {
-    return this.owner(kind, name) ?? refuse(`a ${kind} this job did not name`);
+    const made = this.owner(kind, name) ?? refuse(`a ${kind} this job did not name`);
+    if (made.ending) {
+      throw new EndedError();
+    }
+    return made;
   }
 
   /** One Worker of the application's, read. */
@@ -340,25 +345,25 @@ export class Policy {
         );
       }
       let title = '';
+      let app: Made | undefined;
       return method === 'POST'
         ? {
             ...this.#send(request, undefined, {
               as: 'json',
               rewrite: (body) => {
                 title = String(objectOf(body)['title']);
-                this.#owned('kv', title);
+                app = this.#owned('kv', title);
                 return { title };
               },
             }),
             before: () => {
-              this.#owned('kv', title).asked.kv.add(title);
+              app?.asked.kv.add(title);
             },
             after: (result) => {
               const made = objectOf(result)['id'];
               if (typeof made === 'string' && ID.test(made)) {
-                const app = this.#owned('kv', title);
-                app.kv.set(made, title);
-                app.asked.kv.delete(title);
+                app?.kv.set(made, title);
+                app?.asked.kv.delete(title);
               }
             },
           }

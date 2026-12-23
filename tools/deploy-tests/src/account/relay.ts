@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Budget } from './budget.ts';
 import { PLACEHOLDER_ACCOUNT } from './client.ts';
 import { type Ask, json, resultOf, shown, type Tally } from './cloudflare.ts';
-import type { Ledger, Made } from './ledger.ts';
+import { EndedError, type Ledger, type Made } from './ledger.ts';
 import { appOf, hostOf, routeOf } from './names.ts';
 import { Policy, PolicyRefusalError, type Request, type Verdict } from './policy.ts';
 import { Emptying, type Place, takeDown } from './teardown.ts';
@@ -159,7 +159,7 @@ export class Relay {
       const url = new URL(request.url ?? '/', 'https://relay.invalid');
       const body = await bodyOf(request);
       if (this.#ending) {
-        throw new RefusedRequestError('the job is over', { status: UNAVAILABLE });
+        throw new EndedError('the job is over');
       }
       if (url.pathname.startsWith(CONTROL)) {
         const asked = jsonOf(body) as Readonly<Record<string, unknown>>;
@@ -174,6 +174,8 @@ export class Relay {
         response.destroy();
       } else if (error instanceof RefusedRequestError) {
         refusal(response, error.status, error.message);
+      } else if (error instanceof EndedError) {
+        refusal(response, UNAVAILABLE, error.message);
       } else {
         this.#options.log(`failed: ${error instanceof Error ? error.message : String(error)}`);
         refusal(response, SERVER_ERROR, 'the relay could not do this');
@@ -206,7 +208,10 @@ export class Relay {
       if (what === 'release') {
         return {};
       }
-      throw new RefusedRequestError('not an application of this job', { status: FORBIDDEN });
+      return this.#refuse(`the hook's ${shown(what)}`, 'not an application of this job');
+    }
+    if (what !== 'release' && made.ending) {
+      throw new EndedError();
     }
     switch (what) {
       case 'admit': {
@@ -223,7 +228,7 @@ export class Relay {
         return {};
       }
       default: {
-        throw new RefusedRequestError('nothing is here', { status: FORBIDDEN });
+        return this.#refuse(`the hook's ${shown(what)}`, 'nothing is here');
       }
     }
   }
@@ -231,9 +236,7 @@ export class Relay {
   /** Give an application its hostname: a route of the zone to its Worker. */
   async #route(made: Made, script: string): Promise<void> {
     if (appOf('script', script)?.name !== made.name || !made.scripts.has(script)) {
-      throw new RefusedRequestError('a route goes to a Worker of the application', {
-        status: FORBIDDEN,
-      });
+      this.#refuse("the hook's route", 'a route goes to a Worker of the application');
     }
     const { ask, domain } = this.#options;
     const pattern = routeOf(made.name, domain);
@@ -251,6 +254,7 @@ export class Relay {
   /** Delete an application. What could not be is still in the ledger, and tried again at the end. */
   async #release(made: Made): Promise<void> {
     // A command that was cut off has stopped, and what it had asked for has not.
+    made.ending = true;
     const late = [...this.#underWay].filter(([, app]) => app === undefined || app === made.name);
     await Promise.allSettled(late.map(([request]) => request));
     const problems = [
@@ -273,9 +277,10 @@ export class Relay {
   ): Promise<void> {
     const method = incoming.method ?? 'GET';
     const parts = partsOf(url.pathname.slice(API.length));
+    const what = `${method} ${shown(url.pathname.slice(API.length))}`;
     const scoped = parts[0] === 'accounts' && parts.length > 2;
     if (scoped && parts[1] !== PLACEHOLDER_ACCOUNT) {
-      this.#refuse(method, url.pathname, 'another account');
+      this.#refuse(what, 'another account');
     }
     const request: Request = {
       method,
@@ -285,7 +290,7 @@ export class Relay {
     const verdict = scoped ? this.#policy.judge(request) : this.#policy.judgeUnscoped(request);
     switch (verdict.kind) {
       case 'refuse': {
-        this.#refuse(method, url.pathname, verdict.why);
+        this.#refuse(what, verdict.why);
         break;
       }
       case 'answer': {
@@ -304,8 +309,9 @@ export class Relay {
     }
   }
 
-  #refuse(method: string, pathname: string, why: string): never {
-    const line = `${method} ${shown(pathname.slice(API.length))}: ${why}`;
+  /** Refuse something a deployment has no use for, which the run's report then says. */
+  #refuse(what: string, why: string): never {
+    const line = `${what}: ${why}`;
     this.#options.log(`refused ${line}`);
     if (this.#refused.length < MAX_REFUSALS && !this.#refused.includes(line)) {
       this.#refused.push(line);
@@ -353,7 +359,7 @@ export class Relay {
       }
     } catch (error) {
       if (error instanceof RefusedUploadError || error instanceof PolicyRefusalError) {
-        this.#refuse(incoming.method ?? 'GET', `${API}${verdict.path}`, error.message);
+        this.#refuse(`${incoming.method ?? 'GET'} ${shown(verdict.path)}`, error.message);
       }
       throw error;
     }

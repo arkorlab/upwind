@@ -188,6 +188,34 @@ describe('the relay, and the jobs that hold the token', () => {
     expect(heldBy(account)).toStrictEqual([]);
   });
 
+  it('makes nothing more for an application that is being deleted, and calls that no fault', async () => {
+    const client = relayClient(bench.url);
+    const { name } = await client.claim();
+    const path = own(`/workers/scripts/${name}`);
+    await cli(bench.url, 'PUT', path, workerOf());
+    const held = Promise.withResolvers<undefined>();
+    const arrived = Promise.withResolvers<undefined>();
+    account.onRequest = async (request) => {
+      if (request.startsWith('DELETE ')) {
+        arrived.resolve(undefined);
+        await held.promise;
+      }
+    };
+    const releasing = client.release(name);
+    await arrived.promise;
+    const late = await cli(bench.url, 'PUT', path, workerOf());
+
+    expect(late.status).toBe(503);
+    await expect(client.createBucket(`${name}-cache`)).rejects.toThrow('being deleted');
+    await expect(client.route(name, name)).rejects.toThrow('being deleted');
+
+    held.resolve(undefined);
+    await releasing;
+
+    expect(heldBy(account)).toStrictEqual([]);
+    await expect(bench.relay.finish(0)).resolves.toMatchObject({ refused: [], left: [] });
+  });
+
   it('deletes what was made without its answer ever coming back', async () => {
     const client = relayClient(bench.url);
     const { name } = await client.claim();
@@ -282,6 +310,12 @@ describe('the relay, and the jobs that hold the token', () => {
     await expect(client.route(name, 'www')).rejects.toThrow('goes to a Worker');
     await expect(client.route('www', 'www')).rejects.toThrow('not an application');
     expect(account.routes.size).toBe(0);
+    await expect(bench.relay.finish(0)).resolves.toMatchObject({
+      refused: [
+        "the hook's route: a route goes to a Worker of the application",
+        "the hook's route: not an application of this job",
+      ],
+    });
   });
 
   it('says of the run what the token may not do', async () => {

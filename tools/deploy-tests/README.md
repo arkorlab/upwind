@@ -408,8 +408,10 @@ nothing that is not this repository's own ever runs beside the token:
 - The jobs that look at the account and clean it up run this repository's code alone, on Node.js, with
   nothing installed.
 
-What it leaves open is that the applications share the zone with each other, for the minutes each is up:
-one can set a cookie for the whole domain, and the zone's cache is one.
+What it leaves open is the applications of a run to each other. Those of one job run as one user and use
+one relay, which does not ask who is asking, so the code of one could change another's Workers and stores
+while they are up. And all of them share the zone: one can set a cookie for the whole domain, and the
+zone's cache is one.
 
 ### What is made, and what is deleted
 
