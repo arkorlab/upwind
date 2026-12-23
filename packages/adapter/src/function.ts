@@ -21,6 +21,7 @@ import {
   AuditError,
   auditNativePlacement,
   auditFunctionSize,
+  auditModuleNames,
   bundled,
   bundleDependencies,
   type BundleTrace,
@@ -581,6 +582,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     entryTraces: input.entryTraces ?? [],
   });
   auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
+  auditModuleNames(name, modules, input.deferSizeAudit === true);
   return {
     spec: {
       mainModule: RUNTIME_MODULE,
