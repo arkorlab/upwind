@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { pinned } from '../../src/account/manifest.ts';
 import { wranglerConfig } from '../../src/account/opennext.ts';
 import { checkMetadata } from '../../src/account/upload.ts';
-import { namedOutput, vinextManifest } from '../../src/account/vinext.ts';
+import { aheadOfNext, namedOutput, vinextManifest } from '../../src/account/vinext.ts';
 
 const NAME = 'dt-20123456789-6lrojz3cm';
 const ENV = [{ name: 'FEATURE', value: 'on', secret: false }] as const;
@@ -59,6 +59,18 @@ describe("a test application's packages for vinext", () => {
     vinextManifest(manifest, ['app']);
 
     expect(manifest).toStrictEqual({ dependencies: { react: '19.0.0' } });
+  });
+});
+
+describe("what an application's build does ahead of Next.js's", () => {
+  it.each([
+    ['next build && pnpm post-build', undefined],
+    ['pnpm run setup && next build && pnpm post-build', 'pnpm run setup'],
+    ['a && b && pnpm next build --webpack', 'a && b'],
+    ['pnpm i && pnpm run --dir apps/web build', undefined],
+    [undefined, undefined],
+  ])('is done before Vite builds: of %s, %s', (build, ahead) => {
+    expect(aheadOfNext(build)).toBe(ahead);
   });
 });
 

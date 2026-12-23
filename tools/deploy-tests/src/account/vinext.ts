@@ -73,6 +73,13 @@ export function vinextManifest(manifest: Manifest, files: readonly string[]): Ma
   return changed;
 }
 
+/** What an application's `build` script does before `next build`, which Vite's own build stands for. */
+export function aheadOfNext(script = ''): string | undefined {
+  const steps = script.split('&&').map((step) => step.trim());
+  const next = steps.findIndex((step) => /(?:^|\s)next build(?:\s|$)/u.test(step));
+  return next > 0 ? steps.slice(0, next).join(' && ') : undefined;
+}
+
 /** The names beside an application's `package.json`, and whether `app` is below `src`. */
 function filesOf(appDir: string): string[] {
   const files = readdirSync(appDir);
@@ -115,9 +122,13 @@ async function build(appDir: string, deadline: number | undefined): Promise<{ bu
     depend(manifest, 'cf', cf);
   }
   writeManifest(appDir, manifest);
-  // Vite is started itself, and not by the application's `build`, which is `next build`: so what the
-  // application does ahead of that is done here.
+  // Vite is started itself, and not by the application's `build`: so what the application does ahead
+  // of `next build` is done here. After it the harness prints markers, which the hook has of its own.
   await run('pnpm', ['run', '--if-present', 'prebuild'], options);
+  const ahead = aheadOfNext(manifest.scripts?.['build']);
+  if (ahead !== undefined) {
+    await run('pnpm', ['exec', 'sh', '-c', ahead], options);
+  }
   await run('pnpm', ['exec', 'vite', 'build'], options);
   return { buildId: readFileSync(path.join(appDir, 'dist', 'server', 'BUILD_ID'), 'utf8').trim() };
 }

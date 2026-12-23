@@ -63,7 +63,18 @@ const { text, problems } = summarize([...shards.values()], expected, {
   opennext: `${packages('opennext', ['@opennextjs/cloudflare', 'wrangler'])}; R2 for cached pages, Durable Objects for the queue and the tags; ${images}`,
   vinext: `${packages('vinext', ['vinext', '@vinext/cloudflare', 'cf'])}; KV for cached data; ${images}`,
 });
-const whole = `${text}\nNext.js ${process.env['NEXTJS_REF'] ?? '?'}, each application on Workers of its own with a hostname of its own.\n`;
+// A shard that was run again and left nothing is a failed job, and is not told apart here from one
+// that was not run again: so which attempt a result is of is said.
+const latest = Number(process.env['GITHUB_RUN_ATTEMPT'] ?? '1');
+const earlier = [...shards]
+  .filter(([, { attempt }]) => attempt < latest)
+  .map(([name, { attempt }]) => `${name} (${String(attempt)})`)
+  .join(', ');
+const attempts =
+  earlier === ''
+    ? ''
+    : `\nThis is attempt ${String(latest)}. The results of these shards are of an earlier one: ${earlier}.\n`;
+const whole = `${text}\nNext.js ${process.env['NEXTJS_REF'] ?? '?'}, each application on Workers of its own with a hostname of its own.\n${attempts}`;
 console.log(whole);
 const summary = process.env['GITHUB_STEP_SUMMARY'];
 if (summary !== undefined && summary !== '') {
