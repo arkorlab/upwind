@@ -1,6 +1,7 @@
 import {
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_DEPLOY_FUNCTION_SPLIT_ENV,
   UPWIND_FUNCTION_LIMIT_BYTES_ENV,
   UPWIND_UNSHIPPED_OUTPUTS_ENV,
   UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV,
@@ -8,6 +9,7 @@ import {
 
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { UnshippedPrerenderBodies } from './page-bodies.ts';
+import type { FunctionRoutingOptions } from './split.ts';
 
 const KIB = 1024;
 const MIB = KIB * KIB;
@@ -31,6 +33,9 @@ const LARGE_BODY_MIB = 1;
  */
 const SMALLEST_BODY_KIB = 16;
 
+/** Size budgets for projects that opt in to splitting on a standalone Workers deploy. */
+const DEPLOY_SPLIT = { maxMiB: 40, maxCodeMiB: 20, projects: 'opted-in' } as const;
+
 /**
  * The completed page bodies a build beside a named cache host may leave to the host's bundle
  * storage: from what is worth leaving out, to what the host's reader returns whole when a Function
@@ -44,7 +49,7 @@ const OVER_LIMIT = { minBytes: SMALLEST_BODY_KIB * KIB, maxBytes: READER_MAX_MIB
  * outputs left out of the Functions.
  */
 interface EnvironmentOptions {
-  readonly functions?: { readonly splitRouting: true };
+  readonly functions?: FunctionRoutingOptions;
   readonly cacheHostModule?: string;
   readonly unshippedOutputs?: 'prefetch-segments';
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies;
@@ -108,7 +113,8 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
 
 /**
  * The CLI declares split routing so the default adapter can give Go and Rust handlers their own Workers
- * in a mixed app. Independently, a named cache host can serve prefetch segments and completed
+ * in a mixed app. A standalone deploy also offers size-based splitting to projects that opt in.
+ * Independently, a named cache host can serve prefetch segments and completed
  * page bodies from bundle storage. Its `createBundleBlobReader` handles bodies that would put a
  * Function over its size limit, or over the host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts
  * without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what
@@ -117,7 +123,12 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
 export function environmentOptions(): EnvironmentOptions {
   const routing: EnvironmentOptions =
     process.env[UPWIND_BUILD_SPLIT_ROUTING_ENV] === '1'
-      ? { functions: { splitRouting: true } }
+      ? {
+          functions: {
+            splitRouting: true,
+            ...(process.env[UPWIND_DEPLOY_FUNCTION_SPLIT_ENV] === '1' && { split: DEPLOY_SPLIT }),
+          },
+        }
       : {};
   const cacheHostModule = process.env[UPWIND_CACHE_HOST_MODULE_ENV];
   if (cacheHostModule === undefined || cacheHostModule === '') {

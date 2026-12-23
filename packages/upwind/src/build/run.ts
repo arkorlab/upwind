@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_DEPLOY_FUNCTION_SPLIT_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
 } from '@stayingupwind/core/paas';
 import { note } from '@stayingupwind/telemetry';
@@ -265,9 +266,17 @@ async function buildAdapterEnv(
   // The CLI's Workers deploy and preview both route to the owning app Function.
   const own =
     (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
+  // Node resolves a linked adapter entry before loading it. Compare the resolved entries too.
+  const stockAdapter =
+    run.forDeploy === true ? resolveFromProject(projectDir, ADAPTER_PACKAGE) : undefined;
+  const selected = run.extraEnv?.[ADAPTER_PATH_ENV] ?? adapter;
+  const deploySplit =
+    stockAdapter !== undefined &&
+    (own || resolveFromProject(projectDir, selected) === stockAdapter);
   return {
     [ADAPTER_PATH_ENV]: adapter,
-    ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
+    ...((own || deploySplit) && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
+    ...(deploySplit && { [UPWIND_DEPLOY_FUNCTION_SPLIT_ENV]: '1' }),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
     ...(await cacheHostEnv(projectDir, adapter, run)),
   };
