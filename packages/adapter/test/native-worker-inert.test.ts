@@ -64,6 +64,10 @@ const NOT_SHOWN_BY_TEXT: readonly (readonly [string, string])[] = [
     String.raw`var t=require("worker\x5fthreads");new t.Worker("a");`,
   ],
   ['the name carried over a line', 'var t=require("worker_\\\nthreads");new t.Worker("a");'],
+  [
+    'the name with a letter escaped for nothing',
+    String.raw`var t=require("wor\ker_threads");new t.Worker("a");`,
+  ],
   ['the name as a binding', 'var{workerData:worker_threads}=require("worker_threads");'],
 ];
 

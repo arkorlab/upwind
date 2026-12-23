@@ -2,7 +2,7 @@ import { parseAst } from 'rolldown/parseAst';
 import { describe, expect, it } from 'vitest';
 
 import { dynamicLoadsOf } from '../src/dynamic-loads.ts';
-import { spellsByEscape } from '../src/escaped-text.ts';
+import { spellsByEscape, withoutIdleEscapes } from '../src/escaped-text.ts';
 
 const LETTERS = /[A-Za-z]/u;
 
@@ -14,6 +14,8 @@ describe('whether a text spells a character by an escape', () => {
     ['a braced escape with zeros before it', String.raw`"\u{000041}"`],
     ['an octal escape', String.raw`"\101"`],
     ['a string carried over a line', '"a\\\nb"'],
+    ['a string carried over a line separator', '"a\\\u{2028}b"'],
+    ['a string carried over a paragraph separator', '"a\\\u{2029}b"'],
     ['an escape after an escaped backslash', String.raw`"\\\x41"`],
   ])('says so of %s', (_name, source) => {
     expect(spellsByEscape(source, LETTERS)).toBe(true);
@@ -41,5 +43,19 @@ describe('whether a text spells a character by an escape', () => {
     expect(() => parseAst(source)).not.toThrow();
     expect(spellsByEscape(source, LETTERS)).toBe(true);
     expect(dynamicLoadsOf('entry.js', source)).toStrictEqual([]);
+  });
+});
+
+describe('a text without the escapes that change nothing', () => {
+  it.each([
+    ['a letter escaped for nothing', String.raw`'./addon.no\de'`, `'./addon.node'`],
+    ['several', String.raw`"pr\oc\es\s"`, `"process"`],
+    ['punctuation', String.raw`'./addon\.node'`, `'./addon.node'`],
+    ['an escaped backslash before one', String.raw`'\\\de'`, String.raw`'\\de'`],
+    ['an escaped backslash and a letter', String.raw`'no\\de'`, String.raw`'no\\de'`],
+    ['escapes that say something', String.raw`'\n\t\x64\u0064\''`, String.raw`'\n\t\x64\u0064\''`],
+    ['none', 'process.env', 'process.env'],
+  ])('reads %s', (_name, source, spoken) => {
+    expect(withoutIdleEscapes(source)).toBe(spoken);
   });
 });

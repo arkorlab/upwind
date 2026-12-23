@@ -26,6 +26,8 @@ const IDENTIFIER_CHARACTERS = /[A-Za-z_$]/u;
 /** The properties of the loader that resolve nothing (`PASSIVE_PROPERTIES` in `dynamic-loads.ts`). */
 const PASSIVE =
   /^\.(?:cache|extensions|length|main|name|toString)(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
+/** After `typeof require`: what leaves it the whole of what is looked at, and not `++` or a call. */
+const LOOKED_AT = /^(?:[!&),:;<=>\]|}]|\?(?!\.)|\+(?!\+)|-(?!-)|$)/u;
 /** `import.meta`, and not `import.defer(…)`, which loads. */
 const IMPORT_META = /^\.\s*meta(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
 const LINE_END = /[\n\r\u{2028}\u{2029}]/u;
@@ -94,7 +96,7 @@ function isPlainRequire(source: string, at: number): boolean {
   if (rest.startsWith(':') && source[previous] === '{') return true;
   if (rest.startsWith('(')) return word !== 'new' && ONE_NAME.test(rest);
   if (rest.startsWith('.')) return PASSIVE.test(rest);
-  return word === 'typeof' && !/^[[?`/]/u.test(rest);
+  return word === 'typeof' && LOOKED_AT.test(rest);
 }
 
 /** Whether the `import` that starts at `at` is anything but an `import()` of something computed. */

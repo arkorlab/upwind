@@ -48,6 +48,16 @@ const ACTED_ON: readonly (readonly [string, string])[] = [
   ['a name spelled with a Unicode escape', "module.exports = require('./addon\\u002enode');"],
   ['a name spelled with a braced escape', "module.exports = require('./addon.\\u{6e}ode');"],
   ['a name spelled with an octal escape', "module.exports = require('./addon.nod\\145');"],
+  [
+    'a name with a letter escaped for nothing',
+    String.raw`module.exports = require('./addon.no\de');`,
+  ],
+  ['process as a module, likewise', String.raw`const host = require('proce\ss'); host[key]();`],
+  ['a string carried over a line separator', "module.exports = require('./addon.no\\\u{2028}de');"],
+  [
+    'a return far from what it returns',
+    `export const load = (k) => { return${' '.repeat(80)}process[k]; };`,
+  ],
   ['an identifier spelled with an escape', 'export const load = (k) => \\u0070rocess[k]();'],
   ['a string carried over a line', "module.exports = require('./addon.no\\\nde');"],
 ];
@@ -72,6 +82,7 @@ const LEFT_ALONE: readonly (readonly [string, string])[] = [
   ['a call with a string that ends in .node', 'export const kind = describe("element.node");'],
   ['a DOM read', 'export const type = element.nodeType === 1 && parent.node;'],
   ['an escape that spells no name', 'export const bell = "\\x07\\u2028\\0\\n";'],
+  ['a pattern full of classes', String.raw`export const word = /^\w+\s*\d+\.\S$/u.test(name);`],
   ['an escaped backslash before a u', 'export const text = "\\\\u0041";'],
   ['a pattern that escapes a dot', 'export const native = /\\.node$/u.test(name);'],
   ['a list of packages', 'export const names = ["bindings-loader", "worker_threads/promises"];'],

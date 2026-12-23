@@ -1,4 +1,4 @@
-import { spellsByEscape } from './escaped-text.ts';
+import { spellsByEscape, withoutIdleEscapes } from './escaped-text.ts';
 
 /**
  * Whether a chunk's text shows that it could start no Node Worker: `true` only where
@@ -42,5 +42,6 @@ export function textShowsNoNodeWorker(code: string): boolean {
   if (spellsByEscape(code, MODULE_NAME_CHARACTERS)) return false;
   // Each declaration says the name once, in its string: a binding of that name beside it would be
   // a second mention, and is left to the parse with every other.
-  return [...code.matchAll(DATA_ONLY)].length === occurrencesOf(code, MODULE_NAME);
+  const mentions = occurrencesOf(withoutIdleEscapes(code), MODULE_NAME);
+  return [...code.matchAll(DATA_ONLY)].length === mentions;
 }

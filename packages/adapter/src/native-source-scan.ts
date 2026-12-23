@@ -24,7 +24,7 @@
  * says is what its text says.
  */
 
-import { spellsByEscape } from './escaped-text.ts';
+import { spellsByEscape, withoutIdleEscapes } from './escaped-text.ts';
 import { followsAnotherName } from './prose.ts';
 
 const PROCESS = 'process';
@@ -135,10 +135,12 @@ function usesProcess(source: string): boolean {
 }
 
 export function mayHoldNativeOperation(source: string): boolean {
+  // What a string says; an identifier has no such escapes, and `process` is read as it is written.
+  const spoken = withoutIdleEscapes(source);
   return (
-    source.includes('dlopen') ||
-    NAMED.test(source) ||
-    loadsNativeFile(source) ||
+    spoken.includes('dlopen') ||
+    NAMED.test(spoken) ||
+    loadsNativeFile(spoken) ||
     usesProcess(source) ||
     spellsByEscape(source, NAME_CHARACTERS)
   );

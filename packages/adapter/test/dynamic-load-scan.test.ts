@@ -58,6 +58,12 @@ const REPORTED: readonly (readonly [string, string])[] = [
   ['the loader in a condition', 'module.exports = flag ? require : other;'],
   ['the loader as the last value of a case', 'switch (load) { case first, require: use(); }'],
   ['the loader as a value under its own name', 'module.exports = { require: require };'],
+  ['the loader counted up under typeof', 'module.exports = typeof require++;'],
+  ['the loader counted down under typeof', 'module.exports = typeof require--;'],
+  [
+    'the loader far from what returns it',
+    `module.exports = function () { return${' '.repeat(80)}require; };`,
+  ],
   ['the loader spelled with an escape', String.raw`module.exports = \u0072equire(name);`],
 ];
 

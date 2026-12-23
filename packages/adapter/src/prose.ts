@@ -14,13 +14,16 @@ const KEYWORDS: ReadonlySet<string> = new Set(
   override package private protected public readonly return satisfies set source static super
   switch this throw true try type typeof unique using var void while with yield`.split(/\s+/u),
 );
-/** The word before, with only blanks between: a line's end between two names may end a statement. */
-const WORD_BEFORE = /(?<![\w$.])[A-Za-z][\w$]*(?=[ \t]+$)/u;
-/** Longer than any keyword and the blanks after it: past this, it is no keyword. */
-const REACH = 64;
+const WORD = /[\w$]/u;
 
+/** Whether the word before `at`, with only blanks between, is a name: a line's end may end code. */
 export function followsAnotherName(source: string, at: number): boolean {
-  if (source[at - 1] !== ' ' && source[at - 1] !== '\t') return false;
-  const word = WORD_BEFORE.exec(source.slice(Math.max(0, at - REACH), at))?.[0];
-  return word !== undefined && !KEYWORDS.has(word);
+  let end = at;
+  while (source[end - 1] === ' ' || source[end - 1] === '\t') end -= 1;
+  if (end === at) return false;
+  let start = end;
+  while (WORD.test(source[start - 1] ?? '')) start -= 1;
+  const word = source.slice(start, end);
+  // A member (`a.of`) is a value whatever it is called, and a digit begins a number.
+  return /^[A-Za-z]/u.test(word) && source[start - 1] !== '.' && !KEYWORDS.has(word);
 }

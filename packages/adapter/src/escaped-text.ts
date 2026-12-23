@@ -15,6 +15,10 @@ const OCTAL = 8;
 const HEX_DIGITS = 2;
 const UNICODE_DIGITS = 4;
 const OCTAL_DIGITS = 3;
+/** What ends a line, and what a string may be carried over by a backslash before it. */
+const LINE_END = /[\n\r\u{2028}\u{2029}]/u;
+/** Every name character a backslash changes nothing about: not `\n`, `\t`, `\x`, `\u` and the rest. */
+const SPELLS_ITSELF = /[A-Zac-eg-mo-qswyz_.:-]/u;
 /** The last code point there is; `String.fromCodePoint` throws past it. */
 const LAST_CODE_POINT = 0x10_ff_ff;
 
@@ -39,12 +43,25 @@ function escapedCodePoint(source: string, at: number): number | undefined {
  */
 export function spellsByEscape(source: string, characters: RegExp): boolean {
   for (let at = source.indexOf('\\'); at !== -1; at = source.indexOf('\\', at + 2)) {
-    const next = source[at + 1];
-    if (next === '\n' || next === '\r') return true;
+    if (LINE_END.test(source[at + 1] ?? '')) return true;
     const code = escapedCodePoint(source, at + 1);
     if (code === undefined || Number.isNaN(code)) continue;
     if (code < 0 || code > LAST_CODE_POINT) return true;
     if (characters.test(String.fromCodePoint(code))) return true;
   }
   return false;
+}
+
+/**
+ * `source` with every backslash taken out that changes nothing about the character after it: in a
+ * string `\d` is `d`, so `'./addon.no\de'` names a native file. Patterns are full of such pairs and
+ * mean something else by them, which is why a text that holds one is not sent to the parser for
+ * it, and is only read again with its strings as they are spoken.
+ */
+export function withoutIdleEscapes(source: string): string {
+  if (!source.includes('\\')) return source;
+  // In pairs from the left, so that an escaped backslash is passed over whole.
+  return source.replaceAll(/\\([\s\S])/gu, (pair: string, character: string) =>
+    SPELLS_ITSELF.test(character) ? character : pair,
+  );
 }
