@@ -47,7 +47,6 @@
     "./standalone/worker": "./src/standalone/worker.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit && tsc --noEmit -p src/function && tsc --noEmit -p src/native",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/function && tsc --noEmit -p src/native"
   },

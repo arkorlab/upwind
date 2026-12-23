@@ -42,11 +42,27 @@ Other isolates learn of an invalidation through their reads of the tags. Busy is
 
 ## Does it work on Windows?
 
-Not supported yet; a fix is in progress. Windows builds with Upwind 0.6.0 have been reported to fail with "noncanonical logical path" (issue [#686](https://github.com/arkorlab/upwind/issues/686)). A community fix is proposed in PR [#687](https://github.com/arkorlab/upwind/pull/687).
+Not in the npm release: a Windows build with Upwind 0.7.0 is refused with "a use of node:vm survived bundling", because the rewrites of Next.js's own files match no Windows path (issue [#784](https://github.com/arkorlab/upwind/issues/784)). Upwind 0.6.0 stopped earlier, with "noncanonical logical path" (issue [#686](https://github.com/arkorlab/upwind/issues/686)), which 0.7.0 fixed.
+
+:badge[Next release]{tone="next"} On `main`, the faults reported on Windows so far are fixed: the refused Function (PR [#785](https://github.com/arkorlab/upwind/pull/785)), and a build that then stopped at `pathname: Invalid string: must start with "/"`, because Next.js separates the names of static files and prefetch segments with `\` there (PR [#796](https://github.com/arkorlab/upwind/pull/796)). The repository's checks do not build an app on Windows yet, so a build there has been tried on fewer apps than one on macOS or Linux. If yours fails, [open an issue](https://github.com/arkorlab/upwind/issues/new).
 
 ## Does it work with Bun?
 
-Bun works as a [package manager](/docs/resources/faq#can-i-use-npm-yarn-or-bun-instead-of-pnpm) (`bun create upwind`). Running Upwind with Bun as the runtime is not supported yet; support is in progress as experimental work (PR [#689](https://github.com/arkorlab/upwind/pull/689)).
+Bun works as a [package manager](/docs/resources/faq#can-i-use-npm-yarn-or-bun-instead-of-pnpm) (`bun create upwind`).
+
+Running Upwind itself on Bun instead of Node.js is experimental, from 0.7.0. Put `bun --bun` before the command:
+
+```sh
+bun --bun upwind dev
+bun --bun upwind build
+bun --bun upwind build --target=node   # then: bun --bun upwind start
+```
+
+- **What was tested.** Development and builds were tested with Bun 1.4.5.
+- **Local storage in a build.** The adapter renders pages in one worker, whatever `experimental.cpus` says. A custom adapter that turns on worker threads has to set `experimental.cpus` to `1` and `experimental.memoryBasedWorkersCount` to `false` itself; the build stops and says so otherwise.
+- **The Node.js target.** Use Node.js to build an app whose dependencies are raw TypeScript that needs Node.js's strip-only syntax check.
+
+A deployment on Cloudflare runs on the Workers runtime either way, so this changes only the machine that develops and builds. The [CLI's README](https://github.com/arkorlab/upwind/blob/main/packages/upwind/README.md#experimental-bun-builds) has the details.
 
 ## What happens if my app is too large for one Worker?
 
