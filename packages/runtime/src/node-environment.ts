@@ -1,5 +1,6 @@
 import { publishFunctionEnv } from '@stayingupwind/core/paas';
 
+import { installActionRedirects } from './action-redirects.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
 import { nodeFunctionEnv } from './node-bindings.ts';
 import { installResources } from './node-resources.ts';
@@ -12,5 +13,6 @@ for (const key of ['NEXT_DEPLOYMENT_ID', 'NEXT_PRIVATE_RESPONSE_CACHE_TTL', 'ARK
   if (typeof value === 'string') process.env[key] = value;
 }
 publishFunctionEnv(env);
+installActionRedirects();
 installFetchCacheWrites();
 installResources();

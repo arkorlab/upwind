@@ -1,4 +1,5 @@
 import {
+  type LinkLaying,
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
@@ -47,6 +48,7 @@ export function html(body: string, status: number, debug: string): Response {
 const SET_COOKIE_HEADER = 'set-cookie';
 const CONNECTION_HEADER = 'connection';
 const CONTENT_LENGTH_HEADER = 'content-length';
+const CONTENT_TYPE_HEADER = 'content-type';
 
 /**
  * The headers a message's `Connection` names: the one hop's as much as `Connection` is, so a proxy
@@ -180,13 +182,36 @@ export function forwardedResponse(
  * The middleware's `Connection` options exclude only its own additions, not the base answer's.
  * A handler may also reserve fields that describe or protect the representation it produced;
  * middleware cookies and the rest of its ordinary additions retain their existing precedence.
+ * Its `Link` is laid as the caller says of the answer (`LinkLaying`). A caller that keeps fields
+ * of the answer's own from the middleware merges what `scopedMiddlewareHeaders` leaves of them.
  */
 export function mergeScopedMiddlewareHeaders(
   target: Headers,
   added: Headers,
   scope: PassthroughResponseContext,
-  excluded?: ReadonlySet<string>,
+  laying: LinkLaying,
 ): void {
+  mergeMiddlewareResponseHeaders(target, scopedMiddlewareHeaders(added, scope), laying);
+}
+
+/** A stored router part has only routing's Link. The middleware runs after configured headers. */
+export function mergeRouterPartMiddlewareHeaders(
+  target: Headers,
+  added: Headers,
+  scope: PassthroughResponseContext,
+): void {
+  mergeMiddlewareResponseHeaders(target, scopedMiddlewareHeaders(added, scope), 'over');
+}
+
+/**
+ * What of a middleware's headers is merged onto an answer, scoped as `mergeScopedMiddlewareHeaders`
+ * scopes it: for a caller that merges them itself (`mergeMiddlewareResponseHeaders`).
+ */
+export function scopedMiddlewareHeaders(
+  added: Headers,
+  scope: PassthroughResponseContext,
+  excluded?: ReadonlySet<string>,
+): Headers {
   const nominated = excluded?.has(CONNECTION_HEADER) === true ? undefined : nominatedBy(added);
   const scoped = new Headers();
   for (const [name, value] of added) {
@@ -203,7 +228,16 @@ export function mergeScopedMiddlewareHeaders(
       name === SET_COOKIE_HEADER ? rewriteSetCookieForPreview(value, scope) : value,
     );
   }
-  mergeMiddlewareResponseHeaders(target, scoped);
+  return scoped;
+}
+
+/**
+ * The type routing gives the body of another origin's answer that names none, off the headers of a
+ * rule or a middleware: not one its producer made hop-local.
+ */
+export function routedContentType(headers: Headers): string | null {
+  const value = headers.get(CONTENT_TYPE_HEADER);
+  return value !== null && nominatedBy(headers)?.has(CONTENT_TYPE_HEADER) === true ? null : value;
 }
 
 /**

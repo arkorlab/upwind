@@ -326,7 +326,7 @@ export default async function Posts() {
 - **Prerendering reads it.** `generateStaticParams` and any statically rendered page read your local rows during `upwind build`, in one prerendering process. See [Storage during a build](/docs/storage/overview#storage-during-a-build).
 - **A plain `next dev`, `next build` or test runner has no database.** `db` throws there: `` `db` found no storage published in this run, so there is no D1 database to reach: … ``. In unit tests, pass your functions a database of your own (a `D1Database` parameter that defaults to `db` makes that easy).
 
-## Deploy :badge[Next release]{tone="next"}
+## Deploy
 
 `upwind deploy` binds a database only when your configuration names one:
 

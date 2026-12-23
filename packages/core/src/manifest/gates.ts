@@ -19,16 +19,21 @@ const PAGES_FALLBACK_PRIVACY = 3;
  *
  * The route is found as the edge finds what it serves a request from — the same tables in the same
  * order (`entryFor`, `pagesDataRequest`) — and, past what the edge serves, as the deployment's
- * router routes the request on: the image optimizer's own path ahead of everything, which the edge
- * answers before it asks any rule or route (`hostedFirst`); a redirect or a rewrite of
- * `next.config` ahead of the filesystem, which takes the request elsewhere; then a page's props the
- * edge holds; then the page
- * Next.js resolves exactly, a shell's route ahead of a page with none, whichever route either is of
+ * router routes the request on: a redirect or a rewrite of `next.config` ahead of the filesystem,
+ * which takes the request elsewhere; then a page's props the edge holds; then the page Next.js
+ * resolves exactly, a shell's route ahead of a page with none, whichever route either is of
  * (`gatedPathnames`), or a file the build ships; then, unless a rule claims the request ahead of
  * them, the dynamic routes in their own order, matched without regard to case as the router matches
  * them, each that lands on a gated route naming it (`DynamicRoute.gated`). No router of a build that
  * declares a gate reads a Pages Router data URL as the page it names: Next.js has one do so only
  * for a build with a middleware (`shouldNormalizeNextData`), which declares none (`gateIssues`).
+ *
+ * The image optimizer's paths are no exception. What the edge answers there itself is answered
+ * before a gate is looked for (`hostedFirst`, by `classifyImageRequest`), so a request that gets
+ * here is the Function's to answer: of a method the edge has no optimizer for, say. Which names the
+ * Function's router resolves as the optimizer's is the Function's own build's to say, and one built
+ * before it knew a spelling finds a route for it. So the gate is the route's, as at any other path;
+ * a Function that does know the spelling refuses the request itself, once the gate has passed it.
  *
  * `undefined` for a request a route with no gate serves, and for one nothing the manifest names
  * serves. Nothing the edge holds of a gated route answers either: the routes the edge serves from
@@ -90,23 +95,6 @@ function namesOwnFile(manifest: ProjectManifest, pathname: string): boolean {
   return (
     file !== undefined &&
     (file.deploymentId === undefined || file.deploymentId === manifest.deployment.dplId)
-  );
-}
-
-/** A path without the one slash it may end in, the root's aside. */
-function withoutTrailingSlash(pathname: string): string {
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-}
-
-/**
- * Whether a pathname is the image optimizer's, by either spelling of one trailing slash, as the
- * edge answers it ahead of every route (`classifyImageRequest`): `next/image` asks for
- * `/_next/image/` where the application keeps its pages behind the slash.
- */
-function namesOptimizer(manifest: ProjectManifest, pathname: string): boolean {
-  const { images } = manifest;
-  return (
-    images !== undefined && withoutTrailingSlash(pathname) === withoutTrailingSlash(images.path)
   );
 }
 
@@ -178,12 +166,6 @@ function routerRules(manifest: ProjectManifest): readonly ReservedRoute[] {
  * asked first.
  */
 function gatedRouteOf(manifest: ProjectManifest, url: URL, headers: Headers): string | undefined {
-  // The optimizer's own path, by either spelling of one trailing slash, is the optimizer's ahead of
-  // everything: the edge answers it before it asks any rule or route (`hostedFirst`), a page's
-  // props named so among them (`namesOptimizer`).
-  if (namesOptimizer(manifest, url.pathname)) {
-    return undefined;
-  }
   const dataRequest = isPagesDataRequestPath(basePathOf(manifest), url.pathname);
   const routed = routerDataHeaders(headers, dataRequest);
   if (isReserved(manifest, url, routed, true)) {
@@ -209,7 +191,8 @@ function gatedRouteOf(manifest: ProjectManifest, url: URL, headers: Headers): st
 /**
  * The gate a request is asked of first (above), or `undefined` for none — whatever the request's
  * method: the application's Function renders a gated route for a `POST` as for a `GET`, so a host
- * asks the gate before it hands on a request of any method.
+ * asks the gate before it hands on a request of any method. Asked of a request the host does not
+ * answer itself: an image it optimizes has been answered by then.
  */
 export function gateFor(
   manifest: ProjectManifest,

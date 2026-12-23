@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"next/go/proxy"
+	"nextjs.org/go/proxy"
 )
 
 // Read Accept-Language in Go. Browser language lists routinely contain commas.

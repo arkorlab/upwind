@@ -122,12 +122,14 @@ export interface FunctionsContext {
   /** The prerendered bodies the Function carries, then the files it answers itself (`travelsWithFunction`). */
   readonly shipped: readonly ShippedBlob[];
   /**
-   * The prerendered bodies the app Functions carry instead where the host leaves its large page
-   * bodies out only of a build past the size limit (`when: 'over-limit'`), collected only once a
+   * The least of the prerendered bodies the app Functions may carry instead where the host leaves
+   * page bodies out only of a build past the size limit (`when: 'over-limit'`), collected only once a
    * layout is past it (`withinTheLimit`). Neither the middleware's Function nor the Workflow SDK's
    * carries a prerendered body, so only the app Functions are ever laid out again.
    */
   readonly shippedOverLimit?: (() => Promise<readonly ShippedBlob[]>) | undefined;
+  /** The size that limit is, where the host takes less than the platform does (`PageBodyLayouts`). */
+  readonly limitBytes?: number | undefined;
   readonly staticBlobs: readonly { readonly sha256: string; readonly bytes: Uint8Array }[];
   /** What the entries read through `node:fs`, for the Function holding every route and the middleware's. */
   readonly files: {
@@ -413,7 +415,8 @@ export interface AppFunctions<
   readonly plan: Record<string, unknown> | undefined;
   /**
    * The page bodies left out of them because, with every body in, a Function was past the size
-   * limit (`withinTheLimit`). The Functions of that first layout are then blobs nothing names.
+   * limit (`withinTheLimit`). The Functions of the layout not uploaded are then blobs nothing names,
+   * the second one's where it is the first that is kept and none was left out.
    */
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
 }
@@ -438,9 +441,10 @@ function finalSize(name: string, built: BuiltFunction): void {
  * ordinary Worker routes are built together and weighed against the host's optional size budgets;
  * above budget the planner uses those measurements to build a Worker for each group of routes.
  *
- * And laid out again, the same way, with the host's large page bodies left out, where the host left
- * that to the limit and a Function of the first layout is past it (`withinTheLimit`). A split that
- * brings every Function under the limit is not past it: the bodies stay where they are.
+ * And laid out again, the same way, with as many of the largest page bodies left out as it takes,
+ * where the host left that to the limit and a Function of the first layout is past it
+ * (`withinTheLimit`). A split that brings every Function under the limit is not past it: the bodies
+ * stay where they are.
  */
 export async function appFunctionsOf<
   M extends {
@@ -453,19 +457,42 @@ export async function appFunctionsOf<
   runtimeManifest: M,
   budget: PlanBudget | undefined,
 ): Promise<AppFunctions<M>> {
-  return withinTheLimit(context, async (layout, weighOnly): Promise<AppFunctions<M>> => {
-    const selected = { ...context, ...layout };
-    try {
-      return await layOutAppFunctions(selected, runtimeManifest, budget, { weighOnly });
-    } catch (error) {
-      if (!(error instanceof NativeFunctionRequiredError)) throw error;
-      return nativeFunctionLayout(selected, runtimeManifest, {
-        budget,
-        loads: error.loads,
-        weighOnly,
-      });
-    }
+  const known = new Set(context.routes.map((route) => route.id));
+  return withinTheLimit<AppFunctions<M>>(context, {
+    layOut: async (layout, weighOnly) => {
+      const selected = { ...context, ...layout };
+      try {
+        return await layOutAppFunctions(selected, runtimeManifest, budget, { weighOnly });
+      } catch (error) {
+        if (!(error instanceof NativeFunctionRequiredError)) throw error;
+        return nativeFunctionLayout(selected, runtimeManifest, {
+          budget,
+          loads: error.loads,
+          weighOnly,
+        });
+      }
+    },
+    carries: (laidOut, name, blob) => carriesBlob(blob, heldBy(context, laidOut, name), known),
+    replans: budget !== undefined,
   });
+}
+
+/**
+ * The routes the Function by that name holds in a layout, read off where its manifest places each:
+ * every route, in a layout of one.
+ */
+function heldBy<M extends { readonly entrypoints: readonly Entrypoint[] }>(
+  context: FunctionsContext,
+  { runtimeManifest: { entrypoints } }: AppFunctions<M>,
+  name: string,
+): ReadonlySet<string> {
+  const placements = new Map(
+    entrypoints.flatMap((entry) =>
+      entry.function === undefined ? [] : [[entry.id, entry.function] as const],
+    ),
+  );
+  const every = everyFunction(context.ctx.config.basePath, entrypoints);
+  return routesOf({ name }, context.routes, placements, every);
 }
 
 /**

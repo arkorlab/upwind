@@ -46,6 +46,10 @@ import {
   type NodeNextCacheWriteProof,
 } from './node-next-cache-write-proof.ts';
 import {
+  qualifyNodeNextErrorInspect,
+  type NodeNextErrorInspectProof,
+} from './node-next-error-inspect-proof.ts';
+import {
   qualifyNodeNextRequireHook,
   nodeNextRequireHookInspection,
   nodeNextRequireHookMetadata,
@@ -275,6 +279,7 @@ function assertRetainedClosures(
     readonly ws: NodeWsLoaderProof | undefined;
     readonly nextRequireHook: NodeNextRequireHookProof | undefined;
     readonly nextCacheWrite: NodeNextCacheWriteProof | undefined;
+    readonly nextErrorInspect: NodeNextErrorInspectProof | undefined;
   },
 ): void {
   const modules = Object.entries(chunk.modules);
@@ -288,6 +293,7 @@ function assertRetainedClosures(
       ws: closure.ws,
       nextRequireHook: closure.nextRequireHook,
       nextCacheWrite: closure.nextCacheWrite,
+      nextErrorInspect: closure.nextErrorInspect,
     });
     if (refusal !== undefined) {
       const identity = retainedFileIdentity(projectDir, file);
@@ -447,6 +453,7 @@ export async function proveNodeFunction(input: NodeProofInput): Promise<NodeFunc
   const wsLoaders = await qualifyNodeWsLoaders(initializationInput);
   const nextRequireHook = await qualifyNodeNextRequireHook(initializationInput);
   const nextCacheWrite = await qualifyNodeNextCacheWrites(initializationInput);
+  const nextErrorInspect = qualifyNodeNextErrorInspect(initializationInput);
   const jwtMetadata =
     jwtCompiler === undefined ? [] : (await nodeJwtCompilerMetadata(jwtCompiler)).files;
   const wsMetadata = wsLoaders === undefined ? [] : (await nodeWsLoaderMetadata(wsLoaders)).files;
@@ -469,6 +476,7 @@ export async function proveNodeFunction(input: NodeProofInput): Promise<NodeFunc
     ws: wsLoaders,
     nextRequireHook,
     nextCacheWrite,
+    nextErrorInspect,
   });
   const retained = await native.retained(chunk);
   if (retained.length === 0)

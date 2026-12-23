@@ -215,12 +215,15 @@ describe('request-specific manifest publication', () => {
     { compactManifestTables: true, compactExactPaths: true, version: 10 },
   ])('preserves schema $version and its routing in RSC views', async (options) => {
     const input = splitInput();
-    const documentRewriteHint = { fromPrefix: '/guides', toPrefix: '/docs' };
+    const hint = { fromPrefix: '/guides', toPrefix: '/docs' };
+    const hints = options.compactExactPaths
+      ? { documentRewriteHints: [hint] }
+      : { documentRewriteHint: hint };
     const published = await assembled({
       ...input,
       bundle: {
         ...input.bundle,
-        documentRewriteHint,
+        ...hints,
         entrypoints: [...input.bundle.entrypoints, ...fixtureBundle().entrypoints],
         prerenders: [...input.bundle.prerenders, ...fixtureBundle().prerenders],
       },
@@ -243,17 +246,14 @@ describe('request-specific manifest publication', () => {
     const segment = viewOf(published.manifestViews, 'segment');
     const flight = viewOf(published.manifestViews, 'flight');
 
-    expect(parseProjectManifest(document.serialized).documentRewriteHint).toStrictEqual(
-      documentRewriteHint,
-    );
-    expect(parseProjectManifest(nonceDocument.serialized).documentRewriteHint).toStrictEqual(
-      documentRewriteHint,
-    );
+    expect(parseProjectManifest(document.serialized)).toMatchObject(hints);
+    expect(parseProjectManifest(nonceDocument.serialized)).toMatchObject(hints);
     expect(flight.serialized).not.toContain('documentRewriteHint');
 
     const decoded = parseProjectManifest(segment.serialized);
     const expected = structuredClone(published.manifest);
     delete expected.documentRewriteHint;
+    delete expected.documentRewriteHints;
     for (const route of Object.values(expected.routes)) delete route.shellEncodings;
 
     expect(decoded.schemaVersion).toBe(options.version);

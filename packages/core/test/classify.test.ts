@@ -239,6 +239,19 @@ describe('classifyRequest', () => {
     expect(reasonOf(classify('/about?__prerender_bypass=x'))).toBe('bypass-query');
   });
 
+  it.each(['x-prerender-revalidate', 'x-prerender-revalidate-if-generated'])(
+    'turns a document carrying Next.js’s own %s away',
+    (name) => {
+      expect(reasonOf(classify('/about', { headers: { [name]: '1' } }))).toBe('internal-header');
+    },
+  );
+
+  it('serves a document carrying an application header that only begins as Next.js’s do', () => {
+    expect(classify('/about', { headers: { 'x-prerender-methods-value': 'read' } }).kind).toBe(
+      'document',
+    );
+  });
+
   it('honours deployment pins in cookies and queries', () => {
     expect(classify('/about', { headers: { cookie: '__vdpl=dpl_active' } }).kind).toBe('document');
     expect(reasonOf(classify('/about', { headers: { cookie: '__vdpl=dpl_old' } }))).toBe(

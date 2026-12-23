@@ -4,6 +4,7 @@ import {
   deriveEntry,
   encodeGenerationPack,
   kvGenerationKey,
+  MAX_TIERED_RECORD_BYTES,
   policyFromBuild,
 } from '@stayingupwind/core/cache';
 import type { ProjectManifest } from '@stayingupwind/core/manifest';
@@ -20,8 +21,12 @@ import { DocumentRecordSample } from '../src/cache/document-record-sample.ts';
 import { startRecordRead } from '../src/cache/document.ts';
 import { selectedKv } from '../src/cache/generation-kv.ts';
 import { readGeneration } from '../src/cache/generation-loader.ts';
+import { acceptTiered } from '../src/cache/tiered-document.ts';
+import type { TieredRecordCopy } from '../src/edge-host.ts';
 import type { DocumentRecordTiming, EdgeRuntime } from '../src/edge-runtime.ts';
 import { createEdgeMemory, memberEntryKey } from '../src/memory/caches.ts';
+import { rememberTieredRevision, tieredRevisionOf } from '../src/memory/tiered-revisions.ts';
+import { heldBehind } from '../src/preview/storage.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import type { EdgeContext } from '../src/strategies/context.ts';
@@ -35,7 +40,10 @@ const RECORD_HTML = new TextEncoder().encode('<html><body>current generation</bo
 async function record(
   revision = 3,
   policy = policyFromBuild({ initialRevalidate: 60, initialExpiration: 600 }),
+  shell?: Uint8Array,
 ) {
+  const html = shell ?? RECORD_HTML;
+  const postponed = shell === undefined ? undefined : new TextEncoder().encode('resume state');
   const bytes = encodeGenerationPack(
     {
       schemaVersion: 1,
@@ -53,19 +61,19 @@ async function record(
       status: 200,
       headers: { 'content-type': 'text/html' },
       tags: [],
-      htmlSha256: await sha256Hex(RECORD_HTML),
-      htmlLength: RECORD_HTML.byteLength,
-      postponedSha256: null,
-      postponedLength: 0,
+      htmlSha256: await sha256Hex(html),
+      htmlLength: html.byteLength,
+      postponedSha256: postponed === undefined ? null : await sha256Hex(postponed),
+      postponedLength: postponed?.byteLength ?? 0,
       artifacts: [],
     },
-    RECORD_HTML,
-    undefined,
+    html,
+    postponed,
   );
   const decoded = decodeGenerationPack(bytes);
   if (decoded.kind !== 'ok') throw new Error('record fixture did not decode');
   if (!(bytes.buffer instanceof ArrayBuffer)) throw new TypeError('record buffer must be owned');
-  return { bytes: bytes.buffer, pack: decoded.pack };
+  return { bytes: bytes.buffer, pack: decoded.pack, decoded };
 }
 
 async function fixture(
@@ -146,6 +154,7 @@ function serve(
       host: test.edge.host,
       pointer: test.site.pointer,
       pointerMs: 0,
+      documentRecordHint: test.edge.documentRecordHint,
       privateDelivery: false,
       cspReportingPath: undefined,
     },
@@ -198,6 +207,815 @@ async function competingReads() {
   return { edge, settings, current, ordinary, headers, candidate };
 }
 
+async function tierFixture() {
+  const test = await fixture(true);
+  const recordCopy = await record();
+  const entered = Promise.withResolvers<undefined>();
+  const read = vi.fn((): Promise<TieredRecordCopy | undefined> => {
+    entered.resolve(undefined);
+    return Promise.resolve({ bytes: recordCopy.bytes, revision: 3, until: NOW + 30_000 });
+  });
+  const currentPublishedRevision = vi.fn((): Promise<number | undefined> => Promise.resolve(3));
+  const fill = vi.fn(() => Promise.resolve());
+  const edge = {
+    ...test.edge,
+    extendedRecordCopies: true,
+    host: {
+      ...test.edge.host,
+      recordCopies: { cacheTagOf: () => 'copy-tag', confirmRevision: () => Promise.resolve(true) },
+      tieredRecordCopies: { read, currentPublishedRevision, fill },
+    },
+  };
+  return { ...test, edge, read, currentPublishedRevision, fill, entered, recordCopy };
+}
+
+function alterTierCandidate(test: Awaited<ReturnType<typeof tierFixture>>, failure: string): void {
+  const current = test.recordCopy;
+  if (failure === 'superseded') test.currentPublishedRevision.mockResolvedValueOnce(4);
+  else if (failure === 'expired' || failure === 'corrupt') {
+    const bytes = new Uint8Array(current.bytes).slice().buffer;
+    if (failure === 'corrupt') new Uint8Array(bytes)[bytes.byteLength - 1] = 0;
+
+    test.read.mockImplementationOnce(() => {
+      test.entered.resolve(undefined);
+
+      return Promise.resolve({
+        bytes,
+        revision: 3,
+        until: failure === 'expired' ? NOW : NOW + 1000,
+      });
+    });
+  }
+}
+
+async function settledPrediction(bytes: ArrayBuffer | null) {
+  const prefetch = startDocumentRecordPrefetch(
+    {
+      get: () => Promise.resolve(bytes === null ? null : new Response(bytes).body),
+    } as unknown as KVNamespace,
+    { ...KEY, pathname: '/', revision: 2 },
+    new AbortController().signal,
+  );
+  await prefetch.settled;
+  return prefetch;
+}
+
+async function hintedTierVisit(test: Awaited<ReturnType<typeof tierFixture>>, revision: number) {
+  const found = await record(revision);
+  return serveHintedTier(test, await settledPrediction(found.bytes), createExecutionContext());
+}
+
+function serveNegotiatedApplication(script: string): Promise<Response> {
+  const response =
+    script === 'negotiation-middleware'
+      ? new Response(null, { headers: { 'x-middleware-next': '1', vary: 'Accept' } })
+      : htmlResponse('application render');
+  return Promise.resolve(response);
+}
+
+function negotiatingMiddleware(
+  test: Awaited<ReturnType<typeof tierFixture>>,
+  dispatchApp: EdgeRuntime['dispatchApp'] = serveNegotiatedApplication,
+) {
+  const pointer = {
+    ...test.site.pointer,
+    app: { ...test.site.pointer.app!, middlewareScriptName: 'negotiation-middleware' },
+  };
+  return {
+    ...test,
+    site: { ...test.site, pointer },
+    manifest: { ...test.manifest, middleware: { matchers: [{ sourceRegex: '^/.*$' }] } },
+    edge: {
+      ...test.edge,
+      runtime: { ...test.edge.runtime, dispatchApp },
+    },
+  };
+}
+
+function serveHintedTier(
+  test: Awaited<ReturnType<typeof tierFixture>>,
+  prefetch: ReturnType<typeof startDocumentRecordPrefetch>,
+  ctx: ExecutionContext,
+) {
+  const edge = {
+    ...test.edge,
+    ctx,
+    documentRecordHint: { candidate: prefetch, verified: vi.fn() },
+  };
+  const pointer = { ...test.site.pointer, cacheApiRetention: 'extended' as const };
+  return { edge, response: serve({ ...test, edge, site: { ...test.site, pointer } }) };
+}
+
+async function slowHintedVisit(other?: Promise<void>) {
+  const test = await tierFixture();
+  rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 3, test.edge.runtime.now);
+  const kv = holdKv();
+  const ctx = createExecutionContext();
+  if (other !== undefined) heldBehind(ctx)(other);
+  const prediction = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+  const old = await record(2);
+  const prefetch = startDocumentRecordPrefetch(
+    { get: () => prediction.promise } as unknown as KVNamespace,
+    { ...KEY, pathname: '/', revision: 2 },
+    new AbortController().signal,
+  );
+  const visit = serveHintedTier(test, prefetch, ctx);
+  await kv.entered.promise;
+  prediction.resolve(new Response(old.bytes).body);
+  await prefetch.settled;
+  return { test, kv, old, visit, ctx };
+}
+
+const TIER_DECISIONS = ['hit', 'verification-failed', 'miss', 'size', 'kv-first'] as const;
+
+async function sampleTierRace(result: (typeof TIER_DECISIONS)[number]) {
+  const test = await tierFixture();
+  const trace = vi.fn();
+  const edge = { ...test.edge, runtime: { ...test.edge.runtime, traceDocumentRecord: trace } };
+  const pending = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+  streamReads().mockReturnValue(pending.promise);
+  const tier = Promise.withResolvers<Awaited<ReturnType<typeof test.read>>>();
+  const original = test.read.getMockImplementation()!;
+
+  test.read.mockImplementationOnce(() => {
+    test.entered.resolve(undefined);
+
+    if (result === 'kv-first') return tier.promise;
+    if (result === 'miss') return Promise.resolve(undefined);
+    if (result === 'size')
+      return Promise.resolve({
+        bytes: new ArrayBuffer(MAX_TIERED_RECORD_BYTES + 1),
+        revision: 3,
+        until: NOW + 1000,
+      });
+    return original();
+  });
+
+  if (result === 'verification-failed') test.currentPublishedRevision.mockResolvedValueOnce(4);
+
+  const read = startRecordRead(edge, KEY, test.settings, undefined);
+  read.sample!.routed('selected');
+  read.tiered!.selected('/', new AbortController().signal, undefined);
+
+  await test.entered.promise;
+
+  if (result === 'hit') await read.load;
+  else if (result !== 'kv-first') await vi.waitUntil(() => read.tiered!.signal.aborted);
+  pending.resolve(new Response(test.recordCopy.bytes).body);
+  await read.load;
+  tier.resolve(await original());
+  await waitOnExecutionContext(edge.ctx);
+  return trace;
+}
+
+describe('tiered document records', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    { first: 'local', outcome: 'skipped', reason: 'local-hit' },
+    { first: 'kv', outcome: 'kv-first', reason: undefined },
+  ] as const)(
+    'keeps the $first decision when a newer memory record answers',
+    async ({ first, outcome, reason }) => {
+      const test = await tierFixture();
+      const trace = vi.fn<(timing: DocumentRecordTiming) => void>();
+      const edge = { ...test.edge, runtime: { ...test.edge.runtime, traceDocumentRecord: trace } };
+      const newer = await record(4);
+      const kv = Promise.withResolvers<ReadableStream<Uint8Array> | null>();
+      const local = Promise.withResolvers<Response | undefined>();
+      streamReads().mockReturnValue(kv.promise);
+
+      test.match.mockReturnValueOnce(local.promise);
+
+      const read = startRecordRead(edge, KEY, test.settings, undefined);
+      read.sample!.routed('selected');
+      read.tiered!.selected('/', new AbortController().signal, undefined);
+      const held = { pack: newer.pack, bytes: newer.bytes.byteLength, readAt: NOW };
+      edge.runtime.memory.generations.set(RECORD_KEY, held, held.bytes);
+      const release = {
+        local: () => {
+          local.resolve(
+            new Response(test.recordCopy.bytes, {
+              headers: { 'x-arkor-kept-at': String(NOW), 'x-arkor-revision': '3' },
+            }),
+          );
+        },
+        kv: () => {
+          kv.resolve(new Response(test.recordCopy.bytes).body);
+        },
+      };
+      release[first]();
+
+      await expect(read.load).resolves.toMatchObject({
+        source: 'memory',
+        pack: { header: { revision: 4 } },
+      });
+
+      release[first === 'kv' ? 'local' : 'kv']();
+      await waitOnExecutionContext(edge.ctx);
+
+      expect(test.read).not.toHaveBeenCalled();
+      expect(trace).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          source: 'memory',
+          tieredOutcome: outcome,
+        }),
+      );
+      expect(trace.mock.calls[0]?.[0]?.tieredSkipReason).toBe(reason);
+    },
+  );
+
+  it.each(TIER_DECISIONS)('records the sampled tier decision for %s', async (result) => {
+    const trace = await sampleTierRace(result);
+
+    expect(trace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        source: result === 'hit' ? 'tiered-cache' : 'kv',
+        tieredOutcome: result === 'size' ? 'skipped' : result,
+        ...(result === 'size' && { tieredSkipReason: 'size' }),
+      }),
+    );
+  });
+
+  it.each(['extended', 'standard', 'private navigation'])(
+    'primes from the actual document delivery only for an eligible %s visit',
+    async (mode) => {
+      const test = await tierFixture();
+      const kv = holdKv();
+      const pointer = {
+        ...test.site.pointer,
+        ...(mode !== 'standard' && { cacheApiRetention: 'extended' as const }),
+      };
+      const request =
+        mode === 'private navigation'
+          ? navigation('/', { headers: { cookie: 'signedin=yes' } })
+          : navigation('/');
+      const response = serve({ ...test, site: { ...test.site, pointer } }, request);
+      kv.pending.resolve(test.recordCopy.bytes);
+      await response;
+      await waitOnExecutionContext(test.edge.ctx);
+
+      expect(test.fill).toHaveBeenCalledTimes(mode === 'extended' ? 1 : 0);
+    },
+  );
+
+  it('serves a verified published revision after the route and local miss, preserving the concurrent KV read', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const shell = Promise.withResolvers<undefined>();
+    const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
+    await kv.entered.promise;
+
+    expect(test.read).not.toHaveBeenCalled();
+
+    pending.tiered!.selected('/', new AbortController().signal, shell.promise);
+    await Promise.resolve();
+
+    expect(test.read).not.toHaveBeenCalled();
+
+    shell.resolve(undefined);
+
+    await expect(pending.load).resolves.toMatchObject({
+      kind: 'generation',
+      source: 'tiered-cache',
+    });
+    expect(test.currentPublishedRevision).toHaveBeenCalledWith({
+      projectId: test.edge.projectId,
+      deploymentId: test.edge.app?.deploymentId,
+      ...KEY,
+    });
+    expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+
+    kv.pending.resolve((await record(2)).bytes);
+    await waitOnExecutionContext(test.edge.ctx);
+
+    expect(test.edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+
+    // Next visit gets the already cached older KV response before its local match answers.
+    const edge = { ...test.edge, ctx: createExecutionContext() };
+    const old = (await record(2)).bytes;
+    kv.get.mockResolvedValueOnce(old);
+    const local = Promise.withResolvers<Response | undefined>();
+
+    test.match.mockReturnValueOnce(local.promise);
+
+    const next = startRecordRead(edge, KEY, test.settings, undefined);
+    next.tiered!.selected('/', new AbortController().signal, undefined);
+    local.resolve(undefined);
+
+    await expect(next.load).resolves.toMatchObject({
+      kind: 'generation',
+      source: 'tiered-cache',
+      pack: { header: { revision: 3 } },
+    });
+
+    await waitOnExecutionContext(edge.ctx);
+
+    expect(edge.runtime.memory.generations.has(RECORD_KEY)).toBe(false);
+  });
+
+  it('retries a known tier after a regional KV miss, even when the first proof is unavailable', async () => {
+    const test = await tierFixture();
+    const { memory } = test.edge.runtime;
+    rememberTieredRevision(memory, RECORD_KEY, 3, test.edge.runtime.now);
+    holdKv().get.mockResolvedValue(null);
+
+    test.currentPublishedRevision.mockResolvedValueOnce(undefined);
+
+    const visit = async () => {
+      const edge = { ...test.edge, ctx: createExecutionContext() };
+      const pending = startRecordRead(edge, KEY, test.settings, undefined);
+      pending.tiered!.selected('/', new AbortController().signal, undefined);
+      const load = await pending.load;
+      await waitOnExecutionContext(edge.ctx);
+      return load;
+    };
+
+    await expect(visit()).resolves.toMatchObject({ kind: 'none' });
+    expect(memory.kvAnswered.has(RECORD_KEY)).toBe(false);
+    await expect(visit()).resolves.toMatchObject({
+      kind: 'generation',
+      source: 'tiered-cache',
+      pack: { header: { revision: 3 } },
+    });
+    expect(memory.kvAnswered.has(RECORD_KEY)).toBe(false);
+    expect(test.currentPublishedRevision).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a tier answer alongside ordinary KV when the selected hint lags behind its last hit', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const first = startRecordRead(test.edge, KEY, test.settings, undefined);
+    first.tiered!.selected('/', new AbortController().signal, undefined);
+
+    await expect(first.load).resolves.toMatchObject({ source: 'tiered-cache' });
+
+    kv.pending.resolve((await record(2)).bytes);
+    await waitOnExecutionContext(test.edge.ctx);
+    const next = Promise.withResolvers<ArrayBuffer | null>();
+    kv.get.mockReturnValueOnce(next.promise);
+    const visit = await hintedTierVisit(test, 2);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('tiered-cache');
+    expect(test.read).toHaveBeenCalledTimes(2);
+    expect(kv.get).toHaveBeenCalledTimes(2);
+
+    next.resolve((await record(2)).bytes);
+    await waitOnExecutionContext(visit.edge.ctx);
+  });
+
+  it('races the tier beside its own native KV after a slow, stale hint', async () => {
+    const { test, visit, kv, old, ctx } = await slowHintedVisit();
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('tiered-cache');
+    expect(test.read).toHaveBeenCalledTimes(1);
+
+    kv.pending.resolve(old.bytes);
+    await waitOnExecutionContext(ctx);
+  });
+
+  it('reserves room for unrelated kept reads after a slow, stale hint', async () => {
+    const other = Promise.withResolvers<undefined>();
+    const { test, visit, kv, old, ctx } = await slowHintedVisit(other.promise);
+    await scheduler.wait(0);
+    kv.pending.resolve(old.bytes);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('superseded-record');
+    expect(test.read).not.toHaveBeenCalled();
+
+    other.resolve(undefined);
+    await waitOnExecutionContext(ctx);
+  });
+
+  it('serves a healthy cold-isolate hint without primary or tier work', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const visit = await hintedTierVisit(test, 3);
+    const response = await visit.response;
+
+    await expect(response.text()).resolves.toBe(new TextDecoder().decode(RECORD_HTML));
+
+    await waitOnExecutionContext(visit.edge.ctx);
+
+    expect(test.read).not.toHaveBeenCalled();
+    expect(test.currentPublishedRevision).not.toHaveBeenCalled();
+    expect(test.fill).not.toHaveBeenCalled();
+    expect(kv.get).not.toHaveBeenCalled();
+  });
+
+  it.each(['en', 'fr'])(
+    'reuses the public shell while delivering only this visitor’s %s cookie',
+    async (language) => {
+      const base = await tierFixture();
+      const shell = await record(3, undefined, base.document.shell);
+      const cookie = `choice=${language}; Path=/`;
+      const headers = {
+        'x-middleware-next': '1',
+        vary: 'Accept, COOKIE, Accept-Language',
+        'cache-control': 'private, no-store',
+        'set-cookie': cookie,
+        'x-middleware-set-cookie': cookie,
+      };
+      const test = negotiatingMiddleware(base, (script) => {
+        return Promise.resolve(
+          script === 'negotiation-middleware'
+            ? new Response(null, { headers })
+            : htmlResponse(base.document.suffix),
+        );
+      });
+      const kv = holdKv();
+
+      test.read.mockResolvedValueOnce({ bytes: shell.bytes, revision: 3, until: NOW + 1000 });
+
+      const hint = await settledPrediction(base.recordCopy.bytes);
+      const visit = serveHintedTier(test, hint, createExecutionContext());
+      try {
+        const response = await visit.response;
+
+        expect(response.headers.get('x-arkor-edge')).toContain('gen-tiered-cache');
+        expect(response.headers.get('set-cookie')).toBe(cookie);
+        expect(response.headers.get('cache-control')).toContain('no-store');
+        expect(response.headers.get('vary')).toMatch(/accept-language/iu);
+        expect(hint.used).toBe(false);
+        await expect(response.text()).resolves.toBe(
+          base.document.shellText + base.document.suffixText,
+        );
+      } finally {
+        kv.pending.resolve(shell.bytes);
+        await waitOnExecutionContext(visit.edge.ctx);
+      }
+    },
+  );
+
+  it('refuses a complete tier response when middleware sets a cookie', async () => {
+    const test = negotiatingMiddleware(await tierFixture(), () => {
+      return Promise.resolve(
+        new Response(null, {
+          headers: {
+            'x-middleware-next': '1',
+            'set-cookie': 'choice=en',
+            'cache-control': 'private, no-store',
+          },
+        }),
+      );
+    });
+    const kv = holdKv();
+    const visit = serveHintedTier(test, await settledPrediction(null), createExecutionContext());
+
+    await test.entered.promise;
+
+    kv.pending.resolve(test.recordCopy.bytes);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).not.toContain('tiered-cache');
+    expect(response.headers.get('set-cookie')).toBe('choice=en');
+
+    await response.text();
+    await waitOnExecutionContext(visit.edge.ctx);
+
+    expect(test.fill).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { vary: 'Accept-Language, User-Agent' },
+    { vary: '*' },
+    { 'cache-control': 'private, no-store' },
+    { 'cache-control': 'private, no-store, no-cache', 'set-cookie': 'unique=1' },
+    {
+      'x-middleware-override-headers': 'authorization',
+      'x-middleware-request-authorization': 'credential',
+    },
+    { 'x-middleware-rewrite': '/?lang=en' },
+  ] satisfies Record<string, string>[])('does not share a refused route %j', async (extra) => {
+    const test = negotiatingMiddleware(await tierFixture(), (script) => {
+      return Promise.resolve(
+        script === 'negotiation-middleware'
+          ? new Response(null, { headers: { 'x-middleware-next': '1', ...extra } })
+          : htmlResponse('ordinary response'),
+      );
+    });
+    const kv = holdKv();
+    const visit = serveHintedTier(test, await settledPrediction(null), createExecutionContext());
+    await kv.entered.promise;
+    kv.pending.resolve(test.recordCopy.bytes);
+    await (await visit.response).text();
+    await waitOnExecutionContext(visit.edge.ctx);
+
+    expect(test.read).not.toHaveBeenCalled();
+    expect(test.currentPublishedRevision).not.toHaveBeenCalled();
+    expect(test.fill).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'negotiated'])(
+    'lets the first public navigation use the tier after a %s prediction',
+    async (kind) => {
+      const base = await tierFixture();
+      const test = kind === 'negotiated' ? negotiatingMiddleware(base) : base;
+      const kv = holdKv();
+      const prediction = await settledPrediction(kind === 'missing' ? null : base.recordCopy.bytes);
+      const visit = serveHintedTier(test, prediction, createExecutionContext());
+      const response = await visit.response;
+
+      expect(response.headers.get('x-arkor-edge')).toContain('gen-tiered-cache');
+      expect(prediction.used).toBe(false);
+      expect(kv.get).toHaveBeenCalledTimes(1);
+
+      kv.pending.resolve(base.recordCopy.bytes);
+      await waitOnExecutionContext(visit.edge.ctx);
+
+      expect(test.fill).not.toHaveBeenCalled();
+    },
+  );
+
+  it('primes a cold tier after ordinary KV serves the first visit with an unusable hint', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const proof = Promise.withResolvers<number | undefined>();
+
+    test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
+    const prediction = await settledPrediction((await record(1)).bytes);
+    const visit = serveHintedTier(test, prediction, createExecutionContext());
+
+    await test.entered.promise;
+
+    kv.pending.resolve(test.recordCopy.bytes);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('gen-kv');
+    expect(prediction.used).toBe(false);
+    expect(test.fill).not.toHaveBeenCalled();
+
+    proof.resolve(3);
+    await waitOnExecutionContext(visit.edge.ctx);
+
+    expect(test.fill).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands a superseded native answer on without waiting for pending hinted tier proof', async () => {
+    const test = await tierFixture();
+    const proof = Promise.withResolvers<number | undefined>();
+
+    test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
+    rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 3, test.edge.runtime.now);
+
+    const kv = holdKv();
+    const visit = await hintedTierVisit(test, 2);
+
+    await test.entered.promise;
+
+    kv.pending.resolve((await record(2)).bytes);
+    const response = await visit.response;
+
+    expect(response.headers.get('x-arkor-edge')).toContain('superseded-record');
+
+    proof.resolve(3);
+    await waitOnExecutionContext(visit.edge.ctx);
+  });
+
+  it('keeps the current authority generation when a KV refresh lags behind a tier revision', async () => {
+    const test = await fixture(true);
+    const kv = holdKv();
+    const newer = await record(4);
+    const held = {
+      pack: newer.pack,
+      bytes: newer.bytes.byteLength,
+      readAt: NOW,
+      authorityConfirmedAt: NOW,
+    };
+    const { memory } = test.edge.runtime;
+    rememberTieredRevision(memory, RECORD_KEY, 3, test.edge.runtime.now);
+    memory.generations.set(RECORD_KEY, held, held.bytes);
+
+    const next = readGeneration(test.edge, KEY, test.settings);
+    kv.pending.resolve((await record(2)).bytes);
+
+    await expect(next).resolves.toMatchObject({
+      source: 'memory',
+      pack: { header: { revision: 4 } },
+    });
+
+    await waitOnExecutionContext(test.edge.ctx);
+
+    expect(memory.generations.get(RECORD_KEY)).toBe(held);
+  });
+
+  it.each(['older', 'absent'])(
+    'hands a cookie visit to the application when its KV record is %s after a tier hit',
+    async (answer) => {
+      const dispatchApp = vi.fn(() => Promise.resolve(htmlResponse('current application render')));
+      const test = await fixture(true, { now: () => NOW + 700_000, dispatchApp });
+
+      rememberTieredRevision(test.edge.runtime.memory, RECORD_KEY, 3, test.edge.runtime.now);
+
+      const kv = holdKv();
+      const expired = await record(2);
+      const response = serve(test, navigation('/', { headers: { cookie: 'analytics=yes' } }));
+      kv.pending.resolve(answer === 'older' ? expired.bytes : null);
+      const rendered = await response;
+
+      await expect(rendered.text()).resolves.toContain('current application render');
+      expect(rendered.headers.get('x-arkor-edge')).toContain('superseded-record');
+      expect(dispatchApp).toHaveBeenCalledTimes(1);
+
+      await waitOnExecutionContext(test.edge.ctx);
+    },
+  );
+
+  it('returns KV while a revision check is pending and never fills from an unserved candidate', async () => {
+    const test = await tierFixture();
+    const proof = Promise.withResolvers<number | undefined>();
+
+    test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
+    const kv = holdKv();
+    const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
+    pending.tiered!.selected('/', new AbortController().signal, undefined);
+
+    await test.entered.promise;
+
+    kv.pending.resolve(test.recordCopy.bytes);
+
+    await expect(pending.load).resolves.toMatchObject({ kind: 'generation', source: 'kv' });
+
+    proof.resolve(3);
+    await waitOnExecutionContext(test.edge.ctx);
+
+    expect(test.fill).not.toHaveBeenCalled();
+  });
+
+  it('defers a fill until the losing revision proof and local copy confirmation have finished', async () => {
+    const test = await tierFixture();
+    const proof = Promise.withResolvers<number | undefined>();
+    const confirmation = Promise.withResolvers<boolean>();
+    const edge = {
+      ...test.edge,
+      host: {
+        ...test.edge.host,
+        recordCopies: {
+          ...test.edge.host.recordCopies,
+          confirmRevision: () => confirmation.promise,
+        },
+      },
+    };
+
+    test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
+    const kv = holdKv();
+    const read = startRecordRead(edge, KEY, test.settings, undefined);
+    read.tiered!.selected('/', new AbortController().signal, undefined);
+
+    await test.entered.promise;
+
+    kv.pending.resolve(test.recordCopy.bytes);
+
+    await expect(read.load).resolves.toMatchObject({ source: 'kv' });
+
+    read.tiered!.delivered(test.recordCopy.pack);
+    await scheduler.wait(0);
+
+    expect(test.fill).not.toHaveBeenCalled();
+
+    proof.resolve(3);
+    await scheduler.wait(0);
+
+    expect(test.fill).not.toHaveBeenCalled();
+
+    confirmation.resolve(true);
+    await waitOnExecutionContext(edge.ctx);
+
+    expect(test.fill).toHaveBeenCalledTimes(1);
+  });
+
+  it('performs no tiered work when copy age is zero', async () => {
+    const test = await tierFixture();
+    const kv = holdKv();
+    const read = startRecordRead(
+      test.edge,
+      KEY,
+      { ...test.settings, cacheApiMaxAgeMs: 0 },
+      undefined,
+    );
+
+    expect(read.tiered).toBeUndefined();
+
+    kv.pending.resolve(test.recordCopy.bytes);
+
+    await expect(read.load).resolves.toMatchObject({ source: 'kv' });
+
+    await waitOnExecutionContext(test.edge.ctx);
+
+    expect(test.read).not.toHaveBeenCalled();
+    expect(test.fill).not.toHaveBeenCalled();
+  });
+
+  it('rejects a held generation when a later tier proof lands during adoption', async () => {
+    const test = await tierFixture();
+    const ahead = await record(4);
+    const held = { pack: ahead.pack, bytes: ahead.bytes.byteLength, readAt: NOW };
+    const { memory, now } = test.edge.runtime;
+    memory.generations.set(RECORD_KEY, held, held.bytes);
+    const { decoded } = test.recordCopy;
+    vi.spyOn(memory.generations, 'get').mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        rememberTieredRevision(memory, RECORD_KEY, 5, now);
+        memory.generations.delete(RECORD_KEY);
+      });
+      return held;
+    });
+    const read = {
+      key: KEY,
+      recordKey: RECORD_KEY,
+      options: {},
+      startedAt: NOW,
+      copies: true,
+      heldRevision: 4,
+      heldAtStart: held,
+      adopted: { held: undefined },
+    };
+    const result = await acceptTiered(test.edge, read, {
+      decoded,
+      bytes: test.recordCopy.bytes,
+      until: NOW + 1000,
+    });
+
+    expect(result).toBeUndefined();
+    expect(tieredRevisionOf(memory, RECORD_KEY)).toBe(5);
+  });
+
+  it.each(['absent', 'older'])(
+    'keeps the proven revision when a newer hold is evicted and regional KV is %s',
+    async (answer) => {
+      const test = await tierFixture();
+      const newer = await record(4);
+      const held = { pack: newer.pack, bytes: newer.bytes.byteLength, readAt: NOW };
+      const regional = answer === 'absent' ? null : (await record(2)).bytes;
+      const kv = holdKv();
+      const proof = Promise.withResolvers<number>();
+
+      test.currentPublishedRevision.mockReturnValueOnce(proof.promise);
+
+      const pointer = { ...test.site.pointer, cacheApiRetention: 'extended' as const };
+      const response = serve({ ...test, site: { ...test.site, pointer } });
+
+      await test.entered.promise;
+
+      const { memory } = test.edge.runtime;
+      memory.generations.set(RECORD_KEY, held, held.bytes);
+      vi.spyOn(memory.generations, 'get').mockImplementationOnce(() => {
+        queueMicrotask(() => {
+          memory.generations.delete(RECORD_KEY);
+          kv.pending.resolve(regional);
+        });
+        return held;
+      });
+      proof.resolve(3);
+
+      const rendered = await response;
+
+      expect(rendered.headers.get('x-arkor-edge')).toContain('superseded-record');
+      expect(tieredRevisionOf(memory, RECORD_KEY)).toBe(3);
+
+      await waitOnExecutionContext(test.edge.ctx);
+    },
+  );
+
+  it.each(['superseded', 'expired', 'different route', 'corrupt'])(
+    'discards a %s tier result without holding its bytes',
+    async (failure) => {
+      const test = await tierFixture();
+      const kv = holdKv();
+      alterTierCandidate(test, failure);
+      const pending = startRecordRead(test.edge, KEY, test.settings, undefined);
+      const verifying = vi.spyOn(pending.tiered!, 'candidate');
+      pending.tiered!.selected(
+        failure === 'different route' ? '/another' : '/',
+        new AbortController().signal,
+        undefined,
+      );
+
+      await test.entered.promise;
+
+      await expect(verifying.mock.results[0]!.value).resolves.toBeUndefined();
+
+      kv.pending.resolve((await record(4)).bytes);
+
+      await expect(pending.load).resolves.toMatchObject({
+        source: 'kv',
+        pack: { header: { revision: 4 } },
+      });
+
+      await waitOnExecutionContext(test.edge.ctx);
+
+      expect(tieredRevisionOf(test.edge.runtime.memory, RECORD_KEY)).toBeUndefined();
+    },
+  );
+});
+
 describe('a selected prefetch shares the ordinary record deadline', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -206,7 +1024,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
 
   it('serves ordinary KV after a stalled prediction and releases its late stream', async () => {
     const { edge, current, ordinary, headers, candidate } = await competingReads();
-    const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+    const loading = selectedKv(edge, RECORD_KEY, candidate);
     await vi.advanceTimersByTimeAsync(99);
 
     expect(ordinary.get).not.toHaveBeenCalled();
@@ -234,7 +1052,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
     'keeps verified bytes that arrive after %i ms if ordinary KV has not answered',
     async (delay) => {
       const { edge, current, ordinary, headers, candidate } = await competingReads();
-      const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+      const loading = selectedKv(edge, RECORD_KEY, candidate);
       await vi.advanceTimersByTimeAsync(delay);
       headers.resolve(new Response(current.bytes).body);
 
@@ -251,7 +1069,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
     const { edge, ordinary, headers, candidate } = await competingReads();
     let answer: Awaited<ReturnType<typeof selectedKv>> | undefined;
     const loading = (async () => {
-      answer = await selectedKv(edge, RECORD_KEY, candidate, undefined);
+      answer = await selectedKv(edge, RECORD_KEY, candidate);
     })();
     await vi.advanceTimersByTimeAsync(1999);
 
@@ -288,7 +1106,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
     async (_kind, fail) => {
       const { edge, current, ordinary, headers, candidate } = await competingReads();
       ordinary.get.mockImplementation(fail);
-      const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+      const loading = selectedKv(edge, RECORD_KEY, candidate);
       await vi.advanceTimersByTimeAsync(110);
 
       expect(ordinary.get).toHaveBeenCalledTimes(1);
@@ -309,7 +1127,7 @@ describe('a selected prefetch shares the ordinary record deadline', () => {
     const hashing = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(pending.promise);
     headers.resolve(new Response(current.bytes).body);
     await candidate.settled;
-    const loading = selectedKv(edge, RECORD_KEY, candidate, undefined);
+    const loading = selectedKv(edge, RECORD_KEY, candidate);
     await vi.advanceTimersByTimeAsync(101);
 
     expect(hashing).toHaveBeenCalledTimes(1);
@@ -806,7 +1624,11 @@ describe('sampled foreground document record reads', () => {
         outcome: 'none',
         abandoned: false,
         source: 'cache-api',
-        ...(extended && { usedExtendedRetention: true }),
+        ...(extended && {
+          usedExtendedRetention: true,
+          tieredOutcome: 'skipped',
+          tieredSkipReason: 'disabled',
+        }),
       });
     },
   );

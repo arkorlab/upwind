@@ -1,5 +1,6 @@
 import { PRIMARY_FUNCTION } from '../bundle/function-name.ts';
 import { pageOfPagesData } from '../bundle/pages-data.ts';
+import { isImageOptimizerPath } from '../images/optimizer-path.ts';
 import { middlewareApplies } from '../paas/middleware.ts';
 import { type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
 import { execWithin } from '../request/pattern-budget.ts';
@@ -120,7 +121,12 @@ function rewriteFunction(
   }
   const landed = new URL(url);
   landed.pathname = pathname;
-  if (staticFileKey(manifest, pathname) !== undefined || manifest.images?.path === pathname) {
+  // The names the router resolves as the optimizer's — the path `images.path` advertises, and
+  // Next.js's own, by either spelling of one slash (`imageOptimizerNames`) — are the optimizer's,
+  // not any Function's a route of that name would name.
+  const { images } = manifest;
+  const optimizer = images !== undefined && isImageOptimizerPath(images, pathname);
+  if (optimizer || staticFileKey(manifest, pathname) !== undefined) {
     return undefined;
   }
   const exact = exactFunction(manifest, pathname);

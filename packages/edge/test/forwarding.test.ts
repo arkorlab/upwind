@@ -11,6 +11,11 @@ const CONTEXT: ForwardingContext = {
 };
 const CREDENTIALS = { cookies: ['host-session'], headers: ['host-key'] };
 
+/** The `x-prerender-` headers a request handed on carries. */
+function prerenderHeadersOf(request: Request): string[] {
+  return [...request.headers.keys()].filter((name) => name.startsWith('x-prerender-'));
+}
+
 describe('forwarded native transport', () => {
   it('preserves a canonical WebSocket upgrade and application metadata while dropping host credentials', () => {
     const client = new Request('http://client.example:3000/a%2Fb?value=%2F%3F&space=one+two', {
@@ -68,6 +73,64 @@ describe('forwarded native transport', () => {
     );
 
     expect(owned.headers.get('upgrade')).toBeNull();
+  });
+
+  /**
+   * Next.js forwards a Server Action to the Function that holds it through the public origin, so
+   * the forwarded request reaches the edge as a client's would, marked `x-action-forwarded`.
+   */
+  it('hands a forwarded Server Action on with its mark, and without internal headers', () => {
+    const forwarded = buildPassthroughRequest(
+      new Request('https://customer.example.test/delayed-action/edge', {
+        method: 'POST',
+        headers: {
+          'next-action': '7f00',
+          'x-action-forwarded': '1',
+          'x-matched-path': '/forged',
+          'x-invocation-id': 'forged',
+          'x-next-revalidate-tag-token': 'forged',
+        },
+        body: '[]',
+      }),
+      CONTEXT,
+      CREDENTIALS,
+    );
+
+    expect({
+      action: forwarded.headers.get('next-action'),
+      forwarded: forwarded.headers.get('x-action-forwarded'),
+      matched: forwarded.headers.get('x-matched-path'),
+      invocation: forwarded.headers.get('x-invocation-id'),
+      token: forwarded.headers.get('x-next-revalidate-tag-token'),
+    }).toStrictEqual({
+      action: '7f00',
+      forwarded: '1',
+      matched: null,
+      invocation: null,
+      token: null,
+    });
+  });
+
+  it('hands on an application x-prerender- header, and neither of Next.js’s own', () => {
+    const client = new Request('https://customer.example.test/partial', {
+      headers: {
+        'x-prerender-methods-value': 'read',
+        'x-prerender-revalidate': 'forged',
+        'x-prerender-revalidate-if-generated': '1',
+      },
+    });
+
+    expect(prerenderHeadersOf(buildPassthroughRequest(client, CONTEXT, CREDENTIALS))).toStrictEqual(
+      ['x-prerender-methods-value'],
+    );
+    expect(
+      prerenderHeadersOf(
+        buildResumeRequest(
+          { clientRequest: client, ctx: CONTEXT, signal: client.signal },
+          CREDENTIALS,
+        ),
+      ),
+    ).toStrictEqual(['x-prerender-methods-value']);
   });
 
   it('filters an immutable response copy without changing the source or buffering its stream', async () => {

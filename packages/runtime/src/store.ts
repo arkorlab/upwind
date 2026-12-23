@@ -17,6 +17,7 @@ import {
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
 import { completedPathname, keyedParameters } from '@stayingupwind/core/manifest';
+import { rendersWholeForCrawlers } from '@stayingupwind/core/next';
 import { ByteLru } from '@stayingupwind/core/util';
 
 /**
@@ -83,6 +84,11 @@ export interface Store {
   /** The routes the deployment's Python Functions answer, where it has any (`hasPythonRuntime`). */
   readonly pythonRoutes?: ReadonlySet<string>;
   readonly manifest: RuntimeManifest;
+  /**
+   * Whether the build's Next.js renders a partially prerendered page whole for every crawler it
+   * knows (`rendersWholeForCrawlers`): its version read once, rather than for every document.
+   */
+  readonly wholeForCrawlers?: true;
   readonly prerendersById: ReadonlyMap<string, Prerender>;
   readonly prerendersByPathname: ReadonlyMap<string, Prerender>;
   /** Document shells per source route (`/[locale]` → its pages and patterns). */
@@ -427,6 +433,7 @@ export function getStore(): Store {
   const isDocument = documentPrerenders(manifest.prerenders, manifest.entrypoints);
   shared.store = {
     manifest,
+    ...(rendersWholeForCrawlers(manifest.nextVersion) && { wholeForCrawlers: true as const }),
     ...(hasGoRuntime && {
       goRoutes: new Set(
         manifest.entrypoints

@@ -66,7 +66,7 @@ const DOCUMENT_REQUEST_INTERNAL_HEADERS: ReadonlySet<string> = new Set([
   NEXT_RESUME_STATE_LENGTH_HEADER,
   ...INTERNAL_REQUEST_HEADERS.filter((name) => name !== 'host' && name !== 'x-real-ip'),
 ]);
-const DOCUMENT_REQUEST_INTERNAL_PREFIXES: readonly string[] = ['x-middleware-', 'x-prerender-'];
+const DOCUMENT_REQUEST_INTERNAL_PREFIXES: readonly string[] = ['x-middleware-'];
 
 const BYPASS_QUERY: PassthroughReason = 'bypass-query';
 const RSC_CLASS = 'rsc';

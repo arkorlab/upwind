@@ -3,7 +3,7 @@ package gate
 import (
 	"io"
 	"net/http"
-	"next/go/proxy"
+	"nextjs.org/go/proxy"
 )
 
 func respond(w http.ResponseWriter, r *http.Request) {

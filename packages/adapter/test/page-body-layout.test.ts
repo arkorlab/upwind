@@ -2,9 +2,13 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import type { Entrypoint, FunctionModule } from '@stayingupwind/core/bundle';
+import {
+  type Entrypoint,
+  type FunctionModule,
+  MAX_APP_FUNCTIONS,
+} from '@stayingupwind/core/bundle';
 import { AdapterOutputType } from 'next/dist/shared/lib/constants.js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
 import { collectPrerenders, type PrerenderCollection, type ShippedBlob } from '../src/collect.ts';
@@ -13,12 +17,14 @@ import type { UnshippedPrerenderBodies } from '../src/page-bodies.ts';
 import {
   type BodiesLeftOut,
   collectPageBodies,
+  type FunctionLayout,
   type PageBodyLayout,
   type PageBodyLayouts,
   withinTheLimit,
 } from '../src/page-body-layout.ts';
 import { carriesBlob } from '../src/split.ts';
 
+const MIB = 1024 * 1024;
 const BASE_PATH = '/docs';
 const ROUTE = '/docs/items/[id]';
 const ENTRY: Entrypoint = { id: ROUTE, kind: 'app-page', pathname: ROUTE };
@@ -158,6 +164,19 @@ describe('the page bodies a build starts from', () => {
     await expect(uploaded(left.outDir)).resolves.toStrictEqual(await uploaded(always.outDir));
   });
 
+  it("hands on the host's own limit, and no blob it decides", async () => {
+    const inputs = await pair();
+    const without = await collection(inputs, OVER_LIMIT);
+    const { limitBytes: none, ...layouts } = await collectPageBodies(without.input);
+    const named = await collection(inputs, { ...OVER_LIMIT, limitBytes: 60 * MIB });
+    const { limitBytes, shippedOverLimit, ...own } = await collectPageBodies(named.input);
+
+    expect(none).toBeUndefined();
+    expect(limitBytes).toBe(60 * MIB);
+    expect({ ...layouts, shippedOverLimit }).toStrictEqual({ ...own, shippedOverLimit });
+    await expect(shippedOverLimit?.()).resolves.toStrictEqual(await layouts.shippedOverLimit?.());
+  });
+
   it.each([
     { label: 'no range', range: undefined, reader: false },
     { label: 'a range', range: RANGE, reader: true },
@@ -183,6 +202,43 @@ describe('the page bodies a build starts from', () => {
     },
   );
 
+  it('leaves out no body outside the range a host gave, however large the build', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
+    const own = await collection(
+      [
+        ...(await pair()),
+        {
+          ...(await output('smaller', '/docs/items/two', 'HTML123')),
+          groupId: 2,
+          routeType: 'page',
+          response: 'complete',
+          compute: 'static',
+        },
+        {
+          ...(await output('larger', '/docs/items/three', 'HTML1234567890123')),
+          groupId: 3,
+          routeType: 'page',
+          response: 'complete',
+          compute: 'static',
+        },
+      ],
+      OVER_LIMIT,
+    );
+    const layouts = await collectPageBodies(own.input);
+    const { calls, ...layout } = appFunctions([64 * MIB]);
+
+    expect(layouts.shipped.map((blob) => blob.bytes.byteLength)).toStrictEqual([8, 16, 7, 17]);
+    await expect(withinTheLimit(layouts, { ...layout, replans: true })).rejects.toThrow(
+      /over the 64\.0 MiB limit/u,
+    );
+    expect(calls.map((call) => call.shipped.length)).toStrictEqual([4, 2]);
+    expect(calls[1]?.shipped).toStrictEqual(
+      [layouts.shipped[2], layouts.shipped[3]].map((blob) => blob?.sha256),
+    );
+
+    log.mockRestore();
+  });
+
   it('refuses a misspelt when before writing any blob', async () => {
     const misspelt = { ...RANGE, when: 'overLimit' } as unknown as UnshippedPrerenderBodies;
     const own = await collection(await pair(), misspelt);
@@ -193,8 +249,6 @@ describe('the page bodies a build starts from', () => {
     await expect(readdir(path.join(own.outDir, 'blobs'))).resolves.toStrictEqual([]);
   });
 });
-
-const MIB = 1024 * 1024;
 
 function shippedBlob(digit: string, byteLength: number): ShippedBlob {
   return { sha256: digit.repeat(64), bytes: new Uint8Array(byteLength), routes: [ROUTE] };
@@ -233,6 +287,17 @@ interface LaidOutFunctions {
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
 }
 
+interface Call {
+  readonly shipped: string[];
+  readonly reader: boolean | undefined;
+  readonly weighOnly: boolean;
+}
+
+/** The name a build gives its app Function at `index`. */
+function nameOf(index: number): string {
+  return index === 0 ? 'app' : `app-${String(index + 1)}`;
+}
+
 /**
  * App Functions laid out as `layOutAppFunctions` lays them out, each with code of the size given and
  * the bodies of the layout `carries` gives it — by default, the last with every body the layout
@@ -243,165 +308,318 @@ function appFunctions(
   codeBytes: readonly number[],
   carries: (index: number, blob: ShippedBlob) => boolean = (index) =>
     index === codeBytes.length - 1,
-) {
-  const calls: { shipped: string[]; reader: boolean | undefined; weighOnly: boolean }[] = [];
-  function layOut(layout: PageBodyLayout, weighOnly: boolean): Promise<LaidOutFunctions> {
-    calls.push({
-      shipped: layout.shipped.map((blob) => blob.sha256),
-      reader: layout.requireBundleBlobReader,
-      weighOnly,
-    });
-    const built = codeBytes.map((code, index) => {
-      const name = index === 0 ? 'app' : `app-${String(index + 1)}`;
-      const carried = layout.shipped.filter((blob) => carries(index, blob));
-      const modules = [
-        dataModule(`${name}.cjs`, code),
-        ...carried.map((blob) => dataModule(`blobs/${blob.sha256}`, blob.bytes.byteLength)),
-      ];
-      const size = {
-        bytes: modules.reduce((total, module) => total + module.blob.byteLength, 0),
-        gzipBytes: 0,
-      };
-      auditFunctionSize(name, { modules, size }, weighOnly);
-      return { name, built: { spec: { modules }, dependencies: { size } } };
-    });
-    return Promise.resolve({ built });
-  }
-  return { calls, layOut };
+): FunctionLayout<LaidOutFunctions> & { readonly calls: Call[] } {
+  const calls: Call[] = [];
+  return {
+    calls,
+    replans: false,
+    carries: (_, name, blob) => {
+      return carries(
+        codeBytes.findIndex((_code, index) => nameOf(index) === name),
+        blob,
+      );
+    },
+    layOut: (layout: PageBodyLayout, weighOnly: boolean): Promise<LaidOutFunctions> => {
+      calls.push({
+        shipped: layout.shipped.map((blob) => blob.sha256),
+        reader: layout.requireBundleBlobReader,
+        weighOnly,
+      });
+      const built = codeBytes.map((code, index) => {
+        const name = nameOf(index);
+        const carried = layout.shipped.filter((blob) => carries(index, blob));
+        const modules = [
+          dataModule(`${name}.cjs`, code),
+          ...carried.map((blob) => dataModule(`blobs/${blob.sha256}`, blob.bytes.byteLength)),
+        ];
+        const size = {
+          bytes: modules.reduce((total, module) => total + module.blob.byteLength, 0),
+          gzipBytes: 0,
+        };
+        auditFunctionSize(name, { modules, size }, weighOnly);
+        return { name, built: { spec: { modules }, dependencies: { size } } };
+      });
+      return Promise.resolve({ built });
+    },
+  };
 }
 
-function leftToTheLimit(shippedOverLimit: () => Promise<readonly ShippedBlob[]>): PageBodyLayouts {
-  return { shipped: EVERY, requireBundleBlobReader: false, shippedOverLimit };
+const KIB = 1024;
+const digests = (blobs: readonly ShippedBlob[]): string[] => blobs.map((blob) => blob.sha256);
+
+/** A build that ships `shipped`, and whose range would leave out all of it but `least`. */
+function leftToTheLimit(
+  least: readonly ShippedBlob[] = [],
+  shipped: readonly ShippedBlob[] = EVERY,
+): PageBodyLayouts {
+  return {
+    shipped,
+    requireBundleBlobReader: false,
+    shippedOverLimit: () => Promise.resolve(least),
+  };
+}
+
+/** What each Function of a layout weighs, in the order they were built. */
+function weights(laidOut: LaidOutFunctions): number[] {
+  return laidOut.built.map(({ built }) => built.dependencies.size.bytes);
 }
 
 describe('app Functions laid out within the size limit', () => {
-  it('lays them out once, held to the limit as they are made, with nothing left to it', async () => {
-    const { calls, layOut } = appFunctions([MIB]);
+  let log: MockInstance<typeof console.log>;
 
-    await expect(withinTheLimit({ shipped: EVERY }, layOut)).resolves.not.toHaveProperty(
+  beforeEach(() => {
+    log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
+  });
+
+  afterEach(() => {
+    log.mockRestore();
+  });
+
+  it('lays them out once, held to the limit as they are made, with nothing left to it', async () => {
+    const layout = appFunctions([MIB]);
+
+    await expect(withinTheLimit({ shipped: EVERY }, layout)).resolves.not.toHaveProperty(
       'bodiesLeftOut',
     );
-    expect(calls).toStrictEqual([
-      { shipped: EVERY.map((blob) => blob.sha256), reader: undefined, weighOnly: false },
+    expect(layout.calls).toStrictEqual([
+      { shipped: digests(EVERY), reader: undefined, weighOnly: false },
     ]);
   });
 
   it('fails a build past the limit as before when nothing was left to the limit', async () => {
-    const { calls, layOut } = appFunctions([62 * MIB]);
-    const laidOut = withinTheLimit({ shipped: EVERY, requireBundleBlobReader: false }, layOut);
+    const layout = appFunctions([62 * MIB]);
+    const laidOut = withinTheLimit({ shipped: EVERY, requireBundleBlobReader: false }, layout);
 
     await expect(laidOut).rejects.toBeInstanceOf(AuditError);
     await expect(laidOut).rejects.toThrow(
       /^@stayingupwind\/adapter: the app server bundle is 66\.5 MiB, over the 64\.0 MiB limit; its largest modules are app\.cjs/u,
     );
-    expect(calls).toHaveLength(1);
+    expect(layout.calls).toHaveLength(1);
   });
 
-  it('keeps a build within the limit exactly the build without the option', async () => {
+  it.each([
+    { label: 'well within the limit', code: [MIB, 4 * MIB] },
+    { label: 'at the limit to the byte', code: [MIB, 59.5 * MIB] },
+  ])('keeps a build $label exactly the build without the option', async ({ code }) => {
     const fallback = vi.fn(() => Promise.resolve([SMALL]));
-    const { calls, layOut } = appFunctions([MIB, 4 * MIB]);
-    const laidOut = await withinTheLimit(leftToTheLimit(fallback), layOut);
-    const without = await withinTheLimit({ shipped: EVERY }, appFunctions([MIB, 4 * MIB]).layOut);
+    const layout = appFunctions(code);
+    const laidOut = await withinTheLimit(
+      { ...leftToTheLimit(), shippedOverLimit: fallback },
+      layout,
+    );
+    const without = await withinTheLimit({ shipped: EVERY }, appFunctions(code));
 
     expect(laidOut).toStrictEqual(without);
-    expect(calls).toStrictEqual([
-      { shipped: EVERY.map((blob) => blob.sha256), reader: false, weighOnly: true },
+    expect(layout.calls).toStrictEqual([
+      { shipped: digests(EVERY), reader: false, weighOnly: true },
     ]);
     expect(fallback).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('lays a build past the limit out again with the large bodies left out, and says so', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
-    const { calls, layOut } = appFunctions([62 * MIB]);
-    const laidOut = await withinTheLimit(
-      leftToTheLimit(() => Promise.resolve([SMALL])),
-      layOut,
-    );
+    const layout = appFunctions([62 * MIB]);
+    const laidOut = await withinTheLimit(leftToTheLimit([SMALL]), layout);
 
-    expect(calls).toStrictEqual([
-      { shipped: EVERY.map((blob) => blob.sha256), reader: false, weighOnly: true },
+    expect(layout.calls).toStrictEqual([
+      { shipped: digests(EVERY), reader: false, weighOnly: true },
       { shipped: [SMALL.sha256], reader: true, weighOnly: false },
     ]);
     expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 2, bytes: 4 * MIB });
-    expect(laidOut.built[0]?.built.dependencies.size.bytes).toBe(62.5 * MIB);
+    expect(weights(laidOut)).toStrictEqual([62.5 * MIB]);
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
         'the app server bundle is 66.5 MiB, over the 64.0 MiB limit. Building the app Functions again with 2 completed page bodies (4.0 MiB) left in bundle storage',
       ),
     );
-
-    log.mockRestore();
   });
 
-  it('fails a build the range does not bring under the limit as before', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
-    const { calls, layOut } = appFunctions([64 * MIB]);
-    const laidOut = withinTheLimit(
-      leftToTheLimit(() => Promise.resolve([SMALL])),
-      layOut,
+  it('leaves out the largest first, and no more of the range than it takes', async () => {
+    const shipped = [
+      shippedBlob('1', MIB),
+      shippedBlob('2', 3 * MIB),
+      shippedBlob('3', 2 * MIB),
+      shippedBlob('4', MIB),
+    ];
+    const layout = appFunctions([58 * MIB]);
+    const laidOut = await withinTheLimit(leftToTheLimit([], shipped), layout);
+
+    // 65 MiB with all of them: without the 3 MiB one it fits, and the rest stay where they are.
+    expect(layout.calls.map((call) => call.shipped)).toStrictEqual([
+      digests(shipped),
+      ['1', '3', '4'].map((digit) => digit.repeat(64)),
+    ]);
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 1, bytes: 3 * MIB });
+    expect(weights(laidOut)).toStrictEqual([62 * MIB]);
+  });
+
+  it('leaves out the same bodies whatever order they are collected in', async () => {
+    const shipped = ['3', '1', '2'].map((digit) => shippedBlob(digit, 2 * MIB));
+    const left = await Promise.all(
+      [shipped, shipped.toReversed()].map(async (collected) => {
+        const layout = appFunctions([59 * MIB]);
+        await withinTheLimit(leftToTheLimit([], collected), layout);
+        return collected.filter((blob) => layout.calls[1]?.shipped.includes(blob.sha256) !== true);
+      }),
     );
+
+    // Of one size, the one whose digest comes first.
+    expect(left.map((blobs) => digests(blobs))).toStrictEqual([['1'.repeat(64)], ['1'.repeat(64)]]);
+  });
+
+  it('leaves room in every Function for what the second layout adds to it', async () => {
+    const bodies = [shippedBlob('1', 2 * MIB), shippedBlob('2', 3 * MIB)];
+    // The first Function is at the limit to the byte, and the second past it.
+    const layout = appFunctions([62 * MIB, 62 * MIB], (index, blob) => blob === bodies[index]);
+    const laidOut = await withinTheLimit(leftToTheLimit([], bodies), layout);
+
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 2, bytes: 5 * MIB });
+    expect(weights(laidOut)).toStrictEqual([62 * MIB, 62 * MIB]);
+  });
+
+  it('lays out a build that fits with no room to spare once its bodies are left out', async () => {
+    const layout = appFunctions([64 * MIB - KIB]);
+    const laidOut = await withinTheLimit(leftToTheLimit(), layout);
+
+    expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true, false]);
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 3, bytes: 4.5 * MIB });
+    expect(weights(laidOut)).toStrictEqual([64 * MIB - KIB]);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('left in bundle storage'));
+  });
+
+  it('leaves out of a split only what its Functions past the limit carry', async () => {
+    const [onFirst, onSecond, large, small] = [
+      shippedBlob('1', 4 * MIB),
+      shippedBlob('2', 8 * MIB),
+      shippedBlob('3', 3 * MIB),
+      shippedBlob('4', 2 * MIB),
+    ] as const;
+    const shipped = [onFirst, onSecond, large, small];
+    const held = [[onFirst], [onSecond], [large, small]];
+    // 65, 58 and 65 MiB.
+    const layout = appFunctions(
+      [61 * MIB, 50 * MIB, 60 * MIB],
+      (index, blob) => held[index]?.includes(blob) === true,
+    );
+    const laidOut = await withinTheLimit(leftToTheLimit([], shipped), layout);
+
+    expect(layout.calls[1]?.shipped).toStrictEqual(digests([onSecond, small]));
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 2, bytes: 7 * MIB });
+    expect(weights(laidOut)).toStrictEqual([61 * MIB, 58 * MIB, 62 * MIB]);
+  });
+
+  it('takes a body two Functions carry off both', async () => {
+    const shipped = [shippedBlob('1', 3 * MIB), shippedBlob('2', 2 * MIB)];
+    const layout = appFunctions([59 * MIB, 59.5 * MIB], () => true);
+    const laidOut = await withinTheLimit(leftToTheLimit([], shipped), layout);
+
+    expect(layout.calls[1]?.shipped).toStrictEqual(['2'.repeat(64)]);
+    expect(weights(laidOut)).toStrictEqual([61 * MIB, 61.5 * MIB]);
+  });
+
+  it('passes over a body the Function past the limit keeps for another of its routes', async () => {
+    const own = shippedBlob('1', 2 * MIB);
+    const layout = appFunctions([60 * MIB]);
+    const laidOut = await withinTheLimit(leftToTheLimit([SHARED_FOR_OTHER], [SHARED, own]), layout);
+
+    // The larger one is left out for one route alone, and the Function holds both.
+    expect(layout.calls[1]?.shipped).toStrictEqual([SHARED.sha256]);
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 1, bytes: 2 * MIB });
+    expect(weights(laidOut)).toStrictEqual([63 * MIB]);
+  });
+
+  it('refuses a build the range cannot bring under the limit without laying it out again', async () => {
+    const layout = appFunctions([64 * MIB]);
+    const laidOut = withinTheLimit(leftToTheLimit([SMALL]), layout);
+
+    await expect(laidOut).rejects.toBeInstanceOf(AuditError);
+    // The Function as it would be without them, which is what there is to make smaller.
+    await expect(laidOut).rejects.toThrow(
+      /^@stayingupwind\/adapter: the app server bundle is 64\.5 MiB, over the 64\.0 MiB limit; its largest modules are app\.cjs \(64\.0 MiB\), blobs\/a{64} \(0\.5 MiB\)$/u,
+    );
+    expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true]);
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(
+        /the app server bundle is 68\.5 MiB, over the 64\.0 MiB limit\. Leaving 2 completed page bodies \(4\.0 MiB\) in bundle storage, .* does not bring it under/u,
+      ),
+    );
+  });
+
+  it('lays a build that plans its routes by weight out again with the whole range left out', async () => {
+    const onFirst = shippedBlob('1', 8 * MIB);
+    const layout = appFunctions([50 * MIB, 64 * MIB], (index, blob) =>
+      index === 0 ? blob === onFirst : blob !== onFirst,
+    );
+    const laidOut = withinTheLimit(leftToTheLimit([SMALL], [onFirst, ...EVERY]), {
+      ...layout,
+      replans: true,
+    });
 
     await expect(laidOut).rejects.toBeInstanceOf(AuditError);
     await expect(laidOut).rejects.toThrow(
-      /the app server bundle is 64\.5 MiB, over the 64\.0 MiB limit; its largest modules are/u,
+      /the app-2 server bundle is 64\.5 MiB, over the 64\.0 MiB limit; its largest modules are/u,
     );
-    expect(calls.map((call) => call.weighOnly)).toStrictEqual([true, false]);
-    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('left in bundle storage'));
-
-    log.mockRestore();
+    expect(layout.calls.map((call) => [call.shipped, call.weighOnly])).toStrictEqual([
+      [digests([onFirst, ...EVERY]), true],
+      [[SMALL.sha256], false],
+    ]);
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('3 completed page bodies (12.0 MiB) left in bundle storage'),
+    );
   });
 
-  it('refuses a build with nothing to leave out without laying it out again', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
-    const { calls, layOut } = appFunctions([MIB, 65 * MIB]);
-    const laidOut = withinTheLimit(
-      leftToTheLimit(() => Promise.resolve(EVERY)),
-      layOut,
-    );
+  // As many Functions as a bundle may have is where routes may be put together past the budgets.
+  it.each([
+    { count: MAX_APP_FUNCTIONS - 1, replans: true, left: 1 },
+    { count: MAX_APP_FUNCTIONS, replans: true, left: 2 },
+    { count: MAX_APP_FUNCTIONS, replans: false, left: 1 },
+  ])(
+    'leaves $left of 2 bodies out of $count Functions (replans: $replans)',
+    async ({ count, replans, left }) => {
+      const layout = appFunctions([...Array.from({ length: count - 1 }, () => MIB), 61 * MIB]);
+      const laidOut = await withinTheLimit(leftToTheLimit([SMALL]), { ...layout, replans });
 
-    await expect(laidOut).rejects.toThrow(
-      /^@stayingupwind\/adapter: the app-2 server bundle is 69\.5 MiB, over the 64\.0 MiB limit/u,
-    );
-    expect(calls.map((call) => call.weighOnly)).toStrictEqual([true]);
-    expect(log).not.toHaveBeenCalled();
+      // 65.5 MiB with every body, and 63.5 MiB without the first of the two large ones.
+      expect(laidOut.built).toHaveLength(count);
+      expect(laidOut.bodiesLeftOut).toStrictEqual({ count: left, bytes: left * 2 * MIB });
+      expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true, false]);
+    },
+  );
 
-    log.mockRestore();
-  });
+  it.each([false, true])(
+    'refuses a build with nothing to leave out without laying it out again (replans: %s)',
+    async (replans) => {
+      const layout = appFunctions([MIB, 65 * MIB]);
+      const laidOut = withinTheLimit(leftToTheLimit(EVERY), { ...layout, replans });
+
+      await expect(laidOut).rejects.toThrow(
+        /^@stayingupwind\/adapter: the app-2 server bundle is 69\.5 MiB, over the 64\.0 MiB limit/u,
+      );
+      expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true]);
+      expect(log).not.toHaveBeenCalled();
+    },
+  );
 
   it('lays a split build out again when a body it leaves out is still shipped for another route', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
     // Each route is held by a Function of its own, and the one past the limit holds `ROUTE`.
     const held = [new Set([OTHER]), new Set([ROUTE])];
     const known = new Set([OTHER, ROUTE]);
-    const { calls, layOut } = appFunctions([MIB, 62 * MIB], (index, blob) =>
+    const layout = appFunctions([MIB, 62 * MIB], (index, blob) =>
       carriesBlob(blob, held[index] ?? new Set(), known),
     );
-    const laidOut = await withinTheLimit(
-      {
-        shipped: [SHARED],
-        requireBundleBlobReader: false,
-        shippedOverLimit: () => Promise.resolve([SHARED_FOR_OTHER]),
-      },
-      layOut,
-    );
+    const laidOut = await withinTheLimit(leftToTheLimit([SHARED_FOR_OTHER], [SHARED]), layout);
 
-    expect(calls.map((call) => call.weighOnly)).toStrictEqual([true, false]);
-    expect(laidOut.built.map(({ built }) => built.dependencies.size.bytes)).toStrictEqual([
-      4 * MIB,
-      62 * MIB,
-    ]);
+    expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true, false]);
+    expect(weights(laidOut)).toStrictEqual([4 * MIB, 62 * MIB]);
     expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 1, bytes: 3 * MIB });
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
         'the app-2 server bundle is 65.0 MiB, over the 64.0 MiB limit. Building the app Functions again with 1 completed page body (3.0 MiB) left in bundle storage',
       ),
     );
-
-    log.mockRestore();
   });
 
   it('lays a build of one Function out again when a body it leaves out is still shipped for another route', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
     const weighed: boolean[] = [];
     // Each route was past the plan's budget with the body, so the plan set the budget aside and
     // laid them out in one Function; with the body left out for `ROUTE`, it splits them within the
@@ -418,44 +636,212 @@ describe('app Functions laid out within the size limit', () => {
       });
       return Promise.resolve({ built });
     }
-    const laidOut = await withinTheLimit(
-      {
-        shipped: [SHARED],
-        requireBundleBlobReader: false,
-        shippedOverLimit: () => Promise.resolve([SHARED_FOR_OTHER]),
-      },
+    const laidOut = await withinTheLimit(leftToTheLimit([SHARED_FOR_OTHER], [SHARED]), {
       layOut,
-    );
+      carries: () => true,
+      replans: true,
+    });
 
     expect(weighed).toStrictEqual([true, false]);
-    expect(laidOut.built.map(({ built }) => built.dependencies.size.bytes)).toStrictEqual([
-      31 * MIB,
-      34 * MIB,
-    ]);
+    expect(weights(laidOut)).toStrictEqual([31 * MIB, 34 * MIB]);
     expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 1, bytes: 3 * MIB });
     expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('left in bundle storage'));
-
-    log.mockRestore();
   });
 
   it('refuses at once a build whose bodies the range leaves out are files every Function carries', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
-    const { calls, layOut } = appFunctions([62 * MIB]);
+    const layout = appFunctions([62 * MIB]);
     const laidOut = withinTheLimit(
       {
-        ...leftToTheLimit(() => Promise.resolve([SMALL])),
+        ...leftToTheLimit([SMALL]),
         // The large bodies have the bytes of files the Functions answer themselves.
         staticBlobs: LARGE.map(({ sha256 }) => ({ sha256 })),
       },
-      layOut,
+      layout,
     );
 
     await expect(laidOut).rejects.toThrow(
       /^@stayingupwind\/adapter: the app server bundle is 66\.5 MiB, over the 64\.0 MiB limit/u,
     );
-    expect(calls.map((call) => call.weighOnly)).toStrictEqual([true]);
+    expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true]);
     expect(log).not.toHaveBeenCalled();
+  });
+});
 
+describe('app Functions laid out for a host that takes less than the platform', () => {
+  const HOST_LIMIT = 60 * MIB;
+  let log: MockInstance<typeof console.log>;
+  let warn: MockInstance<typeof console.warn>;
+
+  beforeEach(() => {
+    log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
+    warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+  });
+
+  afterEach(() => {
     log.mockRestore();
+    warn.mockRestore();
+  });
+
+  /** As `leftToTheLimit`, with the limit the host names. */
+  function forTheHost(...bodies: Parameters<typeof leftToTheLimit>): PageBodyLayouts {
+    return { ...leftToTheLimit(...bodies), limitBytes: HOST_LIMIT };
+  }
+
+  it('keeps a build the host takes exactly the build without the option', async () => {
+    const layout = appFunctions([55.5 * MIB]);
+    const laidOut = await withinTheLimit(forTheHost(), layout);
+
+    // 60 MiB to the byte.
+    expect(laidOut).toStrictEqual(
+      await withinTheLimit({ shipped: EVERY }, appFunctions([55.5 * MIB])),
+    );
+    expect(layout.calls).toHaveLength(1);
+    expect(log).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('leaves out what brings a build the platform takes within it, and names it', async () => {
+    const layout = appFunctions([57 * MIB]);
+    const laidOut = await withinTheLimit(forTheHost([SMALL]), layout);
+
+    expect(layout.calls[1]).toMatchObject({
+      shipped: digests([SMALL, ...LARGE.slice(1)]),
+      reader: true,
+    });
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 1, bytes: 2 * MIB });
+    expect(weights(laidOut)).toStrictEqual([59.5 * MIB]);
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        'the app server bundle is 61.5 MiB, over the 60.0 MiB limit the host set (unshippedPrerenderBodies.limitBytes). Building the app Functions again with 1 completed page body (2.0 MiB) left',
+      ),
+    );
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('64.0 MiB'));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('leaves the same room under it for what the second layout adds', async () => {
+    const bodies = [shippedBlob('1', 2 * MIB), shippedBlob('2', MIB)];
+    const layout = appFunctions([58 * MIB]);
+    const laidOut = await withinTheLimit(forTheHost([], bodies), layout);
+
+    // 61 MiB, and at 59 MiB without the first: a build at 60 MiB less a KiB takes one more.
+    expect(weights(laidOut)).toStrictEqual([59 * MIB]);
+
+    const close = await withinTheLimit(forTheHost([], bodies), appFunctions([59 * MIB - KIB]));
+
+    expect(weights(close)).toStrictEqual([59 * MIB - KIB]);
+  });
+
+  it('brings a build the platform refuses within it as well', async () => {
+    const layout = appFunctions([59 * MIB], () => true);
+    const bodies = [shippedBlob('1', 4 * MIB), shippedBlob('2', 2 * MIB), shippedBlob('3', KIB)];
+    const laidOut = await withinTheLimit(forTheHost([], bodies), layout);
+
+    // 65 MiB: without the first it is within the platform's limit, and not yet the host's.
+    expect(layout.calls.map((call) => [call.shipped.length, call.weighOnly])).toStrictEqual([
+      [3, true],
+      [1, false],
+    ]);
+    expect(weights(laidOut)).toStrictEqual([59 * MIB + KIB]);
+  });
+
+  it('builds without what helps where the range does not bring it within, for the host to judge', async () => {
+    const onFitting = shippedBlob('1', 8 * MIB);
+    const layout = appFunctions([50 * MIB, 61 * MIB], (index, blob) =>
+      index === 0 ? blob === onFitting : blob !== onFitting,
+    );
+    const laidOut = await withinTheLimit(
+      forTheHost([SMALL], [onFitting, SMALL, ...LARGE.slice(0, 1)]),
+      layout,
+    );
+
+    expect(layout.calls[1]?.shipped).toStrictEqual(digests([onFitting, SMALL]));
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 1, bytes: 2 * MIB });
+    expect(weights(laidOut)).toStrictEqual([58 * MIB, 61.5 * MIB]);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('1 completed page body'));
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(
+        /the app-2 server bundle is 61\.5 MiB, over the 60\.0 MiB limit the host set .* for the host to take or refuse/u,
+      ),
+    );
+  });
+
+  it.each([false, true])(
+    'builds once where there is nothing to leave out (replans: %s)',
+    async (replans) => {
+      const layout = appFunctions([57 * MIB]);
+      const laidOut = await withinTheLimit(forTheHost(EVERY), { ...layout, replans });
+
+      expect(layout.calls).toHaveLength(1);
+      expect(laidOut).not.toHaveProperty('bodiesLeftOut');
+      expect(weights(laidOut)).toStrictEqual([61.5 * MIB]);
+      expect(log).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('61.5 MiB, over the 60.0'),
+      );
+    },
+  );
+
+  it.each([
+    { label: 'past it without them', code: [50 * MIB, 61 * MIB], left: 2 },
+    { label: 'within it without one', code: [50 * MIB, 59 * MIB], left: 1 },
+    {
+      label: 'in as many Functions as may be',
+      code: [...Array.from({ length: MAX_APP_FUNCTIONS - 1 }, () => MIB), 59 * MIB],
+      left: 2,
+    },
+  ])('leaves $left bodies out of a build placed by weight, $label', async ({ code, left }) => {
+    // One of the two the range holds is the last Function's, past the limit, and one the first's.
+    const layout = appFunctions(
+      code,
+      (index, blob) => index === (blob === LARGE[1] ? 0 : code.length - 1),
+    );
+    const laidOut = await withinTheLimit(forTheHost([SMALL]), { ...layout, replans: true });
+
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: left, bytes: left * 2 * MIB });
+  });
+
+  it('refuses what the platform would refuse, by its own limit', async () => {
+    const layout = appFunctions([64 * MIB]);
+    const laidOut = withinTheLimit(forTheHost([SMALL]), layout);
+
+    await expect(laidOut).rejects.toThrow(
+      /^@stayingupwind\/adapter: the app server bundle is 64\.5 MiB, over the 64\.0 MiB limit/u,
+    );
+    expect(layout.calls).toHaveLength(1);
+  });
+
+  it('keeps the first layout where the second would be refused and it would not', async () => {
+    const fits = appFunctions([50 * MIB, 57 * MIB]);
+    const crowded = appFunctions([64 * MIB]);
+    const laidOut = await withinTheLimit(forTheHost([SMALL]), {
+      ...fits,
+      replans: true,
+      layOut: (layout, weighOnly) =>
+        (layout.requireBundleBlobReader === true ? crowded : fits).layOut(layout, weighOnly),
+    });
+
+    expect(weights(laidOut)).toStrictEqual([50 * MIB, 61.5 * MIB]);
+    // None was left out, which is also what has the second layout's blobs pruned.
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 0, bytes: 0 });
+    expect(log).toHaveBeenLastCalledWith(
+      expect.stringContaining(
+        'without them, the app server bundle is 66.5 MiB, over the 64.0 MiB limit',
+      ),
+    );
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('the app-2 server bundle'),
+    );
+  });
+
+  it("is the build without it at the platform's own limit", async () => {
+    const layouts = leftToTheLimit([SMALL]);
+    const own = appFunctions([62 * MIB]);
+    const laidOut = await withinTheLimit({ ...layouts, limitBytes: 64 * MIB }, own);
+    const without = appFunctions([62 * MIB]);
+
+    expect(laidOut).toStrictEqual(await withinTheLimit(layouts, without));
+    expect(own.calls).toStrictEqual(without.calls);
+    expect(log.mock.calls[0]).toStrictEqual(log.mock.calls[1]);
   });
 });

@@ -2,7 +2,7 @@ package gate
 
 import (
 	"net/http"
-	"next/go/proxy"
+	"nextjs.org/go/proxy"
 )
 
 var Config = proxy.Config{Matcher: []proxy.Matcher{

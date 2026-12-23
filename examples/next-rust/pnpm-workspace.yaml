@@ -1,2 +1,7 @@
 packages: []
+# Next.js's releases are exempt from pnpm's one-day cooldown, as they are in this repository's own
+# workspace: a security release is the one case where waiting is the larger risk.
+minimumReleaseAgeExclude:
+  - next
+  - '@next/*'
 verifyDepsBeforeRun: false

@@ -22,6 +22,7 @@ describe('what `upwind preview` understands', () => {
         envFiles: [],
         check: false,
         crons: false,
+        json: false,
       },
     });
   });
@@ -45,6 +46,10 @@ describe('what `upwind preview` understands', () => {
     vi.stubEnv('PORT', '4000');
 
     expect(parsePreviewRequest(['--check'])).toMatchObject({ options: { check: true, port: 0 } });
+    expect(parsePreviewRequest(['--check', '--json'])).toMatchObject({
+      options: { check: true, json: true },
+    });
+    expect(() => parsePreviewRequest(['--json'])).toThrow(/give --check with it/u);
     expect(parsePreviewRequest(['--check', '-p', '5000'])).toMatchObject({
       options: { check: true, port: 5000 },
     });
