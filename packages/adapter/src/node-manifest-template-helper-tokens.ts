@@ -20,6 +20,7 @@ import {
   type NodeManifestTemplateHelperOwner,
 } from './node-manifest-template-helpers.ts';
 import { nodeManifestTemplateMemberKey } from './node-manifest-template-members.ts';
+import { reviewedNextSource } from './node-manifest-template-release.ts';
 import type { NodeManifestTemplateImport } from './node-manifest-templates.ts';
 import type { NodeManifestTurbopackTemplateImport } from './node-manifest-turbopack-template-import.ts';
 import type { NodeManifestTurbopackProjection } from './node-manifest-turbopack.ts';
@@ -39,19 +40,15 @@ interface Namespace {
   readonly name: string;
   readonly imported: NodeManifestTemplateImport;
 }
+// The template helpers are the same bytes in every release; the RouteKind enum and the Pages
+// handler are each release's own (`node-next-release.ts`).
 const MODULES = {
-  RouteKind: {
-    module: 'dist/server/route-kind.js',
-    sha256: '4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea',
-  },
+  RouteKind: { module: 'dist/server/route-kind.js', sha256: undefined },
   hoist: {
     module: 'dist/build/templates/helpers.js',
     sha256: 'b9dd74a9ba684af8c21a7204d79c63f08683e22cf5e49d4e133ab5e2d9149b03',
   },
-  getHandler: {
-    module: 'dist/server/route-modules/pages/pages-handler.js',
-    sha256: 'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1',
-  },
+  getHandler: { module: 'dist/server/route-modules/pages/pages-handler.js', sha256: undefined },
 } as const;
 
 function required(node: Node, input: TokenInput): string | undefined {
@@ -109,7 +106,9 @@ function physicalMember(
   if (key !== 'RouteKind' && key !== 'hoist' && key !== 'getHandler') return undefined;
   const profile = MODULES[key];
   const relative = beneath(input.nextRoot, entry.file)?.split(path.sep).join('/');
-  return relative === profile.module && (input.expected || entry.sha256 === profile.sha256)
+  return relative === profile.module &&
+    (input.expected ||
+      entry.sha256 === reviewedNextSource(profile.module, input.nextRoot, profile.sha256))
     ? { module: profile.module, name: key }
     : undefined;
 }

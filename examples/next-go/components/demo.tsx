@@ -7,12 +7,13 @@ const repository = 'https://github.com/arkorlab/upwind';
 const copy = {
   en: {
     title: 'Identicon Studio',
-    lead: 'A Next.js app with a Route Handler written in Go (WASM). Type any word to make a symmetric pixel icon.',
+    lead: 'Type a word to make a symmetric pixel icon. A Go Proxy chooses the home page language, and a Go Route Handler draws the PNG.',
     home: 'Arkor home',
     sample: 'Sample',
     languages: 'Display language',
     code: 'Source of this example on GitHub',
-    source: 'View Go source',
+    proxySource: 'Language proxy source',
+    handlerSource: 'PNG handler source',
     deploy: 'Deploy to Arkor',
     guide: 'https://www.arkor.dev/docs/deployments/git',
     about: 'Powered by Upwind',
@@ -22,12 +23,13 @@ const copy = {
   },
   ja: {
     title: 'アイコン工房',
-    lead: 'Go言語製 Route Handler (WASM) を持つNext.js アプリです。好きな言葉を入力して、左右対称のピクセルアイコンを作りましょう。',
+    lead: '好きな言葉を入力して、左右対称のピクセルアイコンを作りましょう。トップページの言語は Go Proxy が選び、PNG 画像は Go Route Handler が描きます。',
     home: 'Arkor のホーム',
     sample: 'サンプル',
     languages: '表示言語',
     code: 'このサンプルのソース（GitHub）',
-    source: 'Go のソースを見る',
+    proxySource: '言語判定のコード',
+    handlerSource: 'PNG 生成のコード',
     deploy: 'Arkor にデプロイする',
     guide: 'https://www.arkor.dev/ja/docs/deployments/git',
     about: 'Powered by Upwind',
@@ -42,7 +44,7 @@ export default function Demo({ locale }: { locale: 'en' | 'ja' }) {
   const commit = process.env.ARKOR_GIT_COMMIT_SHA;
   const ref = commit && /^[a-f\d]{40}$/i.test(commit) ? commit : 'main';
   const example = `${repository}/tree/${ref}/examples/next-go`;
-  const source = `${repository}/blob/${ref}/examples/next-go/app/api/identicon/route.go`;
+  const source = `${repository}/blob/${ref}/examples/next-go`;
   return (
     <>
       <header className="site-header">
@@ -85,6 +87,7 @@ export default function Demo({ locale }: { locale: 'en' | 'ja' }) {
         <header className="introduction">
           <div className="eyebrow" lang="en">
             <span className="badge mono">Next.js 16</span>
+            <span className="badge mono">Go Proxy</span>
             <span className="badge mono">Go Route Handler</span>
           </div>
           <h1>{words.title}</h1>
@@ -100,8 +103,12 @@ export default function Demo({ locale }: { locale: 'en' | 'ja' }) {
             <p>{words.description}</p>
           </div>
           <div className="footer-links">
-            <a className="text-link" href={source}>
-              {words.source}
+            <a className="text-link" href={`${source}/proxy.go`}>
+              {words.proxySource}
+              <Icon name="arrow-up-right" />
+            </a>
+            <a className="text-link" href={`${source}/app/api/identicon/route.go`}>
+              {words.handlerSource}
               <Icon name="arrow-up-right" />
             </a>
             <a className="text-link" href={words.guide}>

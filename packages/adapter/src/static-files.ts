@@ -4,6 +4,7 @@ import type { Route, Routing, SourceMapRef, StaticFile } from '@stayingupwind/co
 import type { AdapterOutput } from 'next';
 
 import { type BlobStore, contentTypeFor } from './blobs.ts';
+import { PUBLIC_DIR, refuseKeyFile } from './build-paths.ts';
 import {
   aliasPathname,
   type BuildContext,
@@ -56,13 +57,14 @@ async function publicFiles(
   basePath: string,
   blobs: BlobStore,
 ): Promise<StaticFile[]> {
-  const publicDir = path.join(projectDir, 'public');
+  const publicDir = path.join(projectDir, PUBLIC_DIR);
   if (!(await exists(publicDir))) {
     return [];
   }
   const collected: StaticFile[] = [];
   const found = await walk(publicDir);
   for (const file of found) {
+    refuseKeyFile(file);
     const pathname = `/${path
       .relative(publicDir, file)
       .split(path.sep)
@@ -132,6 +134,8 @@ export async function collectStaticFiles(
   /** The built JavaScript, for the same pass: only these carry a `sourceMappingURL`. */
   const scripts: { pathname: string; filePath: string }[] = [];
   for (const output of ctx.outputs.staticFiles) {
+    // A static export is handed what `public/` held too.
+    refuseKeyFile(output.filePath);
     if (carryMaps && sorted(output, maps, scripts)) {
       continue;
     }

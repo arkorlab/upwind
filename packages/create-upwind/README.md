@@ -63,44 +63,95 @@ it was built against is written first; then, where the install left a Next.js it
 is asked to write its own, before the first commit — so a project made after a release that words
 the block differently is committed with that release's wording rather than this one's.
 
+From Next.js 16.5 that file holds a second block too, asking an agent to follow the upgrade reminders
+Next.js prints, which `next dev` writes unless `experimental.agentUpgrade` is `false` — and the
+template's `next.config.ts` leaves it on. The text this release carries has only the first, so the
+installed Next.js writes both, its own words for each, and the first `next dev` finds nothing to
+change in what the first commit holds.
+
 Where there is nothing to reach, the text this release carries is what the project keeps until the
 first `upwind dev` corrects it. Under `--skip-install` there is no install to ask and nothing is
 said, which is the flag doing what it says. After an install that left nothing this can read — a
 Yarn Plug'n'Play project keeps its packages zipped, where a plain Node process cannot open them —
 it says so before it finishes.
 
-`upwind dev` asks the same question on any start where it finds a coding agent, which is the only
-kind of start the answer matters on, so a project stays current as its Next.js moves — and a plain
-`next dev` then agrees with what is already there instead of rewriting it.
+`upwind dev` asks the same question on the starts `next dev` would — every start from 16.5 — so a
+project stays current as its Next.js moves, and a plain `next dev` then agrees with what is already
+there instead of rewriting it.
 
-`--no-agents-md` leaves it out — and the first `upwind dev` an agent runs writes it, because that is
-what the project's Next.js does about a missing block, and `next dev` would do it too. The switch
-that lasts is Next.js's own: `agentRules: false` in `next.config.ts`, which both commands obey.
+`--no-agents-md` leaves it out — and the first `upwind dev` writes it, because that is what the
+project's Next.js does about a missing block, and `next dev` would do it too. The switches that last
+are Next.js's own: `agentRules: false` in `next.config.ts`, and `experimental.agentUpgrade: false`
+for the upgrade block, which both commands obey.
 
 ## Options
 
-```
-pnpm create upwind [directory]
+`create-upwind --help` prints:
 
-      --skip-install  Write the application, install nothing
-      --no-git        Do not make a first commit
-      --no-agents-md  Do not write AGENTS.md
-      --use-npm       Install with npm
-      --use-pnpm      Install with pnpm
-      --use-yarn      Install with yarn
-      --use-bun       Install with bun
-  -v, --version       Print create-upwind's version
-  -h, --help          Print the usage
-      --              Everything after this is the directory, even `--help`
 ```
+Create a Next.js app, set up to run, build and deploy with upwind.
+
+Usage
+  pnpm create upwind [directory] [options]
+
+Examples
+  pnpm create upwind                        # Ask for a name, then create it
+  pnpm create upwind my-app                 # Create the app in my-app
+  pnpm create upwind my-app --skip-install  # Install nothing
+
+Options
+  --skip-install             Write the app, and install nothing
+  --[no-]git                 Create a Git repo with a first commit (default: on)
+  --[no-]telemetry           Send anonymous usage data (default: on)
+
+Package manager
+  --use-npm                  Install with npm
+  --use-pnpm                 Install with pnpm
+  --use-yarn                 Install with Yarn
+  --use-bun                  Install with Bun
+
+Environment variables
+  UPWIND_TELEMETRY_DISABLED  Set to 1 to send no usage data
+  DO_NOT_TRACK               Set to 1 to send no usage data
+
+Without a --use-* option, it installs with the package manager that started it.
+Docs: https://www.stayingupwind.com/docs/reference/create-upwind
+All options: create-upwind --help-all
+```
+
+`create-upwind --help-all` shows `--[no-]agents-md` too, and the options every run takes: `-v`,
+`--version` prints create-upwind's version, and `--` ends the options, so everything after it is
+the directory, even `--help`. Help is only printed: it sends no telemetry and writes nothing.
 
 Given no directory it asks for one — once, because there is one template and nothing else to decide.
 Asked from something that is not a terminal (a script, a CI job, `< /dev/null`) it takes
 `my-upwind-app` rather than waiting for an answer that is not coming.
 
 The install runs with the package manager this was started from — `pnpm create` installs with pnpm,
-`npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise. The
-first commit comes after the install, so the lockfile is in it.
+`npm create` with npm — as `npm_config_user_agent` reports it, unless a `--use-*` says otherwise.
+
+The Git repository is started on `main` once the files are written, before the install, and its
+first commit comes after the install, so the lockfile is in it. A repository it started is never
+removed: if the install fails, the run exits 1, says the repository has no commit yet, and prints
+the commands that finish it; if git cannot be run, or has no name and email to commit as, the app is
+still created and the run says what to run. It makes no repository where the directory already has a
+`.git` or is inside a repository, and never touches git's configuration, a remote or another
+repository.
+
+With pnpm it also writes a `pnpm-workspace.yaml` that lets esbuild run its install script and not
+workerd, the answer this repository gives itself: pnpm 11 and later refuse to finish an install
+while a dependency's script has not been allowed or refused. Inside an existing pnpm workspace it
+writes none, since the workspace's own settings govern the install, and if that install fails it
+says what to add there: `esbuild: true` and `workerd: false` as entries of the workspace's
+existing `allowBuilds`, or under a new `allowBuilds:` where it has none — never a second one.
+Outside a workspace, a pnpm install that fails says to answer each package pnpm names under
+`allowBuilds`, true or false, and never to allow every one. A test keeps these entries in step with
+every build script `upwind` and the adapter bring, as this repository answers them.
+
+Like `upwind`, it reports anonymous usage data — the options it was given, how long the install
+took, whether it succeeded — unless `--no-telemetry`, `UPWIND_TELEMETRY_DISABLED=1`,
+`DO_NOT_TRACK=1` or `upwind telemetry disable` says not to.
+[What is collected](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md).
 
 ## Licence
 

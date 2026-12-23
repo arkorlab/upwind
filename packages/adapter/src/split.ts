@@ -60,15 +60,23 @@ export interface FunctionRoutingOptions {
   readonly split?: SplitOptions | undefined;
 }
 
-export function isolateGoRoutes(
+export function isolateWasmRoutes(
   host: FunctionRoutingOptions | undefined,
   project: ProjectSplit | undefined,
 ): boolean {
   return project !== false && (host?.split !== undefined || host?.splitRouting === true);
 }
 
-/** The host's options, refused at configuration rather than at the end of a build. */
-export function checkSplitOptions(options: SplitOptions | undefined): void {
+/**
+ * The host's options, refused at configuration rather than at the end of a build. `limitBytes` is the
+ * most the host takes a Function at, where it names less than the platform's limit
+ * (`UnshippedPrerenderBodies`): a budget past it would put routes together in a Function of a size
+ * the same host says it does not take.
+ */
+export function checkSplitOptions(
+  options: SplitOptions | undefined,
+  limitBytes = MAX_FUNCTION_BYTES,
+): void {
   if (options === undefined) {
     return;
   }
@@ -82,9 +90,10 @@ export function checkSplitOptions(options: SplitOptions | undefined): void {
       `@stayingupwind/adapter: functions.split.projects must be 'all' or 'opted-in', got ${JSON.stringify(projects)}`,
     );
   }
-  if (!Number.isFinite(maxMiB) || maxMiB <= 0 || maxMiB * MIB > MAX_FUNCTION_BYTES) {
+  if (!Number.isFinite(maxMiB) || maxMiB <= 0 || maxMiB * MIB > limitBytes) {
+    const whose = limitBytes < MAX_FUNCTION_BYTES ? " (the host's limitBytes)" : '';
     throw new RangeError(
-      `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most ${String(MAX_FUNCTION_BYTES / MIB)}, got ${String(maxMiB)}`,
+      `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most ${String(limitBytes / MIB)}${whose}, got ${String(maxMiB)}`,
     );
   }
   if (!Number.isFinite(maxCodeMiB) || maxCodeMiB <= 0) {
@@ -158,8 +167,10 @@ export function everyFunction(
   entries: readonly Entrypoint[],
 ): ReadonlySet<string> {
   const shared = new Set([MIDDLEWARE_ENTRY_ID, ...ERROR_PAGES.map((page) => `${basePath}${page}`)]);
-  // A Go Route Handler can have the same pathname as a fallback document. Only its owner ships it.
-  for (const entry of entries) if (entry.runtime === 'go') shared.delete(entry.id);
+  // A Wasm Route Handler can have the same pathname as a fallback document. Only its owner ships it.
+  for (const entry of entries) {
+    if (entry.runtime === 'go' || entry.sourceLanguage === 'rust') shared.delete(entry.id);
+  }
   return shared;
 }
 

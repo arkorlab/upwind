@@ -359,3 +359,84 @@ describe('the postponed state a post to an App Router page is rendered with', ()
     expect(vi.mocked(invokeNodeHandler)).toHaveBeenCalledExactlyOnceWith(handedNone());
   });
 });
+
+const USER_AGENT_BYPASS = {
+  type: 'header' as const,
+  key: 'user-agent',
+  value: '.*(?:Googlebot).*',
+};
+/** What a build writes in place of a bypass on `POST`: a Server Action's header, a form's body. */
+const ACTION_BYPASS = [
+  { type: 'header' as const, key: NEXT_ACTION_HEADER },
+  { type: 'header' as const, key: 'content-type', value: 'multipart/form-data;.*' },
+];
+const FORM = 'multipart/form-data; boundary=x';
+
+/** The deployment, its page's prerender bypassed on `bypassFor`. */
+function bypassedOn(bypassFor: NonNullable<Prerender['bypassFor']>): Store {
+  const store = deployment();
+  const kept = { ...shell, bypassFor };
+  return {
+    ...store,
+    shellsByRoute: new Map([[PAGE, { pages: new Map([[PAGE, kept]]), patterns: [] }]]),
+    prerendersById: new Map([[PAGE, kept]]),
+    prerendersByPathname: new Map([[PAGE, kept]]),
+  };
+}
+
+/** What the page is answered with for `request`, with no cache behind it. */
+function answer(request: Request): Promise<Response> {
+  return handleRequest({
+    app,
+    edge: { entries: {} },
+    request,
+    waitUntil: () => {
+      // Nothing is scheduled for a request this page answers.
+    },
+  });
+}
+
+/** A read of the page carrying a form's body type. */
+function formRead(): Request {
+  return new Request(`https://app.test${PAGE}`, { headers: { 'content-type': FORM } });
+}
+
+/**
+ * A page Next.js 16.5 bypasses the prerender of on `POST`, which the adapter leaves out of the
+ * bundle (`carriedBypassFor`). The prerender keeps no condition a post could meet, and a post is the
+ * page's handler's all the same, whatever it carries: never answered from the prerender. A read
+ * carrying a form's body type is now answered from it, as Next.js answers it once it writes the
+ * method; a build that wrote a Server Action's two conditions renders that read whole.
+ */
+describe('a page whose prerender Next.js bypasses on the method', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+    vi.mocked(getStore).mockReturnValue(bypassedOn([USER_AGENT_BYPASS]));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['names an action', { [NEXT_ACTION_HEADER]: 'action-id' }],
+    ['is a form', { 'content-type': FORM }],
+    ['runs no action', { 'content-type': 'text/plain' }],
+  ])('has a post rendered by the page where it %s', async (_, headers) => {
+    const response = await answer(post(headers));
+
+    await expect(response.text()).resolves.toBe('re-rendered');
+    expect(vi.mocked(invokeNodeHandler)).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a read carrying a form body type to the prerender', async () => {
+    // The shell, and what follows it resumed from the build's state.
+    await expect((await answer(formRead())).text()).resolves.toBe('<html>shell</html>re-rendered');
+    expect(vi.mocked(invokeNodeHandler)).toHaveBeenCalledExactlyOnceWith(handed(BUILD_STATE));
+
+    vi.mocked(getStore).mockReturnValue(bypassedOn([...ACTION_BYPASS, USER_AGENT_BYPASS]));
+
+    await expect((await answer(formRead())).text()).resolves.toBe('re-rendered');
+  });
+});

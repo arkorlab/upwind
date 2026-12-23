@@ -296,6 +296,24 @@ describe('values a deployment has written to the data cache', () => {
     });
   });
 
+  /** For a value served as it stands, past its `revalidate` alone: a copy there, or nothing. */
+  it('asks the authority nothing where no more than the data center is to be asked', async () => {
+    const scopeId = scopeOfItsOwn();
+    const authority = await authorityOf(scopeId);
+    const host = hostOf(scopeId, authority.fetchImpl);
+    const request = { key: KEY, kind: 'data:fetch' } as const;
+    const inDataCenter = (than: number): Promise<unknown> =>
+      inRequest(async () => host.getNewerData?.(request, than, 'data-center'));
+
+    await expect(inDataCenter(6)).resolves.toBeUndefined();
+
+    await write(scopeId, {});
+
+    await expect(inDataCenter(6)).resolves.toMatchObject({ dependencyRevision: 7 });
+    await expect(inDataCenter(7)).resolves.toBeUndefined();
+    expect(authority.asked).toStrictEqual([]);
+  });
+
   /**
    * The runtime waits for the authority's answer only so long, and the response the read is under
    * can end before it comes: the copy is the request's to keep going from the moment it is asked.

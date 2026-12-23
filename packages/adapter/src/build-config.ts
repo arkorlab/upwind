@@ -1,13 +1,31 @@
+import { createRequire } from 'node:module';
 import os from 'node:os';
+import path from 'node:path';
 
 import { UPWIND_LOCAL_RESOURCES_ENV } from '@stayingupwind/core/paas';
 import type { NextAdapter } from 'next';
 
+import { refusePublicDistDir } from './build-paths.ts';
+import { orDefault } from './collect.ts';
 import { keepMapsThrough } from './kept-maps.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 
 /** The config `modifyConfig` is handed, as Next.js declares it. */
 export type BuildConfig = Parameters<NonNullable<NextAdapter['modifyConfig']>>[0];
+
+export function configureBunWorkers(config: BuildConfig, projectDir: string): void {
+  if (process.versions['bun'] === undefined) return;
+  // Bun's forked Next workers can hang while collecting page data.
+  config.experimental.workerThreads = true;
+  // Next can receive empty stdout from a detached tsc --showConfig under Bun.
+  // Keep type checking in-process when the project has the compiler API (TS 5/6).
+  try {
+    createRequire(path.join(projectDir, 'package.json')).resolve('typescript/lib/typescript.js');
+  } catch {
+    return;
+  }
+  config.experimental.useTypeScriptCli = false;
+}
 
 /**
  * That the line below has been said already, where the next process to say it can see.
@@ -32,22 +50,21 @@ function defaultCpus(): number {
 }
 
 /**
- * Render this build's pages in one process, because its storage can only be in one.
- *
- * Only for a build that has local storage in it, which is `upwind build` in a project that reads
- * storage and nothing else (`UPWIND_LOCAL_RESOURCES_ENV` says why one process). It is a real cost —
- * page data is collected by one worker rather than several — so it is said out loud rather than done
- * quietly, and a project that has asked for a worker count of its own keeps it: whoever wrote that
- * line knows something this does not.
+ * Local storage has one owner. Node workers have distinct process IDs, so the
+ * owner check can enforce this even when a project overrides the worker count.
  */
 export function renderInOneProcessForStorage(config: BuildConfig): void {
-  const chosen = config.experimental.cpus;
-  if (
-    process.env[UPWIND_LOCAL_RESOURCES_ENV] !== '1' ||
-    (chosen !== undefined && chosen !== defaultCpus())
-  ) {
+  if (process.env[UPWIND_LOCAL_RESOURCES_ENV] !== '1') return;
+  // Bun threads share a PID, so the local storage owner's PID lock cannot
+  // distinguish two renderers. Keep all access in a single worker.
+  if (process.versions['bun'] !== undefined) {
+    config.experimental.cpus = 1;
+    // When one CPU is also Next's default, its memory heuristic can still pick four.
+    config.experimental.memoryBasedWorkersCount = false;
     return;
   }
+  const chosen = config.experimental.cpus;
+  if (chosen !== undefined && chosen !== defaultCpus()) return;
   config.experimental.cpus = 1;
   if (process.env[SAID_ENV] === '1') {
     return;
@@ -73,5 +90,16 @@ export function configureBuildSourceMaps(config: BuildConfig, sourceMaps: Source
   const kept = keepMapsThrough(compiler?.runAfterProductionCompile);
   if (compiler !== undefined && kept !== undefined) {
     compiler.runAfterProductionCompile = kept;
+  }
+}
+
+/**
+ * Refuse a `distDir` in the served `public/` (`refusePublicDistDir`) before the build empties the
+ * directory and writes to it. Not a static export's, which is where the finished site goes: its
+ * build is written to `.next`.
+ */
+export function refusePublicBuild(config: BuildConfig, projectDir: string): void {
+  if (config.output !== 'export') {
+    refusePublicDistDir(projectDir, orDefault(config.distDir, '.next'));
   }
 }

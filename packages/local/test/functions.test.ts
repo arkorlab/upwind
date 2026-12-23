@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { WorkerFunctionSpec } from '@stayingupwind/core/bundle';
+import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 import { describe, expect, it } from 'vitest';
 
 import { deploymentFunctions, type DeploymentFunctions } from '../src/functions.ts';
@@ -62,6 +63,57 @@ function spec(modules: FunctionModule[]): WorkerFunctionSpec {
 }
 
 describe('the Functions of a deployment, on a local stack', () => {
+  it.each([
+    { text: [{ name: GO_PROXY_BINDING, value: 'customer variable', secret: false }] },
+    { services: [{ name: GO_PROXY_BINDING, service: 'customer-service' }] },
+    { stores: { kvNamespaces: { [GO_PROXY_BINDING]: 'customer-kv' } } },
+  ])('refuses a conflicting local binding only when installing Go Proxy', (customer) => {
+    const dir = buildDir();
+    const one = spec([module(dir, 'index.mjs', 'esm', 'export default {};')]);
+    const bundle = { deploymentId: DEPLOYMENT_ID, functions: { app: one, middleware: one } };
+    const bindings = { ...BINDINGS, ...customer };
+
+    expect(() => deploymentFunctions(dir, bundle, bindings)).not.toThrow();
+    expect(() => {
+      return deploymentFunctions(
+        dir,
+        { ...bundle, middleware: { runtime: 'go', matchers: [] } },
+        bindings,
+      );
+    }).toThrow(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
+  });
+
+  it.each([false, true])(
+    'only binds callers to the Go Proxy guest (conditional: %s)',
+    (conditional) => {
+      const dir = buildDir();
+      const one = spec([module(dir, 'index.mjs', 'esm', 'export default {};')]);
+      const { app, workers, backgroundWorkers } = deploymentFunctions(
+        dir,
+        {
+          deploymentId: DEPLOYMENT_ID,
+          middleware: { runtime: 'go', matchers: [] },
+          functions: { app: one, middleware: one, ...(conditional && { goProxy: one }) },
+        },
+        BINDINGS,
+      );
+      const target = conditional ? 'upwind-go-proxy' : 'upwind-middleware';
+
+      expect(app.middlewareScriptName).toBe('upwind-middleware');
+      expect(workers.map((worker) => worker.name)).toStrictEqual([
+        'upwind-app',
+        'upwind-middleware',
+      ]);
+      expect(backgroundWorkers?.map((worker) => worker.name)).toStrictEqual(
+        conditional ? [target] : undefined,
+      );
+
+      expect(workers[0]?.services?.['UPWIND_GO_PROXY']).toBe(target);
+      expect(workers[1]?.services?.['UPWIND_GO_PROXY']).toBe(conditional ? target : undefined);
+      expect(backgroundWorkers?.[0]?.services?.['UPWIND_GO_PROXY']).toBeUndefined();
+    },
+  );
+
   it('runs each under its name in the build, its main module first, bound as every one is', () => {
     const dir = buildDir();
     const app = spec([

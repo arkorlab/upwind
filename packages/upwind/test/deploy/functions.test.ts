@@ -127,6 +127,34 @@ async function uploadedApp(): Promise<{
 }
 
 describe("a deployment's Functions", () => {
+  it.each([false, true])(
+    'uploads the Go guest before its callers (conditional: %s)',
+    async (conditional) => {
+      const { input } = build();
+      const fake = fakeCloudflare();
+      const middleware = workerCliFunction(input.bundle.functions.app);
+      const bundle: DeploymentBundle = {
+        ...input.bundle,
+        middleware: { runtime: 'go', matchers: [] },
+        functions: { ...input.bundle.functions, ...(conditional && { goProxy: middleware }) },
+      };
+      const uploaded = await uploadFunctions({ ...input, bundle, scope: scopeOf(fake) });
+      const [guestName = '', ...callers] = uploaded;
+
+      expect(guestName).toMatch(conditional ? /-go-proxy$/u : /-mw$/u);
+      expect(named(newest(fake, guestName), 'UPWIND_GO_PROXY')).toBeUndefined();
+      expect(callers).toHaveLength(conditional ? 3 : 2);
+
+      for (const script of callers) {
+        expect(named(newest(fake, script), 'UPWIND_GO_PROXY')).toStrictEqual({
+          type: 'service',
+          name: 'UPWIND_GO_PROXY',
+          service: guestName,
+        });
+      }
+    },
+  );
+
   it('are each made unreachable, and uploaded with its modules, the main one first', async () => {
     const fake = fakeCloudflare();
     const { input } = build();

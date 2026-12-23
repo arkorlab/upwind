@@ -62,7 +62,7 @@ repository at a ref the run chose, and its applications' `package.json` scripts 
 hook. So: the hook runs a fixture's install and build with these variables removed, the workflow keeps
 the token in a file — there for the preflight alone, and then not again until Next.js is built — and
 gives the suite only its path, and a dispatch's `nextjsRef` has to name a release tag of Next.js
-(`v16.4.6`, `v16.5.0-canary.46`). None of that
+(`v16.5.3`, `v16.6.0-canary.1`). None of that
 is a boundary — a fixture's build and the deploy hook are the same user on the same machine, and a
 process can read what another process of its own user can. What it removes is the ordinary way a secret
 escapes, which is something printing the environment it was handed. So use a credential whose loss is
@@ -126,6 +126,16 @@ The build is then the one a host makes of its own deployments in what it leaves 
 as well: the prefetch segments (`UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments`), for the host's edge to
 answer from the bundle, and — the adapter's default beside a named cache host — the large bodies of
 completed pages where a Function would be over its size limit with them, for the host's reader.
+
+That size limit is the host's where it takes a Function at less than the platform's 64 MiB.
+`ADAPTER_TEST_FUNCTION_LIMIT_BYTES` names it, in bytes, and a host's build is told it
+(`UPWIND_FUNCTION_LIMIT_BYTES`): bodies are then left out until every app Function fits the host's
+size, rather than until it fits 64 MiB and the host refuses the upload. The workflow sets it from
+`HOST_FUNCTION_LIMIT_BYTES`, the most the host its runs deploy to takes a Worker at (62914560 bytes,
+60 MiB), for a host's shards alone. Unset or empty, the build is told nothing, and the limit is 64
+MiB. The adapter reads it only beside a cache host, so a build with the adapter alone is the same
+with it or without; a value that is not a whole number of bytes from 1 to 64 MiB fails the build.
+The targets on this machine are not told it.
 
 ### What a host's run keeps
 
@@ -237,7 +247,8 @@ an adapter made to answer otherwise than one Vercel's own builder made, and read
 are testing: with it set, they expect the adapter's answers; without it, the builder's.
 
 `.github/workflows/deploy-tests.yaml` is the same thing on a runner, dispatched by hand, and run by
-every push to a pull request: `node` over the whole manifest against the supported release, 64 jobs,
+every push to a pull request: `node` over the whole manifest against the supported release (16.5.3,
+`NIGHTLY_NEXTJS_REF`), 64 jobs,
 with no credentials, so a pull request from a fork runs it too. A newer push to the same pull request
 cancels the run before it; other pull requests' runs, the nightly runs and dispatches are left alone. Its `tests`
 input takes upstream paths, or `all` for everything the manifest allows; `shards` cuts `all` into that
@@ -248,8 +259,8 @@ the whole manifest in two separate runs: the supported release at 17:23 UTC (02:
 published `next@canary` at 18:23 UTC (03:23 JST). Each run builds and serves the applications under
 Node.js 24 and under Node.js 26, so it has 256 jobs, the most a matrix holds. A dispatch picks either
 or both with `node` (24 unless it says otherwise), and a pull request's run takes 24. The harness itself
-runs on Node.js 24.22.3 either way, since Next.js's `run-tests.js` does not load on 26. Under 26, the
-deploy and cleanup hooks put Node.js 26.13.1 first on their own `PATH` (`ADAPTER_TEST_NODE_DIR`), so the
+runs on Node.js 24.24.0 either way, since Next.js's `run-tests.js` does not load on 26. Under 26, the
+deploy and cleanup hooks put Node.js 26.15.1 first on their own `PATH` (`ADAPTER_TEST_NODE_DIR`), so the
 application's install, its build and the server that serves it all run on it. The job summary and the
 report name each lane: `node, Node.js 26`. The canary run reads npm's
 dist-tag once and resolves that version's Git tag to a commit SHA, which every shard checks out. Its
@@ -378,11 +389,13 @@ Beyond that, these limits are worth knowing before reading a failure as this ada
   deploy hook selects that loader for those suites, by the test file `run-tests.js` names in
   `JEST_SUITE_NAME`, and adds the transformation flag only on runtimes that support it. Node 26
   uses its built-in type stripping. Run outside `run-tests.js`, these suites fail as they would anywhere.
-- **`non-ascii-cache-item-name` is built with `VERCEL=1`.** Its fixture leaves its cache to the
-  deployment only where `VERCEL` is set at build, and otherwise configures a handler that keeps
-  nothing, while the case it runs when deployed expects its values to stay cached. The deploy hook sets
-  it for that suite's build alone, by `JEST_SUITE_NAME`, so that the case tests the deployment's cache,
-  as it does on Vercel. The deployment itself is not given it.
+- **`non-ascii-cache-item-name` and `use-cache-streaming-revalidation` are built with `VERCEL=1`.**
+  Each fixture leaves its cache to the deployment only where `VERCEL` is set at build. Otherwise the
+  first configures a handler that keeps nothing, and the second a `remote` handler that keeps its
+  entries in the memory of one process, while the cases they run when deployed expect values to stay
+  cached across requests — on a host, across isolates. The deploy hook sets it for those suites' builds
+  alone, by `JEST_SUITE_NAME`, so that the cases test the deployment's cache, as they do on Vercel. The
+  deployment itself is not given it.
 - **No runtime logs.** The API serves a built deployment's build log, and an uploaded deployment has
   none, so what the logs hook shows is the build and the deployment. A suite that asserts on server
   output may fail for want of it.

@@ -32,4 +32,11 @@ export {
 export { MAX_SOURCE_BYTES, sourceSizeLimit } from './limit.ts';
 export { isLocalAddress, normalizeImageHostname } from './local-address.ts';
 export { negotiateImageFormat } from './negotiate.ts';
+export {
+  imageOptimizerNames,
+  isImageOptimizerName,
+  isImageOptimizerPath,
+  type OptimizerNamed,
+  type OptimizerPaths,
+} from './optimizer-path.ts';
 export { type ImageRequestParams, type ImageRequestResult, parseImageRequest } from './params.ts';

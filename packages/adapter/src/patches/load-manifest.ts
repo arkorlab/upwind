@@ -2,12 +2,13 @@ import { type Patch, Rewrite } from './types.ts';
 
 /**
  * `load-manifest.external.js` evaluates a client reference manifest — a script — with `node:vm`,
- * in a context holding `process.env.NEXT_DEPLOYMENT_ID`. workerd has no `vm`. The adapter runs
- * that same evaluation at build time and ships the resulting context as JSON next to the script's
- * name (see `manifests.ts`); the loader reads the JSON and assigns it into its context object
- * instead. A manifest the build did not ship still fails the read, which the `handleMissing`
- * branch turns into what Next.js makes of a missing manifest: `{}` before 16.4, and `undefined`
- * from it.
+ * handing it `process.env.NEXT_DEPLOYMENT_ID`. workerd has no `vm`. The adapter runs that same
+ * evaluation at build time and ships what it returns as JSON next to the script's name (see
+ * `manifests.ts`); the loader reads the JSON instead. Before 16.5 that is the whole context the
+ * script ran in, which the loader assigns into its own context object; from 16.5 it is the object
+ * the script took for `globalThis`, which the loader takes as that object. A manifest the build did
+ * not ship still fails the read, which the `handleMissing` branch turns into what Next.js makes of
+ * a missing manifest: `{}` before 16.4, and `undefined` from it.
  */
 
 const NAME = 'load-manifest';
@@ -42,13 +43,23 @@ const LEFTOVERS = [
   'node:vm',
 ];
 
+/**
+ * Whether this `load-manifest.external.js` evaluates a manifest the 16.5 way, with
+ * `compileFunction`. The one test both for the rewrite below and for how the build evaluates the
+ * manifests it ships (`manifestEvaluationOf` in `manifests.ts`), so that the two cannot disagree
+ * about a given Next.js.
+ */
+export function evaluatesInFunction(source: string): boolean {
+  return source.includes(COMPILE_RUN);
+}
+
 export const loadManifestPatch: Patch = {
   name: NAME,
   target: TARGET,
   // One file of Next.js's own, and no copy of it anywhere else.
   reaches: ['module'],
   apply(source, file) {
-    const compiled = source.includes(COMPILE_RUN);
+    const compiled = evaluatesInFunction(source);
     const result = new Rewrite(NAME, file, source)
       .replace(
         EVAL_READ,
@@ -59,7 +70,7 @@ export const loadManifestPatch: Patch = {
       .replace(
         compiled ? COMPILE_RUN : EVAL_RUN,
         compiled
-          ? 'manifestGlobal = JSON.parse(content); delete manifestGlobal.process;'
+          ? 'manifestGlobal = JSON.parse(content);'
           : 'Object.assign(contextObject, JSON.parse(content));',
         1,
         'the manifest evaluation',

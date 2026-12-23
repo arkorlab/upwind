@@ -16,6 +16,7 @@ import { createId, isId } from '@stayingupwind/core/util';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { type BlobStore, contentTypeFor } from './blobs.ts';
+import { carriedBypassFor } from './bypass-for.ts';
 import type { EdgeEntry } from './edge.ts';
 import { exists } from './fs.ts';
 import type { EntryModule } from './function.ts';
@@ -63,11 +64,17 @@ type Loosened<T, K extends PropertyKey> = T extends unknown
  */
 export type BuildContext = Omit<NextBuildContext, 'outputs' | 'routing'> & {
   readonly routing: Loosened<NextBuildContext['routing'], 'middlewareMatchers'>;
-  readonly outputs: Omit<NextBuildContext['outputs'], 'appRoutes' | 'prerenders'> & {
+  readonly outputs: Omit<NextBuildContext['outputs'], 'appRoutes' | 'prerenders' | 'middleware'> & {
+    readonly middleware?: MiddlewareOutput;
     readonly appRoutes: (AdapterOutput['APP_ROUTE'] | GoRouteOutput)[];
     readonly prerenders: Loosened<NextBuildContext['outputs']['prerenders'][number], 'route'>[];
   };
 };
+
+/** Next.js 16.5 exposes a native Go Proxy through the existing middleware output slot. */
+export type MiddlewareOutput =
+  | AdapterOutput['MIDDLEWARE']
+  | (Omit<AdapterOutput['MIDDLEWARE'], 'runtime'> & { runtime: 'go' });
 
 const RSC_SUFFIX = '.rsc';
 
@@ -186,6 +193,7 @@ export function edgeEntryOf(
     );
   }
   const files = [...new Set(Object.values(output.assets).filter((file) => file.endsWith('.js')))];
+  const wasmAssets = Object.entries(output.wasmAssets ?? {});
   // The entry chunk carries the runtime that runs the others; Next.js lists it among the files,
   // and a build that stops doing so would register nothing at all.
   if (!files.includes(edgeRuntime.modulePath)) {
@@ -196,12 +204,7 @@ export function edgeEntryOf(
     entryKey: edgeRuntime.entryKey,
     handlerExport: edgeRuntime.handlerExport,
     files,
-    wasm: Object.entries(output.wasmAssets ?? {}).map(([global, filePath]) => {
-      return {
-        global,
-        filePath,
-      };
-    }),
+    wasm: wasmAssets.map(([global, filePath]) => ({ global, filePath })),
     inlineAssets: Object.entries(output.assets)
       .filter(([, filePath]) => !CHUNK_FILE.test(filePath))
       .map(([name, filePath]) => ({ name, filePath })),
@@ -238,6 +241,7 @@ export interface RouteCode {
 export function collectEntrypoints(
   outputs: BuildContext['outputs'],
   goModules?: ReadonlyMap<string, GoRouteModule>,
+  rustSourcePages?: ReadonlySet<string>,
 ): {
   entrypoints: Entrypoint[];
   sourcePages: SourcePage[];
@@ -270,16 +274,17 @@ export function collectEntrypoints(
   ];
   for (const buildOutput of all) {
     const output = workerRouteOutput(buildOutput, goModules);
-    if (output.pathname.endsWith(RSC_SUFFIX)) {
-      continue;
-    }
+    if (output.pathname.endsWith(RSC_SUFFIX)) continue;
     const id = entryIdOf(output);
-    const edge = output.runtime === 'edge';
+    const kind = entrypointKind(output);
     entrypoints.push({
       id,
-      kind: entrypointKind(output),
+      kind,
       pathname: id,
       ...(output.runtime !== 'nodejs' && { runtime: output.runtime }),
+      ...(kind === 'app-route' &&
+        output.runtime === 'nodejs' &&
+        rustSourcePages?.has(output.sourcePage) === true && { sourceLanguage: 'rust' }),
     });
     // An id is one module, so the first output to name it is the one that says where it came
     // from. An empty source page is not recorded at all: the bundle holds a path or nothing, and
@@ -288,14 +293,14 @@ export function collectEntrypoints(
       sourcePages.set(id, { id, sourcePage: output.sourcePage });
     }
     const own = routes.get(id) ?? {
-      kind: entrypointKind(output),
+      kind,
       chunks: new Set<string>(),
       wasm: new Set<string>(),
       assets: {},
     };
     routes.set(id, own);
     Object.assign(own.assets, output.assets);
-    if (edge) {
+    if (output.runtime === 'edge') {
       edgeEntries.set(id, edgeEntryOf(output, id));
       continue;
     }
@@ -391,6 +396,7 @@ function routeOf(
 
 /** What the bundle records about a prerender, apart from its blobs. */
 function prerenderFields(output: PrerenderOutput, route: string): Prerender {
+  const bypassFor = carriedBypassFor(output.config.bypassFor);
   return {
     id: output.id,
     pathname: output.pathname,
@@ -419,7 +425,7 @@ function prerenderFields(output: PrerenderOutput, route: string): Prerender {
     ...(output.pprChain !== undefined && { pprChain: output.pprChain }),
     ...(output.config.allowQuery !== undefined && { allowQuery: output.config.allowQuery }),
     ...(output.config.allowHeader !== undefined && { allowHeader: output.config.allowHeader }),
-    ...(output.config.bypassFor !== undefined && { bypassFor: output.config.bypassFor }),
+    ...(bypassFor !== undefined && { bypassFor }),
     ...(output.parentFallbackMode !== undefined && {
       parentFallbackMode: output.parentFallbackMode,
     }),
@@ -717,7 +723,7 @@ export function aliasPathname(pathname: string, basePath: string): string | unde
   return pathname === `${basePath}/index` ? basePath || '/' : undefined;
 }
 
-export function middlewareMatchers(middleware: AdapterOutput['MIDDLEWARE'] | undefined): Route[] {
+export function middlewareMatchers(middleware: MiddlewareOutput | undefined): Route[] {
   return (middleware?.config.matchers ?? []).map((matcher) => {
     return {
       source: matcher.source,
@@ -740,7 +746,7 @@ export function middlewareMatchers(middleware: AdapterOutput['MIDDLEWARE'] | und
  */
 export function bundleRouting(
   routing: BuildContext['routing'],
-  middleware: AdapterOutput['MIDDLEWARE'] | undefined,
+  middleware: MiddlewareOutput | undefined,
 ): Omit<BuildContext['routing'], 'middlewareMatchers'> & { middlewareMatchers: Route[] } {
   return {
     ...routing,
@@ -786,8 +792,6 @@ export function orDefault<T>(value: T | undefined, fallback: T): T {
  * template and export the same Web handler; only where the code lives differs, which is what
  * `runtime` says and what decides which of a Function's two bundles carries it.
  */
-export function middlewareOutput(
-  outputs: BuildContext['outputs'],
-): AdapterOutput['MIDDLEWARE'] | undefined {
+export function middlewareOutput(outputs: BuildContext['outputs']): MiddlewareOutput | undefined {
   return outputs.middleware;
 }

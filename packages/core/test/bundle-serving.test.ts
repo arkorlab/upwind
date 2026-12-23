@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import { seedRouteFor } from '../../host/src/bundle/cache-seed.ts';
+import { documentPrerenders } from '../src/bundle/documents.ts';
 import { shippedFileHeadersOf } from '../src/bundle/file-headers.ts';
 import { nativeBuildPatterns } from '../src/bundle/pattern-matcher.ts';
-import type { DeploymentBundle, Prerender, Route, RouterReferences } from '../src/bundle/schema.ts';
+import {
+  type DeploymentBundle,
+  deploymentBundleSchema,
+  type Prerender,
+  type Route,
+  type RouterReferences,
+} from '../src/bundle/schema.ts';
 import { prefetchSegments, routePagesData, routePayloads } from '../src/bundle/segments.ts';
 import {
   cacheablePrerenders,
   completePrerenders,
-  documentPrerenders,
   dynamicRouting,
   edgeServablePrerenders,
   edgeServedRewrites,
@@ -70,6 +76,63 @@ function servedPast(rule: Route): string[] {
 }
 
 describe('edgeServablePrerenders', () => {
+  it('serves resumable HTML while its empty RSC payload and empty pages need request-time rendering', () => {
+    const fixture = fixtureBundle();
+    const bundle = deploymentBundleSchema.parse({
+      ...fixture,
+      prerenders: fixture.prerenders.map((prerender) => {
+        return prerender.id === '/index.rsc' || prerender.id === '/stream'
+          ? { ...prerender, response: 'empty', compute: 'dynamic' }
+          : prerender;
+      }),
+    });
+
+    expect(ids(edgeServablePrerenders(bundle))).toContain('/');
+    expect(ids(completePrerenders(bundle))).not.toContain('/');
+    expect(routePayloads(bundle, { complete: true })).toStrictEqual([]);
+
+    const seeds = ids(cacheablePrerenders(bundle));
+
+    expect(seeds).toContain('/');
+    expect(seeds).not.toContain('/index.rsc');
+    expect(seeds).not.toContain('/stream');
+  });
+
+  it('requires request-time rendering for a dynamic output even if a build includes a body', async () => {
+    const prerender = { ...rootPrerender(), compute: 'dynamic' as const };
+    const seed = seedRouteFor(fixtureBundle(), prerender, {
+      scopeId: 'dpl_dynamic',
+      generatedAt: 1_800_000_000_000,
+    });
+
+    await expect(seed).resolves.toBeUndefined();
+  });
+
+  // What 16.4 called `empty`/`blocking`: a postponed shell with nothing in it, which 16.5 calls
+  // `empty`/`dynamic` (`getPprAppPageClassification`).
+  it('neither resumes nor serves whole a page or a shell Next.js 16.5 classifies empty and dynamic', () => {
+    const fixture = fixtureBundle();
+    const bundle = deploymentBundleSchema.parse({
+      ...fixture,
+      prerenders: fixture.prerenders.map((prerender) => {
+        if (prerender.id === '/') {
+          return { ...prerender, response: 'empty', compute: 'dynamic' };
+        }
+        return prerender.id === '/items/[id]'
+          ? { ...prerender, routeType: 'shell', response: 'empty', compute: 'dynamic' }
+          : prerender;
+      }),
+    });
+    const served = ids(edgeServablePrerenders(bundle, { complete: true }));
+    const seeds = ids(cacheablePrerenders(bundle));
+
+    expect(served).toContain('/static');
+    expect(served).not.toContain('/');
+    expect(served).not.toContain('/items/[id]');
+    expect(seeds).not.toContain('/');
+    expect(seeds).not.toContain('/items/[id]');
+  });
+
   it('serves the pages with a shell and the state that resumes it, and the reachable class shell', () => {
     expect(edgeServablePrerenders(fixtureBundle()).map((prerender) => prerender.id)).toStrictEqual([
       '/',
@@ -809,6 +872,34 @@ describe('routePayloads', () => {
 
     expect(isDocument(document)).toBe(true);
     expect(isDocument(flight)).toBe(false);
+  });
+
+  // Next.js 16.5 classifies a page's Flight payload as it classifies the page, and leaves out the
+  // payload's bytes where they are not whole (`getRscPrerenderClassification`).
+  it('reads no Flight payload Next.js 16.5 classifies empty and dynamic as a document', () => {
+    const dynamic = { response: 'empty', compute: 'dynamic', body: undefined } as const;
+    const fallback = payloadTwin('/items/[id]', { groupId: 2, routeType: 'fallback', ...dynamic });
+    const page = payloadTwin('/stream', { groupId: 4, routeType: 'page', ...dynamic });
+    // A payload whose bytes the build wrote all the same is told apart by their media type.
+    const written = payloadTwin('/static', {
+      routeType: 'page',
+      response: 'empty',
+      compute: 'dynamic',
+    });
+    const bundle = fixtureBundle();
+    const prerenders = [...bundle.prerenders, fallback, page, written];
+    const isDocument = documentPrerenders(prerenders, bundle.entrypoints);
+
+    expect([fallback, page, written].filter((prerender) => isDocument(prerender))).toStrictEqual(
+      [],
+    );
+    expect(ids(prerenders.filter((prerender) => isDocument(prerender)))).toStrictEqual([
+      '/',
+      '/items/[id]',
+      '/static',
+      '/stream',
+      '/_global-error',
+    ]);
   });
 
   it('answers for a page the build finished, from the twin it wrote beside the document', () => {

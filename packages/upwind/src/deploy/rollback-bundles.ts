@@ -2,6 +2,7 @@ import { type DeploymentBundle, deploymentBundleSchema } from '@stayingupwind/co
 import { DeployRefusalError } from '@stayingupwind/deploy/deploy';
 import { bundleObjectKey } from '@stayingupwind/host/storage';
 
+import { functionScriptName } from './names.ts';
 import type { RemoteTarget } from './target.ts';
 
 /** A deployment's bundle as the bucket keeps it, and the bytes it was kept as. */
@@ -51,5 +52,20 @@ export function refuseUnboundGates(bundle: DeploymentBundle): void {
       'the kept build declares route gates, which `upwind rollback` does not bind yet; deploy it with a host that binds those gates',
       { code: 'bundle_invalid' },
     );
+  }
+}
+
+/** A conditional Go Proxy's private guest is kept off the public routing pointer. */
+export function refuseMissingGoProxy(
+  bundle: DeploymentBundle,
+  project: string,
+  scripts: readonly string[],
+): void {
+  if (bundle.functions.goProxy === undefined) return;
+  const guest = functionScriptName(project, bundle.deploymentId, 'go-proxy');
+  if (!scripts.includes(guest)) {
+    throw new DeployRefusalError(`the Go Proxy guest ${guest} is no longer on the account`, {
+      code: 'bundle_invalid',
+    });
   }
 }

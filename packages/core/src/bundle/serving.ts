@@ -1,12 +1,9 @@
 import type { DynamicRoute, HeaderRule, ReservedRoute } from '../manifest/schema.ts';
 import { mayHoldForDocument } from '../request/conditions.ts';
-import {
-  BEHAVIORAL_RESPONSE_HEADERS,
-  CONTENT_DISPOSITION_HEADER,
-  RSC_CONTENT_TYPE,
-} from '../request/constants.ts';
+import { BEHAVIORAL_RESPONSE_HEADERS, CONTENT_DISPOSITION_HEADER } from '../request/constants.ts';
 import { filterShellResponseHeaders, rendersInline } from '../request/headers.ts';
 import { isInternalPage, nextNamespaceRoutes } from './base-path.ts';
+import { DOCUMENT_KINDS, documentPrerenders } from './documents.ts';
 import { filesystemPagesOf } from './filesystem-pages.ts';
 import { type DynamicRouting, isSplitBundle, withFunctions } from './functions.ts';
 import { withGates } from './gates.ts';
@@ -15,7 +12,7 @@ import { pageRoutes } from './page-routes.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
 import { queryDependent } from './query.ts';
 import { headerPhases, headersSetAt, isConditional, phasedHeaderRoutes } from './rule-headers.ts';
-import type { DeploymentBundle, Entrypoint, Prerender, Route } from './schema.ts';
+import type { DeploymentBundle, Prerender, Route } from './schema.ts';
 import { edgeServedRewrites } from './served-rewrites.ts';
 import { terminalShellsOf } from './shared-shell.ts';
 import { isTemplate, keepsTrailingSlash, requestedPathname, routerSpellings } from './spelling.ts';
@@ -38,8 +35,6 @@ export type ServingBundle = Omit<
 >;
 
 const HTTP_OK = 200;
-/** The entrypoint kinds whose code renders a document, rather than answering with a response. */
-const DOCUMENT_KINDS: ReadonlySet<string> = new Set(['app-page', 'pages']);
 
 // An internal literal path, optionally ending in the first positional capture. A capture
 // used here is checked again on the request: an absent or encoded segment can land elsewhere.
@@ -54,80 +49,6 @@ function dispatchDestination(rule: Route): string | undefined {
     DISPATCH_DESTINATION.test(destination)
     ? destination
     : undefined;
-}
-
-/**
- * The primary output of each prerender group, by the id of every output in that group — so an
- * output beside a document can be asked which document it travels with (`prefetchSegments`), and
- * the document itself answers with itself.
- *
- * Next.js writes a group as one document and the RSC, segment and `_next/data` outputs beside it,
- * and every one of those is the document's own pathname with something added — `.rsc`,
- * `.segments/…`, or the `_next/data/<buildId>` form a Pages Router page's props take. So the
- * document is the shortest pathname in its group, and this is a fact about the group rather than
- * about any spelling: a route whose own last segment happens to read like a suffix is still the
- * shortest thing in its own group.
- *
- * Next.js versions before 16.3 leave the outputs unclassified. Their group still identifies the
- * document and the data that travels with it.
- */
-export function primaryPrerenders(
-  prerenders: readonly Prerender[],
-): ReadonlyMap<string, Prerender> {
-  const groupOf = (prerender: Prerender): string =>
-    `${prerender.route}\u{0}${String(prerender.groupId)}`;
-  const primary = new Map<string, Prerender>();
-  for (const prerender of prerenders) {
-    const group = groupOf(prerender);
-    const held = primary.get(group);
-    const shorter =
-      held === undefined ||
-      prerender.pathname.length < held.pathname.length ||
-      (prerender.pathname.length === held.pathname.length && prerender.pathname < held.pathname);
-    if (shorter) {
-      primary.set(group, prerender);
-    }
-  }
-  const byId = new Map<string, Prerender>();
-  for (const prerender of prerenders) {
-    const held = primary.get(groupOf(prerender));
-    if (held !== undefined) {
-      byId.set(prerender.id, held);
-    }
-  }
-  return byId;
-}
-
-function primaryPrerenderIds(prerenders: readonly Prerender[]): ReadonlySet<string> {
-  return new Set([...primaryPrerenders(prerenders).values()].map((prerender) => prerender.id));
-}
-
-/**
- * Is this output a document the build rendered, rather than a route handler's response or one of
- * the outputs that travel beside a document?
- *
- * For unclassified outputs, the entrypoint kind identifies routes that render documents, and the
- * primary output of each such group is its document.
- *
- * Next.js 16.5 also classifies a page's whole Flight payload, which can be complete and static.
- * Its blob records the Flight media type, even when the HTML page itself has a .rsc suffix.
- * A blocking output can lack a blob, in which case its group identifies the primary.
- */
-export function documentPrerenders(
-  prerenders: readonly Prerender[],
-  entrypoints: readonly Entrypoint[],
-): (prerender: Prerender) => boolean {
-  const kinds = new Map(entrypoints.map((entry) => [entry.pathname, entry.kind]));
-  const primaries = primaryPrerenderIds(prerenders);
-  return (prerender) => {
-    if (prerender.routeType !== undefined) {
-      if (prerender.routeType === 'route') return false;
-      if (prerender.body === undefined) return primaries.has(prerender.id);
-      const [mediaType] = prerender.body.contentType.split(';', 1);
-      return mediaType?.trim().toLowerCase() !== RSC_CONTENT_TYPE;
-    }
-    return DOCUMENT_KINDS.has(kinds.get(prerender.route) ?? '') && primaries.has(prerender.id);
-  };
 }
 
 /**

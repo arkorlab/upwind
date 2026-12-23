@@ -26,6 +26,15 @@ export const NEXT_RESUME_STATE_LENGTH_HEADER = 'x-next-resume-state-length';
 export const NEXT_DID_POSTPONE_HEADER = 'x-nextjs-postponed';
 export const NEXT_IS_PRERENDER_HEADER = 'x-nextjs-prerender';
 /**
+ * Next.js 16.5's mark on a document whose prelude went out without its metadata (`0`): a shell
+ * rendered while the metadata was dynamic, or the shell Cache Components recovers an error with
+ * (`server/app-render/app-render.ts`). It tells the platform that a visitor needing a complete
+ * head should not be answered with that shell. Only a document says it: Next.js takes it off a
+ * page's Flight payload and segments (`getRscHeaders`, `build/adapter/build-complete.ts`), and off
+ * an RSC answer from an entry the document's render shares (`build/templates/app-page-runtime.ts`).
+ */
+export const NEXT_PRELUDE_METADATA_HEADER = 'x-next-prelude-metadata';
+/**
  * Marks a Pages Router data request for the middleware and the page. A client cannot send it, since
  * it is one of the headers stripped below, so whoever routes the request sets it from the path.
  */
@@ -125,16 +134,54 @@ export const HOP_BY_HOP_HEADERS: readonly string[] = [
   'proxy-connection',
   'expect',
 ];
+/** What Next.js names the tags a response carries (`NEXT_CACHE_TAGS_HEADER`, `lib/constants.ts`). */
+const NEXT_CACHE_TAGS_HEADER = 'x-next-cache-tags';
+/**
+ * The `x-next-` headers Next.js 16.2 to 16.5 writes and reads (`lib/constants.ts`; `INTERNAL_HEADERS`,
+ * `server/lib/server-ipc/utils.ts`; `server/lib/native-headers.ts`), each the platform's or the
+ * server's own: the tags a regeneration was asked for and the token that vouches for them, the tags
+ * a response carries, the length of a resume's state, the mark of a prelude without its metadata.
+ * Taken off by name, with `x-next-internal-` (`INTERNAL_REQUEST_HEADER_PREFIXES`), which Next.js
+ * strips by prefix before a native route sees a request. Any other `x-next-` header is an
+ * application's own, which `next start` hands its handlers as the client sent it.
+ */
+export const NEXT_INTERNAL_REQUEST_HEADERS: readonly string[] = [
+  NEXT_CACHE_TAGS_HEADER,
+  'x-next-prelude-metadata',
+  NEXT_RESUME_STATE_LENGTH_HEADER,
+  'x-next-revalidate-tag-token',
+  'x-next-revalidated-tags',
+];
+/**
+ * Request headers a client may not send, taken off before an application sees the request.
+ *
+ * Not `x-action-forwarded`. Next.js marks a Server Action it forwards to the Function that holds it
+ * with that header and sends it to its own public origin (`createForwardedActionResponse`,
+ * `server/app-render/action-handler.ts`), through this boundary and the middleware again. Taken
+ * off, the receiving handler forwards it once more, in a loop where a rewrite sends it back, and
+ * renders the page into an answer the client does not apply. Next.js takes the header from any
+ * client (`INTERNAL_HEADERS`, `server/lib/server-ipc/utils.ts`, does not name it), and all one
+ * gains by sending it is that its own action request is neither forwarded nor answered with the
+ * page.
+ *
+ * Next.js's on-demand revalidation headers by name (`PRERENDER_REVALIDATE_HEADER`,
+ * `PRERENDER_REVALIDATE_ONLY_GENERATED_HEADER`, `lib/constants.ts`), which ask it to regenerate a
+ * page (`checkIsOnDemandRevalidate`) — the platform's to ask, not a client's. Next.js reads no other
+ * `x-prerender-` request header, so an application's own header that only begins so is handed on.
+ *
+ * Next.js's own `x-next-` headers by name (`NEXT_INTERNAL_REQUEST_HEADERS`), as with `x-prerender-`.
+ */
 export const INTERNAL_REQUEST_HEADERS: readonly string[] = [
   NEXT_RESUME_HEADER,
-  NEXT_RESUME_STATE_LENGTH_HEADER,
   NEXT_DATA_HEADER,
   'x-invocation-id',
-  'x-action-forwarded',
   'x-matched-path',
   'x-now-route-matches',
+  'x-prerender-revalidate',
+  'x-prerender-revalidate-if-generated',
   'x-real-ip',
   'host',
+  ...NEXT_INTERNAL_REQUEST_HEADERS,
 ];
 const NEXTJS_HEADER_PREFIX = 'x-nextjs-';
 const CLOUDFLARE_HEADER_PREFIX = 'cf-';
@@ -152,9 +199,8 @@ export const PLATFORM_HEADER_PREFIX = 'x-arkor-';
 export const MIDDLEWARE_PREFETCH_HEADER = 'x-middleware-prefetch';
 export const INTERNAL_REQUEST_HEADER_PREFIXES: readonly string[] = [
   'x-middleware-',
-  'x-prerender-',
   NEXTJS_HEADER_PREFIX,
-  'x-next-',
+  'x-next-internal-',
   'x-invoke-',
   CLOUDFLARE_HEADER_PREFIX,
   'x-forwarded-',
@@ -232,6 +278,9 @@ export const SHELL_RESPONSE_HEADER_ALLOWLIST: readonly string[] = [
   // Says a document may be prerendered from another origin of the site: without it, a browser
   // cancels a speculation rule's cross-origin prerender, which is served the shell like any other.
   'supports-loading-mode',
+  // A document's alone, and taken off what is served of a page beside it (`PAGE_ENTITY_HEADERS` at
+  // the edge, `outputHeaders` in the runtime), as Next.js takes it off.
+  NEXT_PRELUDE_METADATA_HEADER,
 ];
 
 /**
@@ -254,7 +303,7 @@ export const STORED_RESPONSE_HEADER_DENYLIST: readonly string[] = [
   CONTENT_LENGTH_HEADER,
   'content-encoding',
   ...HOP_BY_HOP_HEADERS,
-  'x-next-cache-tags',
+  NEXT_CACHE_TAGS_HEADER,
 ];
 /** Next.js's, Cloudflare's, the router's and the platform's own: none of them the application's. */
 export const STORED_RESPONSE_HEADER_DENY_PREFIXES: readonly string[] = [
@@ -313,7 +362,7 @@ export const PASSTHROUGH_RESPONSE_HEADER_DENYLIST: readonly string[] = [
   ...HOP_BY_HOP_HEADERS,
   CONTENT_LENGTH_HEADER,
   ...SHARED_CACHE_CONTROL_HEADERS,
-  'x-next-cache-tags',
+  NEXT_CACHE_TAGS_HEADER,
   'x-middleware-set-cookie',
 ];
 

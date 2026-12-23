@@ -253,4 +253,85 @@ describe("a middleware's own answer", () => {
 
     await expect(handle(original)).resolves.toBe(original);
   });
+
+  /**
+   * Next.js collects the header rules of `next.config` before it runs the middleware, and an answer
+   * the middleware gives itself goes out with them (`docs-router-contract`, "terminates a direct
+   * Proxy response before beforeFiles and filesystem routes"); `@next/routing` hands back nothing it
+   * collected with such an answer.
+   */
+  it('goes out under the header rules ahead of the middleware, its own headers over theirs', async () => {
+    vi.mocked(getStore).mockReturnValue(
+      deployment([
+        {
+          sourceRegex: '^(?:/(.*))$',
+          headers: {
+            'x-contract-phase': 'config-headers',
+            'x-collision': 'configured',
+            'set-cookie': 'configured=1; Path=/',
+          },
+        },
+      ]),
+    );
+    const body = new ReadableStream<Uint8Array>();
+    const original = new Response(body, {
+      status: 202,
+      headers: { 'x-contract-proxy': 'ran', 'x-collision': 'middleware' },
+    });
+    original.headers.append('set-cookie', 'own=1; Path=/');
+
+    const response = await handle(original);
+
+    expect(response.status).toBe(202);
+    expect(response.body).toBe(body);
+    expect(response.headers.get('x-contract-phase')).toBe('config-headers');
+    expect(response.headers.get('x-contract-proxy')).toBe('ran');
+    expect(response.headers.get('x-collision')).toBe('middleware');
+    expect(response.headers.getSetCookie()).toStrictEqual([
+      'configured=1; Path=/',
+      'own=1; Path=/',
+    ]);
+    expect(invokeNodeHandler).not.toHaveBeenCalled();
+
+    await response.body?.cancel();
+  });
+
+  it('judges those rules on the request before its answer is applied to it', async () => {
+    vi.mocked(getStore).mockReturnValue(
+      deployment([
+        {
+          sourceRegex: '^/test-location-header$',
+          has: [{ type: 'header', key: 'x-flag', value: 'before' }],
+          missing: [{ type: 'header', key: 'x-answered' }],
+          headers: { 'x-conditioned': 'present' },
+        },
+      ]),
+    );
+    const original = Response.json(
+      { denied: true },
+      {
+        status: 401,
+        headers: {
+          'x-answered': 'by-middleware',
+          'x-middleware-override-headers': 'x-flag',
+          'x-middleware-request-x-flag': 'after',
+        },
+      },
+    );
+
+    const response = await handle(original, { 'x-flag': 'before' });
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get('x-conditioned')).toBe('present');
+    await expect(response.json()).resolves.toStrictEqual({ denied: true });
+  });
+
+  it('is handed on as it is where no rule ahead of the middleware holds', async () => {
+    vi.mocked(getStore).mockReturnValue(
+      deployment([{ sourceRegex: '^/elsewhere$', headers: { 'x-contract-phase': 'elsewhere' } }]),
+    );
+    const original = Response.json({ ok: true }, { status: 202 });
+
+    await expect(handle(original)).resolves.toBe(original);
+  });
 });

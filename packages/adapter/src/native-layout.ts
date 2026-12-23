@@ -85,6 +85,11 @@ export async function nativeFunctionLayout<
     readonly weighOnly: boolean;
   },
 ): Promise<AppFunctions<M>> {
+  if (context.hasGoProxy === true) {
+    throw new AuditError(
+      'Go Proxy requires Worker app Functions. A native Node Container cannot access the private Go Proxy service binding.',
+    );
+  }
   const every = everyFunction(context.ctx.config.basePath, manifest.entrypoints);
   const native = nativeRouteOwners(context.routes, options.loads, every);
   if (manifest.entrypoints.some((entry) => entry.runtime === 'go' && native.has(entry.id))) {

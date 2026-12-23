@@ -59,6 +59,12 @@ const COMMITTED_AT = T0 + 1200;
 const NEXT_VISIT_AT = T0 + 1600;
 /** Long after everything a visit set off is over. */
 const LATER = T0 + 10_000;
+/**
+ * The turns a follow-up's read is given to claim its slot once its timer fires: more than the one it
+ * takes, so a claim moved a turn or two later still passes, and few enough that one never made
+ * fails at once.
+ */
+const CLAIM_TURNS = 8;
 const SUFFIX = '<script>resumed()</script></body></html>';
 const OUTCOME_HEADER = 'x-arkor-cache-outcome';
 const REGENERATE_HEADER = 'x-arkor-regenerate';
@@ -300,6 +306,26 @@ async function fixture(options: FixtureOptions = {}) {
 /** What each resume was told of a regeneration asked beside it. */
 function regenerationsAsked(): (string | undefined)[] {
   return startResume.mock.calls.map(([input]) => input.headers?.[REGENERATE_HEADER]);
+}
+
+/**
+ * Yield until a read holds the entry's slot, then run `then` in the turn that finds it held. A slot
+ * found free is given back at once, so the read can still take it; and a read checks its deadline at
+ * least a turn after it claims, so `then` comes before that check. Returning first would not do: the
+ * caller resumes a turn later, after a read that waits a single turn has made its check.
+ */
+async function whenReadHolds(edge: EdgeContext, key: string, then: () => void): Promise<void> {
+  for (let turn = 0; turn < CLAIM_TURNS; turn += 1) {
+    const free = claimBackgroundRecord(edge.runtime, key);
+    if (free === undefined) {
+      then();
+      return;
+    }
+    free();
+    await Promise.resolve();
+  }
+
+  expect.unreachable('the follow-up never claimed its read slot');
 }
 
 describe('a regeneration the edge asked for, followed', () => {
@@ -949,18 +975,12 @@ describe('a regeneration the edge asked for, followed', () => {
 
     await test.visit();
 
-    const queued: (() => void)[] = [];
-    vi.spyOn(globalThis, 'queueMicrotask').mockImplementationOnce((task) => {
-      queued.push(task);
+    vi.advanceTimersByTime(800);
+    await whenReadHolds(test.edge, RECORD_KEY, () => {
+      expect(test.currentRecord).not.toHaveBeenCalled();
+
+      vi.setSystemTime(T0 + 4001);
     });
-
-    await test.until(T0 + 800);
-
-    expect(queued).toHaveLength(1);
-    expect(test.currentRecord).not.toHaveBeenCalled();
-
-    vi.setSystemTime(T0 + 4001);
-    queued[0]!();
     await vi.advanceTimersByTimeAsync(0);
 
     expect(test.currentRecord).not.toHaveBeenCalled();

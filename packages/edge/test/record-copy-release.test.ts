@@ -2,6 +2,7 @@ import { sha256Hex } from '@stayingupwind/core/artifact';
 import {
   decodeGenerationPack,
   encodeGenerationPack,
+  type GenerationPackHeader,
   kvGenerationKey,
   policyFromBuild,
 } from '@stayingupwind/core/cache';
@@ -104,7 +105,11 @@ function present<T>(value: T | undefined): T {
   return value;
 }
 
-async function record(timed = true) {
+type RecordTiming = Partial<
+  Pick<GenerationPackHeader, 'policy' | 'cacheTimestamp' | 'invalidation'>
+>;
+
+async function record(timing: RecordTiming = {}) {
   return encodeGenerationPack(
     {
       schemaVersion: 1,
@@ -119,9 +124,8 @@ async function record(timed = true) {
       pathname: '/',
       cacheTimestamp: NOW,
       producedAt: NOW,
-      policy: policyFromBuild(
-        timed ? { initialRevalidate: 60, initialExpiration: 600 } : { initialRevalidate: false },
-      ),
+      policy: policyFromBuild({ initialRevalidate: 60, initialExpiration: 600 }),
+      ...timing,
       status: 200,
       headers: { 'content-type': 'text/html' },
       tags: [],
@@ -138,8 +142,9 @@ async function record(timed = true) {
 
 const COPY_KEY = { scopeId: 'scope-copy', entryId: 'entry-copy' };
 const CONFIRMED_RECORD_KEY = kvGenerationKey(COPY_KEY.scopeId, COPY_KEY.entryId);
+const UNBOUNDED_TIMING = { policy: policyFromBuild({ initialRevalidate: false }) };
 
-async function retentionFixture(recordKey: string, timed = false) {
+async function retentionFixture(recordKey: string, timing: RecordTiming = UNBOUNDED_TIMING) {
   const { edge: base, cache } = await fixture();
   let now = NOW;
   const confirmRevision = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
@@ -153,7 +158,7 @@ async function retentionFixture(recordKey: string, timed = false) {
     },
     runtime: { ...base.runtime, now: () => now },
   };
-  const bytes = new Uint8Array(await record(timed));
+  const bytes = new Uint8Array(await record(timing));
   const decoded = decodeGenerationPack(bytes);
   if (decoded.kind !== 'ok') throw new Error('invalid fixture');
   const value = { bytes, revision: 3, pack: decoded.pack };
@@ -174,14 +179,76 @@ async function retentionFixture(recordKey: string, timed = false) {
   };
 }
 
+function mockPostWriteConfirmation(
+  held: Awaited<ReturnType<typeof retentionFixture>>,
+  outcome: 'confirmed' | 'unavailable' | 'superseded',
+): void {
+  if (outcome === 'unavailable') {
+    held.confirmRevision.mockRejectedValueOnce(new Error('authority unavailable'));
+  } else {
+    held.confirmRevision.mockResolvedValueOnce(outcome === 'confirmed');
+  }
+}
+
 describe('giving up a record copy after its existing read deadline', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('keeps only confirmed public unbounded records past ordinary expiry', async () => {
-    const held = await retentionFixture(CONFIRMED_RECORD_KEY);
+  it('releases a late cache body after the route discards its speculative read', async () => {
+    const { edge, match } = await fixture();
+    const incoming = Promise.withResolvers<Response | undefined>();
+    const controller = new AbortController();
+    const cancelled = vi.fn();
+    const pull = vi.fn();
+    match.mockReturnValue(incoming.promise);
+    const work = readCopy(edge, 'entry', MAX_AGE_MS, {
+      maximum: BYTES.byteLength,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => {
+      expect(match).toHaveBeenCalledTimes(1);
+    });
+    controller.abort();
+    const body = new ReadableStream<Uint8Array>({ pull, cancel: cancelled }, { highWaterMark: 0 });
+    const hit = copy(body);
+    hit.headers.set('content-length', String(BYTES.byteLength));
+    incoming.resolve(hit);
+    await work;
+
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(pull).not.toHaveBeenCalled();
+  });
+
+  it('retries an unbounded cache hit after routing and leaves genuine misses settled', async () => {
+    const { edge, match } = await fixture();
+    const unknownLength = () => copy(new Response(BYTES).body);
+    match
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(unknownLength())
+      .mockResolvedValueOnce(unknownLength());
+
+    await expect(
+      readCopy(edge, 'entry', MAX_AGE_MS, { maximum: BYTES.byteLength }),
+    ).resolves.toBeUndefined();
+    expect(match).toHaveBeenCalledTimes(1);
+
+    await expect(readCopy(edge, 'entry', MAX_AGE_MS, { maximum: BYTES.byteLength })).resolves.toBe(
+      'read-after-routing',
+    );
+
+    const ordinary = await readCopy(edge, 'entry', MAX_AGE_MS);
+
+    expect(ordinary?.revision).toBe(3);
+    expect(match).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps a confirmed unbounded record for 30 minutes without a generation timestamp', async () => {
+    const held = await retentionFixture(CONFIRMED_RECORD_KEY, {
+      ...UNBOUNDED_TIMING,
+      cacheTimestamp: null,
+    });
     try {
       await held.keep();
 
@@ -202,6 +269,89 @@ describe('giving up a record copy after its existing read deadline', () => {
       await held.clear();
     }
   });
+
+  it.each([
+    ['revalidation', { initialRevalidate: 600, initialExpiration: 3600 }],
+    ['expiration', { initialRevalidate: false, initialExpiration: 600 }],
+    ['finite revalidation alone', { initialRevalidate: 600 }],
+  ] as const)('caps a confirmed copy at %s for the original generation', async (_reason, input) => {
+    const held = await retentionFixture(CONFIRMED_RECORD_KEY, { policy: policyFromBuild(input) });
+    try {
+      held.advance(60_000);
+      await held.keep();
+
+      held.advance(8 * 60_000);
+      await held.keep();
+
+      expect(held.confirmRevision).toHaveBeenCalledTimes(2);
+      expect(held.put).toHaveBeenCalledTimes(1);
+      await expect(held.read()).resolves.toMatchObject({ confirmedUntil: NOW + 600_000 });
+      await expect(held.read({ ...held.edge, privateDelivery: true })).resolves.toBeUndefined();
+      await expect(
+        held.read({ ...held.edge, cacheApiRetention: undefined }),
+      ).resolves.toBeUndefined();
+
+      held.advance(60_000);
+
+      await expect(held.read()).resolves.toBeUndefined();
+    } finally {
+      await held.clear();
+    }
+  });
+
+  it.each([
+    ['unknown policy', { policy: policyFromBuild({}) }],
+    ['a missing generation timestamp', { cacheTimestamp: null }],
+    ['a stale record', { cacheTimestamp: NOW - 61_000 }],
+    ['an invalidated record', { invalidation: { revision: 3, staleAt: NOW } }],
+    ['a deadline at ordinary expiry', { policy: policyFromBuild({ initialRevalidate: 1 }) }],
+  ] as const)('leaves %s on the ordinary lifetime', async (_reason, timing) => {
+    const held = await retentionFixture(CONFIRMED_RECORD_KEY, timing);
+    try {
+      await held.keep();
+
+      expect(held.confirmRevision).not.toHaveBeenCalled();
+      expect(held.put.mock.calls[0]?.[1].headers.has('cache-tag')).toBe(false);
+
+      held.advance(MAX_AGE_MS);
+
+      await expect(held.read()).resolves.toBeUndefined();
+    } finally {
+      await held.clear();
+    }
+  });
+
+  it.each(['confirmed', 'unavailable', 'superseded'] as const)(
+    'honors a %s post-write check when confirmation used up the extension',
+    async (outcome) => {
+      const held = await retentionFixture(CONFIRMED_RECORD_KEY, {});
+      try {
+        held.advance(58_500);
+        held.confirmRevision.mockImplementationOnce(() => {
+          held.advance(600);
+          return Promise.resolve(true);
+        });
+        mockPostWriteConfirmation(held, outcome);
+        await held.keep();
+
+        const headers = held.put.mock.calls[0]?.[1].headers;
+
+        expect(headers?.get('cache-control')).toBe('max-age=1');
+        expect(headers?.has('cache-tag')).toBe(false);
+        expect(held.confirmRevision).toHaveBeenCalledTimes(2);
+
+        held.advance(MAX_AGE_MS - 1);
+
+        expect((await held.read()) !== undefined).toBe(outcome !== 'superseded');
+
+        held.advance(1);
+
+        await expect(held.read()).resolves.toBeUndefined();
+      } finally {
+        await held.clear();
+      }
+    },
+  );
 
   it('preserves a confirmed HTML copy when a Flight visit cannot reuse it', async () => {
     const held = await retentionFixture(CONFIRMED_RECORD_KEY);
@@ -251,10 +401,10 @@ describe('giving up a record copy after its existing read deadline', () => {
     }
   });
 
-  it.each(['authority unavailable', 'timed page', 'legacy writer'] as const)(
+  it.each(['authority unavailable', 'legacy writer'] as const)(
     'preserves the short lifetime for %s even when a later request opts in',
     async (reason) => {
-      const held = await retentionFixture(`ordinary-retention-${reason}`, reason === 'timed page');
+      const held = await retentionFixture(`ordinary-retention-${reason}`);
       held.confirmRevision.mockRejectedValue(new Error('purger unavailable'));
       try {
         await held.keep({ ...held.edge, extendedRecordCopies: reason !== 'legacy writer' });
@@ -287,14 +437,18 @@ describe('giving up a record copy after its existing read deadline', () => {
     await expect(held.read()).resolves.toBeUndefined();
   });
 
-  it('withdraws a retained revision when the authority superseded it during its put', async () => {
-    const held = await retentionFixture('changed-during-put');
-    held.confirmRevision.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await held.keep();
+  it.each(['superseded', 'unavailable'] as const)(
+    'withdraws an extended lease when the post-write check is %s',
+    async (outcome) => {
+      const held = await retentionFixture('changed-during-put');
+      held.confirmRevision.mockResolvedValueOnce(true);
+      mockPostWriteConfirmation(held, outcome);
+      await held.keep();
 
-    expect(held.confirmRevision).toHaveBeenCalledTimes(2);
-    await expect(held.read()).resolves.toBeUndefined();
-  });
+      expect(held.confirmRevision).toHaveBeenCalledTimes(2);
+      await expect(held.read()).resolves.toBeUndefined();
+    },
+  );
 
   it.each([
     ['high surrogate in scope', 'scope-\u{D800}', 'entry'],

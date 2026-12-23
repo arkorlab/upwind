@@ -39,11 +39,13 @@
 export type Copy = 'build-output' | 'esm-module' | 'module' | 'server-runtime' | 'vendored';
 
 export interface PatchContext {
+  /** Which compiler wrote the server modules, when this build carries any. */
+  readonly bundler?: 'turbopack' | 'webpack' | undefined;
   /** Absolute project directory: what the Function carries is under `/bundle` by its path here. */
   readonly projectDir: string;
   /** Absolute `.next` directory. */
   readonly distDir: string;
-  /** Absolute paths of every server chunk the Turbopack runtime may load. */
+  /** Absolute paths of every server chunk this Function may load. */
   readonly chunks: readonly string[];
   /**
    * Those of them whose code is another's, each to the file that holds it (`same-chunks.ts`): the
@@ -78,6 +80,8 @@ export interface Patch {
   readonly name: string;
   /** Matches the path of the file to rewrite, with `/` separators whatever the platform's. */
   readonly target: RegExp;
+  /** An output runtime can share its basename with a dependency. Only the build's own file is patched. */
+  readonly matchesFile?: (file: string, ctx: PatchContext) => boolean;
   /** Skipped, including its dependency record, when distDir remains inside the project. */
   readonly externalOutputOnly?: true;
   /**

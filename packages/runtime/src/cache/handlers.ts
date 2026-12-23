@@ -18,7 +18,7 @@ import {
   requestContext,
 } from './context.ts';
 import { readData, writeData } from './data.ts';
-import { heldIn, laterIfAny } from './held-reads.ts';
+import { heldIn, laterIfAny, laterUseCache } from './held-reads.ts';
 import { judgedStaleAt, judgedValidity } from './held-tags.ts';
 import {
   heldOut,
@@ -32,9 +32,12 @@ import type { DataEntryMetadata, InvalidateOutcome, InvalidateRequest } from './
 import * as ownMarks from './own-marks.ts';
 import {
   fetchedAgainBehind,
+  heldValidity,
   holdForRevalidation,
+  ofAgeFor,
   revalidated,
   useCacheStore,
+  useCacheValidity,
 } from './revalidations.ts';
 import type { CacheRuntime } from './runtime.ts';
 import { callsBehind, callsWaitedOn } from './turns.ts';
@@ -585,34 +588,26 @@ async function getUseCache(
   }
   const judge = async (value: HeldValue): Promise<Validity> => {
     await runtime.tags.syncLocal(runtime.host, value.entry.tags, now);
-    return judgedValidity(runtime.tags, {
-      tags: [...value.entry.tags, ...softTags],
-      timestamp: value.entry.timestamp,
-      invalidation: value.invalidation,
-      now,
-    });
+    return heldValidity(runtime.tags, value, softTags, now);
   };
   const request = { key: cacheKey, kind: USE_CACHE, handler: kind } as const;
   const weighing = { judge, reread: () => useCacheHeld(runtime, kind, cacheKey) };
-  const judged = await laterIfAny(
+  const computing = isRegeneration() || isPrimaryResourceRead();
+  const judged = await laterUseCache(
     runtime,
     request,
     { held, validity: await judge(held) },
-    weighing,
+    { ...weighing, ofAge: computing ? undefined : ofAgeFor(kind, runtime.nextVersion) },
   );
   if (judged === undefined) return undefined;
   const { entry } = judged.held;
-  const { validity } = judged;
-  const ageMs = nowMs() - entry.timestamp;
-  // Next's built-in default and remote handlers miss strictly after revalidate in production.
-  if (
-    validity === 'expired' ||
-    (validity === 'stale' && (isRegeneration() || isPrimaryResourceRead())) ||
-    ageMs > entry.revalidate * MS_PER_SECOND
-  ) {
+  // Judged again as the age is, as this isolate holds the tags: a deadline may have passed meanwhile.
+  const byTags = [judged.validity, heldValidity(runtime.tags, judged.held, softTags, nowMs())];
+  const validity = useCacheValidity(kind, runtime.nextVersion, byTags, entry);
+  if (validity === 'expired' || (validity === 'stale' && computing)) {
     return undefined;
   }
-  if (validity === 'stale' && ageMs <= entry.expire * MS_PER_SECOND) {
+  if (validity === 'stale') {
     holdForRevalidation(runtime, useCacheStore(kind), cacheKey);
   }
   return {

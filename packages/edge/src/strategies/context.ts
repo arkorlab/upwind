@@ -1,12 +1,17 @@
-import type { AppRuntime } from '@stayingupwind/core/manifest';
-import type { ForwardingContext } from '@stayingupwind/core/request';
+import type { AppRuntime, ProjectManifest } from '@stayingupwind/core/manifest';
+import { type ForwardingContext, isAnonymousDocumentNavigation } from '@stayingupwind/core/request';
 import type { CspNonceMode, DeliveryPolicy } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from '../bindings.ts';
+import type { DocumentRecordHint } from '../cache/document-record-prefetch.ts';
+import { wantsExtendedRecordCopies } from '../cache/record-copy-retention.ts';
 import type { EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
 import type { AbandonedShellReads } from '../handlers/observer.ts';
+import type { ManifestRoutingInput } from '../preview/pointer-request.ts';
 import type { DemotedRoutes } from '../preview/pointer.ts';
+import { coloOf } from '../request-context.ts';
+import type { RoutingInput } from '../route.ts';
 
 /**
  * What a request waited on before the document was composed, in milliseconds: the pointer's lookup,
@@ -74,6 +79,7 @@ export interface EdgeContext {
    * validation request, which reads no record at all.
    */
   readonly cacheApi: boolean;
+  readonly documentRecordHint?: DocumentRecordHint | undefined;
   /** A project with extended retention preserves document copies on other request kinds as well. */
   readonly cacheApiRetention?: 'extended' | undefined;
   /** Set only on opted-in public anonymous document navigations. */
@@ -119,3 +125,62 @@ export interface EdgeContext {
 export type StaticFileContext = Omit<EdgeContext, 'policy'> & {
   readonly policy: Pick<DeliveryPolicy, 'id'>;
 };
+
+/** Everything a handler may touch, once the manifest is known. */
+export function edgeContextFor(
+  input: RoutingInput,
+  manifest: ProjectManifest,
+  forwarding: ForwardingContext,
+): EdgeContext;
+export function edgeContextFor(
+  input: ManifestRoutingInput,
+  manifest: ProjectManifest,
+  forwarding: ForwardingContext,
+): StaticFileContext;
+export function edgeContextFor(
+  input: ManifestRoutingInput,
+  manifest: ProjectManifest,
+  forwarding: ForwardingContext,
+): StaticFileContext {
+  const { request, env, ctx, runtime, host, state, servedAgain } = input;
+  return {
+    env,
+    ctx,
+    runtime,
+    host,
+    forwarding,
+    app: state.app,
+    originalUrl: undefined,
+    policy: state.policy,
+    cspNonce: state.cspNonce,
+    cspNonceMode: state.cspNonceMode,
+    cspStrictDynamic: state.cspStrictDynamic,
+    cspReportingPath: state.cspReportingPath,
+    cacheApi: state.cacheApi,
+    cacheApiRetention: state.cacheApiRetention,
+    extendedRecordCopies: wantsExtendedRecordCopies(input),
+    privateDelivery: state.privateDelivery,
+    documentRecordHint:
+      input.documentRecordHint !== undefined &&
+      input.url.search === '' &&
+      !state.validated &&
+      !state.privateDelivery &&
+      state.cacheApi &&
+      state.mode === 'edge' &&
+      state.requiresGate !== true &&
+      manifest.gates === undefined &&
+      isAnonymousDocumentNavigation(request.method, request.headers) &&
+      host.credentials.headers.every((name) => !request.headers.has(name))
+        ? input.documentRecordHint
+        : undefined,
+    assetMaxBytes: manifest.assetPolicy.maxBytes,
+    projectId: state.projectId,
+    manifestId: state.manifestId,
+    colo: coloOf(request),
+    validated: state.validated,
+    demotedRoutes: state.demotedRoutes,
+    timings: input.timings,
+    // As a passthrough's (`passthroughFor`).
+    ...(servedAgain !== undefined && { whenGone: () => servedAgain(state.app) }),
+  };
+}

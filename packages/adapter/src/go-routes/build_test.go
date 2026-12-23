@@ -23,12 +23,18 @@ func put(t *testing.T, root, name, data string) {
 
 func buildFixture(t *testing.T, project, root string, routes ...route) (string, error) {
 	t.Helper()
+	return compileFixture(t, plan{Routes: routes, ProjectDir: project, TurbopackRoot: root})
+}
+
+func compileFixture(t *testing.T, spec plan) (string, error) {
+	t.Helper()
 	t.Setenv("GO111MODULE", "on")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOPROXY", "off")
 	work := t.TempDir()
 	_, file, _, _ := runtime.Caller(0)
-	spec := plan{Routes: routes, ProjectDir: project, TurbopackRoot: root, WasmPath: filepath.Join(work, "out.wasm"), Templates: filepath.Dir(filepath.Dir(file))}
+	spec.WasmPath = filepath.Join(work, "out.wasm")
+	spec.Templates = filepath.Dir(filepath.Dir(file))
 	bytes, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatal(err)
@@ -39,9 +45,9 @@ func buildFixture(t *testing.T, project, root string, routes ...route) (string, 
 
 func TestCompileModule(t *testing.T) {
 	base := t.TempDir()
-	const mod = "module example.com/site\n\ngo 1.24\n\nrequire next/go v0.0.0\nreplace next/go => ./sdk\n"
+	const mod = "module example.com/site\n\ngo 1.24\n\nrequire nextjs.org/go v0.0.0\nreplace nextjs.org/go => ./sdk\n"
 	put(t, base, "go.mod", mod)
-	put(t, base, "sdk/go.mod", "module next/go\n\ngo 1.21\n")
+	put(t, base, "sdk/go.mod", "module nextjs.org/go\n\ngo 1.21\n")
 	put(t, base, "sdk/proxy/sdk.go", "package proxy\nconst Name = \"proxy\"\n")
 	put(t, base, "src/app/internal/msg/msg.go", "package msg\nconst Label = \"ok\"\n")
 	put(t, base, "dep/value_wasm.go", "package dep\nfunc Value() int64\n")
@@ -65,7 +71,7 @@ func GET(w http.ResponseWriter,r *http.Request){ w.Write([]byte(label+message()+
 	put(t, base, dir+"helper_js.go", `//go:build !amd64.v1
 
 package route
-import ("example.com/site/src/app/internal/msg"; "example.com/site/dep"; "fmt"; "next/go/proxy")
+import ("example.com/site/src/app/internal/msg"; "example.com/site/dep"; "fmt"; "nextjs.org/go/proxy")
 func message() string { return fmt.Sprint(msg.Label, proxy.Name, dep.Value()) }
 // A method in a sibling is not registered by Next.js.
 func DELETE() {}

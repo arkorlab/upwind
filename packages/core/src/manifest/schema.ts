@@ -1,6 +1,9 @@
 import { artifactRefSchema, sha256HexSchema, shellEncodingsSchema } from '../artifact/artifact.ts';
 import {
   documentRewriteHintSchema,
+  documentRewriteHintsSchema,
+  exclusiveRewriteHints,
+  rewriteHintConflict,
   rootRewriteHintSchema,
   routeGatesSchema,
   routeHasSchema,
@@ -640,6 +643,7 @@ const projectFields = {
   rootRewriteHint: rootRewriteHintSchema.optional(),
   /** Optional segment prefixes for preparing a generated document while middleware runs. */
   documentRewriteHint: documentRewriteHintSchema.optional(),
+  documentRewriteHints: documentRewriteHintsSchema.optional(),
   /**
    * The application's dynamic routes in Next.js's own order, so a pathname no exact route names
    * can still be served the shell of the class it belongs to — and only when Next.js itself
@@ -698,6 +702,15 @@ const projectFields = {
    * is absent — on a manifest of such a build, and on one from before the field existed.
    */
   crawlersStreamed: z.literal(true).optional(),
+  /**
+   * Whether the build's routes leave the agents `htmlLimitedBots` names to the stored document
+   * (`BundleConfig.htmlLimitedBotPrerenders`, Next.js 16.5): such a visitor is served the shell
+   * like anyone else, and passed on only where the document it would be served went out without
+   * its metadata (`x-next-prelude-metadata: 0`). A reader that does not know the field drops it,
+   * and passes every such visitor on as before — which the build's Function still answers, by its
+   * own bundle — so no schema version turns on it either.
+   */
+  htmlLimitedBotPrerenders: z.literal(true).optional(),
   /**
    * Where a shipped file is found as well, in an application with `i18n`: behind one of its
    * default locales — its own, and each domain's — under its base path (`findStaticFile`).
@@ -784,42 +797,44 @@ const projectFields = {
  * Version selection keeps formerly unknown fields unknown to the versions that ignored them.
  * This is a discriminated schema: parse/safeParse remain public, rather than object-only helpers.
  */
-export const projectManifestSchema = z.discriminatedUnion('schemaVersion', [
-  z
-    .object({
+export const projectManifestSchema = z
+  .discriminatedUnion('schemaVersion', [
+    z
+      .object({
+        ...manifestFields,
+        schemaVersion: z.literal(CANONICAL_FILE_SCHEMA_VERSIONS),
+        ...projectFields,
+        staticPages: fixedStaticPagesSchema,
+      })
+      .refine((manifest) => manifest.pagesFallbacks === undefined, {
+        message: 'Pages loading classes require manifest schema version 8',
+        path: ['pagesFallbacks'],
+      }),
+    z
+      .object({
+        ...manifestFields,
+        schemaVersion: z.literal(REQUEST_FILE_KEYS_SCHEMA_VERSION),
+        ...projectFields,
+        staticPages: fixedStaticPagesSchema,
+        /** Actual request URL keys, including retained files of the previous build. */
+        staticFileRequestKeys: z.literal(true).optional(),
+      })
+      .refine((manifest) => manifest.pagesFallbacks === undefined, {
+        message: 'Pages loading classes require manifest schema version 8',
+        path: ['pagesFallbacks'],
+      }),
+    z.object({
       ...manifestFields,
-      schemaVersion: z.literal(CANONICAL_FILE_SCHEMA_VERSIONS),
+      schemaVersion: z.literal([
+        PAGES_FALLBACK_SCHEMA_VERSION,
+        COMPACT_TABLES_SCHEMA_VERSION,
+        EXACT_ROUTING_SCHEMA_VERSION,
+      ]),
       ...projectFields,
-      staticPages: fixedStaticPagesSchema,
-    })
-    .refine((manifest) => manifest.pagesFallbacks === undefined, {
-      message: 'Pages loading classes require manifest schema version 8',
-      path: ['pagesFallbacks'],
-    }),
-  z
-    .object({
-      ...manifestFields,
-      schemaVersion: z.literal(REQUEST_FILE_KEYS_SCHEMA_VERSION),
-      ...projectFields,
-      staticPages: fixedStaticPagesSchema,
-      /** Actual request URL keys, including retained files of the previous build. */
       staticFileRequestKeys: z.literal(true).optional(),
-    })
-    .refine((manifest) => manifest.pagesFallbacks === undefined, {
-      message: 'Pages loading classes require manifest schema version 8',
-      path: ['pagesFallbacks'],
     }),
-  z.object({
-    ...manifestFields,
-    schemaVersion: z.literal([
-      PAGES_FALLBACK_SCHEMA_VERSION,
-      COMPACT_TABLES_SCHEMA_VERSION,
-      EXACT_ROUTING_SCHEMA_VERSION,
-    ]),
-    ...projectFields,
-    staticFileRequestKeys: z.literal(true).optional(),
-  }),
-]);
+  ])
+  .refine(exclusiveRewriteHints, rewriteHintConflict);
 export type ProjectManifest = z.infer<typeof projectManifestSchema> & {
   readonly staticFileRequestKeys?: true | undefined;
 };

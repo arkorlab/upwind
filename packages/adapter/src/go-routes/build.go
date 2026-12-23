@@ -26,6 +26,8 @@ import (
 type route struct{ ID, Pathname, SourcePage string }
 type plan struct {
 	Routes                                         []route
+	Proxy                                          *proxySource
+	Guard                                          *conditionNames
 	ProjectDir, TurbopackRoot, WasmPath, Templates string
 }
 type compiler struct {
@@ -50,8 +52,11 @@ func compile(planFile string) error {
 	if err := json.Unmarshal(data, &spec); err != nil {
 		return err
 	}
-	if len(spec.Routes) == 0 {
-		return errors.New("expected at least one route")
+	if len(spec.Routes) == 0 && spec.Proxy == nil {
+		return errors.New("expected at least one Go entrypoint")
+	}
+	if spec.Proxy != nil && len(spec.Routes) != 0 {
+		return errors.New("a Go proxy and Go routes compile into separate modules")
 	}
 	work := filepath.Dir(planFile)
 	app := filepath.Join(spec.ProjectDir, "app")
@@ -84,6 +89,21 @@ func compile(planFile string) error {
 		moduleRoot = root
 	}
 
+	var proxyDir string
+	if spec.Proxy != nil {
+		switch spec.Proxy.SourcePage {
+		case "/proxy":
+			proxyDir = spec.ProjectDir
+		case "/src/proxy":
+			proxyDir = filepath.Join(spec.ProjectDir, "src")
+		default:
+			return fmt.Errorf("invalid Go proxy sourcePage %q", spec.Proxy.SourcePage)
+		}
+		moduleRoot, err = findModule(proxyDir, spec.TurbopackRoot)
+		if err != nil {
+			return err
+		}
+	}
 	c := compiler{work: work, root: moduleRoot, originalRoot: moduleRoot, files: map[string]string{}}
 	if moduleRoot == "" {
 		c.root, c.originalRoot, c.module = filepath.Join(work, "module"), spec.ProjectDir, "upwind.local/routes"
@@ -123,13 +143,31 @@ func compile(planFile string) error {
 	}
 
 	var imports, table strings.Builder
+	if spec.Proxy != nil {
+		pkg, names, err := c.addProxy(*spec.Proxy, proxyDir, spec.Templates)
+		if err != nil {
+			return fmt.Errorf("proxy.go (%s): %w", proxyDir, err)
+		}
+		spec.Guard = &names
+		fmt.Fprintf(&imports, "proxy %q\n", c.module+"/"+pkg)
+		table.WriteString(`"/_middleware": guarded(proxy.NextInternalGoHandler(false)),`)
+	}
+	if spec.Guard != nil {
+		if err := c.addConditionGuard(entry, spec.Templates, *spec.Guard); err != nil {
+			return err
+		}
+	}
 	for i, output := range spec.Routes {
 		pkg, err := c.addRoute(output, sources[i], c.module+"/"+dispatch)
 		if err != nil {
 			return fmt.Errorf("%s (%s): %w", output.ID, sources[i], err)
 		}
 		fmt.Fprintf(&imports, "r%d %q\n", i, c.module+"/"+pkg)
-		fmt.Fprintf(&table, "%q: r%d.NextInternalGoHandler(),\n", output.ID, i)
+		handler := fmt.Sprintf("r%d.NextInternalGoHandler()", i)
+		if spec.Guard != nil {
+			handler = "guarded(" + handler + ")"
+		}
+		fmt.Fprintf(&table, "%q: %s,\n", output.ID, handler)
 	}
 	mainSource := fmt.Sprintf(`package main
 
@@ -166,8 +204,17 @@ func main() {
 	if _, err := os.Stat(glue); err != nil {
 		return err
 	}
-	fmt.Println(glue)
-	return nil
+	names := conditionNames{Headers: []string{}, Cookies: []string{}}
+	if spec.Guard != nil {
+		if err := appendNextLicense(spec.WasmPath, spec.Templates); err != nil {
+			return err
+		}
+		names = *spec.Guard
+	}
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		WasmExecPath string `json:"wasmExecPath"`
+		conditionNames
+	}{glue, names})
 }
 
 func (c *compiler) goCommand(args ...string) *exec.Cmd {
@@ -242,20 +289,20 @@ func importable(element string) bool {
 	return true
 }
 
-func (c *compiler) addRoute(output route, dir, dispatch string) (string, error) {
+func (c *compiler) mapPackage(dir, entryFile string) (string, *build.Package, error) {
 	pkg, err := c.target.ImportDir(dir, 0)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if pkg.Name == "main" || !slices.Contains(pkg.GoFiles, "route.go") {
-		return "", errors.New("expected route.go in a non-main package buildable for js/wasm")
+	if pkg.Name == "main" || !slices.Contains(pkg.GoFiles, entryFile) {
+		return "", nil, fmt.Errorf("expected %s in a non-main package buildable for js/wasm", entryFile)
 	}
 	if len(pkg.SFiles) != 0 {
-		return "", fmt.Errorf("assembly beside route.go is unsupported (%s); move the assembly and its headers to an imported Go package", strings.Join(pkg.SFiles, ", "))
+		return "", nil, fmt.Errorf("assembly beside %s is unsupported (%s); move the assembly and its headers to an imported Go package", entryFile, strings.Join(pkg.SFiles, ", "))
 	}
 	relative, err := filepath.Rel(c.originalRoot, dir)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	relative = filepath.ToSlash(relative)
 	prefix := []string{}
@@ -268,21 +315,29 @@ func (c *compiler) addRoute(output route, dir, dispatch string) (string, error) 
 	alias := path.Join(path.Join(prefix...), "_upwind_go_route_"+hash(relative))
 	for _, name := range pkg.GoFiles {
 		if strings.HasPrefix(name, "zz_next_route_") {
-			return "", fmt.Errorf("reserved Go route filename %q", name)
+			return "", nil, fmt.Errorf("reserved Go route filename %q", name)
 		}
 		source := filepath.Join(dir, name)
 		info, err := os.Lstat(source)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if !info.Mode().IsRegular() {
-			return "", fmt.Errorf("Go route source must be a regular file: %s", source)
+			return "", nil, fmt.Errorf("Go route source must be a regular file: %s", source)
 		}
 		if err := c.mapFile(path.Join(alias, name), source); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	if err := c.addEmbeds(dir, alias, pkg.EmbedPatterns); err != nil {
+		return "", nil, err
+	}
+	return alias, pkg, nil
+}
+
+func (c *compiler) addRoute(output route, dir, dispatch string) (string, error) {
+	alias, pkg, err := c.mapPackage(dir, "route.go")
+	if err != nil {
 		return "", err
 	}
 	declarations, err := routeDeclarations(dir, pkg.GoFiles)
@@ -310,7 +365,12 @@ func NextInternalGoHandler() %[2]s.Handler {
 		return "", err
 	}
 
-	// An entrypoint outside a Go internal tree can reach it through a package in its parent.
+	return c.importableHandler(alias)
+}
+
+// An entrypoint outside a Go internal tree can reach it through a package in its parent.
+func (c *compiler) importableHandler(alias string) (string, error) {
+	prefix := strings.Split(alias, "/")
 	for i := len(prefix) - 1; i >= 0; i-- {
 		if prefix[i] != "internal" {
 			continue

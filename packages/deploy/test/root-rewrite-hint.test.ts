@@ -56,6 +56,17 @@ describe('publication of a document rewrite hint', () => {
     expect(manifest.rootRewriteHint).toBe(MEMBER);
   });
 
+  it('drops only the prefixes without a resumable destination', async () => {
+    const good = { fromPrefix: '/source', toPrefix: MEMBER };
+    const bad = { fromPrefix: '/unused', toPrefix: '/unpublished' };
+    const manifest = await publish({ ...build(), documentRewriteHints: [bad, good] });
+
+    expect(manifest.documentRewriteHints).toStrictEqual([good]);
+    await expect(publish({ ...build(), documentRewriteHints: [bad] })).resolves.not.toHaveProperty(
+      'documentRewriteHints',
+    );
+  });
+
   it.each([
     { member: '/café', toPrefix: '/caf%C3%A9' },
     { member: '/café', toPrefix: '/caf%c3%a9' },

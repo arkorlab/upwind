@@ -12,6 +12,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   actions-lockfile:
     name: Actions lockfile
@@ -222,7 +227,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [24.22.3, 26.13.1]
+        node: [24.24.0, 26.15.1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,12 +242,11 @@ jobs:
         run: pnpm --filter @stayingupwind/core exec vitest run --config vitest.config.mts test/bytes.test.ts
       # Packing the generated application needs the same built packages as the unit suites.
       - run: pnpm build
-      # One real Next.js build plus an HTTP request through the emitted Function. The remaining
-      # fixtures and Next.js releases stay in the scheduled matrix workflow.
-      - name: External output integration
+      - name: Turbopack external output and Webpack server rendering
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-external-output --versions "$matrix_next_version"
+          pnpm check:matrix --fixture next-webpack --versions "$matrix_next_version"
       - name: WebSocket Worker and development integration
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"

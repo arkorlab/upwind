@@ -12,6 +12,7 @@ import {
   RESOURCES_MANIFEST_BINDING,
   type ResourceType,
 } from '@stayingupwind/core/paas';
+import { GO_PROXY_BINDING, goProxyGuest } from '@stayingupwind/core/paas/go-proxy';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import { functionBindings } from '@stayingupwind/deploy/bindings';
 import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
@@ -19,6 +20,7 @@ import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
 import { type ModulePart, type WorkerBinding, workerForm } from './cloudflare/form.ts';
 import { type AccountScope, putScript } from './cloudflare/workers.ts';
 import type { StorageKind } from './config.ts';
+import { type ExistingBinding, uploadBindingOf } from './existing-bindings.ts';
 import { functionScripts, type ProjectNames } from './names.ts';
 import { workerCliFunction } from './preflight.ts';
 import type { MadeStorage, ProjectStores } from './stores.ts';
@@ -57,6 +59,8 @@ export interface FunctionsInput {
   /** Whether each Function's logs are kept (Workers Logs). */
   readonly logs: boolean;
   readonly existing: ReadonlySet<string>;
+  /** `deploy.bindings`: resources already on the account, bound to every Function as they are. */
+  readonly bindings?: readonly ExistingBinding[] | undefined;
 }
 
 /** A module's bytes, read from the build and checked against the digest its bundle names. */
@@ -112,6 +116,7 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
   return [
     ...[...input.secrets].map((secret) => secretBinding(secret)),
     ...stores.storage.map((store) => storageBinding(store)),
+    ...(input.bindings ?? []).map((binding) => uploadBindingOf(binding)),
     ...(listed.length === 0
       ? []
       : [
@@ -148,6 +153,7 @@ function specsOf(bundle: DeploymentBundle): ReadonlyMap<string, FunctionSpec> {
   if (bundle.functions.middleware !== undefined) {
     specs.set('middleware', bundle.functions.middleware);
   }
+  if (bundle.functions.goProxy !== undefined) specs.set('goProxy', bundle.functions.goProxy);
   return specs;
 }
 
@@ -195,6 +201,26 @@ export async function uploadFunctions(input: FunctionsInput): Promise<readonly s
   const bindings = bindingsOf(input);
   const queue = [...functionScripts(input.names.project, input.bundle)];
   const uploaded: string[] = [];
+  const guestRole = goProxyGuest(input.bundle);
+  const guest = queue.find((script) => script.name === guestRole);
+  if (guestRole !== undefined && guest === undefined)
+    throw new Error('Go Proxy has no guest Worker');
+  let callerBindings = bindings;
+  if (guest !== undefined) {
+    if (bindings.some((binding) => binding.name === GO_PROXY_BINDING)) {
+      throw new Error(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
+    }
+    const spec = specs.get(guest.name);
+    if (spec === undefined) throw new Error(`the build has no Function called ${guest.name}`);
+    // Cloudflare must know the private service when it accepts the caller's binding.
+    await uploadOne(input, guest.scriptName, spec, bindings);
+    uploaded.push(guest.scriptName);
+    queue.splice(queue.indexOf(guest), 1);
+    callerBindings = [
+      ...bindings,
+      { type: 'service', name: GO_PROXY_BINDING, service: guest.scriptName },
+    ];
+  }
   const next = async (): Promise<void> => {
     for (let script = queue.shift(); script !== undefined; script = queue.shift()) {
       const spec = specs.get(script.name);
@@ -202,7 +228,7 @@ export async function uploadFunctions(input: FunctionsInput): Promise<readonly s
         if (spec === undefined) {
           throw new Error(`the build has no Function called ${script.name}`);
         }
-        await uploadOne(input, script.scriptName, spec, bindings);
+        await uploadOne(input, script.scriptName, spec, callerBindings);
       } catch (error) {
         queue.length = 0;
         throw error;

@@ -1,3 +1,4 @@
+import { imageOptimizerNames, isImageOptimizerPath } from '../images/optimizer-path.ts';
 import { builtNameOf } from '../manifest/built-names.ts';
 import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
 import { compiledRules, type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
@@ -276,14 +277,15 @@ export function gatedEitherWay(
 }
 
 /**
- * Whether `route` is the image optimizer's own path, by either spelling of one trailing slash: the
- * edge answers that path as the optimizer's ahead of every route (`namesOptimizer`, in the
- * manifest's `gates.ts`), and so does the router (`routerPathnames`) — a gate declared for the
- * route of that name is never asked.
+ * Whether `route` is one of the image optimizer's own paths — the one `images.path` advertises, or
+ * Next.js's own (`isImageOptimizerPath`) — by either spelling of one trailing slash: the edge
+ * answers a read of those paths as the optimizer's before it looks for a gate (`hostedFirst`), and
+ * the router resolves them as the optimizer's ahead of every route (`routerPathnames`) — a gate
+ * declared for the route of that name would be asked of no read, and hold a route nothing serves.
  */
 export function isOptimizerPath(build: BuildNames, route: string): boolean {
-  const optimizer = build.config.images?.path;
-  return optimizer !== undefined && withoutTrailingSlash(route) === withoutTrailingSlash(optimizer);
+  const { images, basePath } = build.config;
+  return images !== undefined && isImageOptimizerPath({ path: images.path, basePath }, route);
 }
 
 /**
@@ -321,10 +323,10 @@ interface Reader {
   /** The routes the router may land a path on through its dynamic routes (`dynamicLandings`). */
   readonly landingsOf: (pathname: string) => string[];
   /**
-   * The image optimizer's own path, which the router resolves as the optimizer's by that spelling
-   * alone (`routerPathnames`): with a trailing slash it is a path like any other.
+   * The image optimizer's own paths, which the router resolves as the optimizer's by those
+   * spellings alone (`imageOptimizerNames`): each by either spelling of one trailing slash.
    */
-  readonly optimizer: string | undefined;
+  readonly optimizers: readonly string[];
 }
 
 /**
@@ -523,9 +525,11 @@ interface GatedName {
  *
  * The image optimizer's own path is the optimizer's where the router resolves the names it is
  * handed before its dynamic routes (`namesFirst`): a request as it comes, and one a rule ahead of
- * the filesystem rewrites. After the filesystem, `@next/routing` asks its dynamic routes of what a
- * rewrite sends first (`checkDynamicRoutes`), and a class that holds of the optimizer's path — a
- * catch-all — serves it as one of its own.
+ * the filesystem rewrites. After the filesystem, `@next/routing` before 16.5 asked its dynamic
+ * routes of what a rewrite sends first (`checkDynamicRoutes`), and a class that holds of the
+ * optimizer's path — a catch-all — served it as one of its own; from 16.5 the optimizer serves it
+ * there too (vercel/next.js#101934). It is read here as the older router lands it, which with the
+ * optimizer's sources, counted either way (`optimizerSources`), covers what both reach.
  */
 function reachOf(
   reader: Reader,
@@ -539,7 +543,7 @@ function reachOf(
   const readings = readingsOf(path);
   const routes = new Set(readings.map((reading) => reader.routeOf(reading)));
   const asSet = requestSpelling(path);
-  const optimized = namesFirst && reader.optimizer === asSet;
+  const optimized = namesFirst && reader.optimizers.includes(asSet);
   if (optimized || readings.some((reading) => reader.servesItself(reading))) {
     return (route) => routes.has(route.route);
   }
@@ -588,7 +592,7 @@ function readerOf(build: BuildLandings): Reader {
     routeOf: routeOfPathname(build),
     servesItself: (name) => own.has(name),
     landingsOf: dynamicLandings(build),
-    optimizer: build.config.images?.path,
+    optimizers: imageOptimizerNames(build.config),
   };
 }
 
@@ -633,12 +637,10 @@ function sourceReachOf(reader: Reader, source: string | undefined): (route: Gate
  * router reads one written whole (`readingsOf`), or as far as what the rewrite's rule captured.
  */
 function mayBeOptimizer(build: BuildNames, destination: Destination): boolean {
-  const optimizer = build.config.images?.path;
-  if (optimizer === undefined) {
-    return false;
-  }
   return destination.references.length > 0
-    ? mayReachCaptured(destination, optimizer, AS_WRITTEN)
+    ? imageOptimizerNames(build.config).some((optimizer) =>
+        mayReachCaptured(destination, optimizer, AS_WRITTEN),
+      )
     : readingsOf(destination.path).some((reading) => isOptimizerPath(build, reading));
 }
 
@@ -677,7 +679,7 @@ function optimizerSources(
 export function rewritesOnto(build: BuildRerouting, gated: readonly string[]): string[] {
   const { routing } = build;
   // Ahead of the filesystem, the router resolves the names it is handed before its dynamic routes;
-  // after it, the dynamic routes first (`reachOf`).
+  // after it, a router before 16.5 the dynamic routes first (`reachOf`).
   const ahead = [...routing.beforeMiddleware, ...routing.beforeFiles];
   const after = [...routing.afterFiles, ...routing.fallback];
   const rules = [

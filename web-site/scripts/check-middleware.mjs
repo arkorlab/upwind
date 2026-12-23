@@ -104,7 +104,7 @@ function request(address, pathname, header, options = {}) {
           resolve({
             status: response.statusCode,
             headers: response.headers,
-            bytes: Buffer.concat(chunks).length,
+            body: Buffer.concat(chunks).toString('utf8'),
             complete: response.complete,
             elapsedMs: performance.now() - started,
           }),
@@ -177,6 +177,13 @@ try {
     ['/en', true],
     ['/ja', true],
     ['/docs', true],
+    ['/docs/', true],
+    ['/windows', true],
+    // The analytics relay: PostHog's paths, forwarded as they are (`app/wind/`).
+    ['/wind', false],
+    ['/wind/e/', false],
+    ['/wind/flags/', false],
+    ['/wind/static/array.js', false],
     ['/robots.txt', false],
     ['/sitemap.xml', false],
     ['/_next/static/site.js', false],
@@ -243,6 +250,10 @@ try {
     { path: '/en', status: 308, location: '/', headers: { purpose: 'prefetch' } },
     { path: '/en', status: 308, location: '/', headers: { accept: 'text/x-component', rsc: '1' } },
     { path: '/en', status: 308, location: '/', method: 'POST' },
+    // `skipTrailingSlashRedirect` is for the relay's paths; a page keeps its one URL here.
+    { path: '/docs/?q=one', status: 308, location: '/docs?q=one' },
+    { path: '/ja/docs/get-started/', status: 308, location: '/ja/docs/get-started' },
+    { path: '/ja/', status: 308, location: '/ja', headers: { 'accept-language': 'ja' } },
   ];
   for (const test of cases) {
     const response = await request(address, test.path, MIDDLEWARE_ONLY_HEADER, test);
@@ -253,7 +264,11 @@ try {
       ...response,
     });
     assert.equal(response.status, test.status ?? 200, test.path);
-    assert.equal(response.bytes, 0, `unexpected app/body ${test.path}`);
+    // A redirect without a body of its own carries its destination as one, as Next.js's server
+    // sends it. Anything else here would be the app's answer.
+    const body =
+      test.location === undefined || test.method === 'HEAD' ? '' : response.headers.location;
+    assert.equal(response.body, body, `unexpected app/body ${test.path}`);
     assert.equal(response.complete, true);
     assertUrlHeader(response.headers['x-middleware-rewrite'], test.rewrite);
     assertUrlHeader(response.headers.location, test.location, test.path);

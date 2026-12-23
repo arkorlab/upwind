@@ -2,6 +2,8 @@
 
 [日本語](README.ja.md)
 
+Open the home page and the [Go Proxy](proxy.go) chooses English or Japanese using your saved
+language choice or your browser's language preferences.
 Enter a word, such as `東京`, to draw its identicon. A [Go Route Handler](app/api/identicon/route.go)
 hashes the text and draws a symmetric PNG using the Go standard library. The response headers
 carry the Go version and compilation target. The page reads them from the same response as the image,
@@ -21,10 +23,16 @@ pnpm dev
 ```
 
 Open [localhost:3000](http://localhost:3000). The English page lives at `/` and the Japanese
-page at `/ja`. At the root, a saved language choice takes priority over the browser's preferred
-languages. Both pages are prerendered. Go runs when you submit text or pick an example.
+page at `/ja`. Both pages are prerendered. Submit text or pick an example to generate the PNG.
 The address then keeps the text, as in `/ja?seed=東京`, so a shared link opens on its icon and
 the language switch keeps it.
+
+To try the Proxy, send a fresh request with a preference for Japanese. It returns a `307` redirect
+to `/ja` with the same query string.
+
+```sh
+curl -I -H 'Accept-Language: ja-JP, en;q=0.5' 'http://localhost:3000/?seed=go'
+```
 
 To save the PNG and inspect its response headers, call the handler directly.
 
@@ -43,7 +51,7 @@ Run `pnpm test` to check the Go handler and language routing.
 
 Import `arkorlab/upwind` in Arkor, choose the `main` branch and set **Root directory** to
 `examples/next-go`. Use the Next.js preset and the committed lockfile. Arkor supplies the upwind
-adapter during the build. The app uses Turbopack and Next.js's experimental Go Route Handlers.
+adapter during the build. The app uses Turbopack with Next.js's experimental Go Proxy and Go Route Handlers.
 [Arkor Git deployment guide](https://www.arkor.dev/docs/deployments/git)
 
 To support the open-source adapter that runs this example, [star upwind on GitHub](https://github.com/arkorlab/upwind).

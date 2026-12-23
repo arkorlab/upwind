@@ -15,7 +15,7 @@ import {
   completedNodeRouteRewriteApproval,
   type NodeRouteRewriteApprovalBinding,
 } from '../src/node-route-rewrite-approval.ts';
-import { PINNED_NEXT_PACKAGE_JSON } from './fixtures/pinned-next.ts';
+import { PINNED_NEXT_PACKAGE_JSON, resolvePinnedNext } from './fixtures/pinned-next.ts';
 
 function fixture() {
   const entries = [{ id: '/page', filePath: '/authored/.next/page.js' }];
@@ -372,9 +372,7 @@ describe('multiple evaluator source aggregation', () => {
   });
 
   it('returns one final approval for two independent mocked consumer proofs over pinned raw source', async () => {
-    const bytes = await readFile(
-      new URL(import.meta.resolve('next/dist/server/load-manifest.external.js')),
-    );
+    const bytes = await readFile(resolvePinnedNext('next/dist/server/load-manifest.external.js'));
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const sources = new Map<string, { file: string; sha256: string }>();
     for (const name of ['first', 'second']) {

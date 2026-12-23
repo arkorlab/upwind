@@ -11,6 +11,8 @@ import {
   projectNameFromPackage,
   projectNames,
 } from '../../src/deploy/names.ts';
+import { refuseMissingGoProxy } from '../../src/deploy/rollback-bundles.ts';
+import { bundleOf } from './bundle.ts';
 
 const FUNCTION = {
   mainModule: 'index.mjs',
@@ -99,6 +101,29 @@ describe("a deployment's Workers", () => {
       middlewareScriptName: `shop-${label}-mw`,
       functions: { 'app-2': `shop-${label}-app-2`, 'app-10': `shop-${label}-app-10` },
     });
+  });
+
+  it('keeps the private Go guest with its deployment without making it a route owner', () => {
+    const bundle = {
+      deploymentId,
+      functions: { app: FUNCTION, middleware: FUNCTION, goProxy: FUNCTION },
+    };
+    const runtime = appRuntimeOf('shop', bundle);
+    const guest = `shop-${deploymentLabel(deploymentId)}-go-proxy`;
+
+    expect(Object.values(runtime)).not.toContain(guest);
+    expect(runtime.functions).toBeUndefined();
+    expect(deploymentOfScript('shop', guest)).toBe(deploymentId);
+    expect(functionScripts('shop', bundle)).toContainEqual({ name: 'goProxy', scriptName: guest });
+
+    const kept = bundleOf(FUNCTION, bundle);
+
+    expect(() => {
+      refuseMissingGoProxy(kept, 'shop', [guest]);
+    }).not.toThrow();
+    expect(() => {
+      refuseMissingGoProxy(kept, 'shop', [runtime.scriptName]);
+    }).toThrow(/Go Proxy guest/u);
   });
 
   it('are one app Function where the build did not split', () => {

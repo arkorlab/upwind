@@ -1,4 +1,5 @@
 import type { NodeNextCacheWriteProof } from './node-next-cache-write-proof.ts';
+import type { NodeNextErrorInspectProof } from './node-next-error-inspect-proof.ts';
 import type { NodeNextRequireHookProof } from './node-next-require-hook-proof.ts';
 import type { NodeWsLoaderProof } from './node-ws-loader-proof.ts';
 
@@ -32,4 +33,5 @@ export interface NodeClosureLoaders {
   readonly ws?: NodeWsLoaderProof | undefined;
   readonly nextRequireHook?: NodeNextRequireHookProof | undefined;
   readonly nextCacheWrite?: NodeNextCacheWriteProof | undefined;
+  readonly nextErrorInspect?: NodeNextErrorInspectProof | undefined;
 }

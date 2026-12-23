@@ -1,7 +1,7 @@
 import {
   type DecodedGenerationPack,
+  publicDocumentRecordDeadline,
   EXTENDED_RECORD_COPY_MS,
-  staticPageHeadersAllowSharing,
 } from '@stayingupwind/core/cache';
 import { isAnonymousDocumentNavigation } from '@stayingupwind/core/request';
 import { withDeadline } from '@stayingupwind/core/util';
@@ -11,7 +11,6 @@ import type { ManifestRoutingInput } from '../preview/pointer-request.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 
 const CONFIRMATION_BUDGET_MS = 1000;
-const HTTP_OK = 200;
 
 /** Only an opted-in anonymous HTML navigation can serve or confirm a longer-lived copy. */
 export function wantsExtendedRecordCopies({ state, host, request }: ManifestRoutingInput): boolean {
@@ -49,18 +48,12 @@ export function copyRegistration(
   )
     return undefined;
   const { header } = pack;
-  if (
-    header.status !== HTTP_OK ||
-    header.invalidation !== undefined ||
-    (header.kind !== 'app-page' && header.kind !== 'pages') ||
-    header.policy.revalidateAfter.kind !== 'unbounded' ||
-    header.policy.expireAfter.kind !== 'unbounded' ||
-    !staticPageHeadersAllowSharing(Object.entries(header.headers))
-  )
-    return undefined;
+  const now = edge.runtime.now();
+  const until = publicDocumentRecordDeadline(pack, now);
+  if (until === undefined || until <= now + baselineMs) return undefined;
   const { scopeId, entryId, revision } = header;
   return {
-    until: edge.runtime.now() + EXTENDED_RECORD_COPY_MS,
+    until,
     tag: host.cacheTagOf(scopeId, entryId, revision),
     async confirm() {
       let allowed: boolean | undefined;

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +9,7 @@ import type { DeploymentBundle } from '@stayingupwind/core/bundle';
 import type { Miniflare, WebSocket as WorkerSocket } from 'miniflare';
 import WebSocket, { type RawData } from 'ws';
 
+import { freePort } from './free-port.ts';
 import { functionWorker } from './function-worker.ts';
 import { workerApp } from './worker-function.ts';
 
@@ -213,22 +213,6 @@ function networkOpen(origin: string): Open {
   };
 }
 
-async function freePort(): Promise<number> {
-  const server = createServer();
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address !== null && typeof address === 'object');
-  const port = address.port;
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => {
-      if (error === undefined) resolve();
-      else reject(error);
-    });
-  });
-  return port;
-}
-
 /** Ask the installed router which HMR path it owns: the name changed after Next.js 16.2. */
 async function hmrSurvives(app: string, origin: string): Promise<void> {
   const router = await readFile(
@@ -297,6 +281,8 @@ async function development(app: string, upwind: boolean): Promise<void> {
         UPWIND_WEBSOCKET_ASSET_PREFIX: DEV_ASSET_PREFIX,
         UPWIND_DURABLE_OBJECTS: DO_REGISTRATION,
         NEXT_ADAPTER_PATH: path.join(ROOT, 'packages/adapter/dist/index.js'),
+        // The built CLI is a release as far as it knows, and a check of it is nobody using upwind.
+        UPWIND_TELEMETRY_DISABLED: '1',
         ...(!upwind && {
           NODE_OPTIONS: `${process.env['NODE_OPTIONS'] ?? ''} --import=${preload}`.trim(),
         }),

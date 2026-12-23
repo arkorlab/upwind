@@ -1,5 +1,6 @@
 import type { BlobRef } from '@stayingupwind/core/bundle';
 import type { RouteEntry } from '@stayingupwind/core/manifest';
+import { NEXT_PRELUDE_METADATA_HEADER } from '@stayingupwind/core/request';
 
 import { EDGE_HEADER } from './answers.ts';
 import type { Accepted } from './codings.ts';
@@ -80,11 +81,15 @@ export const ANSWER_ENTITY: ReadonlySet<string> = new Set([
   'content-length',
   'etag',
 ]);
-/** A page's entity headers besides, which say nothing true of a part of it (`PAGE_ENTITY_HEADERS`). */
+/**
+ * A page's entity headers besides, which say nothing true of a part of it, and the mark of a
+ * document whose prelude lacks its metadata (`PAGE_ENTITY_HEADERS`).
+ */
 export const PAGE_ENTITY: ReadonlySet<string> = new Set([
   ...ANSWER_ENTITY,
   'content-type',
   'last-modified',
+  NEXT_PRELUDE_METADATA_HEADER,
 ]);
 /** What the edge sets on every part over whatever the application set (`segmentHeaders`). */
 const EDGE_SETS: ReadonlySet<string> = new Set([
