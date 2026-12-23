@@ -2,6 +2,7 @@ import {
   CloudflareApiError,
   type CloudflareClient,
   type RequestOptions,
+  TokenUnavailableError,
 } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
 import type { ProjectNames } from './names.ts';
@@ -54,6 +55,10 @@ function writes(method: string): boolean {
 }
 
 function unknownOutcome(error: unknown): boolean {
+  // A request the credentials gave no token for was never sent: nothing of it can still be running.
+  if (error instanceof TokenUnavailableError) {
+    return false;
+  }
   return (
     !(error instanceof CloudflareApiError) ||
     error.status === 0 ||
@@ -162,6 +167,10 @@ export async function withProjectLock<T>(
       repeatable: false,
     });
   } catch (error) {
+    if (error instanceof TokenUnavailableError) {
+      // Never sent, so no bucket was made and none is anyone's to delete.
+      throw error;
+    }
     const why = error instanceof Error ? error.message : String(error);
     throw new Error(
       `could not acquire the project lock ${bucket}: ${why}. Another command may hold it, or an interrupted command may have left it; ${recovery(bucket)}`,

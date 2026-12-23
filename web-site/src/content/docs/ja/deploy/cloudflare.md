@@ -10,7 +10,7 @@ sidebar: Cloudflare
 
 - **Workers Paid プランの Cloudflare アカウント**。デプロイでは Workers Paid の上限（アカウントあたり Worker 500 個、Worker あたり変数 128 個）を前提に制限を設けています。Next.js アプリにはこの枠が必要です。Workers Free では上限が低く、それを超えるとアップロード時に Cloudflare が拒否します。
 - **アカウントで設定した `workers.dev` サブドメイン**。ビルドを公開前に配置するための Worker には `workers.dev` 経由でアクセスするため、サブドメインが未設定なら変更を加える前にデプロイを中止します。Cloudflare ダッシュボードの Workers の設定で選んでください。
-- [API トークンを作成する](#create-an-api-token) に記載の権限を持つ **API トークン**。
+- [API トークンを作成する](#create-an-api-token) に記載の権限を持つ **API トークン**。次のリリースからは、手元のマシンでの `cf` または Wrangler のログインでも代わりになります（[cf または Wrangler のログインを使う](#use-a-cf-or-wrangler-login)）。
 - **Node.js 24.10 以降**と、`next.config` で `@stayingupwind/adapter` を指定しているプロジェクト（`create-upwind` で作成したアプリはすべて設定済みです）。`upwind` と `@stayingupwind/adapter` のバージョンはそろえてください。
 - **ビルドできるプロジェクト**。先に `upwind build` を一度実行してください。デプロイ時は同じビルドにいくつかの処理を追加して実行します。
 
@@ -31,9 +31,27 @@ Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token
 トークンをプロジェクトにコミットするファイルに書いたり、フラグとして渡したりしないでください。`upwind deploy` にトークン用のフラグはありません。シェル、シークレットマネージャー、CI のシークレットから読み取ってください。
 :::
 
+### cf または Wrangler のログインを使う :badge[次のリリース]{tone="next"}
+
+手元のマシンでは、トークンなしでもデプロイできます。`CLOUDFLARE_API_TOKEN` が未設定のとき、`upwind deploy`、`deployments`、`rollback`、`destroy` は `cf auth login` のログインを使い、それがなければ `wrangler login` のログインを使います。
+
+```sh
+cf auth login   # または: wrangler login
+upwind deploy
+```
+
+- **どのログインを使うか**。先に `cf` のログインを、次に Wrangler のログインを探し、最初に見つかったものを使います。どれを使ったかは `upwind: reaching the account with the cf login` のように表示します。ログインはあっても使えない場合（トークンの期限が切れて更新できない、OS のキーチェーンを読み取れない、など）は警告を表示し、代わりにもう一方の CLI のログインを使うことはしません。
+- **どのプロファイルか**。その CLI 自身がプロジェクトのディレクトリーで使うプロファイルです。`CLOUDFLARE_AUTH_PROFILE` で指定したもの、なければ `cf auth activate` や `wrangler auth activate` でディレクトリーに結び付けたもの、それもなければ既定のプロファイルを使います。
+- **トークン**。アプリのコードが動く前に、CLI が保存している場所（ファイルまたは OS のキーチェーン）から読み取ります。期限が切れれば、長いビルドの途中でも更新します。更新したトークンは CLI 自身と同じように保存し直すので、CLI はそのまま使い続けられます。
+- **権限とアカウント**。ログインのスコープで許されていないリクエストは Cloudflare に拒否され、実行はその応答を表示して止まります。`--scopes` でスコープを絞ってログインした場合は、指定せずにログインし直してください。ログインで複数のアカウントにアクセスできる場合は、トークンと同じく `CLOUDFLARE_ACCOUNT_ID` を設定します。
+
+`CLOUDFLARE_API_TOKEN` が設定されていれば、常にログインより優先します。`--build-only` はログインを探しません。CI ではトークンを使ってください。ログインにはブラウザーでの操作が必要です。
+
 ## 認証情報の扱い
 
 `upwind deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を読み取ると、**`upwind.config.ts` やビルドの実行前に、自身の環境から両方を削除します**。`upwind preview`、`deployments`、`rollback`、`destroy` も同様です。意図せず残っていた認証情報がアプリのコードに渡ることを防ぐため、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL` も削除します。
+
+[`cf` または Wrangler のログイン](#use-a-cf-or-wrangler-login)は環境変数には入りません。CLI が保存している場所に置かれたままで、そこはあなたとして動くコードからも読み取れます。
 
 これでリスクは減りますが、完全には隔離できません。同じユーザーとして動くコードからは、OS を介してプロセス起動時の環境を読み取れるためです。トークンがある環境でビルドを絶対に実行させたくない場合は、処理を分けてください。トークンのない環境で `upwind deploy --build-only` を使ってビルドし、トークンのある環境で `upwind deploy --prebuilt` を使ってデプロイします。[CI からデプロイする](/docs/deploy/ci) で分け方を紹介しています。
 
@@ -121,12 +139,12 @@ Cloudflare ダッシュボードの **My Profile → API Tokens → Create Token
 
 ### 次のリリースでの表示 :badge[次のリリース]{tone="next"}
 
-**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止するようになります。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` がない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。トークンの作成方法は Cloudflare のガイドを案内します。`--dry-run` と `--build-only` は引き続きトークンなしで実行でき、アカウントの情報を読み取らなかったことを表示します。
+**ビルドの前**。ビルドしなくても見つけられる問題があれば、デプロイはビルドの前に停止するようになります。アカウントにアクセスするデプロイなのに `CLOUDFLARE_API_TOKEN` も使える `cf` または Wrangler のログインもない、アダプターがないか CLI と同じバージョンでない、ホスト名なしで `deploy.workersDev: false` を指定している、`deploy.secrets` の名前に値がどこにも設定されていない、といった場合です。何が問題か、何もビルドも変更もしていないこと、直し方、再実行するコマンドを表示します。トークンの入力を求めたり、トークンを表示したりすることはありません。`cf auth login`、`wrangler login`、トークンの作成方法を説明した Cloudflare のガイドを案内します。`--dry-run` と `--build-only` は引き続きどちらもなしで実行でき、アカウントの情報を読み取らなかったことを表示します。
 
 ```console nocopy
 upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
-  - CLOUDFLARE_API_TOKEN is not set, and a deploy reaches your Cloudflare account with it
-    fix: make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) …
+  - CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used, and a deploy reaches your Cloudflare account with one of them
+    fix: log in with `cf auth login` or `wrangler login`; or make an API token (https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) …
   then run: upwind deploy
   to see the plan without an account: upwind deploy --dry-run
 ```
@@ -141,7 +159,7 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 12 Workers (500 is the most a deploy lets an account hold)
   upwind's own storage: KV upwind:shop:edge-state, upwind:shop:cache-state; R2 shop-artifacts; the R2 bucket upwind--shop--deploy-lock only while a deploy runs
   reached at: shop-edge on workers.dev
-  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN to check them)
+  account: not read, so nothing about it was checked — what it holds, its limits and what is live there (set CLOUDFLARE_API_TOKEN, or log in with `cf auth login` or `wrangler login`, to check them)
 upwind: a dry run: nothing on the account was changed
   next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again
 ```
@@ -215,7 +233,7 @@ export default {
 設定ファイルが条件に合わないと `@stayingupwind/adapter: <file>: <where>: <what>` が表示され、処理が停止します。
 
 :::note[`UpwindConfig` 型について]
-アダプターはこのファイル用に `UpwindConfig` 型を宣言していますが、参照できるのは Upwind ワークスペースのようにアダプターの参照先が TypeScript ソースになる環境だけです。公開版のアダプターには型宣言がないため、ここでの例は通常のオブジェクトをエクスポートします。
+アダプターはこのファイル用に `UpwindConfig` 型を宣言していますが、0.6.0 で参照できるのは Upwind ワークスペースのようにアダプターの参照先が TypeScript ソースになる環境だけです。0.6.0 のアダプターには型宣言がないため、ここでの例は通常のオブジェクトをエクスポートします。:badge[次のリリース]{tone="next"} 次のリリースは型宣言を同梱します。
 :::
 
 ## デプロイで作成されるリソース

@@ -5,7 +5,7 @@ import type { DeploymentsOptions } from './args.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
 import { readDeploySettings } from './config.ts';
-import type { CloudflareCredentials } from './credentials.ts';
+import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
 import {
   cacheKeyMadeAt,
   type DeploymentRecord,
@@ -85,7 +85,7 @@ export async function runDeployments(
   if (credentials === undefined) {
     recordStage('no-credentials');
     console.error(
-      'upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set; set it in the environment, as for `upwind deploy`',
+      `upwind: deployments reads the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and ${NO_CREDENTIALS}; set the token in the environment or log in, as for \`upwind deploy\``,
     );
     return 1;
   }
@@ -93,7 +93,10 @@ export async function runDeployments(
   const names = projectNames(settings.project);
   setJson({ project: names.project, deployments: [] });
   const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
-  const scope = { client, accountId: await resolveAccount(client, credentials.accountId) };
+  const scope = {
+    client,
+    accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
+  };
   const history = await readHistory(scope, names);
   if (history.deployments.length === 0) {
     console.log(`upwind: ${names.project} has no deployments on the account`);

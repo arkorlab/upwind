@@ -304,7 +304,11 @@ it. The reader returns `{ file, value }`, preserving settings for the caller to 
 file returns `{ file: undefined, value: {} }`. TypeScript evaluation runs project code, so callers
 must provide the same isolation and time limits they use for a build.
 The published subpath includes standalone type declarations; `value` remains `unknown` until
-the caller validates it.
+the caller validates it. The main entry publishes standalone declarations as well (`UpwindConfig`,
+`createAdapter`, `AdapterOptions` and the rest of its exports), written by hand in `types/index.d.ts`
+because the sources build on `@stayingupwind/core`, which is bundled and not published as
+declarations; `test/published-types.ts` and `test/published-types-names.test.ts` fail when they drift
+from the sources.
 
 ## A large application, split across Functions
 

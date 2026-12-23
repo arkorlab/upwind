@@ -21,6 +21,12 @@ describe('hash', () => {
     expect(left).toBe('{"a":"x","b":[3,{"z":1}]}');
   });
 
+  it('keeps an own __proto__ key when serialising canonical JSON', () => {
+    const value = JSON.parse('{"__proto__":1,"b":2,"a":3}') as unknown;
+
+    expect(canonicalJson(value)).toBe('{"__proto__":1,"a":3,"b":2}');
+  });
+
   it('prefixes content addresses', async () => {
     await expect(contentAddress(encodeUtf8('abc'))).resolves.toMatch(/^sha256:[0-9a-f]{64}$/u);
   });

@@ -43,7 +43,7 @@ export default async () => ({
 
 ### ファイルの型チェック
 
-npm パッケージにはこのファイルのチェックに使える型がありません。アダプターのソースは `UpwindConfig`（以下のスキーマの入力形式）と `DeployConfig`（`deploy` ブロック）を定義していますが、公開パッケージの `.` エントリーに型宣言は付属しません。そのため `import type { UpwindConfig } from '@stayingupwind/adapter'` は `TS7016`（宣言ファイルなし）で失敗します。
+0.6.0 の npm パッケージにはこのファイルのチェックに使える型がありません。アダプターのソースは `UpwindConfig`（以下のスキーマの入力形式）と `DeployConfig`（`deploy` ブロック）を定義していますが、0.6.0 のパッケージの `.` エントリーに型宣言は付属しません。そのため `import type { UpwindConfig } from '@stayingupwind/adapter'` は `TS7016`（宣言ファイルなし）で失敗します。:badge[次のリリース]{tone="next"} メインエントリーが両方を宣言します。
 
 上の例のように通常のオブジェクトをエクスポートするか、`upwind.jsonc` を使ってください。どちらでもビルドが読み取る全キーを検証し、誤りは[検証エラー](#validation-errors)に示すとおり、デプロイに進む前にビルド時点で検出されます。
 

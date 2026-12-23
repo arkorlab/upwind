@@ -477,6 +477,10 @@ proposal and remain untouched.
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
   environment before the project's configuration or its build runs, so neither is handed them.
+  Without a token, the login `cf auth login` left on the machine is used, or else the one
+  `wrangler login` left: the profile that CLI uses in the project's directory, read where it keeps
+  it, file or OS keychain, before the project's code runs, its token renewed as it expires. A login
+  that is there and cannot be used is said, and no other is tried in its place.
 - **The project says what it is given.** Its `deploy` section, in `upwind.config.ts` (or
   `upwind.jsonc`, `upwind.json`), names the project on the account, the hostnames the edge is
   reached on beside `workers.dev`, how many deployments to keep for rolling back to, the storage
@@ -494,13 +498,13 @@ proposal and remain untouched.
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
   with no secret among its secrets is warned of, since its auth configuration may name one itself;
   so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
-- **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` for a
-  deploy that reaches the account, an adapter missing or of another version, settings no deploy
+- **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` and no
+  login of `cf` or Wrangler for a deploy that reaches the account, an adapter missing or of another version, settings no deploy
   could use, a secret `deploy.secrets` names that nothing sets (not for `--build-only`, whose
   build holds no secret). Each is said with how to fix it and what to run again; the token is never
-  asked for or printed. `--build-only` needs no token and reads no account. `--dry-run` needs none
-  either: without one it says the account was not read, and with one it reads the account, and
-  changes nothing on it.
+  asked for or printed. `--build-only` needs no token, looks for no login and reads no account.
+  `--dry-run` needs neither: without one it says the account was not read, and with one it reads
+  the account, and changes nothing on it.
 - **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,
   the five Workers every deployment shares, what this deploy creates, the deployments kept to roll
   back to, and the most the project holds at a switch — estimates where the account was not read.
