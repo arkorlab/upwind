@@ -8,6 +8,7 @@ import { nativeOperationGuards } from './dynamic-loads.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { nativeBindings } from './native-ast.ts';
 import { ownedNativeFiles } from './native-ownership.ts';
+import { workerModuleIsInert } from './native-worker-inert.ts';
 import { renderedWorkerRequires } from './native-worker-requires.ts';
 import { retainedWorkerCapabilityNodes } from './native-worker.ts';
 
@@ -44,6 +45,10 @@ export async function assertRetainedNativeWorkerCapability(
 ): Promise<void> {
   if (!(await retainedNativeSource(chunk, options.traces))) return;
   if (program.type !== 'Program') throw new AuditError('Invalid retained native Worker program');
+  // A route's own entry owns every binary its trace lists, and Next.js lists `sharp`'s beside any
+  // route that draws an image with `next/og`, which loads none of it. Such a chunk gets here with
+  // nothing native in it and, usually, no Worker started in it either.
+  if (workerModuleIsInert(tree)) return;
   const bindings = nativeBindings(program);
   const guards = options.nodeTarget ? undefined : nativeOperationGuards(program);
   if (

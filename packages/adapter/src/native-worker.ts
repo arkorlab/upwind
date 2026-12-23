@@ -24,7 +24,10 @@ type WorkerOrigin = 'constructor' | 'prototype' | 'namespace' | 'module' | 'prom
 const IMPORTS = new WeakMap<readonly Node[], ReadonlyMap<Node, WorkerOrigin>>();
 const CONSTRUCTOR_METHODS: ReadonlySet<string> = new Set(['apply', 'bind', 'call', 'constructor']);
 const PROMISE_METHODS: ReadonlySet<string> = new Set(['catch', 'finally', 'then']);
-const WORKER_MODULES: ReadonlySet<string> = new Set(['node:worker_threads', 'worker_threads']);
+export const WORKER_MODULES: ReadonlySet<string> = new Set([
+  'node:worker_threads',
+  'worker_threads',
+]);
 interface WorkerContext {
   readonly bindings: NativeBindings;
   readonly imports: ReadonlyMap<Node, WorkerOrigin>;

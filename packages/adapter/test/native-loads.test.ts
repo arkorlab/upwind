@@ -146,6 +146,31 @@ describe('retained native capability proof', () => {
     },
   );
 
+  it('does not parse a chunk for markers when no trace offers a binary to mark', async () => {
+    const traces = [{ id: '/plain', assets: { entry } }];
+    const { chunk } = await bundled('module.exports = 42;\n', traces);
+    const proof = nativeLoadsPlugin(traces);
+
+    // Nothing wrote a marker, and the chunk spells none: there is nothing a parse could find, and
+    // text that would not parse shows that none was attempted.
+    await expect(
+      proof.retained({ ...chunk, code: 'this is not (a program' }),
+    ).resolves.toStrictEqual([]);
+  });
+
+  it('still refuses a marker the application spelled where no trace offers a binary', async () => {
+    const traces = [{ id: '/plain', assets: { entry } }];
+    const { chunk } = await bundled('module.exports = 42;\n', traces);
+    const proof = nativeLoadsPlugin(traces);
+
+    await expect(
+      proof.retained({ ...chunk, code: 'exports.forged = __UPWIND_NATIVE_CAPABILITY__("0");' }),
+    ).rejects.toThrow('unrecognized native capability marker');
+    await expect(
+      proof.retained({ ...chunk, code: 'exports.forged = __UPWIND_NATIVE_WORKER_CHILD__("0");' }),
+    ).rejects.toThrow('Unrecognized native child marker');
+  });
+
   it('leaves a guarded node-gyp-build fallback untouched when no trace names a native binary', async () => {
     const loader = path.join(directory, 'node_modules/node-gyp-build');
     await mkdir(loader, { recursive: true });

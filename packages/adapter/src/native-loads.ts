@@ -17,6 +17,7 @@ import {
   type NativeOperationContext,
 } from './native-operations.ts';
 import { nativeSourceAnalysis } from './native-source-parser.ts';
+import { mayHoldNativeOperation } from './native-source-scan.ts';
 import { assertRetainedNativeWorkerCapability } from './native-worker-retained.ts';
 import { nativeWorkerEdit, type NativeWorkerSite } from './native-worker.ts';
 
@@ -196,6 +197,9 @@ export function nativeLoadsPlugin(
           throw new AuditError('native analysis source exceeds its limit');
         if (source.includes(MARKER) || source.includes(CHILD_MARKER))
           throw new AuditError(RESERVED_MARKER);
+        // The words above are in most of a server. What the analysis acts on is rarer, and shows
+        // in the text (`native-source-scan.ts`): a module without it is not parsed.
+        if (!mayHoldNativeOperation(source)) return null;
         const analysis = nativeSourceAnalysis(source, importer, {
           target: options.nodeTarget === true ? 'node' : 'worker',
         });
@@ -232,6 +236,13 @@ export function nativeLoadsPlugin(
       },
     },
     async retained(chunk) {
+      // Markers are written by the transform above, which runs only when some trace offers a
+      // binary. Where none does, a marker in the chunk is one the application spelled itself, and
+      // the chunk says so in as many letters: Rolldown writes an identifier out decoded, however
+      // its source escaped it. A chunk without those letters has nothing below to find, and is
+      // not parsed to learn it.
+      if (!candidates && !chunk.code.includes(MARKER) && !chunk.code.includes(CHILD_MARKER))
+        return [];
       const program = parseChunk(chunk.code);
       const tree = walk(program);
       const ids = new Set(
