@@ -15,6 +15,7 @@ import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
 import { appEntrySource } from './app-entry.ts';
 import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
+import { buildCache } from './build-cache.ts';
 import { buildPaths } from './build-paths.ts';
 import {
   auditTracedFiles,
@@ -321,6 +322,7 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     wasm: input.wasm.hasCandidates,
     cacheHostModule: input.cacheHostModule,
     requireBundleBlobReader: input.requireBundleBlobReader,
+    cache: buildCache(input.patch.distDir),
   });
   return outFile;
 }
