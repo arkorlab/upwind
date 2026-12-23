@@ -2,7 +2,8 @@
 
 Runs Next.js's own deploy-mode test suite against this adapter: each test application is built and
 served by the whole of what serves a deployment of it — on a host, deployed over that host's public API,
-or on this machine, on Cloudflare's runtime or on Node.js's (below).
+on this machine, on Cloudflare's runtime or on Node.js's, or on a Cloudflare account (below). There, the
+same suite runs against OpenNext and vinext too.
 
 That is the only honest way to run that suite against an adapter. What the adapter produces is a
 deployment bundle; serving one — its static files, its prerendered shells, the routing in front of the
@@ -15,13 +16,14 @@ deployment it is.
 
 `ADAPTER_TEST_TARGET` names it:
 
-| Target           | What serves each application                                                                                                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `host` (default) | A host, deployed to over its public API: the variables below                                                                                                       |
-| `cloudflare`     | Cloudflare's runtime, on this machine: the local stack `upwind preview` serves on — the edge, the runtime cache, the prefetch Worker and the Functions, on workerd |
-| `node`           | Node.js, on this machine: the native server `upwind start` runs                                                                                                    |
+| Target           | What serves each application                                                                                                                                                       |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host` (default) | A host, deployed to over its public API: the variables below                                                                                                                       |
+| `cloudflare`     | Cloudflare's runtime, on this machine: the local stack `upwind preview` serves on — the edge, the runtime cache, the prefetch Worker and the Functions, on workerd                 |
+| `node`           | Node.js, on this machine: the native server `upwind start` runs                                                                                                                    |
+| `account`        | Cloudflare itself: a Worker per application on an account, deployed by `upwind deploy`, by OpenNext's command or by vinext's ([On a Cloudflare account](#on-a-cloudflare-account)) |
 
-The two on this machine need no credential and no project. For `cloudflare`, the build is the one
+`cloudflare` and `node`, on this machine, need no credential and no project. For `cloudflare`, the build is the one
 `upwind deploy` makes — the runtime cache's host in every Function, the prefetch segments left to the
 prefetch Worker — and the edge transforms images, as one bound to Cloudflare Images does. For `node`, the
 build is `upwind build --target=node`'s. The deploy hook starts the server as a process of its own,
@@ -334,6 +336,108 @@ for once that time has passed: the run it began would be one nobody waits for.
 run on a laptop and a dispatched workflow run cannot see each other, and the API has nothing to hold a
 lock in. Between runners the rule is the workflow's `concurrency` group; between a runner and a terminal
 it is whoever dispatched them. If two must overlap, give the second its own project.
+
+## On a Cloudflare account
+
+`.github/workflows/deploy-tests-account.yaml` deploys every application to a Cloudflare account, by the
+command each adapter's own users deploy with, and runs the same suites against each. It is started by
+hand, on `main` alone:
+
+| Input       | What it says                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `adapter`   | `upwind`, `opennext`, `vinext`, or `all` three                                                                |
+| `nextjsRef` | A release tag of Next.js                                                                                      |
+| `tests`     | Paths of suites — three small ones by default — or `all` for the whole manifest, which takes hours            |
+| `shards`    | How many pieces `all` is cut into, for each adapter                                                           |
+| `only`      | One of those pieces, to take it again on its own                                                              |
+| `parallel`  | How many jobs run at once. They share what the run may ask of the API, so more of them is not faster for long |
+
+What deploys, and what is given to it:
+
+| Adapter    | How it deploys                                                                                     | Its caches                                          |
+| ---------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `upwind`   | `upwind deploy --prebuilt`, packed from the commit the run is of                                   | upwind's own                                        |
+| `opennext` | `opennextjs-cloudflare build`, then `deploy`, at the version `adapters/opennext/package.json` pins | R2, with Durable Objects for the queue and the tags |
+| `vinext`   | `vinext init`, `vite build` and `vinext-cloudflare deploy`, at `adapters/vinext/package.json`'s    | Workers KV for data                                 |
+
+None of the three is given a binding to Cloudflare Images: one lists, uploads and deletes
+[every image of the account](https://developers.cloudflare.com/images/storage/binding/), and it would be
+in the hands of the applications. Images are served as they are, so a suite that asks for a transformed
+one fails for that and not for its adapter.
+
+### What the account needs
+
+The `cloudflare-suite` environment of this repository, open to `main` alone and with no custom
+protection rule, holds three settings:
+
+| Setting                 | Kind     | What it is                                                           |
+| ----------------------- | -------- | -------------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`  | secret   | A token of the account's, with an end date and the permissions below |
+| `CLOUDFLARE_ACCOUNT_ID` | secret   | The account's id                                                     |
+| `DEPLOY_TESTS_DOMAIN`   | variable | A zone of that account's, such as `example.com`                      |
+
+- **The token**: Workers Scripts, Workers KV Storage and Workers R2 Storage, each to edit, on the
+  account; Zone to read and Workers Routes to edit, on that one zone.
+- **The zone**: a proxied wildcard record (`*`, `AAAA`, `100::`), and a configuration rule for the hosts
+  that start with `dt-` that turns off what rewrites a page or stops a client that is not a browser —
+  Browser Integrity Check, Web Analytics, Email Obfuscation, Rocket Loader. A more specific record or
+  route wins over these, so the zone's other hosts are served as before. `workers.dev` would not do:
+  [the Cache API does nothing there](https://developers.cloudflare.com/r2/examples/cache-api/),
+  and upwind's edge and OpenNext's tag cache are built on it.
+- **The account**: a `workers.dev` subdomain, R2 turned on, and room for a hundred more Workers and routes.
+
+`preflight` looks at all of it first, and deploys one small Worker to see the domain reach it. It says
+which setting is wrong and stops there, before Next.js is built in any job.
+
+### Who holds the token
+
+Deploying a Worker takes a token that can write every Worker of its account. A run installs, builds and
+serves some six hundred applications, and each adapter's command runs their code as it deploys them. So
+nothing that is not this repository's own ever runs beside the token:
+
+- One process holds it, the relay (`src/account/relay.ts`), as an operating-system user that runs nothing
+  else. The suite, Next.js, the applications and all three commands run as another user, which cannot
+  become root, see the relay's process or files, or change what the job runs after it
+  (`scripts/account-job.sh`). `src/account/probe.ts` tries each of those before anything is built.
+- The commands send their requests to the relay, with a token that is none. It asks Cloudflare for what a
+  deployment is made of, on names it gave out itself, and refuses everything else
+  (`src/account/policy.ts`). A Worker with a binding to anything but its own application's parts is
+  refused as it is uploaded (`src/account/upload.ts`).
+- The jobs that look at the account and clean it up run this repository's code alone, on Node.js, with
+  nothing installed.
+
+What it leaves open is that the applications share the zone with each other, for the minutes each is up:
+one can set a cookie for the whole domain, and the zone's cache is one.
+
+### What is made, and what is deleted
+
+Every application gets a Worker, a route and storage of its own, called
+`dt-<run id>-<when it was made and a random part>`, and everything goes again after its suite. Three
+things delete, and only what has exactly that form: the relay, what its own shard made; `cleanup`, what
+the run made; `sweep`, before a run, what is over a day old. Nothing else on the account is ever deleted.
+
+Cloudflare refuses an account's every request for five minutes past
+[1,200 in five minutes](https://developers.cloudflare.com/fundamentals/api/reference/limits/). A run
+keeps to 600, cut evenly between the jobs that run at once, and waits as long as a `429` tells it to
+(`src/account/budget.ts`). Deploying and deleting one application took 54 requests with upwind, 18 with
+OpenNext and 16 with vinext, against an account held in memory.
+
+### How to read its results
+
+It is an inventory and not a gate. A suite that fails, or an application an adapter does not build, is a
+result, and the run stays green. It is red where the run did not work: a suite that left no result, an
+operation that was refused, or something still on the account.
+
+The summary has each adapter's counts, the versions and settings they were made with, and the suites that
+came out differently between adapters. The manifest and the way of counting are the same for all three;
+`REVIEWED.md` is about upwind and plays no part. The artifacts hold the names and statuses of cases, never
+a message or an address, since anyone can read them.
+
+`pnpm check:deploy-tests-account` goes through a deployment without an account, on every pull request:
+`fixtures/next-minimal` is built and deployed by each adapter's command, through the relay, to an account
+held in memory, and taken down again. It does not show what only Cloudflare does — whether a token has the
+permissions it needs, a route takes effect, or OpenNext's cache reaches R2, which goes through a Worker of
+its own.
 
 ## What the numbers do and do not mean
 

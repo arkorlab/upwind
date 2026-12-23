@@ -17,7 +17,7 @@ import { errorText } from './teardown.ts';
  * Everything of a run that holds the Cloudflare token.
  *
  *   node src/account/job.ts preflight   may a run be made on this account?
- *   node src/account/job.ts sweep       delete what runs of a day ago or more left, and this one
+ *   node src/account/job.ts sweep       delete what runs of a day ago or more left
  *   node src/account/job.ts cleanup     delete what this run left; fail where something stays
  *   node src/account/job.ts relay       ask Cloudflare for what a shard's CLIs may, until SIGTERM
  *
@@ -152,7 +152,11 @@ async function main(): Promise<void> {
   for (const item of left) {
     say(`still there: ${item.kind} ${item.what}`);
   }
-  if (left.length > 0) {
+  if (command === 'sweep' && left.length > 0) {
+    console.log(
+      `::warning::${String(left.length)} thing(s) an earlier run left could not be deleted`,
+    );
+  } else if (left.length > 0) {
     throw new Error(`${String(left.length)} thing(s) of this suite's are still on the account`);
   }
 }

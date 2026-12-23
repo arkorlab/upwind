@@ -38,7 +38,6 @@ readonly FORWARDED=(
   ADAPTER_DIR
   ADAPTER_TEST_ADAPTER
   ADAPTER_TEST_EMPTY_CACHE
-  ADAPTER_TEST_RECORDS_DIR
   ADAPTER_TEST_RELAY_URL
   ADAPTER_TEST_TARGET
   ADAPTER_TEST_UPWIND_DIR
@@ -46,25 +45,13 @@ readonly FORWARDED=(
   CONCURRENCY
   DEPLOY_TESTS_FAKE_DOMAIN
   DEPLOY_TESTS_FAKE_ORIGIN
-  GITHUB_STEP_SUMMARY
-  IS_TURBOPACK_TEST
-  NEXT_E2E_TEST_TIMEOUT
-  NEXT_ENABLE_ADAPTER
-  NEXT_EXTERNAL_TESTS_FILTERS
   NEXT_TELEMETRY_DISABLED
-  NEXT_TEST_CLEANUP_SCRIPT_PATH
-  NEXT_TEST_DEPLOY_LOGS_SCRIPT_PATH
-  NEXT_TEST_DEPLOY_SCRIPT_PATH
-  NEXT_TEST_JOB
-  NEXT_TEST_MODE
-  NEXT_TEST_SKIP_RESULT_CACHE
   NODE_OPTIONS
   PATH
   RELAY_PID
   SHARD
   TESTS
   TOTAL
-  UPWIND_TELEMETRY_DISABLED
 )
 
 usage() {
@@ -75,7 +62,7 @@ usage() {
 setup() {
   sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$RELAY"
   sudo useradd --system --user-group --home-dir "${ROOT}/home" --shell /usr/sbin/nologin "$SUITE"
-  sudo install -d -o "$SUITE" -g "$SUITE" -m 0755 "$ROOT" "${ROOT}/home"
+  sudo install -d -o "$SUITE" -g "$SUITE" -m 0755 "$ROOT" "${ROOT}/home" "${ROOT}/tmp"
 }
 
 give() {
@@ -94,6 +81,7 @@ suite() {
       environment+=("--setenv=${name}=${!name}")
     fi
   done
+  # Its temporary files are on the disk, where a runner's image may have `/tmp` in memory.
   # By `env`, which looks the command up on the `PATH` it is given; systemd would use its own.
   # The limits are what a login has: a service's default ends the whole of it where one process ran
   # out of memory, and lets it open a thousand files.
@@ -109,6 +97,7 @@ suite() {
     --property=TasksMax=infinity \
     --property=LimitNOFILE=65536 \
     --setenv="HOME=${ROOT}/home" \
+    --setenv="TMPDIR=${ROOT}/tmp" \
     "${environment[@]}" \
     -- /usr/bin/env "$@" </dev/null
 }
@@ -123,7 +112,7 @@ relay() {
   # to hand the relay a copy of its own.
   trap 'sudo rm -f -- "/run/${RELAY}.json"' EXIT
   jq --null-input 'env | {CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, DEPLOY_TESTS_DOMAIN, RUN_ID, API_BUDGET}' \
-    | sudo install -m 0400 /dev/stdin "$settings"
+    | sudo sh -c 'umask 077 && cat >"$1"' sh "$settings"
   # Ended with time to delete what is still on the account, a wait for the API's budget included.
   sudo systemd-run --quiet --service-type=exec --expand-environment=no \
     --unit="$RELAY" --uid="$RELAY" --gid="$RELAY" \

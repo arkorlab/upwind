@@ -10,7 +10,7 @@ import { ADAPTERS } from './adapter.ts';
  * Cloudflare takes (https://developers.cloudflare.com/fundamentals/api/reference/limits/), so that
  * whatever else the account is asked meanwhile is not refused for it.
  */
-export const RUN_BUDGET = 600;
+const RUN_BUDGET = 600;
 const MAX_SHARDS = 64;
 /** At eight, a job's part of the budget is still one deployment of the adapter that asks most. */
 const MAX_PARALLEL = 8;
@@ -27,8 +27,9 @@ export interface Plan {
   };
   readonly total: number;
   readonly parallel: number;
-  /** What each job may ask of the API in five minutes. */
+  /** What the run may ask of the API in five minutes, and what each of its jobs may. */
   readonly budget: number;
+  readonly jobBudget: number;
   readonly nextjs: string;
   readonly tests: string;
 }
@@ -79,7 +80,8 @@ export function planOf(given: Readonly<Record<string, string | undefined>>): Pla
     matrix: { include },
     total,
     parallel,
-    budget: Math.floor(RUN_BUDGET / parallel),
+    budget: RUN_BUDGET,
+    jobBudget: Math.floor(RUN_BUDGET / parallel),
     nextjs,
     tests: tests.join(' '),
   };

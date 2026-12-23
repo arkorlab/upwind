@@ -9,12 +9,13 @@ import { planOf } from './plan.ts';
  *   ADAPTER=… NEXTJS_REF=… TESTS=… SHARDS=… ONLY=… PARALLEL=… REF=… node src/account/write-plan.ts
  */
 
-const { matrix, total, parallel, budget, nextjs, tests } = planOf(process.env);
+const { matrix, total, parallel, budget, jobBudget, nextjs, tests } = planOf(process.env);
 const output = {
   matrix: JSON.stringify(matrix),
   total,
   parallel,
   budget,
+  'job-budget': jobBudget,
   nextjs,
   tests,
   // eslint-disable-next-line unicorn/prefer-temporal -- the suite runs on Node.js 24, which has none.
@@ -28,5 +29,5 @@ if (file === undefined || file === '') {
   appendFileSync(file, lines.join(''));
 }
 console.log(
-  `${String(matrix.include.length)} job(s), ${String(parallel)} at a time, each with ${String(budget)} requests to the API in five minutes`,
+  `${String(matrix.include.length)} job(s), ${String(parallel)} at a time, each with ${String(jobBudget)} requests to the API in five minutes`,
 );
