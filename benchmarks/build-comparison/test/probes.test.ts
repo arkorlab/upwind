@@ -49,6 +49,7 @@ const CORE_CASES: readonly (readonly [Fault, readonly string[]])[] = [
   ['og-ignores-title', ['og-image']],
   ['stale-edit-token', ['source-edit']],
   ['missing-asset', ['assets']],
+  ['asset-answered-with-a-page', ['assets']],
 ];
 
 const CACHE_COMPONENTS_CASES: readonly (readonly [Fault, readonly string[]])[] = [
@@ -70,8 +71,10 @@ const CACHE_COMPONENTS_CASES: readonly (readonly [Fault, readonly string[]])[] =
   ['entries-not-cached', ['cache-components', 'tag-revalidation']],
   ['revalidation-ignored', ['tag-revalidation']],
   ['revalidation-clears-everything', ['tag-revalidation']],
+  ['stale-prerendered-shell', ['source-edit']],
   ['stale-edit-token', ['source-edit']],
   ['missing-asset', ['assets']],
+  ['asset-answered-with-a-page', ['assets']],
 ];
 
 test('a correct core build passes every probe', async () => {

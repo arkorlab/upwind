@@ -17,18 +17,19 @@ export type FixtureName = 'core' | 'cache-components';
 export const FIXTURES: readonly FixtureName[] = ['core', 'cache-components'];
 
 /**
- * In order. `static-shell-first` runs before `tag-revalidation` because it reads the shell the
- * build prerendered, which revalidating the shell's tag replaces.
+ * In order. `source-edit` and `static-shell-first` run before `tag-revalidation` because they read
+ * the shell the build prerendered, which revalidating the shell's tag replaces: a build that left an
+ * old shell in place would be seen only after the new code had made it again.
  */
 const PROBES: Readonly<Record<FixtureName, readonly Probe[]>> = {
   core: [probeStaticPage, probeCookiePage, probeOgImage, probeAssets, probeSourceEdit],
   'cache-components': [
+    probeSourceEdit,
     probeStaticShellFirst,
     probeStreaming,
     probeCacheComponents,
     probeTagRevalidation,
     probeAssets,
-    probeSourceEdit,
   ],
 };
 

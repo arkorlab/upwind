@@ -221,8 +221,9 @@ From these results, nobody can honestly say any of the following.
 10. That OpenNext or vinext is faster or slower than anything on that fixture. They were not timed.
 11. That either "does not support Cache Components". Each passes three of the four checks, OpenNext
     with an undocumented setting.
-12. That their passing checks would hold in production. vinext's data cache was its in-memory one,
-    which passes because local `workerd` is a single isolate.
+12. That their passing checks would hold in production. vinext keeps its cached data in KV here,
+    because its default, the isolate's memory, passes only while local `workerd` is one isolate.
+    Real KV is eventually consistent, and was not exercised.
 13. That Upwind's support is complete. Four behaviours were checked on one page. Partial
     prefetching, `updateTag`, `revalidatePath`, time-based revalidation and several isolates were
     not.

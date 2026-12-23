@@ -23,7 +23,9 @@ export type Fault =
   | 'og-blank'
   | 'og-ignores-title'
   | 'stale-edit-token'
+  | 'stale-prerendered-shell'
   | 'missing-asset'
+  | 'asset-answered-with-a-page'
   | 'buffered-document'
   | 'shell-rendered-on-demand'
   | 'dynamic-parts-prerendered'
@@ -113,7 +115,12 @@ export function startFakeApp(
 
   const head = (title: string): string =>
     `<!DOCTYPE html><html lang="en"><head><title>${title}</title></head><body>`;
-  const editToken = `<p><code data-bench="edit-token">${token}</code></p>`;
+  const editTokenOf = (value: string): string =>
+    `<p><code data-bench="edit-token">${value}</code></p>`;
+  const editToken = editTokenOf(token);
+  let shellToken = faults.has('stale-prerendered-shell')
+    ? editTokenOf('bench-edit-from-an-older-build')
+    : editToken;
   const counter =
     '<button data-bench="counter" type="button">Clicked <!-- -->0<!-- --> times</button>';
 
@@ -158,7 +165,7 @@ export function startFakeApp(
     const parts = faults.has('dynamic-parts-prerendered')
       ? prerenderedParts
       : { fast: entry(Date.now() + FAST_DELAY_MS), slow: entry(Date.now() + SLOW_DELAY_MS) };
-    const shellHtml = `${head('cache-components')}<main><h1 data-bench="shell-title">Cache Components</h1>${editToken}${code(
+    const shellHtml = `${head('cache-components')}<main><h1 data-bench="shell-title">Cache Components</h1>${shellToken}${code(
       'cached-shell',
       shell,
     )}${counter}<p data-bench="fallback-runtime">Loading the runtime entry…</p><p data-bench="fallback-fast">Loading the fast part…</p><p data-bench="fallback-slow">Loading the slow part…</p><p data-bench="shell-end">End of the static shell.</p></main>`;
@@ -198,6 +205,7 @@ export function startFakeApp(
     if (!faults.has('revalidation-ignored')) {
       if (tag === 'bench-shell' || everything) {
         shell = entry(Date.now());
+        shellToken = editToken;
       }
       if (tag === 'bench-runtime' || everything) {
         runtime = entry(Date.now());
@@ -218,6 +226,11 @@ export function startFakeApp(
       if (faults.has('missing-asset')) {
         response.writeHead(404, { 'content-type': 'text/plain' });
         response.end('not found');
+        return;
+      }
+      if (faults.has('asset-answered-with-a-page')) {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        response.end('<!doctype html><title>Not found</title>');
         return;
       }
       response.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });

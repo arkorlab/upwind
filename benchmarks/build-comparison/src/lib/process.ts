@@ -50,14 +50,20 @@ interface ProcessMemory {
   readonly hwmBytes: number;
 }
 
-/** The session a process belongs to, or nothing when it is gone. */
-function sessionOf(pid: number): number | undefined {
+interface ProcessState {
+  readonly session: number;
+  /** Ended, and kept in the table until whatever adopted it asks how: it runs nothing. */
+  readonly isZombie: boolean;
+}
+
+/** What the process table says of a process, or nothing when it is gone. */
+function stateOf(pid: number): ProcessState | undefined {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'latin1');
     // The command name is in parentheses and may itself hold spaces and parentheses, so the fields
     // are counted from the last one that closes it: state, ppid, pgrp, session.
     const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    return Number(fields[3]);
+    return { session: Number(fields[3]), isZombie: fields[0] === 'Z' };
   } catch {
     return undefined;
   }
@@ -115,13 +121,21 @@ export class SessionWatcher {
       if (this.#members.has(pid) || this.#strangers.has(pid)) {
         continue;
       }
-      if (sessionOf(pid) === this.#session) {
+      if (stateOf(pid)?.session === this.#session) {
         this.#members.add(pid);
       } else {
         this.#strangers.add(pid);
       }
     }
     return [...this.#members];
+  }
+
+  /**
+   * The ones still running. In a container whose first process reaps nothing, a process that was
+   * killed stays in the table for good, and waiting for it to leave would never end.
+   */
+  running(): number[] {
+    return this.pids().filter((pid) => stateOf(pid)?.isZombie === false);
   }
 }
 
@@ -151,6 +165,19 @@ function signalGroup(pid: number, signal: NodeJS.Signals): void {
   }
 }
 
+/** On an interrupt: end what this process started, start nothing more, and exit as interrupted. */
+export function stopOnSignals(): void {
+  const stop = (): void => {
+    interruption.requested = true;
+    process.stderr.write('\ninterrupted: stopping what was started\n');
+    void Promise.all([...activeSessions].map((session) => endSession(session))).then(() => {
+      process.exit(130);
+    });
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -164,13 +191,13 @@ function sleep(ms: number): Promise<void> {
 export async function endSession(session: number): Promise<number> {
   activeSessions.delete(session);
   const watcher = new SessionWatcher(session);
-  const initial = watcher.pids();
+  const initial = watcher.running();
   if (initial.length === 0) {
     return 0;
   }
   const signalAll = (signal: NodeJS.Signals): void => {
     signalGroup(session, signal);
-    for (const pid of watcher.pids()) {
+    for (const pid of watcher.running()) {
       try {
         process.kill(pid, signal);
       } catch {
@@ -180,12 +207,12 @@ export async function endSession(session: number): Promise<number> {
   };
   signalAll('SIGTERM');
   const deadline = performance.now() + KILL_GRACE_MS;
-  while (performance.now() < deadline && watcher.pids().length > 0) {
+  while (performance.now() < deadline && watcher.running().length > 0) {
     await sleep(50);
   }
-  if (watcher.pids().length > 0) {
+  if (watcher.running().length > 0) {
     signalAll('SIGKILL');
-    while (watcher.pids().length > 0) {
+    while (watcher.running().length > 0) {
       await sleep(50);
     }
   }

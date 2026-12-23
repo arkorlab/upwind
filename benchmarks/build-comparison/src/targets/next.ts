@@ -12,7 +12,10 @@ export const next: Target = {
   localServer: '`next start` (Node.js)',
   build: [{ name: 'next build', phase: 'framework', command: ['next', 'build'] }],
   splitPhases: (appDir, steps) =>
-    splitByNextTrace(appDir, steps, 'No adapter. Outside is Next.js’s own CLI starting up.'),
+    splitByNextTrace(appDir, steps, {
+      adapter: false,
+      wrapper: 'No adapter. Outside is Next.js’s own CLI starting up.',
+    }),
   clean: ['.next'],
   runtimeState: [],
   serve: (port) => ({

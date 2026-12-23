@@ -66,15 +66,27 @@ function titleOf(results: Results, target: TargetName): string {
   return results.targets.find((candidate) => candidate.name === target)?.title ?? target;
 }
 
+/** What a target was installed as: once, or by fixture where they were not prepared from the same. */
+function installedAs(results: Results, target: TargetName, text: ReportText): string {
+  const described = results.apps
+    .filter((app) => app.target === target && results.settings.fixtures.includes(app.fixture))
+    .map((app) => {
+      const versions = Object.entries(app.versions)
+        .map(([name, version]) => `\`${name}@${version ?? 'missing'}\``)
+        .join(', ');
+      const source = app.source === undefined ? '' : ` — ${text.packedSource(app.source)}`;
+      return { fixture: app.fixture, installed: `${versions}${source}` };
+    });
+  return new Set(described.map(({ installed }) => installed)).size > 1
+    ? described.map(({ fixture, installed }) => `\`${fixture}\`: ${installed}`).join('; ')
+    : (described[0]?.installed ?? '');
+}
+
 function versionsSection(results: Results, text: ReportText): string {
   const rows = results.targets.map((target) => {
-    const app = results.apps.find((candidate) => candidate.target === target.name);
-    const versions = Object.entries(app?.versions ?? {})
-      .map(([name, version]) => `\`${name}@${version ?? 'missing'}\``)
-      .join(', ');
     return [
       target.title,
-      app?.source === undefined ? versions : `${versions} — ${text.packedSource(app.source)}`,
+      installedAs(results, target.name, text),
       text.prose(target.bundler),
       target.buildCommands.map((step) => `\`${step.command}\``).join(text.then),
       text.prose(target.localServer),

@@ -19,7 +19,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { COMMON_OPTIONS, commonOptions, parseArgs } from './lib/options.ts';
-import { commandFailure, runMeasured } from './lib/process.ts';
+import { commandFailure, runMeasured, stopOnSignals } from './lib/process.ts';
 import { commandEnv, installedVersion, materialise } from './lib/workspace.ts';
 import type { FixtureName } from './probes/index.ts';
 import type { TargetName } from './targets/types.ts';
@@ -111,6 +111,7 @@ async function main(): Promise<void> {
     options: { ...COMMON_OPTIONS, 'upwind-tarballs': { type: 'string' } },
   });
   const options = commonOptions(values);
+  stopOnSignals();
   const tarballs =
     values['upwind-tarballs'] === undefined
       ? undefined
@@ -124,9 +125,21 @@ async function main(): Promise<void> {
     previous = [...(await readPrepared(options.workDir)).apps];
   }
   const apps = new Map(previous.map((app) => [`${app.fixture}/${app.target}`, app]));
+  const save = async (): Promise<void> => {
+    const prepared: Prepared = {
+      preparedAt: new Date().toISOString(),
+      node: process.version,
+      apps: [...apps.values()],
+    };
+    await writeFile(preparedFile(options.workDir), `${JSON.stringify(prepared, null, 2)}\n`);
+  };
 
   for (const fixture of options.fixtures) {
     for (const target of options.targets) {
+      // Not on record from before its directory is replaced until it is installed again: a record of
+      // what was there before would be read as one of what is.
+      apps.delete(`${fixture}/${target.name}`);
+      await save();
       const appDir = await materialise(options.workDir, fixture, target.name);
       const packed = target.name === 'upwind' ? tarballs : undefined;
       if (packed !== undefined) {
@@ -160,6 +173,7 @@ async function main(): Promise<void> {
         versions,
         ...(packed !== undefined && { source: packed.source }),
       });
+      await save();
       process.stdout.write(
         `  ${Object.entries(versions)
           .map(([name, version]) => `${name}@${version ?? 'missing'}`)
@@ -167,12 +181,6 @@ async function main(): Promise<void> {
       );
     }
   }
-  const prepared: Prepared = {
-    preparedAt: new Date().toISOString(),
-    node: process.version,
-    apps: [...apps.values()],
-  };
-  await writeFile(preparedFile(options.workDir), `${JSON.stringify(prepared, null, 2)}\n`);
   process.stdout.write(`wrote ${preparedFile(options.workDir)}\n`);
 }
 

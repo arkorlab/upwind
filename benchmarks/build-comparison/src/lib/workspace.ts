@@ -17,10 +17,10 @@ import type { TargetName } from '../targets/types.ts';
 export const BENCH_ROOT = path.join(import.meta.dirname, '..', '..');
 export const INITIAL_EDIT_TOKEN = 'bench-edit-initial';
 
+/** In the user's own cache: what is installed there is run, and `/tmp` is anybody's to write to. */
 export function defaultWorkDir(): string {
-  return (
-    process.env['BUILD_COMPARISON_WORK_DIR'] ?? path.join(os.tmpdir(), 'upwind-build-comparison')
-  );
+  const cache = process.env['XDG_CACHE_HOME'] ?? path.join(os.homedir(), '.cache');
+  return process.env['BUILD_COMPARISON_WORK_DIR'] ?? path.join(cache, 'upwind-build-comparison');
 }
 
 export function fixtureDir(fixture: FixtureName): string {

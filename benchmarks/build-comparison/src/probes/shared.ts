@@ -3,9 +3,14 @@ import { assetPaths, findFirst } from '../lib/html.ts';
 import { NAVIGATION, request, SUBRESOURCE, transportFailure } from '../lib/http.ts';
 import { type FeatureResult, guarded, type ProbeContext } from './feature.ts';
 
+/** What a browser runs as a script, or applies as a stylesheet; it takes neither from HTML. */
+const SCRIPT_TYPE = /^(?:application|text)\/(?:x-)?(?:java|ecma)script\b/iu;
+const STYLE_TYPE = /^text\/css\b/iu;
+
 /**
- * Every script and stylesheet the home page names answers, whole and non-empty. A build whose
- * document renders and whose client files are missing is a page that never hydrates.
+ * Every script and stylesheet the home page names answers, whole, non-empty and as one. A build
+ * whose document renders and whose client files are missing is a page that never hydrates, and a
+ * server may answer for a missing file with a page.
  */
 export function probeAssets(context: ProbeContext): Promise<FeatureResult> {
   return guarded('assets', 'Client assets load', async (record) => {
@@ -25,10 +30,12 @@ export function probeAssets(context: ProbeContext): Promise<FeatureResult> {
     for (const path of paths) {
       const asset = await request(`${context.baseUrl}${path}`, { headers: SUBRESOURCE });
       const assetFailure = transportFailure(asset);
+      const type = asset.headers['content-type'] ?? 'no type';
+      const expected = scripts.includes(path) ? SCRIPT_TYPE : STYLE_TYPE;
       record.check(
         `GET ${path}`,
-        assetFailure === undefined && asset.body.length > 0,
-        assetFailure ?? `${asset.body.length} bytes, ${asset.headers['content-type'] ?? 'no type'}`,
+        assetFailure === undefined && asset.body.length > 0 && expected.test(type),
+        assetFailure ?? `${asset.body.length} bytes, ${type}`,
       );
     }
   });

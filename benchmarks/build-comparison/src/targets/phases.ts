@@ -12,17 +12,27 @@ function sum(values: readonly number[]): number {
  * the framework's build is Next.js's own `next-build` span less the adapter span inside it, the
  * adapter's work is that span plus every later command, and the rest of the wall time is what ran
  * outside Next.js's span — its own CLI starting, and whatever command wraps it.
+ *
+ * `adapter` says whether the build has one: a build that has, and a trace without its span, is a
+ * trace that is read wrongly, and not a build with no adapter work.
  */
 export async function splitByNextTrace(
   appDir: string,
   steps: readonly CommandResult[],
-  wrapper: string,
+  { adapter, wrapper }: { readonly adapter: boolean; readonly wrapper: string },
 ): Promise<PhaseSplit> {
   const [first, ...later] = steps;
   if (first === undefined) {
     throw new Error('no build step ran');
   }
   const trace = await readNextBuildTrace(appDir, first);
+  if (adapter !== (trace.adapterMs !== undefined)) {
+    throw new Error(
+      adapter
+        ? 'the build has an adapter, and its trace has no span for it'
+        : 'the build has no adapter, and its trace has a span for one',
+    );
+  }
   const laterMs = sum(later.map((step) => step.wallMs));
   const adapterMs = (trace.adapterMs ?? 0) + laterMs;
   const frameworkMs = trace.nextBuildMs - (trace.adapterMs ?? 0);

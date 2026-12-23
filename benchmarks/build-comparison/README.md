@@ -46,7 +46,7 @@ node src/report.ts results/my-run
 node src/compare.ts results/my-run results/another-run
 ```
 
-`--work-dir` defaults to `<tmpdir>/upwind-build-comparison` (or `BUILD_COMPARISON_WORK_DIR`). It
+`--work-dir` defaults to `~/.cache/upwind-build-comparison` (or `BUILD_COMPARISON_WORK_DIR`). It
 must be outside any project: a build run under a directory that has a lockfile or a workspace file
 reads it, and the harness refuses such a directory rather than measure that.
 

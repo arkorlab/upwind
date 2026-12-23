@@ -53,11 +53,11 @@ export const upwind: Target = {
     '`upwind preview`: edge, runtime cache and the app Function in `workerd` (Miniflare)',
   build: [{ name: 'upwind build', phase: 'framework', command: ['upwind', 'build'] }],
   splitPhases: (appDir, steps) =>
-    splitByNextTrace(
-      appDir,
-      steps,
-      'Adapter work is that span: Next.js handing the build to the adapter, and the adapter bundling the Function and writing `.arkor/`. Outside both is the `upwind` command and Next.js’s own CLI starting up.',
-    ),
+    splitByNextTrace(appDir, steps, {
+      adapter: true,
+      wrapper:
+        'Adapter work is that span: Next.js handing the build to the adapter, and the adapter bundling the Function and writing `.arkor/`. Outside both is the `upwind` command and Next.js’s own CLI starting up.',
+    }),
   clean: ['.next', '.arkor', '.upwind'],
   // The preview keeps its state in a temporary directory of its own and removes it when stopped.
   runtimeState: [],

@@ -127,12 +127,17 @@ export function summarise(results: Results, source: string): Summary {
   for (const fixture of results.settings.fixtures) {
     for (const target of results.settings.targets) {
       const ofApp = results.runs.filter((run) => run.fixture === fixture && run.target === target);
+      // Timed all the same where that was asked for, and never counted: a timed run is not held to
+      // everything the preflight is, so one may pass where the application did not.
+      const isExcluded = results.excluded.some(
+        (entry) => entry.fixture === fixture && entry.target === target,
+      );
       for (const scenario of results.settings.scenarios) {
         const attempted = ofApp.filter((run) => run.scenario === scenario);
         if (attempted.length === 0) {
           continue;
         }
-        const ok = okRuns(attempted);
+        const ok = isExcluded ? [] : okRuns(attempted);
         timings.push({
           fixture,
           scenario,
@@ -140,8 +145,12 @@ export function summarise(results: Results, source: string): Summary {
           attempted: attempted.length,
           ok: ok.length,
           failures: attempted
-            .filter((run) => run.status !== 'ok')
-            .map((run) => ({ id: run.id, status: run.status, failure: run.failure })),
+            .filter((run) => !ok.includes(run))
+            .map((run) => ({
+              id: run.id,
+              status: run.status,
+              failure: run.failure ?? 'the application did not pass the preflight',
+            })),
           frameworkMs: spread(ok.map((run) => run.build?.frameworkMs)),
           adapterMs: spread(ok.map((run) => run.build?.adapterMs)),
           otherMs: spread(ok.map((run) => run.build?.otherMs)),
@@ -162,7 +171,7 @@ export function summarise(results: Results, source: string): Summary {
         (run) => run.fixture === fixture && run.target === target,
       );
       const passed = okRuns([...preflight, ...ofApp]);
-      const counted = passed.length > 0;
+      const counted = !isExcluded && passed.length > 0;
       const measured = counted ? passed : preflight.filter((run) => run.artifacts !== null);
       const last = measured.at(-1)?.artifacts ?? null;
       if (last === null) {

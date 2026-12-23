@@ -21,7 +21,7 @@ import path from 'node:path';
 
 import { describeEnvironment } from './lib/environment.ts';
 import { COMMON_OPTIONS, commonOptions, parseArgs } from './lib/options.ts';
-import { activeSessions, endSession, interruption } from './lib/process.ts';
+import { stopOnSignals } from './lib/process.ts';
 import {
   BENCH_ROOT,
   fixtureDir,
@@ -203,15 +203,7 @@ async function main(): Promise<void> {
   const save = (finishedAt: string | null = null): Promise<void> =>
     writeJson(path.join(outDir, 'results.json'), snapshot(finishedAt));
 
-  const stop = (): void => {
-    interruption.requested = true;
-    process.stderr.write('\ninterrupted: stopping what was started\n');
-    void Promise.all([...activeSessions].map((session) => endSession(session))).then(() => {
-      process.exit(130);
-    });
-  };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  stopOnSignals();
 
   // Whether each application directory holds a build that a later scenario may build on.
   const built = new Map<string, boolean>();
