@@ -311,7 +311,13 @@ export class InvalidationMemory {
       : undefined;
   }
 
-  /** Move provisional bounds to the manifest's scope, without renewing their lifetime. */
+  /**
+   * Move provisional bounds to the manifest's scope, without renewing their lifetime.
+   *
+   * The windows among them are what a response told of (`takeWindowedResponse`), and are moved on
+   * the terms they were taken in on: not where they would take the scope past what it lists, where
+   * they would stand as the floor and condemn what they only leave stale.
+   */
   move(from: string, to: string): 'none' | 'bounded' | 'unbounded' {
     if (from === to) return 'none';
     const source = this.#kept(from);
@@ -319,9 +325,11 @@ export class InvalidationMemory {
     const destination = this.#kept(to);
     const into = this.#before(to);
     const every = source.invalidations.every;
+    const tags = boundEach(into.tags, entriesOf(source.invalidations.tags));
+    const stale = boundEach(into.stale, entriesOf(source.invalidations.stale));
     const after: ScopeInvalidations = {
-      tags: boundEach(into.tags, entriesOf(source.invalidations.tags)),
-      stale: boundEach(into.stale, entriesOf(source.invalidations.stale)),
+      tags,
+      stale: tags.size + stale.size <= MAX_TAGS_PER_SCOPE ? stale : into.stale,
       every: every === undefined ? into.every : latest(every, into.every),
     };
     this.#drop(from);

@@ -317,6 +317,58 @@ describe('provisional invalidations moved to a manifest scope', () => {
   });
 });
 
+describe('a window a response told of, moved to a scope that lists as many tags as it may', () => {
+  const listed = Array.from({ length: 64 }, (_, index) => `tag-${String(index)}`);
+
+  it('is left behind rather than folded into a floor, which would condemn', () => {
+    const memory = memoryAt({ now: NOW });
+    memory.takeEach('actual', {
+      atOnce: [],
+      windowed: listed.map((tag) => ({ tag, revision: 3 })),
+    });
+    memory.takeWindowedResponse('deployment', ['posts'], 9);
+
+    expect(memory.move('deployment', 'actual')).toBe('bounded');
+    expect(memory.of('actual')).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map(listed.map((tag) => [tag, 3])),
+    });
+    // What the response confirmed is still what the next Function has to catch up to.
+    expect(memory.responseRevisionOf('actual')?.revision).toBe(9);
+  });
+
+  it('is bound where the scope lists its tag already, which takes no room', () => {
+    const memory = memoryAt({ now: NOW });
+    memory.takeEach('actual', {
+      atOnce: [],
+      windowed: listed.map((tag) => ({ tag, revision: 3 })),
+    });
+    memory.takeWindowedResponse('deployment', ['tag-0'], 9);
+
+    memory.move('deployment', 'actual');
+
+    expect(memory.of('actual')?.every).toBeUndefined();
+    expect(memory.of('actual')?.stale.get('tag-0')).toBe(9);
+  });
+
+  it('does not keep an at-once invalidation moved with it from being folded', () => {
+    const memory = memoryAt({ now: NOW });
+    memory.takeEach('actual', {
+      atOnce: [],
+      windowed: listed.map((tag) => ({ tag, revision: 3 })),
+    });
+    memory.take('deployment', ['posts'], 5);
+    memory.takeWindowedResponse('deployment', ['feed'], 9);
+
+    memory.move('deployment', 'actual');
+
+    // The at-once tag is what takes the scope past its list, and its revision is what condemns:
+    // not the later one of the window that was left behind.
+    expect(memory.of('actual')).toStrictEqual({ tags: new Map(), every: 5, stale: new Map() });
+  });
+});
+
 describe('an isolate short of room for the invalidations it was told of', () => {
   it('forgets those past their keeping first', () => {
     const clock = { now: NOW };
