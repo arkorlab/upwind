@@ -17,3 +17,11 @@ export function reportCpuLimit(
     `@stayingupwind/adapter: ${file} functions.cpuMs: each invocation of the app Functions may use up to ${String(bundle.limits.cpuMs)} ms of CPU time`,
   );
 }
+
+/** A Node.js server runs each request to its end: it has no per-invocation CPU limit to be given. */
+export function refuseCpuLimit(config: Pick<ProjectConfig, 'cpuMs' | 'file'>): void {
+  if (config.cpuMs === undefined) return;
+  throw new Error(
+    `@stayingupwind/adapter: ${config.file ?? 'the project configuration'} functions.cpuMs sets a Cloudflare CPU limit, which a native Node deployment has none of`,
+  );
+}

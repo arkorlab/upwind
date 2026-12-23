@@ -21,6 +21,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from '../collect.ts';
+import { refuseCpuLimit } from '../cpu-limit.ts';
 import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
@@ -29,7 +30,7 @@ import { declaredGates } from '../gates.ts';
 import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
-import { type ProjectConfig, readProjectConfig } from '../project-config.ts';
+import { readProjectConfig } from '../project-config.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
@@ -378,14 +379,6 @@ function assertNativeOptions(options: AdapterOptions): void {
       '@stayingupwind/adapter: native Node deployments carry every prerender output; unshipped outputs are not supported',
     );
   }
-}
-
-/** A Node.js server runs each request to its end: it has no per-invocation CPU limit to be given. */
-function refuseCpuLimit(project: ProjectConfig): void {
-  if (project.cpuMs === undefined) return;
-  throw new Error(
-    `@stayingupwind/adapter: ${project.file ?? 'the project configuration'} functions.cpuMs sets a Cloudflare CPU limit, which a native Node deployment has none of`,
-  );
 }
 
 /**
