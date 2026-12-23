@@ -43,7 +43,7 @@ export default createAdapter({
 
 | エントリーポイント                      | 概要                                                                                                                                           | 型                                                                     |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 独立した `.d.ts` :badge[次のリリース]{tone="next"}。0.6.0 では付属なし |
+| `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 独立した `.d.ts` :badge[次のリリース]{tone="next"}。0.7.0 では付属なし |
 | `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts`                                                       |
 
 | 項目         | 値                                                                                                                                                                 |

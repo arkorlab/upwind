@@ -43,7 +43,7 @@ export default createAdapter({
 
 | Entry point                             | What it is                                                                                                                                          | Types                                                               |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `@stayingupwind/adapter`                | The adapter and its helpers (`./dist/index.js`)                                                                                                     | standalone `.d.ts` :badge[Next release]{tone="next"}; none in 0.6.0 |
+| `@stayingupwind/adapter`                | The adapter and its helpers (`./dist/index.js`)                                                                                                     | standalone `.d.ts` :badge[Next release]{tone="next"}; none in 0.7.0 |
 | `@stayingupwind/adapter/project-config` | `findProjectConfigFile`, `readProjectConfigFile`; see [Configuration reference](/docs/reference/configuration#reading-the-file-from-your-own-tools) | standalone `.d.ts`                                                  |
 
 | Field           | Value                                                                                                                                                              |
