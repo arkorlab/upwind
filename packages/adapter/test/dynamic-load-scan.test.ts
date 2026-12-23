@@ -51,6 +51,8 @@ const REPORTED: readonly (readonly [string, string])[] = [
   ['the loader declared', 'var require = other; module.exports = require;'],
   ['the loader as a default', 'module.exports = (load = require) => load;'],
   ['the loader in a condition', 'module.exports = flag ? require : other;'],
+  ['the loader as the last value of a case', 'switch (load) { case first, require: use(); }'],
+  ['the loader as a value under its own name', 'module.exports = { require: require };'],
   ['the loader spelled with an escape', String.raw`module.exports = \u0072equire(name);`],
 ];
 
@@ -89,7 +91,6 @@ const NOT_REPORTED: readonly (readonly [string, string])[] = [
   ['the module meta', 'export const here = import.meta.url;'],
   ['longer import names', 'export const important = importScripts ?? imports;'],
   ['a key called require', 'module.exports = { require: true, other: 1 };'],
-  ['a second key called require', 'module.exports = { other: 1, require: (...names) => names };'],
   ['a key taken apart', 'const { require: load } = loaders; module.exports = load;'],
   ['prose about requiring', 'throw new Error("line-height utilities require that a size be set");'],
   ['prose about the call', 'throw new Error("please require(name) first");'],
@@ -106,6 +107,8 @@ const NOT_REPORTED: readonly (readonly [string, string])[] = [
 const PARSED_ANYWAY: readonly (readonly [string, string])[] = [
   ['a message that opens with the loader', 'throw new Error("require(name) is not supported");'],
   ['a message about import', 'throw new Error("use import(name) instead");'],
+  ['a second key called require', 'module.exports = { other: 1, require: (...names) => names };'],
+  ['a label broken out of', 'function loop() { require: for (;;) break require; }'],
   ['a method called import', 'module.exports = loader.import(name);'],
   ['a passive property by a string', 'module.exports = require["cache"];'],
   ['a name with an escape in it', 'module.exports = require("some\\x2dpackage");'],

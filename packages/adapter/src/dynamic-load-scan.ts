@@ -95,8 +95,9 @@ function isPlainRequire(source: string, at: number): boolean {
   const word = wordEndingAt(source, previous);
   if (word !== '' && !KEYWORDS.has(word) && !source.slice(previous, at).includes('\n')) return true;
   const rest = source.slice(after(source, at + 'require'.length));
-  // The key of a property, in an object or a pattern, names it and reads nothing.
-  if (rest.startsWith(':') && (source[previous] === '{' || source[previous] === ',')) return true;
+  // The first key of an object or a pattern, or a label, names something and reads nothing. Only
+  // the first: after a comma it may be the last of a `case`'s values, which reads the loader.
+  if (rest.startsWith(':') && source[previous] === '{') return true;
   if (rest.startsWith('(')) return word !== 'new' && ONE_NAME.test(rest);
   if (rest.startsWith('.')) return PASSIVE.test(rest);
   return word === 'typeof' && !/^[[?`/]/u.test(rest);

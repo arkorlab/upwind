@@ -55,6 +55,26 @@ reads it, and the harness refuses such a directory rather than measure that.
 | `--include-mismatched`                  | Time applications that failed the preflight too. Their runs fail and are listed, never counted. |
 | `--no-browser`                          | Skip the Chromium hydration check in the preflight.                                             |
 
+### Measure this checkout's Upwind
+
+The `upwind` target installs the release on npm, which says nothing about a change that is not
+released yet. To measure the packages of this checkout instead, build them, pack them as a release
+would be packed, and prepare the applications from the tarballs:
+
+```sh
+pnpm install --frozen-lockfile && pnpm build      # at the repository root
+cd benchmarks/build-comparison
+node src/pack-workspace.ts --out /path/outside/any/repository/tarballs
+node src/prepare.ts --work-dir /path/outside/any/repository/work \
+  --upwind-tarballs /path/outside/any/repository/tarballs
+node src/bench.ts --work-dir /path/outside/any/repository/work --out results/my-run
+```
+
+Only the `upwind` applications change: they depend on the four tarballs (the CLI, the adapter, the
+runtime and the core they share) and are installed without their lockfile, which names the
+release. The tables say which commit was packed, and whether the checkout had uncommitted changes
+under `packages/` when it was.
+
 To probe a server you started yourself:
 
 ```sh
