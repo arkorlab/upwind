@@ -464,14 +464,85 @@ describe('an isolate short of room for the invalidations it was told of', () => 
 
     memory.take('dpl_d', ['posts'], 7);
 
-    // The older scope still lists what was invalidated at once, and the window condemns nothing.
+    // The older scope still lists what was invalidated at once, and the window condemns nothing:
+    // the scope kept for it alone is let go of whole.
     expect(memory.of('dpl_a')?.tags).toStrictEqual(new Map([['posts', 4]]));
-    expect(memory.of('dpl_b')).toStrictEqual({
-      tags: new Map(),
-      every: undefined,
-      stale: new Map(),
-    });
-    expect(memory.move('dpl_b', 'actual')).toBe('unbounded');
+    expect(memory.of('dpl_b')).toBeUndefined();
+  });
+
+  it('takes no room of what was invalidated at once for the windows of other scopes', () => {
+    const forgotten: string[] = [];
+    // As many scopes as there is room for, each folded already.
+    const memory = new InvalidationMemory(
+      () => NOW,
+      3 * FOLDED_BYTES,
+      (scopeId) => {
+        forgotten.push(scopeId);
+      },
+    );
+    for (const scopeId of ['dpl_a', 'dpl_b', 'dpl_c']) memory.take(scopeId, undefined, 5);
+
+    memory.takeWindowedResponse('dpl_d', ['posts'], 9);
+    memory.takeWindowedResponse('dpl_a', ['posts'], 9);
+
+    // Let go of at once: the authority tells of both windows, as it did before a response told any.
+    expect(memory.of('dpl_d')).toBeUndefined();
+    expect(['dpl_a', 'dpl_b', 'dpl_c'].map((scopeId) => memory.of(scopeId))).toStrictEqual(
+      Array.from({ length: 3 }, () => ({ tags: new Map(), every: 5, stale: new Map() })),
+    );
+    expect(memory.windowRevisionOf('dpl_a')).toBeUndefined();
+    expect(memory.usedBytes).toBe(3 * FOLDED_BYTES);
+    expect(forgotten).toStrictEqual([]);
+  });
+
+  it.each([
+    [
+      'told of the scope itself',
+      (memory: InvalidationMemory) => {
+        memory.takeWindowedResponse('dpl_a', ['posts'], 9);
+      },
+    ],
+    [
+      'moved to the scope',
+      (memory: InvalidationMemory) => {
+        memory.takeWindowedResponse('provisional', ['posts'], 9);
+        memory.move('provisional', 'dpl_a');
+      },
+    ],
+  ])('keeps no scope past one invalidated at once since for a window %s', (_, tellOfWindow) => {
+    const clock = { now: NOW };
+    const forgotten: string[] = [];
+    const memory = new InvalidationMemory(
+      () => clock.now,
+      3 * FOLDED_BYTES,
+      (scopeId) => {
+        forgotten.push(scopeId);
+      },
+    );
+    for (const scopeId of ['dpl_a', 'dpl_b']) {
+      memory.take(scopeId, undefined, 5);
+      clock.now += 1000;
+    }
+
+    tellOfWindow(memory);
+    for (const scopeId of ['dpl_c', 'dpl_d']) {
+      clock.now += 1000;
+      memory.take(scopeId, undefined, 6);
+    }
+
+    // The oldest is the first to go, as it is where no window was told.
+    expect(forgotten).toStrictEqual(['dpl_a']);
+    expect(memory.of('dpl_b')?.every).toBe(5);
+  });
+
+  it('forgets no invalidation without a revision, for when it came, in place of a window', () => {
+    const memory = memoryAt({ now: NOW }, FOLDED_BYTES);
+    memory.take('dpl_a', ['posts'], undefined);
+
+    memory.takeWindowedResponse('dpl_b', ['posts'], 9);
+
+    expect(memory.absencesHeldFrom('dpl_a')).toBeGreaterThan(NOW);
+    expect(memory.of('dpl_b')).toBeUndefined();
   });
 
   it('folds a window the authority told of, as it did before a response told any', () => {

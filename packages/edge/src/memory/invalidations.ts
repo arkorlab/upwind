@@ -94,6 +94,8 @@ interface Kept {
   readonly windows: ReadonlyMap<string, number>;
   /** The revision a response acknowledged a window at, as `responseRevision` has an at-once one's. */
   readonly windowRevision: ResponseRevision | undefined;
+  /** Nothing but a response's windows was ever told of the scope: it is kept for them alone. */
+  readonly windowsOnly: boolean;
 }
 
 type Sized = Pick<Kept, 'invalidations' | 'responseRevision' | 'windowRevision' | 'windows'>;
@@ -104,6 +106,7 @@ interface KeepOptions {
   readonly responseRevision?: ResponseRevision | undefined;
   readonly windows?: ReadonlyMap<string, number> | undefined;
   readonly windowRevision?: ResponseRevision | undefined;
+  readonly windowsOnly?: boolean | undefined;
 }
 
 const NO_WINDOWS: ReadonlyMap<string, number> = new Map();
@@ -243,8 +246,10 @@ export class InvalidationMemory {
   }
 
   /**
-   * Make room: forget what is past its keeping; then let go of the windows only a response told of;
-   * then fold the scopes that still list tags; and only then forget any. Each oldest first.
+   * Make room: forget what is past its keeping; then let go of what only a response told of a
+   * window, the scope with it where nothing else was told of it; then fold the scopes that still
+   * list tags; and only then forget any. Each oldest first. So no window a response tells of takes
+   * the room of an at-once invalidation, which is not to be served past.
    */
   #fit(): void {
     const now = this.#now();
@@ -258,15 +263,22 @@ export class InvalidationMemory {
       if (this.#bytes <= this.#maxBytes) {
         return;
       }
-      if (kept.windows.size > 0) {
-        this.#shrink(scopeId, { ...kept, windows: NO_WINDOWS, unbounded: true });
+      if (kept.windowsOnly) {
+        this.#drop(scopeId);
+      } else if (kept.windows.size > 0 || kept.windowRevision !== undefined) {
+        this.#replace(scopeId, {
+          ...kept,
+          windows: NO_WINDOWS,
+          windowRevision: undefined,
+          unbounded: true,
+        });
       }
     }
     for (const [scopeId, kept] of this.#scopes) {
       if (this.#bytes <= this.#maxBytes) {
         return;
       }
-      this.#shrink(scopeId, { ...kept, invalidations: folded(kept.invalidations) });
+      this.#replace(scopeId, { ...kept, invalidations: folded(kept.invalidations) });
     }
     for (const scopeId of this.#scopes.keys()) {
       if (this.#bytes <= this.#maxBytes) {
@@ -277,11 +289,24 @@ export class InvalidationMemory {
     }
   }
 
-  /** Keep `smaller` where the scope is, at the same age. */
-  #shrink(scopeId: string, smaller: Kept): void {
-    const bytes = bytesOf(smaller);
+  /** Keep `changed` where the scope is among the others, at the age it has. */
+  #replace(scopeId: string, changed: Kept): void {
+    const bytes = bytesOf(changed);
     this.#bytes += bytes - (this.#scopes.get(scopeId)?.bytes ?? 0);
-    this.#scopes.set(scopeId, { ...smaller, bytes });
+    this.#scopes.set(scopeId, { ...changed, bytes });
+  }
+
+  /**
+   * Keep what a response told of a window beside what else was told of the scope. It renews nothing:
+   * made the latest for it, the scope would outlast one invalidated at once since.
+   */
+  #beside(
+    scopeId: string,
+    kept: Kept,
+    told: Pick<Kept, 'unbounded' | 'windowRevision' | 'windows'>,
+  ): void {
+    this.#replace(scopeId, { ...kept, ...told, unbounded: kept.unbounded || told.unbounded });
+    this.#fit();
   }
 
   #kept(scopeId: string): Kept | undefined {
@@ -316,6 +341,7 @@ export class InvalidationMemory {
       responseRevision = this.#kept(scopeId)?.responseRevision,
       windows = this.#kept(scopeId)?.windows ?? NO_WINDOWS,
       windowRevision = this.#kept(scopeId)?.windowRevision,
+      windowsOnly = false,
     }: KeepOptions = {},
   ): void {
     // One the authority has told of since, at that revision or past it, is no longer the response's.
@@ -331,21 +357,26 @@ export class InvalidationMemory {
       responseRevision,
       windows: listed ? only : NO_WINDOWS,
       windowRevision,
+      windowsOnly,
     };
-    const sized: Kept = { ...kept, bytes: bytesOf(kept) };
     this.#drop(scopeId);
+    this.#insert(scopeId, { ...kept, bytes: bytesOf(kept) }, at);
+    this.#fit();
+  }
+
+  /** Put a scope that is not among the others there: last, or where one kept since `at` belongs. */
+  #insert(scopeId: string, sized: Kept, at: number | undefined): void {
+    this.#bytes += sized.bytes;
     if (at === undefined) {
       this.#scopes.set(scopeId, sized);
-    } else {
-      // A transfer keeps its original age. Insert it before newer scopes so room is still made
-      // oldest first; ordinary invalidations append in constant time as before.
-      const newer = [...this.#scopes].filter(([, entry]) => entry.at > at);
-      for (const [id] of newer) this.#scopes.delete(id);
-      this.#scopes.set(scopeId, sized);
-      for (const [id, entry] of newer) this.#scopes.set(id, entry);
+      return;
     }
-    this.#bytes += sized.bytes;
-    this.#fit();
+    // A transfer keeps its original age. Insert it before newer scopes so room is still made
+    // oldest first; ordinary invalidations append in constant time as before.
+    const newer = [...this.#scopes].filter(([, entry]) => entry.at > at);
+    for (const [id] of newer) this.#scopes.delete(id);
+    this.#scopes.set(scopeId, sized);
+    for (const [id, entry] of newer) this.#scopes.set(id, entry);
   }
 
   #recent(response: ResponseRevision | undefined): ResponseRevision | undefined {
@@ -402,14 +433,24 @@ export class InvalidationMemory {
     const both = boundEach(own, entriesOf(source.windows));
     const listed = fits(after, both);
     const unbounded = source.unbounded || (!listed && source.windows.size > 0);
+    const windows = listed ? both : own;
+    const windowRevision = laterResponse(destination?.windowRevision, source.windowRevision);
     this.#drop(from);
-    this.#keep(to, after, {
-      at: Math.max(source.at, destination?.at ?? source.at),
-      unbounded,
-      responseRevision: laterResponse(destination?.responseRevision, source.responseRevision),
-      windows: listed ? both : own,
-      windowRevision: laterResponse(destination?.windowRevision, source.windowRevision),
-    });
+    if (source.windowsOnly && destination?.windowsOnly === false) {
+      this.#beside(to, destination, { unbounded, windowRevision, windows });
+    } else {
+      // A window is no part of how old what else was told of a scope is.
+      const others = [source, destination].filter((each) => each?.windowsOnly === false);
+      const aged = others.length > 0 ? others : [source, destination];
+      this.#keep(to, after, {
+        at: Math.max(...aged.map((each) => each?.at ?? 0)),
+        unbounded,
+        responseRevision: laterResponse(destination?.responseRevision, source.responseRevision),
+        windows,
+        windowRevision,
+        windowsOnly: others.length === 0,
+      });
+    }
     return unbounded ? 'unbounded' : 'bounded';
   }
 
@@ -483,11 +524,16 @@ export class InvalidationMemory {
             tags.map((tag) => ({ tag, revision })),
           );
     const listed = windows !== undefined && fits(before, windows);
-    this.#keep(scopeId, before, {
+    const told = {
       unbounded: !listed,
-      ...(listed && { windows }),
       windowRevision: laterResponse(kept?.windowRevision, response),
-    });
+      windows: listed ? windows : (kept?.windows ?? NO_WINDOWS),
+    };
+    if (kept?.windowsOnly === false) {
+      this.#beside(scopeId, kept, told);
+    } else {
+      this.#keep(scopeId, before, { ...told, windowsOnly: true });
+    }
   }
 
   /**
