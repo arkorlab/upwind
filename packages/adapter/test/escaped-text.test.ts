@@ -32,6 +32,16 @@ describe('whether a text spells a character by an escape', () => {
     expect(spellsByEscape(source, LETTERS)).toBe(false);
   });
 
+  it('reads a text full of braces that never close in one pass', () => {
+    // A look for the brace from each of these reads the rest of the text each time.
+    const unclosed = String.raw`\u{ `;
+    const source = `/* ${unclosed.repeat(200_000)}*/`;
+    const from = performance.now();
+
+    expect(spellsByEscape(source, LETTERS)).toBe(true);
+    expect(performance.now() - from).toBeLessThan(500);
+  });
+
   // Each is a program, and each reads as a number `String.fromCodePoint` throws on.
   it.each([
     ['a pattern repeating a letter', String.raw`x = /\u{123456}/;`],
