@@ -48,7 +48,7 @@ async function linkedPackage(
   files: Readonly<Record<string, string>>,
 ): Promise<{
   readonly distDir: string;
-  readonly linked: Awaited<ReturnType<typeof bundleLinkedExternals>>;
+  readonly linked: NonNullable<Awaited<ReturnType<typeof bundleLinkedExternals>>>;
 }> {
   const pkg = path.join(dir, 'node_modules', packageName);
   await mkdir(pkg, { recursive: true });
@@ -75,6 +75,9 @@ async function linkedPackage(
     kind: 'app',
     ids: [linkedId],
   });
+  if (linked === undefined) {
+    throw new Error('expected linked modules');
+  }
   return { distDir, linked };
 }
 
@@ -88,13 +91,13 @@ async function auditLinked(
   }
   const sources = await Promise.all(linked.modules.map((module) => readFile(module.file, 'utf8')));
   const source = sources.join('\n');
-  const dependencies: FunctionDependencies = {
+  const functionDependencies: FunctionDependencies = {
     ...bundle([]),
     modules: [],
     size: { bytes: 0, gzipBytes: 0 },
     linked: bundleDependencies(dir, distDir, linked.trace),
   };
-  auditFunction('app', { app: '', linked: source }, dependencies);
+  auditFunction('app', { app: '', linked: source }, functionDependencies);
   return source;
 }
 
@@ -147,9 +150,9 @@ describe('linked ES module process import audit', () => {
       'node-process.cjs': "module.exports = require('node:process');\n",
     });
 
-    if (linked === undefined) throw new Error('expected linked modules');
     expect(linked.trace.externals).toContain('process');
     expect(linked.trace.externals).toContain('node:process');
+
     await auditLinked(dir, distDir, linked);
 
     const modules = await Promise.all(
@@ -205,9 +208,10 @@ describe('linked ES module process import audit', () => {
         `export const note = "require('process')";\n`,
     });
 
-    if (linked === undefined) throw new Error('expected linked modules');
     expect(linked.trace.externals).toContain('process');
+
     const source = await auditLinked(dir, distDir, linked);
+
     expect(source).toContain("require('process')");
   });
 });
