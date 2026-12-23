@@ -4,12 +4,12 @@ sidebar: 大規模アプリ
 description: アプリが 1 つの Function に収まらない場合の動作、64 MiB の上限、対応ホストでのルートの分割、`functions.split` で調整できる項目を説明します。
 ---
 
-デフォルトでは、アプリのサーバーコードはすべて `app` という 1 つの Function にまとまり、1 つの Cloudflare Worker が全ルートに応答できます。Worker にはサイズ上限があり、isolate の起動時にコード全体がコンパイルされます。すべてのルートを合わせると 1 つの Function に収まらないアプリは、コードを共有するルートごとに複数の Function に分けてビルドできます。ここでは、どんなときに分割されるか、ルートの配置はどう決まるか、何を自分で調整できるかを説明します。
+**デフォルトのアダプターでは、`upwind build` も `upwind deploy` もサイズによるアプリの分割を行いません。** Workers で動く JavaScript のルートは、`app` という 1 つの app Function にまとまります。非圧縮で 64 MiB を超える場合、ビルドはまず[大きなプリレンダリング済みページの本文をバンドルのストレージに残す](#large-prerendered-pages)ことを試みます。それでも上限を超える場合、ビルドは失敗します。
 
 ## 始める前に
 
 - **Function のサイズを確認します。** ビルドして `.arkor/dependencies.json` を読んでください（後述）。ほとんどのアプリは上限まで十分余裕があり、このページの対策は不要です。
-- **誰がバンドルをビルドし、配信するかを確認します。** 分割は**ホスト**が提供する機能です。`upwind build` は分割の基準となるサイズを指定しないため、サイズによる分割を行いません。独自のアダプター設定でビルドするホストなら分割できます。
+- **誰がバンドルをビルドし、配信するかを確認します。** サイズによる分割には、[サイズの基準値を設定し](#what-the-host-sets)、Worker 間でリクエストを振り分けるホストが必要です。プロジェクトの `functions.split` の設定だけでは有効になりません。
 
 :::prompt{title="app Function が大きい原因を調べる" description="Upwind プロジェクトのコーディングエージェントに貼り付けてください。アプリをビルドしてサイズの記録を確認し、Function が大きい原因と対策を報告します。変更は加えません。"}
 このアプリの Upwind の各 Function のサイズと、大きくなっている原因を調べてください。
@@ -31,11 +31,13 @@ description: アプリが 1 つの Function に収まらない場合の動作、
 | 圧縮後のサイズ                 | 制限なし   | Cloudflare は 2026 年 9 月 4 日に圧縮後の 3 MB、10 MB の制限を撤廃しました。参考値として記録は続けています。 |
 | 1 バンドル内の app Function 数 | **32**     | Upwind 独自の分割数の上限です。                                                                              |
 
-ビルド時にバンドル後の各 Function のサイズを測ります。上限を超えると、大きい順に 5 つのモジュール名を表示して失敗します。
+アダプターは各 Function の最終的なサイズを確認します。64 MiB を超える Function があるとビルドは失敗し、エラーにはサイズの大きいモジュールが最大 5 つ表示されます。
 
 ```text nocopy
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are …
 ```
+
+`upwind deploy` も、`--prebuilt` の場合を含め、アップロード前に完成したバンドルを確認します。上限を超える Function は `the <name> Function is <bytes> bytes, over the 67108864 a Worker may be` と表示して拒否します。
 
 上限内なら `.arkor/dependencies.json` に、各 Function の非圧縮サイズと gzip 圧縮後のサイズ、含まれるパッケージとファイルごとのバイト数、分割した場合は分割計画を記録します。レビューで差分を見れば、どの依存関係で Function が大きくなったかわかります。
 
@@ -43,46 +45,47 @@ description: アプリが 1 つの Function に収まらない場合の動作、
 
 ## ルート分割の条件
 
-分割を提供し、基準値を決めるのは**ホスト**です。**プロジェクト**側では分割を無効にしたり、基準を厳しくしたりできます。
+分割のきっかけになる基準値を設定するのは**ホスト**です。**プロジェクト**側では、分割を有効にする、無効にする、基準値を引き下げることができます。分割しても、Function が 64 MiB の上限を超えたままになることがあります。
 
-| ホスト                                                     | 分割の基準値                       | アプリの動作                                                                                                                                                        |
-| ---------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind build`、`upwind deploy`                            | なし                               | JavaScript のルートは常に 1 つの `app` Function にまとめます。64 MiB を超え、[大きなページを除外](#large-prerendered-pages)しても収まらなければビルドは失敗します。 |
-| `createAdapter({ functions: { split } })` を設定するホスト | `maxMiB`（最大 64）と `maxCodeMiB` | どちらかを超えると、ホストとプロジェクトの条件に従って分割します。                                                                                                  |
+| ホスト                                                         | 分割の基準値             | アプリの動作                                                                                    |
+| -------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
+| デフォルトのアダプターを使う `upwind build` と `upwind deploy` | なし                     | Workers で動く JavaScript のルートは、`functions.split: true` を指定しても 1 つにまとまります。 |
+| `createAdapter({ functions: { split } })` を設定するホスト     | `maxMiB` と `maxCodeMiB` | どちらかの基準値を超えると、アダプターは対象のプロジェクトをルート単位で分割しようとします。    |
 
-`upwind build` は [Rust](/docs/develop/rust) と [Go](/docs/develop/go) の Route Handler を JavaScript のルートとは別の専用 Function に配置します。これは言語による分離なので、サイズの基準値は不要です。
+どちらのコマンドも、デフォルトのアダプターで `functions.splitRouting` を有効にします。そのため、言語が混在するアプリでは、[Rust](/docs/develop/rust) と [Go](/docs/develop/go) の Route Handler がサイズにかかわらず専用の Function になることがあります。JavaScript のルートと同じ Function に置くには、プロジェクトで `functions.split` を `false` にします。
 
 ### ホスト側の設定
 
-リクエストを適切な Function に振り分けられるホストは、アダプターに次の設定を指定します。
+`@stayingupwind/adapter` **0.4.0** 以降、[Function 間でルーティング](#how-requests-reach-the-right-function)できるホストは、[アダプターモジュール](/docs/deploy/other-hosts#build-options-for-hosts)で `functions.split` を設定できます。基準値は両方とも必須で、デフォルト値はありません。次の例は、合計 24 MiB またはコード 16 MiB を超えたら分割するようアダプターに指定します。
 
-| オプション   | 型                                       | 動作                                                                                                      |
-| ------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `maxMiB`     | 0 より大きく 64 以下の数値               | 1 つの Function の合計サイズの上限です。                                                                  |
-| `maxCodeMiB` | 0 より大きい数値                         | そのうち、isolate の起動時にコンパイルするコードのサイズ上限です。                                        |
-| `projects`   | `'all'`（デフォルト）または `'opted-in'` | 基準値を超えた全アプリを分割するか、設定で `functions.split` を指定したアプリだけを分割するかを選びます。 |
+```js title="host-adapter.mjs"
+import { createAdapter } from '@stayingupwind/adapter';
+
+export default createAdapter({
+  functions: { split: { maxMiB: 24, maxCodeMiB: 16 } },
+});
+```
+
+| オプション   | 型                                       | 動作                                                                                                                           |
+| ------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `maxMiB`     | 0 より大きく 64 以下の数値               | 合計サイズ（MiB）です。ホストが `unshippedPrerenderBodies.limitBytes` を設定している場合は、その範囲にも収まる必要があります。 |
+| `maxCodeMiB` | 0 より大きい数値                         | isolate の起動時にコンパイルするコードのサイズ（MiB）です。                                                                    |
+| `projects`   | `'all'`（デフォルト）または `'opted-in'` | `'all'` は、無効にしていないプロジェクトをすべて対象にします。`'opted-in'` では `true` またはオブジェクトの指定が必要です。    |
 
 値が不正だと、ビルド結果を書き出す前のアダプター作成時に失敗します。例は `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got 80` です。
 
 ### プロジェクト側の設定
 
-プロジェクトの設定ファイル（`upwind.jsonc`、`upwind.config.ts`、`upwind.json` のいずれか。`vercel.json` は対象外）に `functions.split` を指定します。
+`functions.split` は `upwind.config.ts`、`upwind.jsonc`、`upwind.json` のいずれかに指定します。`vercel.json` の `functions` は無視されます。
 
-| 値                                 | 効果                                                                                                                             |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 省略                               | ホストが全プロジェクトを分割する場合（`projects: 'all'`）はホストの基準値を使用。`'opted-in'` の場合は分割しません。             |
-| `false`                            | サイズにかかわらず、全ルートを 1 つの Function にまとめます。                                                                    |
-| `true`                             | ホストの基準値で分割します。`'opted-in'` の場合はこれが分割の申し込みになります。                                                |
-| `{ "maxMiB": n, "maxCodeMiB": n }` | 独自のより厳しい基準値で分割します。各値は正の数です。ホスト側と自分の値の小さい方が使われるので、制限を緩めることはできません。 |
+| 値                                 | 効果                                                                                                                                       |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 省略                               | `projects: 'all'` ではホストの基準値を使います。`'opted-in'` ではサイズによる分割を行いません。                                            |
+| `false`                            | サイズによる分割を無効にします。Rust と Go のルートもメインの app Function に残ります。                                                    |
+| `true`                             | ホストの基準値で分割を有効にします。                                                                                                       |
+| `{ "maxMiB": n, "maxCodeMiB": n }` | 分割を有効にし、どちらかの基準値を引き下げます。両フィールドとも省略でき、指定する場合は正の数です。基準値ごとに小さい方の値が使われます。 |
 
-```jsonc title="upwind.jsonc"
-{
-  // 小さな Function ほど起動が速いため、全体で 24 MiB またはコードで 16 MiB を超えたら分割
-  "functions": { "split": { "maxMiB": 24, "maxCodeMiB": 16 } },
-}
-```
-
-分割を指定してもホストが基準値を設けていない場合は分割されず、ビルド時にその旨が表示されます。
+ホストが基準値を設定していない場合、`true` またはオブジェクトを指定すると警告が出ます。ビルドはサイズによる分割をせずに続行します。
 
 ```text nocopy
 @stayingupwind/adapter: upwind.jsonc asks for functions.split, but this host has no size-based split budgets
@@ -94,7 +97,7 @@ description: アプリが 1 つの Function に収まらない場合の動作、
 
 ### 分割のタイミング
 
-まず通常どおりアプリを 1 つの Function としてビルドし、サイズを測ります。両方の基準値以内ならそのまま採用し、このオプションを省略したときと同じバンドルになります。どちらかを超えると可能な範囲でルートを分割します。全ルートがひとまとまりの場合や、分割計画の結果が 1 つの Function になる場合は、基準値を超えていても 1 つにまとめ、ビルド時にその旨を表示します。
+ホストが基準値を設定していてプロジェクトが対象になる場合、アダプターはまず JavaScript のルートをまとめてビルドします。その Function がどちらかの基準値を超えると、ルートをより小さい Function にまとめ直そうとします。全ルートがひとまとまりの場合や、分割計画の結果が 1 つの Function になる場合は、1 つにまとめたまま警告を出します。
 
 ```text nocopy
 @stayingupwind/adapter: this application is past the budgets for one Function, and its routes cannot be split any further: they stay in one
@@ -133,15 +136,19 @@ description: アプリが 1 つの Function に収まらない場合の動作、
 
 ## 大きなプリレンダリング済みページ
 
-プリレンダリング済みのページは配信を担当する Function に含まれるため、生成されるページが大きいサイトでは、コードが少なくても 64 MiB を超えることがあります。`upwind build` や `upwind deploy` でのビルドでは、次の方法で分割せずに対応します。
+プリレンダリング済みのページは配信を担当する Function に含まれるため、生成されるページが大きいサイトでは、コードが少なくても 64 MiB を超えることがあります。デフォルトでは、`upwind build` と `upwind deploy` は、ページの本文をバンドルのストレージから読めるキャッシュホストを使ってこれに対応します。
 
-- 最初は各ページの本文をすべて Function に含めます。**64 MiB 以内に収まれば、その構成をそのまま使います。**
-- app Function が上限を超える場合だけ、大きな**完成済み**のページ本文（Node.js ランタイム上の App Router ページの HTML と完全な RSC ペイロード）を除外して再構成します。すべての Function が収まるまで、**大きい順に必要な分だけ**外します。除外した本文の数とバイト数はビルドログに表示されます。
+- ビルドは最初にすべてのページ本文を Function に含めます。各 Function が 64 MiB 以内に収まれば、本文はそのまま残ります。
+- app Function が上限を超える場合、アダプターは対象となる**完成済み**のページ本文を、Function が収まるまで**大きい順に**バンドルのストレージに残します。対象は、Node.js ランタイム上の App Router ページの HTML と完全な RSC ペイロードです。除外した本文の数とバイト数はビルドログに表示されます。
 - 除外した本文を返す必要がある場合、Function は応答ごとに 1 回、バンドルのストレージからその本文を読みます。`HEAD` リクエストでは読みません。
 - 除外できる本文は **16 KiB 以上 32 MiB 以下**です。それより小さい本文、Partial Prerendering のシェル、エラーページ、Pages Router とエッジランタイムの出力は常に Function に残ります。
-- 対象の本文をすべて除外しても上限を超える場合、従来どおりビルドは失敗します。
+- 対象の本文をすべて除外しても Function が 64 MiB を超える場合、ビルドは失敗します。
 
-`UPWIND_UNSHIPPED_PRERENDER_BODIES` で 1 回のビルドに限って挙動を変更できます。
+CLI は通常、シェルで未設定または空のままでも、ビルドのプロセスに [`UPWIND_CACHE_HOST_MODULE`](/docs/reference/adapter#the-default-export) を設定します。`upwind build` は、デフォルトの Workers 用アダプターを選び、CLI とアダプターのバージョンが一致し、ほかのキャッシュホストを指定していない場合に、Upwind のキャッシュホストを指定します。`upwind deploy` は、自身でビルドするときにキャッシュホストを指定します。
+
+デフォルトのアダプターが `UPWIND_UNSHIPPED_PRERENDER_BODIES` と `UPWIND_FUNCTION_LIMIT_BYTES` を読むのは、**アダプターのプロセスで** `UPWIND_CACHE_HOST_MODULE` がキャッシュホストを指定している場合だけです。そこで未設定または空の場合、アダプターはページ本文を Function に残し、ホストの上限についての警告も出しません。64 MiB の上限は引き続き適用されます。
+
+CLI のデフォルトのビルドですべてのページ本文を Function に残すには、`UPWIND_UNSHIPPED_PRERENDER_BODIES=none` を設定します。
 
 | 値                   | 効果                                                              |
 | -------------------- | ----------------------------------------------------------------- |
@@ -153,7 +160,9 @@ description: アプリが 1 つの Function に収まらない場合の動作、
 UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 ```
 
-`next.config` で独自のアダプターモジュールを指定するプロジェクトでは、そのモジュール内で設定します。この変数は適用されません。
+`auto` では、ホストが [`UPWIND_FUNCTION_LIMIT_BYTES`](/docs/reference/environment-variables) を設定すると、より小さいサイズから本文の除外を始められます。これは分割の基準値を設定するものではありません。Function がホストの上限を超えたままでも 64 MiB 以内に収まる場合、アダプターは警告を出し、判断をホストに委ねます。
+
+独自のアダプターモジュールを持つホストは、そのモジュールで [`unshippedPrerenderBodies`](/docs/reference/adapter#createadapteroptions) を設定します。
 
 ## Function を小さくするには
 
