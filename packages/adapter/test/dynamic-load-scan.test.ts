@@ -37,7 +37,7 @@ const REPORTED: readonly (readonly [string, string])[] = [
   ["the process's main module's loader", 'exports.load = () => process.mainModule.require("x");'],
   [
     'a method whose name only begins as a passive one',
-    'module.exports = require.cache\u00E9(name);',
+    'module.exports = require.cache\u{E9}(name);',
   ],
   ['the same, spelled with an escape', String.raw`module.exports = require.cache\u00e9(name);`],
   ['a comment before the argument', 'module.exports = require(/* here */ name);'],

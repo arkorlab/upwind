@@ -203,11 +203,13 @@ describe('the scan against the analysis it stands in front of', () => {
   ])('hands over every spelling the analysis acts on, in .%s', async (extension, spellings) => {
     const sources = spellings.flatMap((spelling) => USES.map((use) => use(spelling)));
     const outcomes = await Promise.all(
-      sources.map(async (source) => ({
-        source,
-        acted: (await analysed(source, false, extension)) !== 'left',
-        handedOver: mayHoldNativeOperation(source),
-      })),
+      sources.map(async (source) => {
+        return {
+          source,
+          acted: (await analysed(source, false, extension)) !== 'left',
+          handedOver: mayHoldNativeOperation(source),
+        };
+      }),
     );
 
     expect(outcomes.filter(({ acted }) => acted).length).toBeGreaterThan(sources.length / 2);

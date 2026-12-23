@@ -28,7 +28,7 @@ const PASSIVE =
   /^\.(?:cache|extensions|length|main|name|toString)(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
 /** `import.meta`, and not `import.defer(…)`, which loads. */
 const IMPORT_META = /^\.\s*meta(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
-const LINE_END = /[\n\r\u2028\u2029]/u;
+const LINE_END = /[\n\r\u{2028}\u{2029}]/u;
 /** The words before `.require` that make it a module object's own loader. */
 const MODULE_OBJECTS: ReadonlySet<string> = new Set(['main', 'mainModule', 'module']);
 /** One module's name and nothing else: a string with no escape in it, then the end of the argument. */
