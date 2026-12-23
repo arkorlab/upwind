@@ -67,6 +67,17 @@ interface Tarballs {
   readonly files: Readonly<Record<string, string>>;
 }
 
+/** The package a tarball is of: `pnpm pack` names `@stayingupwind/core` `stayingupwind-core-0.7.0.tgz`. */
+export function packageOf(tarball: string): string {
+  // The first number with two dots after a hyphen begins the version, which may go on to a
+  // prerelease with hyphens of its own.
+  const name = /^(.+?)-\d+\.\d+\.\d+.*\.tgz$/u.exec(tarball)?.[1];
+  if (name === undefined) {
+    throw new Error(`${tarball} is not named as \`pnpm pack\` names a tarball`);
+  }
+  return name.replace(/^stayingupwind-/u, '@stayingupwind/');
+}
+
 async function readTarballs(directory: string): Promise<Tarballs> {
   const manifest = JSON.parse(await readFile(path.join(directory, 'workspace.json'), 'utf8')) as {
     commit: string;
@@ -75,11 +86,7 @@ async function readTarballs(directory: string): Promise<Tarballs> {
   };
   const files: Record<string, string> = {};
   for (const tarball of manifest.tarballs) {
-    // `pnpm pack` names `@stayingupwind/core` 0.7.0 `stayingupwind-core-0.7.0.tgz`.
-    const scoped = /^stayingupwind-(.+)-\d[^-]*\.tgz$/u.exec(tarball)?.[1];
-    const name =
-      scoped === undefined ? tarball.replace(/-\d[^-]*\.tgz$/u, '') : `@stayingupwind/${scoped}`;
-    files[name] = path.join(directory, tarball);
+    files[packageOf(tarball)] = path.join(directory, tarball);
   }
   return { source: { commit: manifest.commit, dirty: manifest.dirty }, files };
 }

@@ -1,7 +1,7 @@
 /** Probes for the `core` fixture: a static page, a cookie-dependent page, a dynamic OG image. */
 import { randomBytes } from 'node:crypto';
 
-import { findFirst } from '../lib/html.ts';
+import { findFirst, isHtml } from '../lib/html.ts';
 import { IMAGE, NAVIGATION, request, transportFailure } from '../lib/http.ts';
 import { inspectPng } from '../lib/png.ts';
 import { type FeatureResult, guarded, type ProbeContext } from './feature.ts';
@@ -9,10 +9,6 @@ import { type FeatureResult, guarded, type ProbeContext } from './feature.ts';
 const STATIC_REQUESTS = 3;
 const OG_WIDTH = 1200;
 const OG_HEIGHT = 630;
-
-function isHtml(contentType: string | undefined): boolean {
-  return contentType?.toLowerCase().startsWith('text/html') === true;
-}
 
 /**
  * `/` is prerendered: every request gets the same document, and the time written into it is the

@@ -202,8 +202,9 @@ earlier build, fails the run rather than being guessed at.
 **Memory.** Each build command is started as the leader of a new session, and every process of
 that session is sampled every 25 ms from `/proc`. _Peak RSS, process tree_ is the largest sum of
 resident set sizes in one sample; pages shared between processes are counted once per process, so
-it is an upper bound on what the tree held. _Peak RSS, largest process_ is the kernel's own
-high-water mark (`VmHWM`) for the single largest process.
+it is more than the tree held at that moment. _Peak RSS, largest process_ is the kernel's own
+high-water mark (`VmHWM`) for the single largest process, read with each sample. What a process
+grows by in the last 25 ms before it ends is in neither.
 
 **Sizes.** Each target names the files it would upload as Worker code and the files it would
 upload as static assets; `summary.md` says which, per target. Every file is also gzipped on its

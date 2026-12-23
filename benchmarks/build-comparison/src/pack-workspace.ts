@@ -14,7 +14,7 @@
  * installed: whatever else the directory holds is left where it is.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -42,6 +42,9 @@ if (values.out === undefined) {
 const repository = path.resolve(values.repository ?? path.join(BENCH_ROOT, '..', '..'));
 const out = path.resolve(values.out);
 await mkdir(out, { recursive: true });
+// What an earlier run listed is about to be packed over, under the same names. Should a package
+// fail to pack, there is to be no list, rather than one that names the wrong commit.
+await rm(path.join(out, TARBALL_MANIFEST), { force: true });
 
 function pack(name: string): string {
   const printed = execFileSync('pnpm', ['pack', '--json', '--pack-destination', out], {

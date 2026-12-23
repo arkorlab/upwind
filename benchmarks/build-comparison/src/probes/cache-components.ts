@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { findFirst, markerOf } from '../lib/html.ts';
+import { findFirst, isHtml, markerOf } from '../lib/html.ts';
 import {
   type HttpResult,
   NAVIGATION,
@@ -75,8 +75,17 @@ async function readDocument(context: ProbeContext): Promise<Document> {
   };
 }
 
+/** Why a response is not a page: it did not arrive whole, or a browser would not show it as one. */
+function pageFailure(response: HttpResult): string | undefined {
+  const type = response.headers['content-type'];
+  return (
+    transportFailure(response) ??
+    (isHtml(type) ? undefined : `HTTP 200, but ${type ?? 'no content-type'}`)
+  );
+}
+
 function checkDocument(record: FeatureRecorder, label: string, document: Document): boolean {
-  const failure = transportFailure(document.response);
+  const failure = pageFailure(document.response);
   const whole = document.response.text.includes('</html>');
   return record.check(
     `${label}: GET / succeeded and the document is whole`,
@@ -224,7 +233,7 @@ async function readEntries(context: ProbeContext): Promise<Entries> {
   });
   const shell = findFirst(response.text, 'cached-shell');
   const runtime = findFirst(response.text, 'cached-runtime');
-  let failure = transportFailure(response);
+  let failure = pageFailure(response);
   if (failure === undefined && (shell?.id === undefined || runtime?.id === undefined)) {
     failure = 'the document does not carry both cache entries';
   }

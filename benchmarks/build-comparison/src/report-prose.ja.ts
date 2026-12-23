@@ -14,8 +14,8 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
     '素の `next build` を、Node.js 上の `next start` で配信します。挙動の基準です。',
   'Turbopack (the Next.js 16 default)': 'Turbopack（Next.js 16 の既定）',
   '`next start` (Node.js)': '`next start`（Node.js）',
-  'The fixture’s own `next build`, with `@stayingupwind/adapter` on the Adapter API writing a deployment bundle (`.arkor/`) for Cloudflare Workers. The published 0.7.0 packages, not this checkout.':
-    'fixture 自身の `next build` に、Adapter API 上の `@stayingupwind/adapter` を組み合わせ、Cloudflare Workers 向けのデプロイバンドル（`.arkor/`）を書き出します。このチェックアウトではなく、公開済みの 0.7.0 パッケージを使っています。',
+  'The fixture’s own `next build`, with `@stayingupwind/adapter` on the Adapter API writing a deployment bundle (`.arkor/`) for Cloudflare Workers.':
+    'fixture 自身の `next build` に、Adapter API 上の `@stayingupwind/adapter` を組み合わせ、Cloudflare Workers 向けのデプロイバンドル（`.arkor/`）を書き出します。',
   'Turbopack for `next build`; Rolldown for the Function, inside the adapter':
     '`next build` は Turbopack、Function はアダプター内の Rolldown',
   '`upwind preview`: edge, runtime cache and the app Function in `workerd` (Miniflare)':

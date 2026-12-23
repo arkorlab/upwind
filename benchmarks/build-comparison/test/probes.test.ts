@@ -41,6 +41,7 @@ async function failedFeatures(
 const CORE_CASES: readonly (readonly [Fault, readonly string[]])[] = [
   ['http-500', ['assets', 'cookie-page', 'og-image', 'source-edit', 'static-page']],
   ['truncated-document', ['assets', 'cookie-page', 'source-edit', 'static-page']],
+  ['document-as-text', ['cookie-page', 'static-page']],
   ['static-rendered-on-demand', ['static-page']],
   ['cookie-response-shared', ['cookie-page']],
   ['cookie-publicly-cacheable', ['cookie-page']],
@@ -65,6 +66,7 @@ const CACHE_COMPONENTS_CASES: readonly (readonly [Fault, readonly string[]])[] =
     ],
   ],
   ['truncated-document', ['assets', 'source-edit', 'static-shell-first', 'streaming']],
+  ['document-as-text', ['cache-components', 'static-shell-first', 'streaming', 'tag-revalidation']],
   ['buffered-document', ['static-shell-first', 'streaming']],
   ['shell-rendered-on-demand', ['static-shell-first']],
   ['dynamic-parts-prerendered', ['streaming']],

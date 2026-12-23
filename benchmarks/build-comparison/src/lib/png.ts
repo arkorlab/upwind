@@ -25,6 +25,15 @@ const CHUNK_OVERHEAD = 12;
 const COLOUR_CAP = 64;
 /** Samples per pixel for each PNG colour type. */
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+/** The bit depths PNG allows for each colour type. There are no other colour types. */
+const BIT_DEPTHS: Readonly<Record<number, readonly number[]>> = {
+  0: [1, 2, 4, 8, 16],
+  2: [8, 16],
+  3: [1, 2, 4, 8],
+  4: [8, 16],
+  6: [8, 16],
+};
+const INDEXED = 3;
 
 function invalid(error: string, width?: number, height?: number): PngInfo {
   return { valid: false, error, width, height, pixelDigest: undefined, distinctColours: undefined };
@@ -81,6 +90,35 @@ function countColours(pixels: Buffer, bpp: number): number {
   return seen.size;
 }
 
+/** What in the header no PNG may say, if anything. */
+function illegalHeader(header: Buffer): string | undefined {
+  const [bitDepth = 0, colourType = 0, compression, filter, interlace = 0] = header.subarray(8);
+  if (header.readUInt32BE(0) === 0 || header.readUInt32BE(4) === 0) {
+    return 'IHDR names an image with no pixels';
+  }
+  if (BIT_DEPTHS[colourType]?.includes(bitDepth) !== true) {
+    return `IHDR names colour type ${colourType} at ${bitDepth} bits, which PNG does not have`;
+  }
+  if (compression !== 0 || filter !== 0 || interlace > 1) {
+    return `IHDR names compression ${compression}, filter ${filter}, interlace ${interlace}`;
+  }
+  return undefined;
+}
+
+/** The colours the indices stand for, as RGBA, or why they stand for none. */
+function throughPalette(indices: Buffer, palette: Buffer, alphas: Buffer): Buffer | string {
+  const colours = palette.length / 3;
+  const pixels = Buffer.alloc(indices.length * 4);
+  for (const [at, index] of indices.entries()) {
+    if (index >= colours) {
+      return `a pixel names colour ${index} of a palette of ${colours}`;
+    }
+    palette.copy(pixels, at * 4, index * 3, index * 3 + 3);
+    pixels[at * 4 + 3] = alphas[index] ?? 255;
+  }
+  return pixels;
+}
+
 export function inspectPng(bytes: Buffer): PngInfo {
   if (bytes.length < SIGNATURE.length || !bytes.subarray(0, SIGNATURE.length).equals(SIGNATURE)) {
     return invalid('not a PNG: the signature is missing');
@@ -88,6 +126,8 @@ export function inspectPng(bytes: Buffer): PngInfo {
   let offset = SIGNATURE.length;
   let header: Buffer | undefined;
   let ended = false;
+  let palette: Buffer = Buffer.alloc(0);
+  let alphas: Buffer = Buffer.alloc(0);
   const data: Buffer[] = [];
   while (offset + CHUNK_OVERHEAD <= bytes.length) {
     const length = bytes.readUInt32BE(offset);
@@ -102,6 +142,10 @@ export function inspectPng(bytes: Buffer): PngInfo {
     }
     if (type === 'IHDR') {
       header = bytes.subarray(offset + 8, end);
+    } else if (type === 'PLTE') {
+      palette = bytes.subarray(offset + 8, end);
+    } else if (type === 'tRNS') {
+      alphas = bytes.subarray(offset + 8, end);
     } else if (type === 'IDAT') {
       data.push(bytes.subarray(offset + 8, end));
     } else if (type === 'IEND') {
@@ -119,6 +163,10 @@ export function inspectPng(bytes: Buffer): PngInfo {
   const bitDepth = header[8] ?? 0;
   const colourType = header[9] ?? 0;
   const interlace = header[12] ?? 0;
+  const illegal = illegalHeader(header);
+  if (illegal !== undefined) {
+    return invalid(illegal, width, height);
+  }
   if (!ended) {
     return invalid('no IEND chunk: the image is truncated', width, height);
   }
@@ -154,7 +202,9 @@ export function inspectPng(bytes: Buffer): PngInfo {
       height,
     );
   }
-  const pixels = unfilter(raw, height, rowBytes, channels);
+  const samples = unfilter(raw, height, rowBytes, channels);
+  const isIndexed = colourType === INDEXED && typeof samples !== 'string';
+  const pixels = isIndexed ? throughPalette(samples, palette, alphas) : samples;
   if (typeof pixels === 'string') {
     return invalid(pixels, width, height);
   }
@@ -164,6 +214,6 @@ export function inspectPng(bytes: Buffer): PngInfo {
     width,
     height,
     pixelDigest: createHash('sha256').update(pixels).digest('hex'),
-    distinctColours: countColours(pixels, channels),
+    distinctColours: countColours(pixels, isIndexed ? 4 : channels),
   };
 }

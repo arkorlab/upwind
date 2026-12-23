@@ -31,9 +31,9 @@ interface Bundle {
 
 /**
  * The Workers `upwind deploy` puts on an account beside a build's own Functions. They ship
- * prebuilt inside the `upwind` package, are the same for every application, and are uploaded when
- * a project is first deployed rather than once per build. A deployment does not serve without
- * them, so they are weighed with it.
+ * prebuilt inside the `upwind` package and are the same for every application. A deploy uploads
+ * `edge` and `agent` every time, and the other three only where what they ship has changed. A
+ * deployment does not serve without them, so they are weighed with it.
  */
 const SHARED_WORKERS = ['edge', 'cache', 'cache-read', 'prefetch', 'agent'];
 const SHIPPED = 'node_modules/upwind/dist/shipped';
@@ -46,7 +46,7 @@ export const upwind: Target = {
   name: 'upwind',
   title: 'Upwind',
   summary:
-    'The fixture’s own `next build`, with `@stayingupwind/adapter` on the Adapter API writing a deployment bundle (`.arkor/`) for Cloudflare Workers. The published 0.7.0 packages, not this checkout.',
+    'The fixture’s own `next build`, with `@stayingupwind/adapter` on the Adapter API writing a deployment bundle (`.arkor/`) for Cloudflare Workers.',
   packages: ['next', 'upwind', '@stayingupwind/adapter', 'react'],
   bundler: 'Turbopack for `next build`; Rolldown for the Function, inside the adapter',
   localServer:

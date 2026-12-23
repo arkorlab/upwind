@@ -12,6 +12,11 @@ export interface MarkedElement {
   readonly id: string | undefined;
 }
 
+/** Whether a browser would take a response of this type for a page. */
+export function isHtml(contentType: string | undefined): boolean {
+  return contentType?.toLowerCase().startsWith('text/html') === true;
+}
+
 const ENTITIES: Readonly<Record<string, string>> = {
   '&amp;': '&',
   '&lt;': '<',

@@ -6,7 +6,7 @@
  * repository's own lockfile and workspace file above it, and both Next.js and the package managers
  * act on what they find there.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,6 +40,11 @@ export function appDirOf(workDir: string, fixture: FixtureName, target: TargetNa
 /** Refuses a working directory inside a checkout that would change what the builds see. */
 export function assertOutsideRepository(workDir: string): void {
   let current = path.resolve(workDir);
+  // Where it is, and not where a link to it is. It may not be there yet: what is above it is.
+  while (!existsSync(current)) {
+    current = path.dirname(current);
+  }
+  current = realpathSync(current);
   for (;;) {
     for (const marker of [
       'pnpm-workspace.yaml',

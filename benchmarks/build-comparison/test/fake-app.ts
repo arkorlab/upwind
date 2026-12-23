@@ -16,6 +16,7 @@ import zlib from 'node:zlib';
 export type Fault =
   | 'http-500'
   | 'truncated-document'
+  | 'document-as-text'
   | 'static-rendered-on-demand'
   | 'cookie-response-shared'
   | 'cookie-publicly-cacheable'
@@ -59,6 +60,25 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, checksum]);
 }
 
+/** A PNG of these chunks between its header and its end, whether or not they make an image. */
+export function pngOf(
+  { width, height, format }: { width: number; height: number; format: readonly number[] },
+  raw: Buffer,
+  chunks: readonly (readonly [string, Buffer])[] = [],
+): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set(format, 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    ...chunks.map(([type, data]) => chunk(type, data)),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 /** A 1200×630 RGB PNG: black, with one white bar per character of the title, unless `blank`. */
 export function drawPng(title: string, blank: boolean): Buffer {
   const rowBytes = OG_WIDTH * 3;
@@ -71,16 +91,7 @@ export function drawPng(title: string, blank: boolean): Buffer {
       }
     }
   }
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(OG_WIDTH, 0);
-  header.writeUInt32BE(OG_HEIGHT, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header),
-    chunk('IDAT', zlib.deflateSync(raw)),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
+  return pngOf({ width: OG_WIDTH, height: OG_HEIGHT, format: [8, 2, 0, 0, 0] }, raw);
 }
 
 function entry(createdAtMs: number): Entry {
@@ -101,6 +112,7 @@ export function startFakeApp(
   const token = faults.has('stale-edit-token')
     ? 'bench-edit-from-an-older-build'
     : (options.editToken ?? 'bench-edit-initial');
+  const documentType = faults.has('document-as-text') ? 'text/plain' : 'text/html; charset=utf-8';
   const startedAtMs = Date.now();
   const builtAt = new Date(startedAtMs - BUILD_AGE_MS).toISOString();
   let firstCookieResponse: string | undefined;
@@ -126,7 +138,7 @@ export function startFakeApp(
 
   const sendHtml = (response: http.ServerResponse, html: string, cacheControl?: string): void => {
     response.writeHead(200, {
-      'content-type': 'text/html; charset=utf-8',
+      'content-type': documentType,
       ...(cacheControl === undefined ? {} : { 'cache-control': cacheControl }),
     });
     if (faults.has('truncated-document')) {
@@ -172,7 +184,7 @@ export function startFakeApp(
     const runtimeHtml = `<div hidden="">${code('cached-runtime', runtime)}</div>`;
     const fastHtml = `<div hidden="">${code('dynamic-fast', parts.fast)}</div>`;
     const slowHtml = `<div hidden="">${code('dynamic-slow', parts.slow)}</div>${DOCUMENT_END}`;
-    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.writeHead(200, { 'content-type': documentType });
     if (faults.has('buffered-document')) {
       setTimeout(() => {
         response.end(shellHtml + runtimeHtml + fastHtml + slowHtml);

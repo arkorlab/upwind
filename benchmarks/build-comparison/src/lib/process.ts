@@ -5,8 +5,9 @@
  * number that decides whether it fits in a CI container is what the whole tree holds at once. So
  * the command is started as the leader of a session of its own, and every process in that session
  * is sampled: `peakTreeRssBytes` is the largest sum of resident set sizes seen in one sample.
- * `maxProcessRssBytes` is the kernel's own high-water mark (`VmHWM`) of the largest single process,
- * which no sampling interval can miss.
+ * `maxProcessRssBytes` is the kernel's own high-water mark (`VmHWM`) of the largest single process.
+ * It holds what a process reached between two samples, but is gone with the process: what one grew
+ * by after its last sample, up to `SAMPLE_INTERVAL_MS` before it ended, is in neither number.
  */
 import { spawn } from 'node:child_process';
 import { closeSync, openSync, readdirSync, readFileSync } from 'node:fs';

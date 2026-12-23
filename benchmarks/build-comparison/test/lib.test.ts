@@ -1,8 +1,8 @@
 /** The pieces the probes and the report stand on: the HTTP and PNG readers, the runner, the median. */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -14,8 +14,9 @@ import { request, transportFailure } from '../src/lib/http.ts';
 import { inspectPng } from '../src/lib/png.ts';
 import { interruption, runMeasured } from '../src/lib/process.ts';
 import { spreadOf } from '../src/lib/stats.ts';
-import { defaultWorkDir } from '../src/lib/workspace.ts';
-import { drawPng } from './fake-app.ts';
+import { assertOutsideRepository, defaultWorkDir } from '../src/lib/workspace.ts';
+import { packageOf } from '../src/prepare.ts';
+import { drawPng, pngOf } from './fake-app.ts';
 
 async function withServer(
   handler: http.RequestListener,
@@ -172,6 +173,98 @@ test('a truncated or corrupted PNG is not valid', () => {
   assert.equal(inspectPng(Buffer.from('<html>not an image</html>')).valid, false);
 });
 
+test('a PNG whose header names what PNG does not have is not valid', () => {
+  const size = { width: 2, height: 1 };
+  for (const format of [
+    [8, 1, 0, 0, 0],
+    [8, 7, 0, 0, 0],
+    [16, 3, 0, 0, 0],
+    [3, 2, 0, 0, 0],
+    [8, 2, 1, 0, 0],
+    [8, 2, 0, 1, 0],
+    [8, 2, 0, 0, 2],
+  ]) {
+    const info = inspectPng(pngOf({ ...size, format }, Buffer.from('not pixels')));
+    assert.match(info.error ?? 'valid', /^IHDR names /u, format.join(' '));
+  }
+  const none = pngOf({ width: 0, height: 1, format: [8, 2, 0, 0, 0] }, Buffer.alloc(1));
+  assert.match(inspectPng(none).error ?? 'valid', /no pixels/u);
+  // One it may name, and this does not decode, is still told from those.
+  const deep = inspectPng(pngOf({ ...size, format: [16, 2, 0, 0, 0] }, Buffer.alloc(13)));
+  assert.equal(deep.valid, true);
+  assert.equal(deep.distinctColours, undefined);
+});
+
+test('an indexed PNG is read by the colours its palette has, not by the indices', () => {
+  const indexed = (palette: readonly number[], alphas: readonly number[] = []) =>
+    inspectPng(
+      pngOf({ width: 2, height: 1, format: [8, 3, 0, 0, 0] }, Buffer.from([0, 0, 1]), [
+        ['PLTE', Buffer.from(palette)],
+        ['tRNS', Buffer.from(alphas)],
+      ]),
+    );
+  const red = indexed([255, 0, 0, 0, 0, 255]);
+  assert.equal(red.distinctColours, 2);
+  assert.notEqual(red.pixelDigest, indexed([0, 255, 0, 0, 0, 255]).pixelDigest);
+  assert.notEqual(red.pixelDigest, indexed([255, 0, 0, 0, 0, 255], [0]).pixelDigest);
+  assert.equal(indexed([7, 7, 7, 7, 7, 7]).distinctColours, 1);
+  assert.match(indexed([7, 7, 7]).error ?? 'valid', /names colour 1 of a palette of 1/u);
+});
+
+test('the package a tarball is of, whatever its version', () => {
+  assert.equal(packageOf('upwind-0.7.0.tgz'), 'upwind');
+  assert.equal(packageOf('stayingupwind-core-0.7.0.tgz'), '@stayingupwind/core');
+  assert.equal(packageOf('upwind-0.7.1-canary.0.tgz'), 'upwind');
+  assert.equal(packageOf('stayingupwind-adapter-1.0.0-rc-2.1.tgz'), '@stayingupwind/adapter');
+  assert.throws(() => packageOf('upwind.tgz'), /not named as/u);
+});
+
+test('a pack that fails leaves no list from the one before it', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'pack-'));
+  const [out, repository, bin] = ['out', 'repository', 'bin'].map((name) =>
+    path.join(directory, name),
+  ) as [string, string, string];
+  await mkdir(path.join(repository, 'packages', 'core'), { recursive: true });
+  await mkdir(out);
+  await mkdir(bin);
+  await writeFile(path.join(out, 'workspace.json'), '{"commit":"the one before","tarballs":[]}');
+  await writeFile(path.join(bin, 'git'), '#!/bin/sh\necho 0123abcd\n', { mode: 0o755 });
+  await writeFile(path.join(bin, 'pnpm'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+  const packed = spawnSync(
+    process.execPath,
+    [
+      path.join(import.meta.dirname, '..', 'src', 'pack-workspace.ts'),
+      '--out',
+      out,
+      '--repository',
+      repository,
+    ],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env['PATH'] ?? ''}` },
+    },
+  );
+
+  assert.notEqual(packed.status, 0);
+  assert.match(packed.stderr, /Command failed: pnpm pack/u);
+  assert.equal(existsSync(path.join(out, 'workspace.json')), false);
+});
+
+test('a working directory in a checkout is refused through a link as well', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'linked-'));
+  await mkdir(path.join(directory, 'checkout', 'cache'), { recursive: true });
+  await writeFile(path.join(directory, 'checkout', 'pnpm-workspace.yaml'), '');
+  await symlink(path.join(directory, 'checkout', 'cache'), path.join(directory, 'link'));
+
+  for (const inside of ['checkout/cache/new', 'link', 'link/new/deep']) {
+    assert.throws(() => {
+      assertOutsideRepository(path.join(directory, inside));
+    }, /has a pnpm-workspace\.yaml/u);
+  }
+  assertOutsideRepository(path.join(directory, 'new', 'deep'));
+});
+
 test('the median and range of odd and even samples', () => {
   assert.deepEqual(spreadOf([3, 1, 2]), { n: 3, median: 2, min: 1, max: 3 });
   assert.deepEqual(spreadOf([4, 1, 2, 3]), { n: 4, median: 2.5, min: 1, max: 4 });
@@ -255,7 +348,13 @@ await runMeasured({
   const exited = new Promise<number | null>((resolve) => {
     running.on('exit', resolve);
   });
+  const deadline = Date.now() + 20_000;
   while (!existsSync(pidFile) || (await readFile(pidFile, 'utf8')) === '') {
+    // It ends by itself only if the command could not be started, and then no child is coming.
+    if (running.exitCode !== null || running.signalCode !== null || Date.now() > deadline) {
+      running.kill('SIGKILL');
+      assert.fail('the command did not start its child');
+    }
     await new Promise((resolve) => {
       setTimeout(resolve, 50);
     });

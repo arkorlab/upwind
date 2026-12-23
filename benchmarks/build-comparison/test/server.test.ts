@@ -89,3 +89,18 @@ test('a server that only ever answers 500 is a failure once the time is up', asy
     await cleanup();
   }
 });
+
+test('an answer after the time a server has to be ready is not taken', async () => {
+  const slow = `
+    require('node:http').createServer((request, response) => {
+      setTimeout(() => response.end('ok'), 2000);
+    }).listen(Number(process.argv[1]), '127.0.0.1');
+  `;
+  const { server, cleanup } = await start(slow, undefined, 1000);
+  try {
+    assert.ok('failure' in server);
+    assert.match(server.failure, /no complete HTTP 200 from \/ within 1000 ms/u);
+  } finally {
+    await cleanup();
+  }
+});

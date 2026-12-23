@@ -61,7 +61,7 @@ Plain `next build`, served by `next start` on Node.js. The reference for behavio
 
 ### Upwind
 
-The fixture’s own `next build`, with `@stayingupwind/adapter` on the Adapter API writing a deployment bundle (`.arkor/`) for Cloudflare Workers. The published 0.7.0 packages, not this checkout.
+The fixture’s own `next build`, with `@stayingupwind/adapter` on the Adapter API writing a deployment bundle (`.arkor/`) for Cloudflare Workers.
 
 - `core`: `package.json` (replaced), `pnpm-lock.yaml` (replaced), `pnpm-workspace.yaml` (replaced).
 - `cache-components`: `package.json` (replaced), `pnpm-lock.yaml` (replaced), `pnpm-workspace.yaml` (replaced).

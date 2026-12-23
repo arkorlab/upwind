@@ -124,11 +124,14 @@ export async function startServer(spec: ServerSpec): Promise<RunningServer | Ser
       await stop();
       return { failure: exited, warmup };
     }
+    // No request is waited for past the time the server has: an answer after it is not in time.
+    const leftMs = spec.readyTimeoutMs - (performance.now() - started);
     const response = await request(`${baseUrl}${spec.readyPath}`, {
-      timeoutMs: READY_REQUEST_TIMEOUT_MS,
+      timeoutMs: Math.min(READY_REQUEST_TIMEOUT_MS, Math.max(1, Math.ceil(leftMs))),
     });
-    if (response.status === 200 && response.complete) {
-      return { baseUrl, startedAtMs, readyMs: performance.now() - started, warmup, stop };
+    const readyMs = performance.now() - started;
+    if (response.status === 200 && response.complete && readyMs <= spec.readyTimeoutMs) {
+      return { baseUrl, startedAtMs, readyMs, warmup, stop };
     }
     note(
       response.status === undefined ? (response.error ?? 'no answer') : `HTTP ${response.status}`,
