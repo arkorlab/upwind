@@ -1,7 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  answeredBeforeDeployed,
   AwaitedDeployment,
   pointerWritten,
   type WaitClock,
@@ -78,25 +77,64 @@ describe('the deployment a stack’s edge waits for', () => {
   });
 });
 
-describe('a store that fails while a deployment is waited for', () => {
-  it('leaves the request to the edge, which answers for it', async () => {
-    const get = vi.fn().mockRejectedValue(new Error('the store is not there'));
+/** Every request here is given a store, and answered by the isolate's own wait. */
+async function answered(
+  get: (key: string) => Promise<string | null>,
+): Promise<Response | undefined> {
+  vi.resetModules();
+  const { answeredBeforeDeployed } = await import('../src/workers/awaited-deployment.ts');
+  const answer = answeredBeforeDeployed({ POINTER_KEY: 'pointer', EDGE_STATE: { get } });
+  await vi.advanceTimersByTimeAsync(60_000);
+  return await answer;
+}
 
-    await expect(
-      answeredBeforeDeployed({ POINTER_KEY: 'pointer', EDGE_STATE: { get } }),
-    ).resolves.toBeUndefined();
-    expect(get).toHaveBeenCalledTimes(1);
+describe('a store that does not answer while a deployment is waited for', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockReturnValue();
+    vi.spyOn(console, 'log').mockReturnValue();
   });
 
-  it('is not taken for a deployment: the next request asks again', async () => {
-    const deployment = new AwaitedDeployment(steppedClock());
-    const written = vi.fn().mockResolvedValue(true);
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
-    await expect(deployment.inPlace(() => Promise.reject(new Error('gone')))).rejects.toThrow(
-      'gone',
-    );
-    await expect(deployment.inPlace(written)).resolves.toBe(true);
-    expect(written).toHaveBeenCalledTimes(1);
+  it('is asked again after a read that failed, and the edge is not asked in its place', async () => {
+    const get = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('the store is not there'))
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue('{}');
+
+    const response = await answered(get);
+
+    // Handed on only once the pointer was read: before that, the edge would have found none.
+    expect(response).toBeUndefined();
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up on a store that keeps failing with an answer that says to ask again', async () => {
+    const response = await answered(() => Promise.reject(new Error('the store is not there')));
+
+    expect(response?.status).toBe(503);
+    expect(response?.headers.get('retry-after')).toBe('1');
+  });
+
+  it('gives up on a read that never comes back, close to when it would have anyway', async () => {
+    const held: number[] = [];
+    const from = Date.now();
+    const response = await answered(() => {
+      held.push(Date.now() - from);
+      return new Promise<string | null>(() => {
+        // Never settled.
+      });
+    });
+
+    expect(response?.status).toBe(503);
+    // Asked for again every two seconds or so, and no longer than one read past the thirty.
+    expect(held.length).toBeGreaterThan(10);
+    expect(held.at(-1)).toBeLessThanOrEqual(30_000);
   });
 });
 

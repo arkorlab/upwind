@@ -1,4 +1,5 @@
 import { serviceUnavailableResponse } from '@stayingupwind/edge/handlers/responses';
+import { logWarn } from '@stayingupwind/edge/observability/logger';
 
 /**
  * The deployment a stack's edge waits for before it answers anything. A stack's Workers run before
@@ -31,6 +32,8 @@ const ASK_EVERY_MS = 50;
  * past the seconds a large build takes, and short of what a client waits for an answer by default.
  */
 const HELD_AT_MOST_MS = 30_000;
+/** How long one read of the store is waited for before it is made again: the edge's own budget. */
+const READ_AT_MOST_MS = 2000;
 /** How soon a request the edge gave up holding is told to ask again, in seconds. */
 const RETRY_AFTER_SECONDS = '1';
 
@@ -80,16 +83,42 @@ export interface PointerPlace {
   readonly EDGE_STATE: { get(key: string): Promise<string | null> };
 }
 
+/** What `read` comes to, or nothing where it fails or has not come back within `ms`. */
+async function answeredWithin(
+  read: () => Promise<string | null>,
+  ms: number,
+): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(reject, ms, new Error('the read did not come back'));
+  });
+  try {
+    return await Promise.race([read(), late]);
+  } catch (error) {
+    logWarn('the pointer could not be read', {
+      detail: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
  * Whether the pointer an edge reads is written. There is one to wait for only where the edge reads
  * a key the stack writes once it has deployed (`POINTER_KEY`): an edge given its pointer pinned,
  * or given neither, is the standalone edge's to answer as it stands.
+ *
+ * A read that fails, or does not come back (`READ_AT_MOST_MS`), found no pointer, and is made again
+ * with the next look. It is never the standalone edge's to make instead: its own read may find that
+ * there is none yet, and it would remember that past the deployment.
  */
 export async function pointerWritten(env: PointerPlace): Promise<boolean> {
-  if (env.POINTER !== undefined || env.POINTER_KEY === undefined) {
+  const { POINTER_KEY: key, EDGE_STATE: state } = env;
+  if (key === undefined || env.POINTER !== undefined) {
     return true;
   }
-  return (await env.EDGE_STATE.get(env.POINTER_KEY)) !== null;
+  return (await answeredWithin(() => state.get(key), READ_AT_MOST_MS)) !== null;
 }
 
 /** The isolate's own deployment, waited for by the runtime's clock. */
@@ -110,13 +139,7 @@ const deployment = new AwaitedDeployment({
  * deploying is, and which a client would be right to take for final.
  */
 export async function answeredBeforeDeployed(env: PointerPlace): Promise<Response | undefined> {
-  try {
-    if (await deployment.inPlace(() => pointerWritten(env))) {
-      return undefined;
-    }
-  } catch {
-    // The store failed, which says nothing of whether there is a pointer in it. The edge reads it
-    // for itself, and has an answer for a store that fails.
+  if (await deployment.inPlace(() => pointerWritten(env))) {
     return undefined;
   }
   const response = serviceUnavailableResponse('pointer-pending');
