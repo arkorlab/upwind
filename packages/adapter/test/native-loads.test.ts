@@ -158,6 +158,25 @@ describe('retained native capability proof', () => {
     ).resolves.toStrictEqual([]);
   });
 
+  it('asks the text of a chunk that names a binary before it parses the chunk', async () => {
+    const addon = path.join(directory, 'traced.node');
+    await writeFile(addon, new Uint8Array([0, 1, 2]));
+    const traces = [{ id: '/og', assets: { entry, addon } }];
+    const { chunk } = await bundled('module.exports = 42;\n', traces);
+    const proof = nativeLoadsPlugin(traces);
+    const runtime = 'var{workerData}=require("worker_threads");module.exports=workerData;';
+
+    // The entry owns the binary its trace lists, so the chunk is audited for a Worker: one line
+    // of Turbopack's runtime answers that, and what follows it would not parse.
+    await expect(
+      proof.retained({ ...chunk, code: `${runtime}this is not (a program` }),
+    ).resolves.toStrictEqual([]);
+    // A chunk that keeps the module is parsed and judged as it always was.
+    await expect(
+      proof.retained({ ...chunk, code: 'var t=require("worker_threads");this is not (a program' }),
+    ).rejects.toThrow(/./u);
+  });
+
   it('still refuses a marker the application spelled where no trace offers a binary', async () => {
     const traces = [{ id: '/plain', assets: { entry } }];
     const { chunk } = await bundled('module.exports = 42;\n', traces);

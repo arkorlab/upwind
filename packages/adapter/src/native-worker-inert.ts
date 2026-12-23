@@ -1,5 +1,6 @@
 import type { Node } from '@oxc-project/types';
 
+import { spellsByEscape } from './escaped-text.ts';
 import { stringOf } from './native-ast.ts';
 import { WORKER_MODULES } from './native-worker.ts';
 
@@ -75,4 +76,56 @@ export function workerModuleIsInert(tree: readonly Node[]): boolean {
     destructured += 1;
   }
   return destructured === calls.size;
+}
+
+const MODULE_NAME = 'worker_threads';
+const IDENTIFIER = String.raw`[A-Za-z_$][\w$]*`;
+const TAKEN = String.raw`${IDENTIFIER}(?:[ \t]*:[ \t]*${IDENTIFIER})?`;
+/**
+ * The one shape above as a chunk spells it: a declaration that takes plain named properties off a
+ * call of an identifier with the module's name, and nothing more of the call. On one line, so no
+ * comment can end inside it, and never `import(`, which is not a call.
+ */
+// eslint-disable-next-line security/detect-non-literal-regexp -- built from the literals above.
+const INERT_DECLARATION = new RegExp(
+  String.raw`(?<![\w$.])(?:var|let|const)[ \t]*\{[ \t]*(?<taken>${TAKEN}(?:[ \t]*,[ \t]*${TAKEN})*)[ \t]*\}[ \t]*=[ \t]*(?!import\b)${IDENTIFIER}\((?<quote>["'\u0060])(?:node:)?${MODULE_NAME}\k<quote>\)[ \t]*[;,}]`,
+  'gu',
+);
+/** The characters the module's names are written with, any of which an escape could stand for. */
+const MODULE_NAME_CHARACTERS = /[a-z_:]/u;
+
+function takesWorker(taken: string): boolean {
+  return taken.split(',').some((each) => {
+    const key = each.split(':', 1)[0]?.trim();
+    return key === 'Worker' || key === 'default';
+  });
+}
+
+function occurrencesOf(code: string, text: string): number {
+  let count = 0;
+  for (let at = code.indexOf(text); at !== -1; at = code.indexOf(text, at + 1)) count += 1;
+  return count;
+}
+
+/**
+ * The same answer for a chunk read as text, where the text is enough to give it: `true` only where
+ * `workerModuleIsInert` would say so of the chunk parsed, and `false` wherever the text does not
+ * show it, which leaves the chunk to be parsed and asked.
+ *
+ * A string that names the module is written with the name in it, unless an escape or a line
+ * break spells part of it, and a chunk with such an escape is not answered here. So every string
+ * that names the module is one of the places the text says `worker_threads`, and each of those is
+ * required to stand in the declaration above, which takes one line and so starts inside no
+ * comment, and holds no quote but the name's own and so starts inside no string. A megabyte of
+ * Next.js's runtime is otherwise parsed, and every scope in it resolved, to find the one line
+ * Turbopack's runtime opens with.
+ */
+export function workerModuleTextIsInert(code: string): boolean {
+  if (spellsByEscape(code, MODULE_NAME_CHARACTERS)) return false;
+  let declared = 0;
+  for (const match of code.matchAll(INERT_DECLARATION)) {
+    if (takesWorker(match.groups?.['taken'] ?? '')) return false;
+    declared += 1;
+  }
+  return declared === occurrencesOf(code, MODULE_NAME);
 }
