@@ -41,12 +41,20 @@ export function builtNameOf(path: string): string | undefined {
  * file up each way (`getItem`, `server/lib/router-utils/filesystem.ts`). `undefined` where the
  * path does not decode.
  */
-export function lookupNameOf(pathname: string): string | undefined {
+export function lookupNameOf(
+  pathname: string,
+  spelledPrefix?: { readonly basePath: string },
+): string | undefined {
   if (!pathname.includes('%')) {
-    return pathname
+    const basePath = spelledPrefix?.basePath ?? '';
+    const relative = pathname.startsWith(`${basePath}/`) || pathname === basePath
+      ? pathname.slice(basePath.length) || '/'
+      : pathname;
+    const encoded = relative
       .split('/')
       .map((segment) => encodeURIComponent(segment))
       .join('/');
+    return basePath + encoded;
   }
   try {
     return decodeURIComponent(pathname);

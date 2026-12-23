@@ -126,6 +126,8 @@ export function routeOfPathname(build: BuildNames): (pathname: string) => string
 interface RouterReading {
   /** The names it is handed as they are (`routerPathnames`), as the runtime hands them. */
   readonly names: ReadonlySet<string>;
+  /** The encoded static file names the build ships, for restricting raw-path readings. */
+  readonly staticFiles: ReadonlySet<string>;
   /** The route a name is of, a spelling behind a trailing slash read as the page without it. */
   readonly routeOfName: (name: string) => string;
 }
@@ -135,6 +137,7 @@ function routerReadingOf(build: BuildNames): RouterReading {
   const { pathnames, slashSpellings } = routerPathnames(build);
   return {
     names: new Set(pathnames),
+    staticFiles: new Set(build.staticFiles.map((file) => file.pathname)),
     routeOfName: (name) => {
       const page = slashSpellings.get(name) ?? name;
       return routeOf(page) ?? page;
@@ -148,7 +151,7 @@ function routerReadingOf(build: BuildNames): RouterReading {
  * by what the request spells, and serves the path as where it reads it back so.
  */
 function namesReadOf(reading: RouterReading, path: string): string[] {
-  const spelled = namesSpelledBy(path, reading.names);
+  const spelled = namesSpelledBy(path, reading.names, reading.staticFiles);
   return reading.names.has(path) ? [path, ...spelled] : spelled;
 }
 
@@ -243,7 +246,7 @@ export function servedRoutesOf(build: BuildLandings): (prerender: NamedPrerender
   const landingsOf = dynamicLandings(build);
   return (prerender) => {
     const { pathname } = prerender;
-    const read = namesSpelledBy(pathname, reading.names).map((name) => reading.routeOfName(name));
+    const read = namesSpelledBy(pathname, reading.names, reading.staticFiles).map((name) => reading.routeOfName(name));
     const landed = reading.names.has(pathname) ? [] : landingsOf(pathname);
     return [...new Set([prerender.route, ...read, ...landed])];
   };

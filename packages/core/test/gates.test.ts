@@ -542,6 +542,28 @@ describe('the gates a bundle carries', () => {
     expect(refusals(conditionedOf({ [POST]: 'posts' }, [AUTHOR_DEMO]))).toStrictEqual([]);
   });
 
+  /**
+   * A raw member whose name holds @ and a separate own page spelled with %40 are not two routes:
+   * namesSpelledBy restricts encoded readings to encoded static file names, so the encoded own
+   * page is not reported as another reading of the raw member. The gate on the class is taken.
+   */
+  it('takes a gate where a raw member and its encoded own page are not two routes', () => {
+    const bundle = bundleOf({
+      gates: { [POST]: 'checker' },
+      entrypoints: [
+        { id: POST, kind: 'app-page', pathname: POST },
+        { id: '/posts/a%40b', kind: 'app-page', pathname: '/posts/a%40b' },
+        { id: ALL, kind: 'app-page', pathname: ALL },
+      ],
+      prerenders: [
+        { id: 'ab', pathname: '/posts/a@b', route: POST, parentOutputId: 'ab', groupId: 1 },
+      ],
+      routing: { ...bundleOf().routing, dynamicRoutes: [POST_ENTRY] },
+    });
+
+    expect(refusals(bundle)).toStrictEqual([]);
+  });
+
   /** Next.js has a router read a data URL as the page it names only for a build with a middleware. */
   it('refuses any gate of a build whose router reads a data URL as the page it names', () => {
     const bundle = bundleOf({

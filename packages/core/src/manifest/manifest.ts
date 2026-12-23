@@ -403,7 +403,7 @@ function keyOf(
   if (Object.hasOwn(record, pathname)) {
     return pathname;
   }
-  const candidate = lookupNameOf(pathname);
+  const candidate = lookupNameOf(pathname, prefix);
   if (
     candidate === undefined ||
     !Object.hasOwn(record, candidate) ||

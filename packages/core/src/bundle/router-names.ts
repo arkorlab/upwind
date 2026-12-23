@@ -131,14 +131,20 @@ function withoutTrailingSlash(path: string): string {
  * with no escape may still name a file the build named escaped, so its encoded form is also a
  * reading of it.
  */
-export function namesSpelledBy(path: string, names: ReadonlySet<string>): string[] {
+export function namesSpelledBy(
+  path: string,
+  names: ReadonlySet<string>,
+  staticFiles: ReadonlySet<string>,
+): string[] {
   if (!path.includes('%')) {
     const encoded = path
       .split('/')
       .map((segment) => encodeURIComponent(segment))
       .join('/');
     const readings = [encoded, withoutTrailingSlash(encoded)];
-    return [...new Set(readings)].filter((reading) => reading !== path && names.has(reading));
+    return [...new Set(readings)].filter(
+      (reading) => reading !== path && names.has(reading) && staticFiles.has(reading),
+    );
   }
   const readings = [path, decodedPath(path), builtNameOf(path)].flatMap((reading) =>
     reading === undefined ? [] : [reading, withoutTrailingSlash(reading)],

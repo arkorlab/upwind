@@ -102,6 +102,23 @@ describe('a file found by decoding a path', () => {
     expect(staticFileKey(based, '/b%61se/icon@2x.png')).toBeUndefined();
   });
 
+  it('finds a file under a punctuated base path when the request writes the prefix literally', () => {
+    const based = shipping(['/docs@v2/icon%402x.png'], { basePath: '/docs@v2' });
+
+    expect(staticFileKey(based, '/docs@v2/icon@2x.png')).toBe('/docs@v2/icon%402x.png');
+    expect(staticFileKey(based, '/docs@v2/icon%402x.png')).toBe('/docs@v2/icon%402x.png');
+    // An escaped prefix does not match: the router reads the base path as written.
+    expect(staticFileKey(based, '/docs%40v2/icon@2x.png')).toBeUndefined();
+  });
+
+  it('accepts raw plus comma and bracket filenames under a plain base path', () => {
+    const plain = shipping(['/a%2Bb.txt', '/a%2Cb.txt', '/a%5Bb%5D.txt']);
+
+    expect(staticFileKey(plain, '/a+b.txt')).toBe('/a%2Bb.txt');
+    expect(staticFileKey(plain, '/a,b.txt')).toBe('/a%2Cb.txt');
+    expect(staticFileKey(plain, '/a[b].txt')).toBe('/a%5Bb%5D.txt');
+  });
+
   /**
    * A path made here out of the one the request spelled — the asset prefix put back as the base
    * path, as Next.js's rewrite of it does — writes the base path as the configuration does, past

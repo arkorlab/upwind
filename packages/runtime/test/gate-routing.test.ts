@@ -287,7 +287,69 @@ describe('where the router lands a request a gate is asked of', () => {
 
     expect(beyond).toContain('/caf%c3%A9');
     expect(beyond).toContain('/files/icon@2x.png');
-    expect(beyond.filter((name) => namesSpelledBy(name, named).length === 0)).toStrictEqual([]);
+    const staticNames = new Set(store.staticFiles.keys());
+    expect(
+      beyond.filter((name) => namesSpelledBy(name, named, staticNames).length === 0),
+    ).toStrictEqual([]);
+  });
+
+  it('serves a rewrite to a raw public file alias as the encoded file', async () => {
+    const store = deployment({
+      files: ['/files/icon%402x.png'],
+      afterFiles: [{ sourceRegex: '^/download$', destination: '/files/icon@2x.png' }],
+    });
+    await expect(landing(store, '/download')).resolves.toBe('/files/icon%402x.png');
+  });
+
+  it('keeps routing unrelated pages when a public filename starts with backslash', async () => {
+    const store = deployment({
+      files: ['/%5C%5Bdraft%5D.txt'],
+      pages: ['/about'],
+    });
+    await expect(landing(store, '/about')).resolves.toBe('/about');
+  });
+
+  it('does not offer a raw alias whose decoded form still contains percent', () => {
+    const store = deployment({
+      files: ['/files/x%2520y.txt'],
+    });
+    const named = new Set(store.pathnames);
+    const handed = ['/files/x%20y.txt'].flatMap((path) =>
+      pathnamesFor(store, new URL(path, 'https://app.test')),
+    );
+    const beyond = handed.filter((name) => !named.has(name));
+    expect(beyond).not.toContain('/files/x%20y.txt');
+  });
+
+  it.each([['+'], [','], ['[']])('accepts a raw public filename carrying %s', (char) => {
+    const encoded = encodeURIComponent(char);
+    const store = deployment({
+      files: [`/files/a${encoded}b.txt`],
+    });
+    const named = new Set(store.pathnames);
+    const handed = [`/files/a${char}b.txt`].flatMap((path) =>
+      pathnamesFor(store, new URL(path, 'https://app.test')),
+    );
+    const beyond = handed.filter((name) => !named.has(name));
+    expect(beyond).toContain(`/files/a${char}b.txt`);
+  });
+
+  it('resolves a raw public filename under a punctuated base path', async () => {
+    const store = deployment({
+      basePath: '/docs@v2',
+      files: ['/docs@v2/icon%402x.png'],
+    });
+    await expect(landing(store, '/docs@v2/icon@2x.png')).resolves.toBe(
+      '/docs@v2/icon%402x.png',
+    );
+  });
+
+  it('rejects an escaped base path as a raw file lookup', async () => {
+    const store = deployment({
+      basePath: '/docs@v2',
+      files: ['/docs@v2/icon%402x.png'],
+    });
+    await expect(landing(store, '/docs%40v2/icon@2x.png')).resolves.toBeUndefined();
   });
 
   it('routes a path in Next.js’s namespace that names nothing to the class it matches', async () => {
