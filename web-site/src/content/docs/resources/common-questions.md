@@ -19,7 +19,9 @@ Other isolates learn of an invalidation through their reads of the tags. Busy is
 
 ## Does it work on Windows?
 
-Not supported yet; a fix is in progress. Windows builds with Upwind 0.6.0 have been reported to fail with "noncanonical logical path" (issue [#686](https://github.com/arkorlab/upwind/issues/686)). A community fix is proposed in PR [#687](https://github.com/arkorlab/upwind/pull/687).
+Not in the npm release: a Windows build with Upwind 0.6.0 fails with "noncanonical logical path" (issue [#686](https://github.com/arkorlab/upwind/issues/686)).
+
+:badge[Next release]{tone="next"} On `main`, the three faults reported on Windows so far are fixed: that one (PR [#687](https://github.com/arkorlab/upwind/pull/687)); a Function refused for "a use of node:vm survived bundling", because the rewrites of Next.js's own files matched no Windows path (issue [#784](https://github.com/arkorlab/upwind/issues/784)); and a build that stopped at `pathname: Invalid string: must start with "/"`, because Next.js separates the names of static files and prefetch segments with `\` there (PR [#796](https://github.com/arkorlab/upwind/pull/796)). The repository's checks do not build an app on Windows yet, so a build there has been tried on fewer apps than one on macOS or Linux. If yours fails, [open an issue](https://github.com/arkorlab/upwind/issues/new).
 
 ## Does it work with Bun?
 
