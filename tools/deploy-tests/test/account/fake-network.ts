@@ -38,6 +38,7 @@ if (origin !== undefined && domain !== undefined) {
       method: request.method,
       headers,
       redirect: 'manual',
+      signal: request.signal,
       ...(body !== undefined && { body }),
     });
   };

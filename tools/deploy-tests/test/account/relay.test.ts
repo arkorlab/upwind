@@ -164,6 +164,47 @@ describe('the relay, and the jobs that hold the token', () => {
     expect(heldBy(account)).toStrictEqual([]);
   });
 
+  it('deletes a Worker whose upload was still under way, however late it is there', async () => {
+    const client = relayClient(bench.url);
+    const { name } = await client.claim();
+    const held = Promise.withResolvers<undefined>();
+    const arrived = Promise.withResolvers<undefined>();
+    account.onRequest = async (request) => {
+      if (request.startsWith('PUT ')) {
+        arrived.resolve(undefined);
+        await held.promise;
+      }
+    };
+    const uploading = cli(bench.url, 'PUT', own(`/workers/scripts/${name}`), workerOf());
+    await arrived.promise;
+    const over = bench.relay.finish(0);
+
+    await expect(client.claim()).rejects.toThrow('the job is over');
+
+    held.resolve(undefined);
+    await uploading;
+
+    await expect(over).resolves.toMatchObject({ left: [] });
+    expect(heldBy(account)).toStrictEqual([]);
+  });
+
+  it('deletes what was made without its answer ever coming back', async () => {
+    const client = relayClient(bench.url);
+    const { name } = await client.claim();
+    await cli(bench.url, 'PUT', own(`/workers/scripts/${name}`), workerOf());
+    account.losesAnswerTo = (request) => request.startsWith('POST ');
+    const title = JSON.stringify({ title: `${name}-vinext-kv-cache` });
+    const namespace = await cli(bench.url, 'POST', own('/storage/kv/namespaces'), title);
+
+    expect(namespace.status).toBe(502);
+    await expect(client.route(name, name)).rejects.toThrow('could not');
+    expect(heldBy(account)).toHaveLength(3);
+
+    await client.release(name);
+
+    expect(heldBy(account)).toStrictEqual([]);
+  });
+
   it.each([
     ['PUT', own('/workers/scripts/www')],
     ['DELETE', own('/workers/scripts/www')],
@@ -268,7 +309,7 @@ describe('the relay, and the jobs that hold the token', () => {
     const { ask, place } = bench;
     const now = Date.now();
     const mine = mintAppName(RUN, now);
-    const old = mintAppName('111', now - STALE_MS - 3_600_000);
+    const old = mintAppName('111', now - STALE_MS - 7_200_000);
     const recent = mintAppName('222', now);
     for (const name of ['www', mine, old, recent]) {
       const body = workerOf();

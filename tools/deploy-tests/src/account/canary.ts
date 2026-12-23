@@ -93,6 +93,7 @@ export async function runCanary(options: CanaryOptions): Promise<void> {
     made.scripts.add(name);
     await resultOf(ask, 'PUT', `${place.account}/workers/scripts/${name}`, { body: form });
     const title = `${name}-vinext-kv-cache`;
+    made.asked.kv.add(title);
     const { id } = await resultOf<{ readonly id: string }>(
       ask,
       'POST',
@@ -100,6 +101,7 @@ export async function runCanary(options: CanaryOptions): Promise<void> {
       json({ title }),
     );
     made.kv.set(id, title);
+    made.asked.kv.delete(title);
     const bucket = `${name}-cache`;
     made.buckets.add(bucket);
     await resultOf(ask, 'POST', `${place.account}/r2/buckets`, json({ name: bucket }));
@@ -107,13 +109,16 @@ export async function runCanary(options: CanaryOptions): Promise<void> {
     if (await deleteBucket(ask, place, bucket)) {
       made.buckets.delete(bucket);
     }
+    const pattern = routeOf(name, domain);
+    made.asked.route = pattern;
     const route = await resultOf<{ readonly id: string }>(
       ask,
       'POST',
       `${place.zone}/workers/routes`,
-      json({ pattern: routeOf(name, domain), script: name }),
+      json({ pattern, script: name }),
     );
     made.route = route.id;
+    made.asked.route = undefined;
     if ((await served(options, `https://${hostOf(name, domain)}/`)) !== PAGE) {
       throw new Error(
         'the zone rewrites the HTML of a page: turn that off for hosts that begin with `dt-` (Web Analytics, Email Obfuscation, Rocket Loader and the like), or suites fail on what it adds',

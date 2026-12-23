@@ -85,6 +85,10 @@ export class FakeAccount {
   readonly previews: unknown[] = [];
   /** How many entries of a cache were written through one. */
   populated = 0;
+  /** Awaited before a request to the API is done, by its method and path. */
+  onRequest?: (request: string) => Promise<void>;
+  /** Whether what was asked for is done, and its answer never sent. */
+  losesAnswerTo?: (request: string) => boolean;
   /** Called with a project's name as `upwind deploy` first locks it; what makes its agent run. */
   onProject?: (name: string) => Promise<void>;
   /** Empties a bucket whose objects are not in `cloudflare`. */
@@ -114,14 +118,20 @@ export class FakeAccount {
       headers,
       ...(!['GET', 'HEAD'].includes(method) && { body: new Uint8Array(body) }),
     });
+    const asked = `${method} ${url.pathname.slice(API.length)}`;
     let response: Response;
     try {
+      await this.onRequest?.(asked);
       response = await (elsewhere === null
         ? this.#api(request, url)
         : this.#site(request, new URL(elsewhere)));
     } catch (error) {
       console.error('the account in memory:', error);
       response = new Response('the account in memory failed', { status: 500 });
+    }
+    if (this.losesAnswerTo?.(asked) === true) {
+      incoming.socket.destroy();
+      return;
     }
     outgoing.writeHead(response.status, {
       'content-type': response.headers.get('content-type') ?? 'application/octet-stream',

@@ -131,5 +131,7 @@ export function mayDelete(app: AppName | undefined, reach: Reach): boolean {
   if (app === undefined) {
     return false;
   }
-  return app.runId === reach.runId || (reach.stale && reach.now - app.madeAt > STALE_MS);
+  // Counted from the end of the hour it was made in, which is all its name says.
+  const age = reach.now - (app.madeAt + HOUR_MS);
+  return app.runId === reach.runId || (reach.stale && age > STALE_MS);
 }

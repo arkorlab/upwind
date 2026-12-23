@@ -24,7 +24,12 @@ const LEFT = ['.arkor', '.next', '.upwind', 'node_modules'];
 const DRAWN = ['og', 'og-aliased'];
 
 async function ended(child: ChildProcess, what: string): Promise<void> {
-  const timer = setTimeout(() => child.kill('SIGKILL'), HOOK_MS);
+  // With everything it started, any of which can hold its output open.
+  const timer = setTimeout(() => {
+    if (child.pid !== undefined) {
+      process.kill(-child.pid, 'SIGKILL');
+    }
+  }, HOOK_MS);
   try {
     const code = await new Promise<number | null>((resolve, reject) => {
       child.once('close', resolve);
@@ -46,6 +51,7 @@ async function hook(name: string): Promise<string> {
     cwd: appDir,
     env: { ...process.env, ADAPTER_TEST_HARNESS_PID: String(process.pid) },
     stdio: ['ignore', 'pipe', 'inherit'],
+    detached: true,
   });
   let stdout = '';
   child.stdout.on('data', (chunk: Buffer) => {

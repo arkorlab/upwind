@@ -112,6 +112,7 @@ const here: Host = {
       ],
       { stdio: ['ignore', 'inherit', 'inherit'] },
     );
+    const over = once(child, 'close');
     const ready = path.join(state, 'ready.json');
     const until = Date.now() + READY_MS;
     while (!existsSync(ready)) {
@@ -122,7 +123,6 @@ const here: Host = {
     return {
       url: `http://127.0.0.1:${String(port)}`,
       stop: async () => {
-        const over = once(child, 'close');
         child.kill('SIGTERM');
         await over;
         return reportIn(path.join(state, 'report.json'));
@@ -142,15 +142,18 @@ const isolated: Host = {
     const script = path.join(TOOL, 'scripts', 'account-job.sh');
     const printed = await command(script, ['relay', '--api', api], { ...process.env, ...SETTINGS });
     const url = printed.trim();
-    await command(script, ['probe'], { ...process.env, [RELAY_ENV]: url });
-    return {
-      url,
-      stop: async () => {
-        const report = path.join(root, 'report.json');
-        await command(script, ['stop', report], process.env);
-        return reportIn(report);
-      },
+    const stop = async (): Promise<RelayReport> => {
+      const report = path.join(root, 'report.json');
+      await command(script, ['stop', report], process.env);
+      return reportIn(report);
     };
+    try {
+      await command(script, ['probe'], { ...process.env, [RELAY_ENV]: url });
+    } catch (error) {
+      await stop();
+      throw error;
+    }
+    return { url, stop };
   },
   hooks: async (env) => {
     await command(

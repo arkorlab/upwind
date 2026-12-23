@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { buildForAccount, deployToAccount, releaseFromAccount } from './account/serve.ts';
 import { buildFile, bundleProject } from './bundle-project.ts';
 import { claimProject, releaseProject } from './claim.ts';
@@ -142,7 +144,7 @@ async function main(argv: readonly string[]): Promise<void> {
     return;
   }
   if (target === 'account') {
-    await account(command, appDir);
+    await account(command, path.resolve(appDir));
     return;
   }
   if (command === 'build') {

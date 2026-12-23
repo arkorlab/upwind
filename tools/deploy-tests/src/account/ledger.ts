@@ -13,6 +13,11 @@ export interface Made {
   readonly buckets: Set<string>;
   /** The id of the route that gives it its hostname, where it has one. */
   route?: string | undefined;
+  /**
+   * What was asked for and is deleted by an id only its answer says: the titles of namespaces, and
+   * the pattern of a route. Each is here until that answer is, and looked for by name where none came.
+   */
+  readonly asked: { readonly kv: Set<string>; route?: string | undefined };
 }
 
 /** More applications than any shard has: past this, something is asking for names in a loop. */
@@ -37,7 +42,13 @@ export class Ledger {
     while (this.#apps.has(name)) {
       name = mintAppName(this.runId, now);
     }
-    const made: Made = { name, scripts: new Set(), kv: new Map(), buckets: new Set() };
+    const made: Made = {
+      name,
+      scripts: new Set(),
+      kv: new Map(),
+      buckets: new Set(),
+      asked: { kv: new Set() },
+    };
     this.#apps.set(name, made);
     return made;
   }

@@ -4,11 +4,11 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { Budget } from './budget.ts';
+import { Budget, WINDOW_MS } from './budget.ts';
 import { runCanary } from './canary.ts';
 import { asker, emptyTally } from './cloudflare.ts';
 import { Ledger } from './ledger.ts';
-import { Relay } from './relay.ts';
+import { Relay, type RelayOptions } from './relay.ts';
 import { readSettings } from './settings.ts';
 import { clear, readPlace, survey } from './survey.ts';
 import { errorText } from './teardown.ts';
@@ -65,6 +65,40 @@ function given(): Readonly<Record<string, unknown>> {
     : (JSON.parse(readFileSync(file, 'utf8')) as Readonly<Record<string, unknown>>);
 }
 
+/** Listen until this is told to end, then delete what is left and say what was done. */
+function startRelay(options: Omit<RelayOptions, 'emptyingMs' | 'log'>): void {
+  const { state } = values;
+  if (state === undefined) {
+    throw new Error('relay: --state is required');
+  }
+  mkdirSync(state, { recursive: true });
+  const relay = new Relay({
+    ...options,
+    log: say,
+    ...(values.api !== undefined && { emptyingMs: 0 }),
+  });
+  const write = (name: string, value: unknown): void => {
+    writeFileSync(path.join(state, name), `${JSON.stringify(value)}\n`);
+  };
+  relay.server.listen(Number(values.port), '127.0.0.1', () => {
+    const { port } = relay.server.address() as AddressInfo;
+    // The name on `workers.dev` is for the workflow to mask: it is in the URLs the CLIs print.
+    write('ready.json', { port, subdomain: options.subdomain });
+    say(`listening on 127.0.0.1:${String(port)}`);
+  });
+  const stop = async (): Promise<void> => {
+    const report = await relay.finish(FINISH_MS);
+    write('report.json', report);
+    say(`${String(report.requests)} request(s) for ${String(report.applications)} application(s)`);
+    relay.server.closeAllConnections();
+    relay.server.close();
+  };
+  process.once('SIGTERM', () => {
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- the process ends with it.
+    stop();
+  });
+}
+
 async function main(): Promise<void> {
   const [command] = positionals;
   if (command === undefined || !['cleanup', 'preflight', 'relay', 'sweep'].includes(command)) {
@@ -82,49 +116,15 @@ async function main(): Promise<void> {
     // The relay's log is what says which of the CLIs' requests was answered what.
     log: command === 'relay' ? say : undefined,
   });
+  if (command === 'cleanup' && values.api === undefined) {
+    // The last shards' requests still count at Cloudflare, and this job's budget knows of none.
+    await sleep(WINDOW_MS);
+  }
   const { place, zone, subdomain } = await readPlace(ask, account, domain);
   const ledger = new Ledger(runId);
 
   if (command === 'relay') {
-    if (values.state === undefined) {
-      throw new Error('relay: --state is required');
-    }
-    const { state } = values;
-    mkdirSync(state, { recursive: true });
-    const relay = new Relay({
-      ask,
-      budget,
-      tally,
-      ledger,
-      account,
-      zone,
-      subdomain,
-      domain,
-      log: say,
-      ...(values.api !== undefined && { emptyingMs: 0 }),
-    });
-    const write = (name: string, value: unknown): void => {
-      writeFileSync(path.join(state, name), `${JSON.stringify(value)}\n`);
-    };
-    relay.server.listen(Number(values.port), '127.0.0.1', () => {
-      const { port } = relay.server.address() as AddressInfo;
-      // The name on `workers.dev` is for the workflow to mask: it is in the URLs the CLIs print.
-      write('ready.json', { port, subdomain });
-      say(`listening on 127.0.0.1:${String(port)}`);
-    });
-    const stop = async (): Promise<void> => {
-      const report = await relay.finish(FINISH_MS);
-      write('report.json', report);
-      say(
-        `${String(report.requests)} request(s) for ${String(report.applications)} application(s)`,
-      );
-      relay.server.closeAllConnections();
-      relay.server.close();
-    };
-    process.once('SIGTERM', () => {
-      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- the process ends with it.
-      stop();
-    });
+    startRelay({ ask, budget, tally, ledger, account, zone, subdomain, domain });
     return;
   }
 

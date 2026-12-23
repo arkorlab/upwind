@@ -80,9 +80,10 @@ describe('the names of a run', () => {
   });
 
   it('deletes what this run made, and what another made a day ago where it is asked to', () => {
-    const reach = { runId: RUN, stale: true, now: NOW };
-    const old = readAppName(mintAppName('111', NOW - STALE_MS - 3_600_000));
-    const recent = readAppName(mintAppName('111', NOW - STALE_MS + 3_600_000));
+    const reach = { runId: RUN, stale: true, now: NOW + 60_000 };
+    const old = readAppName(mintAppName('111', NOW - STALE_MS - 7_200_000));
+    // Made in the last minute of an hour, and less than a day old a day after that hour began.
+    const recent = readAppName(mintAppName('111', NOW - STALE_MS + 3_540_000));
     const own = readAppName(mintAppName(RUN, NOW));
 
     expect(mayDelete(own, reach)).toBe(true);

@@ -350,10 +350,15 @@ export class Policy {
                 return { title };
               },
             }),
+            before: () => {
+              this.#owned('kv', title).asked.kv.add(title);
+            },
             after: (result) => {
               const made = objectOf(result)['id'];
               if (typeof made === 'string' && ID.test(made)) {
-                this.#owned('kv', title).kv.set(made, title);
+                const app = this.#owned('kv', title);
+                app.kv.set(made, title);
+                app.asked.kv.delete(title);
               }
             },
           }

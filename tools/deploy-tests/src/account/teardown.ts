@@ -1,4 +1,4 @@
-import { type Ask, gone, json, RefusedError, resultOf } from './cloudflare.ts';
+import { type Ask, everyPage, gone, json, RefusedError, resultOf } from './cloudflare.ts';
 import type { Made } from './ledger.ts';
 
 /**
@@ -116,6 +116,32 @@ export class Emptying {
   }
 }
 
+/** The ids of what was asked for without an answer that said them, since it may be there. */
+async function find(ask: Ask, place: Place, made: Made): Promise<void> {
+  const { asked } = made;
+  if (asked.kv.size > 0) {
+    const namespaces = await everyPage<{ readonly id: string; readonly title: string }>(
+      ask,
+      `${place.account}/storage/kv/namespaces`,
+    );
+    for (const { id, title } of namespaces) {
+      if (asked.kv.has(title)) {
+        made.kv.set(id, title);
+      }
+    }
+    asked.kv.clear();
+  }
+  if (asked.route !== undefined) {
+    const routes = await resultOf<readonly { readonly id: string; readonly pattern: string }[]>(
+      ask,
+      'GET',
+      `${place.zone}/workers/routes`,
+    );
+    made.route = routes.find(({ pattern }) => pattern === asked.route)?.id;
+    asked.route = undefined;
+  }
+}
+
 /** Delete what an application has; every step is tried, and what failed stays written down in it. */
 export async function takeDown(
   ask: Ask,
@@ -131,6 +157,9 @@ export async function takeDown(
       problems.push(`${what}: ${errorText(error)}`);
     }
   };
+  await step(`what ${made.name} was not answered for`, async () => {
+    await find(ask, place, made);
+  });
   const { route } = made;
   if (route !== undefined) {
     await step(`the route of ${made.name}`, async () => {

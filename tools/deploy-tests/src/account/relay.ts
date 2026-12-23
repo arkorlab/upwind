@@ -37,6 +37,7 @@ const BAD_REQUEST = 400;
 const FORBIDDEN = 403;
 const SERVER_ERROR = 500;
 const BAD_GATEWAY = 502;
+const UNAVAILABLE = 503;
 const TOO_LARGE = 413;
 
 export interface RelayOptions {
@@ -133,7 +134,10 @@ export class Relay {
   readonly #place: Place;
   readonly #emptying: Emptying;
   readonly #refused: string[] = [];
+  /** The requests to Cloudflare under way, and the application of each where its path says one. */
+  readonly #underWay = new Map<Promise<void>, string | undefined>();
   #claimed = 0;
+  #ending = false;
   readonly server: http.Server;
 
   constructor(options: RelayOptions) {
@@ -154,6 +158,9 @@ export class Relay {
     try {
       const url = new URL(request.url ?? '/', 'https://relay.invalid');
       const body = await bodyOf(request);
+      if (this.#ending) {
+        throw new RefusedRequestError('the job is over', { status: UNAVAILABLE });
+      }
       if (url.pathname.startsWith(CONTROL)) {
         const asked = jsonOf(body) as Readonly<Record<string, unknown>>;
         answer(response, OK, await this.#control(url.pathname.slice(CONTROL.length), asked));
@@ -171,6 +178,17 @@ export class Relay {
         this.#options.log(`failed: ${error instanceof Error ? error.message : String(error)}`);
         refusal(response, SERVER_ERROR, 'the relay could not do this');
       }
+    }
+  }
+
+  /** Make a request that `#release` waits for: one that is answered late has made something late. */
+  async #tracked(app: string | undefined, run: () => Promise<void>): Promise<void> {
+    const running = run();
+    this.#underWay.set(running, app);
+    try {
+      await running;
+    } finally {
+      this.#underWay.delete(running);
     }
   }
 
@@ -195,7 +213,7 @@ export class Relay {
         return { admitted: budget.admit(made.name, Number(asked['cost']) || 1) };
       }
       case 'route': {
-        await this.#route(made, String(asked['script']));
+        await this.#tracked(made.name, async () => this.#route(made, String(asked['script'])));
         budget.settle(made.name);
         return {};
       }
@@ -218,16 +236,23 @@ export class Relay {
       });
     }
     const { ask, domain } = this.#options;
+    const pattern = routeOf(made.name, domain);
+    made.asked.route = pattern;
     const { id } = await resultOf<{ readonly id: string }>(
       ask,
       'POST',
       `${this.#place.zone}/workers/routes`,
-      { ...json({ pattern: routeOf(made.name, domain), script }), app: made.name },
+      { ...json({ pattern, script }), app: made.name },
     );
     made.route = id;
+    made.asked.route = undefined;
   }
 
+  /** Delete an application. What could not be is still in the ledger, and tried again at the end. */
   async #release(made: Made): Promise<void> {
+    // A command that was cut off has stopped, and what it had asked for has not.
+    const late = [...this.#underWay].filter(([, app]) => app === undefined || app === made.name);
+    await Promise.allSettled(late.map(([request]) => request));
     const problems = [
       ...(await takeDown(this.#options.ask, this.#place, made, this.#emptying)),
       ...(await this.#emptying.settle(this.#options.emptyingMs ?? EMPTYING_MS)),
@@ -274,7 +299,7 @@ export class Relay {
         break;
       }
       case 'send': {
-        await this.#send(verdict, incoming, response, body);
+        await this.#tracked(verdict.app, async () => this.#send(verdict, incoming, response, body));
       }
     }
   }
@@ -387,6 +412,7 @@ export class Relay {
     const { ledger, tally } = this.#options;
     const until = Date.now() + ms;
     const every = this.#options.emptyingMs ?? EMPTYING_MS;
+    this.#ending = true;
     for (const made of ledger.all()) {
       await this.#release(made);
     }
@@ -396,9 +422,10 @@ export class Relay {
     }
     const left = ledger.all().flatMap((made) => {
       return [
-        ...(made.route === undefined ? [] : [`the route of ${made.name}`]),
+        ...((made.route ?? made.asked.route) === undefined ? [] : [`the route of ${made.name}`]),
         ...made.scripts,
         ...made.kv.values(),
+        ...made.asked.kv,
         ...made.buckets,
       ];
     });
