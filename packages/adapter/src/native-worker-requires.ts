@@ -132,6 +132,9 @@ export function renderedWorkerRequires(
   const possible = new Set(authenticated);
   for (const declaration of possibleWorkerRequires(chunk, tree, bindings))
     possible.add(declaration);
+  // Without a loader helper the two provenance checks would walk the same tree with identical
+  // bindings. The caller still checks the actual capabilities of the retained code.
+  if (possible.size === 0) return authenticated;
   const refusalBindings: NativeBindings = {
     ...bindings,
     // Overapproximate even a changed helper only to refuse its ambiguous capability, never to grant it.
