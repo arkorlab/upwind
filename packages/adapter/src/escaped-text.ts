@@ -15,6 +15,8 @@ const OCTAL = 8;
 const HEX_DIGITS = 2;
 const UNICODE_DIGITS = 4;
 const OCTAL_DIGITS = 3;
+/** The last code point there is; `String.fromCodePoint` throws past it. */
+const LAST_CODE_POINT = 0x10_ff_ff;
 
 /** The code point an escape that starts at `at` (after its backslash) names, where it is one. */
 function escapedCodePoint(source: string, at: number): number | undefined {
@@ -30,14 +32,19 @@ function escapedCodePoint(source: string, at: number): number | undefined {
 /**
  * Whether `source` spells a character `characters` matches by an escape, or carries a string over
  * a line. An escaped backslash is two characters and spells nothing.
+ *
+ * Also where an escape reads as a number no character has. No string can hold one, but a comment
+ * can, and so can a pattern without the `u` flag, where `\u{123456}` is a `u` repeated and `\x-1`
+ * three characters: what such a text means is the parser's to say, and is not guessed at here.
  */
 export function spellsByEscape(source: string, characters: RegExp): boolean {
   for (let at = source.indexOf('\\'); at !== -1; at = source.indexOf('\\', at + 2)) {
     const next = source[at + 1];
     if (next === '\n' || next === '\r') return true;
     const code = escapedCodePoint(source, at + 1);
-    if (code !== undefined && !Number.isNaN(code) && characters.test(String.fromCodePoint(code)))
-      return true;
+    if (code === undefined || Number.isNaN(code)) continue;
+    if (code < 0 || code > LAST_CODE_POINT) return true;
+    if (characters.test(String.fromCodePoint(code))) return true;
   }
   return false;
 }
