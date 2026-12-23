@@ -49,3 +49,29 @@ export interface Results {
     readonly reason: string;
   }[];
 }
+
+/** A timed run no number is made of, with the stage it is out for and why. */
+export interface UncountedRun {
+  readonly run: RunRecord;
+  readonly status: string;
+  readonly failure: string;
+}
+
+/**
+ * The timed runs that are in no median: each that failed, and each of an application that did not
+ * pass the preflight, which is timed only on request and is not held to everything the preflight
+ * is. One of those may have passed all it was asked, and is no more counted for it.
+ */
+export function uncountedRuns(results: Results): UncountedRun[] {
+  return results.runs.flatMap((run) => {
+    if (run.status !== 'ok') {
+      return [{ run, status: run.status, failure: run.failure ?? '' }];
+    }
+    const isExcluded = results.excluded.some(
+      (entry) => entry.fixture === run.fixture && entry.target === run.target,
+    );
+    return isExcluded
+      ? [{ run, status: 'preflight', failure: 'the application did not pass the preflight' }]
+      : [];
+  });
+}

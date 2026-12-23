@@ -16,7 +16,7 @@ import { type Spread, spreadOf } from './lib/stats.ts';
 import type { FixtureName } from './probes/index.ts';
 import { renderMarkdown } from './render.ts';
 import { REPORT_TEXTS } from './report-text.ts';
-import type { Results } from './results.ts';
+import { type Results, uncountedRuns } from './results.ts';
 import type { RunRecord, Scenario } from './run-case.ts';
 import type { TargetName } from './targets/types.ts';
 
@@ -122,13 +122,12 @@ export function summarise(results: Results, source: string): Summary {
     ),
   }));
 
+  const uncounted = new Map(uncountedRuns(results).map((out) => [out.run, out]));
   const timings: TimingSummary[] = [];
   const artifacts: ArtifactSummary[] = [];
   for (const fixture of results.settings.fixtures) {
     for (const target of results.settings.targets) {
       const ofApp = results.runs.filter((run) => run.fixture === fixture && run.target === target);
-      // Timed all the same where that was asked for, and never counted: a timed run is not held to
-      // everything the preflight is, so one may pass where the application did not.
       const isExcluded = results.excluded.some(
         (entry) => entry.fixture === fixture && entry.target === target,
       );
@@ -137,20 +136,19 @@ export function summarise(results: Results, source: string): Summary {
         if (attempted.length === 0) {
           continue;
         }
-        const ok = isExcluded ? [] : okRuns(attempted);
+        const ok = attempted.filter((run) => !uncounted.has(run));
         timings.push({
           fixture,
           scenario,
           target,
           attempted: attempted.length,
           ok: ok.length,
-          failures: attempted
-            .filter((run) => !ok.includes(run))
-            .map((run) => ({
-              id: run.id,
-              status: run.status,
-              failure: run.failure ?? 'the application did not pass the preflight',
-            })),
+          failures: attempted.flatMap((run) => {
+            const out = uncounted.get(run);
+            return out === undefined
+              ? []
+              : [{ id: run.id, status: out.status, failure: out.failure }];
+          }),
           frameworkMs: spread(ok.map((run) => run.build?.frameworkMs)),
           adapterMs: spread(ok.map((run) => run.build?.adapterMs)),
           otherMs: spread(ok.map((run) => run.build?.otherMs)),

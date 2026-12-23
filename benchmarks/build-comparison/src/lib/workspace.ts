@@ -19,7 +19,9 @@ export const INITIAL_EDIT_TOKEN = 'bench-edit-initial';
 
 /** In the user's own cache: what is installed there is run, and `/tmp` is anybody's to write to. */
 export function defaultWorkDir(): string {
-  const cache = process.env['XDG_CACHE_HOME'] ?? path.join(os.homedir(), '.cache');
+  // Set to nothing, or to a path that is not absolute, it is to be taken as not set.
+  const set = process.env['XDG_CACHE_HOME'] ?? '';
+  const cache = path.isAbsolute(set) ? set : path.join(os.homedir(), '.cache');
   return process.env['BUILD_COMPARISON_WORK_DIR'] ?? path.join(cache, 'upwind-build-comparison');
 }
 

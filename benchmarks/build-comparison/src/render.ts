@@ -8,7 +8,7 @@ import type { Spread } from './lib/stats.ts';
 import { FEATURES, type FixtureName } from './probes/index.ts';
 import type { ReportText } from './report-text.ts';
 import type { ArtifactSummary, Summary } from './report.ts';
-import type { Results } from './results.ts';
+import { type Results, uncountedRuns } from './results.ts';
 import type { TargetName } from './targets/types.ts';
 
 const KIB = 1024;
@@ -346,7 +346,7 @@ function failureSection(results: Results, text: ReportText): string {
     }
     lines.push('');
   }
-  const failed = results.runs.filter((run) => run.status !== 'ok');
+  const failed = uncountedRuns(results);
   if (failed.length === 0) {
     lines.push(text.allPassed(results.runs.length));
   } else {
@@ -355,7 +355,7 @@ function failureSection(results: Results, text: ReportText): string {
       '',
       table(
         text.failureColumns,
-        failed.map((run) => [`\`${run.id}\``, run.status, escapeCell(run.failure ?? '')]),
+        failed.map(({ run, status, failure }) => [`\`${run.id}\``, status, escapeCell(failure)]),
       ),
     );
   }

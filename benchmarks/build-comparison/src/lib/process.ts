@@ -189,7 +189,15 @@ function sleep(ms: number): Promise<void> {
  * process group is still in its session, so each is signalled by its own pid as well.
  */
 export async function endSession(session: number): Promise<number> {
-  activeSessions.delete(session);
+  try {
+    return await ended(session);
+  } finally {
+    // Only now: an interrupt while it was being ended has to see it through, not exit beside it.
+    activeSessions.delete(session);
+  }
+}
+
+async function ended(session: number): Promise<number> {
   const watcher = new SessionWatcher(session);
   const initial = watcher.running();
   if (initial.length === 0) {

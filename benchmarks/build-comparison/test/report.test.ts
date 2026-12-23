@@ -26,17 +26,29 @@ test('an application that failed the preflight is counted in nothing, whatever i
     { fixture: 'core' as const, target: 'vinext' as const, reason: 'probes-failed: hydration' },
   ];
 
-  const { timings, artifacts } = summarise({ ...results, excluded }, 'results.json');
+  const timedAnyway = { ...results, excluded };
+
+  const summary = summarise(timedAnyway, 'results.json');
+  const { timings, artifacts } = summary;
   const ofVinext = timings.filter((row) => row.fixture === 'core' && row.target === 'vinext');
 
   assert.equal(ofVinext.length, 3);
   for (const row of ofVinext) {
     assert.equal(row.ok, 0);
     assert.equal(row.totalMs, null);
+    assert.deepEqual(
+      row.failures.map((failure) => failure.status),
+      row.failures.map(() => 'preflight'),
+    );
     assert.equal(row.failures.length, row.attempted);
   }
   const weighed = artifacts.find((row) => row.fixture === 'core' && row.target === 'vinext');
   assert.equal(weighed?.counted, false);
+
+  const said = renderMarkdown(timedAnyway, summary, EN);
+  assert.match(said, /15 of 90 timed runs failed/u);
+  assert.match(said, /\| `r1-core-clean-vinext` \| preflight \|/u);
+  assert.doesNotMatch(said, /Every one of the/u);
 });
 
 test('fixtures prepared from different sources are told apart', async () => {

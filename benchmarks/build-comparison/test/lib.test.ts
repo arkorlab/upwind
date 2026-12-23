@@ -1,7 +1,8 @@
 /** The pieces the probes and the report stand on: the HTTP and PNG readers, the runner, the median. */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -13,6 +14,7 @@ import { request, transportFailure } from '../src/lib/http.ts';
 import { inspectPng } from '../src/lib/png.ts';
 import { interruption, runMeasured } from '../src/lib/process.ts';
 import { spreadOf } from '../src/lib/stats.ts';
+import { defaultWorkDir } from '../src/lib/workspace.ts';
 import { drawPng } from './fake-app.ts';
 
 async function withServer(
@@ -195,4 +197,78 @@ test('starts nothing once the benchmark was asked to stop', async () => {
   } finally {
     interruption.requested = false;
   }
+});
+
+test('a cache directory set to nothing, or to a relative path, is taken as not set', () => {
+  const before = {
+    cache: process.env['XDG_CACHE_HOME'],
+    own: process.env['BUILD_COMPARISON_WORK_DIR'],
+  };
+  delete process.env['BUILD_COMPARISON_WORK_DIR'];
+  try {
+    for (const set of ['', 'cache']) {
+      process.env['XDG_CACHE_HOME'] = set;
+      assert.equal(defaultWorkDir(), path.join(os.homedir(), '.cache', 'upwind-build-comparison'));
+    }
+    process.env['XDG_CACHE_HOME'] = '/var/cache/me';
+    assert.equal(defaultWorkDir(), '/var/cache/me/upwind-build-comparison');
+  } finally {
+    for (const [name, value] of [
+      ['XDG_CACHE_HOME', before.cache],
+      ['BUILD_COMPARISON_WORK_DIR', before.own],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test('an interrupt while a command is being cleaned up sees the cleanup through', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cleanup-'));
+  const pidFile = path.join(directory, 'pid');
+  // Left behind by the command that started it, and deaf to being asked to stop.
+  const child = path.join(directory, 'child.mjs');
+  await writeFile(
+    child,
+    `import { writeFileSync } from 'node:fs';
+process.on('SIGTERM', () => {});
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setTimeout(() => {}, 60_000);
+`,
+  );
+  const runner = path.join(directory, 'runner.mjs');
+  const source = path.join(import.meta.dirname, '..', 'src', 'lib', 'process.ts');
+  await writeFile(
+    runner,
+    `import { runMeasured, stopOnSignals } from ${JSON.stringify(source)};
+stopOnSignals();
+await runMeasured({
+  command: ['bash', '-c', ${JSON.stringify(`"${process.execPath}" "${child}" & while [ ! -s "${pidFile}" ]; do sleep 0.05; done`)}],
+  cwd: ${JSON.stringify(directory)},
+  env: process.env,
+  logFile: ${JSON.stringify(path.join(directory, 'log'))},
+  timeoutMs: 30_000,
+});
+`,
+  );
+  const running = spawn(process.execPath, [runner], { stdio: 'ignore' });
+  const exited = new Promise<number | null>((resolve) => {
+    running.on('exit', resolve);
+  });
+  while (!existsSync(pidFile) || (await readFile(pidFile, 'utf8')) === '') {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  }
+  // The command has ended by now, or is about to, and its child is being asked to.
+  await new Promise((resolve) => {
+    setTimeout(resolve, 500);
+  });
+  running.kill('SIGINT');
+
+  assert.equal(await exited, 130);
+  // Ended, whether or not whoever adopted it has asked how: a zombie runs nothing.
+  const pid = await readFile(pidFile, 'utf8');
+  const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => 'gone) Z');
+  assert.equal(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0], 'Z');
 });

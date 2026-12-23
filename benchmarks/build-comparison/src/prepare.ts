@@ -15,7 +15,7 @@
  * it pins, so the install is not a frozen one, and the report says which commit was packed.
  */
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { COMMON_OPTIONS, commonOptions, parseArgs } from './lib/options.ts';
@@ -131,7 +131,10 @@ async function main(): Promise<void> {
       node: process.version,
       apps: [...apps.values()],
     };
-    await writeFile(preparedFile(options.workDir), `${JSON.stringify(prepared, null, 2)}\n`);
+    // Moved into place whole: an interrupt while it is written leaves the record from before.
+    const file = preparedFile(options.workDir);
+    await writeFile(`${file}.tmp`, `${JSON.stringify(prepared, null, 2)}\n`);
+    await rename(`${file}.tmp`, file);
   };
 
   for (const fixture of options.fixtures) {
