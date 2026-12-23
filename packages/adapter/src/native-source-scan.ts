@@ -24,7 +24,11 @@
  * says is what its text says.
  */
 
+import { spellsByEscape } from './escaped-text.ts';
+
 const PROCESS = 'process';
+/** The characters the names below, and the analysis's own markers, are written with. */
+const NAME_CHARACTERS = /[A-Za-z_.:-]/u;
 const NATIVE_SUFFIX = '.node';
 const QUOTES = new Set(['"', "'", '`']);
 /** Strings that are, whole, the name of something the analysis starts from. */
@@ -33,12 +37,6 @@ const WORD = /[\w$]/u;
 const SPACE = /\s/u;
 /** How far back an opening quote or a callee is looked for before the answer is "it could be". */
 const REACH = 4096;
-const HEX = 16;
-const OCTAL = 8;
-/** How many digits each kind of escape is written with: `\x41`, `\u0041`, `\101`. */
-const HEX_DIGITS = 2;
-const UNICODE_DIGITS = 4;
-const OCTAL_DIGITS = 3;
 
 function isWord(character: string | undefined): boolean {
   return character !== undefined && WORD.test(character);
@@ -129,44 +127,12 @@ function usesProcess(source: string): boolean {
   return false;
 }
 
-/** The characters the names above, and the analysis's own markers, are written with. */
-function spellsName(code: number): boolean {
-  const character = String.fromCodePoint(code);
-  return /[A-Za-z_.:-]/u.test(character);
-}
-
-/** The code point an escape that starts at `at` (after its backslash) names, where it is one. */
-function escapedCodePoint(source: string, at: number): number | undefined {
-  const kind = source[at];
-  if (kind === 'x') return Number.parseInt(source.slice(at + 1, at + 1 + HEX_DIGITS), HEX);
-  if (kind === 'u' && source[at + 1] === '{')
-    return Number.parseInt(source.slice(at + 2, source.indexOf('}', at)), HEX);
-  if (kind === 'u') return Number.parseInt(source.slice(at + 1, at + 1 + UNICODE_DIGITS), HEX);
-  const octal = /^[0-7]{1,3}/u.exec(source.slice(at, at + OCTAL_DIGITS))?.[0];
-  return octal === undefined ? undefined : Number.parseInt(octal, OCTAL);
-}
-
-/**
- * Whether the text spells a character of one of those names any way but by writing it: an escape
- * in a string or an identifier, or a string carried over a line. Text that does can say a name
- * without showing it, so it is left to the analysis, which reads what the text means.
- */
-function hidesName(source: string): boolean {
-  for (let at = source.indexOf('\\'); at !== -1; at = source.indexOf('\\', at + 2)) {
-    const next = source[at + 1];
-    if (next === '\n' || next === '\r') return true;
-    const code = escapedCodePoint(source, at + 1);
-    if (code !== undefined && !Number.isNaN(code) && spellsName(code)) return true;
-  }
-  return false;
-}
-
 export function mayHoldNativeOperation(source: string): boolean {
   return (
     source.includes('dlopen') ||
     NAMED.test(source) ||
     loadsNativeFile(source) ||
     usesProcess(source) ||
-    hidesName(source)
+    spellsByEscape(source, NAME_CHARACTERS)
   );
 }
