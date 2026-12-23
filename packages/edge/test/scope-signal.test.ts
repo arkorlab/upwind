@@ -1141,7 +1141,7 @@ describe('what a response says its request invalidated with a window', () => {
   it.each([
     { said: 'no revision', bound: null },
     { said: 'a revision that does not read', bound: '7; drop' },
-  ])('keeps nothing where it says $said, and lets go of what carries its tags', ({ bound }) => {
+  ])('binds nothing where it says $said, and lets go of what carries its tags', ({ bound }) => {
     const scopeId = scopeOfItsOwn();
     const runtime = runtimeOf();
     const carried = hold(runtime, recordOf(scopeId, 'feed', 5));
@@ -1151,7 +1151,11 @@ describe('what a response says its request invalidated with a window', () => {
 
     expect(runtime.memory.generations.get(carried)).toBeUndefined();
     expect(runtime.memory.generations.get(untouched)).toBeDefined();
-    expect(runtime.memory.invalidations.of(scopeId)).toBeUndefined();
+    expect(runtime.memory.invalidations.of(scopeId)).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map(),
+    });
     expect(runtime.memory.invalidations.responseRevisionOf(scopeId)).toBeUndefined();
   });
 

@@ -415,9 +415,9 @@ export class InvalidationMemory {
             before.stale,
             tags.map((tag) => ({ tag, revision })),
           );
-    const bound = stale !== undefined && before.tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
-    this.#keep(scopeId, bound ? { tags: before.tags, every: before.every, stale } : before, {
-      unbounded: !bound,
+    const listed = stale !== undefined && before.tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
+    this.#keep(scopeId, listed ? { tags: before.tags, every: before.every, stale } : before, {
+      unbounded: !listed,
       responseRevision: laterResponse(this.#kept(scopeId)?.responseRevision, response),
     });
   }
