@@ -1,7 +1,7 @@
 import type { Node } from '@oxc-project/types';
 
 import type { NativeAddonEntryTrace } from './native-addons.ts';
-import { type NativeBindings, required, stringOf } from './native-ast.ts';
+import { identifier, type NativeBindings, required, stringOf, workerModule } from './native-ast.ts';
 import type { NativeEdit } from './native-operations.ts';
 import { ownedNativeFiles } from './native-ownership.ts';
 import { workerScalarNamespaceArray } from './native-worker-array-scalars.ts';
@@ -24,10 +24,7 @@ type WorkerOrigin = 'constructor' | 'prototype' | 'namespace' | 'module' | 'prom
 const IMPORTS = new WeakMap<readonly Node[], ReadonlyMap<Node, WorkerOrigin>>();
 const CONSTRUCTOR_METHODS: ReadonlySet<string> = new Set(['apply', 'bind', 'call', 'constructor']);
 const PROMISE_METHODS: ReadonlySet<string> = new Set(['catch', 'finally', 'then']);
-export const WORKER_MODULES: ReadonlySet<string> = new Set([
-  'node:worker_threads',
-  'worker_threads',
-]);
+const WORKER_MODULES: ReadonlySet<string> = new Set(['node:worker_threads', 'worker_threads']);
 interface WorkerContext {
   readonly bindings: NativeBindings;
   readonly imports: ReadonlyMap<Node, WorkerOrigin>;
@@ -39,6 +36,40 @@ interface WorkerContext {
 interface RetainedWorkerOptions {
   readonly nodeTarget: boolean;
   readonly guards?: ReadonlyMap<number, 'plain' | 'ambiguous'> | undefined;
+}
+
+/** Turbopack's runtime takes just the data sent to this thread. No Worker constructor escapes. */
+function workerDataOnly(node: Extract<Node, { type: 'VariableDeclarator' }>): Node | undefined {
+  if (node.id.type !== 'ObjectPattern' || node.id.properties.length !== 1) return undefined;
+  const [property] = node.id.properties;
+  const { init } = node;
+  if (
+    property?.type !== 'Property' ||
+    property.computed ||
+    !identifier(property.key, 'workerData') ||
+    property.value.type !== 'Identifier' ||
+    init?.type !== 'CallExpression' ||
+    !workerModule(init)
+  )
+    return undefined;
+  return init.arguments[0];
+}
+
+/**
+ * Every Worker origin below starts at a literal module name. Check the decoded nodes so escapes
+ * and templates count too. The walk visits parents first — exclude only the exact argument of
+ * a data-only declaration, even when another call in the same chunk names the same module.
+ */
+export function mayUseNodeWorker(tree: readonly Node[]): boolean {
+  const dataOnly = new Set<Node>();
+  for (const node of tree) {
+    if (node.type === 'VariableDeclarator') {
+      const source = workerDataOnly(node);
+      if (source !== undefined) dataOnly.add(source);
+    }
+    if (WORKER_MODULES.has(stringOf(node) ?? '') && !dataOnly.has(node)) return true;
+  }
+  return false;
 }
 
 function importedWorkers(
