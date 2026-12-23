@@ -179,10 +179,11 @@ export function takeInvalidation(
  *
  * Nothing is condemned by it, whatever it says. A response that names the tags and the revision
  * binds each tag to it. One that names every tag — more than its header carries — tags that cannot
- * be read, or more of them than a scope lists binds none (`takeWindowedResponse`), and one without
- * a revision that reads binds nothing at all: what memory holds that it may have reached is let go
- * of, to be read again, and the isolate hears of the window itself from the authority, as it did
- * before a response said any.
+ * be read, more of them than a scope lists, or no revision that reads binds none
+ * (`takeWindowedResponse`): what memory holds that it may have reached is let go of, to be read
+ * again, and the isolate hears of the window itself from the authority, as it did before a response
+ * said any. Where the scope is only the deployment's until the manifest is read, what it holds is
+ * let go of once it is moved to the manifest's (`transferInvalidations`).
  */
 export function takeWindowedInvalidation(
   memory: EdgeMemory,
@@ -190,10 +191,7 @@ export function takeWindowedInvalidation(
   invalidated: { readonly value: string; readonly bound: string | null },
 ): void {
   const { value, bound } = invalidated;
-  const revision = revisionOf(bound);
-  if (revision !== undefined) {
-    memory.invalidations.takeWindowedResponse(scopeId, namedTags(value), revision);
-  }
+  memory.invalidations.takeWindowedResponse(scopeId, namedTags(value), revisionOf(bound));
   const touches = invalidatedTagsMatcher(value, bound);
   forgetHeld(memory, scopeId, (pack) => touches(nextTagsOf(pack), pack.header.revision));
 }

@@ -178,7 +178,11 @@ describe('response invalidation revisions', () => {
 
       takeWindowedInvalidation(memory, 'scope', { value: 'products', bound });
 
-      expect(memory.invalidations.of('scope')).toBeUndefined();
+      expect(memory.invalidations.of('scope')).toStrictEqual({
+        tags: new Map(),
+        every: undefined,
+        stale: new Map(),
+      });
       expect(memory.invalidations.responseRevisionOf('scope')).toBeUndefined();
     },
   );

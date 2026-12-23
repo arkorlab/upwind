@@ -25,7 +25,11 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
-import { takeInvalidation, transferInvalidations } from '../src/cache/condemned.ts';
+import {
+  takeInvalidation,
+  takeWindowedInvalidation,
+  transferInvalidations,
+} from '../src/cache/condemned.ts';
 import { handlePassthrough } from '../src/handlers/passthrough.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import type { EdgeMetric } from '../src/observability/metrics.ts';
@@ -851,6 +855,38 @@ describe('passthrough before unused pointer reads', () => {
     );
     expect(memory.invalidations.of('deployment')).toBeUndefined();
   });
+
+  it.each([
+    ['names no revision', { value: 'posts', bound: null }],
+    ['names every tag', { value: '*', bound: '9' }],
+    ['cannot be read', { value: '%E0%A4%A', bound: '9' }],
+  ])(
+    'drops held records on a transfer of a window whose response %s, and condemns nothing',
+    async (_name, invalidated) => {
+      const memory = createEdgeMemory(() => Date.now());
+      const generation = await oldGeneration('actual-windowed-scope');
+      const key = kvGenerationKey('actual-windowed-scope', 'entry-race');
+      memory.generations.set(
+        key,
+        {
+          pack: generation.pack,
+          bytes: generation.bytes.byteLength,
+          readAt: generation.readAt,
+        },
+        generation.bytes.byteLength,
+      );
+
+      takeWindowedInvalidation(memory, 'deployment', invalidated);
+      transferInvalidations(memory, 'deployment', 'actual-windowed-scope');
+
+      expect(memory.generations.get(key)).toBeUndefined();
+      expect(memory.invalidations.of('actual-windowed-scope')).toStrictEqual({
+        tags: new Map(),
+        every: undefined,
+        stale: new Map(),
+      });
+    },
+  );
 
   it.each(['range', 'service-worker'])('dispatches a %s GET without the policy', async (header) => {
     const site = await seedSite({ document: pprDocument() });

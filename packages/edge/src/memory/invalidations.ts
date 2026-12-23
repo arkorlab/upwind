@@ -79,7 +79,10 @@ interface Kept {
   readonly bytes: number;
   /** When its latest invalidation was taken in. */
   readonly at: number;
-  /** A legacy response named no revision, so a transfer must drop held records conservatively. */
+  /**
+   * Something a response invalidated has no bound here: a legacy response named no revision, or a
+   * window was not bound (`takeWindowedResponse`). A transfer must drop held records conservatively.
+   */
   readonly unbounded: boolean;
   /** A response's acknowledged revision, separate from the authority's complete tag view. */
   readonly responseRevision: ResponseRevision | undefined;
@@ -316,7 +319,8 @@ export class InvalidationMemory {
    *
    * The windows among them are what a response told of (`takeWindowedResponse`), and are moved on
    * the terms they were taken in on: not where they would take the scope past what it lists, where
-   * they would stand as the floor and condemn what they only leave stale.
+   * they would stand as the floor and condemn what they only leave stale. The records they reached
+   * are then the caller's to let go of, with any other the scope holds: nothing kept tells them.
    */
   move(from: string, to: string): 'none' | 'bounded' | 'unbounded' {
     if (from === to) return 'none';
@@ -327,18 +331,20 @@ export class InvalidationMemory {
     const every = source.invalidations.every;
     const tags = boundEach(into.tags, entriesOf(source.invalidations.tags));
     const stale = boundEach(into.stale, entriesOf(source.invalidations.stale));
+    const listed = tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
+    const unbounded = source.unbounded || (!listed && source.invalidations.stale.size > 0);
     const after: ScopeInvalidations = {
       tags,
-      stale: tags.size + stale.size <= MAX_TAGS_PER_SCOPE ? stale : into.stale,
+      stale: listed ? stale : into.stale,
       every: every === undefined ? into.every : latest(every, into.every),
     };
     this.#drop(from);
     this.#keep(to, after, {
       at: Math.max(source.at, destination?.at ?? source.at),
-      unbounded: source.unbounded,
+      unbounded,
       responseRevision: laterResponse(destination?.responseRevision, source.responseRevision),
     });
-    return source.unbounded ? 'unbounded' : 'bounded';
+    return unbounded ? 'unbounded' : 'bounded';
   }
 
   /**
@@ -387,25 +393,31 @@ export class InvalidationMemory {
    * not condemned — and the revision acknowledged as an at-once response's is (`takeResponse`),
    * for the Functions the requests after it are handed to.
    *
-   * None is bound where the response could not name the tags (`undefined`), nor where they would
-   * take the scope past what it lists (`MAX_TAGS_PER_SCOPE`). Either way they would stand as the
-   * floor, which condemns: the pages a window leaves stale would be rendered in the foreground on
-   * the word of the response that asked for the window. The isolate hears of those from the
-   * authority instead, as it hears of a window made through any other isolate.
+   * None is bound where the response could not name the tags or the revision (`undefined`), nor
+   * where they would take the scope past what it lists (`MAX_TAGS_PER_SCOPE`). They would stand as
+   * the floor, which condemns: the pages a window leaves stale would be rendered in the foreground
+   * on the word of the response that asked for the window. The isolate hears of those from the
+   * authority instead, as it hears of a window made through any other isolate, and only that there
+   * was one is kept, for a transfer to let go of what the scope it moves to holds.
    */
   takeWindowedResponse(
     scopeId: string,
     tags: readonly string[] | undefined,
-    revision: number,
+    revision: number | undefined,
   ): void {
     const before = this.#before(scopeId);
-    const response = revision === 0 ? undefined : { revision, observedAt: this.#now() };
-    const stale = boundEach(
-      before.stale,
-      (tags ?? []).map((tag) => ({ tag, revision })),
-    );
-    const listed = before.tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
-    this.#keep(scopeId, listed ? { tags: before.tags, every: before.every, stale } : before, {
+    const response =
+      revision === undefined || revision === 0 ? undefined : { revision, observedAt: this.#now() };
+    const stale =
+      tags === undefined || revision === undefined
+        ? undefined
+        : boundEach(
+            before.stale,
+            tags.map((tag) => ({ tag, revision })),
+          );
+    const bound = stale !== undefined && before.tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
+    this.#keep(scopeId, bound ? { tags: before.tags, every: before.every, stale } : before, {
+      unbounded: !bound,
       responseRevision: laterResponse(this.#kept(scopeId)?.responseRevision, response),
     });
   }

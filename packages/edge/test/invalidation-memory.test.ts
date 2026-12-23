@@ -328,7 +328,8 @@ describe('a window a response told of, moved to a scope that lists as many tags 
     });
     memory.takeWindowedResponse('deployment', ['posts'], 9);
 
-    expect(memory.move('deployment', 'actual')).toBe('bounded');
+    // Nothing kept tells the records it reached, so the caller lets go of all the scope holds.
+    expect(memory.move('deployment', 'actual')).toBe('unbounded');
     expect(memory.of('actual')).toStrictEqual({
       tags: new Map(),
       every: undefined,
@@ -336,6 +337,23 @@ describe('a window a response told of, moved to a scope that lists as many tags 
     });
     // What the response confirmed is still what the next Function has to catch up to.
     expect(memory.responseRevisionOf('actual')?.revision).toBe(9);
+  });
+
+  it.each([
+    ['every tag', undefined, 9],
+    ['no revision', ['posts'], undefined],
+    ['more tags than a scope lists', [...listed, 'posts'], 9],
+  ])('is still told of where it named %s and bound nothing', (_name, tags, revision) => {
+    const memory = memoryAt({ now: NOW });
+
+    memory.takeWindowedResponse('deployment', tags, revision);
+
+    expect(memory.move('deployment', 'actual')).toBe('unbounded');
+    expect(memory.of('actual')).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map(),
+    });
   });
 
   it('is bound where the scope lists its tag already, which takes no room', () => {
@@ -346,7 +364,7 @@ describe('a window a response told of, moved to a scope that lists as many tags 
     });
     memory.takeWindowedResponse('deployment', ['tag-0'], 9);
 
-    memory.move('deployment', 'actual');
+    expect(memory.move('deployment', 'actual')).toBe('bounded');
 
     expect(memory.of('actual')?.every).toBeUndefined();
     expect(memory.of('actual')?.stale.get('tag-0')).toBe(9);
