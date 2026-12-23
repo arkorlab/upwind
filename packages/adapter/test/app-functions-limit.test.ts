@@ -511,3 +511,39 @@ describe('split app Functions with large page bodies left to the limit', () => {
     log.mockRestore();
   });
 });
+
+/** A Function that carries a linked package's subpath beside a deeper one of its own. */
+async function nested(input: BuildFunctionInput): Promise<BuiltFunction> {
+  const built = await weighed(input, MIB);
+  const modules = [
+    ...built.spec.modules,
+    functionModule('pkg-0123456789abcdef/core', 'esm', 1),
+    functionModule('pkg-0123456789abcdef/core/deep', 'esm', 1),
+  ];
+  return { ...built, spec: { ...built.spec, modules } };
+}
+
+describe('the Worker a layout uploads', () => {
+  beforeEach(() => {
+    vi.mocked(buildFunction).mockReset().mockImplementation(nested);
+  });
+
+  it('is refused for a module named as the directory of another, though it was only weighed', async () => {
+    // Weighed for the bodies it may leave out, and kept as it was, since it is within the limit.
+    const built = appFunctionsOf(
+      functionsContext({
+        shipped: [SMALL],
+        requireBundleBlobReader: false,
+        shippedOverLimit: vi.fn(() => Promise.resolve([])),
+      }),
+      MANIFEST,
+      undefined,
+    );
+
+    await expect(built).rejects.toBeInstanceOf(AuditError);
+    await expect(built).rejects.toThrow(
+      'a module named pkg-0123456789abcdef/core and another under it, pkg-0123456789abcdef/core/deep',
+    );
+    expect(builds().map((one) => one.deferred)).toStrictEqual([true]);
+  });
+});

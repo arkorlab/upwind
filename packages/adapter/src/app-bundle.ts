@@ -110,7 +110,7 @@ export function appBundlePlugins(
     sharedRuntimePlugin(),
     styledJsxPlugin(context.patch.projectDir),
     externalsPlugin((specifier) => sinks.externals.add(specifier)),
-    linkedImportsPlugin((id) => sinks.linked.add(id)),
+    linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
     // Last, so that every plugin above reads a module as it was written (`manglePackagesPlugin`).
     manglePackagesPlugin(context.patch.distDir),
   ];
