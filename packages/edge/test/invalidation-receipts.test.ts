@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { takeInvalidation } from '../src/cache/condemned.ts';
+import { takeInvalidation, takeWindowedInvalidation } from '../src/cache/condemned.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { InvalidationMemory } from '../src/memory/invalidations.ts';
 
@@ -136,6 +136,30 @@ describe('response invalidation revisions', () => {
     expect(memory.of('actual')?.tags.get('products')).toBe(7);
   });
 
+  /**
+   * A window recorded at a revision is one the next Function must have caught up with as much as
+   * an at-once invalidation: handed a request by an isolate that says nothing of it, a Function
+   * whose view of the tags is from before serves what the window reached as fresh.
+   */
+  it('acknowledges the revision of a windowed response as an at-once one’s', () => {
+    let now = T0;
+    const memory = new InvalidationMemory(() => now);
+    memory.takeWindowedResponse('scope', ['products'], 9);
+
+    now += MINUTE;
+    memory.takeWindowedResponse('scope', ['products'], 9);
+    memory.takeResponse('scope', ['other'], 7);
+    // More tags than its header carries: none is bound, and the revision is acknowledged all the same.
+    memory.takeWindowedResponse('scope', undefined, 8);
+
+    expect(memory.responseRevisionOf('scope')).toStrictEqual({ revision: 9, observedAt: T0 });
+
+    memory.takeWindowedResponse('scope', undefined, 10);
+
+    expect(memory.responseRevisionOf('scope')).toStrictEqual({ revision: 10, observedAt: now });
+    expect(memory.of('scope')?.stale).toStrictEqual(new Map([['products', 9]]));
+  });
+
   it.each([null, '-1', '1.5', '1e3', ' 7', '9007199254740992', '0'])(
     'creates no response hint from an absent or invalid bound %s',
     (bound) => {
@@ -146,4 +170,25 @@ describe('response invalidation revisions', () => {
       expect(memory.invalidations.responseRevisionOf('scope')).toBeUndefined();
     },
   );
+
+  it.each([null, '', '-1', '1.5', '1e3', ' 7', '9007199254740992'])(
+    'binds no window, and creates no response hint, from an absent or invalid bound %s',
+    (bound) => {
+      const memory = createEdgeMemory(() => T0);
+
+      takeWindowedInvalidation(memory, 'scope', { value: 'products', bound });
+
+      expect(memory.invalidations.of('scope')).toBeUndefined();
+      expect(memory.invalidations.responseRevisionOf('scope')).toBeUndefined();
+    },
+  );
+
+  it('creates no response hint from a window recorded at revision zero', () => {
+    const memory = createEdgeMemory(() => T0);
+
+    takeWindowedInvalidation(memory, 'scope', { value: 'products', bound: '0' });
+
+    expect(memory.invalidations.responseRevisionOf('scope')).toBeUndefined();
+    expect(memory.invalidations.of('scope')?.tags.size).toBe(0);
+  });
 });

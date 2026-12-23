@@ -5,6 +5,8 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsMatcher,
   invalidatedTagsValue,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from '../../core/src/paas/protocol.ts';
 import { InvalidatedTags, requestContextFor, withRequestContext } from '../src/cache/context.ts';
 import { configureCacheHandlers, useCacheHandler } from '../src/cache/handlers.ts';
@@ -23,7 +25,11 @@ vi.mock(import('../src/node-bridge.ts'), () => {
 /**
  * What a request invalidated at once, said on its response for the edge (`INVALIDATED_TAGS_HEADER`):
  * the edge condemns what it holds that carries those tags, so the request after a Server Action's
- * `updateTag` reads what the invalidation wrote (README, "ISR and the runtime cache").
+ * `updateTag` reads what the invalidation wrote (README, "ISR and the runtime cache"). And what it
+ * invalidated with a window, said beside it under a header of its own (`WINDOWED_TAGS_HEADER`): the
+ * edge lets go of what it holds that carries those, and the request after a route handler's
+ * `revalidateTag(tag, 'max')` is served the page stale, regenerated behind it, rather than the
+ * record the edge read before the window as the fresh one it was.
  */
 
 const ENV = {
@@ -122,7 +128,7 @@ describe('what a request invalidated at once', () => {
     configureCacheHandlers(undefined);
   });
 
-  it('is kept for its response: updateTag and a revalidation with no window, not one with a window', async () => {
+  it('is kept for its response: updateTag and a revalidation with no window, and one with a window apart from them', async () => {
     const runtime = invalidating();
     configureCacheHandlers(runtime);
     const handler = useCacheHandler('default');
@@ -148,6 +154,9 @@ describe('what a request invalidated at once', () => {
     expect([...context.invalidated.tags]).toStrictEqual(['posts', 'hard']);
     // The revision the authority recorded them at, as its answer to the invalidation gave it.
     expect(context.invalidated.revision).toBe(2);
+    // The one with a window is kept apart from them, for the header of its own it is told under.
+    expect([...context.invalidated.windowed.tags]).toStrictEqual(['soft']);
+    expect(context.invalidated.windowed.revision).toBe(2);
   });
 
   it('is said on the response, in place of anything the application said under those names', () => {
@@ -177,6 +186,17 @@ describe('what a request invalidated at once', () => {
     expect(told.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
   });
 
+  it('says nothing of a window: a response that invalidated only at once names no windowed tag', () => {
+    const invalidated = new InvalidatedTags();
+    invalidated.add(['a'], 3);
+
+    const told = withInvalidatedTags(new Response('ok'), invalidated);
+
+    expect(told.headers.get(INVALIDATED_TAGS_HEADER)).toBe('a');
+    expect(told.headers.has(WINDOWED_TAGS_HEADER)).toBe(false);
+    expect(told.headers.has(WINDOWED_REVISION_HEADER)).toBe(false);
+  });
+
   it('reads back as a test of the tags a record carries and when it was written', () => {
     const touched = invalidatedTagsMatcher(invalidatedTagsValue(['a,b', 'c*']), '12');
     const unbounded = invalidatedTagsMatcher(invalidatedTagsValue(['a,b']));
@@ -190,5 +210,89 @@ describe('what a request invalidated at once', () => {
     expect(every(['anything'], 6)).toBe(true);
     expect(every(['anything'], 7)).toBe(false);
     expect(every([], 1)).toBe(false);
+  });
+});
+
+/**
+ * A window is not an expiry. Said under the at-once header, the edge would condemn what carries the
+ * tags and have the Function render the page before answering, where Next.js answers with the page
+ * it has and makes it again behind the response.
+ */
+describe('what a request invalidated with a window', () => {
+  it('is said under its own headers, and never under the at-once ones', () => {
+    const invalidated = new InvalidatedTags();
+    invalidated.windowed.add(['a,b', 'c*'], 12);
+
+    const told = withInvalidatedTags(new Response('ok'), invalidated);
+
+    expect(told.headers.get(WINDOWED_TAGS_HEADER)).toBe('a%2Cb,c%2A');
+    expect(told.headers.get(WINDOWED_REVISION_HEADER)).toBe('12');
+    expect(told.headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
+    expect(told.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
+  });
+
+  it('is said beside what it invalidated at once, each at the revision of its own kind', () => {
+    const invalidated = new InvalidatedTags();
+    invalidated.add(['posts'], 7);
+    invalidated.windowed.add(['feed'], 8);
+    invalidated.windowed.add(['authors'], 9);
+
+    const told = withInvalidatedTags(new Response('ok'), invalidated);
+
+    expect(Object.fromEntries(told.headers)).toMatchObject({
+      [INVALIDATED_TAGS_HEADER]: 'posts',
+      [INVALIDATED_REVISION_HEADER]: '7',
+      [WINDOWED_TAGS_HEADER]: 'feed,authors',
+      [WINDOWED_REVISION_HEADER]: '9',
+    });
+  });
+
+  it('is said in place of anything the application said under those names', () => {
+    const forged = {
+      headers: { [WINDOWED_TAGS_HEADER]: 'everything', [WINDOWED_REVISION_HEADER]: '999' },
+    };
+    const invalidated = new InvalidatedTags();
+    invalidated.windowed.add(['feed'], 12);
+
+    const told = withInvalidatedTags(new Response('ok', forged), invalidated);
+    const quiet = withInvalidatedTags(new Response('ok', forged), new InvalidatedTags());
+
+    expect(told.headers.get(WINDOWED_TAGS_HEADER)).toBe('feed');
+    expect(told.headers.get(WINDOWED_REVISION_HEADER)).toBe('12');
+    expect(quiet.headers.has(WINDOWED_TAGS_HEADER)).toBe(false);
+    expect(quiet.headers.has(WINDOWED_REVISION_HEADER)).toBe(false);
+  });
+
+  it('names no revision once one of its windows came without one', () => {
+    const invalidated = new InvalidatedTags();
+    invalidated.add(['posts'], 7);
+    invalidated.windowed.add(['feed'], 8);
+    invalidated.windowed.add(['authors'], undefined);
+
+    const told = withInvalidatedTags(new Response('ok'), invalidated);
+
+    expect(told.headers.get(WINDOWED_TAGS_HEADER)).toBe('feed,authors');
+    expect(told.headers.has(WINDOWED_REVISION_HEADER)).toBe(false);
+    // The at-once ones keep the bound of their own.
+    expect(told.headers.get(INVALIDATED_REVISION_HEADER)).toBe('7');
+  });
+
+  it('names every tag for more of them than its header carries, as the at-once header does', () => {
+    const invalidated = new InvalidatedTags();
+    invalidated.windowed.add(
+      Array.from({ length: 2048 }, (_, index) => `tag-${String(index)}`),
+      12,
+    );
+
+    const told = withInvalidatedTags(new Response('ok'), invalidated);
+
+    expect(told.headers.get(WINDOWED_TAGS_HEADER)).toBe('*');
+    expect(told.headers.get(WINDOWED_REVISION_HEADER)).toBe('12');
+  });
+
+  it('leaves a response that invalidated nothing as it is', () => {
+    const response = new Response('ok');
+
+    expect(withInvalidatedTags(response, new InvalidatedTags())).toBe(response);
   });
 });

@@ -12,6 +12,8 @@ import {
   MIDDLEWARE_DONE_HEADER,
   PROXIED_ANSWER_HEADER,
   ROUTED_HEADER,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -260,6 +262,8 @@ describe('routing’s headers on an answer an external rewrite proxied', () => {
     [KEPT_GENERATION_HEADER]: KEPT_GENERATION_VALUE,
     [PROXIED_ANSWER_HEADER]: '1,link',
     [ROUTED_HEADER]: 'elsewhere',
+    [WINDOWED_REVISION_HEADER]: '9',
+    [WINDOWED_TAGS_HEADER]: '*',
     [`${PLATFORM_HEADER_PREFIX}offer`]: 'page',
   };
 

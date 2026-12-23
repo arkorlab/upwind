@@ -128,6 +128,101 @@ describe('invalidations taken in', () => {
   });
 });
 
+/**
+ * A window a Function's response told of (`takeWindowedResponse`): what it reached is stale, the
+ * Function's to serve while it is regenerated, and nothing the response says may turn that into the
+ * expiry an at-once invalidation is.
+ */
+describe('a window a response told of', () => {
+  it('binds each tag as stale before its revision, and condemns nothing', () => {
+    const memory = memoryAt({ now: NOW });
+
+    memory.takeWindowedResponse(SCOPE, ['posts', 'comments'], 4);
+    memory.takeWindowedResponse(SCOPE, ['posts'], 7);
+    memory.takeWindowedResponse(SCOPE, ['comments'], 2);
+
+    expect(memory.of(SCOPE)).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map([
+        ['comments', 4],
+        ['posts', 7],
+      ]),
+    });
+  });
+
+  it('stands beside what the scope was told at once, and beside a window the authority told of', () => {
+    const memory = memoryAt({ now: NOW });
+    memory.take(SCOPE, ['posts'], 3);
+    memory.take(SCOPE, undefined, 2);
+    memory.takeEach(SCOPE, { atOnce: [], windowed: [{ tag: 'feed', revision: 9 }] });
+
+    memory.takeWindowedResponse(SCOPE, ['posts', 'feed'], 5);
+
+    expect(memory.of(SCOPE)).toStrictEqual({
+      tags: new Map([['posts', 3]]),
+      every: 2,
+      stale: new Map([
+        ['feed', 9],
+        ['posts', 5],
+      ]),
+    });
+  });
+
+  it('binds none where the response named every tag: a bound on every tag is the floor, which condemns', () => {
+    const memory = memoryAt({ now: NOW });
+    memory.takeWindowedResponse(SCOPE, ['posts'], 4);
+
+    memory.takeWindowedResponse(SCOPE, undefined, 9);
+
+    expect(memory.of(SCOPE)).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map([['posts', 4]]),
+    });
+  });
+
+  it('binds none of more tags than a scope lists, rather than fold them into a floor', () => {
+    const memory = memoryAt({ now: NOW });
+    const many = Array.from({ length: 65 }, (_, index) => `tag-${String(index)}`);
+    memory.take(SCOPE, ['posts'], 3);
+
+    memory.takeWindowedResponse(SCOPE, many, 7);
+    const refused = memory.of(SCOPE);
+    memory.takeWindowedResponse(SCOPE, many.slice(0, 63), 8);
+
+    expect(refused).toStrictEqual({
+      tags: new Map([['posts', 3]]),
+      every: undefined,
+      stale: new Map(),
+    });
+    // With the one tag listed already, sixty-three more are as many as a scope lists.
+    expect(memory.of(SCOPE)?.every).toBeUndefined();
+    expect(memory.of(SCOPE)?.stale.size).toBe(63);
+  });
+
+  it('holds the scope’s absences off, as any invalidation taken in does', () => {
+    const clock = { now: NOW };
+    const memory = memoryAt(clock);
+
+    memory.takeWindowedResponse(SCOPE, ['posts'], 4);
+
+    expect(memory.absencesHeldFrom(SCOPE)).toBe(NOW + KV_SETTLES);
+  });
+
+  it('moves with a provisional scope to the one its manifest names, a window still', () => {
+    const memory = memoryAt({ now: NOW });
+    memory.takeWindowedResponse('deployment', ['posts'], 7);
+
+    expect(memory.move('deployment', 'actual')).toBe('bounded');
+    expect(memory.of('actual')).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map([['posts', 7]]),
+    });
+  });
+});
+
 describe('provisional invalidations moved to a manifest scope', () => {
   it('merges floors and per-tag bounds without renewing their age', () => {
     const clock = { now: NOW };

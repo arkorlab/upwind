@@ -12,7 +12,11 @@ import {
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { condemnationOf, takeInvalidation } from '../src/cache/condemned.ts';
+import {
+  condemnationOf,
+  takeInvalidation,
+  takeWindowedInvalidation,
+} from '../src/cache/condemned.ts';
 import { decideGeneration } from '../src/cache/decision.ts';
 import { lookAtScope, withScopeRevision } from '../src/cache/scope-signal.ts';
 import type { EdgeHost, ScopeSignalSource } from '../src/edge-host.ts';
@@ -1026,5 +1030,207 @@ describe('what the authority says moved in a scope', () => {
 
     expect(withScopeRevision(runtime, scopeId, request)).toBe(request);
     expect(request.headers.has(SCOPE_REVISION_HEADER)).toBe(false);
+  });
+});
+
+/** Have `runtime` hold `pack`, as a record a request of its read; the key it is held under. */
+function hold(runtime: EdgeRuntime, pack: DecodedGenerationPack): string {
+  const key = kvGenerationKey(pack.header.scopeId, pack.header.entryId);
+  runtime.memory.generations.set(key, { pack, readAt: Date.now(), bytes: 1 }, 1);
+  return key;
+}
+
+/**
+ * A route handler's `revalidateTag(tag, 'max')` answers through one isolate of the edge, which held
+ * the page as the fresh record it read. Until the authority's answer reached it — a copy nothing
+ * purges is asked about again only once it is a couple of seconds old — it served that record on,
+ * and no regeneration began. The answer says what it invalidated with a window, and the isolate
+ * takes it in as it takes in what the authority says: the same bound, the same record let go of,
+ * the same word to the Functions, a look sooner.
+ */
+describe('what a response says its request invalidated with a window', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('leaves a record from before it to the Function, as a window the authority tells of does', async () => {
+    const scopeId = scopeOfItsOwn();
+    const told = runtimeOf();
+    const polled = runtimeOf();
+    const answered = authority(() => {
+      return {
+        revision: 7,
+        invalidatedAt: Date.now(),
+        tags: [tagged('feed', 7, null)],
+        truncated: false,
+        announced: true,
+      };
+    });
+    const behind: Promise<unknown>[] = [];
+    await look(polled, hostOf(`signals-${crypto.randomUUID()}`, answered.source), scopeId, behind);
+    await Promise.all(behind);
+
+    takeWindowedInvalidation(told.memory, scopeId, { value: 'feed', bound: '7' });
+
+    const condemned = (pack: DecodedGenerationPack): ReturnType<typeof condemnationOf> =>
+      condemnationOf(told.memory, pack);
+    const before = recordOf(scopeId, 'feed', 5);
+
+    expect(told.memory.invalidations.of(scopeId)).toStrictEqual(
+      polled.memory.invalidations.of(scopeId),
+    );
+    // Stale, and the Function's to serve so: never the expiry that is rendered in the foreground.
+    expect(condemned(before)).toBe('stale');
+    expect(decideGeneration(loaded(before), Date.now(), condemned)).toMatchObject({
+      kind: 'passthrough',
+      reason: 'invalidated',
+    });
+    // The authority's own rewrite of it, at the revision, and what was regenerated since.
+    expect(condemned(recordOf(scopeId, 'feed', 7))).toBeUndefined();
+    expect(condemned(recordOf(scopeId, 'posts', 5))).toBeUndefined();
+  });
+
+  it('lets go of the record held that it reached, at once, and of no other', () => {
+    const scopeId = scopeOfItsOwn();
+    const runtime = runtimeOf();
+    const reached = hold(runtime, recordOf(scopeId, 'feed', 5));
+    const untouched = hold(runtime, recordOf(scopeId, 'posts', 5));
+    const elsewhere = hold(runtime, recordOf(scopeOfItsOwn(), 'feed', 5));
+
+    takeWindowedInvalidation(runtime.memory, scopeId, { value: 'feed', bound: '7' });
+
+    expect(runtime.memory.generations.get(reached)).toBeUndefined();
+    expect(runtime.memory.generations.get(untouched)).toBeDefined();
+    expect(runtime.memory.generations.get(elsewhere)).toBeDefined();
+  });
+
+  it('keeps a record written at its revision or after: the rewrite that says it is stale', () => {
+    const scopeId = scopeOfItsOwn();
+    const runtime = runtimeOf();
+    const rewritten = hold(runtime, recordOf(scopeId, 'feed', 7));
+
+    takeWindowedInvalidation(runtime.memory, scopeId, { value: 'feed', bound: '7' });
+
+    expect(runtime.memory.generations.get(rewritten)).toBeDefined();
+  });
+
+  it.each([
+    { said: 'every tag, more than its header carries', value: '*' },
+    { said: 'tags that cannot be read', value: 'feed,%E0%A4%A' },
+  ])('binds nothing where it says $said, and lets go of what it may have reached', ({ value }) => {
+    const scopeId = scopeOfItsOwn();
+    const runtime = runtimeOf();
+    const before = hold(runtime, recordOf(scopeId, 'feed', 5));
+    const other = hold(runtime, recordOf(scopeId, 'posts', 6));
+    const after = hold(runtime, recordOf(scopeId, 'authors', 7));
+
+    takeWindowedInvalidation(runtime.memory, scopeId, { value, bound: '7' });
+
+    expect(runtime.memory.generations.get(before)).toBeUndefined();
+    expect(runtime.memory.generations.get(other)).toBeUndefined();
+    expect(runtime.memory.generations.get(after)).toBeDefined();
+    // Nothing a record read next is judged by: no window on a tag, and no floor, which condemns.
+    expect(runtime.memory.invalidations.of(scopeId)).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map(),
+    });
+    expect(condemnationOf(runtime.memory, recordOf(scopeId, 'feed', 5))).toBeUndefined();
+  });
+
+  it.each([
+    { said: 'no revision', bound: null },
+    { said: 'a revision that does not read', bound: '7; drop' },
+  ])('keeps nothing where it says $said, and lets go of what carries its tags', ({ bound }) => {
+    const scopeId = scopeOfItsOwn();
+    const runtime = runtimeOf();
+    const carried = hold(runtime, recordOf(scopeId, 'feed', 5));
+    const untouched = hold(runtime, recordOf(scopeId, 'posts', 5));
+
+    takeWindowedInvalidation(runtime.memory, scopeId, { value: 'feed', bound });
+
+    expect(runtime.memory.generations.get(carried)).toBeUndefined();
+    expect(runtime.memory.generations.get(untouched)).toBeDefined();
+    expect(runtime.memory.invalidations.of(scopeId)).toBeUndefined();
+    expect(runtime.memory.invalidations.responseRevisionOf(scopeId)).toBeUndefined();
+  });
+
+  it('binds none of more tags than a scope lists, which a floor would condemn at once', () => {
+    const scopeId = scopeOfItsOwn();
+    const runtime = runtimeOf();
+    const many = Array.from({ length: 200 }, (_, index) => `tag-${String(index)}`);
+    const reached = hold(runtime, recordOf(scopeId, 'tag-199', 5));
+
+    takeWindowedInvalidation(runtime.memory, scopeId, { value: many.join(','), bound: '7' });
+
+    expect(runtime.memory.generations.get(reached)).toBeUndefined();
+    expect(runtime.memory.invalidations.of(scopeId)?.every).toBeUndefined();
+    expect(condemnationOf(runtime.memory, recordOf(scopeId, 'tag-199', 5))).toBeUndefined();
+  });
+
+  it('tells the Functions where the scope stands, without taking it for the authority’s view', async () => {
+    const scopeId = scopeOfItsOwn();
+    const runtime = runtimeOf();
+    takeWindowedInvalidation(runtime.memory, scopeId, { value: 'feed', bound: '7' });
+    const receipt = runtime.memory.invalidations.responseRevisionOf(scopeId);
+
+    const told = withScopeRevision(runtime, scopeId, new Request('https://app.test/'));
+
+    expect(parseScopeRevision(told.headers.get(SCOPE_REVISION_HEADER))).toStrictEqual({
+      revision: 7,
+      invalidatedAt: receipt?.observedAt,
+    });
+    expect(runtime.memory.scopes.get(scopeId)).toBeUndefined();
+
+    // The authority's answer at that revision is taken in whole all the same: what else it says
+    // moved, which the response of one request did not.
+    const at = Date.now();
+    const answered = authority(() => {
+      return {
+        revision: 7,
+        invalidatedAt: at,
+        tags: [tagged('products', 6, at), tagged('feed', 7, null)],
+        truncated: false,
+        announced: true,
+      };
+    });
+    const behind: Promise<unknown>[] = [];
+    await look(runtime, hostOf(`signals-${crypto.randomUUID()}`, answered.source), scopeId, behind);
+    await Promise.all(behind);
+
+    expect(runtime.memory.invalidations.of(scopeId)?.tags.get('products')).toBe(6);
+    expect(runtime.memory.invalidations.of(scopeId)?.stale.get('feed')).toBe(7);
+    expect(runtime.memory.invalidations.responseRevisionOf(scopeId)).toStrictEqual(receipt);
+    expect(runtime.memory.scopes.get(scopeId)?.revision).toBe(7);
+  });
+
+  /** Memory keeps a window's revision, not its end: the authority says when it has ended. */
+  it('condemns what it reached once the authority says the window has ended', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(1_790_000_000_000);
+    const scopeId = scopeOfItsOwn();
+    const cache = `signals-${crypto.randomUUID()}`;
+    const ends = Date.now() + 10 * SECOND;
+    const answered = authority(() => {
+      return {
+        revision: 7,
+        invalidatedAt: Date.now(),
+        tags: [tagged('feed', 7, ends)],
+        truncated: false,
+        announced: true,
+      };
+    });
+    const runtime = runtimeOf();
+    takeWindowedInvalidation(runtime.memory, scopeId, { value: 'feed', bound: '7' });
+    const behind: Promise<unknown>[] = [];
+    await look(runtime, hostOf(cache, answered.source), scopeId, behind);
+    await Promise.all(behind);
+    const during = condemnationOf(runtime.memory, recordOf(scopeId, 'feed', 5));
+
+    vi.setSystemTime(ends + SECOND);
+    await look(runtime, hostOf(cache, answered.source), scopeId);
+
+    expect(during).toBe('stale');
+    expect(condemnationOf(runtime.memory, recordOf(scopeId, 'feed', 5))).toBe('expired');
   });
 });

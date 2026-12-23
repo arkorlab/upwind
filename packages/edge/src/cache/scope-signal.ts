@@ -18,10 +18,11 @@ import { encodedScopeId } from './scope-identity.ts';
  * (`SCOPE_REVISION_HEADER`).
  *
  * What an isolate reads of a scope — a record held, a data center's copy of one, KV's answer — can
- * be from before an invalidation for half a minute and more, and the at-once headers on a Function's
- * response reach only the isolate it passed through. So the authority is asked what moved
- * (`ScopeSignalSource`): where the scope stands and its recent invalidations (`ScopeSignals`), which
- * the isolate takes into what condemns a record (`memory/invalidations.ts`). The answer is kept as
+ * be from before an invalidation for half a minute and more, and what a Function's response says its
+ * request invalidated, at once or with a window, reaches only the isolate it passed through
+ * (`cache/condemned.ts`). So the authority is asked what moved (`ScopeSignalSource`): where the
+ * scope stands and its recent invalidations (`ScopeSignals`), which the isolate takes into what
+ * condemns a record (`memory/invalidations.ts`). The answer is kept as
  * the data center's copy in the Cache API, for its other isolates to take in without asking, and
  * each isolate looks at the copy at most once every `HOLD_MS`. The isolate that asks claims the
  * question for its data center first (`claimQuestion`): the others that find the copy gone or old

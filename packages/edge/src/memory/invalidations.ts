@@ -2,7 +2,9 @@
  * What this isolate has been told its deployments invalidated at once, by scope
  * (`cache/condemned.ts`): for each tag, the latest revision of the scope an at-once invalidation of
  * it was recorded at, and a revision below which every tagged record of the scope goes — an
- * invalidation of every tag, or the tags folded into one bound.
+ * invalidation of every tag, or the tags folded into one bound. And, beside them, the tags it has
+ * been told were invalidated with a window (`ScopeInvalidations.stale`): a record from before one is
+ * the Function's to serve stale, and is not condemned while its tags are still listed.
  *
  * Kept an hour from a scope's latest invalidation, for as long as anything may still answer with a
  * record from before it: KV, until the record that replaced it has reached every data center
@@ -27,7 +29,8 @@ export interface ScopeInvalidations {
    * For each tag invalidated with a window (`revalidateTag(tag, 'max')`), the revision a record
    * carrying it must be at to be fresh: one before it may still be served, and only by the
    * Function, which serves it stale and regenerates it behind (`condemnedIn`). Heard of from the
-   * authority (`cache/scope-signal.ts`); a response says only what it invalidated at once.
+   * authority (`cache/scope-signal.ts`), and from the response of the request that made the
+   * invalidation, in the isolate it passed through (`takeWindowedResponse`).
    */
   readonly stale: ReadonlyMap<string, number>;
 }
@@ -366,6 +369,35 @@ export class InvalidationMemory {
       revision === undefined || revision === 0 ? undefined : { revision, observedAt: this.#now() };
     this.#keep(scopeId, revision === undefined ? before : bound(before, tags, revision), {
       unbounded: revision === undefined,
+      responseRevision: laterResponse(this.#kept(scopeId)?.responseRevision, response),
+    });
+  }
+
+  /**
+   * What a Function's response confirms the authority recorded with a window: each of `tags` bound
+   * as a window the authority tells of is (`takeEach`) — a record from before `revision` stale, and
+   * not condemned — and the revision acknowledged as an at-once response's is (`takeResponse`),
+   * for the Functions the requests after it are handed to.
+   *
+   * None is bound where the response could not name the tags (`undefined`), nor where they would
+   * take the scope past what it lists (`MAX_TAGS_PER_SCOPE`). Either way they would stand as the
+   * floor, which condemns: the pages a window leaves stale would be rendered in the foreground on
+   * the word of the response that asked for the window. The isolate hears of those from the
+   * authority instead, as it hears of a window made through any other isolate.
+   */
+  takeWindowedResponse(
+    scopeId: string,
+    tags: readonly string[] | undefined,
+    revision: number,
+  ): void {
+    const before = this.#before(scopeId);
+    const response = revision === 0 ? undefined : { revision, observedAt: this.#now() };
+    const stale = boundEach(
+      before.stale,
+      (tags ?? []).map((tag) => ({ tag, revision })),
+    );
+    const listed = before.tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
+    this.#keep(scopeId, listed ? { tags: before.tags, every: before.every, stale } : before, {
       responseRevision: laterResponse(this.#kept(scopeId)?.responseRevision, response),
     });
   }

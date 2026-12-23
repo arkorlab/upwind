@@ -10,6 +10,8 @@ import {
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
   ORIGINAL_URL_HEADER,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
@@ -22,7 +24,7 @@ import {
   unsharedUnlessPublic,
 } from '@stayingupwind/core/request';
 
-import { takeInvalidation } from '../cache/condemned.ts';
+import { takeInvalidation, takeWindowedInvalidation } from '../cache/condemned.ts';
 import type { DetachedRegeneration } from '../cache/regenerate.ts';
 import type { EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
@@ -225,10 +227,12 @@ export interface PassthroughInput {
    */
   readonly scopeId?: string | undefined;
   readonly manifest?: ProjectManifest | undefined;
-  /** Take a mutation's invalidations when its routing manifest is still being read. */
-  readonly observeInvalidation?:
-    | ((invalidated: { readonly value: string; readonly bound: string | null }) => void)
-    | undefined;
+  /**
+   * Take a mutation's invalidations when its routing manifest is still being read: told that the
+   * answer said some, at once or with a window, which the isolate has kept against the deployment
+   * by then.
+   */
+  readonly observeInvalidation?: (() => void) | undefined;
   readonly reason: string;
   /** The pointer's own reason, before escaping it for the diagnostic header and metric. */
   readonly pointerReason?: string | undefined;
@@ -463,10 +467,26 @@ async function answeredAgain(
   }
 }
 
-/** Keep a mutation's next navigation from seeing a generation older than its invalidation. */
+/** What a response says its request invalidated one way: the tags, and the revision beside them. */
+function invalidatedUnder(
+  response: Response,
+  tagsHeader: string,
+  revisionHeader: string,
+): { readonly value: string; readonly bound: string | null } | undefined {
+  const value = response.headers.get(tagsHeader);
+  return value === null ? undefined : { value, bound: response.headers.get(revisionHeader) };
+}
+
+/**
+ * Keep a mutation's next navigation from seeing a generation older than its invalidation: expired,
+ * where it invalidated at once (`takeInvalidation`), and stale, to be regenerated behind that
+ * navigation rather than served as the fresh record this isolate read, where it gave a window
+ * (`takeWindowedInvalidation`). A Function from before the second header says only the first.
+ */
 function takeResponseInvalidation(input: PassthroughInput, response: Response): void {
-  const value = response.headers.get(INVALIDATED_TAGS_HEADER);
-  if (value === null) {
+  const atOnce = invalidatedUnder(response, INVALIDATED_TAGS_HEADER, INVALIDATED_REVISION_HEADER);
+  const windowed = invalidatedUnder(response, WINDOWED_TAGS_HEADER, WINDOWED_REVISION_HEADER);
+  if (atOnce === undefined && windowed === undefined) {
     return;
   }
   // Without a target or manifest, the deployment id is the provisional scope, as `fetchUpstream`
@@ -475,12 +495,13 @@ function takeResponseInvalidation(input: PassthroughInput, response: Response): 
   // scope; otherwise prefer the manifest's, and let the deferred observer take a provisional
   // deployment receipt there once that lookup lands.
   const scopeId = input.scopeId ?? input.manifest?.cache?.scopeId ?? input.app?.deploymentId;
-  const invalidated = { value, bound: response.headers.get(INVALIDATED_REVISION_HEADER) };
   if (scopeId !== undefined) {
-    takeInvalidation(input.runtime.memory, scopeId, invalidated);
+    const { memory } = input.runtime;
+    if (atOnce !== undefined) takeInvalidation(memory, scopeId, atOnce);
+    if (windowed !== undefined) takeWindowedInvalidation(memory, scopeId, windowed);
   }
   if (input.manifest === undefined) {
-    input.observeInvalidation?.(invalidated);
+    input.observeInvalidation?.();
   }
 }
 

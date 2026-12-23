@@ -13,8 +13,11 @@ import {
   MIDDLEWARE_DONE_HEADER,
   MISDIRECTED_STATUS,
   parseScopeRevision,
+  REGENERATE_HEADER,
   SCOPE_REVISION_HEADER,
   scopeRevisionValue,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
 import { EDGE_DEBUG_HEADER, NEXT_RESUME_HEADER } from '@stayingupwind/core/request';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
@@ -65,8 +68,19 @@ async function remainingText(
   return decoder.decode(part.value, { stream: true }) + (await remainingText(reader, decoder));
 }
 
-/** A fresh tagged generation that an Action invalidates while its own manifest is still out. */
-async function oldGeneration(scopeId: string) {
+/** What a generation of the fixture's page says besides what `oldGeneration` gives it. */
+interface GenerationOptions {
+  readonly revision?: number;
+  /** What an invalidation the authority rewrote the record for says of it. */
+  readonly invalidation?: { readonly revision: number; readonly staleAt: number };
+}
+
+/**
+ * A fresh tagged generation that an Action invalidates while its own manifest is still out — or, at
+ * a later `revision` and saying it is stale (`invalidation`), the authority's rewrite of it for a
+ * window.
+ */
+async function oldGeneration(scopeId: string, options: GenerationOptions = {}) {
   const html = new TextEncoder().encode('<html><body>old cached generation</body></html>');
   const timestamp = Date.now();
   const bytes = encodeGenerationPack(
@@ -91,7 +105,8 @@ async function oldGeneration(scopeId: string) {
       postponedSha256: null,
       postponedLength: 0,
       artifacts: [],
-      revision: 1,
+      revision: options.revision ?? 1,
+      ...(options.invalidation !== undefined && { invalidation: options.invalidation }),
     },
     html,
     undefined,
@@ -100,6 +115,9 @@ async function oldGeneration(scopeId: string) {
   if (decoded.kind !== 'ok') throw new Error('the fixture generation did not decode');
   return { bytes, pack: decoded.pack, readAt: timestamp };
 }
+
+/** What a route handler's answer says of a window it gave `posts`, recorded at revision 7. */
+const WINDOWED_AT_SEVEN = { [WINDOWED_TAGS_HEADER]: 'posts', [WINDOWED_REVISION_HEADER]: '7' };
 
 describe('passthrough before unused pointer reads', () => {
   it.each([
@@ -550,6 +568,263 @@ describe('passthrough before unused pointer reads', () => {
       held.resolve(stored);
       policy.resolve(POLICY);
       await Promise.all([waitOnExecutionContext(actionCtx), waitOnExecutionContext(nextCtx)]);
+    }
+  });
+
+  /**
+   * `revalidateTag('posts', 'max')` in a route handler: the tag is stale, not expired. Its answer
+   * says so under headers of its own, which an edge keeps as a window — never as the at-once
+   * invalidation that would have the page rendered in the foreground.
+   */
+  it.each([
+    { state: 'pending', read: pendingManifest, before: undefined, provisional: 7 },
+    { state: 'available', read: availableManifest, before: 7, provisional: undefined },
+  ])('keeps a route handler’s window when the manifest is $state', async (example) => {
+    const site = await seedSite({ document: pprDocument() });
+    const manifest = Promise.withResolvers<Lookup<ProjectManifest>>();
+    const policy = Promise.withResolvers<PolicyLookup>();
+    const scopeId = `windowed-scope-of-the-${example.state}-manifest`;
+    const stored: Lookup<ProjectManifest> = {
+      kind: 'found',
+      value: { ...site.manifest, cache: { keySchemaVersion: 1, scopeId } },
+    };
+    const ctx = createExecutionContext();
+    const runtime = standaloneRuntime(env, {
+      memory: createEdgeMemory(() => Date.now()),
+      dispatchApp: () =>
+        Promise.resolve(new Response('revalidated', { headers: WINDOWED_AT_SEVEN })),
+    });
+    const request = navigation('/api/revalidate', { method: 'POST' });
+    try {
+      const response = await serveFromPointer(
+        {
+          request,
+          url: new URL(request.url),
+          env,
+          ctx,
+          runtime,
+          host: standaloneHost(env),
+          pointer: site.pointer,
+          pointerMs: 0,
+          privateDelivery: false,
+          cspReportingPath: undefined,
+        },
+        {
+          manifestLookup: example.read(stored, manifest.promise),
+          policyLookup: policy.promise,
+        },
+      );
+
+      await expect(response.text()).resolves.toBe('revalidated');
+      // The edge's protocol, for no visitor to read.
+      expect({
+        tags: response.headers.has(WINDOWED_TAGS_HEADER),
+        revision: response.headers.has(WINDOWED_REVISION_HEADER),
+      }).toStrictEqual({ tags: false, revision: false });
+      expect(
+        runtime.memory.invalidations.of(site.pointer.app!.deploymentId)?.stale.get('posts'),
+      ).toBe(example.provisional);
+      expect(runtime.memory.invalidations.of(scopeId)?.stale.get('posts')).toBe(example.before);
+    } finally {
+      manifest.resolve(stored);
+      policy.resolve(POLICY);
+      await waitOnExecutionContext(ctx);
+    }
+
+    // A window, in the scope the manifest names: stale before revision 7, and nothing condemned.
+    expect(runtime.memory.invalidations.of(scopeId)).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map([['posts', 7]]),
+    });
+  });
+
+  /**
+   * The isolate held the page's record as the fresh one it read. Told nothing of the window, it
+   * served that record on, asking for no regeneration, until it heard from the authority — a couple
+   * of seconds later where nothing purges its copies — and only the request after that began the
+   * regeneration. Told on the answer, it lets go of the record at once, and the very next request
+   * reads it again: here KV has the authority's rewrite of it already, which says it is stale.
+   */
+  it('serves the next GET stale and has it regenerated behind, once a window let the held record go', async () => {
+    const site = await seedSite({ document: pprDocument() });
+    const scopeId = 'windowed-and-rewritten';
+    const held = await oldGeneration(scopeId);
+    const rewritten = await oldGeneration(scopeId, {
+      revision: 7,
+      invalidation: { revision: 7, staleAt: Date.now() - 1 },
+    });
+    const recordKey = kvGenerationKey(scopeId, 'entry-race');
+    await env.CACHE_STATE.put(recordKey, rewritten.bytes);
+    const stored: Lookup<ProjectManifest> = {
+      kind: 'found',
+      value: {
+        ...site.manifest,
+        cache: { keySchemaVersion: 1, scopeId },
+        routes: {
+          '/': {
+            ...site.manifest.routes['/']!,
+            cache: { entryId: 'entry-race', kind: 'app-page', delivery: 'complete' },
+          },
+        },
+      },
+    };
+    const asked: Request[] = [];
+    const runtime = standaloneRuntime(env, {
+      memory: createEdgeMemory(() => Date.now()),
+      dispatchApp: (_script, request) => {
+        asked.push(request);
+        return Promise.resolve(
+          request.method === 'POST'
+            ? new Response('revalidated', { headers: WINDOWED_AT_SEVEN })
+            : new Response(null, { status: 202 }),
+        );
+      },
+    });
+    runtime.memory.generations.set(
+      recordKey,
+      { pack: held.pack, bytes: held.bytes.byteLength, readAt: held.readAt },
+      held.bytes.byteLength,
+    );
+    const handlerCtx = createExecutionContext();
+    const nextCtx = createExecutionContext();
+    const common = {
+      env,
+      runtime,
+      host: standaloneHost(env),
+      pointer: { ...site.pointer, cacheApi: false as const },
+      pointerMs: 0,
+      privateDelivery: false,
+      cspReportingPath: undefined,
+    };
+    const lookups = {
+      manifestLookup: Promise.resolve(stored),
+      policyLookup: Promise.resolve(POLICY),
+    };
+    try {
+      const revalidate = navigation('/api/revalidate', { method: 'POST' });
+      const answer = await serveFromPointer(
+        { ...common, request: revalidate, url: new URL(revalidate.url), ctx: handlerCtx },
+        lookups,
+      );
+
+      await expect(answer.text()).resolves.toBe('revalidated');
+      // Let go of as the answer passed, and not once the authority was asked what moved.
+      expect(runtime.memory.generations.get(recordKey)).toBeUndefined();
+
+      const next = navigation('/');
+      const response = await serveFromPointer(
+        { ...common, request: next, url: new URL(next.url), ctx: nextCtx },
+        lookups,
+      );
+
+      await expect(response.text()).resolves.toBe(
+        '<html><body>old cached generation</body></html>',
+      );
+
+      await waitOnExecutionContext(nextCtx);
+
+      // The page the visitor had, from the record: no render stood between them and it.
+      expect(response.headers.get('x-arkor-edge')).not.toContain('passthrough');
+      expect(runtime.memory.generations.get(recordKey)?.pack.header.revision).toBe(7);
+      // And its regeneration asked for behind the answer, as for any record served stale.
+      expect(asked.map((request) => request.headers.get(REGENERATE_HEADER))).toStrictEqual([
+        null,
+        'detached',
+      ]);
+      expect(runtime.memory.invalidations.of(scopeId)?.tags.size).toBe(0);
+    } finally {
+      await Promise.all([waitOnExecutionContext(handlerCtx), waitOnExecutionContext(nextCtx)]);
+    }
+  });
+
+  /**
+   * KV can go on answering with the record from before the window for half a minute and more. The
+   * window the isolate kept reaches it: it is neither served as fresh nor held again, and the
+   * request goes to the Function, which serves the page stale and regenerates it — not as a
+   * regeneration in the foreground, which is what an at-once invalidation would have asked for.
+   */
+  it('hands the next GET to the Function where KV still answers with the record from before a window', async () => {
+    const site = await seedSite({ document: pprDocument() });
+    const scopeId = 'windowed-before-kv-settles';
+    const held = await oldGeneration(scopeId);
+    const recordKey = kvGenerationKey(scopeId, 'entry-race');
+    await env.CACHE_STATE.put(recordKey, held.bytes);
+    const stored: Lookup<ProjectManifest> = {
+      kind: 'found',
+      value: {
+        ...site.manifest,
+        cache: { keySchemaVersion: 1, scopeId },
+        routes: {
+          '/': {
+            ...site.manifest.routes['/']!,
+            cache: { entryId: 'entry-race', kind: 'app-page', delivery: 'complete' },
+          },
+        },
+      },
+    };
+    const asked: Request[] = [];
+    const runtime = standaloneRuntime(env, {
+      memory: createEdgeMemory(() => Date.now()),
+      dispatchApp: (_script, request) => {
+        asked.push(request);
+        return Promise.resolve(
+          request.method === 'POST'
+            ? new Response('revalidated', { headers: WINDOWED_AT_SEVEN })
+            : new Response('the page, stale, from the Function'),
+        );
+      },
+    });
+    runtime.memory.generations.set(
+      recordKey,
+      { pack: held.pack, bytes: held.bytes.byteLength, readAt: held.readAt },
+      held.bytes.byteLength,
+    );
+    const handlerCtx = createExecutionContext();
+    const nextCtx = createExecutionContext();
+    const common = {
+      env,
+      runtime,
+      host: standaloneHost(env),
+      pointer: { ...site.pointer, cacheApi: false as const },
+      pointerMs: 0,
+      privateDelivery: false,
+      cspReportingPath: undefined,
+    };
+    const lookups = {
+      manifestLookup: Promise.resolve(stored),
+      policyLookup: Promise.resolve(POLICY),
+    };
+    try {
+      const revalidate = navigation('/api/revalidate', { method: 'POST' });
+      const answer = await serveFromPointer(
+        { ...common, request: revalidate, url: new URL(revalidate.url), ctx: handlerCtx },
+        lookups,
+      );
+
+      await expect(answer.text()).resolves.toBe('revalidated');
+
+      const next = navigation('/');
+      const response = await serveFromPointer(
+        { ...common, request: next, url: new URL(next.url), ctx: nextCtx },
+        lookups,
+      );
+
+      await expect(response.text()).resolves.toBe('the page, stale, from the Function');
+      expect(response.headers.get('x-arkor-edge')).toBe('passthrough;reason=invalidated');
+      // The Function was asked for the page as it is, not for a regeneration of it in the foreground.
+      expect(asked.map((request) => request.headers.get(REGENERATE_HEADER))).toStrictEqual([
+        null,
+        null,
+      ]);
+      expect(runtime.memory.generations.get(recordKey)).toBeUndefined();
+      expect(runtime.memory.invalidations.of(scopeId)).toStrictEqual({
+        tags: new Map(),
+        every: undefined,
+        stale: new Map([['posts', 7]]),
+      });
+    } finally {
+      await Promise.all([waitOnExecutionContext(handlerCtx), waitOnExecutionContext(nextCtx)]);
     }
   });
 
