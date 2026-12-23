@@ -104,15 +104,15 @@ export function projectNames(project: string): ProjectNames {
 
 /**
  * A Function's Worker: the project, the deployment's label, and the Function's role — `app`,
- * `app-2` and on for a split build, `mw` for the middleware. At most 24 + 1 + 25 + 1 + 7 = 58
- * characters for the most Functions a build can have.
+ * `app-2` and on for a split build, `mw` for the middleware, `go-proxy` for its guest. At most 59
+ * characters with the longest project and role names.
  */
 export function functionScriptName(project: string, deploymentId: string, role: string): string {
   return `${project}-${deploymentLabel(deploymentId)}-${role}`;
 }
 
 /** What follows the project's name in a Function's Worker: the deployment's label and the role. */
-const FUNCTION_SUFFIX = /^([a-z2-7]{25})-(?:app(?:-\d+)?|mw)$/u;
+const FUNCTION_SUFFIX = /^([a-z2-7]{25})-(?:app(?:-\d+)?|mw|go-proxy)$/u;
 
 /**
  * The deployment a Worker belongs to, where it is a Function of the project's — known by its name
@@ -129,12 +129,12 @@ export function deploymentOfScript(project: string, scriptName: string): string 
 
 /** One of a deployment's Functions, by the name the build gave it and the Worker it becomes. */
 export interface FunctionScript {
-  /** `app`, `app-2`…, or `middleware`. */
+  /** `app`, `app-2`…, `middleware`, or its private `goProxy` guest. */
   readonly name: string;
   readonly scriptName: string;
 }
 
-/** Every Function of a build and its Worker, the first app Function first and the middleware last. */
+/** Every Function of a build and its Worker, the first app Function first and middleware Workers after the app. */
 export function functionScripts(
   project: string,
   bundle: Pick<DeploymentBundle, 'deploymentId' | 'functions'>,
@@ -148,6 +148,12 @@ export function functionScripts(
     scripts.push({
       name: 'middleware',
       scriptName: functionScriptName(project, bundle.deploymentId, MIDDLEWARE_ROLE),
+    });
+  }
+  if (bundle.functions.goProxy !== undefined) {
+    scripts.push({
+      name: 'goProxy',
+      scriptName: functionScriptName(project, bundle.deploymentId, 'go-proxy'),
     });
   }
   return scripts;

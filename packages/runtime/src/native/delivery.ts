@@ -40,6 +40,7 @@ import {
 
 import type { CurrentGeneration } from '../cache/current.ts';
 import type { FirstPublish } from '../delivery.ts';
+import { keptUnshared } from '../kept-mark.ts';
 import type { Representation } from '../representations.ts';
 import type { RoutedInput } from '../serve.ts';
 import { getStore, type Store } from '../store.ts';
@@ -575,7 +576,16 @@ function shared(headers: Headers, made: Offer, configured: ConfiguredHeaders): b
   return true;
 }
 
+/**
+ * The answer to the client's request, once everything of it is said, by the edge's rules
+ * (`deliveredAsOffered`) — and kept by nobody where it is from a generation kept past its expiry
+ * (`keptUnshared`): after them, since the edge's passthrough keeps an application's own `public`.
+ */
 export function delivered(request: Request, answer: Response): Response {
+  return keptUnshared(deliveredAsOffered(request, answer));
+}
+
+function deliveredAsOffered(request: Request, answer: Response): Response {
   const apart = leftApart(answer);
   if (apart !== undefined) return apart;
   const value = answer.headers.get(OFFER);

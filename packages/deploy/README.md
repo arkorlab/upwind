@@ -27,6 +27,25 @@ Hosts can pass `compactManifestTables: true` to `assembleManifest`, `stageDeploy
 tags and segment descriptors can then share entries inside the same manifest. A build that saves
 no bytes keeps its original schema version. Leaving the option unset keeps the earlier writer.
 
+Hosts whose serving and rollback readers also support schema 10 can pass `compactExactPaths: true`.
+A split deployment then stores overlapping exact path and Function placement maps together when
+their UTF-8 representation is smaller. Schema 10 also shares repeated build tags and segments.
+Deployments that gain nothing from packing the paths retain their previously enabled format.
+
+Pass `requestManifestViews: true` to the same APIs to publish smaller manifests by request
+type. The document view omits RSC segment entries. The segment view retains those entries
+and omits HTML shell encodings and generated preloads. The whole Flight view omits all
+three. Publication requires a document saving and accounts for the bytes all selected
+digests add to the pointer. Each distinct view is verified in both stores before its
+digest is advertised. The pointer keeps the full manifest ID for validation, placement,
+and fallback. Readers that understand only the full manifest continue to use that ID.
+
+With `requestManifestViews: true` and `cspNonce: true`, publication automatically selects
+a document view that omits precompressed shell references when its verified encoding and
+pointer together use fewer bytes than the normal document and its pointer. The edge rewrites
+these documents per response. The view keeps HTML preloads and document rewrites, and uses
+the same document slot on the pointer.
+
 The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
 step. It runs as a Worker or under Node.
 
@@ -40,9 +59,15 @@ step. It runs as a Worker or under Node.
 | `./delivery`     | The shells a manifest needs placed under a delivery policy                                                  |
 | `./static-files` | The files the manifest serves: this build's, and those an open page of the deployment before still asks for |
 | `./cache-seed`   | The runtime cache a deployment starts with: its scope, and the build's generation of each route             |
+| `./pack-readers` | Whether a host's approval of audited cache readers holds for every Function of a bundle                     |
 | `./bindings`     | What every Function of a deployment is bound to beside its environment, the cache's gateways among them     |
+| `./prefetch`     | The binding a Function reads the blobs its build left out by, and the blobs it allows                       |
 | `./fingerprint`  | A deployment's fingerprint, which the edge's deployment checks read                                         |
 | `./pointer`      | The pointer that has the edge serve a site from a deployment's manifest                                     |
+
+`staticFilesWithoutHeadersOf(bundle, previous)` returns the file entries and rewrite aliases the
+manifest serves, including retained files from the previous deployment. Use it to inspect routing
+without evaluating the build's configured response headers.
 
 ## Route-gated pointer compatibility
 

@@ -1,6 +1,11 @@
 import { canonicalJson, sha256HexOfText } from '../artifact/hash.ts';
 import { MAX_IMMUTABLE_ASSET_BYTES } from '../assets/admission.ts';
-import type { RouteGates, RouterReferences } from '../bundle/carried.ts';
+import {
+  type DocumentRewriteHint,
+  rewriteHintsOf,
+  type RouteGates,
+  type RouterReferences,
+} from '../bundle/carried.ts';
 import type { DeploymentFingerprint } from '../deployment/fingerprint.ts';
 import type { ImagesConfig } from '../images/config.ts';
 import { compareCodeUnits } from '../util/bytes.ts';
@@ -71,6 +76,9 @@ export interface BuildProjectManifestInput {
   readonly app: AppRuntime;
   readonly staticFiles?: Record<string, StaticFileEntry> | undefined;
   readonly middleware?: { readonly matchers: readonly MiddlewareMatcher[] } | undefined;
+  readonly rootRewriteHint?: string | undefined;
+  readonly documentRewriteHint?: DocumentRewriteHint | undefined;
+  readonly documentRewriteHints?: DocumentRewriteHint[] | undefined;
   readonly dynamicRoutes?: readonly DynamicRoute[] | undefined;
   readonly trailingSlash?: boolean | undefined;
   readonly reservedRoutes?: readonly ReservedRoute[] | undefined;
@@ -90,6 +98,8 @@ export interface BuildProjectManifestInput {
   readonly htmlLimitedBots?: string | undefined;
   /** Whether the build's Next.js streams a partially prerendered page to crawlers it lists not. */
   readonly crawlersStreamed?: boolean | undefined;
+  /** Whether the build leaves the agents its list names to the stored document (Next.js 16.5). */
+  readonly htmlLimitedBotPrerenders?: boolean | undefined;
   readonly staticFileLocales?: StaticFileLocales | undefined;
   readonly staticFileAssetPrefix?: StaticFileAssetPrefix | undefined;
   readonly staticFileRequestKeys?: boolean | undefined;
@@ -106,13 +116,17 @@ export interface BuildProjectManifestInput {
   readonly cache?: ManifestCache | undefined;
 }
 
-/** Who the application sends blocking metadata to, and whether its Next.js streams to the rest. */
+/**
+ * Who the application sends blocking metadata to, whether its Next.js streams to the rest, and
+ * whether its routes leave those it sends it to to the stored document.
+ */
 function crawlerFields(
   input: BuildProjectManifestInput,
-): Pick<ProjectManifest, 'htmlLimitedBots' | 'crawlersStreamed'> {
+): Pick<ProjectManifest, 'htmlLimitedBots' | 'crawlersStreamed' | 'htmlLimitedBotPrerenders'> {
   return {
     ...(input.htmlLimitedBots !== undefined && { htmlLimitedBots: input.htmlLimitedBots }),
     ...(input.crawlersStreamed === true && { crawlersStreamed: true as const }),
+    ...(input.htmlLimitedBotPrerenders === true && { htmlLimitedBotPrerenders: true as const }),
   };
 }
 
@@ -293,6 +307,7 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     app: input.app,
     ...(input.staticFiles !== undefined && { staticFiles: input.staticFiles }),
     ...(input.middleware !== undefined && { middleware: input.middleware }),
+    ...rewriteHintsOf(input),
     ...(input.dynamicRoutes !== undefined && { dynamicRoutes: input.dynamicRoutes }),
     ...(input.trailingSlash === true && { trailingSlash: true }),
     ...(input.reservedRoutes !== undefined && { reservedRoutes: input.reservedRoutes }),
@@ -695,20 +710,4 @@ export function staticFileBuildWithoutDpl(
   return kept && file.dplOnly === true ? undefined : file;
 }
 
-/**
- * Exact-match route lookup (case-sensitive, no trailing-slash normalization), of the pathname as
- * the request spelled it and then as Next.js finds the page it asks for (`pageKeyOf`). A route is
- * named by the spelling a request asks for it by — behind the slash, for an application that
- * keeps its pages there — so the other spelling finds nothing, and is Next.js's to redirect.
- */
-export function findRouteEntry(
-  manifest: ProjectManifest,
-  pathname: string,
-): RouteEntry | undefined {
-  const named =
-    manifest.routeBodies === undefined && manifest.staticPages === undefined
-      ? manifest.routes
-      : manifest.exactPathnames;
-  const key = named === undefined ? undefined : pageKeyOf(named, pathname, manifest);
-  return key === undefined ? undefined : manifest.routes[key];
-}
+export { findRouteEntry, rootRewriteEntry } from './page-keys.ts';

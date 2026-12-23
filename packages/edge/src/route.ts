@@ -11,6 +11,7 @@ import { resolvePolicy } from '@stayingupwind/host/delivery';
 
 import type { EdgeBindings } from './bindings.ts';
 import { transferInvalidations } from './cache/condemned.ts';
+import type { DocumentRecordHint } from './cache/document-record-prefetch.ts';
 import { manifestForClassification, servedAtEdge } from './classification.ts';
 import type { EdgeHost } from './edge-host.ts';
 import type { EdgeRuntime } from './edge-runtime.ts';
@@ -65,11 +66,19 @@ import { EDGE_MODE } from './preview/pointer.ts';
 import { notDeployed, type PreviewState } from './preview/state.ts';
 import { coloOf, forwardingFor, type IncomingRequest } from './request-context.ts';
 import { lookAtScopeOf } from './scope-look.ts';
-import type { EdgeContext, RequestTimings, StaticFileContext } from './strategies/context.ts';
+import { edgeContextFor, type RequestTimings } from './strategies/context.ts';
 import { edgeStrategyRegistry } from './strategies/registry.ts';
 import { answeredUnavailable, terminalObserver } from './terminal-outcome.ts';
 
-export { type PointerReads, type PointerRequest, startReads } from './preview/pointer-request.ts';
+export {
+  type DocumentRecordHint,
+  type DocumentRecordTarget,
+  MAX_PREFETCHED_RECORD_BYTES,
+  type PrefetchedDocumentRecord,
+  startDocumentRecordPrefetch,
+} from './cache/document-record-prefetch.ts';
+export type { PointerReads, PointerRequest } from './preview/pointer-request.ts';
+export { requestManifestView, startReads } from './preview/pointer-request.ts';
 
 /**
  * A request whose project is known, from the reads its pointer names to the answer: what is left to
@@ -102,6 +111,7 @@ export interface RoutingInput {
   readonly host: EdgeHost;
   readonly state: PreviewState;
   readonly timings: RequestTimings;
+  readonly documentRecordHint?: DocumentRecordHint | undefined;
   /**
    * The request routed again from the pointer KV holds now, past this isolate's copy: a live
    * request's way back when the Workers it was served by (`served`) are gone (`answeredAgain`, in
@@ -157,9 +167,30 @@ interface Counted {
   readonly capture?: GateCapture | undefined;
 }
 
+/**
+ * What the Worker is told beside the request, set after the forwarding headers: a probe's, a gate's
+ * capture's, or what a document the edge then would not serve says of it (`PassthroughWait.told`) —
+ * never two of them, since no request is more than one.
+ */
+function toldBeside(
+  input: ManifestRoutingInput,
+  capture: GateCapture | undefined,
+  waited: PassthroughWait | undefined,
+): Readonly<Record<string, string>> | undefined {
+  // A probe proves the Worker it names answers, and nothing of what the middleware would make of
+  // the path — as validation proves a shell and not the middleware's redirect or cookie
+  // (`routeHostedDocument`) — so the Worker is told the middleware ran, and routes the path
+  // itself rather than running it once for every Worker probed.
+  if (input.state.function !== undefined) {
+    return { [MIDDLEWARE_DONE_HEADER]: '1' };
+  }
+  // Never beside a probe's: a probe is handed on before any gate is asked.
+  return capture === undefined ? waited?.told : capturedHeaders(capture);
+}
+
 function passthroughFor(
   input: ManifestRoutingInput,
-  reason: string,
+  reason?: string,
   middleware?: MiddlewareOutcome & Partial<MiddlewareTiming>,
   { route, waited, capture }: Counted = {},
 ): Promise<Response> {
@@ -199,18 +230,13 @@ function passthroughFor(
       },
     }),
     function: input.state.function,
-    reason,
+    reason: reason ?? safeDiagnosticField(input.state.passthroughReason),
+    pointerReason: reason === undefined ? input.state.passthroughReason : undefined,
     validated: input.state.validated,
     // A capture's answer is the render the Function made for the gate that asked, kept by nobody.
     privateDelivery: capture !== undefined || input.state.privateDelivery,
     ...(middleware?.kind === 'continue' && { middleware }),
-    // A probe proves the Worker it names answers, and nothing of what the middleware would make of
-    // the path — as validation proves a shell and not the middleware's redirect or cookie
-    // (`routeHostedDocument`) — so the Worker is told the middleware ran, and routes the path
-    // itself rather than running it once for every Worker probed.
-    ...(input.state.function !== undefined && { headers: { [MIDDLEWARE_DONE_HEADER]: '1' } }),
-    // Never beside a probe's: a probe is handed on before any gate is asked.
-    ...(capture !== undefined && { headers: capturedHeaders(capture) }),
+    headers: toldBeside(input, capture, waited),
     ...(servedAgain !== undefined && { whenGone: () => servedAgain(input.state.app) }),
     metrics: {
       projectId: input.state.projectId,
@@ -244,50 +270,6 @@ function passthroughFor(
 /** Serve the pointer's manifest as soon as the answer's required reads have arrived. */
 export function serveFromPointer(input: PointerRequest, reads?: PointerReads): Promise<Response> {
   return servePointerRequest(input, routeRequest, reads);
-}
-
-/** Everything a handler may touch, once the manifest is known. */
-function edgeContextFor(
-  input: RoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): EdgeContext;
-function edgeContextFor(
-  input: ManifestRoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): StaticFileContext;
-function edgeContextFor(
-  input: ManifestRoutingInput,
-  manifest: ProjectManifest,
-  forwarding: ForwardingContext,
-): StaticFileContext {
-  const { request, env, ctx, runtime, host, state, servedAgain } = input;
-  return {
-    env,
-    ctx,
-    runtime,
-    host,
-    forwarding,
-    app: state.app,
-    originalUrl: undefined,
-    policy: state.policy,
-    cspNonce: state.cspNonce,
-    cspNonceMode: state.cspNonceMode,
-    cspStrictDynamic: state.cspStrictDynamic,
-    cspReportingPath: state.cspReportingPath,
-    cacheApi: state.cacheApi,
-    privateDelivery: state.privateDelivery,
-    assetMaxBytes: manifest.assetPolicy.maxBytes,
-    projectId: state.projectId,
-    manifestId: state.manifestId,
-    colo: coloOf(request),
-    validated: state.validated,
-    demotedRoutes: state.demotedRoutes,
-    timings: input.timings,
-    // As a passthrough's (`passthroughFor`).
-    ...(servedAgain !== undefined && { whenGone: () => servedAgain(state.app) }),
-  };
 }
 
 /**
@@ -328,24 +310,21 @@ function routeWithinBudget(input: GateObservedRoutingInput): Promise<Response> {
   if (state.function !== undefined) {
     return passthrough(FUNCTION_PROBE);
   }
-  // An upgrade cannot be answered with a file, image or shell. Route gates still run below.
-  const hosted = isWebSocketUpgrade(request)
-    ? undefined
-    : hostedFirst({
-        request,
-        url,
-        app: state.app,
-        manifest: state.manifest,
-        edge: (manifest) => edgeContextFor(input, manifest, forwarding),
-        policyReady: (manifest) => {
-          return 'policyReady' in input
-            ? afterDeferredPolicy(input, (ready) =>
-                Promise.resolve(edgeContextFor(ready, manifest, forwarding)),
-              )
-            : edgeContextFor(input, manifest, forwarding);
-        },
-        passthrough,
-      });
+  const hosted = hostedFirst({
+    request,
+    url,
+    app: state.app,
+    manifest: state.manifest,
+    edge: (manifest) => edgeContextFor(input, manifest, forwarding),
+    policyReady: (manifest) => {
+      return 'policyReady' in input
+        ? afterDeferredPolicy(input, (ready) =>
+            Promise.resolve(edgeContextFor(ready, manifest, forwarding)),
+          )
+        : edgeContextFor(input, manifest, forwarding);
+    },
+    passthrough,
+  });
   if (hosted !== undefined) {
     return hosted;
   }
@@ -515,9 +494,8 @@ function routeWithManifest(
   forwarding: ForwardingContext,
 ): Promise<Response> {
   const { request, url, state } = input;
-  const passthrough = (reason: string): Promise<Response> => passthroughFor(input, reason);
   if (isWebSocketUpgrade(request)) {
-    return passthrough('websocket-upgrade');
+    return passthroughFor(input, 'websocket-upgrade');
   }
   if (state.manifest?.cache !== undefined) {
     transferInvalidations(
@@ -527,8 +505,8 @@ function routeWithManifest(
     );
   }
   if (state.mode !== EDGE_MODE || state.manifest === undefined) {
-    // This pointer field is opaque; internal middleware reasons retain their structured fields.
-    return passthrough(safeDiagnosticField(state.passthroughReason));
+    // The pointer supplies its own opaque reason when the request has no decision of its own.
+    return passthroughFor(input);
   }
   const classifiedHeaders = headersToClassify(
     state.manifest,
@@ -544,18 +522,18 @@ function routeWithManifest(
     deployment: state.manifest.deployment,
   });
   if (!servedAtEdge(classification)) {
-    return passthrough(passthroughReason(classification));
+    return passthroughFor(input, passthroughReason(classification));
   }
   // The asset path fetches the file and answers with it: a `HEAD` of one is the origin's, as it was
   // before `HEAD` was classified with `GET`.
   if (classification.kind === ASSET_CLASS && request.method === 'HEAD') {
-    return passthrough('head');
+    return passthroughFor(input, 'head');
   }
   if (classification.kind === ROUTE_BODY_CLASS && request.method === 'HEAD') {
-    return passthrough('route-body-head');
+    return passthroughFor(input, 'route-body-head');
   }
   if (classification.kind === STATIC_PAGE_CLASS && request.method === 'HEAD') {
-    return passthrough('static-page-head');
+    return passthroughFor(input, 'static-page-head');
   }
   const manifest = state.manifest;
   return afterPolicy(input, (ready) =>

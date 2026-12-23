@@ -2,8 +2,10 @@ import { canonicalJson } from '../artifact/hash.ts';
 import { MAX_TAGS_PER_ENTRY } from '../cache/keys.ts';
 import { compareCodeUnits, encodeUtf8 } from '../util/bytes.ts';
 import { compactRouteTables } from './compact-tables.ts';
+import { packExactRouting, restoreExactRouting, savesExactRouting } from './exact-routing.ts';
 import {
   COMPACT_TABLES_SCHEMA_VERSION,
+  EXACT_ROUTING_SCHEMA_VERSION,
   type ProjectManifest,
   type StaticFileEntry,
   TABLES_SCHEMA_VERSION,
@@ -69,10 +71,14 @@ export function toStoredManifest(manifest: ProjectManifest): Readonly<Record<str
     return manifest;
   }
   const compact =
-    manifest.schemaVersion === COMPACT_TABLES_SCHEMA_VERSION
+    manifest.schemaVersion >= COMPACT_TABLES_SCHEMA_VERSION
       ? compactRouteTables(manifest.routes)
       : undefined;
-  return storedWithTables(manifest, compact);
+  const packed =
+    manifest.schemaVersion === EXACT_ROUTING_SCHEMA_VERSION
+      ? packExactRouting(manifest)
+      : undefined;
+  return storedWithTables(manifest, compact, packed);
 }
 
 /** A publish-time candidate; ordinary manifests keep their existing version and canonical bytes. */
@@ -86,14 +92,15 @@ export function compactStoredManifest(
 }
 
 /**
- * The smaller version-nine representation of an already validated build, when sharing its tags
- * or segments saves bytes. Return the decoded graph alongside the bytes so admission measures
+ * An opt-in stored representation of an already validated build, sharing its descriptors (v9)
+ * or packing its split paths (v10). Return the decoded graph alongside the bytes so admission measures
  * the same shared objects the edge will hold.
  */
 export function compactManifestForStorage(
   manifest: ProjectManifest,
+  exactPaths = false,
 ): { readonly manifest: ProjectManifest; readonly serialized: string } | undefined {
-  const stored = compactStoredManifest(manifest);
+  const stored = exactPaths ? exactStoredManifest(manifest) : compactStoredManifest(manifest);
   if (stored === undefined) return undefined;
   const serialized = canonicalJson(stored);
   // Inline copies may still share an object in the builder. Only stored references share
@@ -102,9 +109,24 @@ export function compactManifestForStorage(
   return { manifest: fromStoredManifest(decoded) as ProjectManifest, serialized };
 }
 
+function exactStoredManifest(
+  manifest: ProjectManifest,
+): Readonly<Record<string, unknown>> | undefined {
+  if (manifest.schemaVersion < TABLES_SCHEMA_VERSION || manifest.app.functions === undefined)
+    return;
+  const packed = packExactRouting(manifest);
+  if (packed === undefined || !savesExactRouting(manifest, packed)) return;
+  return storedWithTables(
+    { ...manifest, schemaVersion: EXACT_ROUTING_SCHEMA_VERSION },
+    compactRouteTables(manifest.routes),
+    packed,
+  );
+}
+
 function storedWithTables(
   manifest: ProjectManifest,
   compact: ReturnType<typeof compactRouteTables>,
+  packed?: ReturnType<typeof packExactRouting>,
 ): Readonly<Record<string, unknown>> {
   const headers = new TableWriter();
   const conditions = new TableWriter();
@@ -141,13 +163,19 @@ function storedWithTables(
     ...(conditions.values.length > 0 && { conditions: conditions.values }),
     ...(preloads.values.length > 0 && { preloads: preloads.values }),
   };
-  return {
+  const stored: Record<string, unknown> = {
     ...manifest,
     routes,
     ...(dynamicRoutes !== undefined && { dynamicRoutes }),
     ...(staticFiles !== undefined && { staticFiles }),
     tables,
   };
+  if (packed !== undefined) {
+    delete stored['exactPathnames'];
+    delete stored['exactFunctions'];
+    stored['exactRouting'] = packed;
+  }
+  return stored;
 }
 
 /**
@@ -359,7 +387,7 @@ function readTables(
   sharedInputs: WeakSet<WeakKey> | undefined,
 ): Tables {
   const tables: Tables = {
-    ...(version === COMPACT_TABLES_SCHEMA_VERSION && {
+    ...((version === COMPACT_TABLES_SCHEMA_VERSION || version === EXACT_ROUTING_SCHEMA_VERSION) && {
       buildTags: descriptorTable(stored, 'buildTags') ?? [],
       segments: descriptorTable(stored, 'segments') ?? [],
     }),
@@ -384,10 +412,14 @@ function readTables(
  * as it is, and so is anything that is not a manifest at all, for the schema to refuse.
  */
 export function fromStoredManifest(parsed: unknown, sharedInputs?: WeakSet<WeakKey>): unknown {
-  if (!isRecord(parsed) || !isRecord(parsed['tables']) || !namesPlaces(parsed['schemaVersion'])) {
-    return parsed;
-  }
-  const { tables: stored, ...manifest } = parsed;
+  if (!isRecord(parsed)) return parsed;
+  const restored =
+    parsed['schemaVersion'] === EXACT_ROUTING_SCHEMA_VERSION &&
+    Object.hasOwn(parsed, 'exactRouting')
+      ? restoreExactRouting(parsed)
+      : parsed;
+  if (!isRecord(restored['tables']) || !namesPlaces(restored['schemaVersion'])) return restored;
+  const { tables: stored, ...manifest } = restored;
   const tables = readTables(stored, manifest['schemaVersion'], sharedInputs);
   const listed = manifest['routes'];
   const routes = isRecord(listed)

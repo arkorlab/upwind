@@ -210,6 +210,12 @@ export class TtlCache<K, V> {
     }
   }
 
+  /** Test a live entry without renewing its order or collecting an expired value. */
+  has(key: K): boolean {
+    const entry = this.#entries.get(key);
+    return entry !== undefined && entry.expiresAt > this.#now();
+  }
+
   get(key: K): V | undefined {
     const hit = this.peek(key);
     if (hit === undefined || hit.stale) {

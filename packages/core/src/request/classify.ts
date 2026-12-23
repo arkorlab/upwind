@@ -33,6 +33,7 @@ import {
   NEXT_RESUME_STATE_LENGTH_HEADER,
   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
   PREFETCH_HINT_HEADERS,
+  ROUTER_PROTOCOL_HEADERS,
   ROUTER_REQUEST_HEADERS,
   RSC_CACHE_BUSTING_QUERY,
   RSC_HEADER,
@@ -65,7 +66,7 @@ const DOCUMENT_REQUEST_INTERNAL_HEADERS: ReadonlySet<string> = new Set([
   NEXT_RESUME_STATE_LENGTH_HEADER,
   ...INTERNAL_REQUEST_HEADERS.filter((name) => name !== 'host' && name !== 'x-real-ip'),
 ]);
-const DOCUMENT_REQUEST_INTERNAL_PREFIXES: readonly string[] = ['x-middleware-', 'x-prerender-'];
+const DOCUMENT_REQUEST_INTERNAL_PREFIXES: readonly string[] = ['x-middleware-'];
 
 const BYPASS_QUERY: PassthroughReason = 'bypass-query';
 const RSC_CLASS = 'rsc';
@@ -349,6 +350,21 @@ function classifyByNavigationHints(headers: Headers): RequestClass | undefined {
   return undefined;
 }
 
+/** An ordinary anonymous browser opening a document, for optional work specific to these visits. */
+export function isAnonymousDocumentNavigation(method: string, headers: Headers): boolean {
+  return (
+    method === 'GET' &&
+    headers.get(FETCH_DEST_HEADER) === DOCUMENT_FETCH_DESTINATION &&
+    headers.get(FETCH_MODE_HEADER) === NAVIGATION_FETCH_MODE &&
+    !headers.has('cookie') &&
+    !headers.has('authorization') &&
+    !headers.has('proxy-authorization') &&
+    PREFETCH_HINT_HEADERS.every((name) => !headers.has(name)) &&
+    ROUTER_PROTOCOL_HEADERS.every((name) => !headers.has(name)) &&
+    acceptsHtml(headers.get('accept'))
+  );
+}
+
 const STATIC_FILE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 
 /**
@@ -481,7 +497,9 @@ export function classifyRequest(input: ClassifyInput): RequestClass {
   // a prerendered page's metadata at build time, so the finished document is what such a visitor
   // is sent either way. Of a pathname that names no proved route, though: the middleware may
   // rewrite it onto one. Under a list the edge will not run, every visitor that names an agent is
-  // passed on, and says so: for the list, not for being a crawler (`blockingMetadataReason`).
+  // passed on, and says so: for the list, not for being a crawler (`blockingMetadataReason`). Where
+  // the build leaves such visitors to the stored document (`htmlLimitedBotPrerenders`), none is
+  // passed on here, and the list is asked only of a document that went out without its metadata.
   const userAgent = headers.get('user-agent');
   if (renderedWholeForCrawlers(input.manifest, entry, userAgent)) {
     return passthrough('bot');

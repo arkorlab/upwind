@@ -1,3 +1,4 @@
+import { sha256HexSchema } from '@stayingupwind/core/artifact';
 import { deploymentFingerprintSchema } from '@stayingupwind/core/deployment';
 import { appRuntimeSchema } from '@stayingupwind/core/manifest';
 import * as z from '@stayingupwind/core/schema';
@@ -318,6 +319,14 @@ const demotedRouteSchema = z.object({
   until: z.iso.datetime(),
 });
 
+/** Physical, independently digest-verified representations of the pointer's canonical manifest. */
+export const manifestViewsSchema = z.object({
+  document: sha256HexSchema.optional(),
+  segment: sha256HexSchema.optional(),
+  flight: sha256HexSchema.optional(),
+  documentEncoding: z.literal('br').optional(),
+});
+
 /**
  * The pointer as the edge reads it: the single mutable value per site, naming everything else,
  * which is immutable and content-addressed. The origin host travels in it, so passthrough needs no
@@ -342,6 +351,7 @@ export const edgePointerSchema = z
      * reads none. A pointer in `edge` mode names one.
      */
     manifestId: z.string().optional(),
+    manifestViews: manifestViewsSchema.optional(),
     /**
      * The legacy admission marker stays independent of the version-two hasGates contract. A
      * requiresGate-only version-one pointer still fails closed when its manifest is unavailable.
@@ -386,6 +396,8 @@ export const edgePointerSchema = z
      * host's own record of the project, so no path that builds a pointer can drop it.
      */
     cacheApi: z.boolean().optional(),
+    /** A host able to retire copies by revision can retain confirmed public document records longer. */
+    cacheApiRetention: z.literal('extended').optional(),
     /**
      * The Workers the deployment runs as. Named here as well as in the manifest so a pointer whose
      * manifest cannot be read still knows where to send everything.

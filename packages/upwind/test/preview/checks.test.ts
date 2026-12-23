@@ -1,7 +1,7 @@
 import { EDGE_DEBUG_HEADER } from '@stayingupwind/core/request';
 import { describe, expect, it } from 'vitest';
 
-import { failedChecks } from '../../src/preview/checks.ts';
+import { checkedPaths, failedChecks } from '../../src/preview/checks.ts';
 
 const SITE = new URL('http://localhost:3000/');
 
@@ -72,6 +72,40 @@ describe('the paths a deploy asks, asked of a preview', () => {
       '/broken was answered with 502',
       '/empty was answered with no deployment',
       '/unreached was not answered: connection refused',
+    ]);
+  });
+
+  it('hold a path written with `expect` to its statuses, as a deploy would', async () => {
+    const fetchImpl = site(
+      new Map([
+        ['/account', () => new Response('', { status: 307, headers: { location: '/sign-in' } })],
+        ['/api/private', () => new Response('', { status: 401 })],
+        ['/checkout', () => new Response('missing', { status: 404 })],
+      ]),
+    );
+
+    await expect(
+      checkedPaths(
+        SITE,
+        [
+          '/checkout',
+          { path: '/checkout', expect: [200] },
+          { path: '/account', expect: [307] },
+          { path: '/api/private', expect: [401] },
+        ],
+        { fetchImpl },
+      ),
+    ).resolves.toStrictEqual([
+      { path: '/checkout', expect: undefined, status: 404, ok: true, reason: undefined },
+      {
+        path: '/checkout',
+        expect: [200],
+        status: 404,
+        ok: false,
+        reason: '/checkout was answered with 404, and deploy.checks expects 200',
+      },
+      { path: '/account', expect: [307], status: 307, ok: true, reason: undefined },
+      { path: '/api/private', expect: [401], status: 401, ok: true, reason: undefined },
     ]);
   });
 });

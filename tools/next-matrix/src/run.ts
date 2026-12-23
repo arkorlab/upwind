@@ -1,9 +1,7 @@
-import { execFile } from 'node:child_process';
 import { cp, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 
 import {
   type DeploymentBundle,
@@ -11,6 +9,7 @@ import {
   type WorkerFunctionSpec as FunctionSpec,
 } from '@stayingupwind/core/bundle';
 
+import { BUILD_TIMEOUT_MS, run } from './command.ts';
 import {
   type Expected,
   FIXTURE_COVERAGE,
@@ -18,11 +17,16 @@ import {
   type FixtureName,
 } from './coverage.ts';
 import { externalOutputHolds } from './external-output.ts';
+import { conditionalGoProxyHolds, pathGoProxyHolds } from './go-proxy.ts';
+import { goRoutesHold, singleGoRoutesHold } from './go-routes.ts';
+import { importInstalledGoSdk } from './go-sdk.ts';
 import { instrumentationHolds } from './instrumentation.ts';
 import { largePrerenderHolds } from './large-prerender.ts';
+import { rustRoutesHold, singleRustRoutesHold } from './rust-routes.ts';
 import { checkFixtureVersions, selectFixtures } from './selection.ts';
 import { twoslashHolds } from './twoslash.ts';
 import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
+import { webpackHolds } from './webpack.ts';
 import { websocketHolds } from './websocket.ts';
 
 /**
@@ -30,10 +34,11 @@ import { websocketHolds } from './websocket.ts';
  * says it does.
  *
  * `packages/adapter/scripts/check-patches.ts` answers most of the same question far more cheaply,
- * by applying each rewrite to the files of a published package. Five patches are out of its reach
+ * by applying each rewrite to the files of a published package. Seven patches are out of its reach
  * because they rewrite what `next build` *writes* rather than what Next.js ships —
- * `turbopack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`, `vercel-og` — and no
- * amount of reading a tarball produces a Turbopack runtime. Those need a build, which is this.
+ * `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`,
+ * `vercel-og`, `workflow-quickjs-wasm` — and no amount of reading a tarball produces a Turbopack
+ * runtime. Those need a build, which is this.
  *
  * It is also the only thing that checks the other half of the claim: that each patch still finds
  * its file *in a bundle*. A rewrite can apply perfectly to a module no build ever loads, and the
@@ -45,18 +50,12 @@ import { websocketHolds } from './websocket.ts';
  * fails at the first request that needs what was not rewritten.
  */
 
-const execFileAsync = promisify(execFile);
-
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const FIXTURES = path.join(ROOT, 'fixtures');
 const ADAPTER = path.join(ROOT, 'packages', 'adapter', 'dist', 'index.js');
 const REGISTRY = 'https://registry.npmjs.org';
 const MANIFEST = 'package.json';
 const MINUTE_MS = 60_000;
-/** 15 minutes: a fixture builds in a couple on a cold npm cache, and a hung one takes for ever. */
-const BUILD_TIMEOUT_MS = 900_000;
-/** 64 MiB. `next build` is talkative, and Rolldown repeats a plugin's error once per bundle. */
-const OUTPUT_LIMIT = 67_108_864;
 /** How much of a failed command's output is worth showing when nothing better can be found in it. */
 const TAIL_LINES = 20;
 /** The tags whose meaning is "whatever it is today", which is what the matrix means to check. */
@@ -127,6 +126,7 @@ type Holds = (
   bundle: DeploymentBundle,
   dependencies: Dependencies,
   out: string,
+  bundler?: FixtureCoverage['bundler'],
 ) => string[] | Promise<string[]>;
 
 interface Fixture extends FixtureCoverage {
@@ -268,6 +268,14 @@ async function workflowHolds(
 
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */
 const HOLDS: Readonly<Record<FixtureName, Holds>> = {
+  'next-webpack': webpackHolds,
+  'next-go-proxy': conditionalGoProxyHolds,
+  'next-go-proxy-path': pathGoProxyHolds,
+  'next-go-routes': goRoutesHold,
+  'next-rust-routes': rustRoutesHold,
+  'next-rust-routes-single': singleRustRoutesHold,
+  'next-rust-routes-webpack': rustRoutesHold,
+  'next-go-routes-single': singleGoRoutesHold,
   'next-websocket': websocketHolds,
   'next-edge-instrumentation-baseline': instrumentationHolds,
   'next-edge-instrumentation': instrumentationHolds,
@@ -321,20 +329,6 @@ interface Outcome {
   readonly fixture: string;
   readonly version: string;
   readonly problems: readonly string[];
-}
-
-async function run(
-  command: string,
-  args: readonly string[],
-  cwd: string,
-  env: Readonly<Record<string, string>> = {},
-): Promise<void> {
-  await execFileAsync(command, [...args], {
-    cwd,
-    timeout: BUILD_TIMEOUT_MS,
-    maxBuffer: OUTPUT_LIMIT,
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1', ...env },
-  });
 }
 
 /** What a failed `execFile` rejected with: an `Error`, with the child's two streams hung off it. */
@@ -441,7 +435,11 @@ async function checkOutput(fixture: Fixture, app: string): Promise<string[]> {
     const first = parsed.error.issues[0];
     return [`bundle.json does not parse: ${first?.path.join('.') ?? ''} ${first?.message ?? ''}`];
   }
-  const dependencies = (await readJson(path.join(out, 'dependencies.json'))) as Dependencies;
+  // Split builds also write the placement plan beside the per-Function patch reports.
+  const report = (await readJson(path.join(out, 'dependencies.json'))) as Dependencies;
+  const dependencies = Object.fromEntries(
+    Object.entries(report).filter(([name]) => name !== 'plan'),
+  );
   const { applied, inChunks } = patchesApplied(dependencies, fixture.buildDirectory);
   const problems = [
     ...fixture.expected.flatMap((patch) => firedOnce(patch, applied, 'applied to nothing')),
@@ -452,7 +450,7 @@ async function checkOutput(fixture: Fixture, app: string): Promise<string[]> {
       firedOnce(patch, inChunks, 'rewrote nothing this build wrote'),
     ),
   ];
-  return [...problems, ...(await fixture.holds(parsed.data, dependencies, out))];
+  return [...problems, ...(await fixture.holds(parsed.data, dependencies, out, fixture.bundler))];
 }
 
 /**
@@ -486,6 +484,9 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     if (fixture.removeOwnInstrumentation === true) {
       await rm(path.join(app, 'instrumentation.js'));
     }
+    if (fixture.goProxyFile !== undefined) {
+      await cp(path.join(app, fixture.goProxyFile), path.join(app, 'proxy.go'));
+    }
     const manifestPath = path.join(app, MANIFEST);
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
       dependencies: Record<string, string>;
@@ -503,6 +504,9 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
       );
     }
     await run(process.execPath, [await npmCli(), 'install', '--no-audit', '--no-fund'], installDir);
+    // The Go Proxy fixtures import the SDK as 16.5.1 names it, and still build with the releases
+    // before it, which name it `next/go`.
+    await importInstalledGoSdk(app, installDir);
     if (fixture.name === 'next-websocket') {
       // Exercise the SDK's built package through its actual exports, without publishing it.
       const sdk = path.join(app, 'node_modules', '@stayingupwind', 'sdk');
@@ -520,11 +524,23 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
     // Next.js's own entry under this Node, rather than the launcher npm wrote into `.bin`: that
     // one is a shell script on Unix and a `.cmd` on Windows, and `execFile` runs neither without
     // a shell. The file below is the same JavaScript both of them end up running.
-    await run(process.execPath, [nextBin(installDir), 'build'], app, {
-      NEXT_ADAPTER_PATH:
-        fixture.adapterFile === undefined ? ADAPTER : path.join(app, fixture.adapterFile),
-      ...(fixture.adapterFile !== undefined && { UPWIND_MATRIX_ADAPTER: ADAPTER }),
+    const buildArgs = [nextBin(installDir), 'build'];
+    if (fixture.bundler === 'webpack') buildArgs.push('--webpack');
+    await run(process.execPath, buildArgs, app, {
+      env: {
+        NEXT_ADAPTER_PATH:
+          fixture.adapterFile === undefined ? ADAPTER : path.join(app, fixture.adapterFile),
+        ...(fixture.adapterFile !== undefined && { UPWIND_MATRIX_ADAPTER: ADAPTER }),
+      },
     });
+    // These releases are known to carry the replaceable bootstrap. An unknown upstream
+    // implementation stays intact until the adapter has checked its browser requirements.
+    if (
+      fixture.name === 'next-minimal' &&
+      ['16.2.0', '16.4.6', '16.5.0', '16.5.1', '16.5.2', '16.5.3'].includes(version)
+    ) {
+      await run(process.execPath, ['check-browser-polyfills.mjs'], app);
+    }
     return { fixture: fixture.name, version, problems: await checkOutput(fixture, app) };
   } catch (error) {
     return { fixture: fixture.name, version, problems: explain(error) };

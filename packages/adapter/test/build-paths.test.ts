@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { appEntrySource } from '../src/app-entry.ts';
-import { assertBuildPaths, buildPaths } from '../src/build-paths.ts';
+import { assertBuildPaths, buildPaths, refusePublicDistDir } from '../src/build-paths.ts';
 import { edgeEntrySource, type EdgeEntry } from '../src/edge.ts';
 import { collectManifests } from '../src/manifests.ts';
 import { turbopackRootPatch } from '../src/patches/turbopack-root.ts';
@@ -105,6 +105,51 @@ describe('build output paths in the Function', () => {
     }).toThrow('ancestor');
   });
 
+  /** Every file there is served, so the build's own would be, its keys among them. */
+  it.each([
+    'public',
+    './public',
+    'public/../public',
+    'public/build',
+    'public/nested/.next',
+    path.join('..', 'web', 'public', 'build'),
+  ])('refuses an output in the served public/: %s', async (relative) => {
+    const output = path.resolve(project, relative);
+
+    expect(() => {
+      refusePublicDistDir(project, relative);
+    }).toThrow('distDir must not be public/ or inside it');
+
+    await mkdir(output, { recursive: true });
+
+    expect(() => {
+      assertBuildPaths(project, output, path.join(project, '.arkor'));
+    }).toThrow('distDir must not be public/ or inside it');
+  });
+
+  it('refuses an output a link leads into public/, whichever of the two is the link', async () => {
+    const shared = path.join(root, 'shared');
+    await mkdir(path.join(shared, 'build'), { recursive: true });
+    await symlink(shared, path.join(project, 'public'), 'dir');
+    await symlink(path.join(project, 'public'), path.join(project, 'alias'), 'dir');
+
+    expect(() => {
+      refusePublicDistDir(project, '../../shared/build');
+    }).toThrow('distDir must not be public/');
+    expect(() => {
+      refusePublicDistDir(project, 'alias/not-built-yet');
+    }).toThrow('distDir must not be public/');
+  });
+
+  it.each(['.next', 'publicity', 'static/build', '../public', '../../dist/apps/web/.next'])(
+    'takes an output that is served nothing from: %s',
+    (relative) => {
+      expect(() => {
+        refusePublicDistDir(project, relative);
+      }).not.toThrow();
+    },
+  );
+
   it('collects external root and route manifests under the same VFS mount', async () => {
     await writeFile(path.join(dist, 'BUILD_ID'), 'the-build');
     await writeFile(path.join(dist, 'routes-manifest.json'), '{}');
@@ -112,7 +157,7 @@ describe('build output paths in the Function', () => {
       path.join(dist, 'server', 'app', 'page_client-reference-manifest.js'),
       'globalThis.__RSC_MANIFEST = {"page": {}};',
     );
-    const modules = await collectManifests(project, dist, 'deployment');
+    const modules = await collectManifests(project, dist, 'deployment', 'compileFunction');
 
     expect(
       modules.map((module) => module.name).toSorted((a, b) => a.localeCompare(b)),
@@ -158,7 +203,9 @@ describe('build output paths in the Function', () => {
 
     await symlink(secret, path.join(dist, 'server', 'app', 'page_client-reference-manifest.js'));
 
-    await expect(collectManifests(project, dist, 'deployment')).rejects.toThrow('symlink');
+    await expect(collectManifests(project, dist, 'deployment', 'compileFunction')).rejects.toThrow(
+      'symlink',
+    );
   });
 
   it('uses the same names when shipping and fetching inline edge assets', async () => {

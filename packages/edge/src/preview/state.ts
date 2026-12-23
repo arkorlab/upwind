@@ -35,6 +35,7 @@ export interface PreviewState {
   readonly cspReportingPath?: string | undefined;
   /** The project keeps its pages in each data center's Cache API beside KV; see `EdgeContext`. */
   readonly cacheApi: boolean;
+  readonly cacheApiRetention?: 'extended' | undefined;
   /** What the project serves is for the visitor it was let through to alone; see `EdgeContext`. */
   readonly privateDelivery: boolean;
   readonly manifestId: string;
@@ -139,6 +140,7 @@ export function manifestStateFromPointer(
     cspReportingPath: pointer.app === undefined ? undefined : input.cspReportingPath,
     // Only `false` is written; a pointer that says nothing is a project that has not turned it off.
     cacheApi: pointer.cacheApi !== false,
+    cacheApiRetention: pointer.cacheApiRetention,
     privateDelivery,
     originHost: pointer.originHost,
     validated: false,

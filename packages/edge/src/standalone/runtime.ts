@@ -77,5 +77,6 @@ export function standaloneRuntime(
     blobWorker: overrides.blobWorker ?? blobReader(env.BLOBS),
     reports: overrides.reports,
     tracing: overrides.tracing,
+    traceDocumentRecord: overrides.traceDocumentRecord,
   };
 }

@@ -139,6 +139,34 @@ describe('buildProjectManifest', () => {
     await expect(computeManifestId(listed)).resolves.not.toBe(await computeManifestId(plain));
   });
 
+  /**
+   * Whether the build's routes leave the list's agents to the stored document travels as `true`
+   * alone, and a manifest of a build that kept the list's condition keeps its id. A reader that
+   * does not know the field drops it, and passes those agents on as before.
+   */
+  it('carries htmlLimitedBotPrerenders only where the build says so', async () => {
+    const plain = build();
+    const input = {
+      projectId: 'site1',
+      runId: 'run1',
+      generatedAt: OBSERVED_AT,
+      originHost: 'example.com',
+      deployment: { assetSetHash: 'h', observedAt: OBSERVED_AT },
+      routes: [ENTRY],
+      app: APP,
+    };
+    const flagged = buildProjectManifest({ ...input, htmlLimitedBotPrerenders: true });
+    const unflagged = buildProjectManifest({ ...input, htmlLimitedBotPrerenders: false });
+    const parsed = parseProjectManifest(serializeManifest(flagged));
+
+    expect(parsed).toStrictEqual(flagged);
+    expect(parsed.htmlLimitedBotPrerenders).toBe(true);
+    expect(unflagged).not.toHaveProperty('htmlLimitedBotPrerenders');
+    expect(serializeManifest(plain)).not.toContain('htmlLimitedBotPrerenders');
+    await expect(computeManifestId(unflagged)).resolves.toBe(await computeManifestId(plain));
+    await expect(computeManifestId(flagged)).resolves.not.toBe(await computeManifestId(plain));
+  });
+
   it('round-trips through serialisation with a stable id', async () => {
     const manifest = build();
     const parsed = parseProjectManifest(serializeManifest(manifest));

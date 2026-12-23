@@ -36,6 +36,7 @@ const ENTRIES = [
   'ai',
   'service',
   'logs',
+  'errors',
   'workflow',
   'websocket',
 ] as const;

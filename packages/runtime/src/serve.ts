@@ -5,7 +5,11 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsValue,
 } from '@stayingupwind/core/paas';
-import { anyConditionHolds, NULL_BODY_STATUSES } from '@stayingupwind/core/request';
+import {
+  anyBypassHolds,
+  NULL_BODY_STATUSES,
+  PLATFORM_HEADER_PREFIX,
+} from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import type { NodeHandler } from './app-module.ts';
@@ -16,7 +20,7 @@ import { isDraftRequest } from './draft.ts';
 import { invokeEdgeHandler } from './edge-invoke.ts';
 import type { Entry, EntryTables } from './entries.ts';
 import { NEVER_STORED, render404 } from './error-pages.ts';
-import { stripPlatformHeaders } from './incoming.ts';
+import { isRscRequest, namedByList, stripPlatformHeaders } from './incoming.ts';
 import { keptItsLength } from './kept-length.ts';
 import { type FailureAnswer, invokeNodeHandler, type Run } from './node-bridge.ts';
 import { withHeadersChanged } from './reframe.ts';
@@ -76,6 +80,18 @@ export interface RoutedInput extends HandleInput {
   readonly initURL: string;
   /** The context every render of the request runs in: its clock and its platform hooks. */
   readonly run: Run;
+  /**
+   * The request was held for its scope's latest invalidation as it came in, and this isolate's view
+   * of the tags is behind that still (`catchUpWithScope`): nothing holds it for the tags again.
+   */
+  readonly tagsLate?: boolean | undefined;
+  /**
+   * Whether the request's scope — the deployment's own — has had a tag of it invalidated since the
+   * deployment went up, as the request said or its host did as it came in (`catchUpWithScope`):
+   * `undefined` where neither said where the scope stands. Read where the build's output would
+   * answer for a record that came late (`serveFromGeneration`).
+   */
+  readonly scopeInvalidated?: boolean | undefined;
   /** Parameters whose catch-all segment boundaries cannot be represented by a prefixed query. */
   readonly parameters?: RenderParameters | undefined;
   /**
@@ -86,6 +102,19 @@ export interface RoutedInput extends HandleInput {
    * a rewrite leads to — whose own regeneration no one has begun.
    */
   readonly regenerated?: RouteEntryDescriptor | undefined;
+  /**
+   * Whether that regeneration failed — its render threw or answered a server error, or it was turned
+   * away and the visitor's own render of the entry failed as well — of a generation the entry had:
+   * the usual path answers from that generation, kept, rather than render it a third time
+   * (`serveFromGeneration`).
+   */
+  readonly regenerationFailed?: true | undefined;
+  /**
+   * Whether the edge withheld the document it would have served the request
+   * (`METADATA_WITHHELD_HEADER`), read off the request as the edge handed it on, before routing
+   * leaves the edge's headers out of it (`noteWithheld`).
+   */
+  readonly metadataWithheld?: true | undefined;
   /**
    * Whether a middleware ran for the request. The edge answers a build-owned file or record no
    * longer as everyone's when one did — it may have read the request's cookies — and a host that
@@ -107,6 +136,10 @@ export interface RoutedInput extends HandleInput {
    * headers by.
    */
   readonly askedHeaders?: Headers | undefined;
+  /** Whether routing replaced the request body with the handler's side of a middleware split. */
+  readonly bodySplit?: boolean | undefined;
+  /** The original length of a Python upload handed over by the Function that routed it. */
+  readonly handedOffBodyLength?: number | undefined;
   /**
    * The status a rewrite named, which the answer is given after it is made (`withRewriteStatus`).
    * The edge judges a file's validators and ranges under it (`underRewriteStatus`), and so does a
@@ -149,17 +182,37 @@ export function baseRequestMeta(input: RoutedInput): Record<string, unknown> {
   };
 }
 
-/** A valid draft or a matching build condition must be rendered for the request. */
+/**
+ * A valid draft or a matching build condition must be rendered for the request.
+ *
+ * The condition `next build` writes from `htmlLimitedBots` is judged as the list is, in any case
+ * (`anyBypassHolds`). It is not asked of a payload, which a client's router reads, and no reader of
+ * HTML alone. The condition decides as it is written, by case, of an agent the list is not run on,
+ * and of a page the build finished: the metadata is in that document whoever is sent it, so a bot
+ * the condition misses there is not worth a render.
+ */
 export function bypassesPrerender(
   store: Store,
   request: Request,
   prerender?: Prerender,
   url = request.url,
 ): boolean {
-  return (
-    isDraftRequest(store, request) ||
-    anyConditionHolds(prerender?.bypassFor ?? [], new URL(url, request.url), request.headers)
-  );
+  if (isDraftRequest(store, request)) {
+    return true;
+  }
+  if (prerender?.bypassFor === undefined) {
+    return false;
+  }
+  const finished = prerender.body !== undefined && prerender.postponed === undefined;
+  return anyBypassHolds(prerender.bypassFor, new URL(url, request.url), request.headers, {
+    htmlLimitedBots: store.manifest.config.htmlLimitedBots,
+    names: (list) => {
+      if (isRscRequest(request)) {
+        return false;
+      }
+      return finished ? undefined : namedByList(request, list);
+    },
+  });
 }
 
 /** How a Node.js render is answered beside what it sends (`InvokeInput`). */
@@ -266,6 +319,11 @@ export function answeredAtMiss(response: Response): Response {
   return response.headers.has(NEXT_CACHE_HEADER) ? response : withCacheState(response, 'MISS');
 }
 
+/**
+ * Another origin's answer to a rewrite that leads there, as the origin gave it but for the headers
+ * under the prefix the platform keeps for its own (`PLATFORM_HEADER_PREFIX`): the runtime says what
+ * it has to say to the edge, and to itself, on the answer, and none of it is another origin's word.
+ */
 export async function externalRewrite(request: Request, target: URL): Promise<Response> {
   const headers = stripPlatformHeaders(request.headers);
   headers.delete('host');
@@ -284,7 +342,15 @@ export async function externalRewrite(request: Request, target: URL): Promise<Re
     // top-level catch reporting this app's own 500.
     return new Response('rewrite target unavailable', { status: HTTP_BAD_GATEWAY });
   }
-  return new Response(response.body, response);
+  const answer = new Response(response.body, response);
+  // The names chosen first: deleting from the iterator's own Headers would skip entries.
+  const platform = [...answer.headers.keys()].filter((name) =>
+    name.startsWith(PLATFORM_HEADER_PREFIX),
+  );
+  for (const name of platform) {
+    answer.headers.delete(name);
+  }
+  return answer;
 }
 
 /** A plain 404, for a request that names nothing the deployment has. */

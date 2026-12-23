@@ -14,6 +14,20 @@ function propertyName(node: Extract<Node, { type: 'MemberExpression' }>): string
   return node.property.type === 'Identifier' ? node.property.name : undefined;
 }
 
+/**
+ * Check every possible source of a loader before resolving bindings. Keep imports, aliases,
+ * destructuring and unresolved keys. A read of a known property other than dlopen, usually
+ * `process.env`, cannot lead to a loader through `memberOrigin`.
+ */
+export function mayUseProcessLoader(node: Node): boolean {
+  if (node.type === 'ImportDeclaration') return processModule(stringOf(node.source));
+  if (node.type === 'CallExpression') return processModule(required(node));
+  if (node.type === 'VariableDeclarator') return identifier(node.init ?? undefined, 'process');
+  if (node.type !== 'MemberExpression' || !identifier(node.object, 'process')) return false;
+  const name = propertyName(node);
+  return name === undefined || name === 'dlopen';
+}
+
 function destructuredKey(node: Extract<Node, { type: 'Property' }>): string | undefined {
   if (node.computed) return stringOf(node.key);
   return node.key.type === 'Identifier' ? node.key.name : stringOf(node.key);

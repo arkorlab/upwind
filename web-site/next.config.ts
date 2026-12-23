@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 import type { NextConfig } from 'next';
 
@@ -31,11 +32,64 @@ const vercel = process.env['VERCEL'];
 const onVercel = vercel !== undefined && vercel !== '';
 const namedAdapter = process.env['NEXT_ADAPTER_PATH'];
 const environmentNamesAdapter = namedAdapter !== undefined && namedAdapter !== '';
+const installedAdapter = createRequire(import.meta.url).resolve('@stayingupwind/adapter');
+
+// The CLI names the project's own adapter and supplies a cache host. For that pairing only,
+// let the site choose the size range of prerenders the host can serve from bundle storage.
+const cliWithStorage =
+  process.env['UPWIND_BUILD_SPLIT_ROUTING'] === '1' &&
+  namedAdapter === installedAdapter &&
+  Boolean(process.env['UPWIND_CACHE_HOST_MODULE']) &&
+  !process.env['UPWIND_UNSHIPPED_PRERENDER_BODIES'];
+
+/**
+ * The documentation is Markdown under `src/content/docs/`, compiled when it is imported: a page is a
+ * module like any other, so `next dev` recompiles one the moment it is saved, and a build carries the
+ * compiled page rather than a Markdown parser or a highlighter (`scripts/docs/`).
+ */
+const DOCS_LOADER = {
+  loader: fileURLToPath(new URL('scripts/docs/loader.cjs', import.meta.url)),
+  options: {
+    siteUrl: 'https://www.stayingupwind.com',
+    contentDir: fileURLToPath(new URL('src/content/docs', import.meta.url)),
+    repositoryPath: 'web-site/src/content/docs',
+  },
+};
 
 const config: NextConfig = {
-  ...(onVercel || environmentNamesAdapter
-    ? {}
-    : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+  ...(!onVercel && cliWithStorage
+    ? { adapterPath: fileURLToPath(new URL('scripts/site-adapter.mjs', import.meta.url)) }
+    : onVercel || environmentNamesAdapter
+      ? {}
+      : { adapterPath: installedAdapter }),
+  turbopack: {
+    rules: {
+      // A RegExp, which matches part of the path: Turbopack's project root can be the workspace's,
+      // and a glob is matched against the whole path from there.
+      '*.md': {
+        condition: { path: /(?:^|\/)src\/content\/docs\// },
+        loaders: [DOCS_LOADER],
+        as: '*.js',
+      },
+    },
+  },
+  /*
+   * PostHog's paths end in a slash (`/e/`, `/flags/`), and Next.js would answer each of them at
+   * `/wind/…/` with a redirect to the path without it — one more round trip for every event the
+   * analytics relay forwards (`app/wind/[...path]/route.ts`; PostHog, "Next.js rewrites reverse
+   * proxy"). Pages keep that redirect: the proxy makes it for every path it matches
+   * (`middleware.ts`, `withoutTrailingSlash`).
+   */
+  skipTrailingSlashRedirect: true,
+  webpack(webpackConfig: { module: { rules: unknown[] } }) {
+    webpackConfig.module.rules.push({
+      test: /\.md$/u,
+      include: DOCS_LOADER.options.contentDir,
+      use: [DOCS_LOADER],
+      type: 'javascript/auto',
+    });
+    return webpackConfig;
+  },
   experimental: {
     /*
      * The root layout of this site is `app/[locale]/layout.tsx`, because English is served on the

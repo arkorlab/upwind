@@ -5,12 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { publicPagesCorpus, sha256 } from './native-pages-handler-profile/format.mts';
-import {
-  IMAGE,
-  IMAGE_ID,
-  NEXT_SOURCE,
-  PACKAGE_MANAGER,
-} from './native-pages-handler-profile/inputs.mts';
+import { IMAGE, IMAGE_ID, PACKAGE_MANAGER } from './native-pages-handler-profile/inputs.mts';
 import {
   pagesHandlerProfileInputs,
   type PagesHandlerProfileInputs,
@@ -89,7 +84,7 @@ async function prepare(
     'Installed public Next version changed',
   );
   const originalHandler = await readFile(path.join(project, NEXT_HANDLER));
-  assert.equal(sha256(originalHandler), NEXT_SOURCE, 'Published getHandler source changed');
+  assert.equal(sha256(originalHandler), profile.next.source, 'Published getHandler source changed');
   return { environment, project };
 }
 
@@ -207,7 +202,7 @@ async function produce(temporary: string, profile: PagesHandlerProfileInputs): P
           fixture,
           image: IMAGE_ID.slice('sha256:'.length),
           lock: profile.files.find((file) => file.target === 'pnpm-lock.yaml')?.sha256,
-          next: NEXT_SOURCE,
+          next: profile.next.source,
           packageManager: sha256(PACKAGE_MANAGER),
           swc: sha256(profile.next.swc),
         },

@@ -1,5 +1,6 @@
 import { buildProjectManifest, type ProjectManifest } from '@stayingupwind/core/manifest';
 import { wantsBlockingMetadata } from '@stayingupwind/core/request';
+import { HTML_LIMITED_BOT_UA_RE_STRING as BEFORE_16_5 } from 'next-16-4-5/dist/shared/lib/router/utils/is-bot.js';
 import { shouldServeStreamingMetadata } from 'next/dist/server/lib/streaming-metadata.js';
 import { HTML_LIMITED_BOT_UA_RE_STRING } from 'next/dist/shared/lib/router/utils/is-bot.js';
 import { describe, expect, it } from 'vitest';
@@ -51,13 +52,25 @@ const USER_AGENTS = [
   '\u{17F}-Google',
 ];
 
+/** Agents longer than the edge runs a compiled list against (`MAX_TESTED_USER_AGENT_LENGTH`). */
+const LONG_USER_AGENTS = [
+  `Mozilla/5.0 ${'x'.repeat(600)}`,
+  `Mozilla/5.0 ${'x'.repeat(600)} AdsBot-Google`,
+  `Mozilla/5.0 ${'x'.repeat(600)} (compatible; Google-InspectionTool/1.0)`,
+  `Mozilla/5.0 ${'x'.repeat(600)} Twitterbot/1.0`,
+];
+
 describe('who the edge serves no shell to', () => {
-  /** Read as the edge reads Next.js's own list, at any length: a long agent is judged, not passed. */
-  it.each([undefined, HTML_LIMITED_BOT_UA_RE_STRING])(
+  /**
+   * Read as the edge reads Next.js's own list, at any length: a long agent is judged, not passed.
+   * The list as the installed Next.js spells it, and as 16.2 to 16.4 spell it, with a `+` after
+   * each of its Google patterns: a build records the one its version spells.
+   */
+  it.each([undefined, HTML_LIMITED_BOT_UA_RE_STRING, BEFORE_16_5])(
     'is who Next.js sends blocking metadata to under its own list (%s)',
     (pattern) => {
       const manifest = manifestUnder(pattern);
-      const agents = [...USER_AGENTS, `Mozilla/5.0 ${'x'.repeat(600)}`];
+      const agents = [...USER_AGENTS, ...LONG_USER_AGENTS];
 
       for (const userAgent of agents) {
         expect([userAgent, wantsBlockingMetadata(userAgent, manifest)]).toStrictEqual([

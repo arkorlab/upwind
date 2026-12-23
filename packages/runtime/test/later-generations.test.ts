@@ -1329,7 +1329,11 @@ describe('a value the host keeps later than the one read', () => {
   it('answers a write handed over behind one still out while the first was judged', async () => {
     const stale: DataRead = { ...LATER_VALUE, dependencyRevision: 4 };
     const runtime = hostedBy(runtimeFor(answering), {
-      getNewerData: (_request, than) => Promise.resolve(than < 4 ? stale : LATER_VALUE),
+      // Further off than the data center, which holds none.
+      getNewerData: (_request, than, reach) => {
+        const later = than < 4 ? stale : LATER_VALUE;
+        return Promise.resolve(reach === undefined ? later : undefined);
+      },
       setData: () => {
         return new Promise(() => {
           // The first write never lands while the test looks, and the second waits for it.

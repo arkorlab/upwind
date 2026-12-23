@@ -130,9 +130,13 @@ export function serveMemberWithoutShell(
   // The class's own conditions, and the crawlers Next.js renders a page whole for, of the agent the
   // request reaches the route with: the classification asked the list of the one it came with, and
   // a member's conditions leave that out (`MemberRoute`), but a middleware may change the agent.
+  // Where the build leaves those crawlers to the stored document (`htmlLimitedBotPrerenders`), the
+  // list is asked only once the member's record is in hand, and only of one that went out without
+  // its metadata (`delegateDeferredMetadata`).
   if (
     bypassed(input, named, left, middleware) ||
-    wantsBlockingMetadata(left.headers.get(USER_AGENT_HEADER), manifest)
+    (manifest.htmlLimitedBotPrerenders !== true &&
+      wantsBlockingMetadata(left.headers.get(USER_AGENT_HEADER), manifest))
   ) {
     return input.passthrough('bypass-for', middleware, named.pathname);
   }
@@ -160,7 +164,14 @@ async function serveOwnRecord(
   // the route's parameters (Next.js 16.4): every member that shares them is served the one record,
   // resumed for its own pathname.
   const keyed = memberEntryPathname(member.members, pathname);
-  const read = startMemberRead(edge, settings, { scopeId, route, kind, pathname: keyed });
+  const mainDocument =
+    edge.runtime.traceDocumentRecord !== undefined && input.classification.kind !== RSC_PAYLOAD;
+  const read = startMemberRead(
+    edge,
+    settings,
+    { scopeId, route, kind, pathname: keyed },
+    mainDocument,
+  );
   const loaded = read.held ?? (await read.pending);
   if (loaded === undefined) {
     return unserved();

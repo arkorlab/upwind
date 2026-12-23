@@ -14,7 +14,9 @@ const ERROR_PAGES: ReadonlySet<string> = new Set([
  * A completed Node App page's document or whole Flight payload. These are the only page bodies
  * a Function may leave to a host blob reader: every other representation still needs its bytes
  * locally, including the state and initial shell of a render that has something left to do.
- * Classification belongs to the group's document; Next.js does not classify its Flight twin.
+ * Classification is read off the group's document, which Next.js classifies from 16.3 on. Its
+ * Flight twin is classified only from 16.5 on (`getRscPrerenderClassification`), and is read here
+ * as it was before: by the document it travels with.
  */
 export function completeAppPageBody(input: {
   readonly prerender: Prerender;

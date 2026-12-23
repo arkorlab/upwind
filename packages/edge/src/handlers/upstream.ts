@@ -1,5 +1,20 @@
-import { type AppRuntime, functionFor, type ProjectManifest } from '@stayingupwind/core/manifest';
-import { PatternBudgetExceededError } from '@stayingupwind/core/request';
+import {
+  type AppRuntime,
+  functionFor,
+  isReserved,
+  type ProjectManifest,
+  rootRewriteEntry,
+} from '@stayingupwind/core/manifest';
+import {
+  acceptsHtml,
+  NEXT_ACTION_HEADER,
+  NEXT_ROUTER_PREFETCH_HEADER,
+  NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+  RSC_CACHE_BUSTING_QUERY,
+  RSC_HEADER,
+  PatternBudgetExceededError,
+  PREFETCH_HINT_HEADERS,
+} from '@stayingupwind/core/request';
 
 import { withScopeRevision } from '../cache/scope-signal.ts';
 import type { DispatchApp, EdgeRuntime } from '../edge-runtime.ts';
@@ -17,6 +32,25 @@ export {
   type Dispatched,
 } from './app-dispatch.ts';
 
+const FETCH_DEST_HEADER = 'sec-fetch-dest';
+
+/** A router-marked navigation still belongs to the application. Only its placement is predicted. */
+function rootNavigation(reason: string | undefined, headers: Headers, url: URL): boolean {
+  if (reason === FETCH_DEST_HEADER) {
+    return !headers.has(FETCH_DEST_HEADER) && !headers.has('sec-fetch-mode');
+  }
+  return (
+    reason === 'router-header' &&
+    headers.get(FETCH_DEST_HEADER) === 'document' &&
+    headers.get('sec-fetch-mode') === 'navigate' &&
+    headers.get(RSC_HEADER) !== '1' &&
+    !headers.has(NEXT_ACTION_HEADER) &&
+    !headers.has(NEXT_ROUTER_PREFETCH_HEADER) &&
+    !headers.has(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER) &&
+    !url.searchParams.has(RSC_CACHE_BUSTING_QUERY)
+  );
+}
+
 /**
  * Which app Worker a request goes to, for a deployment whose build split its routes across several:
  * the one the manifest's tables place the route in, read the way Next.js routes it (`functionFor`)
@@ -28,12 +62,31 @@ export function functionOfRequest(
   app: AppRuntime | undefined,
   manifest: ProjectManifest | undefined,
   request: Request,
+  reason?: string,
 ): string | undefined {
   if (manifest === undefined || app?.functions === undefined) {
     return undefined;
   }
   try {
-    return functionFor(manifest, new URL(request.url), request.headers);
+    const url = new URL(request.url);
+    const owner = functionFor(manifest, url, request.headers, request.method);
+    // The selected Worker runs middleware on the original request, including locale redirects.
+    if (
+      owner !== undefined ||
+      manifest.rootRewriteHint === undefined ||
+      url.pathname !== '/' ||
+      request.method !== 'GET'
+    )
+      return owner;
+    const { headers } = request;
+    if (
+      !rootNavigation(reason, headers, url) ||
+      PREFETCH_HINT_HEADERS.some((name) => headers.has(name)) ||
+      !acceptsHtml(headers.get('accept')) ||
+      isReserved(manifest, url, headers, false)
+    )
+      return undefined;
+    return rootRewriteEntry(manifest)?.function;
   } catch (error) {
     // A pattern of the application's the edge does not run against this request
     // (`budgetPatterns`): the tables cannot say, and the first Worker hands it to the right one.

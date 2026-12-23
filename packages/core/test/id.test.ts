@@ -28,7 +28,7 @@ describe('payloadFromUuid', () => {
     expect(payload ?? 0n).toBeLessThan(2n ** BigInt(ID_PAYLOAD_BITS));
   });
 
-  it('ignores the version and variant bits, which carry no entropy', () => {
+  it('ignores the variant bits, which carry no entropy', () => {
     const other = payloadFromUuid('0a1b2c3d-4e5f-4a7b-9c9d-0e1f2a3b4c5d');
 
     expect(payloadFromUuid(UUID_V4)).not.toBe(other);
@@ -38,6 +38,10 @@ describe('payloadFromUuid', () => {
   it('rejects malformed or non-v4 input', () => {
     expect(payloadFromUuid('not-a-uuid')).toBeUndefined();
     expect(payloadFromUuid('0a1b2c3d-4e5f-4a7b-cc9d-0e1f2a3b4c5d')).toBeUndefined();
+    expect(payloadFromUuid('0a1b2c3d-4e5f-1a7b-8c9d-0e1f2a3b4c5d')).toBeUndefined();
+    expect(payloadFromUuid('0a1b2c3d-4e5f-3a7b-8c9d-0e1f2a3b4c5d')).toBeUndefined();
+    expect(payloadFromUuid('0a1b2c3d-4e5f-5a7b-8c9d-0e1f2a3b4c5d')).toBeUndefined();
+    expect(payloadFromUuid('0a1b2c3d-4e5f-7a7b-8c9d-0e1f2a3b4c5d')).toBeUndefined();
     expect(payloadFromUuid('')).toBeUndefined();
   });
 });

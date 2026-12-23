@@ -64,7 +64,7 @@ export default function Image(): ImageResponse {
       }}
     >
       <div style={{ display: 'flex', fontFamily: MONO, fontSize: 40, letterSpacing: '-0.02em' }}>
-        upwind
+        Upwind
       </div>
       <div style={{ display: 'flex', fontSize: 68, lineHeight: 1.15, letterSpacing: '-0.03em' }}>
         {en.hero.tagline}

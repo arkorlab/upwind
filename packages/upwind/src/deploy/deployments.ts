@@ -1,9 +1,11 @@
+import { recordStage } from '../diagnostics.ts';
+import { setJson } from '../output.ts';
 import { resolveAccount } from './account.ts';
 import type { DeploymentsOptions } from './args.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
 import { readDeploySettings } from './config.ts';
-import type { CloudflareCredentials } from './credentials.ts';
+import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
 import {
   cacheKeyMadeAt,
   type DeploymentRecord,
@@ -81,15 +83,20 @@ export async function runDeployments(
   io: DeploymentsIo = {},
 ): Promise<number> {
   if (credentials === undefined) {
+    recordStage('no-credentials');
     console.error(
-      'upwind: deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set',
+      `upwind: deployments reads the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and ${NO_CREDENTIALS}; set the token in the environment or log in, as for \`upwind deploy\``,
     );
     return 1;
   }
   const settings = await readDeploySettings(options.projectDir);
   const names = projectNames(settings.project);
+  setJson({ project: names.project, deployments: [] });
   const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
-  const scope = { client, accountId: await resolveAccount(client, credentials.accountId) };
+  const scope = {
+    client,
+    accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
+  };
   const history = await readHistory(scope, names);
   if (history.deployments.length === 0) {
     console.log(`upwind: ${names.project} has no deployments on the account`);
@@ -99,8 +106,18 @@ export async function runDeployments(
     `upwind: ${names.project}, ${String(history.deployments.length)} deployments on ${names.edge}`,
   );
   const listing = { scope, names, history, keyMadeAt: await cacheKeyMadeAt(scope, names) };
+  const listed: Record<string, string | number | null>[] = [];
   for (const record of history.deployments) {
-    console.log(lineOf(record, await statusOf(listing, record)));
+    const status = await statusOf(listing, record);
+    console.log(lineOf(record, status));
+    listed.push({
+      deploymentId: record.deploymentId,
+      status,
+      versionId: record.versionId,
+      number: record.number ?? null,
+      message: record.message ?? null,
+    });
   }
+  setJson({ deployments: listed });
   return 0;
 }

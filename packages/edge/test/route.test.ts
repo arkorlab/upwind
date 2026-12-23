@@ -10,7 +10,7 @@ import type { EdgeHost } from '../src/edge-host.ts';
 import { observationOf } from '../src/handlers/passthrough-observer.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import type { EdgeMetric } from '../src/observability/metrics.ts';
-import type { IncomingRequest } from '../src/request-context.ts';
+import { type IncomingRequest, passthroughReasonOf } from '../src/request-context.ts';
 import {
   type CopyRequestBody,
   type ObservePassthrough,
@@ -595,14 +595,36 @@ describe('the routing a host composes', () => {
   });
 
   /** And of a header it turns a request away for, which Next.js would never be handed either. */
-  it('serves a page to a visitor whose internal-looking header the host keeps as its own', async () => {
+  it('serves a page to a visitor whose internal header the host keeps as its own', async () => {
     const { response } = await routed(
-      navigation('/', { headers: { 'x-prerender-token': 'host-secret' } }),
+      navigation('/', { headers: { 'x-prerender-revalidate': 'host-secret' } }),
       {},
-      { host: hostKeeping({ cookies: [], headers: ['X-Prerender-Token'] }) },
+      { host: hostKeeping({ cookies: [], headers: ['X-Prerender-Revalidate'] }) },
     );
 
     expect(response.headers.get('x-arkor-edge')).toMatch(/^shell;/u);
+  });
+
+  /**
+   * Only Next.js's own `x-prerender-` headers are internal: one of the application's that begins
+   * the same way is a visitor's like any other, served the page and handed on to the Function that
+   * renders the rest of it. Next.js's own turns the request away, and never reaches the Function.
+   */
+  it.each([
+    { header: 'x-prerender-methods-value', edge: /^shell;/u, handed: 'read' },
+    {
+      header: 'x-prerender-revalidate',
+      edge: /^passthrough;reason=internal-header$/u,
+      handed: null,
+    },
+  ])('answers a visitor with $header', async ({ header, edge, handed }) => {
+    const { response, forwarded } = await routed(
+      navigation('/', { headers: { [header]: 'read' } }),
+      {},
+    );
+
+    expect(response.headers.get('x-arkor-edge')).toMatch(edge);
+    expect(forwarded.map((request) => request.headers.get(header))).toStrictEqual([handed]);
   });
 
   /**
@@ -627,16 +649,17 @@ describe('the routing a host composes', () => {
    * origin the middleware rewrote to (Codex, upwind#179).
    */
   it.each([
-    ['the Function', middlewareNext, 'passthrough;reason=route-not-proved'],
-    ['the middleware', sizedHead, 'passthrough;reason=middleware'],
-    ['the origin the middleware rewrote to', rewriteAway, 'passthrough;reason=external-rewrite'],
-  ])('keeps the length of an answer to HEAD from %s', async (_, middleware, edge) => {
+    ['the Function', middlewareNext, 'route-not-proved'],
+    ['the middleware', sizedHead, 'middleware'],
+    ['the origin the middleware rewrote to', rewriteAway, 'external-rewrite'],
+  ])('keeps the length of an answer to HEAD from %s', async (_, middleware, reason) => {
     const response = await headThroughMiddleware('/api/hello', middleware);
 
     expect({
       status: response.status,
       length: response.headers.get('content-length'),
       edge: response.headers.get('x-arkor-edge'),
-    }).toStrictEqual({ status: 200, length: '12', edge });
+    }).toStrictEqual({ status: 200, length: '12', edge: `passthrough;reason=${reason}` });
+    expect(passthroughReasonOf(response)).toBe(reason);
   });
 });

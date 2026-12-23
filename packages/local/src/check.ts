@@ -88,21 +88,56 @@ export interface CheckResult {
   readonly skipped: readonly CheckFailure[];
 }
 
+/** Which part of the build a check is asking, in the order it asks them. */
+export type CheckPhase = 'rules' | 'routes' | 'files' | 'functions';
+
+/** How far a check has got: the part it is asking, and what it has judged and passed over so far. */
+export interface CheckProgress {
+  readonly phase: CheckPhase;
+  /** Requests asked and judged so far, across every part. */
+  readonly checked: number;
+  readonly failed: number;
+  readonly skipped: number;
+}
+
 /** What a run of verdicts comes to, each under the path it was asked at. */
 class Tally {
+  private readonly progress: ((progress: CheckProgress) => void) | undefined;
   checked = 0;
   readonly failures: CheckFailure[] = [];
   readonly skipped: CheckFailure[] = [];
+  phase: CheckPhase = 'rules';
+
+  constructor(progress: ((progress: CheckProgress) => void) | undefined) {
+    this.progress = progress;
+  }
+
+  /** How far the check has got, told to whoever follows it. */
+  private told(): void {
+    this.progress?.({
+      phase: this.phase,
+      checked: this.checked,
+      failed: this.failures.length,
+      skipped: this.skipped.length,
+    });
+  }
+
+  /** The part asked from now on, told to whoever follows the check. */
+  begin(phase: CheckPhase): void {
+    this.phase = phase;
+    this.told();
+  }
 
   add(asked: string, verdict: Verdict): void {
     if (verdict.kind === 'skipped') {
       this.skipped.push({ path: asked, reason: verdict.reason });
-      return;
+    } else {
+      this.checked += 1;
+      if (verdict.kind === 'failed') {
+        this.failures.push({ path: asked, reason: verdict.reason });
+      }
     }
-    this.checked += 1;
-    if (verdict.kind === 'failed') {
-      this.failures.push({ path: asked, reason: verdict.reason });
-    }
+    this.told();
   }
 }
 
@@ -129,6 +164,11 @@ export interface CheckOptions {
    * ask everything in the original order.
    */
   readonly shard?: CheckShard | undefined;
+  /**
+   * Told which part of the build is being asked, and how many requests have been judged, as the
+   * check goes: for a command that shows its progress. Nothing it does changes what is asked.
+   */
+  readonly progress?: ((progress: CheckProgress) => void) | undefined;
 }
 
 /**
@@ -643,10 +683,14 @@ export async function checkStack(
   const prover = options.proverAgent ?? DEFAULT_PROVER_AGENT;
   const site = siteOf(stack, options.hostname);
   const checked: CheckedStack = { ...stack, site };
-  const tally = new Tally();
+  const tally = new Tally(options.progress);
+  tally.begin('rules');
   await misheldRules(checked, tally);
+  tally.begin('routes');
   await checkRoutes(checked, tally, prover, options.shard);
+  tally.begin('files');
   await checkFiles(checked, tally, prover, options.shard);
+  tally.begin('functions');
   await checkFunctions(checked, tally, prover, options.shard);
   return { checked: tally.checked, failures: tally.failures, skipped: tally.skipped };
 }

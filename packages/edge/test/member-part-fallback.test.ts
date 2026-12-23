@@ -14,7 +14,7 @@ import {
 } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import type { EdgeMetric } from '../src/observability/metrics.ts';
@@ -97,6 +97,7 @@ async function askedForFlight() {
   const manifest: ProjectManifest = { ...site.manifest, cache: { keySchemaVersion: 1, scopeId } };
   const points: EdgeMetric[] = [];
   const dispatched: Request[] = [];
+  const traceDocumentRecord = vi.fn();
   const host = standaloneHost(env);
   const request = new Request<unknown, IncomingRequestCfProperties>(
     `https://site.example${PATHNAME}`,
@@ -111,6 +112,7 @@ async function askedForFlight() {
       ctx,
       runtime: standaloneRuntime(env, {
         memory: createEdgeMemory(() => Date.now()),
+        traceDocumentRecord,
         dispatchApp: (_script, handed) => {
           dispatched.push(handed);
           return Promise.resolve(
@@ -150,13 +152,14 @@ async function askedForFlight() {
   );
   const body = await response.text();
   await waitOnExecutionContext(ctx);
-  return { response, body, points, dispatched };
+  return { response, body, points, dispatched, traceDocumentRecord };
 }
 
 describe("a member's Flight part storage no longer holds", () => {
   it("counts the part's read and the regeneration it asked in the handoff's point", async () => {
-    const { response, body, points, dispatched } = await askedForFlight();
+    const { response, body, points, dispatched, traceDocumentRecord } = await askedForFlight();
 
+    expect(traceDocumentRecord).not.toHaveBeenCalled();
     expect(response.status).toBe(200);
     expect(body).toBe(FLIGHT);
     // The regeneration asked behind the request, and the request handed on.

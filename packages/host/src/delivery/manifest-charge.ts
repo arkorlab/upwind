@@ -1,9 +1,11 @@
 import type { GenerationTag } from '@stayingupwind/core/cache';
 import {
   COMPACT_TABLES_SCHEMA_VERSION,
+  EXACT_ROUTING_SCHEMA_VERSION,
   type ProjectManifest,
   type RouteSegment,
 } from '@stayingupwind/core/manifest';
+import { encodeUtf8 } from '@stayingupwind/core/util';
 
 const KIB = 1024;
 const MIB = KIB * KIB;
@@ -30,6 +32,7 @@ export const EDGE_ISOLATE_BUDGET_BYTES = EDGE_ISOLATE_BUDGET_MIB * MIB;
  * rule, which is more than every one of those took.
  */
 const MANIFEST_JSON_FACTOR = 1.5;
+const NEEDS_JSON_ENCODING = /[^\u{20}-\u{7E}]|["\\]/u;
 const MANIFEST_OBJECT_BYTES = 80;
 /** The retained pointer for every array position, including positions naming the same tag. */
 const ARRAY_SLOT_BYTES = 8;
@@ -170,7 +173,7 @@ function segmentMapCharge(
 function routeCharge(manifest: ProjectManifest): number {
   const routes = Object.values(manifest.routes);
   let bytes = MANIFEST_OBJECT_BYTES * routes.length;
-  if (manifest.schemaVersion !== COMPACT_TABLES_SCHEMA_VERSION) {
+  if (manifest.schemaVersion < COMPACT_TABLES_SCHEMA_VERSION) {
     for (const route of routes) {
       bytes += MANIFEST_OBJECT_BYTES * listObjects(route.cache?.buildTags);
     }
@@ -225,7 +228,7 @@ function fileHeaderObjects(manifest: ProjectManifest): number {
  * to be of a gated route (`gatedPathnames`) is charged as an entry of its own: unlike one a split
  * deployment names a Function for, it may be a template no other table lists.
  */
-function manifestObjects(manifest: ProjectManifest): number {
+function manifestObjects(manifest: ProjectManifest, exactPathCount: number): number {
   let bodies = 0;
   if (manifest.routeBodies !== undefined) {
     // The table, each entry and its optional condition list/objects are held beside the JSON.
@@ -254,7 +257,7 @@ function manifestObjects(manifest: ProjectManifest): number {
     bodies +
     keysOf(manifest.staticFiles) +
     fileHeaderObjects(manifest) +
-    keysOf(manifest.exactPathnames) +
+    exactPathCount +
     keysOf(manifest.filesystemPages) +
     keysOf(manifest.gates) +
     keysOf(manifest.gatedPathnames) +
@@ -263,6 +266,33 @@ function manifestObjects(manifest: ProjectManifest): number {
     ruleObjects(manifest.headerRules, manifest.foldedHeaderRules) +
     ruleObjects(manifest.middleware?.matchers)
   );
+}
+
+/**
+ * Both restored maps still occupy their ordinary slots. Bound the JSON bytes the compact
+ * representation removed: each exact member omits `:true,`, each owner omits its quoted name
+ * and punctuation, and a spelling in both maps was quoted twice. The packed field names and
+ * group delimiters already cost more than the two former field names. This is calculated from
+ * the decoded entries, independent of any size claimed by a publisher.
+ */
+function expandedExactBytes(manifest: ProjectManifest, exactPathCount: number): number {
+  if (manifest.schemaVersion !== EXACT_ROUTING_SCHEMA_VERSION) return 0;
+  const { exactFunctions, exactPathnames } = manifest;
+  if (exactFunctions === undefined || exactPathnames === undefined) return 0;
+  let bytes = ':true,'.length * exactPathCount;
+  for (const path in exactFunctions) {
+    if (!Object.hasOwn(exactFunctions, path)) continue;
+    const owner = exactFunctions[path];
+    if (owner === undefined) continue;
+    bytes += owner.length + ':"",'.length;
+    if (Object.hasOwn(exactPathnames, path)) {
+      // Ordinary ASCII pathnames encode verbatim between quotes; allocate only for exceptions.
+      bytes += NEEDS_JSON_ENCODING.test(path)
+        ? encodeUtf8(JSON.stringify(path)).byteLength
+        : path.length + 2;
+    }
+  }
+  return bytes;
 }
 
 /**
@@ -275,10 +305,11 @@ function manifestObjects(manifest: ProjectManifest): number {
  * less than it takes, it was held as if it fit, and two of them could take the isolate's memory.
  */
 export function manifestCharge(manifest: ProjectManifest, jsonBytes: number): number {
+  const exactPathCount = keysOf(manifest.exactPathnames);
   return (
-    MANIFEST_JSON_FACTOR * jsonBytes +
+    MANIFEST_JSON_FACTOR * (jsonBytes + expandedExactBytes(manifest, exactPathCount)) +
     routeCharge(manifest) +
-    MANIFEST_OBJECT_BYTES * manifestObjects(manifest) +
+    MANIFEST_OBJECT_BYTES * manifestObjects(manifest, exactPathCount) +
     PATHNAME_TABLE_BYTES * keysOf(manifest.exactFunctions)
   );
 }

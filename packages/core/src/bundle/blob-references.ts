@@ -20,9 +20,11 @@ export function forEachBlob(bundle: DeploymentBundle, visit: (ref: BlobRef) => v
       add(map.sources);
     }
   }
+  add(bundle.functions.python?.artifact);
   const functions = [
     bundle.functions.app,
     bundle.functions.middleware,
+    bundle.functions.goProxy,
     ...Object.values(bundle.functions.split ?? {}),
     bundle.functions.workflow,
     ...Object.values(bundle.functions.durableObjects ?? {}),

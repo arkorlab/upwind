@@ -101,6 +101,9 @@ export async function buildNodeFunction(
 ): Promise<NodeBuiltFunction> {
   if (selected.length === 0)
     throw new AuditError('A Node Function requires a retained, owned native load');
+  // The native bootstrap and its proof both select Next.js's Turbopack server runtime.
+  if (input.patch.bundler === 'webpack')
+    throw new AuditError('Webpack server builds with native Node Functions are not supported');
   if (carries === 'server') return await buildServerNodeFunction(input, selected);
   const originalProof = await proveNodeFunction(input);
   const native = originalProof.native;

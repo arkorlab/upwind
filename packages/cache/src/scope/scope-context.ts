@@ -1,5 +1,11 @@
 import type { ScopeHistory } from './history.ts';
 import { initializeScope, scopeName } from './mutations.ts';
+import {
+  confirmRecordCopy,
+  currentPublishedRevision,
+  type RecordCopyOwner,
+  type RecordCopyPurger,
+} from './record-copy-purges.ts';
 import { readScope } from './state.ts';
 
 /** Table presence and the immutable build identity travel together for this object instance. */
@@ -8,10 +14,12 @@ export class ScopeContext {
   #buildId: string | undefined;
   #packSchemaVersion: 1 | 2 = 1;
   #repairNamespace: string | undefined;
+  readonly recordCopyPurger: RecordCopyPurger | undefined;
   tables: boolean;
 
-  constructor(ctx: DurableObjectState, history: ScopeHistory) {
+  constructor(ctx: DurableObjectState, history: ScopeHistory, recordCopyPurger?: RecordCopyPurger) {
     this.#ctx = ctx;
+    this.recordCopyPurger = recordCopyPurger;
     this.tables = initializeScope(ctx.storage.sql, Date.now(), history);
     this.#hydrateBuildId();
   }
@@ -56,6 +64,19 @@ export class ScopeContext {
       packSchemaVersion: this.packSchemaVersion,
       repairNamespace: this.repairNamespace,
     };
+  }
+
+  currentPublishedRevision(entryId: string, owner: RecordCopyOwner): number | undefined {
+    if (!this.tables || this.recordCopyPurger === undefined) return undefined;
+    return currentPublishedRevision(this.#ctx.storage.sql, entryId, owner, Date.now());
+  }
+
+  confirmRecordCopy(entryId: string, revision: number, owner?: RecordCopyOwner): boolean {
+    if (this.recordCopyPurger === undefined) throw new Error('record copy purging unavailable');
+    return (
+      this.tables &&
+      confirmRecordCopy(this.#ctx.storage.sql, entryId, revision, { now: Date.now(), owner })
+    );
   }
 
   /** A first seed persisted its scope row before any settle can project its generations. */

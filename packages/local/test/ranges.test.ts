@@ -10,6 +10,7 @@ import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CheckedStack } from '../src/answers.ts';
+import { requestedRange } from '../src/byte-ranges.ts';
 import { rangeFormsFailure, resumedRangeFailure } from '../src/ranges.ts';
 import type { Reading } from '../src/reading.ts';
 
@@ -271,6 +272,15 @@ const LARGE_REQUESTS = [
     ranges: ['bytes=-10', 'bytes=1-'],
   },
 ];
+
+describe('the requested byte range', () => {
+  it('reads the range regardless of the unit casing', () => {
+    expect(requestedRange(new Headers({ range: 'Bytes=0-1' }), '"tag"', 4)).toStrictEqual({
+      start: 0,
+      end: 1,
+    });
+  });
+});
 
 describe('range follow-ups select the representation of their own request', () => {
   beforeAll(async () => {

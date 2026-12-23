@@ -243,14 +243,17 @@ describe('native static file delivery', () => {
       expect(open).not.toHaveBeenCalled();
     });
 
-    it('sends the one range asked, and only its bytes', async () => {
-      const response = await staticFileResponse(asked({ range: 'bytes=1-2' }), store, file(4), 200);
+    it.each(['bytes=1-2', 'Bytes=1-2'])(
+      'sends the one range asked (%s), and only its bytes',
+      async (range) => {
+        const response = await staticFileResponse(asked({ range }), store, file(4), 200);
 
-      expect(response?.status).toBe(206);
-      expect(response?.headers.get('content-range')).toBe('bytes 1-2/4');
-      expect(response?.headers.get('content-length')).toBe('2');
-      await expect(response?.text()).resolves.toBe('od');
-    });
+        expect(response?.status).toBe(206);
+        expect(response?.headers.get('content-range')).toBe('bytes 1-2/4');
+        expect(response?.headers.get('content-length')).toBe('2');
+        await expect(response?.text()).resolves.toBe('od');
+      },
+    );
 
     it('refuses a range no byte satisfies with 416, kept by nobody', async () => {
       const response = await staticFileResponse(asked({ range: 'bytes=10-' }), store, file(4), 200);

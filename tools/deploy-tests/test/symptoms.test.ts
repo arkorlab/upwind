@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { indentationOnly } from '../src/symptoms.ts';
+import {
+  headerMissing,
+  indentationOnly,
+  runtimeLogsRefused,
+  spansNeverRead,
+} from '../src/symptoms.ts';
 
 /** An inline snapshot's failure, as Jest writes it: its diff, then the stack. */
 function snapshotFailure(diff: readonly string[]): string {
@@ -53,5 +58,85 @@ describe('a snapshot whose lines differ in their indentation alone', () => {
     const message = `${snapshotFailure(['-   a', '+ a'])}\n-   not a change\n+ of the snapshot`;
 
     expect(indentationOnly(message)).toBe(true);
+  });
+});
+
+const AT = '/home/runner/work/upwind/upwind/nextjs/test';
+
+/** `compression`'s header, expected to say `expected`, missing at `line`. */
+function missingAt(expected: string, line: number): string {
+  return `Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: "${expected}"\nReceived: null\n    at Object.toBe (${AT}/e2e/compression/compression.test.ts:${String(line)}:54)`;
+}
+
+describe('a response header that is not there', () => {
+  it('reads x-vercel-cache’s states where no value is named', () => {
+    const symptom = headerMissing('compression.test.ts', ['27']);
+
+    expect(symptom(missingAt('HIT', 27))).toBe(true);
+    expect(symptom(missingAt('gzip', 27))).toBe(false);
+  });
+
+  it('reads only the values named, at the lines named', () => {
+    const symptom = headerMissing('compression.test.ts', ['27'], ['gzip']);
+
+    expect(symptom(missingAt('gzip', 27))).toBe(true);
+    expect(symptom(missingAt('HIT', 27))).toBe(false);
+    expect(symptom(missingAt('gzip', 30))).toBe(false);
+  });
+});
+
+const REFUSED =
+  'Error: Runtime logs are only available for deployments made or inspected with the Vercel CLI (not with NEXT_TEST_DEPLOY_SCRIPT_PATH).';
+
+describe('the harness refusing to read the runtime logs', () => {
+  const refused = [
+    REFUSED,
+    `    at NextDeployInstance.getRuntimeLogs (${AT}/lib/next-modes/next-deploy.ts:1305:13)`,
+    `    at getRuntimeLogs (${AT}/e2e/app-dir/otel-span-end/otel-span-end.test.ts:25:42)`,
+  ].join('\n');
+
+  it('is read where the harness threw it first, at the position named', () => {
+    expect(runtimeLogsRefused('1305:13')(refused)).toBe(true);
+    expect(runtimeLogsRefused('1306:13')(refused)).toBe(false);
+  });
+
+  it('is not read behind another error, or thrown elsewhere', () => {
+    const elsewhere = refused.replace('NextDeployInstance.getRuntimeLogs', 'other');
+
+    expect(runtimeLogsRefused('1305:13')(`Error: another\n${refused}`)).toBe(false);
+    expect(runtimeLogsRefused('1305:13')(elsewhere)).toBe(false);
+  });
+});
+
+/** A span capture's failure with these polls, having captured `captured`. */
+function capture(polls: readonly string[], captured = '(none)'): string {
+  return [
+    "Error: The spans of trace(s) 0123 weren't completely captured within 360000ms.",
+    'Missing expected spans: [Next.request]',
+    "Spans that haven't ended: []",
+    'Captured so far:',
+    captured,
+    'Polls:',
+    ...polls,
+    `    at diagnostic (${AT}/lib/otel-span-capture.ts:223:10)`,
+  ].join('\n');
+}
+
+const POLL_1 = `poll 1: reading failed: ${REFUSED}`;
+const POLL_2 = `poll 2: reading failed: ${REFUSED}`;
+
+describe('a span capture that never read the runtime logs', () => {
+  it('is read where every poll, in order, was refused and nothing was captured', () => {
+    expect(spansNeverRead(capture([POLL_1, POLL_2]))).toBe(true);
+  });
+
+  it.each([
+    ['a poll read the logs', [POLL_1, 'poll 2: 0 span(s), 0 not ended, missing []'], '(none)'],
+    ['a poll failed otherwise', [POLL_1, 'poll 2: reading failed: Error: timed out'], '(none)'],
+    ['something was captured', [POLL_1], '[trace A] GET (Next.request)'],
+    ['the polls are out of order', [POLL_2], '(none)'],
+    ['nothing was polled', [], '(none)'],
+  ])('is not read where %s', (_, polls, captured) => {
+    expect(spansNeverRead(capture(polls, captured))).toBe(false);
   });
 });

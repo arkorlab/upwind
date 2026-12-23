@@ -12,7 +12,7 @@ import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { EdgeEntry } from './edge.ts';
 import type { BuiltFunction } from './function.ts';
 import type { AdapterOptions } from './index.ts';
-import { linkedImportsIn } from './linked-externals.ts';
+import { linkedImportsIn, linkedModuleName } from './linked-externals.ts';
 import type { TextModule } from './manifests.ts';
 import {
   type PlanBudget,
@@ -54,8 +54,29 @@ export interface SplitOptions {
   readonly projects?: 'all' | 'opted-in' | undefined;
 }
 
-/** The host's options, refused at configuration rather than at the end of a build. */
-export function checkSplitOptions(options: SplitOptions | undefined): void {
+/** Routing support for hosts with or without JS size budgets. */
+export interface FunctionRoutingOptions {
+  readonly splitRouting?: boolean | undefined;
+  readonly split?: SplitOptions | undefined;
+}
+
+export function isolateWasmRoutes(
+  host: FunctionRoutingOptions | undefined,
+  project: ProjectSplit | undefined,
+): boolean {
+  return project !== false && (host?.split !== undefined || host?.splitRouting === true);
+}
+
+/**
+ * The host's options, refused at configuration rather than at the end of a build. `limitBytes` is the
+ * most the host takes a Function at, where it names less than the platform's limit
+ * (`UnshippedPrerenderBodies`): a budget past it would put routes together in a Function of a size
+ * the same host says it does not take.
+ */
+export function checkSplitOptions(
+  options: SplitOptions | undefined,
+  limitBytes = MAX_FUNCTION_BYTES,
+): void {
   if (options === undefined) {
     return;
   }
@@ -69,9 +90,10 @@ export function checkSplitOptions(options: SplitOptions | undefined): void {
       `@stayingupwind/adapter: functions.split.projects must be 'all' or 'opted-in', got ${JSON.stringify(projects)}`,
     );
   }
-  if (!Number.isFinite(maxMiB) || maxMiB <= 0 || maxMiB * MIB > MAX_FUNCTION_BYTES) {
+  if (!Number.isFinite(maxMiB) || maxMiB <= 0 || maxMiB * MIB > limitBytes) {
+    const whose = limitBytes < MAX_FUNCTION_BYTES ? " (the host's limitBytes)" : '';
     throw new RangeError(
-      `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most ${String(MAX_FUNCTION_BYTES / MIB)}, got ${String(maxMiB)}`,
+      `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most ${String(limitBytes / MIB)}${whose}, got ${String(maxMiB)}`,
     );
   }
   if (!Number.isFinite(maxCodeMiB) || maxCodeMiB <= 0) {
@@ -140,8 +162,16 @@ const MIDDLEWARE_ENTRY_ID = '/_middleware';
  * `basePath` as Next.js names every output and the runtime looks them up — and the middleware,
  * which a Function runs itself whenever the edge did not.
  */
-export function everyFunction(basePath: string): ReadonlySet<string> {
-  return new Set([MIDDLEWARE_ENTRY_ID, ...ERROR_PAGES.map((page) => `${basePath}${page}`)]);
+export function everyFunction(
+  basePath: string,
+  entries: readonly Entrypoint[],
+): ReadonlySet<string> {
+  const shared = new Set([MIDDLEWARE_ENTRY_ID, ...ERROR_PAGES.map((page) => `${basePath}${page}`)]);
+  // A Wasm Route Handler can have the same pathname as a fallback document. Only its owner ships it.
+  for (const entry of entries) {
+    if (entry.runtime === 'go' || entry.sourceLanguage === 'rust') shared.delete(entry.id);
+  }
+  return shared;
 }
 
 /** The Pages Router's kinds: its pages travel together (`unitsOf`). */
@@ -341,10 +371,12 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
   const files = codeFilesOf(route);
   const linked = await linkedOf(files.app, weights);
   for (const id of linked) {
-    const bytes = weights.modules.get(id);
+    // Weighed under the module it is carried as: a package imported whole is not its own name.
+    const name = linkedModuleName(id);
+    const bytes = weights.modules.get(name);
     if (bytes !== undefined) {
-      pieces.push(`l:${id}`);
-      weights.items.set(`l:${id}`, { bytes, code: true });
+      pieces.push(`l:${name}`);
+      weights.items.set(`l:${name}`, { bytes, code: true });
     }
   }
   const keys = [
@@ -530,7 +562,7 @@ export function placedEntrypoints(
  * it cannot place.
  */
 export function routesOf(
-  planned: PlannedFunction,
+  planned: Pick<PlannedFunction, 'name'>,
   routes: readonly RouteCode[],
   placements: ReadonlyMap<string, string>,
   every: ReadonlySet<string>,
@@ -637,7 +669,7 @@ export function buildSplitBudget(
   const asked = project.split !== undefined && project.split !== false;
   if (asked && options.functions?.split === undefined) {
     console.warn(
-      `@stayingupwind/adapter: ${project.file ?? 'the project'} asks for functions.split, which this host does not offer: every route stays in one Function`,
+      `@stayingupwind/adapter: ${project.file ?? 'the project'} asks for functions.split, but this host has no size-based split budgets`,
     );
   }
   return splitBudget(options.functions?.split, project.split);

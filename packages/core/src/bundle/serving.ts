@@ -3,15 +3,16 @@ import { mayHoldForDocument } from '../request/conditions.ts';
 import { BEHAVIORAL_RESPONSE_HEADERS, CONTENT_DISPOSITION_HEADER } from '../request/constants.ts';
 import { filterShellResponseHeaders, rendersInline } from '../request/headers.ts';
 import { isInternalPage, nextNamespaceRoutes } from './base-path.ts';
+import { DOCUMENT_KINDS, documentPrerenders } from './documents.ts';
 import { filesystemPagesOf } from './filesystem-pages.ts';
-import { type DynamicRouting, withFunctions } from './functions.ts';
+import { type DynamicRouting, isSplitBundle, withFunctions } from './functions.ts';
 import { withGates } from './gates.ts';
 import { memberRoutesOf } from './member-routes.ts';
 import { pageRoutes } from './page-routes.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
 import { queryDependent } from './query.ts';
 import { headerPhases, headersSetAt, isConditional, phasedHeaderRoutes } from './rule-headers.ts';
-import type { DeploymentBundle, Entrypoint, Prerender, Route } from './schema.ts';
+import type { DeploymentBundle, Prerender, Route } from './schema.ts';
 import { edgeServedRewrites } from './served-rewrites.ts';
 import { terminalShellsOf } from './shared-shell.ts';
 import { isTemplate, keepsTrailingSlash, requestedPathname, routerSpellings } from './spelling.ts';
@@ -34,76 +35,20 @@ export type ServingBundle = Omit<
 >;
 
 const HTTP_OK = 200;
-/** The entrypoint kinds whose code renders a document, rather than answering with a response. */
-const DOCUMENT_KINDS: ReadonlySet<string> = new Set(['app-page', 'pages']);
 
-/**
- * The primary output of each prerender group, by the id of every output in that group — so an
- * output beside a document can be asked which document it travels with (`prefetchSegments`), and
- * the document itself answers with itself.
- *
- * Next.js writes a group as one document and the RSC, segment and `_next/data` outputs beside it,
- * and every one of those is the document's own pathname with something added — `.rsc`,
- * `.segments/…`, or the `_next/data/<buildId>` form a Pages Router page's props take. So the
- * document is the shortest pathname in its group, and this is a fact about the group rather than
- * about any spelling: a route whose own last segment happens to read like a suffix is still the
- * shortest thing in its own group.
- *
- * Which matters for a build that says nothing else. Next.js classifies the primary of each group
- * from 16.3 on (`routeType`) and leaves the siblings unclassified; before that it classifies
- * nothing, and this is what stands in its place. On a build that does classify, the two agree.
- */
-export function primaryPrerenders(
-  prerenders: readonly Prerender[],
-): ReadonlyMap<string, Prerender> {
-  const groupOf = (prerender: Prerender): string =>
-    `${prerender.route}\u{0}${String(prerender.groupId)}`;
-  const primary = new Map<string, Prerender>();
-  for (const prerender of prerenders) {
-    const group = groupOf(prerender);
-    const held = primary.get(group);
-    const shorter =
-      held === undefined ||
-      prerender.pathname.length < held.pathname.length ||
-      (prerender.pathname.length === held.pathname.length && prerender.pathname < held.pathname);
-    if (shorter) {
-      primary.set(group, prerender);
-    }
-  }
-  const byId = new Map<string, Prerender>();
-  for (const prerender of prerenders) {
-    const held = primary.get(groupOf(prerender));
-    if (held !== undefined) {
-      byId.set(prerender.id, held);
-    }
-  }
-  return byId;
-}
+// An internal literal path, optionally ending in the first positional capture. A capture
+// used here is checked again on the request: an absent or encoded segment can land elsewhere.
+const DISPATCH_DESTINATION = /^(?:\/[\w-]+(?:\.[\w-]+)*)+(?:\/\$1)?$/u;
 
-function primaryPrerenderIds(prerenders: readonly Prerender[]): ReadonlySet<string> {
-  return new Set([...primaryPrerenders(prerenders).values()].map((prerender) => prerender.id));
-}
-
-/**
- * Is this output a document the build rendered, rather than a route handler's response or one of
- * the outputs that travel beside a document?
- *
- * Next.js says so itself from 16.3 on. Before that it says nothing, and the same question is asked
- * of what a bundle carries either way: the entrypoint for the route says whether the code behind it
- * renders a document at all, and the group says which of its outputs is the document.
- */
-export function documentPrerenders(
-  prerenders: readonly Prerender[],
-  entrypoints: readonly Entrypoint[],
-): (prerender: Prerender) => boolean {
-  const kinds = new Map(entrypoints.map((entry) => [entry.pathname, entry.kind]));
-  const primaries = primaryPrerenderIds(prerenders);
-  return (prerender) => {
-    if (prerender.routeType !== undefined) {
-      return prerender.routeType !== 'route';
-    }
-    return DOCUMENT_KINDS.has(kinds.get(prerender.route) ?? '') && primaries.has(prerender.id);
-  };
+function dispatchDestination(rule: Route): string | undefined {
+  const destination = rule.destination;
+  return destination !== undefined &&
+    !isConditional(rule) &&
+    rule.status === undefined &&
+    rule.headers === undefined &&
+    DISPATCH_DESTINATION.test(destination)
+    ? destination
+    : undefined;
 }
 
 /**
@@ -254,9 +199,7 @@ function generationIn(
       !rewritten.has(requestedPathname(bundle, prerender.pathname)) &&
       !edgeRuntime.has(prerender.route) &&
       !(isTemplate(prerender.pathname) && pages.has(prerender.route)) &&
-      // A page's own shell: exact, or the class shell of a dynamic route. Where a build classifies
-      // its outputs that is every `routeType` but `route`, and where it does not it is read off the
-      // outputs themselves — `documentPrerenders` says how.
+      // A page's own shell: exact, or the class shell of a dynamic route.
       isDocument(prerender) &&
       prerender.body !== undefined &&
       (prerender.initialStatus === undefined || prerender.initialStatus === HTTP_OK)
@@ -658,12 +601,18 @@ export function dynamicRouting(
   });
   // Redirects and rewrites Next.js evaluates ahead of its dynamic routes — and, for the ones
   // ahead of the filesystem, of a shipped file too.
-  const reserved = (routes: readonly Route[], beforeFiles: boolean): ReservedRoute[] => {
+  const reserved = (
+    routes: readonly Route[],
+    beforeFiles: boolean,
+    splitAfterFiles = false,
+  ): ReservedRoute[] => {
     return routes.map((route) => {
+      const destination = splitAfterFiles ? dispatchDestination(route) : undefined;
       return {
         sourceRegex: route.sourceRegex,
         ...conditionsOf(route),
         ...(beforeFiles && { beforeFiles: true as const }),
+        ...(destination !== undefined && { dispatchDestination: destination }),
       };
     });
   };
@@ -689,7 +638,7 @@ export function dynamicRouting(
       true,
     ),
     ...reserved(prefixed === undefined ? [] : [prefixed], false),
-    ...reserved(routing.afterFiles, false),
+    ...reserved(routing.afterFiles, false, isSplitBundle(bundle)),
     ...nextNamespaceRoutes(bundle),
   ];
   // Pathnames Next.js resolves exactly, ahead of its dynamic routes, that have no shell — under

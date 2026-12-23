@@ -199,10 +199,11 @@ function keptPastTheVisitor(request: Request): Request {
 
 /**
  * No valid generation exists: the Worker renders the page, publishes it, and its render is the
- * response — the same request the Worker would answer in full, told what it is for. Counted with
- * the read of the record that turned out to have expired, which the request waited on first. Where
- * the Workers that served the record are gone, the request is routed again from the pointer KV
- * holds now, as any passthrough of it is (`EdgeContext.whenGone`).
+ * response — the same request the Worker would answer in full, told what it is for; or, where the
+ * render fails, the page the expired record holds, kept (`failed`). Counted with the read of the
+ * record that turned out to have expired, which the request waited on first. Where the Workers that
+ * served the record are gone, the request is routed again from the pointer KV holds now, as any
+ * passthrough of it is (`EdgeContext.whenGone`).
  *
  * What the runtime says of the regeneration is told as its answer comes in (`onAccepted`,
  * `onDeclined`), synchronously and before the answer goes on: what is told starts its reads behind

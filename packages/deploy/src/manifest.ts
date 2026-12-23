@@ -4,6 +4,7 @@ import {
   BuildPatternBudgetExceededError,
   type BuildPatternMatcher,
   type DeploymentBundle,
+  type DocumentRewriteHint,
   dynamicRouting,
   edgeServablePrerenders,
   foldedHeaderRulesOf,
@@ -28,21 +29,24 @@ import {
   type BuildProjectManifestInput,
   buildProjectManifest,
   compactManifestForStorage,
-  MAX_MANIFEST_BYTES,
+  documentRewriteEntry,
+  literalDocumentPath,
+  literalDocumentRequestPath,
   type ProjectManifest,
   type RouteEntry,
   serializeManifest,
+  spellsPrefixOf,
   type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import { encodeUtf8 } from '@stayingupwind/core/util';
 import { BuildTagBudget } from '@stayingupwind/host/bundle';
-import { EDGE_ISOLATE_BUDGET_BYTES, manifestCharge } from '@stayingupwind/host/delivery';
 import {
   nextSupportOf,
   nextVersionSupported,
   SUPPORTED_NEXT_RANGE,
 } from '@stayingupwind/host/next-support';
 
+import { oversizedManifest } from './manifest-size.ts';
+import { type PublishedManifestViews, requestManifestFields } from './manifest-views.ts';
 import { routeBodiesOf } from './route-bodies.ts';
 import {
   documentHeaderRule,
@@ -62,35 +66,18 @@ import {
 } from './static-files.ts';
 import { pagesFallbacksOf, staticPagesOf } from './static-pages.ts';
 
+export { oversizedManifest } from './manifest-size.ts';
+export {
+  encodePublishedDocumentView,
+  preferNonceDocument,
+  type PublishedManifestViews,
+} from './manifest-views.ts';
+
 /**
  * The manifest a deployment publishes, assembled from its build: everything the edge answers a
  * hosted route with, and nothing read or written on the way — what it is assembled from is handed
  * in, and storing it is the caller's.
  */
-
-/**
- * Why a manifest is too large to publish, or `undefined` for one that is not: the edge keeps each
- * parsed, within the one budget its isolate holds shells, records and manifests against, and one
- * past `MAX_MANIFEST_BYTES` would take too much of it. Nor one within that, which lists so many
- * small entries that parsed it takes more than the whole budget (`manifestCharge`): no isolate
- * would hold it, and every request of the deployment would be passed through without it, its
- * `_next/` files among them, which its Workers do not carry. What makes it large is the build's —
- * its prerendered routes, files and rules — so the deployment is refused, as a bundle past any
- * other limit is.
- */
-export function oversizedManifest(
-  manifest: ProjectManifest,
-  serialized: string,
-): string | undefined {
-  const bytes = encodeUtf8(serialized).byteLength;
-  if (bytes > MAX_MANIFEST_BYTES) {
-    return `this deployment's manifest comes to ${bytes} bytes; a manifest may be at most ${MAX_MANIFEST_BYTES}, so fewer prerendered routes, files or rules`;
-  }
-  const charge = Math.ceil(manifestCharge(manifest, bytes));
-  return charge > EDGE_ISOLATE_BUDGET_BYTES
-    ? `this deployment's manifest lists so many routes, files, pathnames and rules that the edge would take ${charge} bytes to hold it, past the ${EDGE_ISOLATE_BUDGET_BYTES} an isolate holds everything in, so fewer prerendered routes, files or rules`
-    : undefined;
-}
 
 /**
  * Build membership is an optional improvement, never a reason to reject a previously publishable
@@ -126,7 +113,17 @@ function boundedBuildTags(manifest: ProjectManifest): ProjectManifest {
 }
 
 /** Try the smaller format only for publishers whose serving and rollback readers understand it. */
-function storedForPublication(manifest: ProjectManifest, compactManifestTables: boolean) {
+function storedForPublication(
+  manifest: ProjectManifest,
+  compactManifestTables: boolean,
+  compactExactPaths: boolean,
+) {
+  if (compactExactPaths) {
+    const exact = compactManifestForStorage(manifest, true);
+    if (exact !== undefined && oversizedManifest(exact.manifest, exact.serialized) === undefined) {
+      return exact;
+    }
+  }
   if (compactManifestTables) {
     const compact = compactManifestForStorage(manifest);
     if (
@@ -142,17 +139,20 @@ function storedForPublication(manifest: ProjectManifest, compactManifestTables: 
 export function fitBuildTags(
   manifest: ProjectManifest,
   compactManifestTables = false,
+  compactExactPaths = false,
 ): {
   readonly manifest: ProjectManifest;
   readonly serialized: string;
 } {
   const bounded = boundedBuildTags(manifest);
-  const stored = storedForPublication(bounded, compactManifestTables);
+  const stored = storedForPublication(bounded, compactManifestTables, compactExactPaths);
   if (oversizedManifest(stored.manifest, stored.serialized) === undefined) {
     return stored;
   }
   const fitted = withoutBuildTags(bounded);
-  return fitted === bounded ? stored : storedForPublication(fitted, compactManifestTables);
+  return fitted === bounded
+    ? stored
+    : storedForPublication(fitted, compactManifestTables, compactExactPaths);
 }
 
 /** A manifest as it is published, and whether its files' headers were left out to fit it. */
@@ -208,15 +208,19 @@ function withoutFileHeaders(manifest: ProjectManifest): ProjectManifest {
 export function fitFileHeaders(
   built: ProjectManifest,
   compactManifestTables = false,
+  compactExactPaths = false,
 ): FittedManifest {
   if (built.staticFileHeaders !== true) {
-    return { ...fitBuildTags(built, compactManifestTables), leftOut: false };
+    return { ...fitBuildTags(built, compactManifestTables, compactExactPaths), leftOut: false };
   }
   const bounded = boundedBuildTags(built);
-  const stored = storedForPublication(bounded, compactManifestTables);
+  const stored = storedForPublication(bounded, compactManifestTables, compactExactPaths);
   return oversizedManifest(stored.manifest, stored.serialized) === undefined
     ? { ...stored, leftOut: false }
-    : { ...fitBuildTags(withoutFileHeaders(built), compactManifestTables), leftOut: true };
+    : {
+        ...fitBuildTags(withoutFileHeaders(built), compactManifestTables, compactExactPaths),
+        leftOut: true,
+      };
 }
 
 /**
@@ -233,8 +237,12 @@ export function routedPages(runtimeCache: boolean | undefined): ServableOptions 
 }
 
 export interface AssembleManifestInput {
+  /** Publish smaller manifests for individual request kinds alongside the canonical one. */
+  readonly requestManifestViews?: boolean | undefined;
   /** Opt into schema 9 when smaller, after the host's serving and rollback readers support it. */
   readonly compactManifestTables?: boolean | undefined;
+  /** Opt into schema 10 for split exact paths after serving and rollback readers support it. */
+  readonly compactExactPaths?: boolean | undefined;
   readonly bundle: DeploymentBundle;
   /** The bundle of the deployment served just before this one, whose `_next/static` files stay. */
   readonly previous: DeploymentBundle | undefined;
@@ -275,6 +283,7 @@ export type AssembledManifest =
       readonly kind: 'assembled';
       readonly manifest: ProjectManifest;
       readonly manifestId: string;
+      readonly manifestViews?: PublishedManifestViews | undefined;
       /** The manifest as it is stored, which its id is the digest of. */
       readonly serialized: string;
       readonly routes: readonly RouteEntry[];
@@ -399,6 +408,57 @@ function manifestPrerendersOf(
   return [...prerenders];
 }
 
+/** Publish only a final served pathname whose build supplied a resumable shell. A concrete member
+ * can qualify even when its source route is dynamic. */
+function rootRewriteFor(
+  pathname: string | undefined,
+  routes: readonly RouteEntry[],
+  resumable: ReadonlySet<string>,
+): Pick<BuildProjectManifestInput, 'rootRewriteHint'> {
+  if (pathname === undefined) return {};
+  const id = routes.find((entry) => entry.pathname === pathname)?.prerenderId;
+  return id !== undefined && resumable.has(id) ? { rootRewriteHint: pathname } : {};
+}
+
+/** Whether the configured prefix can lead to a concrete resumable document in the final table. */
+function hasRewriteTarget(manifest: ProjectManifest, hint: DocumentRewriteHint): boolean {
+  const target = decodeURIComponent(hint.toPrefix);
+  const prefix = `${target}/`;
+  const prefixSegments = hint.toPrefix.split('/').length;
+  for (const route of Object.values(manifest.routes)) {
+    if (route.cache?.delivery !== 'resume') continue;
+    const spelling = literalDocumentRequestPath(route.pathname);
+    if (spelling === undefined) continue;
+    const name = decodeURIComponent(spelling);
+    if (name !== target && !name.startsWith(prefix)) continue;
+    // Keep the configured prefix as written. A decoded match alone would admit an escaped
+    // base path or locale that the router requires the request to spell literally.
+    const suffix = spelling.split('/').slice(prefixSegments);
+    const requested = [hint.toPrefix, ...suffix].join('/');
+    if (documentRewriteEntry(manifest, requested) !== undefined) return true;
+    // An exact key may shadow this spelling while another spelling of the suffix reaches the
+    // decoded member. Leave that choice to the request; the configured prefix stays fixed.
+    if (
+      name !== requested &&
+      name === route.pathname &&
+      name.length > prefix.length &&
+      literalDocumentPath(requested) &&
+      spellsPrefixOf(manifest.spelledPrefix, requested, name)
+    )
+      return true;
+  }
+  return false;
+}
+
+function checkDocumentRewriteHints(manifest: ProjectManifest): void {
+  const { documentRewriteHint: hint, documentRewriteHints: hints } = manifest;
+  if (hint !== undefined && !hasRewriteTarget(manifest, hint)) delete manifest.documentRewriteHint;
+  if (hints === undefined) return;
+  const usable = hints.filter((item) => hasRewriteTarget(manifest, item));
+  if (usable.length === 0) delete manifest.documentRewriteHints;
+  else manifest.documentRewriteHints = usable;
+}
+
 /**
  * Assemble the manifest from the build: one entry per edge-servable prerender.
  *
@@ -499,6 +559,9 @@ async function assembleWithin(
     staticFiles,
     ...(middlewareMatchers !== undefined && { middleware: { matchers: middlewareMatchers } }),
     ...routing,
+    ...rootRewriteFor(bundle.rootRewriteHint, routes, resumable),
+    documentRewriteHint: bundle.documentRewriteHint,
+    documentRewriteHints: bundle.documentRewriteHints,
     ...(headerRules.length > 0 && { headerRules }),
     ...(foldedHeaderRules !== undefined && { foldedHeaderRules }),
     // How the deployment's Functions fill a header's `$` references, which is how the edge fills
@@ -513,6 +576,11 @@ async function assembleWithin(
     // Next.js streams a partially prerendered page to the crawlers it lists not from 16.3, and
     // renders it whole for every crawler before: such a build's crawlers are served no shell.
     crawlersStreamed: nextSupportOf(bundle.nextVersion) === 'full',
+    // Next.js 16.5 left the list's condition out of the routes' `bypassFor` for this build: the
+    // edge serves the agents it names the stored document, and passes one on only where that went
+    // out without its metadata. Written only where the bundle says so — an edge before the field
+    // drops it and passes them all on, as the routes of a build without it still say to.
+    htmlLimitedBotPrerenders: bundle.config.htmlLimitedBotPrerenders,
     ...(staticFileLocales !== undefined && { staticFileLocales }),
     ...(staticFileAssetPrefix !== undefined && { staticFileAssetPrefix }),
     ...(staticFileRequestKeysOf(bundle, input.previous) && { staticFileRequestKeys: true }),
@@ -524,7 +592,8 @@ async function assembleWithin(
     ...gatesOf(bundle),
     ...(cached && { cache: { keySchemaVersion: KEY_SCHEMA_VERSION, scopeId: input.deploymentId } }),
   });
-  const fitted = fitFileHeaders(built, input.compactManifestTables);
+  checkDocumentRewriteHints(built);
+  const fitted = fitFileHeaders(built, input.compactManifestTables, input.compactExactPaths);
   const { manifest, serialized } = fitted;
   const refused = oversizedManifest(manifest, serialized);
   if (refused !== undefined) {
@@ -532,6 +601,7 @@ async function assembleWithin(
   }
   return {
     kind: 'assembled',
+    ...(await requestManifestFields(manifest, serialized, input.requestManifestViews)),
     manifest,
     manifestId: await sha256HexOfText(serialized),
     serialized,

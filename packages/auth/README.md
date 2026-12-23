@@ -90,9 +90,10 @@ await authClient.signIn.social({ provider: DEV_PROVIDER_ID });
 app/%5F%5Fupwind/auth/[...all]/route.ts
 ```
 
-It is four lines, and it is yours: commit it, edit it, or delete `auth.ts` and it goes too. Once you
-have changed it, upwind never touches it again. (The `%5F` is Next.js's own escape — a folder whose
-name starts with `_` is private and would not be routable.)
+It is four lines that hand `auth.ts` to `@stayingupwind/auth/next`, and it is yours: commit it, edit
+it, or delete `auth.ts` and it goes too. Once you have changed it, upwind never touches it again.
+(The `%5F` is Next.js's own escape — a folder whose name starts with `_` is private and would not be
+routable.)
 
 If you set a `basePath` of your own, that route answers `404` and mounting becomes yours — **and so
 does telling the client**, which otherwise keeps asking `/__upwind/auth`:
