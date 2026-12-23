@@ -1,11 +1,12 @@
 import type { DeploymentFingerprint } from '@stayingupwind/core/deployment';
-import type { AppRuntime } from '@stayingupwind/core/manifest';
+import type { AppRuntime, ManifestViews } from '@stayingupwind/core/manifest';
 import type { CspNonceMode, EdgePointer } from '@stayingupwind/host/delivery';
 
 /** What an edge pointer serves: a deployment's manifest under its delivery policy, and its runtime. */
 export interface EdgePointerPayload {
   readonly fingerprint: DeploymentFingerprint;
   readonly manifestId: string;
+  readonly manifestViews?: ManifestViews | undefined;
   /** Whether the manifest this pointer names declares at least one route gate. */
   readonly requiresGate?: boolean | undefined;
   readonly policyId: string;
@@ -62,6 +63,7 @@ export function edgePointerOf(
     originHost: site.originHost,
     mode: 'edge',
     manifestId: payload.manifestId,
+    ...(payload.manifestViews !== undefined && { manifestViews: payload.manifestViews }),
     ...(payload.requiresGate === true && { requiresGate: true }),
     policyId: payload.policyId,
     deployment: payload.fingerprint,

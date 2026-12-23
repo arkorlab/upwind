@@ -4,9 +4,13 @@ import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { transferInvalidations } from './condemned.ts';
+import type { PrefetchedDocumentRecord } from './document-record-prefetch.ts';
+import { type DocumentRecordSample, sampleDocumentRecord } from './document-record-sample.ts';
+import type { PredictedCopy } from './generation-copy.ts';
 import { readCurrentBehind } from './generation-current.ts';
 import { readGeneration } from './generation-loader.ts';
 import { lookAtScopeBehind } from './scope-signal.ts';
+import type { TieredDocumentRead } from './tiered-document.ts';
 
 /**
  * What an isolate holds of an entry's delivery record, and how it serves it: the front of every
@@ -85,6 +89,11 @@ export interface HeldGeneration {
 }
 
 export interface LoadOptions {
+  readonly tiered?: TieredDocumentRead | undefined;
+  readonly prefetch?: PrefetchedDocumentRecord | undefined;
+  readonly localCopy?: Promise<PredictedCopy> | undefined;
+  /** Owned by a sampled foreground document read. */
+  readonly documentSample?: DocumentRecordSample | undefined;
   /**
    * Hold a record's absence for the hold as well as its presence. For an entry that may have no
    * record at all — a member's own, beside the class shell's — asking KV on every request would
@@ -125,7 +134,7 @@ export interface Read extends RecordName {
   readonly adopted: { held: HeldGeneration | undefined };
 }
 
-type GenerationSource = 'memory' | 'cache-api' | 'kv';
+type GenerationSource = 'memory' | 'cache-api' | 'kv' | 'tiered-cache';
 
 export type GenerationLoad =
   | {
@@ -151,7 +160,7 @@ export type GenerationLoad =
   /** A record that cannot be read as one; it is never taken for a generation. */
   | {
       readonly kind: 'unusable';
-      readonly reason: 'corrupt' | 'unsupported';
+      readonly reason: 'corrupt' | 'unsupported' | 'superseded';
       readonly lookupMs: number;
     }
   /**
@@ -369,12 +378,23 @@ export async function loadGeneration(
   edge: EdgeContext,
   key: GenerationKey,
   settings: RuntimeCacheSettings,
-  options: LoadOptions = {},
+  options: LoadOptions & { readonly mainDocument?: boolean } = {},
 ): Promise<GenerationLoad> {
   const startedAt = edge.runtime.now();
   const held = heldGeneration(edge, key, settings, options);
   if (held !== undefined) {
     return { ...held, lookupMs: edge.runtime.now() - startedAt };
+  }
+  // A shell-less member's lookup decides whether the edge or the Function answers, even
+  // on a miss. Start its sample after both hold checks so background refreshes inherit none.
+  if (options.mainDocument === true) {
+    const sample = sampleDocumentRecord(edge, key);
+    if (sample !== undefined) {
+      const load = readGeneration(edge, key, settings, { ...options, documentSample: sample });
+      sample.routed('selected');
+      sample.observe(load);
+      return load;
+    }
   }
   return readGeneration(edge, key, settings, options);
 }

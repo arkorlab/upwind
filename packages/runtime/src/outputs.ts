@@ -13,6 +13,7 @@ import { servedOrOtherwise } from './generation-fallback.ts';
 import { type GenerationSource, serveFromGeneration, speculative } from './generations.ts';
 import { isMetadataOnlyRscRequest } from './incoming.ts';
 import { notFoundData } from './pages-not-found.ts';
+import { pythonAnswer } from './python-route.ts';
 import { rscRepresentation } from './representations.ts';
 import {
   answeredAtMiss,
@@ -26,8 +27,8 @@ import {
   staticResponse,
   withCacheState,
 } from './serve.ts';
-import { findShell, generationPathname, isClassShell, type Store } from './store.ts';
-import { renderedBy } from './with-body.ts';
+import { hasGoRuntime, findShell, generationPathname, isClassShell, type Store } from './store.ts';
+import { renderedBy, serveGoRoute } from './with-body.ts';
 
 /**
  * The outputs of an entry beside its document, which the Function answers itself: a Pages Router
@@ -205,6 +206,11 @@ export async function serveRouteHandler(
   store: Store,
   resolved: Resolved,
 ): Promise<Response> {
+  if (hasGoRuntime && store.goRoutes?.has(resolved.route) === true) {
+    return serveGoRoute(input, resolved);
+  }
+  const python = pythonAnswer(input, store, resolved);
+  if (python !== undefined) return python;
   const entry = await entryFor(input, resolved.route);
   if (entry === undefined) {
     return notFoundResponse();

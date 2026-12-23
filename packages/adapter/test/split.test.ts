@@ -6,12 +6,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RouteCode, ShippedBlob } from '../src/collect.ts';
 import type { BuiltFunction } from '../src/function.ts';
+import { linkedModuleName } from '../src/linked-externals.ts';
 import type { TextModule } from '../src/manifests.ts';
 import type { PlannedFunction } from '../src/plan.ts';
 import {
   carriesBlob,
   checkSplitOptions,
   everyFunction,
+  isolateWasmRoutes,
   manifestsOf,
   placedEntrypoints,
   placementsOf,
@@ -54,6 +56,16 @@ function blob(routes: string[]): ShippedBlob {
 }
 
 describe('the budgets a build splits on', () => {
+  it('isolates Go and Rust on capable hosts before size-budget opt-in and respects a project opt-out', () => {
+    const host = { split: { ...HOST, projects: 'opted-in' as const } };
+
+    expect(isolateWasmRoutes(host, undefined)).toBe(true);
+    expect(isolateWasmRoutes(host, true)).toBe(true);
+    expect(isolateWasmRoutes(host, false)).toBe(false);
+    expect(isolateWasmRoutes({ splitRouting: true }, undefined)).toBe(true);
+    expect(isolateWasmRoutes(undefined, true)).toBe(false);
+  });
+
   it('are none where the host offers no split, whatever the project asks', () => {
     expect(splitBudget(undefined, true)).toBeUndefined();
     expect(splitBudget(undefined, { maxCodeMiB: 1 })).toBeUndefined();
@@ -133,7 +145,12 @@ describe('what each Function of a plan holds', () => {
   });
 
   it('gives every Function the routes every Function carries', () => {
-    const second = routesOf(plan[1] ?? planned('app-2', []), routes, placements, everyFunction(''));
+    const second = routesOf(
+      plan[1] ?? planned('app-2', []),
+      routes,
+      placements,
+      everyFunction('', []),
+    );
 
     expect([...second].toSorted((a, b) => a.localeCompare(b, 'en'))).toStrictEqual([
       '/_middleware',
@@ -150,7 +167,7 @@ describe('what each Function of a plan holds', () => {
       planned('app-2', ['/docs/b']),
       based,
       new Map([['/docs/b', 'app-2']]),
-      everyFunction('/docs'),
+      everyFunction('/docs', []),
     );
 
     expect([...second].toSorted((a, b) => a.localeCompare(b, 'en'))).toStrictEqual([
@@ -159,7 +176,7 @@ describe('what each Function of a plan holds', () => {
       '/docs/404',
       '/docs/b',
     ]);
-    expect(everyFunction('/docs').has('/_not-found')).toBe(false);
+    expect(everyFunction('/docs', []).has('/_not-found')).toBe(false);
   });
 
   it('carries a blob where a route that names it is, and one no route names everywhere', () => {
@@ -262,11 +279,11 @@ function routeReading(id: string, chunk: string): RouteCode {
   return { ...route(id), assets: { [`chunk${id}`]: chunk } };
 }
 
-describe('a plan of routes that import linked packages', () => {
+describe.each([
+  ['by a subpath', 'pkg-a-0123456789abcdef/entry', 'pkg-b-0123456789abcdef/entry'],
+  ['whole', 'pkg-a-0123456789abcdef', 'pkg-b-0123456789abcdef'],
+])('a plan of routes that import linked packages %s', (_how, packageA, packageB) => {
   afterEach(removeRoots);
-
-  const PACKAGE_A = 'pkg-a-0123456789abcdef/entry';
-  const PACKAGE_B = 'pkg-b-0123456789abcdef/entry';
 
   /** Two pages, each of whose chunks imports a linked package of three MiB of its own. */
   async function linkedApplication(): Promise<SplitInput> {
@@ -277,8 +294,8 @@ describe('a plan of routes that import linked packages', () => {
     await mkdir(chunks, { recursive: true });
     const chunkA = path.join(chunks, 'a.js');
     const chunkB = path.join(chunks, 'b.js');
-    await writeFile(chunkA, `module.exports = (t) => t.y("${PACKAGE_A}");`);
-    await writeFile(chunkB, `module.exports = (t) => t.y("${PACKAGE_B}");`);
+    await writeFile(chunkA, `module.exports = (t) => t.y("${packageA}");`);
+    await writeFile(chunkB, `module.exports = (t) => t.y("${packageB}");`);
     return {
       routes: [routeReading('/a', chunkA), routeReading('/b', chunkB)],
       shipped: [],
@@ -288,15 +305,16 @@ describe('a plan of routes that import linked packages', () => {
         [
           { name: 'index.mjs', type: 'esm', bytes: 100 * 1024 },
           { name: 'app.cjs', type: 'commonjs', bytes: 200 * 1024 },
-          { name: PACKAGE_A, type: 'esm', bytes: 3 * MIB },
-          { name: PACKAGE_B, type: 'esm', bytes: 3 * MIB },
+          // Under the names the Function carries them as, which a package imported whole is not.
+          { name: linkedModuleName(packageA), type: 'esm', bytes: 3 * MIB },
+          { name: linkedModuleName(packageB), type: 'esm', bytes: 3 * MIB },
         ],
         [
           { file: chunkA, bytes: 50 * 1024 },
           { file: chunkB, bytes: 50 * 1024 },
         ],
       ),
-      every: everyFunction(''),
+      every: everyFunction('', []),
       base: [],
       projectDir,
       distDir,
@@ -360,7 +378,7 @@ async function manifestApplication(): Promise<SplitInput> {
         { file: chunkB, bytes: 50 * 1024 },
       ],
     ),
-    every: everyFunction(''),
+    every: everyFunction('', []),
     base: [],
     projectDir,
     distDir,
@@ -420,7 +438,7 @@ async function bothRuntimes(): Promise<SplitInput> {
         { file: shared, bytes: 2 * MIB, edge: true },
       ],
     ),
-    every: everyFunction(''),
+    every: everyFunction('', []),
     base: [],
     projectDir,
     distDir,

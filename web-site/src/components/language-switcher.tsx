@@ -5,6 +5,7 @@ import { type ReactNode, useTransition } from 'react';
 
 import { setLocaleAction } from '@/app/actions/locale.ts';
 import { type Locale, localeName, otherLocale, switchToLocale } from '@/i18n/locales.ts';
+import { track } from '@/lib/analytics/client.ts';
 import { switchLocalePath } from '@/lib/routes.ts';
 
 /**
@@ -19,12 +20,20 @@ import { switchLocalePath } from '@/lib/routes.ts';
  * sentence stitched from two. A screen reader has one voice per element, and this element has one
  * language.
  */
-export function LanguageSwitcher({ locale }: { readonly locale: Locale }): ReactNode {
+export function LanguageSwitcher({
+  locale,
+  className = 'rounded-sm border border-border px-2 py-1 text-xs hover:bg-subtle disabled:text-muted',
+}: {
+  readonly locale: Locale;
+  /** The frame it sits in draws its controls its own way: the documentation's are Arkor's. */
+  readonly className?: string;
+}): ReactNode {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const to = otherLocale(locale);
 
   function onClick(): void {
+    track('site:language_switch_click', { source_locale: locale, target_locale: to });
     startTransition(async () => {
       await setLocaleAction(to);
       router.push(switchLocalePath(`${location.pathname}${location.search}${location.hash}`, to));
@@ -39,7 +48,7 @@ export function LanguageSwitcher({ locale }: { readonly locale: Locale }): React
       aria-busy={pending}
       disabled={pending}
       onClick={onClick}
-      className="rounded-sm border border-border px-2 py-1 text-xs hover:bg-subtle disabled:text-muted"
+      className={className}
     >
       {localeName[to]}
     </button>

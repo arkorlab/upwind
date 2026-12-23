@@ -5,11 +5,11 @@
   "description": "Builds the fixtures with each Next.js in the supported range and holds the result to what the adapter promises.",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@stayingupwind/core": "workspace:*"
+    "@stayingupwind/core": "workspace:*",
+    "@stayingupwind/local": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

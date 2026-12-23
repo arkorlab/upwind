@@ -47,6 +47,7 @@ function inputOf(
 ): EdgeVersionInput {
   return {
     scope: scopeOf(fake),
+    goRoutes: false,
     names: NAMES,
     stores: { edgeState: 'kv-edge', cacheState: 'kv-cache', bucket: NAMES.artifactsBucket },
     script: { role: 'edge', script: SCRIPT, sha256: sha256Of(SCRIPT) },
@@ -83,6 +84,15 @@ function versionUploads(fake: FakeCloudflare): number {
 }
 
 describe("the edge's version for a deployment", () => {
+  it('forwards the client abort signal to Go deployments', async () => {
+    const fake = fakeCloudflare();
+    await uploadEdgeVersion({ ...inputOf(fake, createId('dpl')), goRoutes: true });
+
+    expect(newest(fake).metadata).toMatchObject({
+      compatibility_flags: ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough'],
+    });
+  });
+
   it('is uploaded live for a first deployment, the edge made with the reach it is given', async () => {
     const fake = fakeCloudflare();
     const first = createId('dpl');

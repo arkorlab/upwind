@@ -11,7 +11,7 @@ import type { RollbackOptions } from './args.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
 import type { AccountScope, ScriptSubdomain } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
-import type { CloudflareCredentials } from './credentials.ts';
+import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
 import { type CronTable, holdCrons, rollbackCronSecret, rollbackCrons } from './crons.ts';
 import { narrowReach, report, siteOf } from './deploy-run.ts';
 import { uploadEdgeVersion } from './edge-version.ts';
@@ -28,7 +28,12 @@ import {
 import { appRuntimeOf, type ProjectNames, projectNames } from './names.ts';
 import { publishPointer } from './pointer.ts';
 import { withProjectLock } from './project-lock.ts';
-import { bundleIn, type KeptBundle, refuseUnboundGates } from './rollback-bundles.ts';
+import {
+  bundleIn,
+  type KeptBundle,
+  refuseMissingGoProxy,
+  refuseUnboundGates,
+} from './rollback-bundles.ts';
 import { shippedWorkers } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
 import { blobsMissing, type RemoteTarget, storedTarget } from './target.ts';
@@ -352,6 +357,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     return undefined;
   }
   refuseUnboundGates(kept.bundle);
+  refuseMissingGoProxy(kept.bundle, names.project, account.projectWorkers);
   const app = appRuntimeOf(names.project, kept.bundle);
   const staged = await stageDeployment(target, {
     bundle: kept.bundle,
@@ -376,6 +382,9 @@ async function restage(input: Restaging): Promise<Served | undefined> {
   const scripts = await shippedWorkers();
   const crons = rollbackCrons(kept.bundle.crons, input.cronSecret);
   const edge = await uploadEdgeVersion({
+    goRoutes:
+      kept.bundle.middleware?.runtime === 'go' ||
+      kept.bundle.entrypoints.some((entry) => entry.runtime === 'go'),
     scope,
     names,
     stores: input.stores,
@@ -491,14 +500,17 @@ export async function runRollback(
 ): Promise<number> {
   if (credentials === undefined) {
     console.error(
-      'upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN, which is not set',
+      `upwind: rollback reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and ${NO_CREDENTIALS}`,
     );
     return 1;
   }
   const settings = await readDeploySettings(options.projectDir);
   const names = projectNames(settings.project);
   const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
-  const accountScope = { client, accountId: await resolveAccount(client, credentials.accountId) };
+  const accountScope = {
+    client,
+    accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
+  };
   return withProjectLock(
     accountScope,
     names,

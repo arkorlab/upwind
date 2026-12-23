@@ -211,13 +211,18 @@ const REWRITE_SEEN_MAX_ENTRIES = 2048;
 const REFUSED_ASSET_TTL_MS = MINUTE_MS;
 const REFUSED_ASSET_MAX_ENTRIES = 1024;
 
+/** Bound both the request's rewrite memo key and any observed target it remembers. */
+export const MAX_REMEMBERED_PATHNAME_CHARS = 1024;
+
 /**
  * What the middleware did with a document's pathname when it last ran for it here: the route it
  * rewrote the request onto, which the edge serves, or no route the edge serves at all.
  */
 export type RewriteSeen =
   | { readonly kind: 'served'; readonly route: string; readonly pathname: string }
-  | { readonly kind: 'unserved' };
+  | { readonly kind: 'unserved' }
+  /** The build's rewrite hint was used; a subsequent middleware observation can replace it. */
+  | { readonly kind: 'hint-attempted' };
 
 /**
  * What a policy id KV holds no document under resolved to: the built-in the id names, or what stood

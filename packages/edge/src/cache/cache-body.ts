@@ -36,12 +36,16 @@ export class CacheBody {
   }
 
   /** Normal Cache API hits expose native byte streams and their stored length. */
-  open(hit: Response, expected?: number): Promise<CacheRead> | undefined {
+  open(hit: Response, expected?: number, maximum?: number): Promise<CacheRead> | undefined {
     if (this.#stopped) {
       releaseStream(hit.body, STOPPED);
       return undefined;
     }
     const storedLength = lengthOf(hit);
+    if (maximum !== undefined && (storedLength === undefined || storedLength > maximum)) {
+      releaseStream(hit.body, WRONG_LENGTH);
+      return undefined;
+    }
     if (expected !== undefined && storedLength !== undefined && expected !== storedLength) {
       releaseStream(hit.body, WRONG_LENGTH);
       throw new Error(WRONG_LENGTH);
@@ -60,6 +64,10 @@ export class CacheBody {
         const capacity = length + 1;
         return this.#reader.readAtLeast(capacity, new Uint8Array(capacity));
       }
+    }
+    if (maximum !== undefined) {
+      releaseStream(hit.body, 'a speculative cache read needs a bounded byte stream');
+      return undefined;
     }
     this.#body = cuttable(hit.body as ReadableStream<Uint8Array>);
     return new Response(this.#body.stream).arrayBuffer();

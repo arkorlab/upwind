@@ -6,7 +6,10 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { jsLiteral } from '../src/codegen.ts';
 import { certifyNodeManifestCompilerRoot } from '../src/node-manifest-compiler-root.ts';
-import { NODE_MANIFEST_HANDLER_PROFILES } from '../src/node-manifest-handler-catalog.ts';
+import {
+  NODE_MANIFEST_HANDLER_PROFILES,
+  nodeManifestHandlerProfileRelease,
+} from '../src/node-manifest-handler-catalog.ts';
 import * as handlerContext from '../src/node-manifest-handler-context.ts';
 import * as handlerMetadata from '../src/node-manifest-handler-metadata.ts';
 import { prepareNodeManifestHandlerCompilerRoot } from '../src/node-manifest-handler-root.ts';
@@ -19,6 +22,7 @@ import {
   assertNodeManifestPendingSdkContext,
   prepareNodeManifestSdkTerminalScope,
 } from '../src/node-manifest-sdk-terminal.ts';
+import * as releases from '../src/node-next-release.ts';
 import { pagesConjunctionChainFixture } from './fixtures/node-manifest-pages-conjunction-chain.ts';
 
 async function rootBinding(directory: string, distDir: string) {
@@ -73,6 +77,16 @@ describe('private Pages handler source integration', () => {
       'next-16.4.4-public-pages-server-minification-off',
       'next-16.4.5-public-pages-handler',
       'next-16.4.5-public-pages-server-minification-off',
+      'next-16.4.6-public-pages-handler',
+      'next-16.4.6-public-pages-server-minification-off',
+      'next-16.5.0-public-pages-handler',
+      'next-16.5.0-public-pages-server-minification-off',
+      'next-16.5.1-public-pages-handler',
+      'next-16.5.1-public-pages-server-minification-off',
+      'next-16.5.2-public-pages-handler',
+      'next-16.5.2-public-pages-server-minification-off',
+      'next-16.5.3-public-pages-handler',
+      'next-16.5.3-public-pages-server-minification-off',
     ]);
     expect(
       NODE_MANIFEST_HANDLER_PROFILES.every((profile) => {
@@ -84,6 +98,16 @@ describe('private Pages handler source integration', () => {
       }),
     ).toBe(true);
     expect(Object.isFrozen(NODE_MANIFEST_HANDLER_PROFILES)).toBe(true);
+    // Each reference applies to the one release it was compiled with, which its name carries; a
+    // copy of one is no catalog reference and applies to none.
+    expect(
+      NODE_MANIFEST_HANDLER_PROFILES.map((profile) =>
+        profile.name.startsWith(`next-${nodeManifestHandlerProfileRelease(profile)}-public-pages-`),
+      ),
+    ).toStrictEqual(NODE_MANIFEST_HANDLER_PROFILES.map(() => true));
+    expect(
+      nodeManifestHandlerProfileRelease({ ...NODE_MANIFEST_HANDLER_PROFILES[0]! }),
+    ).toBeUndefined();
     await expect(
       prepareNodeManifestHandlerCompilerRoot(
         { projectDir: '/missing/project', distDir: '/missing/output' },
@@ -232,6 +256,102 @@ describe('private Pages handler source integration', () => {
     );
     expect(calls).toBe(0);
   });
+
+  it('refuses a release whose getHandler no reviewed reference was compiled with, naming it', async () => {
+    const own = await pending(directory);
+    const referenced = releases.NATIVE_NEXT_RELEASES.find(({ version }) => version === '16.5.0');
+    const original = releases.nativeNextReleaseAt;
+    const handler = 'dist/server/route-modules/pages/pages-handler.js';
+    const pinned = NODE_MANIFEST_HANDLER_PROFILES.flatMap((profile) =>
+      profile.sources.filter((pin) => pin.relative === handler).map((pin) => pin.sha256),
+    );
+    assert(referenced !== undefined, 'Expected 16.5.0 among the releases');
+    // 16.5.0 has its references, so the handler context reads the package as 16.5.0 with handler
+    // bytes that no reference pins.
+    const unreferenced = Object.freeze({
+      ...referenced,
+      source: (relative: string) =>
+        relative === handler ? '0'.repeat(64) : referenced.source(relative),
+    });
+    vi.spyOn(releases, 'nativeNextReleaseAt').mockImplementation((root) =>
+      root === own.own.root ? unreferenced : original(root),
+    );
+
+    expect(pinned).toHaveLength(NODE_MANIFEST_HANDLER_PROFILES.length);
+    expect(pinned).toContain(referenced.source(handler));
+    expect(pinned).not.toContain(unreferenced.source(handler));
+    await expect(proveNodeManifests(own.input, own.own.graph)).rejects.toThrow(
+      'Unproved Pages handler for Next.js 16.5.0: no reviewed getHandler reference was compiled with it yet; refusing helper member',
+    );
+  });
+
+  it('refuses a release with no reference of its own, naming it, though a reference pins the handler it publishes', async () => {
+    const own = await pending(directory);
+    const latest = releases.NATIVE_NEXT_RELEASES.at(-1);
+    const original = releases.nativeNextReleaseAt;
+    const handler = 'dist/server/route-modules/pages/pages-handler.js';
+    assert(latest !== undefined, 'Expected a newest release');
+    // A made-up release that publishes the newest one's sources. Only the handler context reads the
+    // package as it.
+    const version = '16.5.999' as string as typeof latest.version;
+    const unreferenced = Object.freeze({ ...latest, version });
+    vi.spyOn(releases, 'nativeNextReleaseAt').mockImplementation((root) =>
+      root === own.own.root ? unreferenced : original(root),
+    );
+
+    expect(
+      NODE_MANIFEST_HANDLER_PROFILES.some((profile) => {
+        return profile.sources.some(
+          (pin) => pin.relative === handler && pin.sha256 === unreferenced.source(handler),
+        );
+      }),
+    ).toBe(true);
+    await expect(proveNodeManifests(own.input, own.own.graph)).rejects.toThrow(
+      'Unproved Pages handler for Next.js 16.5.999: no reviewed getHandler reference was compiled with it yet; refusing helper member',
+    );
+  });
+
+  it.each(['16.5.1', '16.5.2', '16.5.3'] as const)(
+    'reads a %s package against its own references alone, though others pin the same handler',
+    async (version) => {
+      const own = await pending(directory);
+      const release = releases.NATIVE_NEXT_RELEASES.find((item) => item.version === version);
+      const original = releases.nativeNextReleaseAt;
+      const handler = 'dist/server/route-modules/pages/pages-handler.js';
+      const sharing = NODE_MANIFEST_HANDLER_PROFILES.filter((profile) => {
+        return profile.sources.some(
+          (pin) => pin.relative === handler && pin.sha256 === release?.source(handler),
+        );
+      });
+      const first = sharing.find((item) => nodeManifestHandlerProfileRelease(item) === version);
+      assert(release !== undefined, 'Expected the release');
+      assert(first !== undefined, 'Expected a reference compiled with the release');
+      vi.spyOn(releases, 'nativeNextReleaseAt').mockImplementation((root) =>
+        root === own.own.root ? release : original(root),
+      );
+      const checked = vi.spyOn(handlerSources, 'checkedNodeManifestHandlerPin');
+
+      expect(sharing.map((profile) => nodeManifestHandlerProfileRelease(profile))).toStrictEqual([
+        '16.5.0',
+        '16.5.0',
+        '16.5.1',
+        '16.5.1',
+        '16.5.2',
+        '16.5.2',
+        '16.5.3',
+        '16.5.3',
+      ]);
+      // Only the handler context reads the package as that release. It holds 16.4.3's handler, so
+      // the release's first reference is checked up to that pin, its last, and no other reference is.
+      await expect(proveNodeManifests(own.input, own.own.graph)).rejects.toThrow(
+        'Unproved Pages handler source bytes changed; refusing helper member',
+      );
+      expect(first.sources.at(-1)?.relative).toBe(handler);
+      expect(checked.mock.calls.map(([, pin]) => first.sources.indexOf(pin))).toStrictEqual(
+        first.sources.map((_, index) => index),
+      );
+    },
+  );
 
   it('refuses an unqualified compiled getHandler even when its complete actual route chain is present', async () => {
     const own = await pagesConjunctionChainFixture(directory);

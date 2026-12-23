@@ -79,6 +79,8 @@ describe('a partial fallback shell completed behind its first response', () => {
     { routeType: 'route' as const },
     { response: 'complete' as const },
     { compute: 'static' as const },
+    // Next.js 16.5's name for a postponed shell with nothing in it, which 16.4 called `blocking`.
+    { response: 'empty' as const, compute: 'dynamic' as const },
     { initialStatus: 404 },
     { pathname: '/one' },
     { allowQuery: undefined },

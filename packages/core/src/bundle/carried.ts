@@ -1,3 +1,8 @@
+import {
+  literalDocumentPath,
+  literalRewritePath,
+  MAX_REWRITE_HINT_CHARS,
+} from '../manifest/rewrite-path.ts';
 import * as z from '../schema/index.ts';
 
 /**
@@ -36,6 +41,59 @@ export type RouteHas = z.infer<typeof routeHasSchema>;
  */
 export const routerReferencesSchema = z.literal('one-pass');
 export type RouterReferences = z.infer<typeof routerReferencesSchema>;
+
+/** A single literal destination for a root rewrite, in the spelling of its request URL. */
+export const rootRewriteHintSchema = z
+  .string()
+  .max(MAX_REWRITE_HINT_CHARS)
+  .refine(literalRewritePath, 'expected a concrete non-root pathname such as /welcome');
+
+const rewritePrefixSchema = z
+  .string()
+  .refine(
+    (path) => !path.endsWith('/') && literalDocumentPath(path),
+    'expected a concrete non-root path prefix without a trailing slash',
+  );
+export const documentRewriteHintSchema = z
+  .object({ fromPrefix: rewritePrefixSchema, toPrefix: rewritePrefixSchema })
+  .refine(({ fromPrefix, toPrefix }) => fromPrefix !== toPrefix, 'expected distinct path prefixes');
+export type DocumentRewriteHint = z.infer<typeof documentRewriteHintSchema>;
+
+const MAX_DOCUMENT_REWRITE_HINTS = 16;
+
+export const documentRewriteHintsSchema = z
+  .array(documentRewriteHintSchema)
+  .min(1)
+  .max(MAX_DOCUMENT_REWRITE_HINTS)
+  .refine(
+    (hints) => new Set(hints.map((hint) => hint.fromPrefix)).size === hints.length,
+    'expected distinct source prefixes',
+  );
+
+interface RewriteHints {
+  readonly rootRewriteHint?: string | undefined;
+  readonly documentRewriteHint?: DocumentRewriteHint | undefined;
+  readonly documentRewriteHints?: DocumentRewriteHint[] | undefined;
+}
+
+export function exclusiveRewriteHints(value: RewriteHints): boolean {
+  return value.documentRewriteHint === undefined || value.documentRewriteHints === undefined;
+}
+
+export const rewriteHintConflict = {
+  message: 'choose either documentRewriteHint or documentRewriteHints',
+  path: ['documentRewriteHints'],
+};
+
+/** The middleware rewrites the project has opted into reading ahead of document navigation. */
+export function rewriteHintsOf(project: RewriteHints): RewriteHints {
+  const { rootRewriteHint, documentRewriteHint, documentRewriteHints } = project;
+  return {
+    ...(rootRewriteHint !== undefined && { rootRewriteHint }),
+    ...(documentRewriteHint !== undefined && { documentRewriteHint }),
+    ...(documentRewriteHints !== undefined && { documentRewriteHints }),
+  };
+}
 
 /**
  * The name a build gives a gate, and a host binds one under: a lowercase letter, then lowercase

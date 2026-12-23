@@ -66,6 +66,8 @@ export interface MemberRead {
 }
 
 const HOLD_ABSENCE = { holdAbsence: true } as const;
+const MAIN_DOCUMENT = { ...HOLD_ABSENCE, mainDocument: true } as const;
+type MemberReadOptions = typeof HOLD_ABSENCE | typeof MAIN_DOCUMENT;
 
 /** Note what `pending` came to as it lands. */
 async function noteLanding(
@@ -113,14 +115,16 @@ async function readMember(
   edge: EdgeContext,
   settings: RuntimeCacheSettings,
   key: GenerationKey,
+  options: MemberReadOptions,
 ): Promise<MemberLoad> {
-  return { key, load: await loadGeneration(edge, key, settings, HOLD_ABSENCE) };
+  return { key, load: await loadGeneration(edge, key, settings, options) };
 }
 
 async function deriveAndRead(
   edge: EdgeContext,
   settings: RuntimeCacheSettings,
   named: NamedMember,
+  options: MemberReadOptions,
 ): Promise<MemberLoad | undefined> {
   // Timed from before the entry is derived: the record's read waited behind the derivation, and a
   // response waiting on the member waited on both (`Server-Timing`'s `rec`).
@@ -131,7 +135,7 @@ async function deriveAndRead(
       memberEntryKey(named.scopeId, named.route, named.pathname),
       key.entryId,
     );
-    const { load } = await readMember(edge, settings, key);
+    const { load } = await readMember(edge, settings, key, options);
     return { key, load: { ...load, lookupMs: edge.runtime.now() - startedAt } };
   } catch {
     return undefined;
@@ -147,13 +151,15 @@ export function startMemberRead(
   edge: EdgeContext,
   settings: RuntimeCacheSettings,
   named: NamedMember,
+  mainDocument = false,
 ): MemberRead {
+  const options = mainDocument ? MAIN_DOCUMENT : HOLD_ABSENCE;
   const { pathname } = named;
   const entryId = edge.runtime.memory.memberEntries.get(
     memberEntryKey(named.scopeId, named.route, pathname),
   );
   if (entryId === undefined) {
-    return outstanding(pathname, deriveAndRead(edge, settings, named));
+    return outstanding(pathname, deriveAndRead(edge, settings, named, options));
   }
   const key = { scopeId: named.scopeId, entryId };
   const held = heldGeneration(edge, key, settings, HOLD_ABSENCE);
@@ -166,7 +172,7 @@ export function startMemberRead(
       landing: { landed: { load: settled } },
     };
   }
-  return outstanding(pathname, readMember(edge, settings, key));
+  return outstanding(pathname, readMember(edge, settings, key, options));
 }
 
 /**

@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { FIXTURE_FILES, NEXT_RELEASES, SERVER_MINIFICATION_OFF_CONFIG } from './inputs.mts';
 
 export interface PagesHandlerProfileInputs {
-  readonly next: { readonly version: keyof typeof NEXT_RELEASES; readonly swc: string };
+  readonly next: {
+    readonly version: keyof typeof NEXT_RELEASES;
+    readonly swc: string;
+    /** The release's published `getHandler` source, by its sha256. */
+    readonly source: string;
+  };
   readonly serverMinification: 'default' | 'off';
   readonly outputName: string;
   readonly artifactName: string;
@@ -48,7 +53,11 @@ export function pagesHandlerProfileInputs(args: readonly string[]): PagesHandler
   const named = later === undefined ? '' : `-next-${version}`;
   const suffix = `${named}${off ? '-server-minification-off' : ''}`;
   return Object.freeze({
-    next: Object.freeze({ version, swc: NEXT_RELEASES[version].swc }),
+    next: Object.freeze({
+      version,
+      swc: NEXT_RELEASES[version].swc,
+      source: NEXT_RELEASES[version].source,
+    }),
     serverMinification: off ? 'off' : 'default',
     outputName: `independent-pages-handler-profile${suffix}`,
     artifactName: `UNQUALIFIED-public-pages-handler${suffix}`,

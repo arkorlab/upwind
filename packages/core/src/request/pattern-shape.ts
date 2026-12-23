@@ -8,7 +8,11 @@ import { afterCharacterClass, afterGroup, isLookaround, quantifierAt } from './p
  * without pulling upload schemas into the edge bundle.
  */
 
-/** Longer than any condition Next.js emits, and past what this check can usefully reason about. */
+/**
+ * Longer than any condition the edge runs that Next.js emits, and than any an application has cause
+ * to write. The one Next.js emits that can be longer, an application's `htmlLimitedBots`, the edge
+ * does not run as a condition (`bypassConditionIssues`).
+ */
 const MAX_PATTERN_LENGTH = 1000;
 /**
  * Longer than any route source a build of this repository's apps compiles (the longest is about
@@ -149,9 +153,12 @@ export const SOURCE_FLAGS = ['', 'i'] as const;
 export const IMAGE_FLAGS = [''] as const;
 
 /** `undefined` when the pattern may be run; otherwise why it may not. */
-export function unsafeRoutePatternReason(pattern: string): string | undefined {
-  if (pattern.length > MAX_PATTERN_LENGTH) {
-    return `longer than ${MAX_PATTERN_LENGTH} characters`;
+export function unsafeRoutePatternReason(
+  pattern: string,
+  maxLength = MAX_PATTERN_LENGTH,
+): string | undefined {
+  if (pattern.length > maxLength) {
+    return `longer than ${maxLength} characters`;
   }
   // Conditions are anchored with this wrapper by conditionMatches. An unbalanced value can
   // become a valid expression inside it, so inspect exactly what the edge will compile and run.

@@ -90,6 +90,21 @@ describe('native commands', () => {
     expect(() => parseStartRequest(['--origin', origin])).toThrow(/port|origin|URL/u);
   });
 
+  it.each([
+    'example.com',
+    'localhost:3000',
+    '//app.example',
+    'https://user:secret@app.example',
+    'https://user:secret@app.example:bad',
+    'user:secret@app.example',
+    'https://app.example/?token=secret',
+    'https://user:secret%40app.example',
+  ])('names --origin without echoing the refused value: %s', (origin) => {
+    expect(() => parseStartRequest(['--origin', origin])).toThrow(
+      /^--origin must be an HTTP\(S\) origin without a path or credentials, like https:\/\/app\.example$/u,
+    );
+  });
+
   it('answers help without reading an invalid runtime environment', () => {
     vi.stubEnv('PORT', 'invalid');
 

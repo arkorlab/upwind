@@ -9,12 +9,23 @@ import type { PassthroughWait } from '../handlers/passthrough.ts';
 import { keptReadsOut } from '../preview/storage.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { loadShell, type ShellLoadResult } from '../strategies/shell-loader.ts';
-import { buildWasInvalidated } from './build-invalidated.ts';
+import { buildFallbackRefusal } from './build-invalidated.ts';
 import { condemnedIn } from './condemned.ts';
 import { decideGeneration, type GenerationDecision } from './decision.ts';
+import {
+  type DocumentRecordHint,
+  MAX_PREFETCHED_RECORD_BYTES,
+  publicDocumentRecord,
+} from './document-record-prefetch.ts';
+import { type DocumentRecordSample, sampleDocumentRecord } from './document-record-sample.ts';
 import { followRegeneration, readAbsentRecordBehind } from './generation-current.ts';
 import { heldGeneration, readReplacementBehind, readServedAgain } from './generation-hold.ts';
-import { type GenerationKey, type GenerationLoad, readGeneration } from './generation-loader.ts';
+import {
+  type GenerationKey,
+  type GenerationLoad,
+  type LoadOptions,
+  readGeneration,
+} from './generation-loader.ts';
 import { memberInHand, type MemberLoad, type MemberRead } from './member.ts';
 import {
   allowAnotherAsk,
@@ -25,6 +36,7 @@ import {
   shouldAsk,
   triggerDetached,
 } from './regenerate.ts';
+import { tieredDocumentRead, type TieredDocumentRead } from './tiered-document.ts';
 
 /**
  * A hosted application's document, served from its runtime cache: the entry's record decides
@@ -54,6 +66,8 @@ import {
  * read beside it.
  */
 export interface RecordRead {
+  readonly tiered?: TieredDocumentRead | undefined;
+  readonly sample?: DocumentRecordSample | undefined;
   readonly load: Promise<GenerationLoad>;
   /**
    * The build's shell, read beside a record this isolate holds nothing of, for a read that ends in
@@ -69,6 +83,7 @@ export interface RecordRead {
 interface BuildShell {
   readonly entry: RouteEntry;
   readonly resolved: ResolvedPolicy<EdgeContext>;
+  readonly hint?: Pick<LoadOptions, 'prefetch' | 'localCopy'> | undefined;
 }
 
 /**
@@ -87,7 +102,15 @@ export function startRecordRead(
   if (held !== undefined) {
     return { load: Promise.resolve(held), shell: undefined };
   }
-  const load = readGeneration(edge, key, settings);
+  const sample = sampleDocumentRecord(edge, key);
+  const tiered = tieredDocumentRead(edge, key, settings, build?.hint?.prefetch);
+  if (sample && !tiered && edge.extendedRecordCopies === true) sample.tierSkipped('disabled');
+  const options =
+    sample === undefined && tiered === undefined
+      ? build?.hint
+      : { ...build?.hint, documentSample: sample, tiered };
+  const load = readGeneration(edge, key, settings, options);
+  sample?.observe(load, tiered !== undefined);
   // Nor while reads the request keeps past its answer are still out (`keptReadsOut`): a pointer's
   // refresh, a policy's, the slower of a manifest's two copies. Beside them, the shell's two would
   // take the last of the six requests a Worker may have waiting for headers, which the record's
@@ -96,7 +119,7 @@ export function startRecordRead(
     build === undefined || keptReadsOut(edge.ctx)
       ? undefined
       : loadShell(build.entry.shell, build.resolved.shell, edge);
-  return { load, shell };
+  return { load, shell, sample, tiered };
 }
 
 /** A record answers: the build's shell read beside it is left to finish, into memory. */
@@ -107,6 +130,7 @@ function abandonShell(edge: EdgeContext, read: RecordRead): void {
 }
 
 export interface CachedDocumentInput extends Omit<DocumentInput, 'shellRead' | 'generation'> {
+  readonly recordHint?: DocumentRecordHint | undefined;
   readonly key: GenerationKey;
   readonly settings: RuntimeCacheSettings;
   /** The record's read, started ahead of the middleware; `undefined` starts one now. */
@@ -225,6 +249,45 @@ function followAsked(
   };
 }
 
+function withLearnedRecord(
+  input: CachedDocumentInput,
+  pack: DecodedGenerationPack,
+  target: RegenerationTarget,
+  onServed: (() => void) | undefined,
+): (() => void) | undefined {
+  const hint = input.recordHint;
+  if (
+    hint === undefined ||
+    target.member === true ||
+    pack.header.pathname !== input.entry.pathname ||
+    pack.html.buffer.byteLength > MAX_PREFETCHED_RECORD_BYTES ||
+    !publicDocumentRecord(pack, input.edge.runtime.now())
+  )
+    return onServed;
+  return () => {
+    onServed?.();
+    try {
+      const { pathname, scopeId, entryId, revision } = pack.header;
+      hint.verified({ pathname, scopeId, entryId, revision }, pack.html.buffer.byteLength);
+    } catch {
+      // Optional host observation cannot change which generation is served.
+    }
+  };
+}
+
+function afterDocumentDelivery(
+  input: CachedDocumentInput,
+  decision: Extract<GenerationDecision, { kind: 'serve' }>,
+  target: RegenerationTarget,
+): (() => void) | undefined {
+  const tiered = input.generationRead?.tiered;
+  return tiered !== undefined && decision.source === 'kv' && target.member !== true
+    ? () => {
+        tiered.delivered(decision.pack);
+      }
+    : undefined;
+}
+
 /** Serve a record fresh or stale; stale, regenerated behind the response. */
 function serveRecord(
   decided: Decided,
@@ -259,6 +322,7 @@ function serveRecord(
       : undefined;
   return handleDocument({
     ...document,
+    selectedRecord: decision.pack.header,
     generation: {
       pack: decision.pack,
       validity: decision.validity,
@@ -284,12 +348,17 @@ function serveRecord(
       // a regeneration asked before: one this request asked for has not begun, and a read now would
       // find nothing of it, where its follow-up reads once it has (`followed`). A member's upgrade,
       // asked beside a fresh record, replaces nothing served here.
-      onServed:
+      onDelivered: afterDocumentDelivery(input, decision, target),
+      onServed: withLearnedRecord(
+        input,
+        decision.pack,
+        target,
         wanted === target
           ? () => {
               readTargetAgain(input, target, asked !== target);
             }
           : undefined,
+      ),
     },
   });
 }
@@ -391,9 +460,15 @@ function followInFront(
 
 /**
  * A record past its expiry, regenerated in the foreground for a `GET`: the response is the render
- * the regeneration writes. A `HEAD` is the application's instead, as a `HEAD` of a document a
+ * the regeneration writes — or, where that render fails, the page this record holds, which the
+ * Function answers kept and marked stale, as Next.js keeps the last page it generated when a
+ * revalidation fails; its answer says the regeneration was not accepted, so nothing follows it as
+ * one begun (`followInFront`), and the request after it, finding this record still, has it
+ * regenerated again. A `HEAD` is the application's instead, as a `HEAD` of a document a
  * resume completes is (`head-expired`): the whole page rendered and published for its headers
- * alone, by every `HEAD` of the route until a `GET` had it regenerated.
+ * alone, by every `HEAD` of the route until a `GET` had it regenerated. Nothing is told beside it of
+ * the record's metadata (`METADATA_WITHHELD_HEADER`), as nothing is beside the `GET`: the Function
+ * judges the render that replaces the record (`answerFromRender`), and the record it keeps.
  */
 function regenerateInFront(
   input: CachedDocumentInput,
@@ -434,15 +509,17 @@ function serveBuild(decided: Decided, read: RecordRead, reason: string): Promise
     // The read that found nothing to serve was waited for all the same.
     return input.noBuild(decided.recordMs);
   }
-  if (buildWasInvalidated(input.edge.runtime.memory, input.key.scopeId, input.entry.cache)) {
+  const refusal = buildFallbackRefusal(input.edge.runtime.memory, input.key, input.entry.cache);
+  if (refusal !== undefined) {
     abandonShell(input.edge, read);
-    return input.passthrough('build-invalidated', input.middleware, input.entry.pathname, {
+    return input.passthrough(refusal, input.middleware, input.entry.pathname, {
       recordLookupMs: decided.recordMs,
     });
   }
   const recordRead = { lookupMs: decided.recordMs, description: reason };
   return handleDocument({
     ...decided.document,
+    selectedRecord: input.key,
     recordRead,
     shellRead: read.shell,
     onBuildServed: buildRecordRefresh(input, reason),
@@ -455,6 +532,7 @@ export async function serveCachedDocument(incoming: CachedDocumentInput): Promis
     startRecordRead(incoming.edge, incoming.key, incoming.settings, buildForRead(incoming));
   const input = read.shell === undefined ? incoming : withShellAccounting(incoming);
   const { edge, key } = input;
+  read.sample?.routed('selected');
   const load = await read.load;
   const memberLoad = await memberInHand(edge, input.member, load);
   // The two reads ran side by side, and a member's read in hand was waited for after the class

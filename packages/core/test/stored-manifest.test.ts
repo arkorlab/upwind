@@ -147,7 +147,7 @@ describe('a stored manifest', () => {
    * rather than taken from `READ_MANIFEST_SCHEMA_VERSIONS`, so that a version dropped from that
    * list fails here instead of taking its case with it (greptile).
    */
-  it.each([3, 4, 5, 6, 7, 8])(
+  it.each([3, 4, 5, 6, 7, 8, 9, 10])(
     'reads a manifest of version %i written route by route',
     (version) => {
       const written = canonicalJson({ ...SITE, schemaVersion: version });
@@ -162,7 +162,7 @@ describe('a stored manifest', () => {
    * headers in turn. The versions are ones no reader reads — before the earliest still served, and
    * after the latest — named outright so that the case cannot become empty (greptile).
    */
-  it.each([1, 2, 9])('refuses version %i, which it does not read', (version) => {
+  it.each([1, 2, 11])('refuses version %i, which it does not read', (version) => {
     expect(READ_MANIFEST_SCHEMA_VERSIONS).not.toContain(version);
     expect(readsAt(version)).toBe(false);
   });

@@ -1,7 +1,30 @@
 import { isNode, listOf, type Node } from './lexical-scope.ts';
 import { declaration, identifier, reference, type Visit } from './node-manifest-consumer-ast.ts';
 
-const MEMBERS = ['PAGES', 'PAGES_API', 'APP_PAGE', 'APP_ROUTE', 'IMAGE'] as const;
+const MEMBERS_16_4: readonly string[] = Object.freeze([
+  'PAGES',
+  'PAGES_API',
+  'APP_PAGE',
+  'APP_ROUTE',
+  'IMAGE',
+]);
+/**
+ * RouteKind's members in their declared order, by the reviewed bytes of the
+ * `dist/server/route-kind.js` that declares them (`node-next-release.ts`). 16.5.0 adds
+ * `APP_ROUTE_GO`, for Go Route Handlers, between `APP_ROUTE` and `IMAGE`.
+ */
+const REVIEWED_MEMBERS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['4dc92760c2e4925613034896faa04c52daaf7a4420d7bcbd6de5214b55d84fea', MEMBERS_16_4],
+  [
+    '6afb117eae3a9f1ff859eb9cc1180936fc7644076e58d037758263cd0981a5b7',
+    Object.freeze(['PAGES', 'PAGES_API', 'APP_PAGE', 'APP_ROUTE', 'APP_ROUTE_GO', 'IMAGE']),
+  ],
+]);
+
+/** The members the reviewed `route-kind.js` bytes declare, and 16.4's where those are unknown. */
+export function nodeManifestRouteKindMembers(sha256: string | undefined): readonly string[] {
+  return (sha256 === undefined ? undefined : REVIEWED_MEMBERS.get(sha256)) ?? MEMBERS_16_4;
+}
 
 function emptyObject(value: unknown): boolean {
   return (
@@ -45,13 +68,17 @@ function fieldAssignment(value: Node, name: string, key: string): boolean {
     : identifier(property) && property.name === key;
 }
 
-function returnedObject(values: readonly Node[], name: string): boolean {
+function returnedObject(
+  values: readonly Node[],
+  name: string,
+  members: readonly string[],
+): boolean {
   const last = values.at(-1);
   return (
-    values.length === MEMBERS.length + 1 &&
+    values.length === members.length + 1 &&
     identifier(last) &&
     last.name === name &&
-    MEMBERS.every((key, index) => {
+    members.every((key, index) => {
       const value = values[index];
       return value !== undefined && fieldAssignment(value, name, key);
     })
@@ -99,6 +126,10 @@ function localObject(body: Node): { readonly name: string; readonly body: Node }
 interface OriginalContext {
   readonly body: Node;
   readonly visits: ReadonlyMap<Node, Visit>;
+}
+interface InitializerContext extends Partial<OriginalContext> {
+  /** The release's members in their declared order (`nodeManifestRouteKindMembers`). */
+  readonly members?: readonly string[];
 }
 
 function priorTemporary(node: Node, value: Node, context: OriginalContext): Node | undefined {
@@ -183,10 +214,15 @@ function outerObject(values: readonly Node[]): OuterObject | undefined {
   return { local: allocated, fields: [field, ...values.slice(1)] };
 }
 
-function outerTemporary(value: Node, context: OriginalContext): boolean {
+function outerTemporary(
+  value: Node,
+  context: OriginalContext,
+  members: readonly string[],
+): boolean {
   if (value.type !== 'SequenceExpression') return false;
   const object = outerObject(commaValues(value));
-  if (object === undefined || !returnedObject(object.fields, object.local.name)) return false;
+  if (object === undefined || !returnedObject(object.fields, object.local.name, members))
+    return false;
   const { local } = object;
   const variable = priorTemporary(local, value, context);
   if (variable === undefined) return false;
@@ -201,29 +237,43 @@ function outerTemporary(value: Node, context: OriginalContext): boolean {
   return closedTemporary(variable, allowed, context);
 }
 
-/** Only one closed enum object, its five ordered literal writes, and that same return. */
-export function reviewedRouteKindInitializer(value: Node, context?: OriginalContext): boolean {
-  if (context !== undefined && outerTemporary(value, context)) return true;
+function originalTemporary(value: Node, context: InitializerContext, members: readonly string[]) {
+  const { body, visits } = context;
+  return (
+    body !== undefined && visits !== undefined && outerTemporary(value, { body, visits }, members)
+  );
+}
+
+/** A plain, synchronous, anonymous function the enum is built in. */
+function enumFactory(callee: unknown): callee is Node & { readonly body: Node } {
+  return (
+    isNode(callee) &&
+    ['ArrowFunctionExpression', 'FunctionExpression'].includes(callee.type) &&
+    callee['async'] !== true &&
+    callee['generator'] !== true &&
+    (callee['id'] === undefined || callee['id'] === null) &&
+    isNode(callee['body'])
+  );
+}
+
+/** Only one closed enum object, its release's ordered literal writes, and that same return. */
+export function reviewedRouteKindInitializer(
+  value: Node,
+  context: InitializerContext = {},
+): boolean {
+  const members = context.members ?? MEMBERS_16_4;
+  if (originalTemporary(value, context, members)) return true;
   const callee = value['callee'];
-  if (
-    value.type !== 'CallExpression' ||
-    value['optional'] === true ||
-    !isNode(callee) ||
-    !['ArrowFunctionExpression', 'FunctionExpression'].includes(callee.type) ||
-    callee['async'] === true ||
-    callee['generator'] === true ||
-    (callee['id'] !== undefined && callee['id'] !== null) ||
-    !isNode(callee['body'])
-  )
+  if (value.type !== 'CallExpression' || value['optional'] === true || !enumFactory(callee))
     return false;
   const params = listOf(callee, 'params');
   const args = listOf(value, 'arguments');
   const param = params[0];
   let selected: { readonly name: string; readonly body: Node } | undefined;
   if (params.length === 1 && args.length === 1 && identifier(param) && emptyObject(args[0]))
-    selected = { name: param.name, body: callee['body'] };
-  else if (params.length === 0 && args.length === 0) selected = localObject(callee['body']);
+    selected = { name: param.name, body: callee.body };
+  else if (params.length === 0 && args.length === 0) selected = localObject(callee.body);
   if (selected === undefined) return false;
   const values = bodyValues(selected.body);
-  return values !== undefined && returnedObject(values, selected.name);
+  return values !== undefined && returnedObject(values, selected.name, members);
 }

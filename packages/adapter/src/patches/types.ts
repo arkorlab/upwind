@@ -32,18 +32,20 @@
  *
  * `scripts/check-patches.ts` holds every patch to the kinds a published package can show. The one it
  * cannot show is `build-output`, and `tools/next-matrix` holds a patch to that by building an
- * application and reading what the adapter recorded. Pull-request CI runs the first and not the
- * second, so a rewrite that quietly stopped reaching one of its kinds would otherwise ship in a
- * Function and fail at the first request that needed it.
+ * application and reading what the adapter recorded. Pull-request CI runs the first, and the second
+ * for a few of its fixtures only, so a rewrite that quietly stopped reaching one of its kinds would
+ * otherwise ship in a Function and fail at the first request that needed it.
  */
 export type Copy = 'build-output' | 'esm-module' | 'module' | 'server-runtime' | 'vendored';
 
 export interface PatchContext {
+  /** Which compiler wrote the server modules, when this build carries any. */
+  readonly bundler?: 'turbopack' | 'webpack' | undefined;
   /** Absolute project directory: what the Function carries is under `/bundle` by its path here. */
   readonly projectDir: string;
   /** Absolute `.next` directory. */
   readonly distDir: string;
-  /** Absolute paths of every server chunk the Turbopack runtime may load. */
+  /** Absolute paths of every server chunk this Function may load. */
   readonly chunks: readonly string[];
   /**
    * Those of them whose code is another's, each to the file that holds it (`same-chunks.ts`): the
@@ -78,6 +80,8 @@ export interface Patch {
   readonly name: string;
   /** Matches the path of the file to rewrite, with `/` separators whatever the platform's. */
   readonly target: RegExp;
+  /** An output runtime can share its basename with a dependency. Only the build's own file is patched. */
+  readonly matchesFile?: (file: string, ctx: PatchContext) => boolean;
   /** Skipped, including its dependency record, when distDir remains inside the project. */
   readonly externalOutputOnly?: true;
   /**
@@ -98,6 +102,16 @@ export interface Patch {
    */
   readonly reaches: readonly [Copy, ...Copy[]];
   apply(source: string, file: string, ctx: PatchContext): PatchResult;
+}
+
+/**
+ * Whether `patch` names `file`, a path as the platform writes it. A target is written with `/`
+ * separators whatever the platform's (`Patch.target`), so the path is read with them: on Windows a
+ * `\` in a path is a separator, never part of a name. Everything that asks whether a patch is for
+ * a file asks here, so that no caller has to remember the separators.
+ */
+export function targets(patch: Pick<Patch, 'target'>, file: string): boolean {
+  return patch.target.test(file.replaceAll('\\', '/'));
 }
 
 /**

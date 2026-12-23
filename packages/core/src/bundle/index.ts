@@ -58,7 +58,14 @@ export {
   type WorkflowSpec,
 } from './schema.ts';
 export {
+  type DocumentRewriteHint,
+  documentRewriteHintSchema,
+  documentRewriteHintsSchema,
+  exclusiveRewriteHints,
+  rewriteHintConflict,
   gateNameSchema,
+  rewriteHintsOf,
+  rootRewriteHintSchema,
   type RouteGates,
   routeGatesSchema,
   type RouteHas,
@@ -66,6 +73,13 @@ export {
   splitFunctionNameSchema,
 } from './carried.ts';
 export { DEPLOYMENT_ID_PREFIX, deploymentIdSchema } from './deployment-id.ts';
+export {
+  PYTHON_VERSIONS,
+  type PythonFunctionsSpec,
+  type PythonVersion,
+  pythonFunctionsSchema,
+} from './function-contract.ts';
+export { GO_PROXY_BUNDLE_VERSION, GO_PROXY_SPLIT_BUNDLE_VERSION } from './go-proxy-version.ts';
 export { PRIMARY_FUNCTION } from './function-name.ts';
 export { declaredRouteGates, gatedPathnamesOf, ROUTE_GATES_ENV } from './gates.ts';
 export { type ManifestHead, manifestHead } from './head.ts';
@@ -111,11 +125,10 @@ export {
   routePathnameOf,
   standsForClass,
 } from './spelling.ts';
+export { documentPrerenders, primaryPrerenders } from './documents.ts';
 export {
-  documentPrerenders,
   foldedHeaderRulesOf,
   headerRulesOf,
-  primaryPrerenders,
   routeHandlerPrerenders,
   type ServableOptions,
   type ServedRewrite,

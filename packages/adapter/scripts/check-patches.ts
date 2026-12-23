@@ -36,10 +36,12 @@ import { canaryOf, floorJudgements } from './floor-judgements.ts';
  *   `package.json`. Hundreds of megabytes, so it runs on its own schedule.
  * - `--canary`: the current canary as well, as a forecast. See `Target.forecast`.
  *
- * What it cannot reach: five patches rewrite `next build`'s *output* rather than Next.js's
+ * What it cannot reach: seven patches rewrite `next build`'s *output* rather than Next.js's
  * package — `turbopack-runtime` and `turbopack-root` (the Turbopack runtime's chunk loader and its
- * roots), `wasm-loader` and `runtime-wasm-loader` (the WebAssembly loader, in the two places a
- * supported version keeps it) and `vercel-og` (the chunk Turbopack emits for the external import).
+ * roots), `webpack-runtime` (Webpack's chunk loader), `wasm-loader` and `runtime-wasm-loader` (the
+ * WebAssembly loader, in the two places a supported version keeps it), `vercel-og` (the chunk
+ * Turbopack emits for the external import) and `workflow-quickjs-wasm` (the chunk that embeds the
+ * Workflow SDK's engine).
  * They find nothing here and are reported as such; `tools/next-matrix` builds real applications and
  * covers them.
  */
@@ -294,7 +296,7 @@ async function profile(root: string): Promise<Applied[]> {
   for (const patch of PATCHES) {
     for (const file of files) {
       const name = `/node_modules/next/${path.relative(root, file).split(path.sep).join('/')}`;
-      if (!patch.target.test(name)) {
+      if (!patch.target.test(name) || patch.matchesFile?.(name, CONTEXT) === false) {
         continue;
       }
       const source = await readFile(file, 'utf8');
@@ -380,10 +382,12 @@ function checkClaims(fixture: string, coverage: FixtureCoverage, byName: Patches
  */
 async function checkFixtureClaims(byName: Patches): Promise<string[]> {
   const problems: string[] = [];
-  for (const [fixture, coverage] of Object.entries(FIXTURE_COVERAGE)) {
-    if (!(await exists(path.join(REPO, 'fixtures', fixture)))) {
+  const fixtures: Readonly<Record<string, FixtureCoverage>> = FIXTURE_COVERAGE;
+  for (const [fixture, coverage] of Object.entries(fixtures)) {
+    const source = coverage.sourceFixture ?? fixture;
+    if (!(await exists(path.join(REPO, 'fixtures', source, 'package.json')))) {
       problems.push(
-        `${fixture} is in tools/next-matrix's coverage, and fixtures/${fixture} is not there to build`,
+        `${fixture} is in tools/next-matrix's coverage, and fixtures/${source} has no package.json to build`,
       );
     }
     problems.push(...checkClaims(fixture, coverage, byName));

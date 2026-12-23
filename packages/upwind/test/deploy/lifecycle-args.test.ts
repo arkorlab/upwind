@@ -9,7 +9,11 @@ describe('what `upwind deployments` and `upwind rollback` understand', () => {
   it('takes a directory, the current one by default', () => {
     expect(parseDeploymentsRequest(['site'])).toStrictEqual({
       answer: undefined,
-      options: { projectDir: path.resolve('site') },
+      options: { projectDir: path.resolve('site'), json: false },
+    });
+    expect(parseDeploymentsRequest(['--json'])).toStrictEqual({
+      answer: undefined,
+      options: { projectDir: path.resolve('.'), json: true },
     });
     expect(parseDeploymentsRequest(['--help'])).toStrictEqual({ answer: 'help' });
     expect(() => parseDeploymentsRequest(['a', 'b'])).toThrow(/at most one directory/u);

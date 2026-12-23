@@ -1,6 +1,6 @@
 interface SelectableFixture {
   readonly name: string;
-  readonly proofVersion?: string;
+  readonly proofVersions?: readonly string[];
 }
 
 /** Dedicated, pinned proofs run only when explicitly requested, never in the supported-range matrix. */
@@ -9,7 +9,7 @@ export function selectFixtures<T extends SelectableFixture>(
   only: string | undefined,
 ): readonly T[] {
   const selected = fixtures.filter((fixture) =>
-    only === undefined ? fixture.proofVersion === undefined : fixture.name === only,
+    only === undefined ? fixture.proofVersions === undefined : fixture.name === only,
   );
   if (selected.length === 0) {
     const names = fixtures.map((fixture) => fixture.name).join(', ');
@@ -24,10 +24,11 @@ export function checkFixtureVersions(
   versions: readonly string[],
 ): void {
   for (const fixture of fixtures) {
-    if (fixture.proofVersion === undefined) continue;
-    if (versions.some((version) => version !== fixture.proofVersion)) {
+    const { proofVersions } = fixture;
+    if (proofVersions === undefined) continue;
+    if (versions.some((version) => !proofVersions.includes(version))) {
       throw new Error(
-        `next-matrix: ${fixture.name} is a dedicated proof for next@${fixture.proofVersion}; requested ${versions.join(', ')}`,
+        `next-matrix: ${fixture.name} is a dedicated proof for next@${proofVersions.join(', ')}; requested ${versions.join(', ')}`,
       );
     }
   }

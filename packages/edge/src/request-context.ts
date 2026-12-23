@@ -3,6 +3,8 @@ import { type ForwardingContext, VALIDATION_HEADER } from '@stayingupwind/core/r
 
 import type { AssetOutcome } from './handlers/asset.ts';
 
+export { inheritPassthroughReason, passthroughReasonOf } from './handlers/passthrough-response.ts';
+
 /** What the edge knows about a request before any handler looks at it. */
 
 export type IncomingRequest = Request<unknown, IncomingRequestCfProperties>;

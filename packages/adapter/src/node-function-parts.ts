@@ -24,6 +24,7 @@ import {
   type NodeNextRewriteProof,
 } from './node-next-rewrite-proof.ts';
 import { isNodeProofCompilerModule, nodeProofSource } from './node-proof.ts';
+import { wasmRouteDefines } from './rust-routes/status-files.ts';
 
 const NO_CACHE_MODULE = '\0upwind-node-no-cache';
 
@@ -127,6 +128,7 @@ async function bundleNode(
       define: {
         'process.env.NODE_ENV': '"production"',
         __ARKOR_FUNCTION_KIND__: jsLiteral(input.kind),
+        ...wasmRouteDefines({ ...input, goProxy: false, pythonRoutes: false }),
         __ARKOR_FUNCTION_NAME__: jsLiteral(input.name ?? input.kind),
         __ARKOR_WORKFLOW_SDK__: 'false',
         __dirname: '"/bundle"',

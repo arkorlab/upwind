@@ -44,3 +44,30 @@ describe('resource hints recorded with a generation', () => {
     expect(headers.get('content-type')).toBe(contentType);
   });
 });
+
+/**
+ * Next.js 16.5 marks a document whose prelude went out without its metadata, and takes the mark
+ * off a page's Flight payload and segments: a generation records it for the document alone.
+ */
+describe('the mark of a prelude without its metadata, recorded with a generation', () => {
+  it.each(['rsc', 'segment:/_tree'] as const)('is left off %s', (representation) => {
+    const headers = answerHeaders(
+      representation,
+      { 'x-next-prelude-metadata': '0', 'x-recorded': 'kept' },
+      false,
+    );
+
+    expect(headers.has('x-next-prelude-metadata')).toBe(false);
+    expect(headers.get('x-recorded')).toBe('kept');
+  });
+
+  it('is kept on the document', () => {
+    const headers = answerHeaders(
+      'html',
+      { 'content-type': 'text/html; charset=utf-8', 'x-next-prelude-metadata': '0' },
+      false,
+    );
+
+    expect(headers.get('x-next-prelude-metadata')).toBe('0');
+  });
+});

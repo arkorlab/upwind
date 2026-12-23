@@ -1,8 +1,24 @@
-import { type AppRuntime, functionFor, type ProjectManifest } from '@stayingupwind/core/manifest';
-import { PatternBudgetExceededError } from '@stayingupwind/core/request';
+import {
+  type AppRuntime,
+  functionFor,
+  isReserved,
+  type ProjectManifest,
+  rootRewriteEntry,
+} from '@stayingupwind/core/manifest';
+import {
+  acceptsHtml,
+  NEXT_ACTION_HEADER,
+  NEXT_ROUTER_PREFETCH_HEADER,
+  NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+  RSC_CACHE_BUSTING_QUERY,
+  RSC_HEADER,
+  PatternBudgetExceededError,
+  PREFETCH_HINT_HEADERS,
+} from '@stayingupwind/core/request';
 
 import { withScopeRevision } from '../cache/scope-signal.ts';
-import type { EdgeRuntime } from '../edge-runtime.ts';
+import type { DispatchApp, EdgeRuntime } from '../edge-runtime.ts';
+import { inDispatchSpan } from '../observability/spans.ts';
 import { stampLogCorrelation } from '../request-context.ts';
 import { dispatchSplitApp, NoApplicationError, NoDispatchError, unsent } from './app-dispatch.ts';
 export {
@@ -16,6 +32,25 @@ export {
   type Dispatched,
 } from './app-dispatch.ts';
 
+const FETCH_DEST_HEADER = 'sec-fetch-dest';
+
+/** A router-marked navigation still belongs to the application. Only its placement is predicted. */
+function rootNavigation(reason: string | undefined, headers: Headers, url: URL): boolean {
+  if (reason === FETCH_DEST_HEADER) {
+    return !headers.has(FETCH_DEST_HEADER) && !headers.has('sec-fetch-mode');
+  }
+  return (
+    reason === 'router-header' &&
+    headers.get(FETCH_DEST_HEADER) === 'document' &&
+    headers.get('sec-fetch-mode') === 'navigate' &&
+    headers.get(RSC_HEADER) !== '1' &&
+    !headers.has(NEXT_ACTION_HEADER) &&
+    !headers.has(NEXT_ROUTER_PREFETCH_HEADER) &&
+    !headers.has(NEXT_ROUTER_SEGMENT_PREFETCH_HEADER) &&
+    !url.searchParams.has(RSC_CACHE_BUSTING_QUERY)
+  );
+}
+
 /**
  * Which app Worker a request goes to, for a deployment whose build split its routes across several:
  * the one the manifest's tables place the route in, read the way Next.js routes it (`functionFor`)
@@ -27,12 +62,31 @@ export function functionOfRequest(
   app: AppRuntime | undefined,
   manifest: ProjectManifest | undefined,
   request: Request,
+  reason?: string,
 ): string | undefined {
   if (manifest === undefined || app?.functions === undefined) {
     return undefined;
   }
   try {
-    return functionFor(manifest, new URL(request.url), request.headers);
+    const url = new URL(request.url);
+    const owner = functionFor(manifest, url, request.headers, request.method);
+    // The selected Worker runs middleware on the original request, including locale redirects.
+    if (
+      owner !== undefined ||
+      manifest.rootRewriteHint === undefined ||
+      url.pathname !== '/' ||
+      request.method !== 'GET'
+    )
+      return owner;
+    const { headers } = request;
+    if (
+      !rootNavigation(reason, headers, url) ||
+      PREFETCH_HINT_HEADERS.some((name) => headers.has(name)) ||
+      !acceptsHtml(headers.get('accept')) ||
+      isReserved(manifest, url, headers, false)
+    )
+      return undefined;
+    return rootRewriteEntry(manifest)?.function;
   } catch (error) {
     // A pattern of the application's the edge does not run against this request
     // (`budgetPatterns`): the tables cannot say, and the first Worker hands it to the right one.
@@ -44,6 +98,7 @@ export function functionOfRequest(
 }
 
 interface UpstreamTarget {
+  readonly continuation?: true;
   readonly function?: string | undefined;
   readonly scopeId?: string | undefined;
   readonly logCorrelationId?: (() => string) | undefined;
@@ -63,7 +118,8 @@ export function fetchUpstream(
   if (app === undefined) {
     return unsent(new NoApplicationError());
   }
-  if (runtime.dispatchApp === undefined) {
+  const { dispatchApp, tracing } = runtime;
+  if (dispatchApp === undefined) {
     return unsent(new NoDispatchError());
   }
   // Told where the deployment's scope stands, as this isolate last found it: a Function behind it
@@ -71,16 +127,27 @@ export function fetchUpstream(
   // different from the deployment id used while the manifest is still being read.
   const told = withScopeRevision(runtime, target?.scopeId ?? app.deploymentId, request);
   stampLogCorrelation(told, target?.logCorrelationId);
+  // Trace each actual attempt. A split request's own promise identifies its progress even
+  // while a second attempt is pending, and an unsent request above keeps its own identity.
+  const dispatch: DispatchApp =
+    tracing === undefined
+      ? dispatchApp
+      : (script, forwarded) => {
+          const operation = target?.continuation === true ? 'edge.resume' : 'edge.dispatch';
+          return inDispatchSpan(tracing, operation, () =>
+            dispatchApp.call(runtime, script, forwarded),
+          );
+        };
   if (app.functions === undefined) {
     // Catch only the synchronous call; awaiting or observing it would wrap its normal promise.
     // eslint-disable-next-line sonarjs/no-try-promise
     try {
-      return runtime.dispatchApp(app.scriptName, told);
+      return dispatch.call(runtime, app.scriptName, told);
     } catch (error) {
       // Preserve the host's failure value, as the split async dispatcher does.
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
       return Promise.reject(error);
     }
   }
-  return dispatchSplitApp(runtime.dispatchApp, app, told, target?.function);
+  return dispatchSplitApp(dispatch, app, told, target?.function);
 }

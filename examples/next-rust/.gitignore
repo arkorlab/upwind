@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.arkor/
+.upwind/
+*.tsbuildinfo
+next-env.d.ts
+.env*.local
+target/
+route.upwind-rust.js
+!route.upwind-rust.js/

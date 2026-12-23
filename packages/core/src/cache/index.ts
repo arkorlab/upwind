@@ -1,4 +1,10 @@
 export {
+  EXTENDED_RECORD_COPY_MS,
+  MAX_TIERED_RECORD_BYTES,
+  publicDocumentRecordDeadline,
+} from './record-copy.ts';
+
+export {
   compactCacheArtifact,
   compactPackArtifact,
   createRepairStorageNamespace,

@@ -1,12 +1,12 @@
-import { sha256Hex } from '@stayingupwind/core/artifact';
 import {
   fromStoredManifest,
-  MAX_MANIFEST_BYTES,
+  type ManifestViews,
   parseProjectManifest,
   type ProjectManifest,
   READ_MANIFEST_SCHEMA_VERSIONS,
 } from '@stayingupwind/core/manifest';
-import { decodeUtf8, releaseStream } from '@stayingupwind/core/util';
+import { classifyStaticFile } from '@stayingupwind/core/request';
+import { decodeUtf8 } from '@stayingupwind/core/util';
 import {
   builtinDeliveryPolicy,
   DEFAULT_DELIVERY_POLICY,
@@ -14,113 +14,27 @@ import {
   deliveryPolicySchema,
   type EdgePointer,
 } from '@stayingupwind/host/delivery';
-import {
-  KV_DEFAULT_POLICY_KEY,
-  kvManifestKey,
-  kvPolicyKey,
-  r2ManifestKey,
-} from '@stayingupwind/host/storage';
+import { KV_DEFAULT_POLICY_KEY, kvPolicyKey } from '@stayingupwind/host/storage';
 
 import type { EdgeBindings } from '../bindings.ts';
-import { CacheBody, type RecordBytes } from '../cache/cache-body.ts';
+import type { RecordBytes } from '../cache/cache-body.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
 import type { PolicyStandIn } from '../memory/caches.ts';
 import { logWarn } from '../observability/logger.ts';
-import { readManifestCopy } from './blobs.ts';
+import { inEdgeSpan } from '../observability/spans.ts';
 import { checkManifestContentTypes } from './manifest-content-types.ts';
+import {
+  type LocalRead,
+  type ManifestCopy,
+  readCopies,
+  rememberCopy,
+  SHA256_HEX,
+} from './manifest-copies.ts';
+import { selectedPolicy } from './selected-policy.ts';
 import { boundedLookup, type HoldRefresh, type Lookup, MISSING } from './storage.ts';
 
-/** Each cold backend gets the same two seconds as an immutable blob or record read. */
-const MANIFEST_READ_BUDGET_MS = 2000;
-/** A slow cached copy must leave time for the authoritative bucket inside that same budget. */
-const MANIFEST_COPY_BUDGET_MS = 1000;
+export type { ManifestCopy } from './manifest-copies.ts';
 
-/**
- * The copy of a manifest a deploy keeps in R2, for a read KV could not answer.
- *
- * The pointer and the manifest it names reach a colo's KV independently, so a colo can hold the
- * pointer first, and a colo's KV can fail. Either way the project would be handed to its Worker,
- * which answers its documents but carries none of its `_next/` files: the page would load, and its
- * scripts and styles would not. R2 has the copy — written before the KV entry, and consistent —
- * so the one read this costs falls on a cold isolate whose KV read already missed, and the
- * manifest is then held in memory like any other. Only a copy found changes the answer: otherwise
- * KV's stands, so a KV that could not be read is still reported as one.
- *
- * Read through the blob Worker (`blobs.ts`), whose cache keeps it by its id: a deployment's pointer
- * reaches every data center at once, and those whose KV has not caught up then ask its upper tier,
- * with the misses collapsed into one read of the bucket, rather than each crossing to it.
- */
-async function durableManifest(
-  env: EdgeBindings,
-  runtime: EdgeRuntime,
-  manifestId: string,
-): Promise<Lookup<RecordBytes>> {
-  let reading: CacheBody | undefined;
-  return boundedLookup(
-    'manifest-object',
-    { manifestId },
-    async (active) => {
-      // Its own digest check: the blob Worker's copy is only ever the bucket's bytes, or nothing.
-      const cached = await readManifestCopy(
-        runtime.blobWorker,
-        manifestId,
-        MANIFEST_COPY_BUDGET_MS,
-      );
-      if (!active()) return;
-      if (cached !== undefined) {
-        return cached;
-      }
-      const object = await env.ARTIFACTS.get(r2ManifestKey(manifestId));
-      if (object === null) {
-        return;
-      }
-      if (!active()) {
-        releaseStream(object.body, 'manifest lookup no longer waiting');
-        return;
-      }
-      // No manifest a deploy writes is larger than this (`oversizedManifest`): an object that is
-      // is a store's fault, refused on the size it states before its body is read into memory.
-      if (object.size > MAX_MANIFEST_BYTES) {
-        releaseStream(object.body, 'a manifest object larger than any manifest');
-        logWarn('manifest copy is larger than any manifest', { manifestId, bytes: object.size });
-        return;
-      }
-      // Own the native reader so the same backend deadline can stop a partially read body.
-      reading = new CacheBody();
-      const pending = reading.open(new Response(object.body), object.size);
-      if (pending === undefined) return;
-      const bytes = reading.finish(await pending);
-      return active() && (await takenUnder(bytes, manifestId, 'r2')) ? bytes : undefined;
-    },
-    MANIFEST_READ_BUDGET_MS,
-    () => reading?.stop(),
-  );
-}
-
-/**
- * How long KV may hold a manifest lookup in this colo, for a read that may meet one still
- * propagating: validation's, whose manifest was written a moment before, and any under an id that
- * is no digest. KV caches a miss under the same TTL, so this only has to be short enough that a
- * propagation race resolves itself. KV's minimum is 30.
- */
-const MANIFEST_KV_CACHE_TTL_SECONDS = 30;
-/**
- * How long KV may hold a live read of a manifest under its digest in this colo, once the pointer
- * that names it has stood `MANIFEST_SETTLE_MS`. Such a manifest never changes. At 30 s, a long-tail
- * project's cold isolate paid the pointer's KV read and then the manifest's, in series, from KV's
- * upper tiers. A day, as the blob Worker keeps a manifest: a host that deletes a project's
- * manifests should wait at least that long after taking its pointer down.
- */
-const DIGEST_MANIFEST_KV_CACHE_TTL_SECONDS = 86_400;
-/**
- * How long a live read of a manifest waits on KV alone before the durable copy is asked beside it.
- * Cloudflare puts KV's cold reads at about 50 ms at p95 and 250 ms at p99 (changelog, 2025-08-22):
- * a read still out after 50 ms is in that tail, where the blob Worker's copy — its data center's
- * tier, or the upper one — answers a manifest any data center has read in a few milliseconds. Only
- * an isolate that holds no copy of the manifest reads it at all, so a warm request never waits on
- * this, and a read that is past the mark costs one more request.
- */
-const MANIFEST_HEDGE_MS = 50;
 const POLICY_KV_CACHE_TTL_SECONDS = 60;
 /** Each cold policy KV read has its own budget; a stand-in can require three sequential reads. */
 const POLICY_READ_BUDGET_MS = 2000;
@@ -145,8 +59,6 @@ const MANIFEST_SETTLE_MS = MANIFEST_SETTLE_MINUTES * MINUTE_MS;
  * bytes are not read again and again, and not so long that one reading is held for good.
  */
 const INVALID_MANIFEST_HOLD_MS = MINUTES_PER_HOUR * MINUTE_MS;
-const SHA256_HEX = /^[\da-f]{64}$/u;
-
 export interface ManifestOptions {
   /**
    * Whether an absence may be held for the hold, as a presence is.
@@ -177,6 +89,11 @@ export interface ManifestOptions {
    * read is what fills the data center's KV cache, which the next isolate to miss asks first.
    */
   readonly keep?: HoldRefresh | undefined;
+  readonly manifestCopy?: ManifestCopy | undefined;
+  /** Only a live pointer can name a representation of its canonical manifest. */
+  readonly view?: ManifestViewRead | undefined;
+  /** The requested URL when only a confirmed shipped file can use a resident view. */
+  readonly fileRequest?: URL | undefined;
 }
 
 /**
@@ -207,33 +124,6 @@ function heldOrAnswered(
     runtime.memory.absentManifests.set(manifestId, true);
   }
   return MISSING;
-}
-
-/**
- * Whether stored bytes may be taken for the manifest under the id they are stored under.
- *
- * The id a deploy names a manifest by is the SHA-256 of its canonical JSON (`computeManifestId`),
- * and what it stores in both places is that JSON (`serializeManifest`), written from a manifest its
- * schema had parsed: the same bytes, as they have been since manifests were first named by their
- * digest. Bytes that are not what such an id names are a store's fault, not the manifest's, and say
- * nothing — the other store is read — rather than going through the schema, which could take them
- * for a valid manifest of another deployment and hold it under this one's id. An id that is no
- * digest (only tests write one) vouches for nothing, and its bytes are read through the whole
- * schema.
- */
-async function takenUnder(
-  bytes: RecordBytes,
-  manifestId: string,
-  store: 'kv' | 'r2',
-): Promise<boolean> {
-  if (
-    !SHA256_HEX.test(manifestId) ||
-    (await sha256Hex(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))) === manifestId
-  ) {
-    return true;
-  }
-  logWarn('manifest copy is not what its id names', { manifestId, store });
-  return false;
 }
 
 /** The one default the schema fills in that a manifest from before its field may not carry. */
@@ -278,6 +168,14 @@ function vouchedManifest(text: string): ProjectManifest {
   return parsed as ProjectManifest;
 }
 
+function decodedManifest(manifestId: string, bytes: RecordBytes): ProjectManifest {
+  // Charge the bytes the deploy's limit counts, independently of the length of the decoded text.
+  const text = decodeUtf8(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  const manifest = SHA256_HEX.test(manifestId) ? vouchedManifest(text) : parseProjectManifest(text);
+  checkManifestContentTypes(manifest);
+  return manifest;
+}
+
 /**
  * Parse stored bytes and hold the manifest; `missing` when they do not parse, which is held as an
  * absence for as long as a manifest that never becomes valid is worth holding (`INVALID_…`).
@@ -290,16 +188,14 @@ function parseStored(
   runtime: EdgeRuntime,
   manifestId: string,
   bytes: RecordBytes,
-  holdAbsence: boolean,
+  admission: { readonly holdAbsence: boolean; readonly local?: ManifestCopy },
 ): Lookup<ProjectManifest> {
+  const { holdAbsence, local } = admission;
   try {
-    // Read as bytes and decoded here, as a read as text is decoded in the binding: it is held at
-    // what a deploy's limit counts, its bytes rather than its characters.
-    const text = decodeUtf8(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
-    const manifest = SHA256_HEX.test(manifestId)
-      ? vouchedManifest(text)
-      : parseProjectManifest(text);
-    checkManifestContentTypes(manifest);
+    const previous = local === undefined ? undefined : runtime.memory.manifests.get(manifestId);
+    const manifest = previous ?? decodedManifest(manifestId, bytes);
+    if (local?.accept?.(manifest) === false) return MISSING;
+    if (previous !== undefined) return { kind: 'found', value: previous };
     return heldOrAnswered(runtime, { manifestId, manifest, bytes: bytes.byteLength }, holdAbsence);
   } catch (error) {
     // A data fact like a missing key (nothing to retry), not a storage failure — so it is held as
@@ -339,126 +235,126 @@ function holdIfAbsent(
   }
 }
 
-/** KV's copy of a manifest; one that is not what its digest names is taken for none. */
-async function kvManifest(
-  env: EdgeBindings,
+function liveManifestCopy(manifestId: string, options: ManifestOptions): ManifestCopy | undefined {
+  if (options.manifestCopy === undefined || options.live === false || options.holdAbsence === false)
+    return;
+  return SHA256_HEX.test(manifestId) ? options.manifestCopy : undefined;
+}
+
+function localRead(
+  runtime: EdgeRuntime,
   manifestId: string,
-  cacheTtl: number,
-): Promise<Lookup<ArrayBuffer>> {
-  // The digest is taken inside the lookup, as the durable copy's is: a check that cannot be made
-  // is the store's failure, said as one, and never a rejection the race between the stores would
-  // carry to the request (`readCopies`).
-  return boundedLookup(
-    'manifest',
-    { manifestId },
-    async (active) => {
-      const stored = await env.EDGE_STATE.get(kvManifestKey(manifestId), {
-        type: 'arrayBuffer',
-        cacheTtl,
-      });
-      return stored !== null && active() && (await takenUnder(stored, manifestId, 'kv'))
-        ? stored
-        : undefined;
-    },
-    MANIFEST_READ_BUDGET_MS,
-  );
-}
-
-/** What the two stores answered: `kv` is left out only when the durable copy won the race. */
-interface StoredCopies {
-  readonly kv: Lookup<ArrayBuffer> | undefined;
-  /** Left out when it was not asked: KV had the manifest before the mark. */
-  readonly durable: Lookup<RecordBytes> | undefined;
-}
-
-const PAST_THE_MARK = Symbol('past the mark');
-
-/** A mark `ms` from now that the caller clears once it has what it waited for. */
-function markAfter(ms: number): {
-  readonly passed: Promise<typeof PAST_THE_MARK>;
-  readonly clear: () => void;
-} {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const passed = new Promise<typeof PAST_THE_MARK>((resolve) => {
-    timer = setTimeout(() => {
-      resolve(PAST_THE_MARK);
-    }, ms);
-  });
+  copy: ManifestCopy | undefined,
+): LocalRead | undefined {
+  if (copy === undefined || (copy.read === undefined && copy.prefetched === undefined)) return;
   return {
-    passed,
-    clear: () => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-    },
+    copy,
+    manifestId,
+    won: false,
+    admit: (bytes) => parseStored(runtime, manifestId, bytes, { holdAbsence: false, local: copy }),
   };
 }
 
-/** A read's end, whatever it came to: neither store's read rejects. */
-async function ended(read: Promise<unknown>): Promise<void> {
-  await read;
+/** A plain resource request may use a resident manifest if its file table admits the URL. */
+export type RequestManifestView = Exclude<keyof ManifestViews, 'documentEncoding'> | 'static';
+
+/** A pointer's request-specific representation and the identity it must belong to. */
+export interface ManifestViewRead {
+  readonly views: ManifestViews;
+  readonly kind: RequestManifestView;
+  readonly accepts: (manifest: ProjectManifest) => boolean;
 }
 
-/** A store's answer, said to be that store's, for the race between them. */
-async function answerFrom<F extends 'kv' | 'durable', T extends RecordBytes>(
-  from: F,
-  read: Promise<Lookup<T>>,
-): Promise<{ readonly from: F; readonly answer: Lookup<T> }> {
-  return { from, answer: await read };
-}
-
-/**
- * KV's copy, and the durable one when KV has none or is slow.
- *
- * A live read gives KV `MANIFEST_HEDGE_MS` alone. Past that, the durable copy is asked beside it,
- * and the first answer with the manifest's bytes is taken: the other runs on, kept past the
- * request's end where the caller says how (`ManifestOptions.keep`), and nothing waits for it.
- * Either store answering without the manifest leaves the other's answer to decide. Validation asks
- * KV and waits, then the durable copy when KV has none, as it always did: what it proves is the
- * stored manifest, and it makes a handful of requests.
- */
-async function readCopies(
-  env: EdgeBindings,
+function heldView(
   runtime: EdgeRuntime,
-  manifestId: string,
-  read: {
-    readonly live: boolean;
-    readonly settled: boolean;
-    readonly keep: HoldRefresh | undefined;
-  },
-): Promise<StoredCopies> {
-  const { live } = read;
-  const cacheTtl =
-    live && read.settled && SHA256_HEX.test(manifestId)
-      ? DIGEST_MANIFEST_KV_CACHE_TTL_SECONDS
-      : MANIFEST_KV_CACHE_TTL_SECONDS;
-  const kv = kvManifest(env, manifestId, cacheTtl);
-  const mark = live ? markAfter(MANIFEST_HEDGE_MS) : undefined;
-  const early = await (mark === undefined ? kv : Promise.race([kv, mark.passed]));
-  mark?.clear();
-  if (early !== PAST_THE_MARK) {
-    return {
-      kv: early,
-      durable: early.kind === 'found' ? undefined : await durableManifest(env, runtime, manifestId),
-    };
-  }
-  const durable = durableManifest(env, runtime, manifestId);
-  const first = await Promise.race([answerFrom('kv', kv), answerFrom('durable', durable)]);
-  if (first.answer.kind === 'found') {
-    read.keep?.(ended(first.from === 'kv' ? durable : kv));
-    return first.from === 'kv'
-      ? { kv: first.answer, durable: undefined }
-      : { kv: undefined, durable: first.answer };
-  }
-  const [fromKv, fromDurable] = await Promise.all([kv, durable]);
-  return { kv: fromKv, durable: fromDurable };
+  id: string | undefined,
+  accepts: ManifestViewRead['accepts'],
+): Lookup<ProjectManifest> | undefined {
+  if (id === undefined) return;
+  const value = runtime.memory.manifests.get(id);
+  return value !== undefined && accepts(value) ? { kind: 'found', value } : undefined;
 }
 
-export async function getManifest(
+function heldCompatible(
+  runtime: EdgeRuntime,
+  canonical: string,
+  { kind, views, accepts }: ManifestViewRead,
+  fileRequest: URL | undefined,
+): Lookup<ProjectManifest> | undefined {
+  const full = heldView(runtime, canonical, accepts);
+  if (full !== undefined || (kind !== 'static' && kind !== 'flight')) return full;
+  const wider =
+    heldView(runtime, views.document, accepts) ?? heldView(runtime, views.segment, accepts);
+  if (kind === 'flight') return wider;
+  const candidate = wider ?? heldView(runtime, views.flight, accepts);
+  if (fileRequest === undefined || candidate?.kind !== 'found') return;
+  const manifest = candidate.value;
+  const file = classifyStaticFile({
+    method: 'GET',
+    url: fileRequest,
+    manifest,
+    deployment: manifest.deployment,
+  });
+  return file?.kind === 'static-file' ? candidate : undefined;
+}
+
+interface ManifestStores {
+  readonly env: EdgeBindings;
+  readonly runtime: EdgeRuntime;
+}
+
+/** Each lookup owns its storage operations. Only verified, parsed results cross requests. */
+async function lookupView(
+  stores: ManifestStores,
+  canonical: string,
+  options: ManifestOptions,
+  view: ManifestViewRead,
+): Promise<Lookup<ProjectManifest>> {
+  const compatible = heldCompatible(stores.runtime, canonical, view, options.fileRequest);
+  if (compatible !== undefined) return compatible;
+  const { kind, views, accepts } = view;
+  // A static request missing every compatible representation keeps the canonical cold path.
+  if (kind === 'static') return lookupManifest(stores, canonical, options);
+  // A whole Flight response needs neither the segment index nor HTML encodings/preloads.
+  // Its own view can be absent when publishing it would save too few bytes.
+  const selected =
+    views[kind] ?? (kind === 'flight' ? (views.document ?? views.segment) : undefined);
+  if (selected === undefined || selected === canonical)
+    return lookupManifest(stores, canonical, options);
+  // Hostname copies can supply and retain only the document bytes admitted for this request.
+  const durable =
+    options.manifestCopy === undefined ? options : { ...options, manifestCopy: undefined };
+  const result = await lookupManifest(
+    stores,
+    selected,
+    kind === 'document' ? options : durable,
+    kind === 'document' ? views.documentEncoding : undefined,
+  );
+  return result.kind === 'found' && accepts(result.value)
+    ? result
+    : lookupManifest(stores, canonical, durable);
+}
+
+export function getManifest(
   env: EdgeBindings,
   runtime: EdgeRuntime,
   manifestId: string,
   options: ManifestOptions = {},
+): Promise<Lookup<ProjectManifest>> {
+  const { view } = options;
+  return inEdgeSpan(runtime, 'edge.manifest', () => {
+    const stores = { env, runtime };
+    return view === undefined
+      ? lookupManifest(stores, manifestId, options)
+      : lookupView(stores, manifestId, options, view);
+  });
+}
+
+async function lookupManifest(
+  { env, runtime }: ManifestStores,
+  manifestId: string,
+  options: ManifestOptions,
+  documentEncoding?: 'br',
 ): Promise<Lookup<ProjectManifest>> {
   const holdAbsence = options.holdAbsence ?? true;
   const cached = held(runtime, manifestId);
@@ -475,11 +371,15 @@ export async function getManifest(
     options.namedSince !== undefined &&
     // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is not available in the Workers runtime.
     runtime.now() - Date.parse(options.namedSince) >= MANIFEST_SETTLE_MS;
+  const copy = liveManifestCopy(manifestId, options);
   const copies = await readCopies(env, runtime, manifestId, {
     live: options.live ?? holdAbsence,
     settled,
+    documentEncoding,
     keep: options.keep,
+    local: localRead(runtime, manifestId, copy),
   });
+  if ('local' in copies) return { kind: 'found', value: copies.local };
   // Every request that missed together waited on its own reads; the first back parses, and the
   // rest find what it parsed rather than parsing it again.
   const meanwhile = held(runtime, manifestId);
@@ -493,7 +393,12 @@ export async function getManifest(
     }
     return raw;
   }
-  return parseStored(runtime, manifestId, raw.value, holdAbsence);
+  const admitted = parseStored(runtime, manifestId, raw.value, { holdAbsence });
+  if (admitted.kind === 'found' && copy?.verified !== undefined) {
+    const writing = rememberCopy(copy, manifestId, raw.value, admitted.value);
+    options.keep?.(writing);
+  }
+  return admitted;
 }
 
 async function readPolicy(env: EdgeBindings, policyId: string): Promise<Lookup<DeliveryPolicy>> {
@@ -676,7 +581,18 @@ function heldStandIn(
  * it is served immediately and KV runs in the background, so a hot shell is not first-byte behind
  * a 60 s TTL.
  */
-export async function getPolicy(
+export function getPolicy(
+  env: EdgeBindings,
+  runtime: EdgeRuntime,
+  policyId: string,
+  holdRefresh?: HoldRefresh,
+): Promise<PolicyLookup> {
+  return inEdgeSpan(runtime, 'edge.policy', () =>
+    lookupPolicy(env, runtime, policyId, holdRefresh),
+  );
+}
+
+async function lookupPolicy(
   env: EdgeBindings,
   runtime: EdgeRuntime,
   policyId: string,
@@ -700,27 +616,6 @@ export async function getPolicy(
   return resolvePolicyFromKv(env, runtime, policyId, false);
 }
 
-/** Parsed once per immutable pointer object; never installed in the shared policy-id cache. */
-const selectedPolicies = new WeakMap<EdgePointer, DeliveryPolicy | null>();
-
-/** The exact policy copied by the publisher, or no usable hint. */
-function selectedPolicy(pointer: EdgePointer): DeliveryPolicy | undefined {
-  if (pointer.selectedPolicy === undefined) {
-    return undefined;
-  }
-  if (pointer.selectedPolicy === 'builtin') {
-    return builtinDeliveryPolicy(pointer.policyId);
-  }
-  const cached = selectedPolicies.get(pointer);
-  if (cached !== undefined) {
-    return cached ?? undefined;
-  }
-  const parsed = deliveryPolicySchema.safeParse(pointer.selectedPolicy);
-  const policy = parsed.success && parsed.data.id === pointer.policyId ? parsed.data : null;
-  selectedPolicies.set(pointer, policy);
-  return policy ?? undefined;
-}
-
 /**
  * Live traffic's selected policy: a publisher's exact snapshot, or the existing lookup. Policy
  * specs never change under an id; only the pointer's selection moves. A snapshot belongs to this
@@ -732,8 +627,10 @@ export function getPolicyForPointer(
   pointer: EdgePointer,
   holdRefresh?: HoldRefresh,
 ): Promise<PolicyLookup> {
-  const policy = selectedPolicy(pointer);
-  return policy === undefined
-    ? getPolicy(env, runtime, pointer.policyId, holdRefresh)
-    : Promise.resolve({ kind: 'found', policy, source: 'exact' });
+  return inEdgeSpan(runtime, 'edge.policy', () => {
+    const policy = selectedPolicy(pointer);
+    return policy === undefined
+      ? lookupPolicy(env, runtime, pointer.policyId, holdRefresh)
+      : Promise.resolve({ kind: 'found', policy, source: 'exact' });
+  });
 }

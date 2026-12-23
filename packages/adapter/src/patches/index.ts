@@ -17,6 +17,7 @@ import type { Patch } from './types.ts';
 import { useCacheCrossRequestPatch } from './use-cache-cross-request.ts';
 import { vercelOgFontPatch, vercelOgImageResponsePatch, vercelOgPatch } from './vercel-og.ts';
 import { runtimeWasmLoaderPatch, wasmLoaderPatch } from './wasm-loader.ts';
+import { webpackRuntimePatch } from './webpack-runtime.ts';
 import { webSocketResponsePatch } from './websocket-response.ts';
 import { workflowQuickjsWasmPatch } from './workflow-quickjs.ts';
 
@@ -38,6 +39,7 @@ export const PATCHES: readonly Patch[] = [
   webSocketResponsePatch,
   externalPagesApiDistPatch,
   turbopackRuntimePatch,
+  webpackRuntimePatch,
   turbopackRootPatch,
   wasmLoaderPatch,
   runtimeWasmLoaderPatch,

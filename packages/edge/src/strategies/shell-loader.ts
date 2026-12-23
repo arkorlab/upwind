@@ -12,7 +12,9 @@ import type {
 } from '@stayingupwind/host/delivery';
 
 import { CacheBody } from '../cache/cache-body.ts';
+import { trackTieredCompetitor } from '../cache/tiered-budget.ts';
 import { logWarn } from '../observability/logger.ts';
+import { inEdgeSpan } from '../observability/spans.ts';
 import type { EdgeContext } from './context.ts';
 
 const ONE_YEAR_SECONDS = 31_536_000;
@@ -50,7 +52,10 @@ async function matchCacheApi(
   ref: ArtifactLocator,
   reading: CacheBody,
 ): Promise<Uint8Array | undefined> {
-  const hit = await caches.default.match(cacheApiKey(ctx, ref.sha256));
+  const hit = await trackTieredCompetitor(
+    ctx.ctx,
+    caches.default.match(cacheApiKey(ctx, ref.sha256)),
+  );
   if (hit === undefined) return undefined;
   const pending = reading.open(hit, ref.byteLength);
   if (pending === undefined) return undefined;
@@ -103,7 +108,7 @@ function storeCacheApi(ctx: EdgeContext, ref: ArtifactLocator, bytes: Uint8Array
     // The caller still judges the fields it actually replays before answering the client.
     return;
   }
-  ctx.ctx.waitUntil(putCacheApi(ctx, ref, response));
+  ctx.ctx.waitUntil(trackTieredCompetitor(ctx.ctx, putCacheApi(ctx, ref, response)));
 }
 
 async function putCacheApi(
@@ -218,7 +223,7 @@ function readBackend(
     try {
       // Both outcomes settle the same owner; a following catch would add another observer.
       // eslint-disable-next-line unicorn/prefer-then-catch
-      void strategy.getShell(ref, ctx, reading).then((read) => {
+      void trackTieredCompetitor(ctx.ctx, strategy.getShell(ref, ctx, reading)).then((read) => {
         finish(read ?? { kind: 'missing' });
         return null;
       }, failed);
@@ -356,7 +361,15 @@ async function firstBytes(
  * A pre-compressed rendering of a shell is an artifact like any other and is loaded the same way,
  * under its own hash; every layer stores it as opaque bytes, never as an encoded response.
  */
-export async function loadShell(
+export function loadShell(
+  ref: ArtifactLocator,
+  strategy: ShellDeliveryStrategy<EdgeContext>,
+  ctx: EdgeContext,
+): Promise<ShellLoadResult> {
+  return inEdgeSpan(ctx.runtime, 'edge.shell', () => readShell(ref, strategy, ctx));
+}
+
+async function readShell(
   ref: ArtifactLocator,
   strategy: ShellDeliveryStrategy<EdgeContext>,
   ctx: EdgeContext,

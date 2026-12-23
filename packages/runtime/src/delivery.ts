@@ -3,6 +3,8 @@ import type { RouteEntryDescriptor } from '@stayingupwind/core/cache';
 
 import type { CurrentGeneration } from './cache/current.ts';
 import type { CacheRuntime } from './cache/runtime.ts';
+import { keptForTheEdge } from './kept-mark.ts';
+import { proxiedForTheEdge } from './proxied-mark.ts';
 import type { Representation } from './representations.ts';
 import type { RoutedInput } from './serve.ts';
 import type { Store } from './store.ts';
@@ -99,7 +101,13 @@ export const handedOn: (request: Request, headers: Headers) => void = () => {
   // Nothing to keep: the edge decides.
 };
 
-/** The answer to the client's request, once everything of it is said. */
+/**
+ * The answer to the client's request, once everything of it is said: as it stands, for the edge to
+ * pass on — but for one from a generation kept past its expiry, which no cache is to hold whatever
+ * routing laid on it, and which the edge is told to keep so after the rules it lays itself
+ * (`keptForTheEdge`); and but for another origin's, which the edge is told is one, as no other
+ * answer may say of itself (`proxiedForTheEdge`).
+ */
 export function delivered(_request: Request, answer: Response): Response {
-  return answer;
+  return proxiedForTheEdge(keptForTheEdge(answer));
 }

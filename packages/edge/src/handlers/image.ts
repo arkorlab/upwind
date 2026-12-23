@@ -11,6 +11,7 @@ import {
   upstreamMaxAge,
 } from '@stayingupwind/core/images';
 import type { ConfiguredHeaders, ProjectManifest } from '@stayingupwind/core/manifest';
+import { mergeMiddlewareResponseHeaders } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
   NO_STORE_CACHE_CONTROL,
@@ -31,6 +32,7 @@ import {
 import { type TransformImage, transformMode } from '../edge-runtime.ts';
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeMetric } from '../observability/metrics.ts';
+import { inEdgeSpan } from '../observability/spans.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { IMAGE_OPTIMIZER_HEADERS, layImageConfiguredUnder } from './configured-headers.ts';
 import { lookupCache, storeCache } from './image-cache.ts';
@@ -49,11 +51,7 @@ import { cuttable } from './image-stream.ts';
 import { imageHrefForLog, transformWithin, withinBudget } from './image-transform.ts';
 import type { MiddlewareContinued } from './middleware.ts';
 import { observeMetric, observeTransformed } from './observer.ts';
-import {
-  mergeScopedMiddlewareHeaders,
-  notModifiedResponse,
-  safeDiagnosticField,
-} from './responses.ts';
+import { notModifiedResponse, safeDiagnosticField, scopedMiddlewareHeaders } from './responses.ts';
 
 /**
  * `/_next/image` for a hosted application: the source resized and re-encoded by the Images
@@ -400,12 +398,15 @@ function clientHeaders(input: ImageAnswerInput, headers: Headers, src: string): 
   // The middleware's headers, then the caching they must not widen: a result the middleware
   // admitted for one visitor stays private whatever it said, as a gated file does.
   if (input.middleware !== undefined) {
-    mergeScopedMiddlewareHeaders(
-      out,
+    const kept = src === 'error' ? undefined : IMAGE_OPTIMIZER_HEADERS;
+    const added = scopedMiddlewareHeaders(
       input.middleware.responseHeaders,
       input.edge.forwarding,
-      src === 'error' ? undefined : IMAGE_OPTIMIZER_HEADERS,
+      kept,
     );
+    // The optimizer names no `Link`: the middleware's goes in place of a rule's, as Next.js's
+    // router keeps it (`resolve-routes.ts`).
+    mergeMiddlewareResponseHeaders(out, added, 'over');
   }
   // A rule or middleware selected this visitor's answer, whatever the optimizer's lifetime is.
   if (gated) {
@@ -541,7 +542,11 @@ export function refuseImage(input: ImageAnswerInput, error: SourceError, reason:
   return refusal(input, error, reason);
 }
 
-export async function handleImage(input: ImageInput): Promise<Response> {
+export function handleImage(input: ImageInput): Promise<Response> {
+  return inEdgeSpan(input.edge.runtime, 'edge.image', () => optimizeImage(input));
+}
+
+async function optimizeImage(input: ImageInput): Promise<Response> {
   const { edge, params } = input;
   const startedAt = edge.runtime.now();
   const source = resolveImageSource(edge, input.manifest, params, input.dpl);

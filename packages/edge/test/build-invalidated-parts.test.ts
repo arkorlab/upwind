@@ -2,6 +2,7 @@ import { sha256Hex } from '@stayingupwind/core/artifact';
 import {
   decodeGenerationPack,
   encodeGenerationPack,
+  kvGenerationKey,
   policyFromBuild,
 } from '@stayingupwind/core/cache';
 import type { RouteEntry } from '@stayingupwind/core/manifest';
@@ -19,6 +20,7 @@ import {
   type PartInput,
 } from '../src/handlers/hosted-parts.ts';
 import { InvalidationMemory } from '../src/memory/invalidations.ts';
+import { rememberTieredRevision } from '../src/memory/tiered-revisions.ts';
 
 // Exercise real generation decisions and the exact build fence, with storage and dispatch mocked.
 const mocks = vi.hoisted(() => {
@@ -224,6 +226,33 @@ describe('router parts after a known immediate build invalidation', () => {
     },
   );
 
+  it.each(PARTS)(
+    'hands a %s request to the Function when KV misses after a newer HTML hit',
+    async (kind) => {
+      const sample = fixture(kind);
+      const { memory, now } = sample.input.edge.runtime;
+      rememberTieredRevision(memory, kvGenerationKey(KEY.scopeId, KEY.entryId), 8, now);
+      mocks.load.mockResolvedValue({ kind: 'none', lookupMs: 0 });
+
+      const response = await answer(kind, sample);
+
+      await expect(response.text()).resolves.toBe('fresh Function part');
+      expect(mocks.part).not.toHaveBeenCalled();
+    },
+  );
+
+  it('checks the accepted build revision again if HTML advanced before serving its part', async () => {
+    const sample = fixture('payload');
+    const { memory, now } = sample.input.edge.runtime;
+    mocks.load.mockResolvedValue(await freshLoad('payload', 'build'));
+    rememberTieredRevision(memory, kvGenerationKey(KEY.scopeId, KEY.entryId), 8, now);
+
+    const response = await answer('payload', sample);
+
+    await expect(response.text()).resolves.toBe('fresh Function part');
+    expect(mocks.part).not.toHaveBeenCalled();
+  });
+
   it.each(PARTS)('keeps unrelated immediate bounds off a %s build part', async (kind) => {
     const sample = fixture(kind);
     mocks.load.mockResolvedValue({ kind: 'none', lookupMs: 0 });
@@ -278,6 +307,8 @@ describe('router parts after a known immediate build invalidation', () => {
     async (kind) => {
       const sample = fixture(kind);
       mocks.load.mockResolvedValue(await freshLoad(kind, 'build'));
+      const { memory, now } = sample.input.edge.runtime;
+      rememberTieredRevision(memory, kvGenerationKey(KEY.scopeId, KEY.entryId), 7, now);
       sample.invalidations.takeResponse(KEY.scopeId, ['test-update-tag'], 7);
 
       const response = await answer(kind, sample);

@@ -121,6 +121,11 @@ export interface CacheRuntime {
   readonly host: CacheHost;
   readonly tags: TagState;
   readonly holdMs: number;
+  /**
+   * The deployment's Next.js, as its manifest names it: what a `use cache` handler judges a stale
+   * entry by (`useCacheValidity`). Unknown is taken for a later version.
+   */
+  readonly nextVersion?: string | undefined;
   /** The clock the request acts at, where the host lets a request name one. */
   readonly clockOf: (request: Request) => number | undefined;
   /** Regional reads for one hold; locally written values until expiry, within the byte budget. */
@@ -227,6 +232,8 @@ export interface CacheRuntimeOptions {
   readonly fetchImpl?: FetchLike | undefined;
   readonly now: () => number;
   readonly holdMs?: number | undefined;
+  /** The deployment's Next.js (`CacheRuntime.nextVersion`). */
+  readonly nextVersion?: string | undefined;
 }
 
 function dataBytes(memo: DataMemo): number {
@@ -315,6 +322,7 @@ export function createCacheRuntime(options: CacheRuntimeOptions): CacheRuntime |
     scopeId,
     host,
     clockOf,
+    nextVersion: options.nextVersion,
     tags: new TagState({
       holdMs,
       log: (message, detail) => {

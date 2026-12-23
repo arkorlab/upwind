@@ -1,0 +1,32 @@
+[package]
+name = "upwind-rust-route"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+path = "route.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+js-sys = "=0.3.107"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+web-sys = { version = "=0.3.107", features = [
+  "Headers",
+  "ReadableStream",
+  "Request",
+  "RequestInit",
+  "Response",
+  "ResponseInit",
+  "TransformStream",
+  "WritableStream",
+  "WritableStreamDefaultWriter",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

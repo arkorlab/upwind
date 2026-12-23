@@ -1,4 +1,4 @@
-import { isReleasePath, isReleaseSource } from './node-next-release.ts';
+import { isReleaseSource } from './node-next-release.ts';
 
 export const ROUTE_CLASS = 'route-class';
 export const APP_PAGE_CLASS = 'app-page-class';
@@ -42,21 +42,18 @@ const APP_RUNTIMES: ReadonlySet<string> = new Set(APP_RUNTIME_PATHS);
 export const EVALUATOR = 'dist/server/load-manifest.external.js';
 const LOAD_COMPONENTS = 'dist/server/load-components.js';
 /**
- * Exact published sources, the same bytes in next@16.4.3 and next@16.4.4, from their
- * integrity-verified registry packages. The factory template and the runtimes differ between them
- * (`node-next-release.ts`).
+ * Exact published sources, the same bytes in every supported release, from their
+ * integrity-verified registry packages. The factory template, the runtimes and, from 16.5.0, the
+ * AppPage, AppRoute and RouteModule sources differ between them (`node-next-release.ts`).
  */
 const REVIEWED: ReadonlyMap<string, string> = new Map([
   [APP_PAGE_MODULE, '3b55f56f8c70bbadffdacea23a1c19689c3889bab7e78da6c8121ada787bfe99'],
-  [APP_PAGE_SOURCE, '0d658c55994938d4ffe32bbddb4e6009513248e1659e90e248d33bf3a98e0eed'],
   [APP_ROUTE_MODULE, 'aeab4882c08e62a742aa67daa0d4a434b3330f389c38ffdf4262b6143c80b5ed'],
-  [APP_ROUTE_SOURCE, '9f9ae9defd45e773888c948e844d7a401ca79ff5c09f14211c4abd9b725e3b1b'],
   [LOAD_COMPONENTS, '47e1446da77172ba77d6f3e6f68ae00ca7bebda206b26c0ba8625d41915dcaed'],
   [PAGES_API_MODULE, '0203c76f81559286e5c80c7ef070fe7ceb325a0a7f13528e44e6b6acec208d36'],
   [PAGES_API_SOURCE, '9e1e4f6076e2d020ffa91fa79dbd2ca8e4788ffb5294df0c67f27bc90da2f3f8'],
   [PAGES_MODULE, 'b88d690f8f1f34d7458d6f7424dee20aab425252f62f2b60d15740ac0808037f'],
   [PAGES_SOURCE, 'fc0ccc89c288c9426a39ae38af43e96bd14958e8a37ab79de2bca31a893dd29a'],
-  [ROUTE_MODULE, '2f1de319c06e89b9adda0365a655e8fc6b23ec0fa424a0ea9d513b6d814a1865'],
 ]);
 export type ManifestProtectedKind =
   | 'evaluator'
@@ -78,6 +75,14 @@ const RUNTIMES: ReadonlySet<string> = new Set([
   ...PAGES_RUNTIME_PATHS,
   ...PAGES_API_RUNTIME_PATHS,
   ...ROUTE_RUNTIME_PATHS,
+]);
+/** The framework sources whose reviewed bytes each release pins (`node-next-release.ts`). */
+const RELEASE_FRAMEWORK: ReadonlySet<string> = new Set([
+  APP_PAGE_RUNTIME,
+  APP_PAGE_SOURCE,
+  APP_ROUTE_SOURCE,
+  ROUTE_MODULE,
+  ...RUNTIMES,
 ]);
 const FRAMEWORK_TRANSITIONS: ReadonlyMap<
   string,
@@ -119,12 +124,15 @@ export function frameworkParent(parent: string, child: string): ManifestProtecte
 
 /** Whether `sha256` is the published bytes of the reviewed `relative` in a supported release. */
 export function isReviewedFrameworkSource(relative: string, sha256: string): boolean {
-  return REVIEWED.get(relative) === sha256 || isReleaseSource(relative, sha256);
+  return (
+    REVIEWED.get(relative) === sha256 ||
+    (RELEASE_FRAMEWORK.has(relative) && isReleaseSource(relative, sha256))
+  );
 }
 
 /** Whether `relative` names a reviewed source of a supported release. */
 export function isReviewedFrameworkPath(relative: string): boolean {
-  return REVIEWED.has(relative) || isReleasePath(relative);
+  return REVIEWED.has(relative) || RELEASE_FRAMEWORK.has(relative);
 }
 
 export interface ManifestConstructorIdentity {

@@ -5,18 +5,17 @@ import {
 } from '@stayingupwind/core/cache';
 import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
+import { tieredRevisionOf } from '../memory/tiered-revisions.ts';
 import { logWarn } from '../observability/logger.ts';
+import { inEdgeSpan } from '../observability/spans.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import type { RecordBytes } from './cache-body.ts';
 import { isInvalidated, transferInvalidations } from './condemned.ts';
+import { RECORD_KV_CACHE_TTL_SECONDS } from './document-record-prefetch.ts';
+import { adopt, adoptDecoded, copyMaxAgeMs, heldLater } from './generation-adoption.ts';
 import {
-  type Adoption,
-  adoptDecoded,
-  copyMaxAgeMs,
-  heldLater,
-  type Origin,
-} from './generation-adoption.ts';
-import {
+  currentRecordCopy,
+  READ_COPY_AFTER_ROUTING,
   type CopyStamps,
   dropCopyIf,
   dropCopyIfStill,
@@ -33,6 +32,15 @@ import type {
   LoadOptions as HoldOptions,
   Read as HoldRead,
 } from './generation-hold.ts';
+import { askKv, selectedKv, type KvAnswer } from './generation-kv.ts';
+import { trackTieredCleanup } from './tiered-budget.ts';
+import {
+  acceptTiered,
+  waitForKnownTier,
+  chooseTiered,
+  tieredKvUpdate,
+  type TieredDocumentRead,
+} from './tiered-document.ts';
 
 /**
  * The delivery record of an entry: the current generation of a hosted application's route, as
@@ -69,93 +77,12 @@ import type {
  * staying behind KV or ageing out.
  */
 
-/** The requested regional-cache TTL; KV distribution itself remains eventually consistent. */
-const KV_CACHE_TTL_SECONDS = 30;
-/** Same longest wait as the immutable manifest and build shell reads. */
-const RECORD_READ_BUDGET_MS = 2000;
 const MS_PER_SECOND = 1000;
 /**
  * How long KV keeps a record it answered with in a data center (`cacheTtl`): for that long after KV
  * first answered this isolate about an entry, it answers the next read of it from the data center.
  */
-export const KV_ANSWER_HELD_MS = KV_CACHE_TTL_SECONDS * MS_PER_SECOND;
-/** What KV said: the record's bytes, that it holds none, or nothing at all, because it threw. */
-type KvAnswer =
-  | { readonly kind: 'bytes'; readonly bytes: ArrayBuffer }
-  | { readonly kind: 'none' }
-  | { readonly kind: 'failed'; readonly detail: string };
-
-/**
- * Bound the existing KV wait with one settlement observer, without another race/await stage.
- * KV cannot cancel this binding read. Late bytes/null and rejections are consumed here, before
- * any caller can note an answer, adopt bytes or change a copy. A failed read preserves held state.
- */
-function askKv(edge: EdgeContext, recordKey: string): Promise<KvAnswer> {
-  return new Promise((resolve, reject) => {
-    let finished = false;
-    const timer = setTimeout(() => {
-      failed(new Error('delivery record read timed out'));
-    }, RECORD_READ_BUDGET_MS);
-    function finish(answer: KvAnswer): void {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      resolve(answer);
-    }
-    function failed(error: unknown): void {
-      if (finished) return;
-      try {
-        const detail = error instanceof Error ? error.message : String(error);
-        logWarn('delivery record read failed', { key: recordKey, detail });
-        finish({ kind: 'failed', detail });
-      } catch (error_) {
-        finished = true;
-        clearTimeout(timer);
-        reject(
-          error_ instanceof Error
-            ? error_
-            : new Error('record failure handling failed', { cause: error_ }),
-        );
-      }
-    }
-    // The binding can throw before returning its Promise, as a host-provided shell read can.
-    // eslint-disable-next-line sonarjs/no-try-promise
-    try {
-      const operation = edge.env.CACHE_STATE.get(recordKey, {
-        type: 'arrayBuffer',
-        cacheTtl: KV_CACHE_TTL_SECONDS,
-      });
-      // Both outcomes settle this owner; a following catch would add another observer.
-      // eslint-disable-next-line unicorn/prefer-then-catch
-      void operation.then((bytes) => {
-        finish(bytes === null ? { kind: 'none' } : { kind: 'bytes', bytes });
-        return null;
-      }, failed);
-    } catch (error) {
-      failed(error);
-    }
-  });
-}
-
-async function adopt(
-  edge: EdgeContext,
-  read: Read,
-  bytes: RecordBytes,
-  origin: Origin,
-): Promise<Adoption> {
-  const decoded = decodeGenerationPack(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
-  if (decoded.kind !== 'ok') {
-    logWarn('delivery record unusable', {
-      key: read.recordKey,
-      kind: decoded.kind,
-      origin: origin.kind,
-    });
-    return { kind: 'unusable', reason: decoded.kind };
-  }
-  const byteLength = bytes instanceof Uint8Array ? bytes.buffer.byteLength : bytes.byteLength;
-  return adoptDecoded(edge, read, decoded, { origin, byteLength });
-}
-
+export const KV_ANSWER_HELD_MS = RECORD_KV_CACHE_TTL_SECONDS * MS_PER_SECOND;
 /**
  * What the edge held of the entry before any of this: the record this isolate last read, past its
  * hold or not, which a failed read offers for what it is worth.
@@ -289,9 +216,14 @@ async function readKvRecord(edge: EdgeContext, read: Read, bytes: ArrayBuffer): 
   const adopted = await adopt(edge, read, bytes, { kind: 'kv' });
   switch (adopted.kind) {
     case 'unusable': {
-      forgetSeen(edge, read, seenBy(read, undefined), false);
       const lookupMs = edge.runtime.now() - read.startedAt;
-      return { load: { kind: 'unusable', reason: adopted.reason, lookupMs }, verified: undefined };
+      const load = { kind: 'unusable', reason: adopted.reason, lookupMs } as const;
+      if (adopted.reason === 'superseded') {
+        const { pack } = adopted;
+        return { load, verified: { bytes, revision: pack.header.revision, pack } };
+      }
+      forgetSeen(edge, read, seenBy(read, undefined), false);
+      return { load, verified: undefined };
     }
     case 'behind': {
       const load = heldLoad(adopted.held, edge.runtime.now() - read.startedAt, true);
@@ -335,7 +267,13 @@ async function keepLatest(edge: EdgeContext, read: BesideRead, record: Verified)
   const untouched = (): boolean =>
     !isInvalidated(edge.runtime.memory, record.pack, edge.app?.deploymentId);
   const latest = (): boolean => heldLater(edge, read.recordKey, record.revision) === undefined;
-  const wanted = (): boolean => latest() && untouched();
+  const wanted = (): boolean => {
+    return (
+      latest() &&
+      untouched() &&
+      (tieredRevisionOf(edge.runtime.memory, read.recordKey) ?? -1) <= record.revision
+    );
+  };
   if (wanted()) {
     await keepCopyAhead(edge, read.recordKey, record, { maxAgeMs: read.maxAgeMs, wanted });
   }
@@ -366,7 +304,11 @@ async function dropSeen(edge: EdgeContext, read: BesideRead, seen: number): Prom
  * taken away.
  */
 async function holdCopy(edge: EdgeContext, read: CopiedRead, copy: RecordCopy): Promise<void> {
-  const adopted = await adopt(edge, read, copy.bytes, { kind: 'copy', revision: copy.revision });
+  const adopted = await adopt(edge, read, copy.bytes, {
+    kind: 'copy',
+    revision: copy.revision,
+    extendedOnly: edge.runtime.now() - copy.keptAt >= read.maxAgeMs,
+  });
   if (adopted.kind === 'unusable') {
     await dropCopyIfStill(edge, read.recordKey, read.maxAgeMs, copy);
   }
@@ -415,7 +357,9 @@ async function answerFromKv(
   unusable: RecordCopy | undefined,
 ): Promise<GenerationLoad> {
   const { load, verified } = await readKv(edge, read, answer);
-  edge.ctx.waitUntil(settleCopy(edge, read, { answer, verified }, unusable));
+  edge.ctx.waitUntil(
+    trackTieredCleanup(edge.ctx, settleCopy(edge, read, { answer, verified }, unusable)),
+  );
   return load;
 }
 
@@ -434,7 +378,13 @@ async function fromCopy(
   read: CopiedRead,
   copy: RecordCopy,
 ): Promise<CopyOutcome> {
-  const adopted = await adopt(edge, read, copy.bytes, { kind: 'copy', revision: copy.revision });
+  const adopted = await adopt(edge, read, copy.bytes, {
+    kind: 'copy',
+    revision: copy.revision,
+    extendedOnly: edge.runtime.now() - copy.keptAt >= read.maxAgeMs,
+  });
+  if (adopted.kind !== 'unusable')
+    read.options.documentSample?.copySelected(copy.keptAt, read.startedAt, read.maxAgeMs);
   switch (adopted.kind) {
     case 'unusable': {
       return { kind: 'unusable' };
@@ -463,7 +413,8 @@ async function confirmWith(
   copy: RecordCopy,
   bytes: ArrayBuffer,
 ): Promise<void> {
-  const decoded = decodeGenerationPack(new Uint8Array(bytes));
+  const decoded =
+    read.options.prefetch?.verifiedBytes(bytes) ?? decodeGenerationPack(new Uint8Array(bytes));
   if (decoded.kind !== 'ok') {
     logWarn('delivery record unusable', { key: read.recordKey, kind: decoded.kind, origin: 'kv' });
     forgetSeen(edge, read, seenBy(read, copy), false);
@@ -475,7 +426,11 @@ async function confirmWith(
     // Kept again from the copy's own bytes: the same record as KV's, and the ones an isolate held
     // to their digests before it kept them, where KV's were only decoded here for their revision.
     if (worthKeeping(edge, copy, revision, read.maxAgeMs)) {
-      await keepLatest(edge, read, { bytes: copy.bytes, revision, pack: decoded.pack });
+      const copyBytes = copy.bytes instanceof Uint8Array ? copy.bytes : new Uint8Array(copy.bytes);
+      const verified = decodeGenerationPack(copyBytes);
+      if (verified.kind === 'ok') {
+        await keepLatest(edge, read, { bytes: copy.bytes, revision, pack: verified.pack });
+      }
     }
     return;
   }
@@ -486,6 +441,7 @@ async function confirmWith(
   const from = { origin: { kind: 'kv' }, byteLength: bytes.byteLength } as const;
   const adopted = await adoptDecoded(edge, read, decoded, from);
   if (adopted.kind === 'unusable') {
+    if (adopted.reason === 'superseded') return;
     forgetSeen(edge, read, seenBy(read, copy), false);
     await dropSeen(edge, read, seenBy(read, copy));
     return;
@@ -520,14 +476,63 @@ async function confirmCopy(edge: EdgeContext, read: CopiedRead, copy: RecordCopy
   }
 }
 
-async function kvFirst(kv: Promise<KvAnswer>): Promise<{ readonly kv: KvAnswer }> {
-  return { kv: await kv };
+/** A tier candidate never delays KV. It is scoped to the selected request and cannot grant an isolate hold. */
+async function afterLocalMiss(
+  edge: EdgeContext,
+  read: CopiedRead,
+  tiered: TieredDocumentRead,
+  unusable: RecordCopy | undefined,
+): Promise<GenerationLoad> {
+  try {
+    const first = await chooseTiered(edge, read, read.kv, tiered);
+    if ('candidate' in first && first.candidate !== undefined) {
+      const candidate = first.candidate;
+      const load = await acceptTiered(edge, read, candidate);
+      // A verified hit can still yield a newer in-memory generation during adoption.
+      read.options.documentSample?.tierResult(load === undefined ? 'verification-failed' : 'hit');
+      if (load !== undefined) {
+        const { revision } = candidate.decoded.pack.header;
+        // KV in this data center can still name an older revision. Reconcile a verified
+        // same/newer answer normally; never seed memory or the local cache from older bytes.
+        edge.ctx.waitUntil(
+          (async () => {
+            const answer = await tieredKvUpdate(edge, read, read.kv, revision);
+            if (answer === undefined) {
+              if (unusable !== undefined)
+                await dropCopyIfStill(edge, read.recordKey, read.maxAgeMs, unusable);
+              return;
+            }
+            await answerFromKv(edge, read, answer, unusable);
+          })(),
+        );
+        return load;
+      }
+    }
+    tiered.cancel();
+    return await answerFromKv(edge, read, 'kv' in first ? first.kv : await read.kv, unusable);
+  } finally {
+    tiered.cancel();
+  }
 }
 
 async function copyFirst(
-  copy: Promise<RecordCopy | undefined>,
-): Promise<{ readonly copy: RecordCopy | undefined }> {
-  return { copy: await copy };
+  edge: EdgeContext,
+  read: CopiedRead,
+  copy: RecordCopy | undefined,
+): Promise<GenerationLoad> {
+  const outcome = copy === undefined ? undefined : await fromCopy(edge, read, copy);
+  if (copy !== undefined && outcome?.kind === 'served') {
+    edge.ctx.waitUntil(confirmCopy(edge, read, copy));
+    return outcome.load;
+  }
+  const unusable = outcome?.kind === 'unusable' ? copy : undefined;
+  if (read.options.tiered !== undefined)
+    return afterLocalMiss(edge, read, read.options.tiered, unusable);
+  return answerFromKv(edge, read, await read.kv, unusable);
+}
+
+async function taggedCopy(pending: CopiedRead['copy']) {
+  return { copy: await pending };
 }
 
 /**
@@ -540,25 +545,20 @@ async function copyFirst(
  * that failed waits for the copy, which is then the only record there is.
  */
 async function loadBeside(edge: EdgeContext, read: CopiedRead): Promise<GenerationLoad> {
-  const first = await Promise.race([kvFirst(read.kv), copyFirst(read.copy)]);
-  if ('copy' in first) {
-    const { copy } = first;
-    const outcome = copy === undefined ? undefined : await fromCopy(edge, read, copy);
-    if (copy !== undefined && outcome?.kind === 'served') {
-      edge.ctx.waitUntil(confirmCopy(edge, read, copy));
-      return outcome.load;
-    }
-    return answerFromKv(edge, read, await read.kv, outcome?.kind === 'unusable' ? copy : undefined);
+  const first = await Promise.race([read.kv, taggedCopy(read.copy)]);
+  if ('copy' in first) return copyFirst(edge, read, first.copy);
+  if (read.options.tiered !== undefined && waitForKnownTier(edge, read, first)) {
+    return copyFirst(edge, read, await read.copy);
   }
-  if (first.kv.kind === 'failed') {
+  if (first.kind === 'failed') {
     const copy = await read.copy;
     const outcome = copy === undefined ? undefined : await fromCopy(edge, read, copy);
     if (outcome?.kind === 'served') {
       return outcome.load;
     }
-    return answerFromKv(edge, read, first.kv, outcome?.kind === 'unusable' ? copy : undefined);
+    return answerFromKv(edge, read, first, outcome?.kind === 'unusable' ? copy : undefined);
   }
-  return answerFromKv(edge, read, first.kv, undefined);
+  return answerFromKv(edge, read, first, undefined);
 }
 
 /**
@@ -575,8 +575,11 @@ async function noted(
   kv: Promise<KvAnswer>,
 ): Promise<KvAnswer> {
   const answer = await kv;
-  const { kvAnswered } = edge.runtime.memory;
-  if (answer.kind !== 'failed' && kvAnswered.get(recordKey) === undefined) {
+  const { memory } = edge.runtime;
+  const { kvAnswered } = memory;
+  if (answer.kind === 'none' && tieredRevisionOf(memory, recordKey) !== undefined) {
+    kvAnswered.delete(recordKey);
+  } else if (answer.kind !== 'failed' && kvAnswered.get(recordKey) === undefined) {
     kvAnswered.set(recordKey, true);
   }
   return answer;
@@ -594,7 +597,7 @@ async function noted(
 async function loadAfterKv(edge: EdgeContext, read: BesideRead): Promise<GenerationLoad> {
   const answer = await read.kv;
   if (answer.kind === 'failed') {
-    return loadBeside(edge, { ...read, copy: readCopy(edge, read.recordKey, read.maxAgeMs) });
+    return loadBeside(edge, { ...read, copy: copyBeside(edge, read) });
   }
   const { load, verified } = await readKv(edge, read, answer);
   if (verified === undefined) {
@@ -606,20 +609,57 @@ async function loadAfterKv(edge: EdgeContext, read: BesideRead): Promise<Generat
   return load;
 }
 
+async function selectedLocalCopy(
+  edge: EdgeContext,
+  read: BesideRead,
+): Promise<RecordCopy | undefined> {
+  const staged = await (read.options.localCopy ?? readCopy(edge, read.recordKey, read.maxAgeMs));
+  const copy =
+    staged === READ_COPY_AFTER_ROUTING
+      ? await readCopy(edge, read.recordKey, read.maxAgeMs)
+      : staged;
+  if (
+    copy === undefined ||
+    copy.revision < (read.options.prefetch?.target.revision ?? NOTHING_SEEN)
+  )
+    return;
+  return currentRecordCopy(edge, copy, read.maxAgeMs);
+}
+
+function copyBeside(edge: EdgeContext, read: BesideRead): Promise<RecordCopy | undefined> {
+  return read.options.prefetch === undefined
+    ? readCopy(edge, read.recordKey, read.maxAgeMs)
+    : selectedLocalCopy(edge, read);
+}
+
 /**
  * Read the entry's record: before the first byte for a request whose isolate holds nothing of it,
  * and behind the response for one that found its hold over (`generation-hold.ts`), whose record —
  * served, and held again — is the one the read is weighed against (`heldRevision`).
  */
-export async function readGeneration(
+export function readGeneration(
   edge: EdgeContext,
   key: GenerationKey,
   settings: RuntimeCacheSettings,
   options: LoadOptions = {},
 ): Promise<GenerationLoad> {
+  return inEdgeSpan(edge.runtime, 'edge.cache_record', () =>
+    readStoredGeneration(edge, key, settings, options),
+  );
+}
+
+async function readStoredGeneration(
+  edge: EdgeContext,
+  key: GenerationKey,
+  settings: RuntimeCacheSettings,
+  options: LoadOptions,
+): Promise<GenerationLoad> {
   const startedAt = edge.runtime.now();
   const recordKey = kvGenerationKey(key.scopeId, key.entryId);
-  const kv = askKv(edge, recordKey);
+  const kv =
+    options.prefetch === undefined
+      ? askKv(edge, recordKey, options.documentSample)
+      : selectedKv(edge, recordKey, options.prefetch, options);
   const maxAgeMs = copyMaxAgeMs(edge, settings);
   const heldAtStart = edge.runtime.memory.generations.get(recordKey);
   const heldRevision = heldAtStart?.pack.header.revision;
@@ -646,7 +686,7 @@ export async function readGeneration(
   // Both at once, as a shell's are read: waiting on the Cache API before asking KV would be
   // first-byte in every data center that holds no copy, and waiting on KV with a copy in hand is
   // the wait the copy is there to take away.
-  return loadBeside(edge, { ...beside, copy: readCopy(edge, recordKey, maxAgeMs) });
+  return loadBeside(edge, { ...beside, copy: copyBeside(edge, beside) });
 }
 
 export type GenerationKey = HoldKey;

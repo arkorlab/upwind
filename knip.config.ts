@@ -18,10 +18,17 @@ const config: KnipConfig = {
       // CI invokes the pinned official native fixture control directly.
       entry: ['tools/native-addon-next-ci.mts'],
     },
-    // Native host templates are bundled by path; their Function import is generated per build.
+    // The native server and the Rust route's Webpack loader are loaded by generated paths.
+    // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
+    // it writes, not by a module of its own. `test/published-types.ts` is read by `tsc` alone: it
+    // holds the main entry's declarations to the sources.
     'packages/adapter': {
-      entry: ['src/native/server.ts'],
-      ignoreDependencies: ['arkor'],
+      entry: [
+        'src/native/server.ts',
+        'src/rust-routes/webpack-wasm-loader.mjs',
+        'test/published-types.ts',
+      ],
+      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres'],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement
     // as the SDK below, and named here for the same reason.
@@ -51,12 +58,13 @@ const config: KnipConfig = {
       entry: ['src/native/{function,environment,cache-host}.ts'],
       ignoreDependencies: ['cloudflare', 'arkor'],
     },
-    // Seven entry points, and `exports` names the `dist` they are built into — so the sources behind
+    // `exports` names the `dist` the SDK entry points are built into — so the sources behind
     // them are named here rather than looked for through files this has not built.
     'packages/sdk': {
       entry: [
-        'src/{index,db,kv,blob,durable-object,ai,service,websocket}.ts',
+        'src/{index,db,kv,blob,durable-object,ai,service,websocket,errors}.ts',
         'scripts/check-ai-types.ts',
+        'test/consumer-types/errors.ts',
         'test/consumer-types/logs.ts',
         'test/consumer-types/service.ts',
         'test/consumer-types/websocket.ts',
@@ -70,6 +78,8 @@ const config: KnipConfig = {
         'src/resources/entry.ts',
         'src/websocket-dev.ts',
         'src/deploy/workers/{agent,edge}.ts',
+        // A program the star question's suite runs under a PTY, by path.
+        'test/star/driver.ts',
       ],
       // Imported by `@stayingupwind/local`, which the command's `dist` bundles, and kept out of that
       // bundle for the Public Suffix List it carries: the command installs it instead.
@@ -86,8 +96,8 @@ const config: KnipConfig = {
         'src/serve-cloudflare.ts',
         'src/runner-watchdog.ts',
       ],
-      // Local release-verification fixtures use the host's GnuPG installation.
-      ignoreBinaries: ['gpg', 'gpgconf'],
+      // Local release-verification fixtures use the host's GnuPG and OpenSSH installations.
+      ignoreBinaries: ['gpg', 'gpgconf', 'ssh-keygen'],
     },
     // The lifetime control is run directly by CI, beside the Next.js matrix runner.
     'tools/next-matrix': { entry: ['src/node-handler-lifetime.ts'] },
@@ -100,6 +110,8 @@ const config: KnipConfig = {
   ignore: [
     'fixtures/**',
     'web-site/**',
+    'examples/next-go/**',
+    'examples/next-rust/**',
     // Pinned public compiler inputs are copied into an isolated CI project with its own install.
     'tools/native-pages-handler-profile/fixture/**',
     // Cases copied out of Next.js's own suite, which the deploy tests write into its checkout.

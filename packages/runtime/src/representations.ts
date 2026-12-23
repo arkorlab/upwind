@@ -1,4 +1,7 @@
-import { filterStoredResponseHeaders } from '@stayingupwind/core/request';
+import {
+  filterStoredResponseHeaders,
+  NEXT_PRELUDE_METADATA_HEADER,
+} from '@stayingupwind/core/request';
 
 import { documentHeaders, POSTPONED_HEADER, PRERENDER_HEADER, RSC_CONTENT_TYPE } from './serve.ts';
 import type { Store } from './store.ts';
@@ -53,6 +56,8 @@ function outputHeaders(
     // A generation records the document's resource hints alongside its other outputs. Flight
     // responses must not replay them; explicit routing headers are applied after this answer.
     headers.delete('link');
+    // Nor the mark of a document whose prelude lacks its metadata, which Next.js takes off these.
+    headers.delete(NEXT_PRELUDE_METADATA_HEADER);
     headers.set(PRERENDER_HEADER, '1');
     // The client keeps a partial Flight stream open for the unresolved records. Segments use
     // Next.js's distinct marker even when this segment itself contains no dynamic component.

@@ -72,7 +72,7 @@ function assetPrefixPathOf(config: BuildContext['config']): string | undefined {
  * The `htmlLimitedBots` pattern as Next.js tests it: loading the config turns the `RegExp` an app
  * writes into its source, and fills in Next.js's own list when the app names none.
  */
-function htmlLimitedBotsOf(config: BuildContext['config']): string | undefined {
+export function htmlLimitedBotsOf(config: BuildContext['config']): string | undefined {
   const value: unknown = config.htmlLimitedBots;
   if (value instanceof RegExp) {
     return value.source;
@@ -80,9 +80,15 @@ function htmlLimitedBotsOf(config: BuildContext['config']): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+/**
+ * The bundle's config. `botPrerenders` says the build's routes leave the agents `htmlLimitedBots`
+ * names to the stored document (`botPrerendersOf`), which only `onBuildComplete` can know: it is
+ * what `getCapabilities` answered, held to what the outputs say.
+ */
 export function bundleConfig(
   config: BuildContext['config'],
   images: ImagesConfig | undefined,
+  botPrerenders?: boolean,
 ): DeploymentBundle['config'] {
   const i18n = orDefault(config.i18n, null);
   const expireTime = orDefault<number | undefined>(config.expireTime, undefined);
@@ -101,6 +107,7 @@ export function bundleConfig(
     skipTrailingSlashRedirect: orDefault(config.skipTrailingSlashRedirect, false),
     skipProxyUrlNormalize: config.skipProxyUrlNormalize,
     ...(htmlLimitedBots !== undefined && { htmlLimitedBots }),
+    ...(botPrerenders === true && { htmlLimitedBotPrerenders: true as const }),
     poweredByHeader: orDefault(config.poweredByHeader, true),
     cacheComponents: orDefault(config.cacheComponents, false),
     partialPrefetching: prefetchesPartially(config.partialPrefetching),

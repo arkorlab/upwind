@@ -4,6 +4,13 @@ import path from 'node:path';
 import { sha256Hex } from '@stayingupwind/core/artifact';
 import type { BlobRef } from '@stayingupwind/core/bundle';
 
+const BLOB_MODULE_PREFIX = 'blobs/';
+
+/** Module name a blob is shipped under; the runtime reads it back at `/bundle/blobs/<sha256>`. */
+export function blobModuleName(sha256: string): string {
+  return `${BLOB_MODULE_PREFIX}${sha256}`;
+}
+
 /**
  * Content-addressed files under `<outDir>/blobs/<sha256>`. Writing the same bytes twice costs one
  * hash and no second write, so a shell that several routes share is stored once. The bytes are
@@ -36,7 +43,7 @@ export class BlobStore {
   }
 
   async putFile(filePath: string, contentType: string): Promise<BlobRef> {
-    return this.put(new Uint8Array(await readFile(filePath)), contentType);
+    return this.put(await readFile(filePath), contentType);
   }
 
   /**
@@ -70,7 +77,16 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.json': 'application/json',
   '.map': 'application/json',
   '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv',
+  '.md': 'text/markdown; charset=utf-8',
+  '.ics': 'text/calendar',
+  '.vcf': 'text/vcard',
   '.xml': 'application/xml',
+  '.rss': 'application/rss+xml',
+  '.atom': 'application/atom+xml',
+  '.yaml': 'application/yaml',
+  '.yml': 'application/yaml',
+  '.toml': 'application/toml',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -79,6 +95,10 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.webp': 'image/webp',
   '.avif': 'image/avif',
   '.ico': 'image/x-icon',
+  '.bmp': 'image/bmp',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+  '.heic': 'image/heic',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
@@ -86,9 +106,30 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.wasm': 'application/wasm',
   '.webmanifest': 'application/manifest+json',
   '.pdf': 'application/pdf',
+  '.zip': 'application/zip',
+  '.gz': 'application/gzip',
+  '.tar': 'application/x-tar',
+  '.7z': 'application/x-7z-compressed',
+  '.rar': 'application/vnd.rar',
+  '.gltf': 'model/gltf+json',
+  '.glb': 'model/gltf-binary',
+  '.usdz': 'model/vnd.usdz+zip',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/matroska',
+  '.avi': 'video/x-msvideo',
+  '.mpg': 'video/mpeg',
+  '.mpeg': 'video/mpeg',
+  '.ogv': 'video/ogg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
   '.mp3': 'audio/mpeg',
+  '.vtt': 'text/vtt',
 };
 
 /** Content type from a file name; `application/octet-stream` for anything unlisted. */

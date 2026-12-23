@@ -23,7 +23,8 @@ import { writeShipped } from './shipped.ts';
  * it is not published at all. What it imports at runtime stays the installed packages it is —
  * Rolldown, whose parser it reads JSON imports with, and `tldts`, whose list of public suffixes is
  * data under a licence of its own — so both are dependencies of this package rather than code in
- * its `dist/`.
+ * its `dist/`. So is `@cloudflare/workers-auth`, which the deploy commands read a `cf` or Wrangler
+ * login with: it finds a keychain's native binding where its CLI installed it, at runtime.
  *
  * The resources entry is the module `upwind build` tells the processes below it to
  * `--import` (`src/resources/entry-path.ts`), which has to be a file of its own for a child to be
@@ -50,9 +51,15 @@ async function main(): Promise<void> {
       /^node:/u,
       /^miniflare$/u,
       /^wrangler$/u,
+      /^@cloudflare\/workers-auth(\/|$)/u,
       /^rolldown(\/|$)/u,
       /^tldts$/u,
       /^ws$/u,
+      // What `upwind migrate` reads a Wrangler configuration with, installed as the adapter installs
+      // them: jsonc-parser's `main` is a UMD module whose parts are `require`d by name at runtime,
+      // which a bundle of it cannot find.
+      /^jsonc-parser$/u,
+      /^smol-toml$/u,
     ],
   });
   // No `banner`: the hashbang is `src/cli.ts`'s own and Rolldown carries it to the top of the

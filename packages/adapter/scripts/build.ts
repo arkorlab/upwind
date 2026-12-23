@@ -33,6 +33,7 @@ const EXTERNAL = [
   'oxc-parser',
   '@oxc-project/types',
   'jsonc-parser',
+  'smol-toml',
   // The source map readers, which are dependencies of their own rather than code of this package's.
   '@jridgewell/sourcemap-codec',
   '@jridgewell/trace-mapping',
@@ -57,11 +58,12 @@ async function main(): Promise<void> {
     chunkFileNames: '[name]-[hash].js',
   });
   await build.close();
-  // Only the generic loader is a published, typed build-tools API; its declarations are standalone.
-  await copyFile(
-    path.join(ROOT, 'types/project-config.d.ts'),
-    path.join(OUT_DIR, 'project-config.d.ts'),
-  );
+  // The declarations are standalone: the sources build on `@stayingupwind/core`, which is bundled in
+  // above and published as TypeScript, so what `tsc` emitted from them would point at sources a
+  // project that installs this package would have to compile.
+  for (const name of ['index', 'project-config']) {
+    await copyFile(path.join(ROOT, `types/${name}.d.ts`), path.join(OUT_DIR, `${name}.d.ts`));
+  }
   for (const entry of output) {
     if (entry.type !== 'chunk' || !entry.isEntry) continue;
     const bytes = Buffer.byteLength(entry.code);

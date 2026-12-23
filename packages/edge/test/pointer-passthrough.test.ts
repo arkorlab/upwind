@@ -28,6 +28,7 @@ import { createEdgeMemory } from '../src/memory/caches.ts';
 import type { EdgeMetric } from '../src/observability/metrics.ts';
 import type { PolicyLookup } from '../src/preview/manifest.ts';
 import type { Lookup } from '../src/preview/storage.ts';
+import { passthroughReasonOf } from '../src/request-context.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 import { navigation, pprDocument, seedSite } from './helpers/site.ts';
@@ -674,6 +675,62 @@ describe('passthrough before unused pointer reads', () => {
       await waitOnExecutionContext(ctx);
     }
   });
+
+  it.each([true, false])(
+    'preserves the rewritten GET with published placement=%s',
+    async (hint) => {
+      const site = await seedSite({ document: pprDocument() });
+      const app = { ...site.pointer.app!, functions: { 'app-2': 'site-app-2' } };
+      const url = 'https://site.example/export/widget.txt?view=plain';
+      const calls: string[] = [];
+      const response = await handlePassthrough({
+        request: new Request(url, { headers: { cookie: 'selection=blue' } }),
+        forwarding: { previewDomain: 'example', previewHost: 'site.example', clientIp: undefined },
+        app,
+        manifest: {
+          ...site.manifest,
+          app,
+          reservedRoutes: [
+            {
+              sourceRegex: String.raw`^/export/(.+)\.txt$`,
+              ...(hint && { dispatchDestination: '/catalog/$1' }),
+            },
+          ],
+          dynamicRoutes: [{ sourceRegex: '^/catalog/[^/]+$', function: 'app-2' }],
+        },
+        host: standaloneHost(env),
+        runtime: standaloneRuntime(env, {
+          dispatchApp: (script, request) => {
+            calls.push(script);
+            if (script !== 'site-app-2') {
+              return Promise.resolve(
+                new Response(null, {
+                  status: MISDIRECTED_STATUS,
+                  headers: { [FUNCTION_HEADER]: 'app-2' },
+                }),
+              );
+            }
+            const received = new URL(request.url);
+            return Promise.resolve(
+              Response.json([received.pathname, received.search, request.headers.get('cookie')], {
+                headers: { 'x-application': 'catalog' },
+              }),
+            );
+          },
+        }),
+        reason: 'route-not-proved',
+      });
+
+      expect(calls).toStrictEqual(hint ? ['site-app-2'] : [app.scriptName, 'site-app-2']);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-application')).toBe('catalog');
+      await expect(response.json()).resolves.toStrictEqual([
+        '/export/widget.txt',
+        '?view=plain',
+        'selection=blue',
+      ]);
+    },
+  );
 });
 
 describe.each(['passthrough', 'disabled'] as const)('opaque reasons in %s pointers', (mode) => {
@@ -711,6 +768,7 @@ describe.each(['passthrough', 'disabled'] as const)('opaque reasons in %s pointe
 
       expect(response.status).toBe(200);
       expect(response.headers.get(EDGE_DEBUG_HEADER)).toBe(`passthrough;reason=${example.encoded}`);
+      expect(passthroughReasonOf(response)).toBe(example.reason);
       await expect(response.text()).resolves.toBe('from the Function');
     } finally {
       await waitOnExecutionContext(ctx);
@@ -778,7 +836,13 @@ describe('the dispatches a passthrough records', () => {
           },
         },
       },
-      whenGone: () => Promise.resolve(new Response('replacement')),
+      whenGone: () => {
+        return Promise.resolve(
+          new Response('replacement', {
+            headers: { [EDGE_DEBUG_HEADER]: 'passthrough;reason=bot' },
+          }),
+        );
+      },
       reason: 'route-not-proved',
       metrics: {
         projectId: 'project-counted',
@@ -793,6 +857,11 @@ describe('the dispatches a passthrough records', () => {
     });
 
     expect(response.status).toBe(example.status);
+    expect(passthroughReasonOf(response)).toBe(
+      example.kind === 'answered' || example.kind === 'redispatched'
+        ? 'route-not-proved'
+        : undefined,
+    );
     expect(calls).toHaveLength(example.sent);
     expect(points).toHaveLength(1);
     expect(points[0]?.subrequests).toBe(6 + example.sent);
