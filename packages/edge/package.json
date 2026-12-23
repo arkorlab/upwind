@@ -44,7 +44,6 @@
     "./handlers/app-dispatch": "./src/handlers/app-dispatch.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

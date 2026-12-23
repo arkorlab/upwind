@@ -51,7 +51,7 @@ Don't want to run it yourself? [Try managed Arkor hosting on your own arkor.app 
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.6.0**, with all eight commands: `upwind dev`, `build`, `preview`, `deploy`, `deployments`, `rollback`, `destroy` and `start`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
+> **Upwind is before 1.0.** The deployment bundle carries a version of its own, and its shape is expected to change before it settles; no release keeps a compatibility layer for the previous minor version. **The npm release is 0.7.0**, with eleven commands: `upwind dev`, `build`, `preview`, `inspect`, `start`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate` and `telemetry`. [Release status](https://www.stayingupwind.com/docs/resources/release-status) says what each release holds and how versions work before 1.0. The most useful thing you can send is a build we have never seen: [tell us](https://github.com/arkorlab/upwind/issues/new) what your app does that Upwind does not serve yet.
 
 ## How it works
 
@@ -63,6 +63,7 @@ In development, Upwind puts a front door in front of the dev server: a thin laye
 - **`upwind dev`** runs your own Next.js dev server — the same Turbopack, HMR and error overlay — behind the front door.
 - **`upwind build`** runs your own `next build` with the adapter plugged in, and writes `.arkor/`: a `bundle.json`, every prerender and static file as a blob named by its hash, and the Functions that serve your app — `app`, plus `middleware` when the project has a `proxy.ts` or `middleware.ts`.
 - **`upwind preview`** serves a build on your machine as it is deployed: an edge in front, the runtime cache behind it. It builds nothing and deploys nothing.
+- **`upwind inspect /path`** asks a build served the same way for one path, and shows how it was answered: its status, Next.js's cache, and what the edge decided and why.
 - **`upwind deploy`** builds the app and deploys it to [a Cloudflare account of your own](#to-cloudflare).
 - **`upwind start`** serves a build made with `--target=node` as [a plain Node.js server](#on-nodejs).
 
@@ -159,7 +160,9 @@ yarn create upwind my-app
 bun create upwind my-app
 ```
 
-Dependencies are installed with the package manager you ran `create upwind` with; `--use-npm`, `--use-pnpm`, `--use-yarn` or `--use-bun` picks another. `--skip-install` writes the app and installs nothing, and `--no-git` skips the first commit.
+Dependencies are installed with the package manager you ran `create upwind` with; `--use-npm`, `--use-pnpm`, `--use-yarn` or `--use-bun` picks another. `--skip-install` writes the app and installs nothing, `--no-git` makes no Git repository, and `--no-telemetry` sends no usage data for that run.
+
+To run Upwind itself on Bun rather than on Node.js, use `bun --bun upwind dev` and `bun --bun upwind build`, with `--target=node` too. This is experimental: [the CLI's README](packages/upwind/README.md#experimental-bun-builds) has the details.
 
 </details>
 
@@ -176,6 +179,7 @@ my-app
 │   └── page.tsx
 ├── next.config.ts     # sets adapterPath, so a plain `next build` writes the same bundle
 ├── package.json       # "dev": "upwind dev", "build": "upwind build", "preview": "upwind preview"
+├── pnpm-workspace.yaml  # with pnpm only: which dependencies may run install scripts
 ├── postcss.config.mjs
 ├── tsconfig.json
 └── README.md
@@ -187,7 +191,15 @@ my-app
 
 ### Add Upwind to an existing app
 
-Your app needs Next.js in [the supported range](#which-nextjs).
+Your app needs Next.js in [the supported range](#which-nextjs). In the app's directory, run:
+
+```bash
+npx upwind@latest migrate
+```
+
+It reads the project, shows the changes it would make to each file and what is left for you, and writes nothing until you answer yes. `--dry-run` only shows them, and `--apply` writes them without asking. `upwind init` is the same command.
+
+To make the changes yourself instead:
 
 1. Install the CLI and the adapter:
 
@@ -233,6 +245,8 @@ A build is one directory, `.arkor/`. Upwind can deploy it to Cloudflare, build t
 ### To Cloudflare
 
 `upwind deploy` deploys to a Cloudflare account of your own. It builds the app, uploads `.arkor/`, puts the edge in front of its Functions and the runtime cache behind them, and switches the site to the new deployment once it answers. It also schedules the app's [cron jobs](#scheduled-work). Attaching a custom domain is left to you.
+
+What it can refuse without a build, such as a missing token or an adapter of another version, it refuses before one. `--dry-run` shows the plan and changes nothing, and `--json` prints the result as one JSON object. To use resources your account already has (Hyperdrive, another Worker, a Durable Object namespace another Worker owns, a Secrets Store secret, or Images), name them in [`deploy.bindings`](https://www.stayingupwind.com/docs/reference/configuration): a deploy binds them, and never creates, changes or deletes them.
 
 - `upwind preview` serves a build the same way on your machine, and deploys nothing.
 - `upwind deployments` lists what is deployed.
@@ -335,6 +349,7 @@ A request for `/__upwind/…` can also reach Next.js's router from inside — a 
 | Go Proxy (experimental)                                                   | Dedicated Worker, with support for conditional [matchers](#go-proxy-on-workers)    |
 | Python Functions, `api/**/*.py` (experimental)                            | In a container a host runs ([below](#python-functions))                            |
 | PostgreSQL clients made once, at module scope (`postgres`, `pg`'s `Pool`) | Served one per request ([PostgreSQL](#postgresql))                                 |
+| MCP Route Handlers (`@next/mcp`)                                          | Tool schemas checked by the MCP SDK's Workers validator                            |
 | `instrumentation.ts`, Draft Mode                                          |                                                                                    |
 | `basePath`, `trailingSlash`, `i18n`                                       |                                                                                    |
 | Static export (`output: 'export'`)                                        | The same bundle, with the server parts empty                                       |
@@ -462,8 +477,6 @@ The adapter compiles the Go routes the Adapter API identifies for `GOOS=js GOARC
 
 With Next.js `16.5.3` (also tested with `16.5.2`, `16.5.1`, `16.5.0`, `16.5.0-rc.5` and `16.5.0-rc.6`), enable `experimental.goRoutes` and place
 `proxy.go` beside the App Router's `app` directory, in the project root or in `src`.
-The published 0.6.0 builds a Go Proxy with `16.5.1` and the releases before it only;
-`16.5.2` and `16.5.3` take the next release of Upwind.
 The same Turbopack and Go toolchain requirements apply. A Proxy can run on its own or
 alongside Go Route Handlers. This Proxy adds a response header to account pages.
 
@@ -572,7 +585,7 @@ export default async function Page() {
 
 - **One of a kind needs no name.** When exactly one D1 database is published, `db` is that database. With several, it throws and lists them, and `d1('ORDERS')` picks the one you mean.
 - **The SDK includes the storage types** — `D1Database`, `KVNamespace`, `R2Bucket`, imported from `@cloudflare/workers-types` — so no `tsconfig` of yours needs to know about them.
-- **Prerendering can read it.** In a project with the SDK installed, `upwind build` publishes the same storage while pages prerender, so `generateStaticParams` can read its slugs out of D1. One directory of storage can be open in only one runtime at a time, so pages are then prerendered by one build worker rather than several — unless the project sets `experimental.cpus` itself, in which case a page that reads storage fails in every worker but one. A plain `next build` publishes none, and the SDK throws an error saying so rather than guessing.
+- **Prerendering can read it.** In a project with the SDK installed, `upwind build` publishes the same storage while pages prerender, so `generateStaticParams` can read its slugs out of D1. One directory of storage can be open in only one runtime at a time, so pages are then prerendered by one build worker rather than several — unless the project sets `experimental.cpus` itself, in which case a page that reads storage fails in every worker but one. A build that runs on Bun uses one worker whatever that setting says. A plain `next build` publishes none, and the SDK throws an error saying so rather than guessing.
 - **Delete `.upwind/` to start from empty.** It is local data, and no deployment reads it.
 
 ### Durable Objects

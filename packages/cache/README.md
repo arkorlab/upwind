@@ -48,6 +48,8 @@ Vitest project.
 | `./host`                                                   | What a host hands the cache: its tokens' label, where its scopes are placed, its meter, whom to tell when a scope moves              |
 | `./bindings`, `./env`                                      | What the cache reads of its environment, and the settings it parses from it                                                          |
 | `./function`, `./function/host`, `./function/bundle-blobs` | The client a deployment's Function reaches the cache with, and the blobs the build left out of it                                    |
+| `./function/hosted`                                        | The same client for a host whose own edge tells each request where the scope stands, so that no Function keeps a copy of that        |
+| `./native`, `./native-worker`                              | The cache of a single Node.js server, and the worker thread its database runs in (above)                                             |
 | `./adapter`                                                | The deployment adapter with that client bundled into every Function it builds but the middleware's, for `NEXT_ADAPTER_PATH`          |
 | `./logger`                                                 | Structured JSON logging, which never receives a token, a body or a cache key                                                         |
 | `./internal/*`                                             | Every module by its file path, `.ts` included (`./internal/scope/data.ts`), for suites and for a host that composes the parts itself |

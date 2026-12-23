@@ -105,6 +105,7 @@ Upwind のストレージ SDK からは、ホストがデプロイの Function �
 - エッジがストレージから配信する**ファイル**と**プリレンダリング結果**。
 - Next.js が書き出した**ルーティングテーブル**、ヘッダーのルール、画像設定。
 - スケジュール実行する **cron ジョブ**と、ビルドで宣言している**ルートゲート**、**Durable Objects**、**Workflows**。
+- プロジェクトに **[Python Functions](/docs/develop/runtimes#python-functions)** があれば、コンテナーで実行するためのアーカイブ（`functions.python`）。ホストは先頭のアプリ用 Function に `UPWIND_PYTHON` という名前のサービスとしてバインドします。
 
 ### 配信する
 

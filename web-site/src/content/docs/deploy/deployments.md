@@ -9,7 +9,7 @@ Every `upwind deploy` makes a new **deployment**: a version of the project's edg
 ## Before you begin
 
 - **A project deployed with `upwind deploy`.** These commands find everything by the project's name on the account, so run them in the project directory (or pass it), with the same `deploy.name`.
-- **The same API token** as for a deploy, in `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID` when the token reaches more than one account. See [Create an API token](/docs/deploy/cloudflare#create-an-api-token).
+- **The same API token** as for a deploy, in `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID` when the token reaches more than one account. See [Create an API token](/docs/deploy/cloudflare#create-an-api-token). :badge[Next release]{tone="next"} On your own machine, a [`cf` or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) does instead.
 - **The project's dependencies installed.** Each command reads your Upwind config through the project's `@stayingupwind/adapter`, which must be the CLI's version.
 
 ## List deployments
@@ -39,6 +39,8 @@ Each line is a deployment, its status, the edge version that serves it (with Clo
 `upwind deployments` reads the Workers API and **changes nothing**. It takes no lock, so it runs even while a deploy does. It does not read the bucket or the runtime cache, so a deployment it lists as `kept` can still be refused by a rollback — for a bundle the bucket no longer keeps, or a cache scope a stopped cleanup retired. The rollback then says why.
 
 A project with no deployments prints `upwind: shop has no deployments on the account` and exits 0.
+
+For a script, `upwind deployments --json` prints one JSON object on stdout, with `project` and a `deployments` array: `deploymentId`, `status`, `versionId`, `number` and `message` for each.
 
 ## How many deployments are kept
 
@@ -130,7 +132,7 @@ A deployment rolled back to past a change of `CRON_SECRET` checks its cron reque
 | ------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--to <deployment>` | the one before | The deployment to go back to. Refused unless it is `dpl_` and 21 more characters: `--to takes a deployment's id, dpl_ and 21 more, and was given …`. |
 | `--env-file <file>` | none           | Where `CRON_SECRET` is read from, beside the environment. May repeat. Nothing else in the file is used.                                              |
-| `-h`, `--help`      |                | Print the usage.                                                                                                                                     |
+| `-h`, `--help`      |                | Print the help of `upwind rollback`. `--help-all` adds the flags this one leaves out.                                                                |
 | `-v`, `--version`   |                | Print Upwind's version.                                                                                                                              |
 
 Exit codes are a deploy's: `0` live, `1` refused or failed its checks (`failed its checks, and nothing was switched`), `3` switched but not confirmed in time. If the Cron Triggers could not be set, the deployment is still live and the rollback exits 1.
@@ -141,7 +143,7 @@ Roll this app's Cloudflare deployment back to the previous one with `upwind roll
 1. Confirm `CLOUDFLARE_API_TOKEN` is set without printing it. If it is not, stop and ask me.
 2. Run `upwind deployments` with this project's package manager (`pnpm exec`, `npx`, `yarn` or `bunx`) and show me the list.
 3. If I named a deployment, run `upwind rollback --to <that dpl_ id>`. Otherwise run `upwind rollback`. If the project has cron jobs and `CRON_SECRET` is not in the environment, ask me whether to pass `--env-file <file>` that holds it.
-4. Exit 0 means the older deployment is live. Exit 3 means it took the traffic but did not answer in time: fetch `<site>/__upwind/deployment` after a minute and check its `deploymentId`. Exit 1 means nothing was switched: report every reason printed.
+4. Exit 0 means the older deployment is live. Exit 3 means it took the traffic but did not answer in time: fetch `<site>/__upwind/deployment` after a minute and check its `deploymentId`. Exit 1 usually means nothing was switched, but not if only the Cron Triggers could not be set: report every reason printed.
 5. Run `upwind deployments` again and confirm which deployment is `live`.
 
 Do not run `upwind deploy` or `upwind destroy`, and do not change any file. Report the deployment that is live now and any warning printed.
@@ -198,7 +200,7 @@ In order, it deletes the edge first (so nothing is served half-deleted), the Fun
 | R2 buckets from `deploy.storage`                     | Kept                                                                                    | Deleted if empty; one that still holds objects is kept and listed `which still holds objects: empty it, and run this again` |
 | `<name>-artifacts`                                   | Kept, empty, with the record of the storage left; deleted when there is no such storage | Deleted, unless storage was left                                                                                            |
 
-`destroy` refuses to touch what Upwind did not make: `<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed`, or, with Workers named for the project but no bucket, `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are`.
+The resources `deploy.bindings` names are never deleted, with or without `--include-storage`. `destroy` refuses to touch what Upwind did not make: `<name>-artifacts was not made by upwind deploy for <name>, so nothing of it is destroyed`, or, with Workers named for the project but no bucket, `the account has Workers named for <name> and no <name>-artifacts saying they are its; delete them by hand if they are`.
 
 A destroy stopped part way can be run again; it finds what is left. It takes the project lock like a deploy.
 
@@ -209,20 +211,20 @@ A destroy stopped part way can be run again; it finds what is left. It takes the
 
 ## Troubleshooting
 
-| Message                                                                                                                              | What to do                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set` (or `rollback reaches…`, `destroy reaches…`)             | Set `CLOUDFLARE_API_TOKEN`.                                                                    |
-| `<name>-edge serves no deployment, so there is nothing to roll back`                                                                 | Nothing is deployed.                                                                           |
-| `<deployment> is the deployment the edge serves`                                                                                     | `--to` named the live one. Name another.                                                       |
-| `no version of <name>-edge serves <deployment>`                                                                                      | `--to` named a deployment the edge has no version of. Check `upwind deployments`.              |
-| `<name>-edge's live version <id> is not one upwind deploy made, so which deployment came before it is not known; name one with --to` | Someone deployed the edge another way. Name a deployment with `--to`.                          |
-| `<deployment> was deployed before <name>-cache's key was reset…; deploy its build again instead`                                     | `key reset`. Check out that commit and deploy it again.                                        |
-| `<name>-artifacts keeps no bundle of <deployment>…; deploy its build again instead`                                                  | The bundle is gone. Deploy that build again.                                                   |
-| `the owner mark in <name>-artifacts records none of the project's namespaces; deploy again before rolling back`                      | The project was deployed by an older Upwind. Deploy once with this one first.                  |
-| `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                           | Give one version 100% in the dashboard, then run again.                                        |
-| `could not acquire the project lock …`                                                                                               | See [One command at a time](#one-command-at-a-time).                                           |
-| `the account has no workers.dev subdomain, where the agent that empties the bucket is reached…`                                      | Choose a `workers.dev` subdomain in the Workers settings of the dashboard, then destroy again. |
-| `warning: CRON_SECRET is in neither the environment nor an --env-file…`                                                              | Pass `CRON_SECRET` if the deployment you go back to was deployed with another value.           |
+| Message                                                                                                                                                                                                                                                                                    | What to do                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``deployments reads the account with CLOUDFLARE_API_TOKEN, which is not set; set it in the environment, as for `upwind deploy` ``, `rollback reaches the account with CLOUDFLARE_API_TOKEN, which is not set` or `destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set` | Set `CLOUDFLARE_API_TOKEN`. From the next release, a [`cf` or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) does too. |
+| `<name>-edge serves no deployment, so there is nothing to roll back`                                                                                                                                                                                                                       | Nothing is deployed.                                                                                                                        |
+| `<deployment> is the deployment the edge serves`                                                                                                                                                                                                                                           | `--to` named the live one. Name another.                                                                                                    |
+| `no version of <name>-edge serves <deployment>`                                                                                                                                                                                                                                            | `--to` named a deployment the edge has no version of. Check `upwind deployments`.                                                           |
+| `<name>-edge's live version <id> is not one upwind deploy made, so which deployment came before it is not known; name one with --to`                                                                                                                                                       | Someone deployed the edge another way. Name a deployment with `--to`.                                                                       |
+| `<deployment> was deployed before <name>-cache's key was reset…; deploy its build again instead`                                                                                                                                                                                           | `key reset`. Check out that commit and deploy it again.                                                                                     |
+| `<name>-artifacts keeps no bundle of <deployment>…; deploy its build again instead`                                                                                                                                                                                                        | The bundle is gone. Deploy that build again.                                                                                                |
+| `the owner mark in <name>-artifacts records none of the project's namespaces; deploy again before rolling back`                                                                                                                                                                            | The project was deployed by an older Upwind. Deploy once with this one first.                                                               |
+| `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                                                                                                                                                                                 | Give one version 100% in the dashboard, then run again.                                                                                     |
+| `could not acquire the project lock …`                                                                                                                                                                                                                                                     | See [One command at a time](#one-command-at-a-time).                                                                                        |
+| `the account has no workers.dev subdomain, where the agent that empties the bucket is reached…`                                                                                                                                                                                            | Choose a `workers.dev` subdomain in the Workers settings of the dashboard, then destroy again.                                              |
+| `warning: CRON_SECRET is in neither the environment nor an --env-file…`                                                                                                                                                                                                                    | Pass `CRON_SECRET` if the deployment you go back to was deployed with another value.                                                        |
 
 ## Related
 

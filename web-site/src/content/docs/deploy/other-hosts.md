@@ -104,7 +104,8 @@ This section is for platform builders. The contract is specified in [`@stayingup
 - the **Functions** — the app (possibly split across several), the middleware or proxy, and any Go handlers — as modules in `blobs/`;
 - the **files** and **prerenders** the edge serves from storage;
 - the **routing tables**, header rules and image configuration Next.js wrote;
-- the **cron jobs** to schedule, and any **route gates**, **Durable Objects** or **Workflows** the build declares.
+- the **cron jobs** to schedule, and any **route gates**, **Durable Objects** or **Workflows** the build declares;
+- the **[Python Functions](/docs/develop/runtimes#python-functions)**, if the project has any (`functions.python`): an archive to run in a container, which the host binds to the first app Function as the service `UPWIND_PYTHON`.
 
 ### Serve it
 

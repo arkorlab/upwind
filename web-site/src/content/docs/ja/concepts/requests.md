@@ -53,7 +53,7 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 
 7. ルート
 
-   パスに連続したスラッシュ（`//`）があれば Function が Next.js と同じリダイレクトを返します。それ以外の場合、エッジはビルド時に配信可能と確認できたルートからパス名を探します。Next.js が完全にレンダリングしたページを返すクローラー（`htmlLimitedBots`）は Function に渡します（`bot`、`html-limited-bots`）。配信可能と確認できなかったルートも Function に渡します（`route-not-proved`）。残ったのがエッジで応答できる**ドキュメント**です。
+   パスに連続したスラッシュ（`//`）があれば Function が Next.js と同じリダイレクトを返します。それ以外の場合、エッジはビルド時に配信可能と確認できたルートからパス名を探します。ページ全体をレンダリングして返す必要があるクローラーは Function に渡します（`bot`、`html-limited-bots`）。[クローラー](#crawlers)をご覧ください。配信可能と確認できなかったルートも Function に渡します（`route-not-proved`）。残ったのがエッジで応答できる**ドキュメント**です。
 :::
 
 この流れの中で、エッジがルートに依存する応答を返す前にミドルウェアが動きます。[ミドルウェア](#middleware)をご覧ください。ホストがデプロイのマニフェストを公開していない場合は、すべて Function に渡されます（`no-manifest`）。
@@ -91,6 +91,18 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 - **エッジランタイムのルート**では保留状態なしでレンダリングするため、シェルから再開できません。バンドルには `runtime: "edge"` と記録され、エッジにはシェルの配信が許可されません。再開を要求された Function は `500` と `<route> is on the edge runtime and cannot resume a shell` を返します。
 - **ページ遷移以外のドキュメント要求**（上記の手順 6）には Function が全体を返します。
 
+### クローラー
+
+クローラーやリンクプレビューの中には、受け取った HTML だけを読むものがあります。このようなボットには、メタデータをシェルの後にストリーミングするのではなく、`<head>` に含めて返す必要があります。Next.js には対象の一覧（Bingbot、Twitterbot、Slackbot など）があり、[`htmlLimitedBots`](https://nextjs.org/docs/app/api-reference/config/next-config-js/htmlLimitedBots) で置き換えられます。部分的にプリレンダリングされたページでの応答は、ビルドに使う Next.js のバージョンによって異なります。
+
+| Next.js    | 一覧にあるクローラー                                                                                                                 | その他のクローラー            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| 16.2       | Function が全体をレンダリング                                                                                                        | Function が全体をレンダリング |
+| 16.3〜16.4 | Function が全体をレンダリング                                                                                                        | ストレージのシェルから配信    |
+| 16.5       | ストレージのシェルから配信。保存済みのページにメタデータがない場合（`x-next-prelude-metadata: 0`）だけ Function が全体をレンダリング | ストレージのシェルから配信    |
+
+16.5 の動作になるのは、一覧が 4,096 バイト以下で、エッジが実行できる場合です。それ以外の一覧では、ビルドは 16.3〜16.4 の動作を維持します。エッジが実行できない一覧の場合、エッジはユーザーエージェントを送る訪問者をすべて Function に渡し、Function が一覧で判定します。ビルド時に完成したページは、どのバージョンでも、すべてのクローラーにストレージから配信します。
+
 ## ISR とランタイムキャッシュ
 
 `revalidate` を指定したページ、`"use cache"` の結果、キャッシュ対象の `fetch` は、デプロイごとのランタイムキャッシュに保存されます。エッジはページのキャッシュ済み世代があればそれを返します。その世代が古い場合も同じように返し、`x-arkor-regenerate` を付けて Function に再生成を依頼します。
@@ -102,6 +114,8 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 | `detached`           | 再開処理のないページ | すぐに応答して `waitUntil` で再生成              |
 
 `x-arkor-cache-scope`、`x-arkor-cache-entry`、`x-arkor-cache-route` は再生成の対象を指定し、`x-arkor-generation` と `x-arkor-generation-seq` は置き換える世代を指定します。Function はエッジのメトリクス用に `x-arkor-cache-outcome` を返します。同じエントリーのリースを同時に保持できる再生成処理は 1 つだけなので、リクエストが集中しても同じページを二重にレンダリングしません。
+
+再生成に失敗すると、有効期限を過ぎていても、ページがすでに持っている世代で応答を続けます。この応答には `Cache-Control: private, no-store` が付きます。再開が不要なページでは `x-nextjs-cache: STALE` も付きます。再生成は後のリクエストでやり直します。
 
 エントリー、世代、タグ、キャッシュホストがない場合の挙動は[キャッシュ](/docs/concepts/caching)で説明します。
 
@@ -135,7 +149,7 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 
 ## `/_next/image`
 
-`next/image` は指定した設定のままです。`/_next/image` にはエッジがバンドルの `config.images` に従って応答します。許可される `sizes`、`formats`、`qualities`、`remotePatterns`、`localPatterns`、`minimumCacheTTL`、`dangerouslyAllowSVG` が対象です。ローカルの画像はストレージから読み、リモートの画像は取得しに行きます。
+`next/image` は指定した設定のままです。`/_next/image` にはエッジがバンドルの `config.images` に従って応答します。許可される `sizes`、`formats`、`qualities`、`remotePatterns`、`localPatterns`、`minimumCacheTTL`、`dangerouslyAllowSVG` が対象です。ローカルの画像はストレージから読み、リモートの画像は取得しに行きます。`images.path` を設定した場合、エッジはそのパスでも応答します。
 
 - **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。TIFF はどちらの場合も、Next.js 16.5.2 と同じく元の画像をそのまま返します。
 - **`upwind preview` では**、`deploy.images` は Miniflare の Images バインディングを使います。同じ幅と形式で Miniflare がエンコードします。
@@ -161,15 +175,16 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 
 `POST` に `Next-Action` が付いていれば必ず `app` Function に届きます。アクションが `updateTag` を呼ぶか、猶予期間なしで `revalidateTag` を呼ぶと、直ちに無効化されます。Function はレスポンスの `x-arkor-invalidated-tags` に該当タグを列挙し、呼び出し元が再読み込みする前にエッジが保持データを破棄できるようにします。8,192 文字を超えると、全タグを示す `*` が入ります。ホストがリビジョンを管理している場合、`x-arkor-invalidated-revision` は無効化を記録したリビジョンを示します。レスポンスを返す前に、ホストが無効化を記録するのを最長 2 秒待ちます。
 
-Next.js は自分のホスト名に対する `fetch()` を使い、アクションがあるページにそのアクションを転送したり、リダイレクト先ページの RSC ペイロードを取得したりします。すべての Function で `global_fetch_strictly_public` フラグが有効なため、この `fetch()` は `next start` と同様にフロントドアを経由してアプリに届きます。
+Next.js は自分のホスト名に対する `fetch()` を使い、アクションがあるページにそのアクションを転送したり、リダイレクト先ページの RSC ペイロードを取得したりします。すべての Function で `global_fetch_strictly_public` フラグが有効なため、この `fetch()` は `next start` と同様にフロントドアを経由してアプリに届きます。取得先のページがさらにリダイレクトする場合、Function がたどるのはアプリ自身のオリジン内だけで、最大 5 回です。別のオリジンにはクライアントが自分で移動します。
 
 ## ヘッダー、リダイレクト、リライト
 
 `headers`、`redirects`、`rewrites` は `next.config` の設定を Next.js がコンパイルしたまま `routing` に含まれます。ランタイムは Next.js の `@next/routing` でルーティングするため、`next start` と同じ動作になります。
 
-- **リダイレクト**では Next.js が指定したステータスと `Location` を返します。
+- **リダイレクト**では、ミドルウェアを実行する前に、Next.js が指定したステータスと `Location` を返します。
 - **リライト**先がアプリ内ならそのままたどり、別のオリジンならそのオリジンから内容を取得します。[外部リライトのヘッダー](#headers-on-an-external-rewrite)をご覧ください。
 - **ヘッダールール**は Next.js と同じく、ミドルウェアの実行前にクライアントから届いたままのリクエストに 1 回だけ適用します。エッジがミドルウェアを実行してから渡すリクエストはエッジ自身が判定し（`x-arkor-header-rules-judged`）、Function はどのルールをエッジに任せたかを伝えます。
+- **`Link` ヘッダー**は、ミドルウェアのものがヘッダールールのものを置き換え、ページ自身のプリロードより前に付きます。
 - **静的エクスポート**では Next.js と同様にリライトをたどりません。
 
 ### 外部リライトのヘッダー
@@ -219,23 +234,25 @@ export async function GET() {
 
 エッジと Function の間で使う専用ヘッダーはすべて `x-arkor-` で始まります。ランタイムがアプリにリクエストを渡す前に、またエッジがクライアントにレスポンスを渡す前にこれらを除去します。概要は次のとおりです。
 
-| ヘッダー                                                                                     | 方向                | 内容                                                         |
-| -------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------ |
-| `x-arkor-middleware`                                                                         | エッジ → middleware | ミドルウェアだけを実行                                       |
-| `x-arkor-middleware-done`                                                                    | エッジ → app        | エッジでミドルウェアを実行済み                               |
-| `x-arkor-middleware-rewrite-status`                                                          | エッジ → app        | ミドルウェアがリライトに付けたステータス                     |
-| `x-arkor-original-url`                                                                       | エッジ → app        | リライト前にクライアントが要求した URL                       |
-| `x-arkor-prerender`、`x-arkor-prerender-escaped`                                             | エッジ → app        | このプリレンダリング結果のシェルから再開                     |
-| `x-arkor-resume-state`、`x-arkor-resume-state-length`                                        | エッジ → app        | 再開用の状態が本文に含まれることと、その長さ                 |
-| `x-arkor-regenerate`                                                                         | エッジ → app        | 再生成の方式（`background`、`foreground`、`detached`）       |
-| `x-arkor-cache-scope`、`x-arkor-cache-entry`、`x-arkor-cache-route`、`x-arkor-cache-upgrade` | エッジ → app        | 再生成の対象                                                 |
-| `x-arkor-generation`、`x-arkor-generation-seq`、`x-arkor-served`                             | エッジ → app        | 再生成で置き換える世代と、エッジが観測した情報               |
-| `x-arkor-scope-revision`                                                                     | エッジ → app        | 遅れた Function が同期できるように示すスコープ内のタグの状態 |
-| `x-arkor-routed`                                                                             | app → エッジ → app  | 転送先を誤ったリクエストで処理済みのルーティング情報         |
-| `x-arkor-cache-outcome`                                                                      | app → エッジ        | メトリクス用の再生成結果                                     |
-| `x-arkor-invalidated-tags`、`x-arkor-invalidated-revision`                                   | app → エッジ        | リクエストが即時に無効化したタグ                             |
-| `x-arkor-function`                                                                           | app → エッジ        | `421` とともに、ルートを持つ Function を指定                 |
-| `x-arkor-ip-country`                                                                         | エッジ → app        | 閲覧者の国。アプリから読めるように残す                       |
+| ヘッダー                                                                                     | 方向                | 内容                                                                                                   |
+| -------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------ |
+| `x-arkor-middleware`                                                                         | エッジ → middleware | ミドルウェアだけを実行                                                                                 |
+| `x-arkor-middleware-done`                                                                    | エッジ → app        | エッジでミドルウェアを実行済み                                                                         |
+| `x-arkor-middleware-rewrite-status`                                                          | エッジ → app        | ミドルウェアがリライトに付けたステータス                                                               |
+| `x-arkor-original-url`                                                                       | エッジ → app        | リライト前にクライアントが要求した URL                                                                 |
+| `x-arkor-prerender`、`x-arkor-prerender-escaped`                                             | エッジ → app        | このプリレンダリング結果のシェルから再開                                                               |
+| `x-arkor-resume-state`、`x-arkor-resume-state-length`                                        | エッジ → app        | 再開用の状態が本文に含まれることと、その長さ                                                           |
+| `x-arkor-regenerate`                                                                         | エッジ → app        | 再生成の方式（`background`、`foreground`、`detached`）                                                 |
+| `x-arkor-cache-scope`、`x-arkor-cache-entry`、`x-arkor-cache-route`、`x-arkor-cache-upgrade` | エッジ → app        | 再生成の対象                                                                                           |
+| `x-arkor-generation`、`x-arkor-generation-seq`、`x-arkor-served`                             | エッジ → app        | 再生成で置き換える世代と、エッジが観測した情報                                                         |
+| `x-arkor-scope-revision`                                                                     | エッジ → app        | 遅れた Function が同期できるように示すスコープ内のタグの状態                                           |
+| `x-arkor-metadata-withheld`                                                                  | エッジ → app        | 保存済みのページにメタデータがなく、閲覧者が一覧のクローラーであることを示し、全体のレンダリングを依頼 |
+| `x-arkor-routed`                                                                             | app → エッジ → app  | 転送先を誤ったリクエストで処理済みのルーティング情報                                                   |
+| `x-arkor-cache-outcome`                                                                      | app → エッジ        | メトリクス用の再生成結果                                                                               |
+| `x-arkor-kept`                                                                               | app → エッジ        | 再生成に失敗したため、期限切れの世代で応答したことを示す                                               |
+| `x-arkor-invalidated-tags`、`x-arkor-invalidated-revision`                                   | app → エッジ        | リクエストが即時に無効化したタグ                                                                       |
+| `x-arkor-function`                                                                           | app → エッジ        | `421` とともに、ルートを持つ Function を指定                                                           |
+| `x-arkor-ip-country`                                                                         | エッジ → app        | 閲覧者の国。アプリから読めるように残す                                                                 |
 
 このほかに `x-arkor-capture`、`x-arkor-header-rules-*` ヘッダー、`x-arkor-proxied-answer` があります。[プロトコルリファレンス](/docs/reference/protocol)に全ヘッダーの値とルールを記載しています。
 

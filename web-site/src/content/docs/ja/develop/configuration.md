@@ -53,14 +53,14 @@ Vercel から移行する場合は `vercel.json` を残しておけます。`cro
 
 値が環境変数などに依存する場合は **`upwind.config.ts` を使います。** Upwind の型で注釈を付けず、通常のオブジェクトをエクスポートします。
 
-:::caution[0.6.0 のアダプターには設定の型がありません]
-アダプターのソースは `UpwindConfig` 型をエクスポートしており、サンプルによっては `import type { UpwindConfig } from '@stayingupwind/adapter'` と `satisfies UpwindConfig` を使っています。0.6.0 のパッケージのメインエントリーには JavaScript しかなく、型宣言がないため、npm からインストールしたプロジェクトではこのインポートが型チェックでエラーになります。
+:::caution[0.7.0 のアダプターには設定の型がありません]
+アダプターのソースは `UpwindConfig` 型をエクスポートしており、サンプルによっては `import type { UpwindConfig } from '@stayingupwind/adapter'` と `satisfies UpwindConfig` を使っています。0.7.0 のパッケージのメインエントリーには JavaScript しかなく、型宣言がないため、npm からインストールしたプロジェクトではこのインポートが型チェックでエラーになります。
 
 ```text nocopy
 error TS7016: Could not find a declaration file for module '@stayingupwind/adapter'.
 ```
 
-`next build` は `tsconfig.json` の対象ファイルを型チェックするため、ビルドも失敗します。0.6.0 に含まれる型宣言は後述の `@stayingupwind/adapter/project-config` の読み込み用 API だけです。:badge[次のリリース]{tone="next"} メインエントリーも型宣言を同梱するため、次のリリース以降は、`moduleResolution` が `bundler`、`node16`、`nodenext` のときにこのインポートを解決できます。これらは `exports` の `types` 条件を読みます。`node10`（`node`）は代わりに `types` と `typings` フィールドを読みますが、パッケージはどちらも設定していないため、宣言は見つかりません。それまでと `node10` では、通常のオブジェクトをエクスポートしてください。
+`next build` は `tsconfig.json` の対象ファイルを型チェックするため、ビルドも失敗します。0.7.0 に含まれる型宣言は後述の `@stayingupwind/adapter/project-config` の読み込み用 API だけです。:badge[次のリリース]{tone="next"} メインエントリーも型宣言を同梱するため、次のリリース以降は、`moduleResolution` が `bundler`、`node16`、`nodenext` のときにこのインポートを解決できます。これらは `exports` の `types` 条件を読みます。`node10`（`node`）は代わりに `types` と `typings` フィールドを読みますが、パッケージはどちらも設定していないため、宣言は見つかりません。それまでと `node10` では、通常のオブジェクトをエクスポートしてください。
 :::
 
 ### `upwind.config.ts`
@@ -112,17 +112,18 @@ export default async function config() {
 - 先頭には必ず `@stayingupwind/adapter: <file>: ` が付きます。
 - 問題ごとにファイル内の位置をドット区切りのパス（`crons.0.schedule`、`deploy.name`）で示します。複数ある場合は `; ` でつなぎます。
 - **未知のトップレベルキーは無視します。** Vercel 固有の設定が多数入った `vercel.json` や、新しいバージョン向けのファイルでもビルドは失敗しません。そのためトップレベルキーのスペルを間違えても警告はなく、設定は使われません。
-- **`functions.split`、`deploy`、`deploy.cspNonce` の中に未知のキーがあるとビルドは失敗します。** これらの設定がスペルミスで適用されないままになるのを防ぐためです。
+- **`functions.split` と `deploy` の中に未知のキーがあるとビルドは失敗します。** `deploy.cspNonce`、`deploy.bindings` の各項目、`{ path, expect }` 形式のチェックの中も同じです。 これらの設定がスペルミスで適用されないままになるのを防ぐためです。
 
 ## 設定キー
 
-| キー                                          | 読み込む処理                      | `vercel.json` からの読み込み |
-| --------------------------------------------- | --------------------------------- | ---------------------------- |
-| [`crons`](#crons)                             | ビルド                            | あり                         |
-| [`functions.split`](#functionssplit)          | ビルド                            | なし                         |
-| [`rootRewriteHint`](#rootrewritehint)         | ビルド                            | なし                         |
-| [`documentRewriteHint`](#documentrewritehint) | ビルド                            | なし                         |
-| [`deploy`](#deploy)                           | `upwind deploy`、`upwind preview` | なし                         |
+| キー                                            | 読み込む処理                      | `vercel.json` からの読み込み |
+| ----------------------------------------------- | --------------------------------- | ---------------------------- |
+| [`crons`](#crons)                               | ビルド                            | あり                         |
+| [`functions.split`](#functionssplit)            | ビルド                            | なし                         |
+| [`rootRewriteHint`](#rootrewritehint)           | ビルド                            | なし                         |
+| [`documentRewriteHint`](#documentrewritehint)   | ビルド                            | なし                         |
+| [`documentRewriteHints`](#documentrewritehints) | ビルド                            | なし                         |
+| [`deploy`](#deploy)                             | `upwind deploy`、`upwind preview` | なし                         |
 
 ### `crons`
 
@@ -260,22 +261,54 @@ export default {
 
 不正な値のエラーは `expected a concrete non-root path prefix without a trailing slash` または `expected distinct path prefixes` です。
 
+### `documentRewriteHints`
+
+対象のページのまとまりが複数ある場合は、`documentRewriteHint` の代わりに `documentRewriteHints` を使います。1〜16 組を指定でき、各組には上記と同じ規則が適用されます。`fromPrefix` は組ごとに異なる値にします。
+
+- **試すのは一致する最も長いプレフィックスだけです。** 1 回のリクエストで先読みするドキュメントは最大 1 つです。下の例では `/guides/api/auth` を `/reference/auth` とみなします。リライト先に該当するページがビルドにない組は使われません。
+- **指定できるのはどちらか一方のキーだけです。** 両方を指定すると `choose either documentRewriteHint or documentRewriteHints`、`fromPrefix` が重複すると `expected distinct source prefixes` で失敗します。
+
+::::tabs{sync="config-format"}
+:::tab[upwind.jsonc]
+```jsonc title="upwind.jsonc"
+{
+  "documentRewriteHints": [
+    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+    { "fromPrefix": "/guides/api", "toPrefix": "/reference" },
+  ],
+}
+```
+:::
+
+:::tab[upwind.config.ts]
+```ts title="upwind.config.ts"
+export default {
+  documentRewriteHints: [
+    { fromPrefix: '/guides', toPrefix: '/en/guides' },
+    { fromPrefix: '/guides/api', toPrefix: '/reference' },
+  ],
+};
+```
+:::
+::::
+
 ### `deploy`
 
 `upwind deploy` がプロジェクトを自分の Cloudflare アカウントにデプロイする方法と、`upwind preview` がバインドするリソースを指定します。ビルド自体はこの設定を読みません。すべてのフィールドが省略可能で、未知のフィールドはエラーになります。
 
-| フィールド   | 型             | デフォルト                                | 説明                                                                                                                                                                                     |
-| ------------ | -------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string         | `package.json` の名前を規則に合わせて変換 | アカウントで使うプロジェクト名。すべての Worker、名前空間、バケットのプレフィックスです。英小文字、数字、連続しないハイフンの 2〜24 文字で、先頭は英字、末尾は英数字です。               |
-| `workersDev` | boolean        | `true`                                    | エッジが `workers.dev` のホスト名で応答するかどうか。                                                                                                                                    |
-| `hostnames`  | string[]       | `[]`                                      | 自分で設定したルートやカスタムドメインを通じてエッジに到達するほかのホスト名。小文字で 2 ラベル以上、最大 100 件。                                                                       |
-| `keep`       | 整数 `0`〜`50` | `5`                                       | ロールバックに備えて残すデプロイ数。`--keep` で上書きできます。                                                                                                                          |
-| `storage`    | object         | `{}`                                      | すべての Function にバインドするストレージ。バインディング名ごとに `"d1"`、`"kv"`、`"r2"` のいずれかを指定します。名前は `[A-Za-z_$][A-Za-z0-9_$]*` に一致する 64 文字以内の文字列です。 |
-| `secrets`    | string[]       | `[]`                                      | デプロイのたびに環境または `--env-file` から読み、シークレットとしてすべての Function に渡す変数の名前。最大 100 件。                                                                    |
-| `images`     | boolean        | `false`                                   | `next/image` で Cloudflare Images を使います。                                                                                                                                           |
-| `checks`     | string[]       | `["/"]`                                   | 新しいデプロイが公開前に応答しなければならないパス。cron のパスと同じ形式で 1〜20 件指定します。                                                                                         |
-| `cspNonce`   | object         | なし                                      | エッジが HTML ドキュメントごとに発行する nonce。`mode` は `"enforce"`（デフォルト）または `"report-only"`。`strictDynamic` は真偽値で、デフォルトは `false`。                            |
-| `logs`       | boolean        | `false`                                   | Function の Cloudflare Workers Logs を有効にします。                                                                                                                                     |
+| フィールド   | 型             | デフォルト                                | 説明                                                                                                                                                                                                                                                                                                                                                            |
+| ------------ | -------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string         | `package.json` の名前を規則に合わせて変換 | アカウントで使うプロジェクト名。すべての Worker、名前空間、バケットのプレフィックスです。英小文字、数字、連続しないハイフンの 2〜24 文字で、先頭は英字、末尾は英数字です。                                                                                                                                                                                      |
+| `workersDev` | boolean        | `true`                                    | エッジが `workers.dev` のホスト名で応答するかどうか。                                                                                                                                                                                                                                                                                                           |
+| `hostnames`  | string[]       | `[]`                                      | 自分で設定したルートやカスタムドメインを通じてエッジに到達するほかのホスト名。小文字で 2 ラベル以上、最大 100 件。                                                                                                                                                                                                                                              |
+| `keep`       | 整数 `0`〜`50` | `5`                                       | ロールバックに備えて残すデプロイ数。`--keep` で上書きできます。                                                                                                                                                                                                                                                                                                 |
+| `storage`    | object         | `{}`                                      | すべての Function にバインドするストレージ。バインディング名ごとに `"d1"`、`"kv"`、`"r2"` のいずれかを指定します。名前は `[A-Za-z_$][A-Za-z0-9_$]*` に一致する 64 文字以内の文字列です。                                                                                                                                                                        |
+| `secrets`    | string[]       | `[]`                                      | デプロイのたびに環境または `--env-file` から読み、シークレットとしてすべての Function に渡す変数の名前。最大 100 件。                                                                                                                                                                                                                                           |
+| `images`     | boolean        | `false`                                   | `next/image` で Cloudflare Images を使います。                                                                                                                                                                                                                                                                                                                  |
+| `checks`     | array          | `["/"]`                                   | 新しいデプロイが公開前に応答しなければならないパス。1〜20 件を、cron のパスと同じ形式か、期待するステータス（`200`〜`499` を 1〜10 個）を添えた `{ path, expect }` で指定します。[チェック](/docs/reference/configuration#checks)を参照してください。                                                                                                           |
+| `cspNonce`   | object         | なし                                      | エッジが HTML ドキュメントごとに発行する nonce。`mode` は `"enforce"`（デフォルト）または `"report-only"`。`strictDynamic` は真偽値で、デフォルトは `false`。                                                                                                                                                                                                   |
+| `logs`       | boolean        | `false`                                   | Function の Cloudflare Workers Logs を有効にします。                                                                                                                                                                                                                                                                                                            |
+| `bindings`   | object         | `{}`                                      | アカウントにすでにあるリソースを、バインディング名ごとにすべての Function にバインドします。対象は Hyperdrive の設定、別の Worker、別の Worker が所有する Durable Object 名前空間、Secrets Store のシークレット、Images です。最大 64 件。`upwind preview` ではバインドされません。[バインディング](/docs/reference/configuration#bindings)を参照してください。 |
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]
@@ -354,7 +387,7 @@ console.log(file, value); // value は unknown なので自分で検証する
 :::
 
 :::details[`TS7016: Could not find a declaration file for module '@stayingupwind/adapter'`]
-`import type { UpwindConfig }` の行と `satisfies UpwindConfig` を取り除き、通常のオブジェクトをエクスポートするか、`upwind.jsonc` に切り替えます。0.6.0 のパッケージにはこの型の宣言がありません。:badge[次のリリース]{tone="next"} 次のリリースにはあります。
+`import type { UpwindConfig }` の行と `satisfies UpwindConfig` を取り除き、通常のオブジェクトをエクスポートするか、`upwind.jsonc` に切り替えます。0.7.0 のパッケージにはこの型の宣言がありません。:badge[次のリリース]{tone="next"} 次のリリースにはあります。
 :::
 
 :::details[Node.js が `upwind.config.ts` の構文を受け付けない]
