@@ -1004,6 +1004,22 @@ describe('what the authority says moved in a scope', () => {
     expect(runtime.memory.scopes.get(scopeId)?.revision).toBe(0);
   });
 
+  it('tells of a later window beside an at-once response, which is told without the authority', () => {
+    const scopeId = scopeOfItsOwn();
+    const runtime = runtimeOf();
+    takeInvalidation(runtime.memory, scopeId, { value: 'posts', bound: '5' });
+    takeWindowedInvalidation(runtime.memory, scopeId, { value: 'feed', bound: '9' });
+    const window = runtime.memory.invalidations.windowRevisionOf(scopeId);
+
+    const told = withScopeRevision(runtime, scopeId, new Request('https://app.test/'));
+
+    expect(parseScopeRevision(told.headers.get(SCOPE_REVISION_HEADER))).toStrictEqual({
+      revision: 9,
+      invalidatedAt: window?.observedAt,
+    });
+    expect(runtime.memory.scopes.get(scopeId)).toBeUndefined();
+  });
+
   it('keeps a higher authority revision recent when a lower response confirms an invalidation', () => {
     const scopeId = scopeOfItsOwn();
     const runtime = runtimeOf();
