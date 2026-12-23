@@ -17,7 +17,7 @@ import {
 } from './cloudflare/storage.ts';
 import { type AccountScope, deleteScript } from './cloudflare/workers.ts';
 import { readDeploySettings } from './config.ts';
-import type { CloudflareCredentials } from './credentials.ts';
+import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
 import { deploymentOfScript, type ProjectNames, projectNames } from './names.ts';
 import { withProjectLock } from './project-lock.ts';
 import { shippedWorkers } from './shipped.ts';
@@ -254,14 +254,17 @@ export async function runDestroy(
   }
   if (credentials === undefined) {
     console.error(
-      'upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN, which is not set',
+      `upwind: destroy reaches the account with CLOUDFLARE_API_TOKEN or a cf or wrangler login, and ${NO_CREDENTIALS}`,
     );
     return 1;
   }
   const settings = await readDeploySettings(options.projectDir);
   const names = projectNames(settings.project);
   const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
-  const accountScope = { client, accountId: await resolveAccount(client, credentials.accountId) };
+  const accountScope = {
+    client,
+    accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
+  };
   return withProjectLock(
     accountScope,
     names,

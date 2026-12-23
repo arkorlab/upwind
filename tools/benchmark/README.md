@@ -7,7 +7,8 @@ a guarantee that its results represent every visitor. Its geographic region is n
 
 ## Repeat a measurement
 
-Node **24.24.0**, with no dependency install, platform credential or build:
+Node 24 or later — the workflow runs the version `package.json` names — with no dependency install,
+platform credential or build:
 
 ```sh
 node tools/benchmark/src/main.ts > measurement.json

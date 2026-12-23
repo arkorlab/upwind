@@ -131,8 +131,8 @@ Upwind の導入で追加・変更するのは開発依存関係 2 つ、スク�
 +    "build": "next build"
    },
    "devDependencies": {
--    "@stayingupwind/adapter": "^0.6.0",
--    "upwind": "^0.6.0",
+-    "@stayingupwind/adapter": "^0.7.0",
+-    "upwind": "^0.7.0",
 ```
 
 ```diff title="next.config.ts"

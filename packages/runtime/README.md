@@ -8,11 +8,15 @@ You do not install this to use it. `@stayingupwind/adapter` resolves it to a pat
 each Function it builds, which is why it is published as TypeScript sources with no build step of its
 own, and why it must stay a package on disk rather than be inlined into the adapter.
 
-| Subpath            | What it is                                                                                                                                      |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `./function`       | The entry: one default export with `fetch` for the deployment runtime                                                                           |
-| `./cache-host`     | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
-| `./database-pools` | What the adapter hands an application in place of `postgres` and `pg`: their module-scope clients, served one per request                       |
+| Subpath                                                    | What it is                                                                                                                                      |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `./function`                                               | The entry: one default export with `fetch` for the deployment runtime                                                                           |
+| `./cache-host`                                             | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
+| `./database-pools`                                         | What the adapter hands an application in place of `postgres` and `pg`: their module-scope clients, served one per request                       |
+| `./bundle-blobs`                                           | The type of what a host's cache module exports to read a blob of the bundle that the build left out of the Function (`BundleBlobReader`)        |
+| `./native`                                                 | What the native Node server is made of: the bridge that calls a Next.js handler, and the group its background tasks run in                      |
+| `./node-{bindings,container}`                              | What an app Function built to run in a container starts from: its configuration and capabilities, and the server it runs                        |
+| `./node-{environment,http-bridge,resources,rewrite-fetch}` | What the adapter puts in the place of four Workers modules of `./function` in such a Function                                                   |
 
 ## What the adapter has to supply
 

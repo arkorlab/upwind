@@ -136,13 +136,13 @@ See [Storage and services](/docs/storage/overview) for what `published()` return
 
 ## Where services exist
 
-| Where                                       | Services                                                                                                                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `upwind dev`, `upwind build`                | None. `service()` answers `undefined`.                                                                                                                             |
-| `upwind preview`                            | None.                                                                                                                                                              |
-| `upwind deploy`                             | None: it binds only the D1, KV and R2 stores `deploy.storage` names.                                                                                               |
-| A host that publishes services              | The services it publishes, under the names it gives them.                                                                                                          |
-| A Node.js Container Function on such a host | The same names, as an object with only `fetch`, which accepts only `http:` and `https:` URLs (`invalid Node service URL` otherwise) and does not follow redirects. |
+| Where                                       | Services                                                                                                                                                                                                                                         |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upwind dev`, `upwind build`                | None. `service()` answers `undefined`.                                                                                                                                                                                                           |
+| `upwind preview`                            | None.                                                                                                                                                                                                                                            |
+| `upwind deploy`                             | None. It publishes only the D1, KV and R2 stores `deploy.storage` names. A `service` in [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) binds another Worker to your Functions, but `service()` does not find it. |
+| A host that publishes services              | The services it publishes, under the names it gives them.                                                                                                                                                                                        |
+| A Node.js Container Function on such a host | The same names, as an object with only `fetch`, which accepts only `http:` and `https:` URLs (`invalid Node service URL` otherwise) and does not follow redirects.                                                                               |
 
 ## What a host does
 
