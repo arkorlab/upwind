@@ -9,6 +9,8 @@ import {
 
 const maxQueryBytes = 65_536;
 const maxQueryFields = 4096;
+// No field of it is inherited, so that no condition's key finds one the request does not carry.
+const noQuery = Object.freeze(Object.create(null));
 
 // The shared router selects candidate paths. This entry evaluates their original conditions.
 // invoke may run the Go guest in this Worker or via a private Fetcher.
@@ -39,11 +41,10 @@ export function createGoProxyHandler(
       }
     }
     const headers = goHeaders(request, url);
-    const query = queryValues(url.searchParams);
     const nextRequest = {
       headers: Object.assign(Object.create(null), Object.fromEntries(headers)),
     };
-    if (candidates.every((rule) => !matchHas(nextRequest, query, rule.has, rule.missing))) {
+    if (candidates.every((rule) => !conditionsHold(rule, nextRequest, url.searchParams))) {
       return continueRouting();
     }
     if (!goProxyConditionHeadersValid(request.headers, conditionHeaders, conditionCookies)) {
@@ -55,6 +56,21 @@ export function createGoProxyHandler(
     const forwarded = new Request(request, { headers, redirect: 'manual', signal });
     return proxyResponse(await invoke(forwarded, context), signal, context);
   };
+}
+
+// A Proxy's matcher tests every value of a query key the request repeats, as Next.js does from
+// 16.5.2 (GHSA-v3w4-h9c5-whmh): `has` holds where any of them meets the condition, and `missing`
+// finds the key only where all of them do. The matchHas of an earlier release reads the last value
+// alone, so the installed one is handed one value at a time, which every release judges alike.
+function conditionsHold({ has = [], missing = [] }, request, search) {
+  return (
+    has.every((condition) =>
+      queriesFor(condition, search).some((query) => matchHas(request, query, [condition])),
+    ) &&
+    missing.every((condition) =>
+      queriesFor(condition, search).some((query) => matchHas(request, query, [], [condition])),
+    )
+  );
 }
 
 function continueRouting() {
@@ -131,15 +147,9 @@ function proxyResponse(response, signal, context) {
   return new Response(undefined, { headers: control, status });
 }
 
-function queryValues(search) {
-  // matchHas distinguishes an empty scalar from repeated empty values and tests a
-  // value pattern against the last item of an array. Preserve the unparsed order.
-  const entries = new Map();
-  for (const [key, value] of search) {
-    const previous = entries.get(key);
-    if (previous === undefined) entries.set(key, value);
-    else if (Array.isArray(previous)) previous.push(value);
-    else entries.set(key, [previous, value]);
-  }
-  return Object.assign(Object.create(null), Object.fromEntries(entries));
+// A query for each value of the condition's key, or one without it: for a key the request does not
+// carry, and for a condition on anything else.
+function queriesFor({ key, type }, search) {
+  const values = type === 'query' ? search.getAll(key) : [];
+  return values.length === 0 ? [noQuery] : values.map((value) => ({ [key]: value }));
 }

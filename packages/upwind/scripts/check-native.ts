@@ -11,6 +11,8 @@ import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 import { cliOf, packAll, succeed } from './check-deploy-build.ts';
+import { actionRedirects, formAction } from './check-native-actions.ts';
+import { headOfStream, ownPort } from './check-native-answers.ts';
 
 /** Published packages and a relocated Node-only artifact, with no account or remote deployment. */
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -20,7 +22,6 @@ const REQUEST_MS = 20_000;
 /** How often a kept image is asked for again, until it is answered from what was kept. */
 const KEPT_POLL_MS = 100;
 const HTTP_OK = 200;
-const HTTP_SEE_OTHER = 303;
 const HTTP_NOT_MODIFIED = 304;
 /** The width `/_next/image` is asked for the fixture's `native.png`, one of the default sizes. */
 const NATIVE_IMAGE_WIDTH = 64;
@@ -85,11 +86,12 @@ async function copyFixture(out: string): Promise<string> {
 }
 
 async function runServer(
+  runtime: string,
   command: readonly string[],
   cwd: string,
   env: Record<string, string>,
 ): Promise<Running> {
-  const child = spawn(process.execPath, [...command], {
+  const child = spawn(runtime, [...command], {
     cwd,
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -157,13 +159,6 @@ async function post(site: URL, pathname: string): Promise<void> {
     HTTP_OK,
     `${pathname} returned ${String(response.status)}: ${body}`,
   );
-}
-
-/** The port the application reads as its own: the one the server bound, though it was asked for 0. */
-async function ownPort(site: URL): Promise<void> {
-  const response = await get(site, '/api/port');
-  const data = (await response.json()) as { readonly port: string | null };
-  assert.equal(data.port, site.port, 'PORT must name the port the server bound');
 }
 
 async function cached(site: URL): Promise<string> {
@@ -308,23 +303,7 @@ async function basicRoutes(site: URL, actionMarker: string): Promise<void> {
     child: 'native-child',
     png: '89504e470d0a1a0a',
   });
-  const formPage = await (await get(site, '/actions')).text();
-  const action = /name="(\$ACTION_ID_[^"]+)"/u.exec(formPage)?.[1];
-  assert.ok(action !== undefined && action !== '', 'the form must carry a compiled Server Action');
-  const form = new FormData();
-  form.set(action, '');
-  form.set('value', 'native-action-completed');
-  const submitted = await fetch(new URL('/actions', site), {
-    method: 'POST',
-    body: form,
-    redirect: 'manual',
-    headers: { origin: site.origin },
-    signal: AbortSignal.timeout(REQUEST_MS),
-  });
-  await submitted.body?.cancel();
-  assert.equal(submitted.status, HTTP_SEE_OTHER);
-  assert.equal(new URL(submitted.headers.get('location') ?? '', site).pathname, '/action-done');
-  assert.equal(await readFile(actionMarker, 'utf8'), 'native-action-completed');
+  await formAction(site, actionMarker);
 }
 
 async function ppr(site: URL, release: () => void): Promise<void> {
@@ -356,7 +335,7 @@ async function ppr(site: URL, release: () => void): Promise<void> {
   assert.ok(received.includes('<p>native-dynamic</p>'));
 }
 
-async function probe(out: string, source: string | undefined): Promise<void> {
+async function probe(out: string, source: string | undefined, runtime: string): Promise<void> {
   const deployed = path.join(out, 'deployed');
   const native = path.join(deployed, '.arkor/node');
   if (source !== undefined) {
@@ -438,10 +417,12 @@ async function probe(out: string, source: string | undefined): Promise<void> {
   };
   const children = new Set<Running>();
   try {
-    const first = await runServer([path.join(native, 'server.mjs')], deployed, env);
+    const first = await runServer(runtime, [path.join(native, 'server.mjs')], deployed, env);
     children.add(first);
     await basicRoutes(first.site, actionMarker);
     await ownPort(first.site);
+    await actionRedirects(first.site, control);
+    await headOfStream(first.site);
     await rewrites(first.site);
     const madeImage = await images(first.site, installed);
     await ppr(first.site, () => {
@@ -473,7 +454,7 @@ async function probe(out: string, source: string | undefined): Promise<void> {
     await stopped(first);
     assert.equal(await readFile(afterMarker, 'utf8'), 'native-after-completed');
     state.value = 'three';
-    const second = await runServer([path.join(native, 'server.mjs')], deployed, env);
+    const second = await runServer(runtime, [path.join(native, 'server.mjs')], deployed, env);
     children.add(second);
     assert.equal(await cached(second.site), 'two', 'use cache must survive a restart');
     await keptAcrossRestart(second.site, madeImage);
@@ -485,21 +466,10 @@ async function probe(out: string, source: string | undefined): Promise<void> {
     );
     second.child.kill('SIGTERM');
     await stopped(second);
-    const cli = await runServer(
-      [
-        cliOf(installed),
-        'start',
-        deployed,
-        '--port',
-        '0',
-        '--hostname',
-        '127.0.0.1',
-        '--cache-dir',
-        path.join(out, 'cache'),
-      ],
-      deployed,
-      env,
-    );
+    const bind = ['--port', '0', '--hostname', '127.0.0.1'];
+    const cache = ['--cache-dir', env.UPWIND_NODE_CACHE_DIR];
+    const command = [cliOf(installed), 'start', deployed, ...bind, ...cache];
+    const cli = await runServer(runtime, command, deployed, env);
     children.add(cli);
     assert.ok((await (await get(cli.site, '/')).text()).includes(HOME_MARKER));
     await ownPort(cli.site);
@@ -521,13 +491,19 @@ async function probe(out: string, source: string | undefined): Promise<void> {
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { out: { type: 'string' }, 'probe-only': { type: 'boolean' } },
+    options: {
+      out: { type: 'string' },
+      'probe-only': { type: 'boolean' },
+      bun: { type: 'boolean' },
+    },
     strict: true,
   });
   if (values.out === undefined) throw new Error('usage: check-native.ts --out <directory>');
   const out = path.resolve(values.out);
+  // Keep the test driver on Node so both runtimes receive identical HTTP requests.
+  const runtime = values.bun === true ? 'bun' : process.execPath;
   if (values['probe-only'] === true) {
-    await probe(out, undefined);
+    await probe(out, undefined, runtime);
     return;
   }
   process.env['NEXT_TELEMETRY_DISABLED'] = '1';
@@ -536,9 +512,9 @@ async function main(): Promise<void> {
   await packAll(out);
   const source = await copyFixture(out);
   succeed('npm', ['install', '--no-audit', '--no-fund'], source);
-  succeed(process.execPath, [cliOf(source), 'build', source, '--target=node'], source);
+  succeed(runtime, [cliOf(source), 'build', source, '--target=node'], source);
   say('probing only the relocated native artifact');
-  await probe(out, source);
+  await probe(out, source, runtime);
   say('routing, native dependencies, PPR, invalidation, persistence and shutdown passed');
 }
 

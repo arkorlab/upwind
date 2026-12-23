@@ -2,14 +2,9 @@
 title: Deploy on Node.js
 description: Build a self-contained Node.js server with `upwind build --target=node`, run it with `upwind start` or `node server.mjs`, and put it behind a proxy, in Docker or under systemd.
 sidebar: Node.js
-status: next-release
 ---
 
 Upwind can build your app for plain Node.js instead of Cloudflare. `upwind build --target=node` writes `.arkor/node/`, a self-contained server with your app, its traced dependencies and the same routing and cache runtime a Cloudflare deployment uses; `upwind start` runs it. No Cloudflare account, Miniflare or `workerd` is involved. This page is for anyone running an Upwind app on their own server, a VM or a container.
-
-:::note[Not in 0.4.0]
-`--target=node` and `upwind start` are on `main` and not in the npm release (0.4.0): 0.4.0's `upwind build` takes only a directory (and `-h`, `-v`), and `upwind start` is an unknown command. To try them before the release, build Upwind from source (see [Contributing](/docs/resources/contributing)) and use the `upwind` CLI and `@stayingupwind/adapter` from the same checkout.
-:::
 
 ## Before you begin
 
@@ -20,13 +15,12 @@ Upwind can build your app for plain Node.js instead of Cloudflare. `upwind build
 :::prompt{title="Build and run this app on Node.js" description="Paste into a coding agent in your project."}
 Build this Upwind app as a native Node.js server and check that it runs.
 
-1. Run `upwind --help` with this project's package manager (`pnpm exec`, `npx`, `yarn` or `bunx`). If the usage does not list `upwind start` and `--target`, stop and tell me: the installed `upwind` is 0.4.0, which cannot build for Node.js.
-2. Add a script `"start": "upwind start"` to package.json if there is none. Do not change the existing `dev` and `build` scripts. If I want a separate build script for Node, add `"build:node": "upwind build --target=node"`.
-3. Run `upwind build --target=node`. It must end with a line like `@stayingupwind/adapter: wrote .arkor/node (… prerenders, … static files, … native files)`. If it fails with `native Node deployments do not provide …`, stop and report which feature the project declares (cron jobs, route gates, deploy.storage, deploy.cspNonce, Durable Objects, Containers or Workflows); do not remove it without asking me.
-4. Start the server in the background with `upwind start --port 3000`, wait until it prints `upwind: native server listening on http://…:3000`, then fetch `http://localhost:3000/` and confirm it answers 200. Stop the server with SIGTERM and confirm it exits 0.
-5. Make sure `.upwind/` and `.arkor/` are in .gitignore.
+1. Add a script `"start": "upwind start"` to package.json if there is none. Do not change the existing `dev` and `build` scripts. If I want a separate build script for Node, add `"build:node": "upwind build --target=node"`.
+2. Run `upwind build --target=node`. It must end with a line like `@stayingupwind/adapter: wrote .arkor/node (… prerenders, … static files, … native files)`. If it fails with `native Node deployments do not provide …`, stop and report which feature the project declares (cron jobs, route gates, deploy.storage, deploy.cspNonce, Durable Objects, Containers or Workflows); do not remove it without asking me.
+3. Start the server in the background with `upwind start --port 3000`, wait until it prints `upwind: native server listening on http://…:3000`, then fetch `http://localhost:3000/` and confirm it answers 200. Stop the server with SIGTERM and confirm it exits 0.
+4. Make sure `.upwind/` and `.arkor/` are in .gitignore.
 
-Do not change application code or next.config. Report the files you changed, the build's summary line, and the status code of step 4.
+Do not change application code or next.config. Report the files you changed, the build's summary line, and the status code of step 3.
 :::
 
 ## Build and run
@@ -86,7 +80,7 @@ You can also select the target without the flag: set `UPWIND_BUILD_TARGET=node` 
 
 - **Self-contained.** `files/` holds every file the server needs from your project and its dependencies, laid out as they are installed, with relative symbolic links where your package manager uses them. The artifact does not need your project's `node_modules` at runtime, and can be moved elsewhere and started there.
 - **No `.env` files.** `.env` and `.env.*` are never copied into the artifact. Give the server its environment when it starts (see [Environment variables](#environment-variables)).
-- **Image optimization.** `/_next/image` resizes and re-encodes with `sharp`, as `next start` does. The build copies `sharp`, its platform binding and `libvips` from beside your project's `next` (of which it is an optional dependency) into the artifact. Without `sharp`, images are served as their sources are, and the server says so once.
+- **Image optimization.** `/_next/image` resizes and re-encodes with `sharp`, as `next start` does. The build copies `sharp`, its platform binding and `libvips` from beside your project's `next` (of which it is an optional dependency) into the artifact. Without `sharp`, images are served as their sources are, and the server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever supported release your app has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as its source is; a PNG with more than 1,000 chunks ahead of its image data is refused with `400`; and of an image's EXIF only the orientation is read.
 - **Every prerender is included.** Unlike a Cloudflare deployment, nothing is left out of the artifact to be fetched later.
 - **Cloudflare-only modules are refused.** A build whose server code imports a Cloudflare-only module fails with `native output imports a Cloudflare-only module: <file>`.
 
@@ -167,7 +161,9 @@ Without `--origin`, the server builds each request's URL from the request's own 
 upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
-With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-next-*`, `x-nextjs-*`, `x-invoke-*`, `x-prerender-*`, `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, `x-action-forwarded`, and hop-by-hop headers. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
+With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-next-*`, `x-nextjs-*`, `x-invoke-*`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
+
+**A Server Action's own requests.** :badge[Next release]{tone="next"} Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
 server {
@@ -181,6 +177,8 @@ server {
   }
 }
 ```
+
+Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy. The build records the setting, so rebuild after changing it: a server started on an existing build keeps that build's choice.
 
 A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`.
 
@@ -257,22 +255,22 @@ A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node
 
 ## Troubleshooting
 
-| Message                                                                                 | What to do                                                                                      |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| ``unknown command `start`; the commands are `dev` and `build` ``                        | You have Upwind 0.4.0. See the note at the top of this page.                                    |
-| ``no native artifact was found; run `upwind build --target=node` first``                | Build for Node first. A Cloudflare build in `.arkor/` is not a Node artifact.                   |
-| `unsupported native artifact format`                                                    | `.arkor/node/manifest.json` was written by another version of the adapter. Build again.         |
-| `` `--target` must be `cloudflare` or `node` ``                                         | Fix the flag.                                                                                   |
-| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                 | Your adapter's `target` disagrees with `--target` or `UPWIND_BUILD_TARGET`. Remove one.         |
-| `ECONNRESET` at your proxy or client                                                    | Set `--keepAliveTimeout` above the proxy's idle timeout.                                        |
-| A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.            |
-| `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.           |
-| Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again. |
+| Message                                                                                 | What to do                                                                                                                  |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| ``unknown command `start`; the commands are `dev` and `build` ``                        | The installed `upwind` predates `upwind start`. Update `upwind` and `@stayingupwind/adapter` together, to the same version. |
+| ``no native artifact was found; run `upwind build --target=node` first``                | Build for Node first. A Cloudflare build in `.arkor/` is not a Node artifact.                                               |
+| `unsupported native artifact format`                                                    | `.arkor/node/manifest.json` was written by another version of the adapter. Build again.                                     |
+| `` `--target` must be `cloudflare` or `node` ``                                         | Fix the flag.                                                                                                               |
+| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                 | Your adapter's `target` disagrees with `--target` or `UPWIND_BUILD_TARGET`. Remove one.                                     |
+| `ECONNRESET` at your proxy or client                                                    | Set `--keepAliveTimeout` above the proxy's idle timeout.                                                                    |
+| A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.                                        |
+| `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.                                       |
+| Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again.                             |
 
 ## Related
 
 ::::cards
-:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare" badge="Next release"}
+:::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 The default target, with an edge in front and nothing to run yourself.
 :::
 

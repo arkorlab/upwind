@@ -32,6 +32,7 @@ import {
 } from './request-context.ts';
 import { resourceWarmOf, warmResourceRoute } from './resource-warm.ts';
 import { withInvalidatedTags } from './serve.ts';
+import { getStore } from './store.ts';
 
 /**
  * Entry of a deployment's Function. The adapter bundles this file, with `arkor:app` resolved to the
@@ -57,6 +58,19 @@ const shared: {
   configured: false,
 };
 
+/**
+ * The deployment's Next.js, as the app Function's manifest names it: what the `use cache` handlers
+ * judge a stale entry by (`CacheRuntime.nextVersion`). None in the middleware Function, which reads
+ * and writes nothing of the cache, nor where the manifest does not read.
+ */
+function appNextVersion(): string | undefined {
+  try {
+    return __ARKOR_FUNCTION_KIND__ === 'app' ? getStore().manifest.nextVersion : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function hostFor(env: unknown): {
   readonly runtime: CacheRuntime | undefined;
   readonly blobs: BundleBlobReader | undefined;
@@ -68,6 +82,7 @@ function hostFor(env: unknown): {
       env: bindings,
       // What the isolate remembers ages by the clock the request acts at.
       now: nowMs,
+      nextVersion: appNextVersion(),
     });
     // Asked for independently of the cache: a deployment given no cache still has a bundle, and a
     // build that left blobs out of its Function needs them read whether or not anything is cached.

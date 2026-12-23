@@ -4,7 +4,12 @@ import type {
   StaticFileAssetPrefix,
   StaticFileEntry,
 } from '@stayingupwind/core/manifest';
-import { HEADER_RULES_AFTER_HEADER } from '@stayingupwind/core/paas';
+import {
+  HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  HEADER_RULES_AFTER_HEADER,
+  layLinkAhead,
+  type LinkLaying,
+} from '@stayingupwind/core/paas';
 import {
   HOP_BY_HOP_HEADERS,
   PASSTHROUGH_RESPONSE_HEADER_DENYLIST,
@@ -16,6 +21,7 @@ import {
 import { nominatedBy, statusAllowsLength } from './responses.ts';
 
 const SET_COOKIE_HEADER = 'set-cookie';
+const LINK_HEADER = 'link';
 const CONNECTION_HEADER = 'connection';
 const CONTENT_LENGTH_HEADER = 'content-length';
 /** What follows the asset prefix in the path a file of the build's `_next` is asked for by. */
@@ -255,7 +261,9 @@ const LOCATION_HEADER = 'location';
 interface ConfiguredAnswerContext {
   readonly forwarding: PassthroughResponseContext;
   readonly request: Pick<Request, 'method'>;
-  readonly later?: ReadonlySet<string> | undefined;
+  readonly standing?: ReadonlySet<string> | undefined;
+  /** Whether the answer is another origin's, which a Function proxied for an external rewrite. */
+  readonly proxied?: boolean | undefined;
 }
 
 /** Remove actual field names, never malformed Connection options, from a stable list. */
@@ -266,13 +274,24 @@ function removeNominatedFields(headers: Headers, nominated: ReadonlySet<string> 
   }
 }
 
-/** Set an already-filtered deferred field; cookies accumulate beside the answer's own. */
+/**
+ * Set an already-filtered deferred field; cookies accumulate beside the answer's own, and a `Link`
+ * goes ahead of it.
+ */
 function layDeferredField(
   headers: Headers,
   name: string,
   value: string,
   scope: PassthroughResponseContext,
 ): void {
+  if (name === LINK_HEADER) {
+    try {
+      layLinkAhead(headers, value);
+    } catch {
+      // Not a header value, on this request: left off.
+    }
+    return;
+  }
   if (name !== SET_COOKIE_HEADER) {
     setConfigured(headers, name, value, scope);
     return;
@@ -285,6 +304,75 @@ function layDeferredField(
 }
 
 /**
+ * Take only the Function's final routing-cookie block off the already-forwarded answer. Earlier
+ * rules still follow handler cookies, then middleware, then these later rules: none loses a
+ * distinct cookie, and the last same-name cookie keeps its phase's precedence. Legacy or invalid
+ * counts keep the old non-destructive merge. Never restore a cookie forwarding or Connection
+ * removed, nor let an earlier Connection's nominations be undone by reattaching this block.
+ */
+export function takeLaterRuleCookies(
+  headers: Headers,
+  answer: Response,
+  configured: ConfiguredHeaders,
+  later: Set<string> | undefined,
+): readonly string[] | undefined {
+  const cookie = 'set-cookie';
+  if (later?.has(cookie) !== true) return undefined;
+  const laterConnection = later.has('connection');
+  if (laterConnection && nominatedBy(answer.headers)?.has(cookie) === true) {
+    // This is the final Connection's exclusion, not a cookie field's replacement policy.
+    return undefined;
+  }
+  later.delete(cookie);
+  const connection = laterConnection ? undefined : configured.headers['connection'];
+  if (nominatedBy(answer.headers, connection)?.has(cookie) === true) return undefined;
+  const value = answer.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER);
+  if (value === null || !/^[1-9]\d*$/u.test(value)) return undefined;
+  const count = Number(value);
+  const cookies = headers.getSetCookie();
+  if (!Number.isSafeInteger(count) || count > cookies.length) return undefined;
+  const firstLater = cookies.length - count;
+  headers.delete(cookie);
+  for (let index = 0; index < firstLater; index += 1) {
+    const earlier = cookies[index];
+    if (earlier !== undefined) headers.append(cookie, earlier);
+  }
+  return cookies.slice(firstLater);
+}
+
+/**
+ * What stands over the rules the edge lays on the Function's answer: what a later routing phase set
+ * (`later`), and a rule's `Link` where the middleware names one, as Next.js's router keeps the
+ * middleware's in place of a rule's (`resolve-routes.ts`). Laid ahead of the page's own, a rule's
+ * would go out beside the middleware's. An empty one the router skips, and the rule's stands.
+ */
+export function standingOverRules(
+  later: Set<string> | undefined,
+  middleware: Headers,
+): ReadonlySet<string> | undefined {
+  if ((middleware.get(LINK_HEADER) ?? '') === '') return later;
+  const standing = new Set(later);
+  standing.add(LINK_HEADER);
+  return standing;
+}
+
+/**
+ * How the middleware's `Link` meets the Function's answer (`LinkLaying`): ahead of the `Link` the
+ * page appended to it, which is all it carries where the Function left the rules to the edge, or
+ * where they name none. In its place where a runtime from before that laid the rules itself, as it
+ * laid every routing header — over the page's — and one the edge judged names a `Link`: that one
+ * is on the answer, and Next.js's router keeps the middleware's in place of it.
+ */
+export function functionAnswerLinkLaying(
+  deferred: boolean,
+  judgedRules: ConfiguredHeaders | undefined,
+): LinkLaying {
+  return !deferred && judgedRules !== undefined && Object.hasOwn(judgedRules.headers, LINK_HEADER)
+    ? 'over'
+    : 'ahead';
+}
+
+/**
  * The headers the rules of `next.config` set on a request, laid on an answer a Function left them
  * off (`HEADER_RULES_LEFT_HEADER`), as the runtime lays what routing collected on its answer
  * (`withRoutingHeaders`): over the answer's own, and a cookie beside the answer's, scoped as every
@@ -293,8 +381,11 @@ function layDeferredField(
  * The Function's and the rules' `Connection` options apply before middleware is merged: the
  * runtime would have laid the rules before forwarding removed the one hop's fields. A HEAD's
  * configured length is kept under the same status policy as an ordinary forwarded answer. A
- * field routing set later (`context.later`) keeps its value above these earlier rules; a later
- * Connection replaces the earlier Connection before its nominations are considered.
+ * field that stands over these rules (`context.standing`) keeps its value: one routing set later,
+ * or another origin's own on its answer to an external rewrite (`standingOnProxied`). A later
+ * Connection replaces the earlier Connection before its nominations are considered. On another
+ * origin's answer (`context.proxied`) the rules' options exclude only the rules' own fields: what
+ * is on it already, its cookies among them, is the origin's or a later phase's.
  *
  * The Function leaves off only the rules that set headers. Its redirects ahead of the middleware
  * stay, each with its `Location`, so none is laid here: on any other answer — a path a redirect
@@ -308,16 +399,16 @@ export function layConfiguredOver(
   answer: Response,
   context: ConfiguredAnswerContext,
 ): void {
-  const { later } = context;
+  const { standing } = context;
   const connection =
-    later?.has(CONNECTION_HEADER) === true ? undefined : configured.headers[CONNECTION_HEADER];
+    standing?.has(CONNECTION_HEADER) === true ? undefined : configured.headers[CONNECTION_HEADER];
   const nominated = nominatedBy(answer.headers, connection);
-  if (connection !== undefined) {
+  if (connection !== undefined && context.proxied !== true) {
     removeNominatedFields(headers, nominated);
   }
   const scope = context.forwarding;
   for (const [name, value] of Object.entries(configured.headers)) {
-    if (later?.has(name) === true) continue;
+    if (standing?.has(name) === true) continue;
     const length =
       name === CONTENT_LENGTH_HEADER &&
       context.request.method === 'HEAD' &&

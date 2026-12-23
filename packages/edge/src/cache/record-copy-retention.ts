@@ -1,9 +1,7 @@
 import {
   type DecodedGenerationPack,
-  evaluateFreshness,
+  publicDocumentRecordDeadline,
   EXTENDED_RECORD_COPY_MS,
-  type GenerationPackHeader,
-  staticPageHeadersAllowSharing,
 } from '@stayingupwind/core/cache';
 import { isAnonymousDocumentNavigation } from '@stayingupwind/core/request';
 import { withDeadline } from '@stayingupwind/core/util';
@@ -13,7 +11,6 @@ import type { ManifestRoutingInput } from '../preview/pointer-request.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 
 const CONFIRMATION_BUDGET_MS = 1000;
-const HTTP_OK = 200;
 
 /** Only an opted-in anonymous HTML navigation can serve or confirm a longer-lived copy. */
 export function wantsExtendedRecordCopies({ state, host, request }: ManifestRoutingInput): boolean {
@@ -35,22 +32,6 @@ export interface CopyRegistration {
   confirm(): Promise<boolean | undefined>;
 }
 
-/** A timed generation's absolute deadlines stay fixed when another request renews its copy. */
-function copyDeadline(header: GenerationPackHeader, now: number): number | undefined {
-  const maximum = now + EXTENDED_RECORD_COPY_MS;
-  const { policy, cacheTimestamp } = header;
-  if (policy.revalidateAfter.kind === 'unbounded' && policy.expireAfter.kind === 'unbounded')
-    return maximum;
-  const { validity, revalidateAt, expireAt } = evaluateFreshness({ policy, cacheTimestamp, now });
-  if (validity !== 'fresh' || revalidateAt.kind === 'unknown' || expireAt.kind === 'unknown')
-    return undefined;
-  return Math.min(
-    maximum,
-    revalidateAt.kind === 'at' ? revalidateAt.unixMs : maximum,
-    expireAt.kind === 'at' ? expireAt.unixMs : maximum,
-  );
-}
-
 /** Only eligible public documents can acquire the authority's background permission to stay. */
 export function copyRegistration(
   edge: EdgeContext,
@@ -67,15 +48,8 @@ export function copyRegistration(
   )
     return undefined;
   const { header } = pack;
-  if (
-    header.status !== HTTP_OK ||
-    header.invalidation !== undefined ||
-    (header.kind !== 'app-page' && header.kind !== 'pages') ||
-    !staticPageHeadersAllowSharing(Object.entries(header.headers))
-  )
-    return undefined;
   const now = edge.runtime.now();
-  const until = copyDeadline(header, now);
+  const until = publicDocumentRecordDeadline(pack, now);
   if (until === undefined || until <= now + baselineMs) return undefined;
   const { scopeId, entryId, revision } = header;
   return {

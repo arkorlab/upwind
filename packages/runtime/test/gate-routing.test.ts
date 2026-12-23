@@ -176,6 +176,18 @@ describe('where the router lands a request a gate is asked of', () => {
     await expect(landing(store, '/posts/demo')).resolves.toBe(POST);
   });
 
+  /**
+   * A build names its router the paths it answers as the image optimizer's (`imageOptimizerNames`),
+   * and one made before a spelling was among them — here, one that names none — finds a route for
+   * it: the route whose gate an edge asks of a request it hands on there.
+   */
+  it.each(['/_next/image', '/_next/image/', '/media/image', '/media/image/'])(
+    'lands %s on the catch-all where its build did not name it as the optimizer’s',
+    async (path) => {
+      await expect(landing(deployment(), path)).resolves.toBe(ALL);
+    },
+  );
+
   it('matches a class without regard to case', async () => {
     await expect(landing(deployment(), '/POSTS/abc')).resolves.toBe(POST);
   });

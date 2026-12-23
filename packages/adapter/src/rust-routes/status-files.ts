@@ -27,15 +27,20 @@ export function rustStatusFilesOf(
   return { staticFiles, rustStatusFiles, fallbackFiles };
 }
 
-/** The ordinary app runtime elides the branches for both kinds of handler. */
+/**
+ * The ordinary app runtime elides the branches for both kinds of handler, and the forwarding to
+ * Python Functions of a deployment that has none.
+ */
 export function wasmRouteDefines(input: {
   goRoutes?: boolean | undefined;
   goProxy?: boolean | undefined;
+  pythonRoutes?: boolean | undefined;
   rustStatusFiles?: RustStatusFiles | undefined;
 }): Record<string, string> {
   return {
     __UPWIND_GO_ROUTES__: jsLiteral(input.goRoutes === true),
     __UPWIND_GO_PROXY__: jsLiteral(input.goProxy === true),
+    __UPWIND_PYTHON_ROUTES__: jsLiteral(input.pythonRoutes === true),
     __UPWIND_RUST_STATUS_FILES__:
       input.rustStatusFiles === undefined ? 'undefined' : jsLiteral(input.rustStatusFiles),
   };

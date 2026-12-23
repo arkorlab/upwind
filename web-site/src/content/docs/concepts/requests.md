@@ -8,9 +8,7 @@ A deployed Upwind app has no server of its own. A request reaches an **edge** fi
 
 ::diagram{name="request" alt="A browser's request reaches the edge, which reads the routing tables in bundle.json. In order, the edge may run the middleware Function (redirect, rewrite or answer), answer from storage (a static file, a prerendered shell, an ISR entry), or call the app Function with x-arkor-* headers. The app Function reads bindings through the SDK: D1, KV, R2, Workers AI and Durable Objects."}
 
-:::note[Which parts are released]
-The Function side — `@stayingupwind/runtime`, built into every Function — and the request classification in `@stayingupwind/core` are in the 0.4.0 release. Upwind's own edge, `@stayingupwind/edge`, runs under `upwind preview` and `upwind deploy`, which arrive with the next release. Until then, the edge is whatever your host runs, following the same contract.
-:::
+Upwind's own edge, `@stayingupwind/edge`, runs under `upwind preview` and `upwind deploy`. Under any other host, the edge is whatever that host runs, following the same contract.
 
 ## The two halves
 
@@ -139,8 +137,8 @@ The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<pag
 
 `next/image` stays as you configured it. `/_next/image` is answered by the edge, within the bundle's `config.images`: the allowed `sizes`, `formats`, `qualities`, `remotePatterns`, `localPatterns`, `minimumCacheTTL` and `dangerouslyAllowSVG`. A local source is read from storage; a remote one is fetched.
 
-- **Under `upwind deploy`** :badge[Next release]{tone="next"}, the edge transforms images with Cloudflare Images when `deploy.images` is `true`. Without it, each image is answered as its source is.
-- **Under `upwind preview`** :badge[Next release]{tone="next"}, `deploy.images` uses Miniflare's Images binding: the same widths and formats, encoded by Miniflare.
+- **Under `upwind deploy`**, the edge transforms images with Cloudflare Images when `deploy.images` is `true`. Without it, each image is answered as its source is. A TIFF is answered as its source is either way, as in Next.js 16.5.2.
+- **Under `upwind preview`**, `deploy.images` uses Miniflare's Images binding: the same widths and formats, encoded by Miniflare.
 - **Under `upwind dev`**, Next.js's own dev server optimizes images, as `next dev` does.
 - **With a custom `loader`**, `config.images` is not carried, and your loader decides.
 
@@ -170,9 +168,40 @@ Next.js forwards an action to the page that has it, and fetches the RSC payload 
 `headers`, `redirects` and `rewrites` from `next.config` are in `routing` exactly as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
 
 - **Redirects** are answered with the status and `Location` Next.js gives them.
-- **Rewrites** within the app are followed; a rewrite to another origin is fetched from there.
-- **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. From the next release, the edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
+- **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
+- **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. The edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
 - **A static export** follows no rewrites, as under Next.js.
+
+### Headers on an external rewrite
+
+A rewrite to another origin sends that origin's answer from your app's own address. When the target and your app both name a header, the target's is sent. That includes security headers such as `Content-Security-Policy` and `X-Frame-Options`. A header from a `headers()` rule or from your `proxy.ts` is sent only where the target names none. Cookies from both sides are sent.
+
+The target's headers win under `next start` too, so an external page that works there with its own policy works the same here. `next start` sends less from your app, though. It drops your app's cookies where the target sets one. For a rewrite declared in `next.config`, it sends none of your app's headers or cookies at all.
+
+:::caution[Rewrite only to origins you trust]
+The target's HTML runs as part of your site, under whatever policy the target sends. Your own `Content-Security-Policy` does not limit a target that sends a weaker one.
+:::
+
+When such a page needs your own policy, fetch the target in a route handler instead, and set the headers on that answer:
+
+```ts title="app/partner/route.ts" {6-10}
+export async function GET() {
+  const target = await fetch('https://partner.example/');
+
+  return new Response(target.body, {
+    status: target.status,
+    headers: {
+      'Content-Type': target.headers.get('Content-Type') ?? 'application/octet-stream',
+      'Content-Security-Policy': "default-src 'self'",
+      'X-Frame-Options': 'DENY',
+    },
+  });
+}
+```
+
+The handler above sends the target none of the visitor's cookies and passes on none it sets: if the page needs a session, forward the `Cookie` header in the `fetch` and copy each `Set-Cookie` onto the answer. Build a new `Response`, as here: returning what `fetch` gave you passes the target's headers on. The answer is now your app's own, so a `headers()` rule or a `proxy.ts` header of the same name replaces the one the handler set.
+
+Up to 0.5.0, the runtime does the reverse on an external rewrite: your app's header replaces the target's.
 
 ## `basePath`, `trailingSlash` and `i18n`
 
@@ -180,7 +209,7 @@ These are in the bundle's `config` and routing, and both halves read them:
 
 - **`basePath`.** Every static file's pathname is under it, and routing strips and restores it as Next.js does. The edge uses it to decide whether it can serve a dynamic route's shell.
 - **`trailingSlash`** and **`skipTrailingSlashRedirect`.** The trailing-slash redirect is a routing rule, answered without rendering anything. In a static export, `trailingSlash` decides which URL each exported file is served at.
-- **`i18n`.** Locale detection and locale prefixes are routing, as in Next.js. A build with `i18n` cannot use [route gates](/docs/develop/route-gates), which arrive with the next release.
+- **`i18n`.** Locale detection and locale prefixes are routing, as in Next.js. A build with `i18n` cannot use [route gates](/docs/develop/route-gates).
 
 ## Splitting across Functions
 
@@ -208,7 +237,7 @@ Every header between the edge and a Function starts with `x-arkor-`. The runtime
 | `x-arkor-function`                                                                           | app → edge        | With `421`: the Function that holds the route                         |
 | `x-arkor-ip-country`                                                                         | edge → app        | The visitor's country, left for your app to read                      |
 
-The next release adds `x-arkor-capture` and the `x-arkor-header-rules-*` headers. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
+There are also `x-arkor-capture` and the `x-arkor-header-rules-*` headers, and `x-arkor-proxied-answer`. The [protocol reference](/docs/reference/protocol) documents every header, its values and its rules.
 
 ## Related
 

@@ -140,18 +140,33 @@ export function offTheEdge(
   return edge.runtime.memory.suspects.get(key) === true ? 'suspect' : undefined;
 }
 
+function matchesPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+/** A single lookup, even when a broader prefix would also match. */
+function prefixFor(manifest: ProjectManifest, pathname: string) {
+  const single = manifest.documentRewriteHint;
+  if (single !== undefined) return matchesPrefix(pathname, single.fromPrefix) ? single : undefined;
+  if (manifest.documentRewriteHints === undefined) return;
+  let best: ProjectManifest['documentRewriteHint'];
+  for (const hint of manifest.documentRewriteHints) {
+    if (
+      (best === undefined || hint.fromPrefix.length > best.fromPrefix.length) &&
+      matchesPrefix(pathname, hint.fromPrefix)
+    )
+      best = hint;
+  }
+  return best;
+}
+
 /** A prefix predicts only a concrete, individually indexed page with a resumable generation. */
 function prefixHintEntry(input: HostedDocumentInput): RouteEntry | undefined {
   const { manifest, url, request, edge } = input;
-  const hint = manifest.documentRewriteHint;
   const { pathname } = url;
-  if (
-    hint === undefined ||
-    pathname.length > MAX_REMEMBERED_PATHNAME_CHARS ||
-    edge.privateDelivery ||
-    (pathname !== hint.fromPrefix && !pathname.startsWith(`${hint.fromPrefix}/`))
-  )
-    return undefined;
+  if (pathname.length > MAX_REMEMBERED_PATHNAME_CHARS || edge.privateDelivery) return undefined;
+  const hint = prefixFor(manifest, pathname);
+  if (hint === undefined) return undefined;
 
   if (
     !isAnonymousDocumentNavigation(request.method, request.headers) ||
@@ -181,7 +196,10 @@ export function rewriteHintTarget(
   const pathname = input.url.pathname;
   if (
     seen !== undefined ||
-    (pathname === '/' ? manifest.rootRewriteHint : manifest.documentRewriteHint) === undefined ||
+    (pathname === '/'
+      ? manifest.rootRewriteHint === undefined
+      : manifest.documentRewriteHint === undefined &&
+        manifest.documentRewriteHints === undefined) ||
     classification.kind !== 'passthrough' ||
     classification.reason !== 'route-not-proved'
   )

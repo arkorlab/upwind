@@ -1,13 +1,12 @@
 ---
 title: Route gates
 description: Put a route behind a gate — a service the edge asks about every request of the route, prerendered pages included, before it serves the request anything.
-status: next-release
 ---
 
 A route gate is a service that decides, request by request, whether a visitor may have a route. You name the routes and their gates when you build; the edge then asks the route's gate about every request of that route — a document, a router payload, a prefetch, a `HEAD`, a Server Action's `POST` — before it serves the request anything, a prerendered page or a cached one included. The gate answers "pass", and the request is served as it would be with no gate; or it answers with anything else — a redirect to sign in, a `403`, a page of its own — and that is what the visitor gets. This page is for anyone who wants a sign-in wall, a paywall or an allow-list on part of a Next.js app without giving up prerendering, and for hosts that bind gates.
 
-:::caution[Not in the 0.4.0 release, and not deployable with the `upwind` CLI yet]
-Route gates are on `main` and ship with the next release; the 0.4.0 adapter ignores the declaration. Even then, a gated build needs a host that binds its gates: `upwind deploy` refuses one — "the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates" — and `upwind rollback` refuses to bring one back. `upwind preview` binds no gate, so every gated route answers `503` there. To serve a gated build on your machine, use the repository's local stack — [Try it locally](#try-it-locally).
+:::caution[Not deployable with the `upwind` CLI yet]
+A gated build needs a host that binds its gates: `upwind deploy` refuses one — "the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates" — and `upwind rollback` refuses to bring one back. `upwind preview` binds no gate, so every gated route answers `503` there. To serve a gated build on your machine, use the repository's local stack — [Try it locally](#try-it-locally).
 :::
 
 ## When to use one
@@ -24,13 +23,12 @@ A gate is not a substitute for checks inside the route's own code. What the Func
 
 ## Before you begin
 
-- **Upwind from `main`.** The adapter must read `UPWIND_ROUTE_GATES`; check that `src/gates.ts` exists in the adapter the build uses — `node_modules/@stayingupwind/adapter/`, or the checkout `adapterPath` or `NEXT_ADAPTER_PATH` names ([Release status](/docs/resources/release-status#try-main-before-the-release) shows how to build with one).
 - **The Workers target.** The `node` target refuses a build that declares gates: `native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`.
 - **No Proxy (middleware) and no `i18n`.** A build with `proxy.ts`, `middleware.ts`, a [Go Proxy](/docs/develop/go-proxy) or `i18n` cannot declare a gate ([below](#what-the-build-refuses)).
 - **A gate service** for each gate name — usually a Worker, bound to the edge by the host.
 - **A host that binds gates**, to deploy to. Until you have one, the local stack serves a gated build on your machine.
 
-:::prompt{title="Declare route gates" description="Paste into a coding agent at the root of a Next.js app that uses Upwind from main."}
+:::prompt{title="Declare route gates" description="Paste into a coding agent at the root of a Next.js app that uses Upwind."}
 Declare a route gate for this Next.js app, which is built with Upwind.
 
 1. Check the prerequisites and stop with what is missing: `src/gates.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter has no route gates); there is no `proxy.ts`, `proxy.js`, `middleware.ts`, `middleware.js` or `proxy.go` at the project root or in `src/`; `next.config` sets no `i18n`.
@@ -257,7 +255,7 @@ The repository's local stack runs a build as it is deployed — edge, Functions,
 
 | Symptom                                                         | Cause and fix                                                                                                                   |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| The build ignores `UPWIND_ROUTE_GATES`                          | The adapter is 0.4.0. Use one built from `main`.                                                                                |
+| The build ignores `UPWIND_ROUTE_GATES`                          | The adapter is too old to read it. Upgrade `@stayingupwind/adapter`.                                                            |
 | `gates names …, which is no route of this build`                | Copy the route from `.arkor/bundle.json`'s `entrypoints`; group folders and slots are not in it.                                |
 | `a build with a middleware may declare no gate`                 | The app has a Proxy. Move its logic into the gate, or into the routes.                                                          |
 | `upwind deploy` refuses the build                               | It does not bind gates yet. Deploy with a host that does.                                                                       |

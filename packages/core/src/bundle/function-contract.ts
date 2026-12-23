@@ -122,3 +122,44 @@ export type FunctionSpec = z.infer<typeof functionSchema>;
 export function isNodeContainerFunction(spec: FunctionSpec): spec is NodeContainerFunctionSpec {
   return 'runtime' in spec && spec.runtime === 'node-container';
 }
+
+/** The CPython lines a host runs a deployment's Python Functions on. */
+export const PYTHON_VERSIONS = ['3.12', '3.13', '3.14'] as const;
+export type PythonVersion = (typeof PYTHON_VERSIONS)[number];
+
+/**
+ * A deployment's Python Functions: every `.py` file under the project's `api/` that defines a top-level
+ * `app`, `application` or `handler`, as Vercel serves them. They run on CPython in a container the
+ * host builds from `artifact`, served by one process: the server the artifact carries at `server`,
+ * which speaks the native Function protocol (port 8080, `x-upwind-control-token`,
+ * `x-upwind-request-url`, `/__upwind/ready|tasks|drain`) and reads the control token from
+ * `UPWIND_CONTROL_TOKEN`. An app Function reaches them through the private `UPWIND_PYTHON`
+ * binding (`PYTHON_BINDING`), naming the function by its pathname in `x-upwind-python-entry`.
+ */
+export const pythonFunctionsSchema = z.strictObject({
+  /**
+   * A tar.gz of the project's files — less what a build or a package manager made — and the
+   * server, as the container's working directory holds them: the project's root is that directory,
+   * and first on the module path, as on Vercel.
+   */
+  artifact: blobRefSchema.refine((ref) => {
+    return (
+      ref.contentType === 'application/gzip' &&
+      ref.byteLength > 0 &&
+      ref.byteLength <= MAX_NATIVE_ARTIFACT_BYTES
+    );
+  }, 'expected a tar.gz artifact of at most 256 MiB'),
+  /** The CPython line the project asked for, or the default (3.12) where it asked for none. */
+  version: z.enum(PYTHON_VERSIONS),
+  /**
+   * The manifest the host installs the project's dependencies from, by its path in the artifact:
+   * `pyproject.toml` (with `uv.lock` beside it where there is one), `Pipfile.lock`, `Pipfile` or a
+   * requirements file. Absent when the project declares none.
+   */
+  dependencies: nodeArtifactPathSchema.optional(),
+  /** The server's path in the artifact: `python <server>` starts it. */
+  server: nodeArtifactPathSchema,
+  /** Each Python entrypoint's pathname, to the file in the artifact that answers it. */
+  entries: z.record(z.string().startsWith('/'), nodeArtifactPathSchema),
+});
+export type PythonFunctionsSpec = z.infer<typeof pythonFunctionsSchema>;

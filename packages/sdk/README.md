@@ -1,9 +1,9 @@
 # @stayingupwind/sdk
 
-## Report a caught browser exception
+## Report a caught exception
 
-Call `captureException` where browser code handles a failure that the host should know about.
-For example, report a failed save and let the user retry:
+Call `captureException` where code handles a failure that the host should know about, in a browser
+or on a server. For example, report a failed save and let the user retry:
 
 ```ts
 import { captureException } from '@stayingupwind/sdk/errors';
@@ -11,19 +11,72 @@ import { captureException } from '@stayingupwind/sdk/errors';
 try {
   await saveChanges();
 } catch (error) {
-  captureException(error);
+  captureException(error, { tags: { area: 'settings', step: 'save' } });
   showRetryButton();
 }
 ```
 
-The function forwards the original value to the host's installed reporter. It returns `void`.
-You can import it during server rendering. Calls are a no-op in environments without a reporter,
-including local development on an unsupported host. The host controls delivery and sampling.
+The function forwards the original value to the host's installed reporter, with the context as it
+was given, and returns `void`. You can import it during server rendering. A call does nothing in a
+runtime without a reporter, which includes `upwind dev` and a deployment made by `upwind deploy`:
+neither installs one. The host decides delivery.
 
-Browser hosts can install a synchronous `(error: unknown) => void` function on `globalThis`
-at `Symbol.for('@stayingupwind/errors/captureException/v1')`. The SDK reads the function when
-called, so installing it after the module loads works. The wrapper catches failures in the host
-reporter and leaves the application's own error handling in control.
+Do not call it from your own `onRequestError` in `instrumentation.ts`. A host that reports a
+server's errors already reports the ones Next.js passes there, and each would be reported twice.
+
+### Tags
+
+`tags` are the labels a report is filed under: at most 16; each key 1–32 characters of
+`A-Z a-z 0-9 _ . : -`; each value a string of at most 200 characters. The host leaves out a tag
+outside those limits whole, never shortened, and reports the exception all the same.
+
+Tags are labels, not data. Never put a secret or a credential in a tag, nor anything a visitor
+typed, a URL with its query, or a value unique to one request, such as a request or session ID. A
+tag set in browser code is sent from the visitor's browser, so that visitor can read it.
+
+### Expected errors
+
+`setErrorFilter` tells the host which errors not to report. The host asks the filter before every
+report it makes in the runtime the call was made in: a browser's uncaught errors and unhandled
+rejections, a server's request errors, and values passed to `captureException`.
+
+```ts
+import { setErrorFilter } from '@stayingupwind/sdk/errors';
+
+// A fetch aborted because the visitor left the page is not a failure.
+setErrorFilter((error) => !(error instanceof DOMException && error.name === 'AbortError'));
+```
+
+Only an answer of `false`, returned or resolved, keeps an error from being reported; `true`,
+`undefined`, a throw or a rejection reports it. A filter may answer with a promise, and the host
+holds no response while it waits for one. The second argument says whether the value was passed to
+`captureException` (`{ handled: true }`) or observed by the host (`{ handled: false }`).
+
+There is one filter per runtime: a later call replaces it, and `setErrorFilter(undefined)` — or
+anything else that is not a function — removes it. Call it once in each runtime whose errors it
+judges: in `instrumentation-client.ts` for the browser, and in `register()` in `instrumentation.ts`
+for the server. A filter can be asked inside a render, so it should only read the error. Without a
+reporter nothing asks it.
+
+### For hosts
+
+Both functions read or write `globalThis` when they are called, never when the module is imported,
+and neither throws: a failure in the host's slot or reporter leaves the application's own error
+handling in control.
+
+- **The reporter** is a synchronous function a host installs at
+  `Symbol.for('@stayingupwind/errors/captureException/v1')`, in a browser, on a server or both. The
+  SDK reads it at every call, so installing it after the module loads works. It is called as
+  `report(error)` when there is no context and `report(error, context)` when there is one. The SDK
+  neither reads nor checks the context, which may hold getters or be a proxy: the reporter reads it
+  inside a guard of its own, leaves out each tag outside the limits above whole, and reports the
+  exception all the same.
+- **The filter** is at `Symbol.for('@stayingupwind/errors/filter/v1')`, which `setErrorFilter`
+  assigns, `undefined` included, rather than deletes. Before every report it makes, the reporter
+  reads that slot and, when it holds a function, calls `filter(error, { handled })`, with `handled`
+  `true` for a value passed to `captureException`. Only `false`, returned or resolved, keeps the
+  error from being reported; `true`, `undefined`, any other answer, a throw or a rejection reports
+  it. When the answer is a promise, the report waits for it and no response does.
 
 ## Custom Context for runtime logs
 
@@ -230,7 +283,8 @@ it the same way in both places.
 | `service(name)`                                       | a private service by its published binding name           |
 | `published()`                                         | everything published, and the names it is published under |
 | `setLogContext()` from `@stayingupwind/sdk/logs`      | developer-defined identifiers for runtime logs            |
-| `captureException()` from `@stayingupwind/sdk/errors` | a caught exception sent to the browser host's reporter    |
+| `captureException()` from `@stayingupwind/sdk/errors` | a caught exception sent to the host's reporter            |
+| `setErrorFilter()` from `@stayingupwind/sdk/errors`   | which errors the host's reporter leaves out               |
 
 The default exports are lazy: nothing is resolved until the first time one is used, because a
 module is evaluated before there is any storage to be. Everything else is a plain function.

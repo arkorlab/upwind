@@ -21,7 +21,13 @@ export GNUPGHOME
 trap 'gpgconf --kill gpg-agent >/dev/null 2>&1 || true; rm -rf -- "$GNUPGHOME"' EXIT
 git show "${policy_commit}:.github/release-signers.asc" >"${GNUPGHOME}/signers.asc"
 gpg --batch --quiet --import "${GNUPGHOME}/signers.asc"
-if ! git -c gpg.program=gpg -c gpg.format=openpgp verify-tag --raw "$tag_object"; then
+git show "${policy_commit}:.github/release-signers.ssh" >"${GNUPGHOME}/allowed_signers"
+# Git detects the format from the signature. Only OpenPGP and SSH have reviewed signer lists.
+if ! git -c gpg.openpgp.program=gpg \
+    -c gpg.ssh.program=ssh-keygen \
+    -c gpg.ssh.allowedSignersFile="${GNUPGHOME}/allowed_signers" \
+    -c gpg.x509.program=false \
+    verify-tag --raw "$tag_object"; then
   echo '::error::release tag signature is not trusted' >&2
   exit 1
 fi

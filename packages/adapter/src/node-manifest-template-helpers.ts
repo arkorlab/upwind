@@ -13,6 +13,7 @@ import {
   type NodeManifestIdentitySnapshot,
   type NodeManifestOwnIdentitySnapshot,
 } from './node-manifest-identity-snapshot.ts';
+import { nodeManifestRouteKindMembers } from './node-manifest-route-kind-value.ts';
 import {
   certifyNodeManifestRouteKind,
   nodeManifestRouteKindMember,
@@ -22,6 +23,7 @@ import type {
   NodeManifestTurbopackGraphFile,
 } from './node-manifest-turbopack-graph.ts';
 import type { NodeManifestTurbopackProjection } from './node-manifest-turbopack.ts';
+import { nativeNextReleaseSourceAt } from './node-next-release.ts';
 
 export interface NodeManifestTemplateHelperOwner {
   readonly identity: symbol;
@@ -185,13 +187,20 @@ export function nodeManifestTemplateHelperMember(
 ): NodeManifestTemplateHelperMember | undefined {
   const stored = current(proof, input.owner, input.projection);
   if (stored === undefined || !descriptorMatches(stored, input)) return undefined;
-  const selected = { owner: stored.owner, factory: stored.target, exportName: input.exportName };
+  // The RouteKind enum's members are those of the release the package is.
+  const members = nodeManifestRouteKindMembers(
+    input.nextRoot === undefined
+      ? undefined
+      : nativeNextReleaseSourceAt(input.nextRoot, 'dist/server/route-kind.js'),
+  );
+  const helper = { owner: stored.owner, factory: stored.target, exportName: input.exportName };
+  const selected = { ...helper, members };
   const kind = certifyNodeManifestRouteKind(selected);
   if (kind !== undefined && nodeManifestRouteKindMember(kind, selected) === 'RouteKind')
     return { module: 'dist/server/route-kind.js', name: 'RouteKind' };
   try {
-    const hoist = certifyNodeManifestHoist(selected);
-    if (nodeManifestHoistMember(hoist, selected) === 'hoist')
+    const hoist = certifyNodeManifestHoist(helper);
+    if (nodeManifestHoistMember(hoist, helper) === 'hoist')
       return { module: 'dist/build/templates/helpers.js', name: 'hoist' };
   } catch (error) {
     if (

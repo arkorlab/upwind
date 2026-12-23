@@ -1,4 +1,4 @@
-import { unlinkSync } from 'node:fs';
+import { existsSync, unlinkSync } from 'node:fs';
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -275,6 +275,11 @@ function letGoOfClaim(mine: string): void {
   } catch {
     // Gone already. There is nothing to let go of and nobody to tell.
   }
+}
+
+/** A failed or timed-out dispose leaves the claim for the runtime's exit hooks. */
+export function holdsLocalStorageClaim(projectDir: string): boolean {
+  return existsSync(path.join(projectDir, PERSIST_DIR, OWNERS_DIR, String(process.pid)));
 }
 
 /**

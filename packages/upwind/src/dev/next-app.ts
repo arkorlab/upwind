@@ -7,6 +7,8 @@ import type createNextServer from 'next';
 
 import { packageVersion } from '../manifest.ts';
 import { installNextResourceCacheLoader } from '../resources/next-cache-loader.ts';
+import { registerNextTransform } from '../resources/source-loader.ts';
+import { prepareBunExternals } from './bun-externals.ts';
 import { installNextRestartLoader } from './next-restart-loader.ts';
 import { installNextRewriteLoader } from './next-rewrite-loader.ts';
 import { completeNextStartup } from './next-startup.ts';
@@ -76,8 +78,12 @@ export async function startNextApp(options: {
   installNextRestartLoader();
   installNextRewriteLoader();
   installWebSocketDev();
-  const module = (await import(pathToFileURL(entry).href)) as { default: NextFactory };
-  const app = module.default({
+  const bun = process.versions['bun'] !== undefined;
+  if (bun) registerNextTransform(prepareBunExternals);
+  const factory = bun
+    ? (createRequire(import.meta.url)(entry) as NextFactory)
+    : ((await import(pathToFileURL(entry).href)) as { default: NextFactory }).default;
+  const app = factory({
     dev: true,
     dir: options.projectDir,
     port: options.port,

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 /* eslint-disable n/no-process-exit, unicorn/no-process-exit -- emitted executable owns its process and shutdown deadline */
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import path from 'node:path';
 
 import {
@@ -10,7 +10,7 @@ import {
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
 import { TaskGroup } from '@stayingupwind/runtime/native';
-import entry, { closeNodeBridge, configureImageCache } from 'arkor:native-function';
+import entry, { closeNodeBridge, configureImageCache, ownRequestHost } from 'arkor:native-function';
 
 // Private host sources are embedded into the published executable, never imported by its user.
 import { createNativeCache } from '../../../cache/src/native/index.ts';
@@ -40,6 +40,8 @@ interface NativeManifest {
   readonly nextVersion: string;
   readonly generatedAt: string;
   readonly imageCacheBytes?: number;
+  /** `false` where `next.config` sets `compress: false` (`compress-field.ts`). */
+  readonly compress?: false;
 }
 
 function manifestOf(value: unknown): NativeManifest {
@@ -68,6 +70,8 @@ function manifestOf(value: unknown): NativeManifest {
       imageCacheBytes < 0)
   )
     throw new Error('invalid native manifest imageCacheBytes');
+  if (fields['compress'] !== undefined && fields['compress'] !== false)
+    throw new Error('invalid native manifest compress');
   for (const field of ['projectDir', 'distDir']) {
     const relative = String(fields[field]);
     const absolute = path.resolve(ROOT, relative);
@@ -83,6 +87,12 @@ function portOf(value: string | undefined): number {
   if (!Number.isSafeInteger(port) || port < 0 || port > MAX_PORT)
     throw new Error('PORT must be a whole number from 0 to 65535');
   return port;
+}
+
+/** The origin a request of the server's own is for, where it was given none (`ownRequestHost`). */
+function ownOrigin(req: IncomingMessage): URL | undefined {
+  const host = ownRequestHost(req.headers);
+  return host === undefined ? undefined : nativeOrigin(`http://${host}`);
 }
 
 function report(error: unknown): void {
@@ -140,10 +150,12 @@ async function main(): Promise<void> {
   const tasks = new TaskGroup(report);
   const requests = new TaskGroup(report);
   const env = { UPWIND_NODE_CACHE: cache.binding };
+  // Compressed as `next start` compresses, unless `next.config` sets `compress: false`.
+  const answering = { compress: manifest.compress !== false };
   const server = createServer((req, res) => {
     let request: Request;
     try {
-      request = nativeRequest(req, res, origin);
+      request = nativeRequest(req, res, origin ?? ownOrigin(req));
     } catch {
       res.writeHead(HTTP_BAD_REQUEST, {
         'content-type': 'text/plain; charset=utf-8',
@@ -158,6 +170,7 @@ async function main(): Promise<void> {
           req,
           res,
           await entry.fetch(request, env, { waitUntil: tasks.waitUntil }),
+          answering,
         );
       } catch (error) {
         if (request.signal.aborted) return;
@@ -219,7 +232,7 @@ async function main(): Promise<void> {
         // Before any request is taken: the first render may already read the port.
         const address = server.address();
         if (address !== null && typeof address !== 'string')
-          listening = listeningOn(address, process.env);
+          listening = listeningOn(address, process.env, origin);
         resolve();
       });
     });

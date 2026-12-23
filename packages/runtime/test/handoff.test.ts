@@ -74,6 +74,15 @@ describe('a routing hand-off', () => {
     expect(decodeHandOff(value)).toBeUndefined();
   });
 
+  it.each([-1, 0.5, Number.MAX_SAFE_INTEGER + 1, '4'])(
+    'rejects an invalid body length of %j',
+    (bodyLength) => {
+      const value = Buffer.from(JSON.stringify({ ...HAND_OFF, bodyLength })).toString('base64url');
+
+      expect(decodeHandOff(value)).toBeUndefined();
+    },
+  );
+
   it('carries only what the middleware changed of the request headers', () => {
     const before = new Headers({ accept: 'text/html', 'x-client': 'yes', 'x-same': '1' });
     const after = new Headers({ accept: 'text/html', 'x-from-proxy': '1', 'x-same': '1' });

@@ -12,7 +12,15 @@ packages:
 # floor: this is the version the repository builds and typechecks against.
 # `SUPPORTED_NEXT_RANGE` (`packages/adapter/src/patches/versions.ts`) is the range itself, and
 # `packages/adapter/scripts/check-patches.ts` is what holds every release in it to the patches.
+# The router is every application's, whichever release it builds with, so a security fix in it is
+# taken here first: 16.5.2 tests every value of a repeated query key in a middleware's matcher
+# (GHSA-v3w4-h9c5-whmh).
 catalog:
+  # How `cf` and Wrangler keep a login: the profile a directory uses, the credential file or the OS
+  # keychain it is in, and renewing its token. The deploy commands read a login through it where the
+  # environment holds no API token (`deploy/login.ts` in `upwind`). Pinned exactly: Cloudflare
+  # publishes it for its own CLIs and says its API may change without notice.
+  '@cloudflare/workers-auth': 0.20.3
   # Cloudflare's own types for the storage objects `@stayingupwind/sdk` hands an application. They
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
   '@cloudflare/workers-types': 5.20261113.1
@@ -22,17 +30,23 @@ catalog:
   # IDs are on, which a bundler does not compose through until they are one list (`flattened`).
   '@jridgewell/sourcemap-codec': 1.6.0
   '@jridgewell/trace-mapping': 0.3.31
-  '@next/routing': 16.5.0
+  '@next/routing': 16.5.3
   # The AST Rolldown's `this.parse` hands a plugin: the version Rolldown itself depends on.
   '@oxc-project/types': 0.158.0
   # The runtime's suites check that its random-safe request context keeps Sentry's own random
   # reads working in workerd, as an application that reports to Sentry makes them. Tests only.
   '@sentry/core': 11.12.0
+  # The PostgreSQL drivers whose module-scope clients a Function serves per request
+  # (`database-pools.ts` in `@stayingupwind/adapter` and `@stayingupwind/runtime`), and the ORM an
+  # application drives them through: the adapter's suite runs all three in workerd. Tests only.
+  drizzle-orm: 0.45.4
+  pg: 8.23.1
+  postgres: 3.4.9
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
-  ws: 8.23.0
+  ws: 8.23.1
   socket.io: 4.8.4
-  engine.io: 6.6.11
+  engine.io: 6.6.13
   # What `@stayingupwind/auth` wraps. A peer dependency there, so a project brings its own copy and
   # this pin is what the repository builds and typechecks against — the same arrangement as `next`.
   better-auth: 1.7.23
@@ -57,12 +71,12 @@ catalog:
   # nothing of it reaches a Function.
   jsonc-parser: 3.3.1
   knip: 6.45.1
-  # The workerd `upwind dev` and `upwind build` bind a project's local storage to. Follow the
-  # registry's `beta` channel for v5: `latest` still names v4, whose workerd is from July and older
-  # than the compatibility date a Function is built against (`FUNCTION_COMPATIBILITY_DATE` in
-  # `@stayingupwind/adapter`). Keep this aligned with the version Wrangler uses.
-  miniflare: 5.20261110.2-beta
-  next: 16.5.0
+  # The workerd `upwind dev` and `upwind build` bind a project's local storage to. v5 is `latest`
+  # now; v4's workerd was older than the compatibility date a Function is built against
+  # (`FUNCTION_COMPATIBILITY_DATE` in `@stayingupwind/adapter`). Keep this aligned with the version
+  # Wrangler uses.
+  miniflare: 5.20261208.1
+  next: 16.5.3
   # A whole output chunk's syntax tree, handed over in a buffer rather than as one JSON string
   # (`chunk-ast.ts` in `@stayingupwind/adapter`). Build-time only. The version rolldown parses
   # with, so that the tree is the one `parseAst` answers.
@@ -72,7 +86,7 @@ catalog:
   smol-toml: 1.9.1
   # The Public Suffix List, by which `local:check` refuses a cookie for a domain no site holds.
   tldts: 7.5.2
-  wrangler: 4.161.0
+  wrangler: 4.173.1
   typescript: 6.0.3
   typescript-eslint: 8.72.2
   # The suites of the packages that have them, run by one root runner (`vitest.config.ts`), and the
@@ -105,26 +119,44 @@ allowBuilds:
 
 strictPeerDependencies: true
 
-# Security fixes within the versions already used by Miniflare, Next.js and build tooling:
-# undici's HTTP client advisories (7.30.2), sharp's librsvg CVE-2026-96889 (0.35.5), and
+# Security fixes within the major versions used by Miniflare, Next.js and build tooling:
+# undici's HTTP client advisories (fixed in 7.30.4), sharp's librsvg CVE-2026-96889 (0.35.5), and
 # source-map-js's indexed-map denial of service CVE-2026-93749 (1.2.2). Keep the parent releases
 # pinned; these dependencies do not run on a deployed Function's request path.
 # Zod v4's bounded collection validation is patched for CVE-2023-54404 in 4.6.6.
 overrides:
-  # GHSA-g3hv-75wg-m249: these lint consumers use the maintained matcher API.
-  'eslint>minimatch': 11.0.8
-  '@eslint/config-array>minimatch': 11.0.8
-  '@typescript-eslint/typescript-estree>minimatch': 11.0.8
-  'eslint-plugin-import-x>minimatch': 11.0.8
-  'eslint-plugin-sonarjs>minimatch': 11.0.8
+  # GHSA-g3hv-75wg-m249: these lint consumers use the maintained matcher API. 11.0.10 for
+  # GHSA-3924-r96c-gp9w as well.
+  'eslint>minimatch': 11.0.10
+  '@eslint/config-array>minimatch': 11.0.10
+  '@typescript-eslint/typescript-estree>minimatch': 11.0.10
+  'eslint-plugin-import-x>minimatch': 11.0.10
+  'eslint-plugin-sonarjs>minimatch': 11.0.10
   # API 1.10 splits the facade from its global state, so Turbopack's embedded copies escape
   # the adapter's whole-module deduplication. Keep one API initializer per Function.
   '@opentelemetry/api': 1.9.1
-  # GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472 are fixed within v7.
-  'undici@>=7.0.0 <7.30.2': 7.30.2
+  # https://github.com/nodejs/undici/releases/tag/v7.30.4
+  'undici@>=7.0.0 <7.30.4': 7.30.5
   'sharp@>=0.35.0 <0.35.5': 0.35.5
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
   'zod@>=4.0.0 <4.6.6': 4.6.7
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f: Windows command and argument
+  # injection, through eslint and the tools that spawn with it. 7.1.2 is the first to fix all three.
+  'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
+  # GHSA-37g9-w4hg-h9qr: Miniflare before 5.20261208 pins `ws` 8.21.0 exactly, and its unbounded
+  # pong replies are a memory-exhaustion DoS. The catalog's Miniflare is past that; the one
+  # `@cloudflare/vitest-plugin` brings to the suites is not.
+  'ws@>=8.0.0 <8.23.1': 8.23.1
+  # GHSA-v775-f652-7rv6 and GHSA-c8pq-854x-25q2: Engine.IO's two DoS advisories, reached through
+  # `socket.io`, which the SDK's suites run.
+  'engine.io@<6.6.13': 6.6.13
+  # GHSA-p4f5-76q4-ffq7: a Vite dev server exposed to the network runs code a request carries. Vitest
+  # brings Vite to the suites, and nothing here serves with it.
+  'vite@>=8.3.0 <8.3.7': 8.3.8
+  # GHSA-rfgr-cjwv-66j6 and GHSA-wp8c-jm64-5g84: denials of service in semver's range parsing and in
+  # parse5, both reached only through the lint plugins.
+  'semver@>=7.0.0 <7.8.6': 7.8.6
+  'parse5@>=7.0.0 <8.1.1': 8.1.1
 
 # pnpm runs an implicit install before every `pnpm run` by default, and that install takes no lock
 # (pnpm/pnpm#14551), so a second checkout running a script at the same time races it over

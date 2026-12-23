@@ -115,6 +115,7 @@ const GROUPS = [
       'resources/examples',
       'resources/troubleshooting',
       'resources/faq',
+      'resources/common-questions',
       'resources/contributing',
     ],
   },
