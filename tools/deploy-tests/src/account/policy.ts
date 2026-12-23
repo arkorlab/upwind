@@ -52,7 +52,7 @@ export type Verdict =
       /** Authorized by what the CLI sent, an upload session's token, and not by the account's. */
       readonly session?: boolean;
       /** Headers of the CLI's that go with it, beside the body's type. */
-      readonly headers?: readonly string[];
+      readonly headers: readonly string[];
       /** What to do before it is sent, and with the `result` of its answer. */
       readonly before?: () => void;
       readonly after?: (result: unknown) => void;
@@ -76,10 +76,16 @@ const QUERIES: ReadonlySet<string> = new Set([
 ]);
 const QUERY_VALUE = /^[\w-]{0,40}$/u;
 
-class Refusal extends Error {}
+/** Refused, and why: said to the CLI, and counted against the run. */
+export class PolicyRefusalError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'PolicyRefusalError';
+  }
+}
 
 function refuse(why: string): never {
-  throw new Refusal(why);
+  throw new PolicyRefusalError(why);
 }
 
 function objectOf(value: unknown): Record<string, unknown> {
@@ -129,84 +135,51 @@ export class Policy {
     this.#subdomain = subdomain;
   }
 
-  /** The application of this job something is named for; nothing where it is not one's own. */
-  owner(kind: Kind, name: string): Made | undefined {
-    return this.#ledger.of(appOf(kind, name)?.name);
-  }
-
-  /** Whether an application may bind a KV namespace: one the relay made for this job. */
-  ownsKv(id: string): boolean {
-    return this.#ledger.all().some((made) => made.kv.has(id));
-  }
-
-  /** What to do with a request to the account's part of the API. */
-  judge(request: Request): Verdict {
-    try {
-      return this.#judged(request);
-    } catch (error) {
-      if (error instanceof Refusal) {
-        return { kind: 'refuse', why: error.message };
-      }
-      throw error;
-    }
-  }
-
-  /** What to do with a request that names no account: who is asking, which is all that is told. */
-  judgeUnscoped(request: Request): Verdict {
-    const [first, ...rest] = request.parts;
-    const account = { id: this.#account, name: 'deploy-tests' };
-    if (request.method === 'GET' && rest.length === 0) {
-      if (first === 'accounts') {
-        return listed([account]);
-      }
-      if (first === 'memberships') {
-        return listed([{ id: this.#account, account }]);
-      }
-    }
-    return { kind: 'refuse', why: 'only the account is reached' };
-  }
-
   #judged(request: Request): Verdict {
-    const [area, second, ...rest] = request.parts;
-    if (area === 'workers') {
-      switch (second) {
-        case 'scripts': {
-          return this.#scripts(request, rest);
-        }
-        case 'workers': {
-          return this.#workers(request, rest);
-        }
-        case 'services': {
-          return this.#read('script', request, rest);
-        }
-        case 'subdomain': {
-          return request.method === 'GET' && rest.length === 0
-            ? { kind: 'answer', result: { subdomain: this.#subdomain } }
-            : refuse('the subdomain is only read');
-        }
-        case 'assets': {
-          // Many files in a form, or one by its hash: which, the session's token says.
-          const [what, hash = '', ...more] = rest;
-          return request.method === 'POST' &&
-            what === 'upload' &&
-            more.length === 0 &&
-            (rest.length === 1 || ID.test(hash))
-            ? { ...this.#send(request, undefined, { as: 'bytes' }), session: true }
-            : refuse('assets are only uploaded');
-        }
-        case 'domains': {
-          // An application of this suite has a route, and no custom domain.
-          return request.method === 'GET' ? listed([]) : refuse('custom domains are not made');
-        }
+    const [area = '', what = '', ...rest] = request.parts;
+    switch (`${area}/${what}`) {
+      case 'r2/buckets': {
+        return this.#r2(request, rest);
+      }
+      case 'storage/kv': {
+        return rest[0] === 'namespaces'
+          ? this.#kv(request, rest.slice(1))
+          : refuse('something of KV beside its namespaces');
+      }
+      case 'workers/assets': {
+        return this.#assets(request, rest);
+      }
+      case 'workers/domains': {
+        // An application of this suite has a route, and no custom domain.
+        return request.method === 'GET' ? listed([]) : refuse('custom domains are not made');
+      }
+      case 'workers/scripts': {
+        return this.#scripts(request, rest);
+      }
+      case 'workers/services': {
+        return this.#readWorker(request, rest);
+      }
+      case 'workers/subdomain': {
+        return request.method === 'GET' && rest.length === 0
+          ? { kind: 'answer', result: { subdomain: this.#subdomain } }
+          : refuse('the subdomain is only read');
+      }
+      case 'workers/workers': {
+        return this.#workers(request, rest);
+      }
+      default: {
+        return refuse('an operation this suite has no use for');
       }
     }
-    if (area === 'storage' && second === 'kv' && rest[0] === 'namespaces') {
-      return this.#kv(request, rest.slice(1));
-    }
-    if (area === 'r2' && second === 'buckets') {
-      return this.#r2(request, rest);
-    }
-    return refuse('an operation this suite has no use for');
+  }
+
+  /** Files of an upload session: many in a form, or one by its hash, as the session's token says. */
+  #assets(request: Request, rest: readonly string[]): Verdict {
+    const [what, hash, ...more] = rest;
+    const named = hash === undefined || ID.test(hash);
+    return named && what === 'upload' && more.length === 0 && request.method === 'POST'
+      ? { ...this.#send(request, undefined, { as: 'bytes' }), session: true }
+      : refuse('assets are only uploaded');
   }
 
   #send(
@@ -220,17 +193,18 @@ export class Policy {
       query: queryOf(request.query),
       body,
       app: app?.name,
+      headers: [],
     };
   }
 
-  #owned(kind: Kind, name: string | undefined): Made {
-    return this.owner(kind, name ?? '') ?? refuse(`a ${kind} this job did not name`);
+  #owned(kind: Kind, name = ''): Made {
+    return this.owner(kind, name) ?? refuse(`a ${kind} this job did not name`);
   }
 
-  /** One thing of the application's, read. */
-  #read(kind: Kind, request: Request, rest: readonly string[]): Verdict {
-    const made = this.#owned(kind, rest[0]);
-    return request.method === 'GET' && rest.length === 1
+  /** One Worker of the application's, read. */
+  #readWorker(request: Request, rest: readonly string[]): Verdict {
+    const made = this.#owned('script', rest[0]);
+    return rest.length === 1 && request.method === 'GET'
       ? this.#send(request, made, { as: 'none' })
       : refuse('this is only read');
   }
@@ -295,10 +269,11 @@ export class Policy {
       case 'PUT schedules': {
         return this.#send(request, made, {
           as: 'json',
-          rewrite: (crons) =>
-            Array.isArray(crons) && crons.length === 0
-              ? crons
-              : refuse('a test application runs on no schedule'),
+          rewrite: (crons) => {
+            return Array.isArray(crons) && crons.length === 0
+              ? []
+              : refuse('a test application runs on no schedule');
+          },
         });
       }
       case 'PUT secrets': {
@@ -324,10 +299,10 @@ export class Policy {
    * token it is answered with, and for a while.
    */
   #preview(request: Request, what: string): Verdict {
-    if (request.method === 'GET' && what === 'subdomain/edge-preview') {
+    if (what === 'subdomain/edge-preview' && request.method === 'GET') {
       return this.#send(request, undefined, { as: 'none' });
     }
-    return request.method === 'POST' && what === 'edge-preview'
+    return what === 'edge-preview' && request.method === 'POST'
       ? {
           ...this.#send(request, undefined, { as: 'upload', preview: true }),
           headers: ['cf-preview-upload-config-token'],
@@ -337,7 +312,7 @@ export class Policy {
 
   #workers(request: Request, rest: readonly string[]): Verdict {
     if (request.method !== 'POST' || rest.length > 0) {
-      return this.#read('script', request, rest);
+      return this.#readWorker(request, rest);
     }
     // The name is in the body: whose it is, and that it was asked for, is settled as that is read.
     return this.#send(request, undefined, {
@@ -385,7 +360,7 @@ export class Policy {
         : refuse('namespaces are only listed and made');
     }
     const made = this.#ledger.all().find((app) => app.kv.has(id));
-    return method === 'DELETE' && rest.length === 1 && made !== undefined
+    return method === 'DELETE' && made !== undefined && rest.length === 1
       ? {
           ...this.#send(request, made, { as: 'none' }),
           after: () => {
@@ -433,10 +408,47 @@ export class Policy {
       }
       return method === 'GET' ? send : refuse('a bucket is only read and deleted');
     }
-    if (what !== 'objects' || key.length === 0 || !['GET', 'PUT', 'DELETE'].includes(method)) {
+    if (what !== 'objects' || key.length === 0 || !['DELETE', 'GET', 'PUT'].includes(method)) {
       return refuse('something of a bucket beside its objects');
     }
     return this.#send(request, made, { as: method === 'PUT' ? 'bytes' : 'none' });
+  }
+
+  /** The application of this job something is named for; nothing where it is not one's own. */
+  owner(kind: Kind, name: string): Made | undefined {
+    return this.#ledger.of(appOf(kind, name)?.name);
+  }
+
+  /** Whether an application may bind a KV namespace: one the relay made for this job. */
+  ownsKv(id: string): boolean {
+    return this.#ledger.all().some((made) => made.kv.has(id));
+  }
+
+  /** What to do with a request to the account's part of the API. */
+  judge(request: Request): Verdict {
+    try {
+      return this.#judged(request);
+    } catch (error) {
+      if (error instanceof PolicyRefusalError) {
+        return { kind: 'refuse', why: error.message };
+      }
+      throw error;
+    }
+  }
+
+  /** What to do with a request that names no account: who is asking, which is all that is told. */
+  judgeUnscoped(request: Request): Verdict {
+    const [first, ...rest] = request.parts;
+    const account = { id: this.#account, name: 'deploy-tests' };
+    if (request.method === 'GET' && rest.length === 0) {
+      if (first === 'accounts') {
+        return listed([account]);
+      }
+      if (first === 'memberships') {
+        return listed([{ id: this.#account, account }]);
+      }
+    }
+    return { kind: 'refuse', why: 'only the account is reached' };
   }
 }
 
@@ -454,5 +466,3 @@ function listed(result: readonly unknown[]): Verdict {
     },
   };
 }
-
-export { Refusal as PolicyRefusal };

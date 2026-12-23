@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'nod
 import path from 'node:path';
 
 import { bundleProject, readBundle } from '../bundle-project.ts';
-import type { Adapter, Deployment } from './adapter.ts';
+import type { Adapter, Deployed, Deployment } from './adapter.ts';
 import { RELAY_ENV } from './client.ts';
 import { cloudflareVariables } from './opennext.ts';
 import { applicationEnv, run } from './run.ts';
@@ -36,6 +36,7 @@ async function projectFor(deployment: Deployment, installed: string): Promise<st
       v: 1,
       deploymentId: bundle.deploymentId,
       upwind: version,
+      // eslint-disable-next-line unicorn/prefer-temporal -- the suite runs on Node.js 24, which has none.
       builtAt: new Date().toISOString(),
     }),
   );
@@ -61,7 +62,7 @@ async function projectFor(deployment: Deployment, installed: string): Promise<st
   return dir;
 }
 
-async function deploy(deployment: Deployment) {
+async function deploy(deployment: Deployment): Promise<Deployed> {
   const installed = process.env[INSTALLED_ENV];
   if (installed === undefined || installed === '') {
     throw new Error(`${INSTALLED_ENV} does not say where upwind is installed`);
@@ -69,6 +70,7 @@ async function deploy(deployment: Deployment) {
   const { name, relay, deadline } = deployment;
   const dir = await projectFor(deployment, installed);
   const { deploymentId } = await readBundle(dir);
+  const variables = Object.fromEntries(deployment.env.map((entry) => [entry.name, entry.value]));
   await run(
     process.execPath,
     [
@@ -82,7 +84,7 @@ async function deploy(deployment: Deployment) {
     {
       cwd: dir,
       env: applicationEnv({
-        ...Object.fromEntries(deployment.env.map((entry) => [entry.name, entry.value])),
+        ...variables,
         ...cloudflareVariables(relay.api),
         [RELAY_ENV]: process.env[RELAY_ENV],
         UPWIND_TELEMETRY_DISABLED: '1',

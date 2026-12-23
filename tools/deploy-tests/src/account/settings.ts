@@ -34,7 +34,7 @@ export function readSettings(given: Readonly<Record<string, unknown>>): Settings
   ];
   const wrong = rules
     .filter(([name, right]) => !right(valueOf(name)))
-    .map(([name, , what]) => `${name} is ${valueOf(name) === '' ? 'not set' : `not ${what}`}`);
+    .map(([name, , what]) => `${name} is not ${valueOf(name) === '' ? 'set' : what}`);
   if (wrong.length > 0) {
     throw new Error(wrong.join('; '));
   }

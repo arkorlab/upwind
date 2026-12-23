@@ -69,7 +69,7 @@ export async function runCanary(options: CanaryOptions): Promise<void> {
   const made = ledger.claim(options.now());
   const { name } = made;
   const emptying = new Emptying(ask, place);
-  let failure: unknown;
+  let failure: Error | undefined;
   try {
     const form = new FormData();
     form.set(
@@ -120,7 +120,7 @@ export async function runCanary(options: CanaryOptions): Promise<void> {
       );
     }
   } catch (error) {
-    failure = error;
+    failure = error instanceof Error ? error : new Error(String(error));
   }
   const problems = await takeDown(ask, place, made, emptying);
   if (failure !== undefined) {

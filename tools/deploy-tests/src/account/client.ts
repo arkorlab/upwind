@@ -13,7 +13,7 @@ const API = '/client/v4';
 const CONTROL = '/deploy-tests/';
 /** What the CLIs are given for a token and for the account: neither is one. */
 export const NO_TOKEN = 'the-relay-holds-it';
-export const PLACEHOLDER_ACCOUNT = '0'.repeat(32);
+export const PLACEHOLDER_ACCOUNT = '00000000000000000000000000000000';
 
 const ADMIT_POLL_MS = 2000;
 const OK = 200;
@@ -44,8 +44,8 @@ export function relayUrl(env: NodeJS.ProcessEnv = process.env): URL {
 
 export function relayClient(url: URL): RelayClient {
   /** `node:http` rather than `fetch`, which gives up on an answer that takes five minutes. */
-  const ask = (what: string, body: unknown): Promise<Readonly<Record<string, unknown>>> =>
-    new Promise((resolve, reject) => {
+  const ask = (what: string, body: unknown): Promise<Readonly<Record<string, unknown>>> => {
+    return new Promise((resolve, reject) => {
       const request = http.request(
         new URL(`${CONTROL}${what}`, url),
         { method: 'POST', headers: { 'content-type': 'application/json' } },
@@ -68,6 +68,7 @@ export function relayClient(url: URL): RelayClient {
       request.on('error', reject);
       request.end(JSON.stringify(body));
     });
+  };
   const api = new URL(API, url).href;
   return {
     api,

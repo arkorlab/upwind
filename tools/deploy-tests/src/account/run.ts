@@ -17,11 +17,12 @@ export type Variables = Readonly<Record<string, string | undefined>>;
 
 /** This process's environment without the tool's configuration, and with what is given. */
 export function applicationEnv(extra: Variables = {}): NodeJS.ProcessEnv {
-  const own = Object.entries(process.env).filter(
-    ([name]) =>
+  const own = Object.entries(process.env).filter(([name]) => {
+    return (
       !NOT_THE_APPLICATIONS.has(name) &&
-      !TOOL_ENV_PREFIXES.some((prefix) => name.startsWith(prefix)),
-  );
+      TOOL_ENV_PREFIXES.every((prefix) => !name.startsWith(prefix))
+    );
+  });
   return {
     ...Object.fromEntries(own),
     CI: '1',
@@ -46,12 +47,13 @@ export async function run(
   options: RunOptions,
 ): Promise<void> {
   const { deadline } = options;
+  const left = deadline === undefined ? undefined : Math.max(0, deadline - Date.now());
   const child = spawn(file, args, {
     cwd: options.cwd,
     env: options.env,
     stdio: ['ignore', process.stderr, process.stderr],
-    ...(deadline !== undefined && {
-      signal: AbortSignal.timeout(Math.max(0, deadline - Date.now())),
+    ...(left !== undefined && {
+      signal: AbortSignal.timeout(left),
       killSignal: 'SIGKILL' as const,
     }),
   });

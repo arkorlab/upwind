@@ -16,20 +16,22 @@ import { randomInt } from 'node:crypto';
  * somebody else's, and is left alone.
  */
 
+/* eslint-disable security/detect-non-literal-regexp -- Each is built of the constants here alone. */
+
 /** What an application is called: 24 characters at most, which is what a project's name may be. */
 const APP = String.raw`dt-([1-9]\d{0,10})-([\da-z]{3})[\da-z]{6}`;
 const APP_NAME = new RegExp(`^${APP}$`, 'u');
 const RUN_ID = /^[1-9]\d{0,10}$/u;
 
 const HOUR_MS = 3_600_000;
-/** What the hours in a name are counted from; three digits of base 36 last until 2031. */
-const FIRST_HOUR = Date.UTC(2026, 0, 1) / HOUR_MS;
+/** What the hours in a name are counted from, 2026-01-01 UTC; three digits of base 36 last until 2031. */
+const FIRST_HOUR = 490_896;
 const BASE = 36;
 const HOUR_DIGITS = 3;
 const RANDOM_DIGITS = 6;
 
 /** How old something another run left has to be before it is deleted: no run lasts a day. */
-export const STALE_MS = 24 * HOUR_MS;
+export const STALE_MS = 86_400_000;
 
 export type Kind = 'script' | 'kv' | 'bucket';
 
@@ -39,7 +41,7 @@ const SHAPES: Readonly<Record<Kind, readonly RegExp[]>> = {
     // OpenNext's and vinext's one Worker, and the Workers `upwind deploy` keeps for a project.
     new RegExp(`^(${APP})(?:-(?:agent|cache|cache-read|edge|prefetch))?$`, 'u'),
     // A deployment's Functions: its id as a base32 label, then the Function's role.
-    new RegExp(`^(${APP})-[2-7a-z]{25}-(?:app(?:-\\d{1,3})?|go-proxy|mw)$`, 'u'),
+    new RegExp(String.raw`^(${APP})-[2-7a-z]{25}-(?:app(?:-\d{1,3})?|go-proxy|mw)$`, 'u'),
   ],
   kv: [
     new RegExp(`^upwind:(${APP}):(?:cache|edge)-state$`, 'u'),
@@ -50,6 +52,8 @@ const SHAPES: Readonly<Record<Kind, readonly RegExp[]>> = {
     new RegExp(`^upwind--(${APP})--deploy-lock$`, 'u'),
   ],
 };
+
+/* eslint-enable security/detect-non-literal-regexp */
 
 /** The run an application is of, and the hour it was made in. */
 export interface AppName {
@@ -89,7 +93,8 @@ export function readAppName(name: string): AppName | undefined {
 
 /** The application something of a kind was made for; nothing where this tool cannot have made it. */
 export function appOf(kind: Kind, name: string): AppName | undefined {
-  for (const shape of SHAPES[kind]) {
+  const shapes = SHAPES[kind];
+  for (const shape of shapes) {
     const app = shape.exec(name)?.[1];
     if (app !== undefined) {
       return readAppName(app);

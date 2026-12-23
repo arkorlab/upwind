@@ -1,3 +1,5 @@
+/* eslint-disable unicorn/no-global-object-property-assignment, unicorn/no-top-level-side-effects -- what this is loaded for. */
+
 /**
  * Loaded into every Node.js process of a check that has no account (`node --import`): what is asked
  * of a Worker — by its name on `workers.dev`, or by a hostname of the zone — is asked of the fake
@@ -13,7 +15,7 @@ const origin = process.env[FAKE_ORIGIN_ENV];
 const domain = process.env[FAKE_DOMAIN_ENV];
 
 if (origin !== undefined && domain !== undefined) {
-  const direct = globalThis.fetch;
+  const direct = fetch;
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const { hostname } = new URL(request.url);

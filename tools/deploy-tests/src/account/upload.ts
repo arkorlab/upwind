@@ -13,10 +13,10 @@
  */
 
 /** Refused, and why: said to the CLI, and counted against the run. */
-export class RefusedUpload extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'RefusedUpload';
+export class RefusedUploadError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'RefusedUploadError';
   }
 }
 
@@ -35,7 +35,7 @@ type Fields = Readonly<Record<string, unknown>>;
 
 function fieldsOf(value: unknown, what: string): Fields {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new RefusedUpload(`${what} is not an object`);
+    throw new RefusedUploadError(`${what} is not an object`);
   }
   return value as Fields;
 }
@@ -45,7 +45,7 @@ function itemsOf(value: unknown, what: string): readonly unknown[] {
     return [];
   }
   if (!Array.isArray(value)) {
-    throw new RefusedUpload(`${what} is not a list`);
+    throw new RefusedUploadError(`${what} is not a list`);
   }
   return value;
 }
@@ -54,7 +54,7 @@ function itemsOf(value: unknown, what: string): readonly unknown[] {
 function only(fields: Fields, names: readonly string[], what: string): void {
   for (const [name, value] of Object.entries(fields)) {
     if (value !== undefined && !names.includes(name)) {
-      throw new RefusedUpload(`${what} has ${name}, which is not let through`);
+      throw new RefusedUploadError(`${what} has ${name}, which is not let through`);
     }
   }
 }
@@ -92,7 +92,7 @@ function checkReach(type: unknown, binding: Fields, own: OwnResources): void {
   const named = (field: string): string => {
     const value = binding[field];
     if (typeof value !== 'string') {
-      throw new RefusedUpload(`a ${String(type)} binding has no ${field}`);
+      throw new RefusedUploadError(`a ${String(type)} binding has no ${field}`);
     }
     return value;
   };
@@ -100,14 +100,16 @@ function checkReach(type: unknown, binding: Fields, own: OwnResources): void {
     case 'kv_namespace': {
       only(binding, ['type', 'name', 'namespace_id'], 'a KV binding');
       if (!own.kv(named('namespace_id'))) {
-        throw new RefusedUpload('a KV binding names a namespace this application did not make');
+        throw new RefusedUploadError(
+          'a KV binding names a namespace this application did not make',
+        );
       }
       return;
     }
     case 'r2_bucket': {
       only(binding, ['type', 'name', 'bucket_name'], 'an R2 binding');
       if (!own.bucket(named('bucket_name'))) {
-        throw new RefusedUpload("an R2 binding names a bucket that is not this application's");
+        throw new RefusedUploadError("an R2 binding names a bucket that is not this application's");
       }
       return;
     }
@@ -118,7 +120,9 @@ function checkReach(type: unknown, binding: Fields, own: OwnResources): void {
         'a service binding',
       );
       if (!own.script(named('service'))) {
-        throw new RefusedUpload("a service binding names a Worker that is not this application's");
+        throw new RefusedUploadError(
+          "a service binding names a Worker that is not this application's",
+        );
       }
       return;
     }
@@ -129,20 +133,21 @@ function checkReach(type: unknown, binding: Fields, own: OwnResources): void {
         'a Durable Object binding',
       );
       if (binding['script_name'] !== undefined && !own.script(named('script_name'))) {
-        throw new RefusedUpload(
+        throw new RefusedUploadError(
           "a Durable Object binding names a Worker that is not this application's",
         );
       }
       return;
     }
     default: {
-      throw new RefusedUpload(`a binding of type ${String(type)} is not let through`);
+      throw new RefusedUploadError(`a binding of type ${String(type)} is not let through`);
     }
   }
 }
 
 function checkBindings(metadata: Fields, own: OwnResources, preview: boolean): void {
-  for (const entry of itemsOf(metadata['bindings'], 'bindings')) {
+  const bindings = itemsOf(metadata['bindings'], 'bindings');
+  for (const entry of bindings) {
     const binding = fieldsOf(entry, 'a binding');
     const { type } = binding;
     if (type === 'inherit') {
@@ -150,7 +155,7 @@ function checkBindings(metadata: Fields, own: OwnResources, preview: boolean): v
       // a preview, whose Worker is not the application's and may be somebody else's.
       only(binding, ['type', 'name'], 'an inherited binding');
       if (preview) {
-        throw new RefusedUpload('a preview may not inherit a binding');
+        throw new RefusedUploadError('a preview may not inherit a binding');
       }
       continue;
     }
@@ -160,7 +165,7 @@ function checkBindings(metadata: Fields, own: OwnResources, preview: boolean): v
   }
   const kept = itemsOf(metadata['keep_bindings'], 'keep_bindings');
   if (preview && kept.length > 0) {
-    throw new RefusedUpload('a preview may not keep bindings');
+    throw new RefusedUploadError('a preview may not keep bindings');
   }
 }
 
@@ -172,8 +177,10 @@ function checkMigrations(value: unknown): void {
   const classes = ['new_classes', 'new_sqlite_classes', 'deleted_classes', 'renamed_classes'];
   const migrations = fieldsOf(value, 'migrations');
   only(migrations, ['old_tag', 'new_tag', 'steps', ...classes], 'a migration');
-  for (const entry of itemsOf(migrations['steps'], 'the steps of a migration')) {
-    only(fieldsOf(entry, 'a step of a migration'), classes, 'a step of a migration');
+  const steps = itemsOf(migrations['steps'], 'steps');
+  for (const entry of steps) {
+    const what = 'a step of a migration';
+    only(fieldsOf(entry, what), classes, what);
   }
 }
 
@@ -185,7 +192,8 @@ export interface UploadRules {
 
 /** An upload's metadata, checked; what is refused is thrown. */
 export function checkMetadata(value: unknown, rules: UploadRules): Fields {
-  const metadata = fieldsOf(value, 'the metadata');
+  const what = 'the metadata';
+  const metadata = fieldsOf(value, what);
   only(
     metadata,
     [
@@ -198,16 +206,16 @@ export function checkMetadata(value: unknown, rules: UploadRules): Fields {
       'streaming_tail_consumers',
       'tail_consumers',
     ],
-    'the metadata',
+    what,
   );
   checkBindings(metadata, rules.own, rules.preview);
   checkMigrations(metadata['migrations']);
   if (metadata['logpush'] === true) {
-    throw new RefusedUpload("logpush sends a Worker's logs where the account sends them");
+    throw new RefusedUploadError("logpush sends a Worker's logs where the account sends them");
   }
   for (const field of ['tail_consumers', 'streaming_tail_consumers']) {
     if (itemsOf(metadata[field], field).length > 0) {
-      throw new RefusedUpload(`${field} names another Worker`);
+      throw new RefusedUploadError(`${field} names another Worker`);
     }
   }
   if (metadata['assets'] !== undefined && metadata['assets'] !== null) {
@@ -220,14 +228,15 @@ function parsed(text: string, what: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    throw new RefusedUpload(`${what} is not JSON`);
+    throw new RefusedUploadError(`${what} is not JSON`);
   }
 }
 
 /** Where a preview is served: on `workers.dev`, and on no route of a zone. */
 function sessionOf(text: string): string {
-  const session = fieldsOf(parsed(text, "a preview's session"), "a preview's session");
-  only(session, ['workers_dev', 'minimal_mode'], "a preview's session");
+  const what = "a preview's session";
+  const session = fieldsOf(parsed(text, what), what);
+  only(session, ['workers_dev', 'minimal_mode'], what);
   return JSON.stringify(session);
 }
 
@@ -242,19 +251,19 @@ export async function rebuiltUpload(
   rules: UploadRules,
 ): Promise<FormData> {
   if (!contentType.toLowerCase().startsWith('multipart/form-data')) {
-    throw new RefusedUpload('an upload is a multipart form');
+    throw new RefusedUploadError('an upload is a multipart form');
   }
   let form: FormData;
   try {
     form = await new Response(body, { headers: { 'content-type': contentType } }).formData();
   } catch (error) {
-    throw new RefusedUpload(`the form could not be read: ${String(error)}`);
+    throw new RefusedUploadError('the form could not be read', { cause: error });
   }
   const rebuilt = new FormData();
   for (const [name, part] of form) {
     // One part a name: of two, which is read is the reader's to choose.
     if (rebuilt.has(name)) {
-      throw new RefusedUpload(`two parts are called ${name}`);
+      throw new RefusedUploadError(`two parts are called ${name}`);
     }
     if (name === METADATA) {
       const metadata = checkMetadata(parsed(await textOf(part), 'the metadata'), rules);
@@ -268,7 +277,7 @@ export async function rebuiltUpload(
     }
   }
   if (!rebuilt.has(METADATA)) {
-    throw new RefusedUpload('the form has no metadata');
+    throw new RefusedUploadError('the form has no metadata');
   }
   return rebuilt;
 }

@@ -14,9 +14,11 @@ import path from 'node:path';
 
 const [stage] = process.argv.slice(2);
 const directory = process.env['ADAPTER_TEST_RECORDS_DIR'];
-const suite = /test\/[\w@.[\]()/-]+\.test\.[jt]sx?/u.exec(
-  process.env['JEST_SUITE_NAME'] ?? '',
-)?.[0];
+/** `deploy:1/16:e2e:test/e2e/….test.ts`, as the harness names what a shard is running. */
+const running = process.env['JEST_SUITE_NAME'] ?? '';
+const suite = /\.test\.[jt]sx?$/u.test(running)
+  ? running.slice(running.indexOf('test/'))
+  : undefined;
 
 if (directory !== undefined && directory !== '' && suite !== undefined && stage !== undefined) {
   mkdirSync(directory, { recursive: true });

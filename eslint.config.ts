@@ -148,6 +148,8 @@ export default defineConfig([
     // Cases copied out of Next.js's own suite, run inside its checkout by the deploy tests: its code,
     // kept as upstream wrote it (`tools/deploy-tests/src/population.ts`).
     'tools/deploy-tests/supplements/**',
+    // What is copied beside a test application, and resolved there: nothing here has its packages.
+    'tools/deploy-tests/adapters/**',
   ]),
 
   // 1. Base JavaScript rules: everything on, then a short, justified opt-out list.

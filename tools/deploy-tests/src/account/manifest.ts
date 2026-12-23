@@ -11,6 +11,7 @@ export interface Manifest {
   [field: string]: unknown;
 }
 
+const MANIFEST = 'package.json';
 const ADAPTERS = path.join(import.meta.dirname, '..', '..', 'adapters');
 
 /** Something of an adapter's that an application is given (`adapters/`). */
@@ -21,17 +22,17 @@ export function adapterFile(adapter: string, name: string): string {
 /** What an adapter adds to an application, at the versions a run is of. */
 export function pinned(adapter: string): Readonly<Record<string, string>> {
   const { devDependencies } = JSON.parse(
-    readFileSync(adapterFile(adapter, 'package.json'), 'utf8'),
+    readFileSync(adapterFile(adapter, MANIFEST), 'utf8'),
   ) as Manifest;
   return devDependencies ?? {};
 }
 
 export function readManifest(appDir: string): Manifest {
-  return JSON.parse(readFileSync(path.join(appDir, 'package.json'), 'utf8')) as Manifest;
+  return JSON.parse(readFileSync(path.join(appDir, MANIFEST), 'utf8')) as Manifest;
 }
 
 export function writeManifest(appDir: string, manifest: Manifest): void {
-  writeFileSync(path.join(appDir, 'package.json'), `${JSON.stringify(manifest, undefined, 2)}\n`);
+  writeFileSync(path.join(appDir, MANIFEST), `${JSON.stringify(manifest, undefined, 2)}\n`);
 }
 
 /** Have an application depend on a package at a version, wherever it names it, or in its own. */

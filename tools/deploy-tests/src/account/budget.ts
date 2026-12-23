@@ -24,7 +24,6 @@ export interface BudgetOptions {
 export const WINDOW_MS = 300_000;
 
 export class Budget {
-  readonly limit: number;
   readonly #windowMs: number;
   readonly #now: () => number;
   readonly #wait: (ms: number) => Promise<unknown>;
@@ -34,7 +33,8 @@ export class Budget {
   readonly #held = new Map<string, number>();
   #pausedUntil = 0;
   /** One request at a time asks for its place, so they go in the order they came. */
-  #line: Promise<void> = Promise.resolve();
+  #line: Promise<unknown> = Promise.resolve();
+  readonly limit: number;
 
   constructor(options: BudgetOptions) {
     if (!Number.isSafeInteger(options.limit) || options.limit < 1) {
@@ -44,6 +44,23 @@ export class Budget {
     this.#windowMs = options.windowMs ?? WINDOW_MS;
     this.#now = options.now ?? Date.now;
     this.#wait = options.wait ?? sleep;
+  }
+
+  async #next(app: string | undefined): Promise<void> {
+    for (;;) {
+      const now = this.#now();
+      const full = this.used >= this.limit ? (this.#made[0] ?? now) + this.#windowMs - now : 0;
+      const ms = Math.max(this.#pausedUntil - now, full);
+      if (ms <= 0) {
+        break;
+      }
+      await this.#wait(ms);
+    }
+    this.#made.push(this.#now());
+    const held = app === undefined ? undefined : this.#held.get(app);
+    if (app !== undefined && held !== undefined && held > 0) {
+      this.#held.set(app, held - 1);
+    }
   }
 
   /** How many requests the window holds now. */
@@ -86,26 +103,15 @@ export class Budget {
   }
 
   /** Wait for a request's place, and take it. */
-  take(app?: string): Promise<void> {
-    const turn = this.#line.then(() => this.#next(app));
-    this.#line = turn;
-    return turn;
-  }
-
-  async #next(app: string | undefined): Promise<void> {
-    for (;;) {
-      const now = this.#now();
-      const full = this.used >= this.limit ? (this.#made[0] ?? now) + this.#windowMs - now : 0;
-      const ms = Math.max(this.#pausedUntil - now, full);
-      if (ms <= 0) {
-        break;
-      }
-      await this.#wait(ms);
-    }
-    this.#made.push(this.#now());
-    const held = app === undefined ? undefined : this.#held.get(app);
-    if (app !== undefined && held !== undefined && held > 0) {
-      this.#held.set(app, held - 1);
+  async take(app?: string): Promise<void> {
+    const before = this.#line;
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    this.#line = promise;
+    try {
+      await before;
+      await this.#next(app);
+    } finally {
+      resolve(undefined);
     }
   }
 }

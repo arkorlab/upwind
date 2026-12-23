@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
-import { type Adapter, type Deployment, markerPath } from './adapter.ts';
+import { type Adapter, type Deployed, type Deployment, markerPath } from './adapter.ts';
 import { NO_TOKEN, PLACEHOLDER_ACCOUNT } from './client.ts';
 import { adapterFile, depend, pinned, readManifest, writeManifest } from './manifest.ts';
 import { applicationEnv, run, type Variables } from './run.ts';
@@ -68,7 +68,8 @@ export function cloudflareVariables(api: string): Variables {
 
 async function build(appDir: string, deadline: number | undefined): Promise<{ buildId: string }> {
   const manifest = readManifest(appDir);
-  for (const [name, version] of Object.entries(pinned('opennext'))) {
+  const packages = Object.entries(pinned('opennext'));
+  for (const [name, version] of packages) {
     depend(manifest, name, version);
   }
   writeManifest(appDir, manifest);
@@ -85,7 +86,7 @@ async function build(appDir: string, deadline: number | undefined): Promise<{ bu
   return { buildId: readFileSync(path.join(appDir, ASSETS, 'BUILD_ID'), 'utf8').trim() };
 }
 
-async function deploy(deployment: Deployment) {
+async function deploy(deployment: Deployment): Promise<Deployed> {
   const { appDir, name, relay, deadline } = deployment;
   writeConfig(appDir, name, deployment.env);
   const marker = markerPath(name);

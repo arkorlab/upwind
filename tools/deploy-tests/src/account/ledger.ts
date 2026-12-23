@@ -19,9 +19,9 @@ export interface Made {
 const MAX_APPS = 2000;
 
 export class Ledger {
-  readonly runId: string;
   readonly #apps = new Map<string, Made>();
   #minted = 0;
+  readonly runId: string;
 
   constructor(runId: string) {
     this.runId = runId;

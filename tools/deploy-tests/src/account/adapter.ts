@@ -2,16 +2,16 @@ import type { EnvEntry } from '../client.ts';
 import type { RelayClient } from './client.ts';
 
 /** The adapters a run on a Cloudflare account compares, by the name each goes by here. */
-export type AdapterName = 'upwind' | 'opennext' | 'vinext';
+export const ADAPTERS = ['upwind', 'opennext', 'vinext'] as const;
+export type AdapterName = (typeof ADAPTERS)[number];
 
 export const ADAPTER_ENV = 'ADAPTER_TEST_ADAPTER';
-const NAMES: readonly AdapterName[] = ['upwind', 'opennext', 'vinext'];
 
 export function adapterName(env: NodeJS.ProcessEnv = process.env): AdapterName {
   const value = env[ADAPTER_ENV];
-  const name = NAMES.find((known) => known === value);
+  const name = ADAPTERS.find((known) => known === value);
   if (name === undefined) {
-    throw new Error(`${ADAPTER_ENV} must be one of ${NAMES.join(', ')}`);
+    throw new Error(`${ADAPTER_ENV} must be one of ${ADAPTERS.join(', ')}`);
   }
   return name;
 }

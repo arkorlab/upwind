@@ -2,12 +2,13 @@ import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { Budget } from './budget.ts';
+import { PLACEHOLDER_ACCOUNT } from './client.ts';
 import { type Ask, json, resultOf, shown, type Tally } from './cloudflare.ts';
 import type { Ledger, Made } from './ledger.ts';
 import { appOf, hostOf, routeOf } from './names.ts';
-import { Policy, PolicyRefusal, type Request, type Verdict } from './policy.ts';
+import { Policy, PolicyRefusalError, type Request, type Verdict } from './policy.ts';
 import { Emptying, type Place, takeDown } from './teardown.ts';
-import { rebuiltUpload, RefusedUpload } from './upload.ts';
+import { rebuiltUpload, RefusedUploadError } from './upload.ts';
 
 /**
  * The relay: the one process of a shard that holds the Cloudflare token.
@@ -24,8 +25,6 @@ import { rebuiltUpload, RefusedUpload } from './upload.ts';
 
 export const CONTROL = '/deploy-tests/';
 export const API = '/client/v4';
-/** What the CLIs are told the account is: the real one is the relay's to know. */
-export const PLACEHOLDER_ACCOUNT = '0'.repeat(32);
 
 /** The largest body taken: a Worker is at most 64 MiB, and files are uploaded some at a time. */
 const MAX_BODY_BYTES = 209_715_200;
@@ -67,12 +66,14 @@ export interface RelayReport {
   readonly left: readonly string[];
 }
 
-class Refused extends Error {
+/** A request that is answered with a refusal, and the status it is refused with. */
+class RefusedRequestError extends Error {
   readonly status: number;
 
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
+  constructor(message: string, options: ErrorOptions & { readonly status: number }) {
+    super(message, options);
+    this.name = 'RefusedRequestError';
+    this.status = options.status;
   }
 }
 
@@ -82,7 +83,9 @@ async function bodyOf(request: http.IncomingMessage): Promise<Uint8Array<ArrayBu
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
     if (size > MAX_BODY_BYTES) {
-      throw new Refused(TOO_LARGE, 'the body is larger than any upload of a Worker');
+      throw new RefusedRequestError('the body is larger than any upload of a Worker', {
+        status: TOO_LARGE,
+      });
     }
     chunks.push(chunk);
   }
@@ -93,7 +96,7 @@ function jsonOf(body: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder().decode(body));
   } catch {
-    throw new Refused(BAD_REQUEST, 'the body is not JSON');
+    throw new RefusedRequestError('the body is not JSON', { status: BAD_REQUEST });
   }
 }
 
@@ -105,7 +108,7 @@ function partsOf(pathname: string): string[] {
       .slice(1)
       .map((part) => decodeURIComponent(part));
   } catch {
-    throw new Refused(BAD_REQUEST, 'the path does not decode');
+    throw new RefusedRequestError('the path does not decode', { status: BAD_REQUEST });
   }
 }
 
@@ -125,13 +128,13 @@ function refusal(response: http.ServerResponse, status: number, message: string)
 }
 
 export class Relay {
-  readonly server: http.Server;
   readonly #options: RelayOptions;
   readonly #policy: Policy;
   readonly #place: Place;
   readonly #emptying: Emptying;
   readonly #refused: string[] = [];
   #claimed = 0;
+  readonly server: http.Server;
 
   constructor(options: RelayOptions) {
     this.#options = options;
@@ -139,7 +142,8 @@ export class Relay {
     this.#place = { account: `/accounts/${options.account}`, zone: `/zones/${options.zone}` };
     this.#emptying = new Emptying(options.ask, this.#place);
     this.server = http.createServer((request, response) => {
-      void this.#handle(request, response);
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- it answers what fails in it.
+      this.#handle(request, response);
     });
     // A request can wait here for its place in the budget longer than any default gives it.
     this.server.requestTimeout = 0;
@@ -148,7 +152,7 @@ export class Relay {
 
   async #handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
     try {
-      const url = new URL(request.url ?? '/', 'http://relay.invalid');
+      const url = new URL(request.url ?? '/', 'https://relay.invalid');
       const body = await bodyOf(request);
       if (url.pathname.startsWith(CONTROL)) {
         const asked = jsonOf(body) as Readonly<Record<string, unknown>>;
@@ -156,12 +160,12 @@ export class Relay {
       } else if (url.pathname.startsWith(`${API}/`)) {
         await this.#api(request, response, url, body);
       } else {
-        throw new Refused(FORBIDDEN, 'nothing is here');
+        throw new RefusedRequestError('nothing is here', { status: FORBIDDEN });
       }
     } catch (error) {
       if (response.headersSent) {
         response.destroy();
-      } else if (error instanceof Refused) {
+      } else if (error instanceof RefusedRequestError) {
         refusal(response, error.status, error.message);
       } else {
         this.#options.log(`failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -184,7 +188,7 @@ export class Relay {
       if (what === 'release') {
         return {};
       }
-      throw new Refused(FORBIDDEN, 'not an application of this job');
+      throw new RefusedRequestError('not an application of this job', { status: FORBIDDEN });
     }
     switch (what) {
       case 'admit': {
@@ -201,7 +205,7 @@ export class Relay {
         return {};
       }
       default: {
-        throw new Refused(FORBIDDEN, 'nothing is here');
+        throw new RefusedRequestError('nothing is here', { status: FORBIDDEN });
       }
     }
   }
@@ -209,7 +213,9 @@ export class Relay {
   /** Give an application its hostname: a route of the zone to its Worker. */
   async #route(made: Made, script: string): Promise<void> {
     if (appOf('script', script)?.name !== made.name || !made.scripts.has(script)) {
-      throw new Refused(FORBIDDEN, 'a route goes to a Worker of the application');
+      throw new RefusedRequestError('a route goes to a Worker of the application', {
+        status: FORBIDDEN,
+      });
     }
     const { ask, domain } = this.#options;
     const { id } = await resultOf<{ readonly id: string }>(
@@ -252,21 +258,24 @@ export class Relay {
       query: url.searchParams,
     };
     const verdict = scoped ? this.#policy.judge(request) : this.#policy.judgeUnscoped(request);
-    if (verdict.kind === 'refuse') {
-      this.#refuse(method, url.pathname, verdict.why);
-    }
-    if (verdict.kind === 'answer') {
-      answer(response, OK, {
-        success: true,
-        errors: [],
-        messages: [],
-        result: verdict.result,
-        ...(verdict.info !== undefined && { result_info: verdict.info }),
-      });
-      return;
-    }
-    if (verdict.kind === 'send') {
-      await this.#send(verdict, incoming, response, body);
+    switch (verdict.kind) {
+      case 'refuse': {
+        this.#refuse(method, url.pathname, verdict.why);
+        break;
+      }
+      case 'answer': {
+        answer(response, OK, {
+          success: true,
+          errors: [],
+          messages: [],
+          result: verdict.result,
+          ...(verdict.info !== undefined && { result_info: verdict.info }),
+        });
+        break;
+      }
+      case 'send': {
+        await this.#send(verdict, incoming, response, body);
+      }
     }
   }
 
@@ -276,7 +285,7 @@ export class Relay {
     if (this.#refused.length < MAX_REFUSALS && !this.#refused.includes(line)) {
       this.#refused.push(line);
     }
-    throw new Refused(FORBIDDEN, why);
+    throw new RefusedRequestError(why, { status: FORBIDDEN });
   }
 
   /** The body to send for what was asked, as its rule says. */
@@ -314,7 +323,7 @@ export class Relay {
         }
       }
     } catch (error) {
-      if (error instanceof RefusedUpload || error instanceof PolicyRefusal) {
+      if (error instanceof RefusedUploadError || error instanceof PolicyRefusalError) {
         this.#refuse(incoming.method ?? 'GET', `${API}${verdict.path}`, error.message);
       }
       throw error;
@@ -329,7 +338,7 @@ export class Relay {
   ): Promise<void> {
     const { body, type } = await this.#bodyFor(verdict, incoming, given);
     const headers: Record<string, string> = type === undefined ? {} : { 'content-type': type };
-    for (const name of verdict.headers ?? []) {
+    for (const name of verdict.headers) {
       const value = incoming.headers[name];
       if (typeof value === 'string') {
         headers[name] = value;
@@ -347,23 +356,26 @@ export class Relay {
     } catch (error) {
       // Nothing was answered: said as what is between the CLI and Cloudflare says it.
       this.#options.log(`no answer: ${error instanceof Error ? error.message : String(error)}`);
-      throw new Refused(BAD_GATEWAY, 'Cloudflare did not answer');
+      throw new RefusedRequestError('Cloudflare did not answer', { status: BAD_GATEWAY });
     }
+    await this.#passOn(answered, response, verdict.after);
+  }
+
+  /** Cloudflare's answer, once what it says was made is written down. */
+  async #passOn(
+    answered: Response,
+    response: http.ServerResponse,
+    after: ((result: unknown) => void) | undefined,
+  ): Promise<void> {
     const bytes = Buffer.from(await answered.arrayBuffer());
-    const said = answered.headers.get('content-type') ?? 'application/octet-stream';
-    const isJson = said.includes('json');
-    if (answered.ok && verdict.after !== undefined) {
-      verdict.after(
-        isJson ? (JSON.parse(bytes.toString('utf8')) as { result?: unknown }).result : undefined,
-      );
+    const type = answered.headers.get('content-type') ?? 'application/octet-stream';
+    const text = type.includes('json') ? bytes.toString('utf8') : undefined;
+    if (after !== undefined && answered.ok) {
+      after(text === undefined ? undefined : (JSON.parse(text) as { result?: unknown }).result);
     }
-    response.writeHead(answered.status, { 'content-type': said });
+    response.writeHead(answered.status, { 'content-type': type });
     // The account's real id is in some answers, and has no business on the CLIs' side.
-    response.end(
-      isJson
-        ? bytes.toString('utf8').replaceAll(this.#options.account, PLACEHOLDER_ACCOUNT)
-        : bytes,
-    );
+    response.end(text?.replaceAll(this.#options.account, () => PLACEHOLDER_ACCOUNT) ?? bytes);
   }
 
   /** Delete everything still there, for as long as `ms` allows; what this job did, and what is left. */
@@ -378,14 +390,14 @@ export class Relay {
       await sleep(every);
       await this.#emptying.settle(every);
     }
-    const left = ledger
-      .all()
-      .flatMap((made) => [
+    const left = ledger.all().flatMap((made) => {
+      return [
         ...(made.route === undefined ? [] : [`the route of ${made.name}`]),
         ...made.scripts,
         ...made.kv.values(),
         ...made.buckets,
-      ]);
+      ];
+    });
     return {
       applications: this.#claimed,
       requests: tally.requests,

@@ -18,6 +18,10 @@ const SECOND_MS = 1000;
 const REFUSED_MS = 300_000;
 const TOO_MANY_REQUESTS = 429;
 const NOT_FOUND = 404;
+const UNAUTHORIZED = 401;
+const FORBIDDEN = 403;
+/** What a token without a permission is answered with. */
+const REFUSALS: ReadonlySet<number> = new Set([FORBIDDEN, UNAUTHORIZED]);
 
 export interface Asking {
   readonly query?: URLSearchParams | undefined;
@@ -59,7 +63,7 @@ export function shown(path: string): string {
     .replace(/^\/accounts\/[^/]+/u, '')
     .replace(/^\/zones\/[^/]+/u, '/zone')
     .replaceAll(/\/[\da-f]{32}(?=\/|$)/gu, '/:id')
-    .replace(/(\/objects)\/.*$/u, '$1/:key');
+    .replace(/\/objects\/.+/u, '/objects/:key');
 }
 
 function retryAfter(response: Response): number {
@@ -78,7 +82,7 @@ export function asker(options: AskOptions): Ask {
   const { budget, tally, token } = options;
   return async (method, path, asking = {}) => {
     const query = asking.query?.toString() ?? '';
-    const url = `${base}${path}${query === '' ? '' : `?${query}`}`;
+    const url = `${base}${path}${query === '' ? '' : '?'}${query}`;
     for (let attempt = 1; ; attempt += 1) {
       await budget.take(asking.app);
       tally.requests += 1;
@@ -102,7 +106,7 @@ export function asker(options: AskOptions): Ask {
           continue;
         }
       }
-      if ([401, 403].includes(response.status) && asking.authorization === undefined) {
+      if (REFUSALS.has(response.status) && asking.authorization === undefined) {
         tally.forbidden.push(`${method} ${shown(path)}`);
       }
       return response;
@@ -115,11 +119,14 @@ export class RefusedError extends Error {
   readonly status: number;
   readonly codes: readonly number[];
 
-  constructor(message: string, status: number, codes: readonly number[]) {
-    super(message);
+  constructor(
+    message: string,
+    options: ErrorOptions & { readonly status: number; readonly codes: readonly number[] },
+  ) {
+    super(message, options);
     this.name = 'RefusedError';
-    this.status = status;
-    this.codes = codes;
+    this.status = options.status;
+    this.codes = options.codes;
   }
 }
 
@@ -134,7 +141,7 @@ function codesOf(errors: unknown): number[] {
   return Array.isArray(errors)
     ? errors.flatMap((error: unknown) => {
         const code =
-          typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
+          typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
         return typeof code === 'number' ? [code] : [];
       })
     : [];
@@ -154,8 +161,7 @@ async function envelopeOf(ask: Ask, method: string, path: string, asking?: Askin
     const said = codes.length === 0 ? '' : ` (${codes.join(', ')})`;
     throw new RefusedError(
       `Cloudflare answered ${method} ${shown(path)} with ${String(response.status)}${said}`,
-      response.status,
-      codes,
+      { status: response.status, codes },
     );
   }
   return envelope;
@@ -212,7 +218,10 @@ export async function everyBucket(ask: Ask, account: string): Promise<{ readonly
   const buckets: { readonly name: string }[] = [];
   let cursor: string | undefined;
   do {
-    const query = new URLSearchParams({ per_page: String(PER_PAGE), ...(cursor && { cursor }) });
+    const query = new URLSearchParams({
+      per_page: String(PER_PAGE),
+      ...(cursor !== undefined && { cursor }),
+    });
     const envelope = await envelopeOf(ask, 'GET', `${account}/r2/buckets`, { query });
     const { buckets: found = [] } = envelope.result as {
       readonly buckets?: { readonly name: string }[];

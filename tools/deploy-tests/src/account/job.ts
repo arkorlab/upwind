@@ -21,8 +21,9 @@ import { errorText } from './teardown.ts';
  *   node src/account/job.ts cleanup     delete what this run left; fail where something stays
  *   node src/account/job.ts relay       ask Cloudflare for what a shard's CLIs may, until SIGTERM
  *
- * The settings are in the environment (`settings.ts`), or in the JSON file `--config` names. No
- * application's code runs in the jobs of the first three, or as the user of the fourth.
+ * The settings are in the environment (`settings.ts`), or in the JSON file `--config` names, or the
+ * credential `--credential` does. No application's code runs in the jobs of the first three, or as
+ * the user of the fourth (`scripts/account-job.sh`).
  */
 
 const USAGE = 'usage: node src/account/job.ts <preflight|sweep|cleanup|relay>';
@@ -39,6 +40,8 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     config: { type: 'string' },
+    /** The same file as a credential systemd gave this service: its name below their directory. */
+    credential: { type: 'string' },
     /** The relay's: where it leaves its port and, at its end, its report. */
     state: { type: 'string' },
     port: { type: 'string', default: '0' },
@@ -53,14 +56,18 @@ function say(line: string): void {
 }
 
 function given(): Readonly<Record<string, unknown>> {
-  return values.config === undefined
+  const file =
+    values.credential === undefined
+      ? values.config
+      : path.join(process.env['CREDENTIALS_DIRECTORY'] ?? '', values.credential);
+  return file === undefined
     ? process.env
-    : (JSON.parse(readFileSync(values.config, 'utf8')) as Readonly<Record<string, unknown>>);
+    : (JSON.parse(readFileSync(file, 'utf8')) as Readonly<Record<string, unknown>>);
 }
 
 async function main(): Promise<void> {
   const [command] = positionals;
-  if (command === undefined || !['preflight', 'sweep', 'cleanup', 'relay'].includes(command)) {
+  if (command === undefined || !['cleanup', 'preflight', 'relay', 'sweep'].includes(command)) {
     throw new Error(USAGE);
   }
   const settings = readSettings(given());
@@ -115,7 +122,8 @@ async function main(): Promise<void> {
       relay.server.close();
     };
     process.once('SIGTERM', () => {
-      void stop();
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- the process ends with it.
+      stop();
     });
     return;
   }

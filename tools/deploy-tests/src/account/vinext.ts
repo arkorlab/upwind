@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
-import { type Adapter, type Deployment, markerPath } from './adapter.ts';
+import { type Adapter, type Deployed, type Deployment, markerPath } from './adapter.ts';
 import {
   depend,
   dependencyOf,
@@ -37,8 +37,8 @@ const TYPESCRIPT_CONFIG = /^(?:(?:next|postcss|tailwind|vite)\.config|\.postcssr
 const OUTPUT = path.join('.cloudflare', 'output', 'v1', 'workers', 'default');
 
 /** Whether an application asks for a Sass older than Vite takes. */
-function oldSass(spec: string | undefined): boolean {
-  const [, major, minor] = /^[\s<=>^~]*(\d+)\.(\d+)/u.exec(spec ?? '') ?? [];
+function oldSass(spec = ''): boolean {
+  const [, major, minor] = /^[\s<=>^~]*(\d+)\.(\d+)/u.exec(spec) ?? [];
   return (
     major !== undefined &&
     (Number(major) < 1 || (Number(major) === 1 && Number(minor) < SASS_MINOR))
@@ -53,8 +53,9 @@ export function vinextManifest(manifest: Manifest, files: readonly string[]): Ma
     delete changed.packageManager;
   }
   const appRouter = files.includes('app') || files.includes('src/app');
-  for (const [name, version] of Object.entries(pinned('vinext'))) {
-    if (!APP_ROUTER_ONLY.has(name) || appRouter) {
+  const packages = Object.entries(pinned('vinext'));
+  for (const [name, version] of packages) {
+    if (appRouter || !APP_ROUTER_ONLY.has(name)) {
       depend(changed, name, version);
     }
   }
@@ -63,7 +64,10 @@ export function vinextManifest(manifest: Manifest, files: readonly string[]): Ma
       depend(changed, name, SASS);
     }
   }
-  if (files.some((file) => TYPESCRIPT_CONFIG.test(file)) && !dependencyOf(changed, 'jiti')) {
+  if (
+    files.some((file) => TYPESCRIPT_CONFIG.test(file)) &&
+    dependencyOf(changed, 'jiti') === undefined
+  ) {
     depend(changed, 'jiti', JITI);
   }
   return changed;
@@ -138,7 +142,7 @@ export function namedOutput(
   };
 }
 
-async function deploy(deployment: Deployment) {
+async function deploy(deployment: Deployment): Promise<Deployed> {
   const { appDir, name, relay, deadline } = deployment;
   const file = path.join(appDir, OUTPUT, 'worker.config.json');
   const config = JSON.parse(readFileSync(file, 'utf8')) as Readonly<Record<string, unknown>>;

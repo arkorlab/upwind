@@ -12,8 +12,9 @@ import { NO_TOKEN, relayUrl } from './client.ts';
 
 const CLOUDFLARE = 'https://api.cloudflare.com/client/v4/';
 const RELAY = new URL('/client/v4/', relayUrl()).href;
-const direct = globalThis.fetch;
+const direct = fetch;
 
+// eslint-disable-next-line unicorn/no-global-object-property-assignment -- what this is loaded for.
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
   if (!url.startsWith(CLOUDFLARE)) {
