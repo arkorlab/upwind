@@ -515,6 +515,10 @@ export async function lookAtScope(look: ScopeLook, scopeId: string): Promise<voi
  * found it, and at least where a recent response confirmed it (`SCOPE_REVISION_HEADER`). A response
  * confirms no complete tag view: never advance `memory.scopes`, which `takeIn` uses to decide
  * whether an authority answer brings new invalidations.
+ *
+ * A window a response confirmed is told only beside what the authority said. By itself it would keep
+ * the Function from asking its host where the scope stands (`scopeOf`, in the runtime), for as long
+ * as a response's revision is told, and hide an invalidation made since, an at-once one among them.
  */
 export function withScopeRevision(
   runtime: EdgeRuntime,
@@ -522,16 +526,19 @@ export function withScopeRevision(
   request: Request,
 ): Request {
   const known = runtime.memory.scopes.get(scopeId);
-  const response = runtime.memory.invalidations.responseRevisionOf(scopeId);
+  const { invalidations } = runtime.memory;
+  const response = invalidations.responseRevisionOf(scopeId);
   if (known === undefined && response === undefined) {
     return request;
   }
+  const window = known === undefined ? undefined : invalidations.windowRevisionOf(scopeId);
+  const confirmed = [response, window].filter((each) => each !== undefined);
   const scope = {
-    revision: Math.max(known?.revision ?? 0, response?.revision ?? 0),
+    revision: Math.max(known?.revision ?? 0, ...confirmed.map(({ revision }) => revision)),
     invalidatedAt:
-      response === undefined
+      confirmed.length === 0
         ? (known?.invalidatedAt ?? null)
-        : Math.max(known?.invalidatedAt ?? 0, response.observedAt),
+        : Math.max(known?.invalidatedAt ?? 0, ...confirmed.map(({ observedAt }) => observedAt)),
   };
   const headers = new Headers(request.headers);
   headers.set(SCOPE_REVISION_HEADER, scopeRevisionValue(scope));

@@ -141,7 +141,7 @@ describe('response invalidation revisions', () => {
    * an at-once invalidation: handed a request by an isolate that says nothing of it, a Function
    * whose view of the tags is from before serves what the window reached as fresh.
    */
-  it('acknowledges the revision of a windowed response as an at-once one’s', () => {
+  it('acknowledges the revision of a windowed response apart from an at-once one’s', () => {
     let now = T0;
     const memory = new InvalidationMemory(() => now);
     memory.takeWindowedResponse('scope', ['products'], 9);
@@ -152,11 +152,17 @@ describe('response invalidation revisions', () => {
     // More tags than its header carries: none is bound, and the revision is acknowledged all the same.
     memory.takeWindowedResponse('scope', undefined, 8);
 
-    expect(memory.responseRevisionOf('scope')).toStrictEqual({ revision: 9, observedAt: T0 });
+    expect(memory.windowRevisionOf('scope')).toStrictEqual({ revision: 9, observedAt: T0 });
+    expect(memory.responseRevisionOf('scope')).toStrictEqual({ revision: 7, observedAt: now });
 
     memory.takeWindowedResponse('scope', undefined, 10);
 
-    expect(memory.responseRevisionOf('scope')).toStrictEqual({ revision: 10, observedAt: now });
+    expect(memory.windowRevisionOf('scope')).toStrictEqual({ revision: 10, observedAt: now });
+    expect(memory.responseRevisionOf('scope')?.revision).toBe(7);
+
+    now += 10 * MINUTE + 1;
+
+    expect(memory.windowRevisionOf('scope')).toBeUndefined();
     expect(memory.of('scope')?.stale).toStrictEqual(new Map([['products', 9]]));
   });
 
@@ -183,7 +189,7 @@ describe('response invalidation revisions', () => {
         every: undefined,
         stale: new Map(),
       });
-      expect(memory.invalidations.responseRevisionOf('scope')).toBeUndefined();
+      expect(memory.invalidations.windowRevisionOf('scope')).toBeUndefined();
     },
   );
 
@@ -192,7 +198,7 @@ describe('response invalidation revisions', () => {
 
     takeWindowedInvalidation(memory, 'scope', { value: 'products', bound: '0' });
 
-    expect(memory.invalidations.responseRevisionOf('scope')).toBeUndefined();
+    expect(memory.invalidations.windowRevisionOf('scope')).toBeUndefined();
     expect(memory.invalidations.of('scope')?.tags.size).toBe(0);
   });
 });

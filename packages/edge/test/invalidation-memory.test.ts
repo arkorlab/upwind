@@ -336,7 +336,7 @@ describe('a window a response told of, moved to a scope that lists as many tags 
       stale: new Map(listed.map((tag) => [tag, 3])),
     });
     // What the response confirmed is still what the next Function has to catch up to.
-    expect(memory.responseRevisionOf('actual')?.revision).toBe(9);
+    expect(memory.windowRevisionOf('actual')?.revision).toBe(9);
   });
 
   it.each([
@@ -368,6 +368,20 @@ describe('a window a response told of, moved to a scope that lists as many tags 
 
     expect(memory.of('actual')?.every).toBeUndefined();
     expect(memory.of('actual')?.stale.get('tag-0')).toBe(9);
+  });
+
+  it('is let go of rather than folded once at-once tags take the scope past what it lists', () => {
+    const memory = memoryAt({ now: NOW });
+    memory.takeWindowedResponse('actual', ['posts', 'feed'], 9);
+
+    memory.takeEach('actual', {
+      atOnce: listed.slice(0, 63).map((tag) => ({ tag, revision: 3 })),
+      windowed: [],
+    });
+
+    expect(memory.of('actual')?.every).toBeUndefined();
+    expect(memory.of('actual')?.tags.size).toBe(63);
+    expect(memory.of('actual')?.stale).toStrictEqual(new Map());
   });
 
   it('does not keep an at-once invalidation moved with it from being folded', () => {
@@ -439,6 +453,38 @@ describe('an isolate short of room for the invalidations it was told of', () => 
 
     expect(memory.of('dpl_b')).toStrictEqual({ tags: new Map(), every: 5, stale: new Map() });
     expect(memory.of('dpl_a')?.tags).toStrictEqual(new Map([['posts', 6]]));
+  });
+
+  it('lets go of the windows only a response told of before it folds any scope', () => {
+    // Room for three scopes that list a tag, and one that lists none.
+    const memory = memoryAt({ now: NOW }, 3 * POSTS_BYTES + FOLDED_BYTES);
+    memory.take('dpl_a', ['posts'], 4);
+    memory.takeWindowedResponse('dpl_b', ['posts'], 0);
+    memory.take('dpl_c', ['posts'], 6);
+
+    memory.take('dpl_d', ['posts'], 7);
+
+    // The older scope still lists what was invalidated at once, and the window condemns nothing.
+    expect(memory.of('dpl_a')?.tags).toStrictEqual(new Map([['posts', 4]]));
+    expect(memory.of('dpl_b')).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map(),
+    });
+    expect(memory.move('dpl_b', 'actual')).toBe('unbounded');
+  });
+
+  it('folds a window the authority told of, as it did before a response told any', () => {
+    const memory = memoryAt({ now: NOW }, 2 * POSTS_BYTES + FOLDED_BYTES);
+    // Told by a response first and by the authority since, which makes it the authority's.
+    memory.takeWindowedResponse('dpl_a', ['posts'], 0);
+    memory.takeEach('dpl_a', { atOnce: [], windowed: [{ tag: 'posts', revision: 4 }] });
+    memory.take('dpl_b', ['posts'], 5);
+
+    memory.take('dpl_c', ['posts'], 6);
+
+    expect(memory.of('dpl_a')).toStrictEqual({ tags: new Map(), every: 4, stale: new Map() });
+    expect(memory.of('dpl_b')?.tags).toStrictEqual(new Map([['posts', 5]]));
   });
 
   /** So that what told the isolate of it is taken in again: nothing past its keeping or folded. */

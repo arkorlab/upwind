@@ -1172,19 +1172,30 @@ describe('what a response says its request invalidated with a window', () => {
     expect(condemnationOf(runtime.memory, recordOf(scopeId, 'tag-199', 5))).toBeUndefined();
   });
 
-  it('tells the Functions where the scope stands, without taking it for the authority’s view', async () => {
+  it('tells the Functions of its revision beside the authority’s, and never takes it for that', async () => {
     const scopeId = scopeOfItsOwn();
     const runtime = runtimeOf();
     takeWindowedInvalidation(runtime.memory, scopeId, { value: 'feed', bound: '7' });
-    const receipt = runtime.memory.invalidations.responseRevisionOf(scopeId);
+    const receipt = runtime.memory.invalidations.windowRevisionOf(scopeId);
 
+    // By itself it is not told: a Function told a revision does not ask its host, which may know of
+    // an invalidation since, and an at-once one among them.
+    const request = new Request('https://app.test/');
+
+    expect(receipt?.revision).toBe(7);
+    expect(withScopeRevision(runtime, scopeId, request)).toBe(request);
+
+    // Beside what the authority said, the later of the two is, as of when it was heard of.
+    const checkedAt = Date.now();
+    runtime.memory.scopes.set(scopeId, { revision: 5, invalidatedAt: null, checkedAt });
     const told = withScopeRevision(runtime, scopeId, new Request('https://app.test/'));
 
     expect(parseScopeRevision(told.headers.get(SCOPE_REVISION_HEADER))).toStrictEqual({
       revision: 7,
       invalidatedAt: receipt?.observedAt,
     });
-    expect(runtime.memory.scopes.get(scopeId)).toBeUndefined();
+
+    runtime.memory.scopes.delete(scopeId);
 
     // The authority's answer at that revision is taken in whole all the same: what else it says
     // moved, which the response of one request did not.
@@ -1204,7 +1215,7 @@ describe('what a response says its request invalidated with a window', () => {
 
     expect(runtime.memory.invalidations.of(scopeId)?.tags.get('products')).toBe(6);
     expect(runtime.memory.invalidations.of(scopeId)?.stale.get('feed')).toBe(7);
-    expect(runtime.memory.invalidations.responseRevisionOf(scopeId)).toStrictEqual(receipt);
+    expect(runtime.memory.invalidations.windowRevisionOf(scopeId)).toStrictEqual(receipt);
     expect(runtime.memory.scopes.get(scopeId)?.revision).toBe(7);
   });
 

@@ -6,6 +6,10 @@
  * been told were invalidated with a window (`ScopeInvalidations.stale`): a record from before one is
  * the Function's to serve stale, and is not condemned while its tags are still listed.
  *
+ * What a response told of a window is kept apart from what the authority told (`Kept.windows`), and
+ * is the first thing let go of for want of room: folded, it would condemn what it only leaves stale,
+ * and the authority, whose answers it stands in for until they come, tells of the window itself.
+ *
  * Kept an hour from a scope's latest invalidation, for as long as anything may still answer with a
  * record from before it: KV, until the record that replaced it has reached every data center
  * (`KV_ANSWER_HELD_MS` and its propagation), and a data center's copy, which answers for no longer
@@ -86,13 +90,23 @@ interface Kept {
   readonly unbounded: boolean;
   /** A response's acknowledged revision, separate from the authority's complete tag view. */
   readonly responseRevision: ResponseRevision | undefined;
+  /** The windows only a response told of, by tag, as `ScopeInvalidations.stale` has the others. */
+  readonly windows: ReadonlyMap<string, number>;
+  /** The revision a response acknowledged a window at, as `responseRevision` has an at-once one's. */
+  readonly windowRevision: ResponseRevision | undefined;
 }
+
+type Sized = Pick<Kept, 'invalidations' | 'responseRevision' | 'windowRevision' | 'windows'>;
 
 interface KeepOptions {
   readonly at?: number | undefined;
   readonly unbounded?: boolean | undefined;
   readonly responseRevision?: ResponseRevision | undefined;
+  readonly windows?: ReadonlyMap<string, number> | undefined;
+  readonly windowRevision?: ResponseRevision | undefined;
 }
+
+const NO_WINDOWS: ReadonlyMap<string, number> = new Map();
 
 /** What the tags of a bound charge, besides their scope's own. */
 function tagBytes(tags: Iterable<string>): number {
@@ -103,13 +117,30 @@ function tagBytes(tags: Iterable<string>): number {
   return bytes;
 }
 
-function bytesOf(invalidations: ScopeInvalidations, responseRevision?: ResponseRevision): number {
+function bytesOf({ invalidations, responseRevision, windowRevision, windows }: Sized): number {
   return (
     SCOPE_BYTES +
     tagBytes(invalidations.tags.keys()) +
     tagBytes(invalidations.stale.keys()) +
-    (responseRevision === undefined ? 0 : RESPONSE_REVISION_BYTES)
+    tagBytes(windows.keys()) +
+    (responseRevision === undefined ? 0 : RESPONSE_REVISION_BYTES) +
+    (windowRevision === undefined ? 0 : RESPONSE_REVISION_BYTES)
   );
+}
+
+/** What the authority told with the windows a response told of beside its own. */
+function withWindows(
+  invalidations: ScopeInvalidations,
+  windows: ReadonlyMap<string, number>,
+): ScopeInvalidations {
+  if (windows.size === 0) return invalidations;
+  return { ...invalidations, stale: boundEach(invalidations.stale, entriesOf(windows)) };
+}
+
+/** Whether a scope may list them all: past that its tags are folded into its floor. */
+function fits(invalidations: ScopeInvalidations, windows: ReadonlyMap<string, number>): boolean {
+  const { tags, stale } = withWindows(invalidations, windows);
+  return tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
 }
 
 /** Keep a revision and its first observation together, including across a scope transfer. */
@@ -212,8 +243,8 @@ export class InvalidationMemory {
   }
 
   /**
-   * Make room: forget what is past its keeping; then fold the scopes that still list tags, oldest
-   * first; and only then forget the oldest.
+   * Make room: forget what is past its keeping; then let go of the windows only a response told of;
+   * then fold the scopes that still list tags; and only then forget any. Each oldest first.
    */
   #fit(): void {
     const now = this.#now();
@@ -227,10 +258,15 @@ export class InvalidationMemory {
       if (this.#bytes <= this.#maxBytes) {
         return;
       }
-      const smaller = folded(kept.invalidations);
-      const bytes = bytesOf(smaller, kept.responseRevision);
-      this.#bytes += bytes - kept.bytes;
-      this.#scopes.set(scopeId, { ...kept, invalidations: smaller, bytes });
+      if (kept.windows.size > 0) {
+        this.#shrink(scopeId, { ...kept, windows: NO_WINDOWS, unbounded: true });
+      }
+    }
+    for (const [scopeId, kept] of this.#scopes) {
+      if (this.#bytes <= this.#maxBytes) {
+        return;
+      }
+      this.#shrink(scopeId, { ...kept, invalidations: folded(kept.invalidations) });
     }
     for (const scopeId of this.#scopes.keys()) {
       if (this.#bytes <= this.#maxBytes) {
@@ -239,6 +275,13 @@ export class InvalidationMemory {
       this.#drop(scopeId);
       this.#forgotten?.(scopeId);
     }
+  }
+
+  /** Keep `smaller` where the scope is, at the same age. */
+  #shrink(scopeId: string, smaller: Kept): void {
+    const bytes = bytesOf(smaller);
+    this.#bytes += bytes - (this.#scopes.get(scopeId)?.bytes ?? 0);
+    this.#scopes.set(scopeId, { ...smaller, bytes });
   }
 
   #kept(scopeId: string): Kept | undefined {
@@ -260,7 +303,10 @@ export class InvalidationMemory {
     );
   }
 
-  /** Keep `after` as the scope's, folded past the bound, and make room for it. */
+  /**
+   * Keep `after` as the scope's, and make room for it. Past what a scope lists, the windows only a
+   * response told of are let go of, and the rest folded only where it is past that by itself.
+   */
   #keep(
     scopeId: string,
     after: ScopeInvalidations,
@@ -268,20 +314,25 @@ export class InvalidationMemory {
       at,
       unbounded = false,
       responseRevision = this.#kept(scopeId)?.responseRevision,
+      windows = this.#kept(scopeId)?.windows ?? NO_WINDOWS,
+      windowRevision = this.#kept(scopeId)?.windowRevision,
     }: KeepOptions = {},
   ): void {
+    // One the authority has told of since, at that revision or past it, is no longer the response's.
+    const only = new Map(
+      [...windows].filter(([tag, revision]) => revision > (after.stale.get(tag) ?? -1)),
+    );
+    const listed = fits(after, only);
     const kept: Kept = {
-      invalidations:
-        after.tags.size + after.stale.size > MAX_TAGS_PER_SCOPE ? folded(after) : after,
+      invalidations: fits(after, NO_WINDOWS) ? after : folded(after),
       bytes: 0,
       at: at ?? this.#now(),
-      unbounded: unbounded || this.#kept(scopeId)?.unbounded === true,
+      unbounded: unbounded || (!listed && only.size > 0) || this.#kept(scopeId)?.unbounded === true,
       responseRevision,
+      windows: listed ? only : NO_WINDOWS,
+      windowRevision,
     };
-    const sized: Kept = {
-      ...kept,
-      bytes: bytesOf(kept.invalidations, kept.responseRevision),
-    };
+    const sized: Kept = { ...kept, bytes: bytesOf(kept) };
     this.#drop(scopeId);
     if (at === undefined) {
       this.#scopes.set(scopeId, sized);
@@ -297,9 +348,16 @@ export class InvalidationMemory {
     this.#fit();
   }
 
-  /** What the scope's at-once invalidations condemn, while they are kept. */
+  #recent(response: ResponseRevision | undefined): ResponseRevision | undefined {
+    return response !== undefined && this.#now() - response.observedAt <= RESPONSE_REVISION_MS
+      ? response
+      : undefined;
+  }
+
+  /** What the scope's invalidations condemn or leave stale, while they are kept. */
   of(scopeId: string): ScopeInvalidations | undefined {
-    return this.#kept(scopeId)?.invalidations;
+    const kept = this.#kept(scopeId);
+    return kept === undefined ? undefined : withWindows(kept.invalidations, kept.windows);
   }
 
   /**
@@ -308,10 +366,16 @@ export class InvalidationMemory {
    * catch-up window, send no hint: it would suppress the Function's own nearby revision lookup.
    */
   responseRevisionOf(scopeId: string): ResponseRevision | undefined {
-    const response = this.#kept(scopeId)?.responseRevision;
-    return response !== undefined && this.#now() - response.observedAt <= RESPONSE_REVISION_MS
-      ? response
-      : undefined;
+    return this.#recent(this.#kept(scopeId)?.responseRevision);
+  }
+
+  /**
+   * The same of a window a response told of. Kept apart because it is worth less where nothing else
+   * says where the scope stands: a Function told nothing asks its host, which may know of a later
+   * invalidation than the window, and an at-once one among them (`withScopeRevision`).
+   */
+  windowRevisionOf(scopeId: string): ResponseRevision | undefined {
+    return this.#recent(this.#kept(scopeId)?.windowRevision);
   }
 
   /**
@@ -329,20 +393,22 @@ export class InvalidationMemory {
     const destination = this.#kept(to);
     const into = this.#before(to);
     const every = source.invalidations.every;
-    const tags = boundEach(into.tags, entriesOf(source.invalidations.tags));
-    const stale = boundEach(into.stale, entriesOf(source.invalidations.stale));
-    const listed = tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
-    const unbounded = source.unbounded || (!listed && source.invalidations.stale.size > 0);
     const after: ScopeInvalidations = {
-      tags,
-      stale: listed ? stale : into.stale,
+      tags: boundEach(into.tags, entriesOf(source.invalidations.tags)),
+      stale: boundEach(into.stale, entriesOf(source.invalidations.stale)),
       every: every === undefined ? into.every : latest(every, into.every),
     };
+    const own = destination?.windows ?? NO_WINDOWS;
+    const both = boundEach(own, entriesOf(source.windows));
+    const listed = fits(after, both);
+    const unbounded = source.unbounded || (!listed && source.windows.size > 0);
     this.#drop(from);
     this.#keep(to, after, {
       at: Math.max(source.at, destination?.at ?? source.at),
       unbounded,
       responseRevision: laterResponse(destination?.responseRevision, source.responseRevision),
+      windows: listed ? both : own,
+      windowRevision: laterResponse(destination?.windowRevision, source.windowRevision),
     });
     return unbounded ? 'unbounded' : 'bounded';
   }
@@ -390,8 +456,8 @@ export class InvalidationMemory {
   /**
    * What a Function's response confirms the authority recorded with a window: each of `tags` bound
    * as a window the authority tells of is (`takeEach`) — a record from before `revision` stale, and
-   * not condemned — and the revision acknowledged as an at-once response's is (`takeResponse`),
-   * for the Functions the requests after it are handed to.
+   * not condemned — and the revision acknowledged for the Functions the requests after it are handed
+   * to (`windowRevisionOf`).
    *
    * None is bound where the response could not name the tags or the revision (`undefined`), nor
    * where they would take the scope past what it lists (`MAX_TAGS_PER_SCOPE`). They would stand as
@@ -406,19 +472,21 @@ export class InvalidationMemory {
     revision: number | undefined,
   ): void {
     const before = this.#before(scopeId);
+    const kept = this.#kept(scopeId);
     const response =
       revision === undefined || revision === 0 ? undefined : { revision, observedAt: this.#now() };
-    const stale =
+    const windows =
       tags === undefined || revision === undefined
         ? undefined
         : boundEach(
-            before.stale,
+            kept?.windows ?? NO_WINDOWS,
             tags.map((tag) => ({ tag, revision })),
           );
-    const listed = stale !== undefined && before.tags.size + stale.size <= MAX_TAGS_PER_SCOPE;
-    this.#keep(scopeId, listed ? { tags: before.tags, every: before.every, stale } : before, {
+    const listed = windows !== undefined && fits(before, windows);
+    this.#keep(scopeId, before, {
       unbounded: !listed,
-      responseRevision: laterResponse(this.#kept(scopeId)?.responseRevision, response),
+      ...(listed && { windows }),
+      windowRevision: laterResponse(kept?.windowRevision, response),
     });
   }
 
