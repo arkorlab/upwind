@@ -105,6 +105,16 @@ export interface Patch {
 }
 
 /**
+ * Whether `patch` names `file`, a path as the platform writes it. A target is written with `/`
+ * separators whatever the platform's (`Patch.target`), so the path is read with them: on Windows a
+ * `\` in a path is a separator, never part of a name. Everything that asks whether a patch is for
+ * a file asks here, so that no caller has to remember the separators.
+ */
+export function targets(patch: Pick<Patch, 'target'>, file: string): boolean {
+  return patch.target.test(file.replaceAll('\\', '/'));
+}
+
+/**
  * How many times `pattern` is in `contents`; a regular expression has to be global to be counted.
  * A global pattern carries a `lastIndex` from whatever looked at it last — a patch is applied to
  * every file that claims it — so the count always starts from the top.
