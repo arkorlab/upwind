@@ -85,8 +85,8 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
     'Worker はビルドしません。`.next/server` は Node.js 上の `next start` が読み込むもので、参考として載せています。',
   '.next/server (Node.js server output, not a Worker)':
     '.next/server（Node.js サーバーの出力。Worker ではありません）',
-  'Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package the first time a project is deployed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.':
-    'Worker：`.arkor/bundle.json` にある全 Function の全モジュールに、プロジェクトの初回デプロイ時に `upwind deploy` が自身のパッケージからアップロードする 5 つの Worker を加えたものです（この 5 つはどのアプリでも同じで、計測したビルドの出力ではありません）。アセット：バンドルが指す静的ファイル、プリレンダーの本体、postponed state のすべてを、重複なく 1 つずつ数えたものです。デプロイ時にプロジェクトのバケットへ置かれます。',
+  'Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.':
+    'Worker：`.arkor/bundle.json` にある全 Function の全モジュールに、`upwind deploy` が自身のパッケージからアップロードする 5 つの Worker を加えたものです（edge と agent はデプロイのたびに、ほかの 3 つは内容が変わったときにアップロードされます。5 つともどのアプリでも同じで、計測したビルドの出力ではありません）。アセット：バンドルが指す静的ファイル、プリレンダーの本体、postponed state のすべてを、重複なく 1 つずつ数えたものです。デプロイ時にプロジェクトのバケットへ置かれます。',
   'This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed.':
     'これは `upwind build` が書き出すバンドルで、`upwind preview` が配信するものです。`upwind deploy` が実行するビルドは、さらにデプロイ ID を設定し、プリフェッチ用のセグメントを Function から除くため、Function がわずかに小さくなります。そちらは計量していません。',
   'app Function (built by this build)': 'app Function（このビルドの出力）',

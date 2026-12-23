@@ -1561,7 +1561,7 @@
       ],
       "reference": [],
       "notes": [
-        "Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package the first time a project is deployed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.",
+        "Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.",
         "This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed."
       ]
     },
@@ -1874,7 +1874,7 @@
       ],
       "reference": [],
       "notes": [
-        "Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package the first time a project is deployed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.",
+        "Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.",
         "This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed."
       ]
     },

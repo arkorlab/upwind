@@ -218,8 +218,9 @@ both groups.
 | `vinext`   | Every module under `.cloudflare/output/v1/workers/default/bundle`                                                                                  | `.cloudflare/output/v1/workers/default/assets`                                    |
 
 Upwind's deployment is several Workers where the others' is one, and the shared ones are the same
-for every application and uploaded once per project rather than once per build. They are counted
-all the same, and `summary.md` gives both parts.
+for every application and come out of no build that is timed. A deploy uploads two of them, the edge
+and the agent, each time, and the other three only where they changed. They are counted all the
+same, and `summary.md` gives both parts.
 
 ## What the tools reach for
 

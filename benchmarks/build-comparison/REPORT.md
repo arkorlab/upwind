@@ -49,8 +49,8 @@ MiB for vinext, 1265 MiB for OpenNext and 1259 MiB for Upwind 0.7.0, 1033 MiB wi
 
 **What would be uploaded.** For the first fixture: vinext 3.28 MiB of Worker modules, OpenNext 6.28
 MiB, and Upwind 6.83 MiB, or 5.65 MiB with #801. Upwind's is two things added together: the
-application's own Function and five Workers from the `upwind` package that are uploaded once per
-project.
+application's own Function and five Workers that ship in the `upwind` package, the same for every
+application.
 
 ## Does each build work?
 
@@ -73,7 +73,7 @@ The checks are defined in the [README](README.md#what-counts-as-working). Both r
 ¹ Only with `experimental.maxPostponedStateSize: '25mb'` in `next.config.mjs`, which is not part of
 OpenNext's documented setup. Without it Next.js asks `node:zlib` to inflate the page's resume data
 with a 500 MiB limit, `workerd` refuses any above 128 MiB, and the dynamic parts never reach the
-document. That was seen in an earlier run, installed with npm, and not tried again here.
+document: built that way beside these runs, it failed all four.
 
 - **OpenNext** never replaced the prerendered shell after its tag was revalidated: it was still the
   old one after 20 s of requests. Its build prints that Cache Components are not fully supported on
@@ -123,7 +123,8 @@ What these tables support:
    0.9 s), under every target that runs it.
 2. **In the published releases that saving is most of what a rebuild gains.** Upwind 0.7.0's adapter
    and OpenNext's do about as much work with one file changed as from nothing.
-3. **vinext's rebuild is four to five times Next.js's.** It keeps no compile cache between builds.
+3. **vinext's rebuild is four to five times Next.js's.** It is about a fifth shorter than its own
+   clean build, where Next.js's is about three fifths shorter.
 4. **#801 takes most of Upwind's adapter work away on `core`,** where 0.7.0 parsed nearly every
    module to learn that `sharp` is never loaded: Next.js lists that package, with its native binary,
    in the trace of any route that uses `next/og`. It takes about half away on `cache-components`,
@@ -156,9 +157,10 @@ Fixture `core`. Files are gzipped one at a time and summed.
 | Upwind #801  | 5.65 MiB (4.21 MiB own) | 3.88 MiB            | 1.72 MiB | 2.05 MiB `app.cjs`    | 596 KiB       |
 
 "Own" is the application's Function, which the timed build makes. The rest is five Workers that ship
-in the `upwind` package and are uploaded once per project: 2.62 MiB in 0.7.0 and 1.44 MiB with #801,
-which minifies them. They are counted because a deployment does not serve without them, and because
-OpenNext's and vinext's one Worker contains their routing and caching.
+in the `upwind` package: 2.62 MiB in 0.7.0 and 1.44 MiB with #801, which minifies them. A deploy
+uploads the edge and the agent each time, and the other three only where they changed. They are
+counted because a deployment does not serve without them, and because OpenNext's and vinext's one
+Worker contains their routing and caching.
 
 ## Revalidating a prerendered shell
 

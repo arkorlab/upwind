@@ -204,7 +204,7 @@ How the framework build and the adapter work were told apart:
 
 - **Next.js** — Builds no Worker. `.next/server` is what `next start` loads on Node.js and is listed for reference only.
 - **Next.js** — .next/server (Node.js server output, not a Worker): 4.34 MiB in 144 files, 1.13 MiB gzipped.
-- **Upwind** — Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package the first time a project is deployed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.
+- **Upwind** — Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.
 - **Upwind** — This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed.
 - **Upwind** — app Function (built by this build): 4.21 MiB in 47 modules (JavaScript 2.44 MiB), 1.35 MiB gzipped.
 - **Upwind** — shared Workers shipped in the `upwind` package (edge, cache, cache-read, prefetch, agent): 1.44 MiB in 5 modules (JavaScript 1.44 MiB), 376.4 KiB gzipped.
@@ -227,7 +227,7 @@ For reference only — these builds failed a functional check above, so what the
 
 - **Next.js** — Builds no Worker. `.next/server` is what `next start` loads on Node.js and is listed for reference only.
 - **Next.js** — .next/server (Node.js server output, not a Worker): 7.39 MiB in 133 files, 1.96 MiB gzipped.
-- **Upwind** — Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package the first time a project is deployed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.
+- **Upwind** — Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.
 - **Upwind** — This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed.
 - **Upwind** — app Function (built by this build): 2.50 MiB in 40 modules (JavaScript 2.41 MiB), 735.0 KiB gzipped.
 - **Upwind** — shared Workers shipped in the `upwind` package (edge, cache, cache-read, prefetch, agent): 1.44 MiB in 5 modules (JavaScript 1.44 MiB), 376.4 KiB gzipped.

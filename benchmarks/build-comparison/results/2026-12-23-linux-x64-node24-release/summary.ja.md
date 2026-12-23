@@ -204,7 +204,7 @@ Next.js の API を実装する Vite プラグインです。`@vinext/cloudflare
 
 - **Next.js** — Worker はビルドしません。`.next/server` は Node.js 上の `next start` が読み込むもので、参考として載せています。
 - **Next.js** — .next/server（Node.js サーバーの出力。Worker ではありません）：4.34 MiB（144 ファイル）、gzip 後 1.13 MiB。
-- **Upwind** — Worker：`.arkor/bundle.json` にある全 Function の全モジュールに、プロジェクトの初回デプロイ時に `upwind deploy` が自身のパッケージからアップロードする 5 つの Worker を加えたものです（この 5 つはどのアプリでも同じで、計測したビルドの出力ではありません）。アセット：バンドルが指す静的ファイル、プリレンダーの本体、postponed state のすべてを、重複なく 1 つずつ数えたものです。デプロイ時にプロジェクトのバケットへ置かれます。
+- **Upwind** — Worker：`.arkor/bundle.json` にある全 Function の全モジュールに、`upwind deploy` が自身のパッケージからアップロードする 5 つの Worker を加えたものです（edge と agent はデプロイのたびに、ほかの 3 つは内容が変わったときにアップロードされます。5 つともどのアプリでも同じで、計測したビルドの出力ではありません）。アセット：バンドルが指す静的ファイル、プリレンダーの本体、postponed state のすべてを、重複なく 1 つずつ数えたものです。デプロイ時にプロジェクトのバケットへ置かれます。
 - **Upwind** — これは `upwind build` が書き出すバンドルで、`upwind preview` が配信するものです。`upwind deploy` が実行するビルドは、さらにデプロイ ID を設定し、プリフェッチ用のセグメントを Function から除くため、Function がわずかに小さくなります。そちらは計量していません。
 - **Upwind** — app Function（このビルドの出力）：4.21 MiB（47 モジュール、うち JavaScript 2.44 MiB）、gzip 後 1.35 MiB。
 - **Upwind** — `upwind` パッケージ同梱の共有 Worker（edge、cache、cache-read、prefetch、agent）：2.62 MiB（5 モジュール、うち JavaScript 2.62 MiB）、gzip 後 743.3 KiB。
@@ -227,7 +227,7 @@ Next.js の API を実装する Vite プラグインです。`@vinext/cloudflare
 
 - **Next.js** — Worker はビルドしません。`.next/server` は Node.js 上の `next start` が読み込むもので、参考として載せています。
 - **Next.js** — .next/server（Node.js サーバーの出力。Worker ではありません）：7.39 MiB（133 ファイル）、gzip 後 1.96 MiB。
-- **Upwind** — Worker：`.arkor/bundle.json` にある全 Function の全モジュールに、プロジェクトの初回デプロイ時に `upwind deploy` が自身のパッケージからアップロードする 5 つの Worker を加えたものです（この 5 つはどのアプリでも同じで、計測したビルドの出力ではありません）。アセット：バンドルが指す静的ファイル、プリレンダーの本体、postponed state のすべてを、重複なく 1 つずつ数えたものです。デプロイ時にプロジェクトのバケットへ置かれます。
+- **Upwind** — Worker：`.arkor/bundle.json` にある全 Function の全モジュールに、`upwind deploy` が自身のパッケージからアップロードする 5 つの Worker を加えたものです（edge と agent はデプロイのたびに、ほかの 3 つは内容が変わったときにアップロードされます。5 つともどのアプリでも同じで、計測したビルドの出力ではありません）。アセット：バンドルが指す静的ファイル、プリレンダーの本体、postponed state のすべてを、重複なく 1 つずつ数えたものです。デプロイ時にプロジェクトのバケットへ置かれます。
 - **Upwind** — これは `upwind build` が書き出すバンドルで、`upwind preview` が配信するものです。`upwind deploy` が実行するビルドは、さらにデプロイ ID を設定し、プリフェッチ用のセグメントを Function から除くため、Function がわずかに小さくなります。そちらは計量していません。
 - **Upwind** — app Function（このビルドの出力）：2.50 MiB（40 モジュール、うち JavaScript 2.41 MiB）、gzip 後 734.8 KiB。
 - **Upwind** — `upwind` パッケージ同梱の共有 Worker（edge、cache、cache-read、prefetch、agent）：2.62 MiB（5 モジュール、うち JavaScript 2.62 MiB）、gzip 後 743.3 KiB。
