@@ -19,7 +19,9 @@ Upwind は Next.js 公式の Adapter API に接続し、いつもの `next build
 
 ## Windows で動きますか？
 
-まだ対応していません。修正を進めています。Upwind 0.6.0 での Windows のビルドが「noncanonical logical path」で失敗するという報告があります（Issue [#686](https://github.com/arkorlab/upwind/issues/686)）。コミュニティーからの修正がプルリクエスト [#687](https://github.com/arkorlab/upwind/pull/687) で提案されています。
+npm のリリースではまだ動きません。Upwind 0.6.0 での Windows のビルドは「noncanonical logical path」で失敗します（Issue [#686](https://github.com/arkorlab/upwind/issues/686)）。
+
+:badge[次のリリース]{tone="next"} `main` では、Windows でこれまでに報告された 3 つの不具合を修正しています。上記の不具合（プルリクエスト [#687](https://github.com/arkorlab/upwind/pull/687)）、Next.js 自身のファイルへの書き換えが Windows のパスに一致せず、Function が「a use of node:vm survived bundling」で拒否される不具合（Issue [#784](https://github.com/arkorlab/upwind/issues/784)）、Next.js が Windows では静的ファイルとプリフェッチ用セグメントの名前を `\` で区切るため、ビルドが `pathname: Invalid string: must start with "/"` で止まる不具合（プルリクエスト [#796](https://github.com/arkorlab/upwind/pull/796)）です。リポジトリーのチェックはまだ Windows でアプリをビルドしていないため、Windows のビルドは macOS や Linux ほど多くのアプリでは試されていません。失敗した場合は [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## Bun で動きますか？
 
