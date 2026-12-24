@@ -343,6 +343,8 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 
 `path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。両方のリクエストに応答があればステータスにかかわらず `0` で、それ以外は `1` で終了します。
 
+:badge[次のリリース]{tone="next"} 応答が 5xx の場合と、ページが最後まで完成しなかった場合も `1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になるからです。`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は本文の長さです。4xx は `0` で終了するため、ページが動作していると判断する前に `outcome` を確認してください。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
+
 ```console nocopy
 upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
 anonymous GET: 200

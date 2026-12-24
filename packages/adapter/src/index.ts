@@ -68,7 +68,7 @@ import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from '.
 import { posixOutputNames } from './output-names.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
-import { readProjectConfig } from './project-config.ts';
+import { type ProjectConfig, readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
@@ -432,6 +432,16 @@ async function onBuildComplete(
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);
+  warnOfCronsNotRead(projectConfig);
+}
+
+/** Cron jobs that ran by `vercel.json` until a file of ours was put beside it, said rather than dropped. */
+function warnOfCronsNotRead({ cronsNotRead = 0, file = '' }: ProjectConfig): void {
+  if (cronsNotRead > 0) {
+    console.warn(
+      `@stayingupwind/adapter: vercel.json declares ${String(cronsNotRead)} cron ${cronsNotRead === 1 ? 'job' : 'jobs'}, and this build has none of them: ${file} is there, so it alone is read, and it names no \`crons\`. Copy them into ${file}, or write \`crons: []\` there if they are not to run.`,
+    );
+  }
 }
 
 /**

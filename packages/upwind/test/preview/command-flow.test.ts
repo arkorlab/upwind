@@ -8,6 +8,7 @@ import {
 import type { CheckResult, LocalStack, StackOptions } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { noteFailedBuild } from '../../src/build/failed.ts';
 import type { CheckResult as PathResult, DeployCheck } from '../../src/deploy/path-checks.ts';
 import { BUNDLE_PATH } from '../../src/deploy/preflight.ts';
 import { ownVersion } from '../../src/manifest.ts';
@@ -236,6 +237,31 @@ describe('a preview around its stack', () => {
     expect(out).toContain(
       'warn: upwind: the build is older than 2 files of the project (next.config.ts, app/page.tsx), and serves them as they were before; build it again with `upwind build`',
     );
+  });
+
+  it('checks no build a later one failed over, and serves it with a warning', async () => {
+    const dir = await project({ file: undefined });
+    await noteFailedBuild(dir);
+    const failed =
+      'the last `upwind build` failed, and .arkor holds the build before it; build it again with `upwind build` once that is fixed';
+
+    await expect(runPreview(checking(dir))).resolves.toBe(1);
+    expect(out).toContain(`error: upwind: ${failed}`);
+    expect(local.started).toStrictEqual([]);
+
+    await expect(
+      runPreview({ ...checking(dir), check: false }, { stopped: Promise.resolve() }),
+    ).resolves.toBe(0);
+    expect(out).toContain(`warn: upwind: ${failed}`);
+  });
+
+  it('says a check that judged nothing says nothing', async () => {
+    local.check = () => Promise.resolve({ checked: 0, failures: [], skipped: [] });
+
+    const dir = await project({ file: undefined });
+
+    await expect(runPreview(checking(dir))).resolves.toBe(0);
+    expect(out.join('\n')).toContain('nothing of the build could be judged');
   });
 
   it('shares explicit local store kinds with a built native Workflow preview', async () => {

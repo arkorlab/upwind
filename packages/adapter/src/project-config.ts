@@ -81,6 +81,12 @@ export interface ProjectConfig {
   /** The file the configuration came from, relative to the project directory; for messages. */
   readonly file: string | undefined;
   readonly crons: readonly CronJob[];
+  /**
+   * How many cron jobs a `vercel.json` beside `file` declares, where `file` says nothing of `crons`:
+   * jobs that ran until `file` was added, and that nothing reads now. `crons: []` in `file` says
+   * they are withdrawn, and leaves none here.
+   */
+  readonly cronsNotRead?: number | undefined;
   readonly rootRewriteHint?: string | undefined;
   readonly documentRewriteHint?: DocumentRewriteHint | undefined;
   readonly documentRewriteHints?: DocumentRewriteHint[] | undefined;
@@ -424,6 +430,17 @@ export async function readProjectConfigFile(
   return { file, value };
 }
 
+/** How many cron jobs the project's `vercel.json` declares; none where it cannot be read. */
+async function vercelCrons(projectDir: string): Promise<number> {
+  try {
+    const text = await readFile(path.join(projectDir, VERCEL_CONFIG), 'utf8');
+    const { crons } = JSON.parse(text) as { readonly crons?: unknown };
+    return Array.isArray(crons) ? crons.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Read the project's configuration, or the empty one when it wrote none.
  *
@@ -452,9 +469,11 @@ export async function readProjectConfig(
   }
   const split = parsed.data.functions?.split;
   const { deploy } = parsed.data;
+  const cronsNotRead = parsed.data.crons === undefined ? await vercelCrons(projectDir) : 0;
   return {
     file,
     crons: parsed.data.crons ?? [],
+    ...(cronsNotRead > 0 && { cronsNotRead }),
     ...rewriteHintsOf(parsed.data),
     ...(split !== undefined && { split }),
     ...(deploy !== undefined && { deploy }),

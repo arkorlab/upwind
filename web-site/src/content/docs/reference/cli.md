@@ -343,6 +343,8 @@ For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own c
 
 `path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array. It exits `0` when both requests are answered, whatever their status, and `1` otherwise.
 
+:badge[Next release]{tone="next"} It also exits `1` when an answer is a 5xx, or a page that did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body. A 4xx exits `0`, so read `outcome` before you call a page working. `warnings` lists what makes the build older than the project.
+
 ```console nocopy
 upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
 anonymous GET: 200

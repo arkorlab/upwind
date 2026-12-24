@@ -22,6 +22,7 @@ import { jsonOutput } from '../output.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
 import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
+import { noteBuildEnd } from './failed.ts';
 
 /**
  * `upwind build` — the project's own `next build`, with the adapter named.
@@ -385,7 +386,9 @@ export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Pro
       next_build_signal: child.signalCode,
     });
     // A build that ended on a signal chose no code of its own, and produced nothing: a failure.
-    return child.exitCode ?? 1;
+    const exitCode = child.exitCode ?? 1;
+    await noteBuildEnd(options.projectDir, exitCode, { adapter, native });
+    return exitCode;
   } finally {
     process.off('SIGINT', onInterrupt);
     process.off('SIGTERM', onTerminate);
