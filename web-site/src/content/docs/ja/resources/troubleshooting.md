@@ -427,7 +427,7 @@ Upwind は `next.config` の隣にある設定ファイルを 1 つ読みます�
 | `@stayingupwind/adapter: upwind.jsonc: <error> at offset <n>; …`      | 指定された文字位置に構文エラーがあります                                                                                                                                                   |
 | `@stayingupwind/adapter: <file>: <path>: <problem>; …`                | 値の型か構造が違います。`crons.0.schedule` のようにパスで該当箇所が示されます                                                                                                              |
 
-未知のキーは無視され、エラーにはなりません。[設定](/docs/reference/configuration)をご覧ください。
+未知のキーは、ファイルのトップレベル、`functions` の直下、`crons` の各項目では無視されます。`functions.split` と `deploy` の中にあるとビルドが失敗し、`upwind.json: deploy: Unrecognized key: "storages"` のように表示されます。[設定](/docs/reference/configuration)をご覧ください。
 
 ### cron ジョブのエラー
 

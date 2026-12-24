@@ -427,7 +427,7 @@ Upwind reads one configuration file beside `next.config`: the first that exists 
 | `@stayingupwind/adapter: upwind.jsonc: <error> at offset <n>; …`      | A syntax error at that character offset                                                                                                                                               |
 | `@stayingupwind/adapter: <file>: <path>: <problem>; …`                | A value has the wrong type or shape. The path names it, such as `crons.0.schedule`                                                                                                    |
 
-Unknown keys are ignored, not refused. See [Configuration](/docs/reference/configuration).
+An unknown key is ignored at the top level of the file, in `functions` and in an entry of `crons`. Inside `functions.split` and `deploy` it fails the build, as in `upwind.json: deploy: Unrecognized key: "storages"`. See [Configuration](/docs/reference/configuration).
 
 ### Cron job errors
 

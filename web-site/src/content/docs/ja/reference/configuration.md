@@ -74,7 +74,7 @@ export default async () => ({
 @stayingupwind/adapter: upwind.json: crons.1: /api/nightly is scheduled twice on "0 3 * * *"
 ```
 
-**以下にないキーは無視されます。** Vercel の設定を含む `vercel.json` が 2 通りの意味で解釈されることはありません。
+トップレベル、`functions` の直下、`crons` の各項目にある**未知のキーは無視されます。** Vercel の設定を含む `vercel.json` が 2 通りの意味で解釈されることはありません。`functions.split` と `deploy` の中にある未知のキーは、ビルドを失敗させます。
 
 ## トップレベルのキー
 

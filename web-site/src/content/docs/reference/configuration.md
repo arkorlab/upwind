@@ -74,7 +74,7 @@ For example:
 @stayingupwind/adapter: upwind.json: crons.1: /api/nightly is scheduled twice on "0 3 * * *"
 ```
 
-**Keys that are not listed below are ignored**, so a `vercel.json` full of Vercel settings is not read twice in two different ways.
+**An unknown key is ignored** at the top level, in `functions` and in an entry of `crons`, so a `vercel.json` full of Vercel settings is not read twice in two different ways. Inside `functions.split` and `deploy`, an unknown key fails the build.
 
 ## Top-level keys
 
