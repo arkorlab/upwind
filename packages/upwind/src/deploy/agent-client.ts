@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { ProjectWriteUncertainError } from './project-lock.ts';
-import { AGENT_CALL_HEADER, AGENT_FAILED_HEADER, AGENT_PATHS } from './workers/protocol.ts';
+import { AGENT_CALL_HEADER, AGENT_HEADER, AGENT_PATHS } from './workers/protocol.ts';
 
 /**
  * The deploy agent, as a deploy calls it: over HTTPS, at its `workers.dev` name, with the key the
@@ -18,15 +18,15 @@ import { AGENT_CALL_HEADER, AGENT_FAILED_HEADER, AGENT_PATHS } from './workers/p
  * Where the deployment has moved on, a 401 means another run has set a key of its own since this
  * one began, and the right thing for this run to do is stop.
  *
- * A 404 is nothing there only to a read. The agent answers no write with one, so a write's is from a
- * place its `workers.dev` name has not reached yet, where nothing was written: it is made again for
- * as long, and fails the call after, since taken for an answer it would leave out what it sent.
+ * The agent marks every answer of its own (`AGENT_HEADER`). A 404 or a 500 without the mark is from a
+ * place its `workers.dev` name has not reached yet: the call is made again for as long, and fails
+ * after. Taken for an answer, the 404 would pass for a write that was made, or for a read of
+ * something that is there and was said not to be. Cloudflare may answer with a 500 as well for an
+ * agent it stopped half way, so one that ends a write leaves its outcome unknown (`project-lock.ts`).
  *
- * Cloudflare answers with a 500 there too, and that is waited out as long. It may answer one as well
- * for an agent it stopped half way, so one that ends a write leaves its outcome unknown
- * (`project-lock.ts`). A 500 the agent answers itself says so (`AGENT_FAILED_HEADER`): a store or the
- * cache failed it, as those made moments before it do until they too are everywhere. That is waited
- * out for less long.
+ * The agent's own 404 is nothing there, to a read; it answers no write with one. Its own 500 says
+ * that a store or the cache failed it, as those made moments before it do until they too are
+ * everywhere. That is waited out for less long.
  */
 
 const MAX_ATTEMPTS = 4;
@@ -46,7 +46,7 @@ const NOT_FOUND = 404;
 
 export interface AgentClient {
   readonly url: URL;
-  /** The answer to a request, made again while it may be; nothing for a read's 404. */
+  /** The answer to a request, made again while it may be; nothing for what a read finds absent. */
   call(
     method: string,
     path: string,
@@ -147,10 +147,11 @@ function awaitedOf(method: string, response: Response): Awaited | undefined {
   if (response.status === UNAUTHORIZED) {
     return 'key';
   }
+  const own = response.headers.has(AGENT_HEADER);
   if (response.status === SERVER_ERROR) {
-    return response.headers.has(AGENT_FAILED_HEADER) ? 'binding' : 'agent';
+    return own ? 'binding' : 'agent';
   }
-  return method !== 'GET' && response.status === NOT_FOUND ? 'agent' : undefined;
+  return response.status === NOT_FOUND && !(own && method === 'GET') ? 'agent' : undefined;
 }
 
 function askedAgain(response: Response | undefined): boolean {

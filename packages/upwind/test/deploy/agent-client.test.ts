@@ -6,11 +6,7 @@ import {
   KEY_POLL_MS,
   KEY_WAIT_MS,
 } from '../../src/deploy/agent-client.ts';
-import {
-  AGENT_CALL_HEADER,
-  AGENT_FAILED_HEADER,
-  AGENT_PATHS,
-} from '../../src/deploy/workers/protocol.ts';
+import { AGENT_CALL_HEADER, AGENT_HEADER, AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
 
 /**
  * What the deploy agent's client makes of a 401: a place the run's upload has not reached yet,
@@ -31,20 +27,32 @@ interface Clock {
   ms: number;
 }
 
+/** A status the agent answers with itself, marked as its own. */
+interface Own {
+  readonly own: number;
+}
+
 /**
- * An agent that answers each request with the next of `statuses`, and the last one after, each
- * after `latencyMs` of the clock.
+ * What answers each request with the next of `statuses`, and the last one after, each after
+ * `latencyMs` of the clock: Cloudflare in the agent's place, or the agent where a status is its own.
  */
-function answering(statuses: readonly number[], clock?: Clock, latencyMs = 0): Agent {
+function answering(statuses: readonly (number | Own)[], clock?: Clock, latencyMs = 0): Agent {
   let count = 0;
   return {
     fetch: () => {
-      const status = statuses[Math.min(count, statuses.length - 1)] ?? 204;
+      const next = statuses[Math.min(count, statuses.length - 1)] ?? 204;
       count += 1;
       if (clock !== undefined) {
         clock.ms += latencyMs;
       }
-      return Promise.resolve(new Response(null, { status }));
+      return Promise.resolve(
+        new Response(
+          null,
+          typeof next === 'number'
+            ? { status: next }
+            : { status: next.own, headers: { [AGENT_HEADER]: '1' } },
+        ),
+      );
     },
     asked: () => count,
   };
@@ -65,7 +73,7 @@ function failing(times: number): Agent & { readonly calls: Set<string | null> } 
           ? new Response(null, { status: 204 })
           : new Response('the bucket is not there', {
               status: 500,
-              headers: { [AGENT_FAILED_HEADER]: '1' },
+              headers: { [AGENT_HEADER]: '1' },
             }),
       );
     },
@@ -197,8 +205,16 @@ describe('a 404 where the deploy agent should be', () => {
     expect(waits).toHaveLength(KEY_WAIT_MS / KEY_POLL_MS);
   });
 
-  it('is nothing there to a read, asked once', async () => {
-    const agent = answering([404]);
+  it('has a read made again until the agent says itself that nothing is there', async () => {
+    const agent = answering([404, 404, { own: 404 }]);
+    const waits: number[] = [];
+
+    await expect(clientOf(agent, waits).call('GET', AGENT_PATHS.blob)).resolves.toBeUndefined();
+    expect(waits).toStrictEqual([KEY_POLL_MS, KEY_POLL_MS]);
+  });
+
+  it("is nothing there to a read where it is the agent's, asked once", async () => {
+    const agent = answering([{ own: 404 }]);
 
     await expect(clientOf(agent, []).call('GET', AGENT_PATHS.blob)).resolves.toBeUndefined();
     expect(agent.asked()).toBe(1);
@@ -211,13 +227,10 @@ describe('a 500 to a call of the deploy agent', () => {
     async (method) => {
       const agent = answering([500, 404, 500, 204]);
       const waits: number[] = [];
-      const client = clientOf(agent, waits);
-      // A read's 404 is an answer, so only a write meets one among the others.
-      const answer = await client.call(method, AGENT_PATHS.blob);
+      const answer = await clientOf(agent, waits).call(method, AGENT_PATHS.blob);
 
-      expect(answer?.status).toBe(method === 'GET' ? undefined : 204);
-      expect(agent.asked()).toBe(method === 'GET' ? 2 : 4);
-      expect(new Set(waits)).toStrictEqual(new Set([KEY_POLL_MS]));
+      expect(answer?.status).toBe(204);
+      expect(waits).toStrictEqual([KEY_POLL_MS, KEY_POLL_MS, KEY_POLL_MS]);
     },
   );
 

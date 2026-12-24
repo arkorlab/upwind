@@ -9,7 +9,7 @@ import {
 } from '@stayingupwind/host/cache';
 
 import {
-  AGENT_FAILED_HEADER,
+  AGENT_HEADER,
   AGENT_KEY_MIN_LENGTH,
   AGENT_PATHS,
   DESTROY_MODE,
@@ -365,26 +365,22 @@ async function answer(request: Request, env: AgentEnv): Promise<Response> {
   return pathname === AGENT_PATHS.purge ? purge(env) : empty(HTTP_NOT_FOUND);
 }
 
-/** What the agent says where a store or the cache failed it: why, and that it is the agent saying so. */
-function failed(error: unknown): Response {
-  // The message alone: nothing else that is thrown is known to hold no more than why.
-  const reason = error instanceof Error ? error.message.slice(0, MAX_REASON) : 'it threw no error';
-  return new Response(reason, {
-    status: HTTP_FAILED,
-    headers: { [AGENT_FAILED_HEADER]: '1' },
-  });
+/** The answer, or a 500 that says why, where a store or the cache failed the agent. */
+async function answerOrFail(request: Request, env: AgentEnv): Promise<Response> {
+  try {
+    return await answer(request, env);
+  } catch (error) {
+    // The message alone: nothing else that is thrown is known to hold no more than why.
+    const reason =
+      error instanceof Error ? error.message.slice(0, MAX_REASON) : 'it threw no error';
+    return said(HTTP_FAILED, reason);
+  }
 }
 
 export default {
   fetch: async (request, env): Promise<Response> => {
-    const refused = await refusal(request, env);
-    if (refused !== undefined) {
-      return refused;
-    }
-    try {
-      return await answer(request, env);
-    } catch (error) {
-      return failed(error);
-    }
+    const response = (await refusal(request, env)) ?? (await answerOrFail(request, env));
+    response.headers.set(AGENT_HEADER, '1');
+    return response;
   },
 } satisfies ExportedHandler<AgentEnv>;

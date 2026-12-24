@@ -28,10 +28,10 @@ export const AGENT_PATHS = {
 export const METADATA_HEADER = 'x-upwind-metadata';
 
 /**
- * On a 500 the agent answers itself, with why in its body: what it is bound to failed it. A 500
- * without it is Cloudflare's: most often from a place that has no agent to run yet.
+ * On every answer of the agent's own. One without it is Cloudflare's, given in the agent's place:
+ * most often where the agent just uploaded is not there yet, by a 404 or a 500.
  */
-export const AGENT_FAILED_HEADER = 'x-upwind-agent-failed';
+export const AGENT_HEADER = 'x-upwind-agent';
 
 /** On every request a call to the agent is made of, the same: which of them are one call. */
 export const AGENT_CALL_HEADER = 'x-upwind-call';

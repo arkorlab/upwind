@@ -8,7 +8,7 @@ import {
   ProjectWriteUncertainError,
   withProjectLock,
 } from '../../src/deploy/project-lock.ts';
-import { AGENT_FAILED_HEADER, AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
+import { AGENT_HEADER, AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 
 const NAMES = projectNames('shop');
@@ -54,7 +54,7 @@ const absent = () => new Response('no such Worker here', { status: 500 });
 const failed = () => {
   return new Response('the bucket is not there', {
     status: 500,
-    headers: { [AGENT_FAILED_HEADER]: '1' },
+    headers: { [AGENT_HEADER]: '1' },
   });
 };
 const taken = () => new Response(null, { status: 204 });

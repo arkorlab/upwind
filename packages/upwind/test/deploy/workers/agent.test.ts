@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { AGENT_FAILED_HEADER, AGENT_PATHS } from '../../../src/deploy/workers/protocol.ts';
+import { AGENT_HEADER, AGENT_PATHS } from '../../../src/deploy/workers/protocol.ts';
 import { AGENT_KEY, type RunningStack, runStack } from './stack.ts';
 
 function sha256(text: string): string {
@@ -96,13 +96,24 @@ describe('the deploy agent', () => {
     await expect(missing.json()).resolves.toStrictEqual({ missing: [absent] });
   });
 
-  it('says why it failed, and that it was the agent that did', async () => {
+  it('says why it failed', async () => {
     const answer = await ask(AGENT_PATHS.seedScope, { method: 'POST', body: 'not JSON' });
 
     expect(answer.status).toBe(500);
-    expect(answer.headers.has(AGENT_FAILED_HEADER)).toBe(true);
+    expect(answer.headers.has(AGENT_HEADER)).toBe(true);
     await expect(answer.text()).resolves.toMatch(/JSON/u);
-    expect((await ask(AGENT_PATHS.health)).headers.has(AGENT_FAILED_HEADER)).toBe(false);
+  });
+
+  it.each([
+    ['one taken', AGENT_PATHS.health, {}, 204],
+    ['a refusal of the key', AGENT_PATHS.health, { key: 'x'.repeat(48) }, 401],
+    ['a read of nothing', `${AGENT_PATHS.blob}blobs%2F${'0'.repeat(64)}`, {}, 404],
+    ['a route it does not have', '/v1/none', {}, 404],
+  ])('marks every answer as its own: %s', async (_, path, init, status) => {
+    const answered = await ask(path, init);
+
+    expect(answered.status).toBe(status);
+    expect(answered.headers.has(AGENT_HEADER)).toBe(true);
   });
 
   it('writes a build once, and deletes only for a project being destroyed', async () => {
