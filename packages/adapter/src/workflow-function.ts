@@ -2,13 +2,23 @@ import type { WorkerFunctionSpec, SourceMapRef, WorkflowSpec } from '@stayingupw
 import type { AdapterOutput } from 'next';
 
 import { type FunctionsContext, patchFor, runtimeManifestJson } from './app-functions.ts';
-import { type BuildContext, collectEntrypoints } from './collect.ts';
+import { type BuildContext, collectEntrypoints, RSC_SUFFIX } from './collect.ts';
 import type { FunctionDependencies } from './dependencies.ts';
 import { buildFunction, type BuiltFunction } from './function.ts';
+import {
+  workflowQuickjsModulesPatch,
+  workflowQuickjsWasmPatch,
+} from './patches/workflow-quickjs.ts';
 import { carriesMaps } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
 import { collectWasm } from './wasm.ts';
-import { flowRouteOf, workflowSdkVersion, writeWorldRegistration } from './workflow.ts';
+import {
+  carryEngine,
+  flowRouteOf,
+  isEngineCopy,
+  workflowSdkVersion,
+  writeWorldRegistration,
+} from './workflow.ts';
 
 /**
  * A build that uses the Workflow SDK, as the adapter splits it: the SDK's flow route taken out of
@@ -42,16 +52,21 @@ export async function workflowBuildOf(
   if (flow === undefined) {
     return { flow, sdk: undefined, outputs: ctx.outputs, hosts: input.hosts };
   }
+  // Next.js names every App Router output twice, the second time with `.rsc`. That one is no entry of
+  // the application's (`collectEntrypoints`), and left among its routes it would still have the app
+  // Function carry what the flow route reads.
+  const names = new Set([`${flow.pathname}${RSC_SUFFIX}`, flow.pathname]);
   const outputs = {
     ...ctx.outputs,
-    appRoutes: ctx.outputs.appRoutes.filter((output) => output.pathname !== flow.pathname),
+    appRoutes: ctx.outputs.appRoutes.filter((output) => !names.has(output.pathname)),
   };
   const registration =
     input.worldModule === undefined
       ? []
       : [await writeWorldRegistration(input.outDir, input.worldModule)];
+  const assets = Object.entries(flow.assets).filter(([, filePath]) => !isEngineCopy(filePath));
   return {
-    flow,
+    flow: { ...flow, assets: Object.fromEntries(assets) },
     sdk: await workflowSdkVersion(ctx.projectDir),
     outputs,
     hosts: [...input.hosts, ...registration],
@@ -119,6 +134,25 @@ const DELIVERY_ROUTING = {
   shouldNormalizeNextData: false,
 } as const;
 
+/** The patches that hand the SDK its engine, one per shape it has shipped it in (`patches/workflow-quickjs.ts`). */
+const ENGINE_PATCHES: ReadonlySet<string> = new Set([
+  workflowQuickjsModulesPatch.name,
+  workflowQuickjsWasmPatch.name,
+]);
+
+/**
+ * Held to the Function as it was bundled: one that was handed no engine builds, uploads and answers,
+ * and every run delivered to it fails on the first thing it does.
+ */
+function auditEngine(sdk: string | undefined, built: BuiltFunction): BuiltFunction {
+  if (built.dependencies.patches.some(({ patch }) => ENGINE_PATCHES.has(patch))) {
+    return built;
+  }
+  throw new Error(
+    `@stayingupwind/adapter: \`workflow\` ${sdk ?? ''} loads the engine it runs workflows on in a way this release of Upwind does not know, so no workflow would run in the deployment. Install an earlier 5.x of \`workflow\`, or a later Upwind.`,
+  );
+}
+
 /**
  * The workflow Function: the SDK's flow route, and nothing else of the application's — every run's
  * messages are delivered to it, its steps run in it, and no visitor's request reaches it.
@@ -161,12 +195,19 @@ export async function buildWorkflowFunction(
     staticFiles: [],
   };
   const wasm = await collectWasm(ctx.distDir, [...entry.wasm, ...context.hook.wasm], []);
-  return buildFunction({
+  const patch = await patchFor(context, entry.chunks, wasm);
+  // Asked of the route's own modules besides its chunks, where Webpack leaves what one route uses.
+  const engine = await carryEngine(
+    ctx.projectDir,
+    [...entry.chunks, ...entry.modules.map((module) => module.filePath)],
+    wasm.collector,
+  );
+  const built = await buildFunction({
     kind: 'workflow',
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     outDir: context.outDir,
-    patch: await patchFor(context, entry.chunks, wasm),
+    patch: { ...patch, workflowEngine: engine },
     entries: entry.modules,
     edgeEntries: [],
     wasm: wasm.collector,
@@ -185,4 +226,5 @@ export async function buildWorkflowFunction(
     // so no preview data to verify, whatever routes the build has.
     previewData: false,
   });
+  return auditEngine(build.sdk, built);
 }

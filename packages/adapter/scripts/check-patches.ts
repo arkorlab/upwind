@@ -36,12 +36,12 @@ import { canaryOf, floorJudgements } from './floor-judgements.ts';
  *   `package.json`. Hundreds of megabytes, so it runs on its own schedule.
  * - `--canary`: the current canary as well, as a forecast. See `Target.forecast`.
  *
- * What it cannot reach: seven patches rewrite `next build`'s *output* rather than Next.js's
+ * What it cannot reach: eight patches rewrite `next build`'s *output* rather than Next.js's
  * package — `turbopack-runtime` and `turbopack-root` (the Turbopack runtime's chunk loader and its
  * roots), `webpack-runtime` (Webpack's chunk loader), `wasm-loader` and `runtime-wasm-loader` (the
  * WebAssembly loader, in the two places a supported version keeps it), `vercel-og` (the chunk
- * Turbopack emits for the external import) and `workflow-quickjs-wasm` (the chunk that embeds the
- * Workflow SDK's engine).
+ * Turbopack emits for the external import), and `workflow-quickjs-wasm` and
+ * `workflow-quickjs-modules` (the Workflow SDK's engine, in the two shapes 5.x holds it).
  * They find nothing here and are reported as such; `tools/next-matrix` builds real applications and
  * covers them.
  */

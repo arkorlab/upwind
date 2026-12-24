@@ -1109,12 +1109,18 @@ The webhook route the SDK generates stays an application route.
 
 - **The engine is QuickJS.** workerd's `node:vm` is a stub that throws, and 4.x of the SDK runs
   workflows on nothing else, so a build with `workflow` older than 5 fails, saying so. The runtime
-  sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the `workflow-quickjs-wasm` patch
-  ships the WebAssembly the engine embeds as a base64 string as a compiled module of its own,
-  as every other `.wasm` is: Cloudflare forbids compiling WebAssembly at run time. In the workflow
-  Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a module
-  that throws if it ever is; the application's and the middleware's Functions still refuse it at
-  build time.
+  sets `WORKFLOW_VM=quickjs` (a project's own value wins), and the engine's WebAssembly ships as
+  compiled modules of its own, as every other `.wasm` does: Cloudflare forbids compiling
+  WebAssembly at run time. 5.x holds that WebAssembly in two shapes, with a patch for each. Up to
+  5.11 it is base64 in a chunk, and `workflow-quickjs-wasm` replaces each string with its module.
+  From 5.12 the chunk has only the files' names and digests, and the SDK reads the files unless a
+  host has given it compiled modules: the build finds them in the installed `quickjs-wasi`, holds
+  each to its digest, and `workflow-quickjs-modules` has the SDK start out with their modules, as
+  its `setPrecompiledQuickJSModules()` would leave it. A Function that neither patch reached has no
+  engine, and would start and fail every run, so the build fails instead. In the workflow Function,
+  the `node:vm` its chunks import — and never call, on that engine — resolves to a module that
+  throws if it ever is; the application's and the middleware's Functions still refuse it at build
+  time.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
   both to modules that refuse (`turbopack.resolveAlias`), which keeps about a megabyte out of every
@@ -1126,7 +1132,8 @@ The webhook route the SDK generates stays an application route.
 - **`VERCEL_URL`** is what the SDK builds a webhook's URL from on this engine (and `localhost`
   without it), so a host gives the workflow Function the deployment's hostname under that name.
 
-`fixtures/next-workflow` is the build `tools/next-matrix` holds to this.
+`fixtures/next-workflow` is the build `tools/next-matrix` holds to this, with the release of the SDK
+it pins and again with the newest one, and it runs a workflow on each.
 
 ## Which Next.js
 
@@ -1136,14 +1143,14 @@ it, and holds the catalog's own pin to being inside it, since that pin is the ve
 below use when they are given no other. Two checks hold the range itself to Next.js rather than
 leaving it a number somebody wrote once:
 
-| Check                                             | What it answers                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:patches` (`scripts/check-patches.ts`) | the eighteen rewrites that reach Next.js's own package still find what they insist on. A patch is a pure function of a file's source, so this needs no build: the files come out of the published package. With no flags, the installed Next.js — seconds, no network, and what every pull request runs. With `--range`, every release the range admits                      |
-| `pnpm check:matrix` (`tools/next-matrix`)         | the other seven, and the eighteen again, against a real `next build` of the applications under `fixtures/`. `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`, `vercel-og` and `workflow-quickjs-wasm` rewrite what the build _writes_ rather than what Next.js ships, and no reading of a package produces a Turbopack runtime |
+| Check                                             | What it answers                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:patches` (`scripts/check-patches.ts`) | the eighteen rewrites that reach Next.js's own package still find what they insist on. A patch is a pure function of a file's source, so this needs no build: the files come out of the published package. With no flags, the installed Next.js — seconds, no network, and what every pull request runs. With `--range`, every release the range admits                                                  |
+| `pnpm check:matrix` (`tools/next-matrix`)         | the other eight, and the eighteen again, against a real `next build` of the applications under `fixtures/`. `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`, `vercel-og`, `workflow-quickjs-wasm` and `workflow-quickjs-modules` rewrite what the build _writes_ rather than what Next.js ships, and no reading of a package produces a Turbopack runtime |
 
-**The first check cannot speak for all twenty-five, and it does not claim to.** It names the seven
+**The first check cannot speak for all twenty-six, and it does not claim to.** It names the eight
 it cannot reach and requires every other patch to fire, so one whose target stopped matching is a
-failure rather than a patch quietly reclassified. The seven are the matrix's, and what the build
+failure rather than a patch quietly reclassified. The eight are the matrix's, and what the build
 writes is where most of what moves has moved: of the five differences reaching down to 16.2 turned
 up, four were invisible to a package read — the WebAssembly loader's move, the leftover
 `turbopack-runtime` was reading, a chunk where a minifier had renamed `scheduleOnNextTick`, and a
