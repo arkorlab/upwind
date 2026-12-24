@@ -250,6 +250,7 @@ WantedBy=multi-user.target
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | cron ジョブ、ルートゲート、`deploy.storage`、`deploy.cspNonce` | `native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`             |
 | `deploy.bindings`                                              | `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)`                              |
+| `cloudflare:` モジュールの `import`                            | `native output imports a Cloudflare-only module: <file>`                                                                          |
 | Durable Objects、Containers、Cloudflare Workflows              | `native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                     |
 | ホストの計測機能または Workflow World                          | `native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` |
 | Go プロキシー、Go ルートハンドラー                             | `Go Proxy requires the cloudflare target`、`Go Route Handlers require the cloudflare target`                                      |

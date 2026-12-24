@@ -239,7 +239,7 @@ A bundle well under the limit can still be worth shrinking: every byte of code i
 A module left external — imported at run time rather than bundled — must be one the runtime is known to provide:
 
 - **Node.js built-ins**, with or without `node:`: `assert`, `assert/strict`, `async_hooks`, `buffer`, `child_process`, `console`, `constants`, `crypto`, `dgram`, `diagnostics_channel`, `dns`, `events`, `fs`, `fs/promises`, `http`, `http2`, `https`, `inspector`, `module`, `net`, `os`, `path`, `path/posix`, `perf_hooks`, `punycode`, `querystring`, `readline`, `sqlite`, `stream`, `stream/promises`, `stream/web`, `string_decoder`, `timers`, `timers/promises`, `tls`, `tty`, `url`, `util`, `util/types`, `worker_threads`, `zlib`.
-- **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`.
+- **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`. Import one with `import()` inside a function, as [this example](/docs/deploy/cloudflare#read-them-in-your-code) does: `next build` loads each route on Node.js, which has none of them.
 
 Anything else fails with `X is imported but not known to be provided by the deployment runtime`. The list is what is known to work where it is reached; a new entry is a question asked at build time rather than by a failing request.
 

@@ -95,7 +95,7 @@ Function は Cloudflare Worker です。互換性フラグ `nodejs_compat` と�
 - **`.env` ファイルは読みません。** プロジェクトの `.env` を置いたファイルシステムはありません。`.env.production` にしかない値を参照できるのはビルド時だけです。実行時にも必要なら `deploy.secrets` に追加してください。
 - **`NEXT_PUBLIC_*` の値はすでにコードに入っています。** ブラウザー用コードにはビルド時に渡っています。リクエスト時にサーバーコードで読む場合はシークレットとしても渡してください。
 - **`NODE_ENV` は `production` です。**
-- **ストレージとサービスはバインディングです。** D1 データベース、KV 名前空間、R2 バケット、Durable Object 名前空間、サービスバインディングはいずれもオブジェクトなので `process.env` には現れません。名前で検索できる `@stayingupwind/sdk` を使って読み取ります。
+- **ストレージとサービスはバインディングです。** D1 データベース、KV 名前空間、R2 バケット、Durable Object 名前空間、サービスバインディングはいずれもオブジェクトなので `process.env` には現れません。名前で検索できる `@stayingupwind/sdk` を使って読み取ります。`deploy.bindings` で指定したものは、代わりに [`cloudflare:workers` から](/docs/deploy/cloudflare#read-them-in-your-code)読み取ります。
 
 エッジランタイムのルート（`export const runtime = 'edge'`）では、初回読み込み時に Next.js がビルド時に記録した定数（ビルド ID や Server Actions の暗号鍵など）も `process.env` に設定され、同名のバインディングがあれば上書きされます。
 

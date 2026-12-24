@@ -453,7 +453,10 @@ proposal and remain untouched.
   namespace another Worker owns, a Secrets Store secret or Images, by the identifiers Cloudflare's
   API takes. Each is checked before anything changes where the token can read it — one it cannot
   is said to be unchecked, and Cloudflare checks it at upload — and none is made, changed or
-  deleted by a deploy, a rollback or a destroy. A preview binds none of them.
+  deleted by a deploy, a rollback or a destroy. A preview binds none of them. The application reads
+  them from `env` of `cloudflare:workers`, imported inside a function
+  ([an example](https://www.stayingupwind.com/docs/deploy/cloudflare#read-them-in-your-code)): the SDK
+  does not list them.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in

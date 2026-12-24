@@ -30,7 +30,7 @@ npx upwind@latest migrate --dry-run
 It writes nothing. It lists the files that call `getCloudflareContext`, marks each binding in your Wrangler configuration as ready, manual, unsupported or not needed, and shows the change to each file.
 
 :::caution[Two suggestions to skip, up to 0.8.0]
-- It suggests replacing `getCloudflareContext()` with `import { env } from 'cloudflare:workers'`. In a Next.js route, that import fails the build. Use the SDK, as [below](#replace-getcloudflarecontext).
+- It suggests replacing `getCloudflareContext()` with `import { env } from 'cloudflare:workers'`. At the top of a Next.js route, that import fails the build. Use the SDK, as [below](#replace-getcloudflarecontext).
 - It suggests keeping `WORKER_SELF_REFERENCE` in `deploy.bindings`. That binding is OpenNext's own, and Upwind does not use it.
 :::
 
@@ -89,13 +89,14 @@ It writes nothing. It lists the files that call `getCloudflareContext`, marks ea
 
 We ran exactly this change on 2026-12-24, from `@opennextjs/cloudflare` 1.21.2 to Upwind 0.7.0 on Next.js 16.5.3. The route counted up under `upwind preview` and answered under `upwind dev`. With 0.8.0 we ran it under `upwind preview` again, with the same result. We tested KV only, and nothing was deployed.
 
-| With OpenNext                       | With Upwind                                                                                                                    |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `env.MY_KV`, a KV namespace         | `import kv from '@stayingupwind/sdk/kv'` ([KV](/docs/storage/kv))                                                              |
-| `env.DB`, a D1 database             | `import db from '@stayingupwind/sdk/db'` ([Database](/docs/storage/database))                                                  |
-| `env.BUCKET`, an R2 bucket          | `import blob from '@stayingupwind/sdk/blob'` ([Blob](/docs/storage/blob))                                                      |
-| `env.API_KEY`, a variable or secret | `process.env.API_KEY`, with a secret's name in `deploy.secrets` ([Environment variables](/docs/develop/environment-variables)) |
-| `ctx.waitUntil(work)`               | Next.js's own `after(() => work)` from `next/server`                                                                           |
+| With OpenNext                       | With Upwind                                                                                                                                                                                    |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env.MY_KV`, a KV namespace         | `import kv from '@stayingupwind/sdk/kv'` ([KV](/docs/storage/kv))                                                                                                                              |
+| `env.DB`, a D1 database             | `import db from '@stayingupwind/sdk/db'` ([Database](/docs/storage/database))                                                                                                                  |
+| `env.BUCKET`, an R2 bucket          | `import blob from '@stayingupwind/sdk/blob'` ([Blob](/docs/storage/blob))                                                                                                                      |
+| `env.API_KEY`, a variable or secret | `process.env.API_KEY`, with a secret's name in `deploy.secrets` ([Environment variables](/docs/develop/environment-variables))                                                                 |
+| Any other binding                   | `deploy.bindings`, then [read it in your code](/docs/deploy/cloudflare#read-them-in-your-code): Hyperdrive, another Worker, a Durable Object of another Worker, a Secrets Store secret, Images |
+| `ctx.waitUntil(work)`               | Next.js's own `after(() => work)` from `next/server`                                                                                                                                           |
 
 With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. **That works once deployed and in `upwind preview`, but not in development:** `upwind dev` and `upwind build` give an app one store of each kind, under a fixed name, so `kv('HITS')` is `undefined` there. If your app has two KV namespaces, two databases or two buckets, read [Two databases in one project](/docs/storage/overview#two-databases-in-one-project) before you move it.
 

@@ -461,7 +461,7 @@ export default {
 
 ## アカウントにある既存のリソース
 
-`deploy.bindings` は、アカウントにすでにあるリソースを、コードで読み取るときの名前ですべての Function にバインドします。デプロイがこれらを作成、変更、削除することはありません。Upwind は自身のものとして記録しないため、ロールバック、古いデプロイの整理、`upwind destroy --include-storage` でもそのまま残ります。
+`deploy.bindings` は、アカウントにすでにあるリソースを、[コードで読み取るときの名前](#read-them-in-your-code)ですべての Function にバインドします。デプロイがこれらを作成、変更、削除することはありません。Upwind は自身のものとして記録しないため、ロールバック、古いデプロイの整理、`upwind destroy --include-storage` でもそのまま残ります。
 
 ```ts title="upwind.config.ts"
 export default {
@@ -487,7 +487,7 @@ export default {
 | `hyperdrive`           | `id`: 設定の ID（16 進数 32 桁）          | `hyperdrive`                                                                            |
 | `service`              | `service`: Worker、`entrypoint`（省略可） | `service`                                                                               |
 | `durable-object`       | `className`、`scriptName`                 | `script_name` 付きの `durable_object_namespace`。別の Worker が所有する名前空間         |
-| `secrets-store-secret` | `storeId`、`secretName`                   | `secrets_store_secret`。コードでは `await env.NAME.get()` を呼び出す                    |
+| `secrets-store-secret` | `storeId`、`secretName`                   | `secrets_store_secret`                                                                  |
 | `images`               | なし                                      | `images`。自分のコード用。エッジへの Images のバインドは引き続き `deploy.images` で行う |
 
 **変更前にチェックします**。ビルドの前に、ストレージ名、シークレット名、デプロイ自体がバインドする名前と重なるバインディング名を拒否します。Upwind がプロジェクト用に作成する Worker を指定した `service` や `durable-object` も拒否します。トークンがあれば、プロジェクトのロックを取得する前にアカウントの情報を読み、存在しない参照先を拒否します。対象は Worker、Hyperdrive の設定、ストアにないシークレットやスコープに Workers が含まれないシークレットです。読み取るのはメタデータだけで、シークレットの値は読みません。トークンで参照先を読み取れない場合は、チェックしなかったことを表示して続行します。その場合はアップロードを受け付ける際に Cloudflare がチェックします。
@@ -496,9 +496,83 @@ export default {
 
 **権限**。Hyperdrive の設定をチェックするには **Hyperdrive: Read**、シークレットをチェックするには **Secrets Store: Read** が必要です。Cloudflare の [Secrets Store のドキュメント](https://developers.cloudflare.com/secrets-store/access-control/) によると、Secrets Store バインディングを持つ Worker をデプロイするトークンには **Account Secrets Store: Edit** が必要で、シークレットのスコープには Workers を含める必要があります。Upwind がシークレットを書き込むことはありません。
 
-**`upwind dev` と `upwind preview` では使えません**。どちらもアカウントにアクセスせず、代わりのものもバインドしません。プレビューでは、これらのバインディングはデプロイ後にしかバインドされないことを警告します。これらを読み取るコードは手元では何も見つけられないため、デプロイ先でテストしてください。
+**`upwind dev` と `upwind preview` では使えません**。どちらもアカウントにアクセスせず、代わりのものもバインドしません。プレビューでは、これらのバインディングはデプロイ後にしかバインドされないことを警告します。これらを読み取るコードは手元では何も見つけられません。以下のように代わりの値を自分で用意し、バインディングそのものはデプロイ先でテストしてください。
 
 **まだ対応していないもの**。アプリ自身で定義する Durable Objects、Workflows、既存の KV 名前空間、R2 バケット、D1 データベース、キュー、その他の種類のバインディングです。`deploy.storage` は空のストアを新しく作成するもので、既存のストアは取り込みません。
+
+### コードから読み取る
+
+Cloudflare は、Worker のバインディングを `cloudflare:workers` モジュールの `env` としてコードに渡します。1 つのファイルにまとめて関数の中でインポートし、それぞれの名前に型を付けます。
+
+```ts title="lib/bindings.ts"
+import 'server-only';
+import type {
+  DurableObjectNamespace,
+  Fetcher,
+  Hyperdrive,
+  ImagesBinding,
+  SecretsStoreSecret,
+} from '@cloudflare/workers-types';
+
+/** `deploy.bindings` がバインドするもの。名前も `deploy.bindings` で付けたもの。 */
+interface Bindings {
+  readonly DB: Hyperdrive;
+  readonly IMAGES_API: Fetcher;
+  readonly REPOS: DurableObjectNamespace;
+  readonly STRIPE_KEY: SecretsStoreSecret;
+  readonly IMAGES: ImagesBinding;
+}
+
+/** コードが Workers で動いていないとき（`upwind dev` とビルド中）は空。 */
+export async function bindings(): Promise<Partial<Bindings>> {
+  if (globalThis.navigator?.userAgent !== 'Cloudflare-Workers') return {};
+  const { env } = await import(/* webpackIgnore: true */ 'cloudflare:workers');
+  return env as Bindings;
+}
+```
+
+```ts title="cloudflare-workers.d.ts"
+declare module 'cloudflare:workers' {
+  export const env: unknown;
+}
+```
+
+型は Cloudflare が提供しています。
+
+::pm{type="install" pkg="@cloudflare/workers-types" dev}
+
+あとは、Route Handler、Server Component、Server Action、`proxy.ts` のいずれかで、リクエスト時に読み取ります。次のルートは、`pg` を使って Hyperdrive 経由で PostgreSQL に問い合わせます。
+
+```ts title="app/api/orders/route.ts"
+import { connection } from 'next/server';
+import { Client } from 'pg';
+
+import { bindings } from '@/lib/bindings';
+
+export async function GET() {
+  await connection(); // リクエスト時に実行する。ビルドにはバインディングがない。
+  const { DB } = await bindings();
+  // `upwind dev` で使うデータベース。.env.local に書く。
+  const client = new Client({ connectionString: DB?.connectionString ?? process.env.DATABASE_URL });
+  await client.connect();
+  const { rows } = await client.query('select id, total from orders order by id desc limit 10');
+  return Response.json(rows);
+}
+```
+
+| `type`                 | 型                       | コードから呼び出すもの                                                                                                                      |
+| ---------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hyperdrive`           | `Hyperdrive`             | `DB.connectionString`。PostgreSQL か MySQL のドライバーに渡す                                                                               |
+| `service`              | `Fetcher`                | `IMAGES_API.fetch(url)`、またはエントリーポイントの RPC メソッド                                                                            |
+| `durable-object`       | `DurableObjectNamespace` | `REPOS.getByName('name')` で得たものの `fetch()`、またはクラスの RPC メソッド                                                               |
+| `secrets-store-secret` | `SecretsStoreSecret`     | `await STRIPE_KEY.get()`                                                                                                                    |
+| `images`               | `ImagesBinding`          | `IMAGES.input(stream)`。使い方は Cloudflare の [Images binding](https://developers.cloudflare.com/images/transform-images/bindings/) を参照 |
+
+- **ファイルの先頭ではインポートできません**。`import { env } from 'cloudflare:workers'` と書くと、`Failed to collect page data` でビルドが失敗します。`next build` は各ルートを Node.js で読み込みますが、Node.js にこのモジュールはありません。`import()` の中のコメントは、バンドラー（Turbopack または webpack）にこのインポートをそのまま残させるためのものです。
+- **どの名前も `undefined` になることがあります**。`upwind dev` では、`bindings()` が空のオブジェクトを返します。`upwind preview` では、モジュールはありますが、これらの名前は含まれていません。
+- **ビルド中はどれもありません**。プリレンダリングされるページや、`cacheComponents` を有効にしたときの `GET` ハンドラーは、バインディングなしで得た結果をそのまま持ち続けます。上の例のように先に `await connection()` を呼び出すと、リクエスト時に実行されます。
+- **SDK からは見つかりません**。`@stayingupwind/sdk` の `service()` と `durableObject()` が読み取るのはホストが公開したもので、`deploy.bindings` でバインドしたものは含まれません。
+- **[Go のルート](/docs/develop/go)には渡りません**。Go のコードが読み取れるのは変数とシークレットだけです。バインディングは TypeScript のルートで読み取ってください。
 
 ## cron ジョブ
 

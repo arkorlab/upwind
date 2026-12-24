@@ -461,7 +461,7 @@ export default {
 
 ## Resources already on your account
 
-`deploy.bindings` binds every Function to resources that already exist on the account, under the names your code reads them by. A deploy never creates, changes or deletes them. A rollback, the cleanup of older deployments and `upwind destroy --include-storage` leave them as they are, because upwind never records them as its own.
+`deploy.bindings` binds every Function to resources that already exist on the account, under the names [your code reads them by](#read-them-in-your-code). A deploy never creates, changes or deletes them. A rollback, the cleanup of older deployments and `upwind destroy --include-storage` leave them as they are, because upwind never records them as its own.
 
 ```ts title="upwind.config.ts"
 export default {
@@ -487,7 +487,7 @@ export default {
 | `hyperdrive`           | `id`: the configuration's 32-hex id | `hyperdrive`                                                                   |
 | `service`              | `service`: a Worker; `entrypoint`?  | `service`                                                                      |
 | `durable-object`       | `className`, `scriptName`           | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
-| `secrets-store-secret` | `storeId`, `secretName`             | `secrets_store_secret`; your code calls `await env.NAME.get()`                 |
+| `secrets-store-secret` | `storeId`, `secretName`             | `secrets_store_secret`                                                         |
 | `images`               | none                                | `images`, for your own code; `deploy.images` still binds Images to the edge    |
 
 **Checked before anything changes.** Before it builds, a deploy refuses a binding name that is also a storage name, a secret's name, or a name the deployment binds itself. It also refuses a `service` or `durable-object` that names one of the Workers upwind makes for the project. With a token, before it takes the project lock, it reads the account and refuses a reference that is not there: a Worker, a Hyperdrive configuration, or a secret whose store does not hold it or whose scopes leave out Workers. It reads only metadata and never a secret's value. If the token cannot read a reference, the deploy says it was not checked and continues; Cloudflare checks it when it takes the upload.
@@ -496,9 +496,83 @@ export default {
 
 **Permissions.** Checking a Hyperdrive configuration needs **Hyperdrive: Read**, and checking a secret needs **Secrets Store: Read**. Cloudflare's [Secrets Store documentation](https://developers.cloudflare.com/secrets-store/access-control/) says that a token deploying a Worker with a Secrets Store binding needs **Account Secrets Store: Edit**, and that the secret's scopes must include Workers. Upwind never writes a secret.
 
-**Not in `upwind dev` or `upwind preview`.** Neither reaches an account, and neither binds a stand-in. A preview warns that these bindings are only bound once deployed. Code that reads them finds nothing locally, so test them on a deployment.
+**Not in `upwind dev` or `upwind preview`.** Neither reaches an account, and neither binds a stand-in. A preview warns that these bindings are only bound once deployed. Code that reads them finds nothing locally: give it a stand-in of your own, as below, and test the binding itself on a deployment.
 
 **Not supported yet.** Durable Objects that your app defines itself, Workflows, KV namespaces, R2 buckets and D1 databases that already exist, queues and other binding kinds. `deploy.storage` creates new, empty stores and does not adopt existing ones.
+
+### Read them in your code
+
+Cloudflare gives a Worker's bindings to its code as `env`, from the module `cloudflare:workers`. Import it in one file, inside a function, and give each name its type:
+
+```ts title="lib/bindings.ts"
+import 'server-only';
+import type {
+  DurableObjectNamespace,
+  Fetcher,
+  Hyperdrive,
+  ImagesBinding,
+  SecretsStoreSecret,
+} from '@cloudflare/workers-types';
+
+/** What `deploy.bindings` binds, under the names it gives them. */
+interface Bindings {
+  readonly DB: Hyperdrive;
+  readonly IMAGES_API: Fetcher;
+  readonly REPOS: DurableObjectNamespace;
+  readonly STRIPE_KEY: SecretsStoreSecret;
+  readonly IMAGES: ImagesBinding;
+}
+
+/** Empty where the code does not run on Workers: under `upwind dev`, and in a build. */
+export async function bindings(): Promise<Partial<Bindings>> {
+  if (globalThis.navigator?.userAgent !== 'Cloudflare-Workers') return {};
+  const { env } = await import(/* webpackIgnore: true */ 'cloudflare:workers');
+  return env as Bindings;
+}
+```
+
+```ts title="cloudflare-workers.d.ts"
+declare module 'cloudflare:workers' {
+  export const env: unknown;
+}
+```
+
+The types are Cloudflare's own:
+
+::pm{type="install" pkg="@cloudflare/workers-types" dev}
+
+Then read a binding at request time, in a Route Handler, a Server Component, a Server Action or `proxy.ts`. This route queries PostgreSQL through Hyperdrive, with `pg`:
+
+```ts title="app/api/orders/route.ts"
+import { connection } from 'next/server';
+import { Client } from 'pg';
+
+import { bindings } from '@/lib/bindings';
+
+export async function GET() {
+  await connection(); // At request time: a build has no bindings.
+  const { DB } = await bindings();
+  // The database `upwind dev` uses, from .env.local.
+  const client = new Client({ connectionString: DB?.connectionString ?? process.env.DATABASE_URL });
+  await client.connect();
+  const { rows } = await client.query('select id, total from orders order by id desc limit 10');
+  return Response.json(rows);
+}
+```
+
+| `type`                 | Its type                 | What your code calls                                                                                                                    |
+| ---------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `hyperdrive`           | `Hyperdrive`             | `DB.connectionString`, handed to a PostgreSQL or MySQL driver                                                                           |
+| `service`              | `Fetcher`                | `IMAGES_API.fetch(url)`, or an RPC method of the entrypoint                                                                             |
+| `durable-object`       | `DurableObjectNamespace` | `REPOS.getByName('name')`, then its `fetch()` or an RPC method of the class                                                             |
+| `secrets-store-secret` | `SecretsStoreSecret`     | `await STRIPE_KEY.get()`                                                                                                                |
+| `images`               | `ImagesBinding`          | `IMAGES.input(stream)`, as Cloudflare's [Images binding](https://developers.cloudflare.com/images/transform-images/bindings/) documents |
+
+- **Not at the top of a file.** `import { env } from 'cloudflare:workers'` fails the build with `Failed to collect page data`: `next build` loads each route on Node.js, which has no such module. The comment in the `import()` has the bundler, Turbopack or webpack, leave it as it is.
+- **Each name can be `undefined`.** `bindings()` is empty under `upwind dev`. Under `upwind preview`, the module is there and the names are not in it.
+- **A build has none of them.** A page, or with `cacheComponents` a `GET` handler, that is prerendered keeps what it got without them. `await connection()` first, as above, leaves it to the request.
+- **The SDK does not find them.** `service()` and `durableObject()` from `@stayingupwind/sdk` read what a host publishes, which is not what `deploy.bindings` binds.
+- **[Go routes](/docs/develop/go) do not get them.** Go code reads variables and secrets only. Read a binding in a TypeScript route.
 
 ## Cron jobs
 

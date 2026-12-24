@@ -250,6 +250,7 @@ These are refused at build time on the Node target, because nothing on a plain N
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Cron jobs, route gates, `deploy.storage`, `deploy.cspNonce` | `native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`             |
 | `deploy.bindings`                                           | `native Node deployments do not provide the Cloudflare resources named in deploy.bindings (<names>)`                              |
+| An `import` of a `cloudflare:` module                       | `native output imports a Cloudflare-only module: <file>`                                                                          |
 | Durable Objects, Containers, Cloudflare Workflows           | `native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows`                                     |
 | A host's instrumentation or Workflow World                  | `native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` |
 | Go Proxy, Go Route Handlers                                 | `Go Proxy requires the cloudflare target`, `Go Route Handlers require the cloudflare target`                                      |

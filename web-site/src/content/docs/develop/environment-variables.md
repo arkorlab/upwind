@@ -95,7 +95,7 @@ So, at request time:
 - **`.env` files are not read.** There is no file system with your `.env` in it. A value that is only in `.env.production` was seen by the build and by nothing that runs afterwards. Put it in `deploy.secrets`.
 - **`NEXT_PUBLIC_*` values are already in the code.** Browser code got them at build time. Server code that reads one at request time needs it as a secret too.
 - **`NODE_ENV` is `production`.**
-- **Storage and services are bindings, not variables.** A D1 database, a KV namespace, an R2 bucket, a Durable Object namespace or a service binding is an object. It never appears in `process.env`. Read it through `@stayingupwind/sdk`, which finds it by name.
+- **Storage and services are bindings, not variables.** A D1 database, a KV namespace, an R2 bucket, a Durable Object namespace or a service binding is an object. It never appears in `process.env`. Read it through `@stayingupwind/sdk`, which finds it by name. What `deploy.bindings` names is read [from `cloudflare:workers`](/docs/deploy/cloudflare#read-them-in-your-code) instead.
 
 An edge-runtime route (`export const runtime = 'edge'`) also gets the constants Next.js recorded for it at build time — such as the build id and the Server Actions encryption key — assigned onto `process.env` when the route first loads, over any binding of the same name.
 
