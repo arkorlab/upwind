@@ -68,25 +68,38 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
 ];
 
 /**
- * Whether a directory has a route of an app. One that is a package has its own, but a
- * `package.json` that only says how its modules are read does not make it one.
+ * Whether a route is in a folder or below it. A package there has routes of its own, not its
+ * parent's: one with a name or dependencies, as a `package.json` may only say how modules are read.
  */
-async function hasRoutes(dir: string): Promise<boolean> {
-  for (const [name, route] of ROUTES) {
-    const at = path.join(dir, name);
-    const own = recordIn(await readText(path.join(at, 'package.json')));
-    const isPackage = own?.['name'] !== undefined || own?.['dependencies'] !== undefined;
-    let entries: Dirent[] = [];
-    try {
-      entries = isPackage ? [] : await readdir(at, { recursive: true, withFileTypes: true });
-    } catch {
-      // Not there, or not to be read: no route is seen in it.
-    }
-    if (entries.some((entry) => entry.isFile() && route.test(entry.name))) {
+async function holdsRoute(at: string, route: RegExp): Promise<boolean> {
+  const own = recordIn(await readText(path.join(at, 'package.json')));
+  if (own?.['name'] !== undefined || own?.['dependencies'] !== undefined) {
+    return false;
+  }
+  let entries: Dirent[];
+  try {
+    entries = await readdir(at, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  if (entries.some((entry) => entry.isFile() && route.test(entry.name))) {
+    return true;
+  }
+  for (const entry of entries) {
+    const looksIn =
+      entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules';
+    if (looksIn && (await holdsRoute(path.join(at, entry.name), route))) {
       return true;
     }
   }
   return false;
+}
+
+async function hasRoutes(dir: string): Promise<boolean> {
+  const found = await Promise.all(
+    ROUTES.map(async ([name, route]) => holdsRoute(path.join(dir, name), route)),
+  );
+  return found.includes(true);
 }
 
 /** Whether a directory is a workspace's root: pnpm's file is there, or its manifest names packages. */

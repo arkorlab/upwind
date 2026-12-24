@@ -148,6 +148,8 @@ describe('`upwind migrate` in a directory that is no app', () => {
       }),
       'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n  - 'tools/*'\n",
       'src/app/index.ts': '',
+      'pages/kit/package.json': json({ name: 'kit' }),
+      'pages/kit/button.tsx': '',
       'node_modules/next/package.json': json({ name: 'next', version: '16.5.3' }),
       'apps/store/package.json': app('store', '16.5.3'),
       'apps/admin/package.json': json({ name: 'admin', scripts: { build: 'next build' } }),
