@@ -46,7 +46,14 @@ export interface DocsChrome {
   readonly llmsTxtDescription: string;
   readonly copyPrompt: string;
   readonly promptCopied: string;
+  /** The prompt is shown and selected as this is said. */
+  readonly promptCopyFailed: string;
   readonly showPrompt: string;
+  /** The words before the links that open a coding agent, each named by the agent. */
+  readonly openInAgent: string;
+  readonly openInAgentNote: string;
+  /** Says a prompt too long for a link by where it can be read. */
+  readonly promptByReference: (markdownUrl: string, title: string) => string;
   readonly promptEyebrow: string;
   readonly promptDefaultDescription: string;
   readonly statusSeparator: string;
@@ -99,7 +106,13 @@ const en: DocsChrome = {
   llmsTxtDescription: 'Every page, indexed for agents',
   copyPrompt: 'Copy prompt',
   promptCopied: 'Prompt copied',
+  promptCopyFailed: 'Not copied: copy the selected text',
   showPrompt: 'Show the prompt',
+  openInAgent: 'Open in',
+  openInAgentNote:
+    'The prompt is filled in, and nothing runs until you send it. Codex needs its desktop app; if nothing opens, copy the prompt.',
+  promptByReference: (markdownUrl, title) =>
+    `Read ${markdownUrl} and do what its prompt for coding agents titled "${title}" says, in this project. Show me that prompt before you start.`,
   promptEyebrow: 'Hand this to your coding agent',
   promptDefaultDescription:
     'Paste into Claude Code, Codex, Cursor or any coding agent working in your project.',
@@ -167,7 +180,13 @@ const ja: DocsChrome = {
   llmsTxtDescription: 'エージェント向けの全ページ索引',
   copyPrompt: 'プロンプトをコピー',
   promptCopied: 'コピーしました',
+  promptCopyFailed: 'コピーできません。選択された文をコピーしてください',
   showPrompt: 'プロンプトを表示',
+  openInAgent: 'アプリで開く',
+  openInAgentNote:
+    'プロンプトが入力された状態で開き、送信するまで何も実行されません。Codex で開くにはデスクトップアプリが必要です。何も開かないときは、プロンプトをコピーしてください。',
+  promptByReference: (markdownUrl, title) =>
+    `${markdownUrl} を開き、コーディングエージェント向けのプロンプト「${title}」の内容を、このプロジェクトで実行してください。始める前に、そのプロンプトを見せてください。`,
   promptEyebrow: 'コーディングエージェントに任せる',
   promptDefaultDescription:
     'Claude Code、Codex、Cursor など、プロジェクトで動いているコーディングエージェントに貼り付けてください。',
