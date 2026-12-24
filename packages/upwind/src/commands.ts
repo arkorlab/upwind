@@ -346,7 +346,10 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
       { long: 'keep', description: 'Keep the copy, and say where it is' },
       { long: 'json', description: JSON_OUTPUT },
     ],
-    notes: ['It copies the current commit, deploys nothing, and needs no account.'],
+    notes: [
+      'It copies the current commit, deploys nothing, and needs no account.',
+      'A page given with --path has to be there: a 404 makes the app one that fails.',
+    ],
     docs: docsOf('try'),
   },
   {

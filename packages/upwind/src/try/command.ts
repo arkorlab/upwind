@@ -16,7 +16,16 @@ import { setJson, toJson } from '../output.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import type { TryOptions } from './args.ts';
 import { childEnvironment, type Environment, variablesOf, writeVariables } from './environment.ts';
-import { installOf, knownBuildFailure, knownFailure, uninstalled } from './install.ts';
+import { excerptOf } from './excerpt.ts';
+import {
+  asRun,
+  installOf,
+  knownBuildFailure,
+  knownFailure,
+  settingsOf,
+  uninstalled,
+  writtenBy,
+} from './install.ts';
 import { exitCodeOf, interrupts } from './interrupts.ts';
 import { askPage, errorIn, resultIn } from './pages.ts';
 import { type Ended, run } from './programs.ts';
@@ -40,12 +49,8 @@ const MINUTE = 60_000;
 const INSTALL_MINUTES = 15;
 const BUILD_MINUTES = 20;
 const CHECK_MINUTES = 20;
-/** As much of a log as a report shows. */
-const LOG_LINES = 40;
 /** The stage of an install that failed, whose log is read for what installs fail of. */
 const INSTALL_FAILED = 'install-failed';
-/** A value shorter than this is left in a log: `1` and `true` are in every one. */
-const SHORTEST_SECRET = 6;
 
 /** The run, as its steps share it. */
 interface Trial {
@@ -81,22 +86,6 @@ class StoppedError extends Error {
   }
 }
 
-/* eslint-disable no-control-regex -- a program's colours begin with the escape character. */
-const COLOURS = /\u{1B}\[[\d;?]*[A-Za-z]/gu;
-/* eslint-enable no-control-regex */
-
-/** The last lines of a log, without colours, the run's directory or a value of an env file. */
-function excerpt(trial: Trial, scratch: Scratch, tail: string): string {
-  let text = tail.replaceAll(COLOURS, '').replaceAll('\r', '\n').replaceAll(scratch.copy, '.');
-  for (const [name, value] of Object.entries(trial.variables)) {
-    if (value.length >= SHORTEST_SECRET) {
-      text = text.replaceAll(value, () => `<${name}>`);
-    }
-  }
-  const lines = text.split('\n').filter((line) => line.trim() !== '');
-  return lines.slice(-LOG_LINES).join('\n');
-}
-
 /** What a program that did not end well stops the run with. */
 function failureOf(
   trial: Trial,
@@ -105,7 +94,7 @@ function failureOf(
   ended: Ended,
 ): StoppedError {
   trial.signal.throwIfAborted();
-  const log = excerpt(trial, scratch, ended.tail);
+  const log = excerptOf(ended.tail, scratch.copy, trial.variables);
   if (ended.stopped === 'timed-out') {
     return new StoppedError({
       stage: failed.stage,
@@ -264,7 +253,7 @@ async function step(
 }
 
 async function installed(trial: Trial, copy: Copied): Promise<void> {
-  const { env, signal } = trial;
+  const { env, signal, report } = trial;
   const { scratch, facts } = copy;
   // At the workspace's root, where its lockfile is.
   const root = path.resolve(copy.app, facts.workspaceRoot ?? '.');
@@ -272,6 +261,7 @@ async function installed(trial: Trial, copy: Copied): Promise<void> {
   const within = path.relative(root, copy.app);
   const install = await installOf(facts.manager.name, { root, within }, { env, signal });
   const [shown] = checksInApp(facts.manager.name);
+  const before = await settingsOf(root);
   const ended = await step(trial, copy, {
     name: 'install',
     shown,
@@ -285,6 +275,8 @@ async function installed(trial: Trial, copy: Copied): Promise<void> {
   if (ended.exitCode !== 0) {
     throw failureOf(trial, scratch, failed, ended);
   }
+  report.steps = report.steps.map((each) => asRun(each, ended.tail));
+  report.written = await writtenBy(shown, before, { root, app: copy.app });
   const without = await uninstalled(root, within);
   if (without !== undefined) {
     const { hint, ...rest } = without;
@@ -509,6 +501,7 @@ export async function runTry(
     app: path.relative(process.cwd(), options.projectDir) || '.',
     source: undefined,
     changes: [],
+    written: [],
     manual: [],
     steps: [],
     checked: undefined,
