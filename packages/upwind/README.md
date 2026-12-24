@@ -272,7 +272,8 @@ optional dependency) into the artifact. Without it, images are served as their s
 server says so once. What `sharp` is handed is held to the limits of Next.js 16.5.2, whichever
 supported release the project has: a TIFF, or a PNG more than 65,535 pixels on a side, is served as
 its source is; a PNG with more than 1,000 chunks ahead of its image data is refused; and of an
-image's EXIF only the orientation is read. An optimized image of up to 8 MiB is kept on disk under
+image's EXIF only the orientation is read. A `sharp` older than 0.35.4 is handed no AVIF, which is
+served as its source is, and the build says so. An optimized image of up to 8 MiB is kept on disk under
 the cache directory for as long as clients are told they may keep it: as many bytes as
 `images.maximumDiskCacheSize` allows, by default half the free disk. Responses are gzip-compressed as `next start`
 compresses them, unless `next.config` sets `compress: false`. Cloudflare storage, Durable Objects, Containers,

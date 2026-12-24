@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { AVIF, GIF, JPEG, outputImageType, PNG, WEBP } from '@stayingupwind/core/images';
+import { sharpReadsAvif } from '@stayingupwind/core/next';
 import { validatorMatches } from '@stayingupwind/core/request';
 
 import type {
@@ -31,7 +32,8 @@ import { hasTooManyChunks, isAnimatedPng, undecodablePng } from './image-png.ts'
  * is an optional dependency of Next.js, so an application that can optimize images under
  * `next start` has it, and the build copies it into the artifact beside Next.js
  * (`adapter/src/native/encoder-files.ts`). Where it is missing all the same, the source goes out as
- * it is, as it does on Workers, and that is said once.
+ * it is, as it does on Workers, and that is said once. An AVIF goes out as it is beside a `sharp`
+ * too old to be handed one (`sharpReadsAvif`), which the build says (`encoder-notice.ts`).
  */
 
 /** What of `sharp` is driven here. */
@@ -54,6 +56,7 @@ interface SharpPipeline {
 
 export interface Sharp {
   (input: Uint8Array): SharpPipeline;
+  readonly versions: { readonly sharp: string };
   block(options: { readonly operation: readonly string[] }): void;
   unblock(options: { readonly operation: readonly string[] }): void;
   concurrency(threads?: number): number;
@@ -81,13 +84,14 @@ const CONCURRENCY_DIVISOR = 2;
  */
 const BLOCKED_LOADERS = ['VipsForeignLoad'];
 const LOADERS = [
-  'VipsForeignLoadHeif',
   'VipsForeignLoadJpeg',
   'VipsForeignLoadNsgif',
   'VipsForeignLoadPng',
   'VipsForeignLoadSvg',
   'VipsForeignLoadWebp',
 ];
+/** AVIF's, which stays blocked in a `sharp` that is handed none (`sharpReadsAvif`). */
+const AVIF_LOADER = 'VipsForeignLoadHeif';
 /** The formats whose animations `libvips` counts the frames of; of a PNG it reads the first alone. */
 const FRAMED: ReadonlySet<string> = new Set([GIF, WEBP]);
 
@@ -111,6 +115,10 @@ function detailOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function readsAvif(sharp: Sharp): boolean {
+  return sharpReadsAvif(sharp.versions.sharp);
+}
+
 /**
  * `sharp` as Next.js loads it (`getSharp`): from where `next` is installed, with only the loaders
  * the optimizer reads unblocked, and half the machine's threads.
@@ -119,7 +127,7 @@ export function loadSharp(directory: string): Sharp {
   const project = createRequire(path.join(directory, 'package.json'));
   const sharp = createRequire(project.resolve('next/package.json'))('sharp') as Sharp;
   sharp.block({ operation: BLOCKED_LOADERS });
-  sharp.unblock({ operation: LOADERS });
+  sharp.unblock({ operation: readsAvif(sharp) ? [AVIF_LOADER, ...LOADERS] : LOADERS });
   const threads = sharp.concurrency();
   if (threads > 1) {
     sharp.concurrency(Math.floor(Math.max(threads / CONCURRENCY_DIVISOR, 1)));
@@ -127,8 +135,11 @@ export function loadSharp(directory: string): Sharp {
   return sharp;
 }
 
+/** What the server makes of its sources: nothing, all it can encode, or all but an AVIF. */
+export type EncoderMode = 'original' | 'transform' | 'transform-but-avif';
+
 /** The encoder this process has, once looked for: `null` where there is none to load. */
-const loaded: { encoder?: Sharp | null } = {};
+const loaded: { encoder?: Sharp | null; mode?: EncoderMode } = {};
 
 /** The encoder, loaded once from the project directory the server runs in. */
 function sharpOf(): Sharp | null {
@@ -211,6 +222,9 @@ function judgedPng(bytes: Uint8Array): EncodedImage | undefined {
 
 async function encodedWith(sharp: Sharp, input: EncodeImageInput): Promise<EncodedImage> {
   const { bytes, upstreamType } = input;
+  // Judged by its type, and not left to the blocked loader: a block is the whole process's, for
+  // whatever else in it loads this `sharp` to lift.
+  if (upstreamType === AVIF && !readsAvif(sharp)) return { kind: 'as-is' };
   const judged = upstreamType === PNG ? judgedPng(bytes) : undefined;
   if (judged !== undefined) return judged;
   // A copy: the source goes out as it came where it is not encoded, under its own entity tag. Ahead
@@ -231,9 +245,15 @@ export function encodeImageWith(
   return encodedWith(sharp, input);
 }
 
-/** Whether there is an encoder to make an image with, as `encodeImage` would find it. */
-export function encoderAvailable(): boolean {
-  return sharpOf() !== null;
+function modeOf(sharp: Sharp | null): EncoderMode {
+  if (sharp === null) return 'original';
+  return readsAvif(sharp) ? 'transform' : 'transform-but-avif';
+}
+
+/** What the encoder `encodeImage` would find makes of its sources. */
+export function encoderMode(): EncoderMode {
+  loaded.mode ??= modeOf(sharpOf());
+  return loaded.mode;
 }
 
 /** The encodings under way, by what they are made of and for: one each, whoever asked for it. */

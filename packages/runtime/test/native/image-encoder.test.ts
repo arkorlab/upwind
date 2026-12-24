@@ -22,6 +22,7 @@ import {
   pngWith,
   webpWith,
 } from './image-sources.ts';
+import { projectWithSharp } from './sharp-installed.ts';
 
 /**
  * The native target's encoder: `sharp`, loaded as Next.js loads it — from where `next` is installed,
@@ -62,6 +63,7 @@ describe('the native image encoder', () => {
     toBuffer(): Promise<Uint8Array>;
   }
   interface Made {
+    avif(): Encoder;
     png(): Encoder;
     webp(): Encoder;
     jpeg(): Encoder;
@@ -285,6 +287,44 @@ describe('the native image encoder', () => {
       format: 'jpeg',
       width: 20,
     });
+  });
+
+  it('resizes an AVIF', async () => {
+    const avif = await solid(SOURCE_WIDTH).avif().toBuffer();
+
+    await expect(
+      encoded(avif, 'image/avif', { ...PARAMS, mimeType: 'image/webp' }),
+    ).resolves.toStrictEqual({ contentType: 'image/webp', format: 'webp', width: 128 });
+  });
+
+  it('hands a `sharp` too old for one no AVIF, which goes out as it is', async () => {
+    const avif = await solid(SOURCE_WIDTH).avif().toBuffer();
+    const { sharp: older, read } = watched();
+    Object.assign(older, { versions: { sharp: '0.35.3' } });
+
+    await expect(
+      encodeImageWith(older, {
+        bytes: avif,
+        upstreamType: 'image/avif',
+        params: { ...PARAMS, mimeType: 'image/webp' },
+      }),
+    ).resolves.toStrictEqual({ kind: 'as-is' });
+    expect(read).toStrictEqual([]);
+  });
+
+  it.each([
+    ['0.34.5', false],
+    ['0.35.3', false],
+    ['0.35.4', true],
+  ])('unblocks the loader of an AVIF in sharp %s: %s', async (version, unblocked) => {
+    const { loaders } = loadSharp(await projectWithSharp(version)) as unknown as {
+      readonly loaders: readonly (readonly string[])[];
+    };
+
+    expect(loaders[0]).toStrictEqual(['block', 'VipsForeignLoad']);
+    expect(loaders[1]?.[0]).toBe('unblock');
+    expect(loaders[1]?.includes('VipsForeignLoadHeif')).toBe(unblocked);
+    expect(loaders[1]).toContain('VipsForeignLoadJpeg');
   });
 
   it('opens no TIFF, whoever asks this `sharp` to', async () => {

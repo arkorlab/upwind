@@ -21,7 +21,7 @@ import type {
   ImageCacheSlot,
   KeptImage,
 } from '../image-cache.ts';
-import { encoderAvailable, holdsImage } from './image-encoder.ts';
+import { encoderMode, holdsImage } from './image-encoder.ts';
 
 /**
  * The images the native target makes, kept on its disk, as the edge keeps the ones it optimizes in
@@ -29,7 +29,7 @@ import { encoderAvailable, holdsImage } from './image-encoder.ts';
  * its own (`server/image-optimizer.js`, `ImageOptimizerCache`).
  *
  * By the edge's rules: an image is kept under what it is made of and for — the configuration, by its
- * hash; whether there is an encoder to make it; the source, by its identity; the width, the quality
+ * hash; what the encoder there is makes of a source; the source, by its identity; the width, the quality
  * and the format asked (`cacheKey`, `imageSourceId`) — and looked up before its source is asked for
  * at all. It is kept for as long as a client is told it may keep it, at most 8 MiB of it, and not
  * where a middleware had a say on the request. A hit is answered as the image was when it was made,
@@ -162,9 +162,9 @@ function sourceIdOf({ params, request, deploymentId }: ImageCacheInput): string 
 export function imageKeyOf(input: ImageCacheInput): string {
   const { params, images } = input;
   const format = params.mimeType === '' ? 'source' : params.mimeType;
-  // As the edge's `transformMode`: what was kept with no encoder to make it is the source as it is.
-  const availability = encoderAvailable() ? 'transform' : 'original';
-  return `${fingerprintOf(images)}/${availability}:${sourceIdOf(input)}/${String(params.width)}/${String(params.quality)}/${format}`;
+  // As the edge's `transformMode`: what was kept with no encoder to make it is the source as it is,
+  // and so is an AVIF kept beside one that is handed none.
+  return `${fingerprintOf(images)}/${encoderMode()}:${sourceIdOf(input)}/${String(params.width)}/${String(params.quality)}/${format}`;
 }
 
 function fileNameOf(key: string): string {

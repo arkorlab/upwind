@@ -47,6 +47,7 @@ import {
   nativeEdgeWebPlugin,
 } from './edge-web.ts';
 import { imageEncoderFiles } from './encoder-files.ts';
+import { warnOfEncoder } from './encoder-notice.ts';
 import { copyNativeFiles, nativeAssetSources, nativeTraceFiles } from './files.ts';
 import { nativeEdgeGraphPlugin } from './graph.ts';
 import { imageCacheField } from './image-cache-field.ts';
@@ -360,6 +361,12 @@ async function emitNativeHost(outDir: string, plugin: Plugin): Promise<void> {
   await bundleNativeModule(worker, path.join(outDir, CACHE_WORKER_FILE));
 }
 
+/** The encoder `/_next/image` resizes with, and what the build has to say of it. */
+async function encoderFiles(projectDir: string): Promise<string[]> {
+  await warnOfEncoder(projectDir);
+  return await imageEncoderFiles(projectDir);
+}
+
 /**
  * Produce a standalone Node artifact while sharing the Workers runtime's routing and cache semantics.
  * `botPrerenders` is what the adapter held the build to of what it declared (`declaredCapabilities`).
@@ -449,8 +456,7 @@ export async function emitNativeDeployment(
       ? []
       : [
           ...(await nativeSources(ctx)),
-          // The encoder `/_next/image` resizes with, where the build has an optimizer to answer it.
-          ...(images === undefined ? [] : await imageEncoderFiles(ctx.projectDir)),
+          ...(images === undefined ? [] : await encoderFiles(ctx.projectDir)),
         ],
     directories: [ctx.repoRoot, ctx.projectDir, ctx.distDir],
     outDir,
