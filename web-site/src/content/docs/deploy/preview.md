@@ -104,6 +104,8 @@ A preview's storage is **its own and empty**, as a new deployment's is. It does 
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
+**A database of your own**, such as PostgreSQL, is reached from your machine. :badge[Next release]{tone="next"} A Function can open TCP connections in a preview, so a driver connects to the database its connection string names, one on `localhost` included — which a deployed Function [cannot reach](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting). In 0.8.0 and earlier, a preview refuses every TCP connection.
+
 ## Flags
 
 | Flag                  | Default                                             | What it does                                                                              |

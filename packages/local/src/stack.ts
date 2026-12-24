@@ -559,6 +559,10 @@ export async function startStack(options: StackOptions): Promise<LocalStack> {
       },
       {
         ...scriptWorker(WORKERS.outbound, outbound),
+        // Without it workerd refuses the TCP connections of the Functions behind this Worker, whose
+        // `fetch` answers none: an application could not reach its database. Experimental in
+        // workerd, and what Miniflare gives its own Workers that stand where this one does.
+        compatibilityFlags: ['connect_pass_through'],
         bindings: { SITE_ORIGINS: names.origins },
         services: { EDGE: WORKERS.edge },
       },

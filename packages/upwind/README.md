@@ -386,7 +386,8 @@ nothing, so a change is seen once the project is built again, and it deploys not
   nothing else of this machine's environment: no `.env` file is read for them.
 - **The storage `deploy.storage` names is bound under the same names**, each a D1 database, KV
   namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's is, and gone
-  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read.
+  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read. A PostgreSQL server the
+  Functions connect to is reached over the network from this machine, on `localhost` too.
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.

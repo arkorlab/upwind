@@ -17,6 +17,9 @@ They run over stores of the stack's own, which go when it is disposed. The build
 stack by the same assembly any deploy uses (`deployBundle`, from `@stayingupwind/deploy`), so the
 manifest the edge serves by is the one a deployment of that build would have.
 
+A Function's `fetch` of its own site reaches the stack's edge. Every other request, and every TCP
+connection it opens — to a PostgreSQL server, say — goes out to the network from this machine.
+
 `checkStack` asks a stack what every deployment's edge has to answer of it: each prerendered route,
 each file of the build and each app Function, as a browser and the router ask for them. It names
 every answer that is not what a deployment would give.

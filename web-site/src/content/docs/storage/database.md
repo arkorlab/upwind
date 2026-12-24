@@ -388,6 +388,7 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 - **Left as it is too: postgres.js 4.x.** A client of it at module scope fails the second request, so call `postgres(…)` inside the request. From postgres.js 4.2.0, a build for Cloudflare fails up to Upwind 0.8.0: `the app Function would not run: a load the bundler could not follow: postgres/src/startup.js`. Stay on 3.x, which still gets fixes.
 - **`postgres` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`: its clients are then not served per request.
 - **`next dev`, prerendering and the Node.js target** use the drivers as they are.
+- **`upwind preview` connects too.** :badge[Next release]{tone="next"} In 0.8.0 and earlier, a preview refuses every TCP connection, so these drivers fail in it.
 
 ## Limits
 
