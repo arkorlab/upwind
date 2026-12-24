@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
 
+# A run that a push cancels must be over before the next one queues anything. The jobs that sum up
+# others therefore ask for `!cancelled()`: under `always()` each would still wait for a runner first.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
