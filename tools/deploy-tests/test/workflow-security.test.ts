@@ -499,13 +499,6 @@ describe('workflow security', () => {
     expect(output).toContain('population=skipped\n');
   });
 
-  it('takes the deploy manifest’s suites on a pull request, whatever was asked', () => {
-    const result = plan('ignored', { EVENT: 'pull_request', POPULATION: 'skipped' });
-
-    expect(result.status).toBe(0);
-    expect(readFileSync(result.output, 'utf8')).toContain('population=upstream\n');
-  });
-
   it.each(['everything', 'skipped\nmatrix={}'])(
     'refuses a population there is none of: %j',
     (asked) => {
@@ -558,20 +551,17 @@ describe('workflow security', () => {
     expect(output).toContain('population=skipped\n');
   });
 
-  it('runs node alone under Node.js 24 over the whole manifest on a pull request', () => {
-    const result = plan('ignored', {
-      EVENT: 'pull_request',
-      TARGET: 'host',
-      TESTS: 'ignored',
-      NODE: '26',
-      ONLY: '9',
-    });
-    const matrix = { include: lanes(['node'], ['24'], 64) };
-    const output = readFileSync(result.output, 'utf8');
+  it('starts on a schedule or a dispatch alone, and never for a pull request', () => {
+    const workflow = deployTestsWorkflow();
+    const triggers = workflow.slice(
+      workflow.indexOf('\non:\n'),
+      workflow.indexOf('\npermissions:'),
+    );
 
-    expect(result.status).toBe(0);
-    expect(output).toContain(`matrix=${JSON.stringify(matrix)}\n`);
-    expect(output).toContain(`nextjs=${workflowSetting('NIGHTLY_NEXTJS_REF')}\n`);
+    expect([...triggers.matchAll(/^ {2}(\w+):/gmu)].map(([, name]) => name)).toStrictEqual([
+      'schedule',
+      'workflow_dispatch',
+    ]);
   });
 
   it('runs a dispatch under the Node.js versions it names', () => {

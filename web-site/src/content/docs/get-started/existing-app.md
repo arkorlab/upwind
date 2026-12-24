@@ -16,12 +16,12 @@ Check these first. Each one is a reason the steps below can fail.
 | **Next.js 16.2 or later 16.x**  | The published `upwind` and `@stayingupwind/adapter` declare `peerDependencies: { "next": ">=16.2.0 <17" }`. 16.2 is where Next.js's Adapter API became stable; earlier versions only have an experimental hook of a different shape. | `npm ls next`, or `next` in `package.json`       |
 | **`next` installed in the app** | Upwind carries no copy of Next.js. `upwind dev` and `upwind build` resolve `next` from the app's own directory, and refuse to start without it.                                                                                      | `node -p "require.resolve('next/package.json')"` |
 | **A Turbopack build**           | The adapter is built for what Turbopack writes; a webpack build of server-rendered routes is experimental. A static export (`output: 'export'`) is taken from either bundler. See [Webpack](#webpack).                               | No `--webpack` in your `build` script            |
-| **No account**                  | Installing, running and building call no service and need no credentials.                                                                                                                                                            | —                                                |
+| **No account**                  | Installing, running and building need no account and no credentials. The commands report [anonymous usage data](/docs/resources/faq#does-upwind-collect-data-about-how-i-use-it), which one command turns off.                       | —                                                |
 
 App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve.
 
 :::note[Next.js versions with known security fixes]
-Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.4.5 for the 0.6.0 packages, 16.5.2 for the next release), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
+Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.7.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
 :::prompt{title="Add Upwind to this Next.js app" description="Paste into a coding agent working in the app's directory. It installs Upwind, wires the scripts and next.config, and checks that the bundle is written."}
@@ -42,15 +42,19 @@ Add Upwind (the Next.js deployment adapter) to the Next.js app in this directory
 Report which files you changed, the versions you installed, and every line the build printed that starts with `upwind:` or `@stayingupwind/adapter:`. A warning that NEXT_DEPLOYMENT_ID is not set is expected for a local build.
 :::
 
-## Let `upwind migrate` do it :badge[Next release]{tone="next"}
+## Let `upwind migrate` do it
 
 `upwind migrate` (also `upwind init`) reads your app and says what it would change before it changes anything:
 
-::pm{type="exec" cmd="upwind@latest migrate --dry-run"}
+```sh
+npx upwind@latest migrate --dry-run
+```
+
+`npx` comes with Node.js and works in an app that uses any package manager. `pnpm dlx` and `bunx` run it too. Do not use `yarn dlx`: under Plug'n'Play, its default, `migrate` cannot read the app's `package.json`.
 
 It reports the Node.js and Next.js the app asks for, the package manager it is installed with, whether it is an app inside a workspace or the workspace's root, its `dev` and `build` scripts, and what it brings from Vercel, OpenNext and Wrangler. Each part of a `wrangler.json`, `wrangler.jsonc` or `wrangler.toml` is marked **ready** (`deploy.bindings` binds it as it is), **manual** (a step for you), **not supported** by `upwind deploy` yet, or **not needed** with Upwind. Each entry names the binding and its kind. Values, ids and connection strings are not printed, and control characters in what it prints from the project are shown escaped. Then it shows the change to each file as a diff.
 
-`--dry-run` writes nothing, installs nothing, runs none of the app's code and reaches no account. Without a flag, it asks `Apply these changes to N files? [y/N]` on a terminal, and writes only after `y`. Outside a terminal it writes nothing. `--apply` writes without asking, and `--json` prints the report as one JSON object.
+`--dry-run` writes nothing, installs nothing, runs none of the app's code and reaches no account. Without a flag, it asks `Apply these changes to N files? [y/N]` on a terminal, and writes only after `y`. Outside a terminal, or in CI, it writes nothing. `--apply` writes without asking, and `--json` prints the report as one JSON object.
 
 It changes only these, and leaves everything else as it was, comments and formatting included:
 
@@ -60,10 +64,10 @@ It changes only these, and leaves everything else as it was, comments and format
 
 It does not upgrade Next.js or Node.js. On a version Upwind does not support, it says so and changes nothing. At a workspace's root with no Next.js of its own, it names the apps to run it in. A file that changed while it was asking is not written. A write that fails partway says which files were written; run it again to finish. A run on its own result changes nothing.
 
-It ends with what is left to you and the checks that show the migration is complete: install, then `upwind build`, `upwind preview --check` and `upwind deploy --dry-run`, each with your package manager. A successful build alone does not mean the migration is done. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). :badge[Next release]{tone="next"}
+It ends with what is left to you and the checks that show the migration is complete: install, then `upwind build`, `upwind preview --check` and `upwind deploy --dry-run`, each with your package manager. A successful build alone does not mean the migration is done. With pnpm, where `pnpm-workspace.yaml` does not already answer the build scripts `upwind` brings, the first step left to you is to add `esbuild: true` and `workerd: false` under `allowBuilds`: pnpm 11 and later stop the install otherwise (see [`ERR_PNPM_IGNORED_BUILDS`](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds)). :badge[Next release]{tone="next"} Where that file cannot be read as settings — a syntax error, a key said twice, anything but a mapping at the top — the step says so, and what the file has to say.
 
 :::prompt{title="Migrate this app with upwind migrate" description="Paste into a coding agent working in the app's directory. It runs the diagnosis, shows you the changes and writes them only when you agree."}
-Run `npx upwind@latest migrate --dry-run` in this Next.js app (use this project's package manager's equivalent of npx). Do not edit any file yourself, and do not install anything yet.
+Run `npx upwind@latest migrate --dry-run` in this Next.js app, whichever package manager it uses. Do not edit any file yourself, and do not install anything yet.
 
 1. Report what it printed under "project", every Wrangler item it marked manual or not supported, and the change it shows for each file.
 2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.
@@ -171,13 +175,13 @@ Run `npx upwind@latest migrate --dry-run` in this Next.js app (use this project'
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.6.0 dev
+     upwind 0.7.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
      Applying modifyConfig from upwind
-   ✓ Running next.config.ts took 30ms
-     ✓ Next.js 16.5.3 ready in 1188ms
+   ✓ Running next.config.ts took 130ms
+     ✓ Next.js 16.5.3 ready in 971ms
    ```
 
    Your app is at the same address as before. [Check that it works](#check-that-it-works) shows what to look at.
@@ -204,15 +208,15 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.6.0",
+  "upwind": "0.7.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
   "prefix": "/__upwind",
   "projectDir": "/home/you/app",
   "adapter": "/home/you/app/node_modules/@stayingupwind/adapter/dist/index.js",
-  "startedAt": "2026-09-26T08:22:21.884Z",
-  "readyInMs": 1127,
+  "startedAt": "2026-12-23T14:59:30.959Z",
+  "readyInMs": 971,
   "endpoints": [
     "/__upwind",
     "/__upwind/health"

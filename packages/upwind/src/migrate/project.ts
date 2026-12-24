@@ -109,7 +109,8 @@ async function exists(file: string): Promise<boolean> {
   }
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+/** Whether a value read from a file is a mapping, and not a list. */
+export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -489,7 +490,7 @@ async function readIf(projectDir: string, file: string): Promise<ReadFile | unde
 }
 
 /** The manifest, parsed; nothing where there is none or it does not parse. */
-async function manifestOf(
+export async function manifestOf(
   projectDir: string,
 ): Promise<
   { readonly text: string; readonly value: Readonly<Record<string, unknown>> } | undefined
