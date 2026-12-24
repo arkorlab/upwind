@@ -1,9 +1,5 @@
 import { pagesDataPathnameUnder } from '@stayingupwind/core/bundle';
-import {
-  type InvalidationState,
-  normalizeRoutePathname,
-  type RouteEntryDescriptor,
-} from '@stayingupwind/core/cache';
+import { normalizeRoutePathname, type RouteEntryDescriptor } from '@stayingupwind/core/cache';
 import {
   CACHE_OUTCOME_HEADER,
   CACHE_ROUTE_ESCAPED_HEADER,
@@ -22,7 +18,6 @@ import {
   answerFromPublishing,
   documentWant,
   renderCompletedRscForVisitor,
-  renderForVisitor,
   type Target,
   type Want,
   withOutcome,
@@ -33,7 +28,6 @@ import { type CurrentGeneration, type CurrentLookup, currentGeneration } from '.
 import { generationClassShell } from './cache/generation-tags.ts';
 import type { AttemptReason } from './cache/host.ts';
 import { answeringAtOnce } from './cache/publishing.ts';
-import { catchUp, settledWithin } from './cache/pulls.ts';
 import { regenerate, type RegenerationOutcome } from './cache/regenerate.ts';
 import { offeredOncePublished, standingShared } from './delivery.ts';
 import { foundDynamic, rememberingDynamic } from './dynamic-misses.ts';
@@ -50,7 +44,7 @@ import {
 } from './generation-answers.ts';
 import type { GenerationSource } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
-import { lateLookup, renderedForLateRecord } from './late-record.ts';
+import { lateLookup, leftOutOfCache, renderedForLateRecord } from './late-record.ts';
 import {
   entryPathnameFor,
   firstFallbackMember,
@@ -67,9 +61,9 @@ import {
   withPartialFallbackUpgrade,
 } from './partial-fallback.ts';
 import { answerFromJob, holdFirstPublish, laterOf, publishOf } from './regeneration-answers.ts';
-import { SEGMENT_PREFIX } from './representations.ts';
 import { staticRenderParameters } from './route-parameters.ts';
 import { bypassesPrerender, type RoutedInput } from './serve.ts';
+import { renderSpeculative, speculative } from './speculative.ts';
 import { entrypointKindOf, findShell, isClassShell, type Store, variesOnQuery } from './store.ts';
 
 /**
@@ -366,61 +360,6 @@ function sameEntry(a: RouteEntryDescriptor | undefined, b: RouteEntryDescriptor)
 }
 
 /**
- * A prefetch of a page or of one of its segments: asked for ahead of a navigation that may not
- * come.
- */
-export function speculative(want: Want): boolean {
-  return want.prefetch === true || want.representation.startsWith(SEGMENT_PREFIX);
-}
-
-/** How long an expired prefetch waits for the tag delta it is behind (`renderSpeculative`). */
-const SPECULATIVE_TAG_SYNC_MS = 1000;
-
-/**
- * A prefetch's answer where the entry's generation has expired: a static render of the page made
- * for it and kept by no one, the regeneration left to after the answer.
- *
- * Next.js 16.3.6 answers such a prefetch the way it answers a document: an entry past its `expire`
- * is never early-resolved, stale bytes and all, but revalidated in the foreground, and the
- * prefetch is sent the fresh render (`ResponseCache.handleGet`, `isStale === -1`; a prefetch that
- * finds no entry runs its own render, `isPrefetch`). What the visitor is sent here is that same
- * render — the expired record is not served — but the lease, the pull of the tag delta and the
- * publish behind it are not made in front of a request the client makes speculatively, many at a
- * time, one for each segment of a page it may never visit: those segments' requests each held the
- * lease or found it held, and every one of them waited for that before it rendered. The
- * regeneration begins once the answer has gone out in full, once per generation of the entry
- * (`scheduleJob`), as a stale one's does.
- *
- * The pull is made where the invalidation that expired the entry is one this isolate's view of the
- * tags is behind (`revision`): the render reads its data values through that view, and a value the
- * invalidation reached would be taken for current and sent to the navigation that adopts the
- * prefetch. Pulled first, as a regeneration pulls it — joined with any pull out, so a page's
- * segments prefetched together pull it once, and again where a pull left the view short of the
- * record (`catchUp`) — for a second at the most (`SPECULATIVE_TAG_SYNC_MS`), past which the render
- * reads the view as it stands. A pull still out then is kept going behind the answer for as long as
- * the prefetches after it may join it (the hold), so that they join one that answers rather than one
- * cut off with this request; no longer, so that a gateway that does not answer is not left with a
- * pull kept going for each hold that passes.
- */
-async function renderSpeculative(
-  job: Job,
-  want: Want,
-  source: GenerationSource,
-  invalidation: InvalidationState | undefined,
-): Promise<Response> {
-  const { runtime } = job;
-  if (invalidation !== undefined && invalidation.revision > runtime.tags.revision) {
-    const until = performance.now() + SPECULATIVE_TAG_SYNC_MS;
-    const caughtUp = catchUp(runtime, invalidation.revision, until);
-    job.input.waitUntil(settledWithin(caughtUp, runtime.holdMs));
-    await settledWithin(caughtUp, SPECULATIVE_TAG_SYNC_MS);
-  }
-  return (
-    (await renderForVisitor(job.input, job.target, want)) ?? (await renderRequest(job, source.url))
-  );
-}
-
-/**
  * A miss rendered now, its publish the entry's first generation: answered from the render, or from a
  * later generation the host holds; and what a host with no edge in front of it shares of the first
  * generation once it is one (`offeredOncePublished`).
@@ -494,7 +433,8 @@ async function answerMiss(
  * A record that did not come in time is waited for longer where something in the deployment has
  * been invalidated since it went up (`lateLookup`), and where it does not come then either, an
  * entry the build's output would answer is rendered for the request instead
- * (`renderedForLateRecord`): the build's output may be what the invalidation replaced.
+ * (`renderedForLateRecord`): the build's output may be what the invalidation replaced. So is one the
+ * host could not take in (`leftOutOfCache`), wherever it has no record.
  */
 export async function serveFromGeneration(
   input: RoutedInput,
@@ -523,10 +463,8 @@ export async function serveFromGeneration(
   // (`routeRequest`), and found the entry dynamic here, which is all another would find: what is
   // left is a render of the request as it came — the build's path, for an entry with no record.
   const once = !sameEntry(input.regenerated, descriptor);
-  if (lookup.kind === 'none') return answerMiss(job, source, want, once);
-  if (lookup.kind === 'unavailable') {
-    const answered = await answerUnavailable(job, lookup, { source, want, once });
-    return answered ?? (late === undefined ? undefined : renderedForLateRecord(job, source, want));
+  if (lookup.kind !== 'generation') {
+    return answerUnrecorded(job, lookup, { source, want, once }, late !== undefined);
   }
   const { pack, validity } = lookup.current;
   if (validity === 'expired') {
@@ -711,6 +649,29 @@ async function answerUnavailable(
     source.onRenderLeft?.();
   }
   return answered;
+}
+
+/**
+ * An entry with no record to answer from: none was made (`answerMiss`), or none came in time
+ * (`answerUnavailable`), `waited` for as long as it may be where something was invalidated since the
+ * deployment went up. Rendered for the request where the build's output, left to the caller
+ * otherwise, may be out of date.
+ */
+async function answerUnrecorded(
+  job: Job,
+  lookup: Exclude<CurrentLookup, { readonly kind: 'generation' }>,
+  asked: Asked,
+  waited: boolean,
+): Promise<Response | undefined> {
+  const { source, want, once } = asked;
+  const leftOut = leftOutOfCache(job, lookup.entryId, source);
+  if (lookup.kind === 'none') {
+    const missed: GenerationSource = leftOut ? { ...source, onMiss: 'render' } : source;
+    const answer = await answerMiss(job, missed, want, once);
+    return answer ?? (leftOut ? renderedForLateRecord(job, source, want) : undefined);
+  }
+  const answer = await answerUnavailable(job, lookup, asked);
+  return answer ?? (leftOut || waited ? renderedForLateRecord(job, source, want) : undefined);
 }
 
 /**

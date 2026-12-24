@@ -43,6 +43,7 @@ class NativeHost implements CacheHost {
   #nextId = 0;
   #closing: Promise<void> | undefined;
   #failed: Error | undefined;
+  leftOut: ReadonlySet<string> = new Set();
 
   constructor(options: NativeCacheOptions) {
     const { workerUrl, ...workerData } = options;
@@ -111,8 +112,9 @@ class NativeHost implements CacheHost {
     }
   }
 
-  ready(): Promise<void> {
-    return this.#call('ready', []);
+  /** Settles once the cache is open, and seeded with what it may hold of the build. */
+  async ready(): Promise<void> {
+    this.leftOut = new Set(await this.#call<readonly string[]>('ready', []));
   }
 
   close(): Promise<void> {

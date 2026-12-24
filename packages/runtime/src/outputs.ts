@@ -10,7 +10,7 @@ import { isWebSocketUpgrade, MIDDLEWARE_PREFETCH_HEADER } from '@stayingupwind/c
 import { notFound, rscFromBuild } from './documents.ts';
 import { deferredEntryFor, type Entry, entryFor } from './entries.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
-import { type GenerationSource, serveFromGeneration, speculative } from './generations.ts';
+import { type GenerationSource, serveFromGeneration } from './generations.ts';
 import { isMetadataOnlyRscRequest } from './incoming.ts';
 import { notFoundData } from './pages-not-found.ts';
 import { pythonAnswer } from './python-route.ts';
@@ -27,6 +27,7 @@ import {
   staticResponse,
   withCacheState,
 } from './serve.ts';
+import { speculative } from './speculative.ts';
 import { hasGoRuntime, findShell, generationPathname, isClassShell, type Store } from './store.ts';
 import { renderedBy, serveGoRoute } from './with-body.ts';
 

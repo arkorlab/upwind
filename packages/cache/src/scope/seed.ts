@@ -141,13 +141,10 @@ interface SeedPlan {
   readonly tagsRefused: string | undefined;
 }
 
-export function logSeedRefusals(log: Logger, result: SeedEntriesResult | Refusal): void {
-  if (isRefusal(result)) return;
-  for (const refused of result.refused) {
-    log.warn('build entry not seeded', {
-      pathname: refused.descriptor.pathname,
-      detail: refused.reason,
-    });
+/** Say in the log which entries of the build's a scope was seeded without, and why. */
+export function logSeedRefusals(log: Logger, refused: SeedEntriesResult['refused']): void {
+  for (const { descriptor, reason } of refused) {
+    log.warn('build entry not seeded', { pathname: descriptor.pathname, detail: reason });
   }
 }
 

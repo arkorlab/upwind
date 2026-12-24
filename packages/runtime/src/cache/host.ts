@@ -93,6 +93,13 @@ export interface CacheHost {
   readNewerRecord?(entryId: string, than: number): Promise<Uint8Array | undefined>;
 
   /**
+   * The entries of the build's this host could not take in, by id: ones past what it may hold. The
+   * runtime renders such an entry for each request there is no record for, where the build's output
+   * would answer it for good, however old. Optional: a host that does not say has the build answer.
+   */
+  readonly leftOut?: ReadonlySet<string> | undefined;
+
+  /**
    * The bytes of an artifact by id: a value too large to have travelled inline. With `reach` at
    * `data-center`, only where the isolate or its data center already holds them, as `getNewerData`
    * asks no further for the value they belong to.

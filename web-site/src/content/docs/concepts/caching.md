@@ -130,13 +130,18 @@ An invalidation that takes effect at once is also listed on the response, in `x-
 
 ### Limits
 
-| Limit                                                             | Value          | Source                                |
-| ----------------------------------------------------------------- | -------------- | ------------------------------------- |
-| Length of one tag                                                 | 256 characters | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH` |
-| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128            | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`  |
-| Tags on one entry, including a page's accumulated tags            | 1,024          | Upwind                                |
+| Limit                                                             | Value            | Source                                     |
+| ----------------------------------------------------------------- | ---------------- | ------------------------------------------ |
+| Length of one tag, as you write it                                | 256 characters   | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH`      |
+| Length of a path given to `revalidatePath`, as you write it       | 1,024 characters | Next.js's `NEXT_CACHE_SOFT_TAG_MAX_LENGTH` |
+| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128              | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`       |
+| Tags on one entry, including a page's accumulated tags            | 1,024            | Upwind                                     |
 
 A page with twenty tagged `fetch` calls passes 128 tags without any one call coming near it, which is why the per-entry limit is higher.
+
+Next.js counts the characters you write, and percent-encodes those outside ASCII afterwards: one Japanese character is nine in the tag it makes. :badge[Next release]{tone="next"} Upwind takes every tag Next.js makes, however long the encoding is. In 0.8.0 and earlier, it holds the encoded tag to 256 characters, so a page whose path has about 28 Japanese characters or more never enters the cache: the edge keeps answering with the build's page, and a server built with `--target=node` does not start.
+
+:badge[Next release]{tone="next"} A page of the build's that the cache cannot hold, such as one with more than 1,024 tags, is left out, and the log says `build entry not seeded` and why. A server built with `--target=node` starts without it and renders the page when it is asked for.
 
 ## Cache keys and scopes
 

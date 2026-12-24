@@ -390,7 +390,7 @@ export class CacheScope extends DurableObject<CacheBindings> {
       });
     }
     if (isRepairPending(result)) throw new Error('a private seed continuation escaped the writer');
-    seed.logSeedRefusals(this.#log, result);
+    if (!isRefusal(result)) seed.logSeedRefusals(this.#log, result.refused);
     return result;
   }
 
