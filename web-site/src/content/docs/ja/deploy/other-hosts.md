@@ -107,6 +107,11 @@ Upwind のストレージ SDK からは、ホストがデプロイの Function �
 - スケジュール実行する **cron ジョブ**と、ビルドで宣言している**ルートゲート**、**Durable Objects**、**Workflows**。
 - プロジェクトに **[Python Functions](/docs/develop/runtimes#python-functions)** があれば、コンテナーで実行するためのアーカイブ（`functions.python`）。ホストは先頭のアプリ用 Function に `UPWIND_PYTHON` という名前のサービスとしてバインドします。
 
+ホストは、自身がビルドしていないバンドルを検証します。検証にかかる負荷を制限してください。
+
+- **受け付ける `bundle.json` のサイズを制限します**。プリレンダリング結果とリライトが多いバンドルほど、検証に時間がかかることがあります。
+- :badge[次のリリース]{tone="next"} **ルーティングパターンの実行負荷が高すぎるバンドルは拒否されます**。スキーマはルートゲートを宣言したビルドで、`stageDeployment` はすべてのビルドで、バンドルのパターンを実行します。どちらも処理量に上限があり、上限を超えるバンドルは `the build exceeds the routing pattern execution budget` というメッセージで拒否します。パターンを実行する `@stayingupwind/core/bundle` の関数は、`BuildPatternBudgetExceededError` をスローします。0.8.0 以前では、一部の検証がパターンを上限なしで実行します。
+
 ### デプロイ ID を発行する
 
 デプロイ ID は、マニフェスト、ランタイムキャッシュのスコープ、Function がそのスコープにアクセスするためのトークンなど、ホストがデプロイごとに保持するものの名前になります。バンドルの `deploymentId` はビルドに渡された値にすぎません。バンドルを作る人は、ほかのプロジェクトのデプロイ ID も含めて任意の値を書き込めます。

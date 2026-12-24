@@ -49,7 +49,7 @@ import {
   unsupportedNext,
 } from './manifest.ts';
 import { edgePointerOf } from './pointer.ts';
-import { DeployRefusalError } from './refusal.ts';
+import { DeployRefusalError, refusingCostlyPatterns } from './refusal.ts';
 import { DOCUMENT_KIND, type ShellToEncode, shellsOf } from './shells.ts';
 import type { FileHeadersOutcome } from './static-files.ts';
 
@@ -293,10 +293,13 @@ function bucketMetadataOf(
 /**
  * The build's shells, prefetch segments, whole payloads and Pages Router props of the pages the
  * manifest routes, as it routes them (`routedPages`): without a runtime cache, none of a page the
- * build finished, which the manifest leaves to the Function.
+ * build finished, which the manifest leaves to the Function. Staging asks for them ahead of the
+ * assembly, for their hints, and so refuses a build whose routing patterns cost too much as the
+ * assembly would.
  */
 function routedShells(target: DeployTarget, input: StageInput): ShellToEncode[] {
-  return shellsOf(input.bundle, routedPages(target.cache !== undefined));
+  const servable = routedPages(target.cache !== undefined);
+  return refusingCostlyPatterns(() => shellsOf(input.bundle, servable));
 }
 
 /**

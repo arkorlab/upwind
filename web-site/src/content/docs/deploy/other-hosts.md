@@ -107,6 +107,11 @@ This section is for platform builders. The contract is specified in [`@stayingup
 - the **cron jobs** to schedule, and any **route gates**, **Durable Objects** or **Workflows** the build declares;
 - the **[Python Functions](/docs/develop/runtimes#python-functions)**, if the project has any (`functions.python`): an archive to run in a container, which the host binds to the first app Function as the service `UPWIND_PYTHON`.
 
+A host checks bundles it did not build, so limit what checking one can take:
+
+- **Limit the size of the `bundle.json` you accept.** The more prerenders and rewrites a bundle has, the longer it may take to check.
+- :badge[Next release]{tone="next"} **Expect a refusal where a bundle's routing patterns cost too much to run.** The schema runs them for a build with route gates, and `stageDeployment` for any build. Both limit how much work that may be, and refuse a bundle that needs more, with `the build exceeds the routing pattern execution budget`. The functions of `@stayingupwind/core/bundle` that run these patterns throw a `BuildPatternBudgetExceededError`. Up to 0.8.0, some of these checks run the patterns with no limit.
+
 ### Issue the deployment's id
 
 The deployment's id names what a host keeps for it: its manifest, the scope of its runtime cache, and the token its Functions open that scope with. A bundle says its own in `deploymentId`, and that is only what its build was told. Whoever makes a bundle can write any id in it, the id of another project's deployment included.
