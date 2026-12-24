@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { appsBelow, NEXT_CONFIGS, runsNextHere } from './apps.ts';
+import { appsBelow, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
 import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
 import { catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
@@ -37,7 +37,9 @@ export interface ProjectFacts {
   };
   /** The workspace the project is in, by its root relative to the project; none where it is in none. */
   readonly workspaceRoot: string | undefined;
-  /** Where the project is no app of its own: the apps below it. */
+  /** Whether the directory is an app itself. */
+  readonly isApp: boolean;
+  /** Where it is none: the apps below it. */
   readonly workspaceApps: readonly string[];
   readonly node: {
     readonly running: string;
@@ -85,11 +87,9 @@ function declared(manifest: Readonly<Record<string, unknown>>, name: string): st
 /** The workspace's root up from the project, relative to it, where one encloses it. */
 async function workspaceRootOf(projectDir: string): Promise<string | undefined> {
   for (let at = projectDir; ;) {
-    if (await exists(path.join(at, 'pnpm-workspace.yaml'))) {
-      return path.relative(projectDir, at) || '.';
-    }
     // A manifest that does not parse says nothing of a workspace.
-    if (recordIn(await readText(path.join(at, MANIFEST)))?.['workspaces'] !== undefined) {
+    const manifest = recordIn(await readText(path.join(at, MANIFEST)));
+    if (await isWorkspaceRoot(at, manifest)) {
       return path.relative(projectDir, at) || '.';
     }
     const up = path.dirname(at);
@@ -208,19 +208,18 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     lockfiles,
   });
   const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
-  const scripts = stringsOf(value?.['scripts']);
-  // A workspace's root may declare Next.js for the apps below it, and be none itself.
-  const maybeAbove =
-    next.declared === undefined ||
-    (workspaceRoot === '.' && nextConfig === undefined && !runsNextHere(scripts));
+  const here = await holdsApp(projectDir);
+  const workspaceApps = here ? [] : await appsBelow(projectDir);
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },
     manager,
     workspaceRoot,
-    workspaceApps: maybeAbove ? await appsBelow(projectDir) : [],
+    // A workspace's root that declares Next.js for no app below it has nothing else to be.
+    isApp: here || (next.declared !== undefined && workspaceApps.length === 0),
+    workspaceApps,
     node: nodeFacts(await nodeAsked(projectDir, value)),
     next,
-    scripts,
+    scripts: stringsOf(value?.['scripts']),
     installed: {
       upwind: value === undefined ? undefined : declared(value, 'upwind'),
       adapter: value === undefined ? undefined : declared(value, '@stayingupwind/adapter'),

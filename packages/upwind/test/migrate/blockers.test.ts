@@ -126,8 +126,10 @@ describe('`upwind migrate` in a directory that is no app', () => {
       'package.json': ROOT,
       'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
       'node_modules/next/package.json': json({ name: 'next', version: '16.5.3' }),
-      'apps/web/package.json': json({ name: 'web', scripts: { build: 'next build' } }),
+      'apps/web/package.json': json({ name: 'web', scripts: { build: 'next build "."' } }),
+      'apps/web/app/page.tsx': '',
       'packages/ui/package.json': json({ name: 'ui', scripts: { build: 'tsc' } }),
+      'packages/ui/src/app/index.ts': '',
     });
 
     expect(migrated(path.join(dir, 'packages/ui')).report.blockers).toMatchObject([
@@ -147,9 +149,10 @@ describe('`upwind migrate` in a directory that is no app', () => {
       'node_modules/next/package.json': json({ name: 'next', version: '16.5.3' }),
       'apps/store/package.json': app('store', '16.5.3'),
       'apps/admin/package.json': json({ name: 'admin', scripts: { build: 'next build' } }),
+      'apps/admin/src/pages/index.tsx': '',
       'tools/build/package.json': json({
         name: 'build',
-        scripts: { build: 'next build ../../apps/store', dev: 'cd ../../apps/store && next dev' },
+        scripts: { build: 'next build ../../apps/store', version: 'next --version' },
       }),
     });
 
@@ -338,6 +341,26 @@ describe('`upwind migrate` on an app it can take', () => {
     });
 
     expect(migrated(path.join(dir, 'apps/store')).report.project.manager.name).toBe(manager);
+  });
+
+  it('looks past a workspace’s root to the app below it, from a folder above both', () => {
+    const dir = written({
+      'shop/package.json': json({ workspaces: ['app'], devDependencies: { next: '16.5.3' } }),
+      'shop/app/package.json': app('store', '16.5.3'),
+    });
+
+    expect(migrated(dir).report.next).toStrictEqual([`npx upwind@${VERSION} migrate shop/app`]);
+  });
+
+  it('goes by the catalog Bun keeps in a manifest, before there is a lockfile', () => {
+    const dir = written({
+      'package.json': json({ workspaces: { packages: ['apps/*'], catalog: { next: '^16.5.0' } } }),
+      'apps/store/package.json': app('store', 'catalog:'),
+    });
+    const { report } = migrated(path.join(dir, 'apps/store'));
+
+    expect(report.project.manager.name).toBe('bun');
+    expect(report.blockers).toBeUndefined();
   });
 
   it('goes by Yarn’s settings, and its catalog, before there is a lockfile', () => {

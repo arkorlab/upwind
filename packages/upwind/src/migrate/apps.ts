@@ -50,60 +50,57 @@ export const NEXT_CONFIGS = [
   'next.config.cjs',
 ];
 
-/** Options that run a command in another directory or package than the script's own. */
-const ELSEWHERE = /^(?:-C|-F|-w|--cwd|--dir|--filter|--prefix|--workspace)(?:=|$)/u;
-/** Options of Next.js that take the next word as their value. */
-const VALUED = /^(?:-p|--port|-H|--hostname)$/u;
+/** Where Next.js looks for an app's routes: it builds nothing that has none of them. */
+const ROUTES = ['app', 'pages', 'src/app', 'src/pages'];
 
-/** Whether one command builds or serves the app of the directory it runs in. */
-function isNextHere(command: string): boolean {
-  const words = command.trim().split(/\s+/u);
-  const at = words.findIndex((word) => word === 'next' || word === 'upwind');
-  if (at === -1 || words.slice(0, at).some((word) => ELSEWHERE.test(word))) {
-    return false;
+async function hasConfig(dir: string): Promise<boolean> {
+  const found = await Promise.all(NEXT_CONFIGS.map((name) => exists(path.join(dir, name))));
+  return found.includes(true);
+}
+
+/** Whether a directory has an app's routes. An `app` with a manifest of its own is a package. */
+async function hasRoutes(dir: string): Promise<boolean> {
+  for (const name of ROUTES) {
+    const at = path.join(dir, name);
+    if ((await exists(at)) && !(await exists(path.join(at, 'package.json')))) {
+      return true;
+    }
   }
-  const [first = '', ...others] = words.slice(at + 1);
-  const named = first === 'build' || first === 'dev';
-  if (!named && (words[at] === 'upwind' || (first !== '' && !first.startsWith('-')))) {
-    return false;
-  }
-  const rest = named ? others : [first, ...others];
-  return rest.every(
-    (word, index) =>
-      ['', '.', './'].includes(word) || word.startsWith('-') || VALUED.test(rest[index - 1] ?? ''),
+  return false;
+}
+
+/** Whether a directory is a workspace's root: pnpm's file is there, or its manifest names packages. */
+export async function isWorkspaceRoot(
+  dir: string,
+  manifest: Readonly<Record<string, unknown>> | undefined,
+): Promise<boolean> {
+  return (
+    manifest?.['workspaces'] !== undefined || (await exists(path.join(dir, 'pnpm-workspace.yaml')))
   );
 }
 
 /**
- * Whether a script of a manifest builds or serves the app beside it: `next build`, `next dev` or
- * `next`, or upwind's. One that names or goes to another directory says nothing of this one.
+ * Whether a directory holds an app. One that declares Next.js does, but for a workspace's root with
+ * neither a config nor routes, which declares it for the apps below. One that only finds Next.js
+ * above it does where it has a config, or routes and a script that names Next.js or upwind: any
+ * other package of the workspace finds it there too.
  */
-export function runsNextHere(scripts: Readonly<Record<string, string>>): boolean {
-  return Object.values(scripts).some((script) => {
-    const commands = script.split(/&&|\|\||[;|&]/u);
-    return (
-      !/(?:^|[\s&;|])(?:cd|pushd)\s/u.test(script) && commands.some((each) => isNextHere(each))
-    );
-  });
-}
-
-/**
- * Whether a directory holds an app: it declares Next.js, or has it from above and a config for it or
- * a script that runs it, as `blockersOf` takes one.
- */
-async function holdsApp(dir: string): Promise<boolean> {
+export async function holdsApp(dir: string): Promise<boolean> {
   const manifest = recordIn(await readText(path.join(dir, 'package.json')));
   if (manifest === undefined) {
     return false;
   }
+  const root = await isWorkspaceRoot(dir, manifest);
+  const config = await hasConfig(dir);
+  const routes = await hasRoutes(dir);
   const lists = [manifest['dependencies'], manifest['devDependencies']];
   if (lists.some((list) => stringsOf(list)['next'] !== undefined)) {
-    return true;
+    return !root || config || routes;
   }
-  const configs = await Promise.all(NEXT_CONFIGS.map((file) => exists(path.join(dir, file))));
+  const scripts = Object.values(stringsOf(manifest['scripts']));
+  const runs = scripts.some((script) => /\b(?:next|upwind)\b/u.test(script));
   return (
-    (configs.includes(true) || runsNextHere(stringsOf(manifest['scripts']))) &&
-    (await installedVersion(dir, 'next')) !== undefined
+    !root && (config || (routes && runs)) && (await installedVersion(dir, 'next')) !== undefined
   );
 }
 

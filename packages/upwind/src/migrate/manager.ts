@@ -41,7 +41,7 @@ function namedIn(
   return undefined;
 }
 
-/** The manager a workspace's settings file is of, where one is there. */
+/** The manager a workspace's settings are of, where it has any. */
 async function configured(
   projectDir: string,
   workspaceRoot: string,
@@ -52,7 +52,13 @@ async function configured(
       return { name, from };
     }
   }
-  return undefined;
+  // Of the managers, Bun alone keeps its catalogs in a manifest.
+  const manifest = recordIn(await readText(path.join(projectDir, workspaceRoot, 'package.json')));
+  const workspaces = isRecord(manifest?.['workspaces']) ? manifest['workspaces'] : {};
+  const catalogs = [workspaces, manifest ?? {}].some(
+    (at) => isRecord(at['catalog']) || isRecord(at['catalogs']),
+  );
+  return catalogs ? { name: 'bun', from: 'the catalog in package.json' } : undefined;
 }
 
 /** The manager, and the lockfiles it and any other left, the nearest first, by their paths. */

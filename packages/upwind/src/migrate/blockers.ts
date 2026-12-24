@@ -1,6 +1,5 @@
 import path from 'node:path';
 
-import { runsNextHere } from './apps.ts';
 import type { ProjectFacts } from './project.ts';
 import { fromHere } from './shell.ts';
 import { SUPPORTED_NEXT } from './support.ts';
@@ -85,28 +84,13 @@ function notAnApp(projectDir: string, facts: ProjectFacts, run: RunCommand): Blo
   };
 }
 
-/**
- * Whether the directory is an app: it declares Next.js and is no workspace's root that does so for
- * the apps below it, or it has Next.js from above and is more than a package that finds it there —
- * it has a config for it, or a script that runs it.
- */
-function isApp(facts: ProjectFacts): boolean {
-  const { next, nextConfig, packageJson, scripts, workspaceApps, workspaceRoot } = facts;
-  const fromAbove =
-    workspaceRoot !== '.' &&
-    next.installed !== undefined &&
-    (nextConfig !== undefined || runsNextHere(scripts));
-  const own = next.declared !== undefined && workspaceApps.length === 0;
-  return packageJson !== undefined && (own || fromAbove);
-}
-
 /** Every reason `upwind <command>` stops at the directory; none where it is an app upwind can build. */
 export function blockersOf(
   projectDir: string,
   facts: ProjectFacts,
   given: RunCommand & { readonly wrangler?: string | undefined },
 ): Blocker[] {
-  if (!isApp(facts)) {
+  if (!facts.isApp) {
     return [notAnApp(projectDir, facts, given)];
   }
   const blockers: Blocker[] = [];
