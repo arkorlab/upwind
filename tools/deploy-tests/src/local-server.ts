@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { connect, createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 
 import { configurePreview, PREVIEW_ENV, previewCommand } from './account/local.ts';
 import { bundleProject } from './bundle-project.ts';
@@ -71,11 +72,11 @@ const SERVED_BY: Readonly<Record<LocalTarget, string>> = {
 /** How long the native server keeps an idle connection open, for the suites' clients. */
 const SUITE_KEEP_ALIVE_MS = 600_000;
 
-/** What starts a server, and where it serves: an address it was given, or what it says before its own. */
+/** What starts a server, and what it says before its address. */
 interface Command {
   readonly file: string;
   readonly args: readonly string[];
-  readonly serves: { readonly address: string } | { readonly ready: string };
+  readonly ready: string;
 }
 
 /** A port nothing listens on, for a server that cannot be asked to take one of the system's. */
@@ -103,19 +104,15 @@ async function commandOf(
   envFile: string,
 ): Promise<Command> {
   if (isCompared(target)) {
-    const server = await freePort();
-    const ports = { server, inspector: await freePort() };
-    return {
-      ...previewCommand(target, projectDir, ports),
-      serves: { address: `http://127.0.0.1:${String(server)}` },
-    };
+    const ports = { server: await freePort(), inspector: await freePort() };
+    return previewCommand(target, projectDir, ports);
   }
   const file = process.execPath;
   if (target === 'cloudflare') {
     return {
       file,
       args: [SERVE_CLOUDFLARE, path.join(projectDir, '.arkor'), envFile],
-      serves: { ready: CLOUDFLARE_SERVING },
+      ready: CLOUDFLARE_SERVING,
     };
   }
   return {
@@ -134,7 +131,7 @@ async function commandOf(
       '--keepAliveTimeout',
       String(SUITE_KEEP_ALIVE_MS),
     ],
-    serves: { ready: NODE_LISTENING },
+    ready: NODE_LISTENING,
   };
 }
 
@@ -157,9 +154,12 @@ function serverEnvironment(
 }
 
 /** The address a server's output says it serves on, once it has said so: the rest of that line. */
-function addressIn(output: string, ready: string): string | undefined {
-  const line = output.split('\n').find((printed) => printed.startsWith(ready));
-  const address = line?.slice(ready.length).trim();
+export function addressIn(output: string, ready: string): string | undefined {
+  const lines = stripVTControlCharacters(output).split('\n');
+  const address = lines
+    .find((printed) => printed.includes(ready))
+    ?.split(ready, 2)[1]
+    ?.trim();
   return address === undefined || address === '' ? undefined : address;
 }
 
@@ -197,13 +197,12 @@ function alive(pid: number): boolean {
 async function servedAt(
   child: ChildProcess,
   logFile: string,
-  serves: Command['serves'],
+  ready: string,
   end: number,
 ): Promise<string> {
   while (Date.now() < end) {
-    const address =
-      'ready' in serves ? addressIn(printedIn(logFile), serves.ready) : serves.address;
-    if (address !== undefined && ('ready' in serves || (await accepts(new URL(address))))) {
+    const address = addressIn(printedIn(logFile), ready);
+    if (address !== undefined) {
       return address;
     }
     if (child.exitCode !== null || child.signalCode !== null) {
@@ -324,7 +323,7 @@ async function startServer(
   const { appDir, target } = input;
   const envFile = path.join(appDir, ENV_FILE);
   writeFileSync(envFile, JSON.stringify(application), { mode: PRIVATE_FILE_MODE });
-  const { file, args, serves } = await commandOf(target, projectDir, envFile);
+  const { file, args, ready } = await commandOf(target, projectDir, envFile);
   const logFile = path.join(appDir, RUNTIME_LOG);
   // Each server's own log, begun afresh: a server started again in the same directory would otherwise
   // find the address an earlier one said, and wait on a port nothing serves any more (greptile).
@@ -349,7 +348,7 @@ async function startServer(
   writeFileSync(path.join(appDir, PID_FILE), String(child.pid));
   input.log(`serving on ${SERVED_BY[target]} (process ${String(child.pid)})`);
   try {
-    const bound = new URL(await servedAt(child, logFile, serves, end)).origin;
+    const bound = new URL(await servedAt(child, logFile, ready, end)).origin;
     await accepting(bound, end);
     return bound;
   } catch (error) {

@@ -1524,13 +1524,17 @@ describe('a shard judged by the workflow', () => {
     expect(text).toContain(`- \`${GATED}\`: not built (shard 3)`);
   });
 
-  it('fails another adapter’s shard where a suite left no result, which says nothing of it', () => {
+  it('fails another adapter’s shard where a suite left no result, or none that can be read', () => {
     const listed = [GATED, 'test/e2e/never-started.test.ts'];
-    const { run } = shard({ [GATED]: gatedResult([GATED_CASE]) }, listed, true, {
+    const missing = shard({ [GATED]: gatedResult([GATED_CASE]) }, listed, true, {
+      target: 'vinext',
+    });
+    const unreadable = shard({ [GATED]: 'not a result of Jest’s' }, [GATED], true, {
       target: 'vinext',
     });
 
-    expect(run.status).toBe(1);
+    expect(missing.run.status).toBe(1);
+    expect(unreadable.run.status).toBe(1);
   });
 });
 

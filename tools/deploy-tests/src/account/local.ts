@@ -18,6 +18,11 @@ const NAME = 'dt';
 export interface Preview {
   readonly file: string;
   readonly args: readonly string[];
+  /**
+   * What it says ahead of its address, once it has bound it. The port was free as it was chosen, and
+   * another preview on this machine may have taken it since: only this one's own word tells them apart.
+   */
+  readonly ready: string;
 }
 
 /** Give the built application its variables. */
@@ -53,10 +58,12 @@ export function previewCommand(
           '--inspector-port',
           String(ports.inspector),
         ],
+        ready: 'Ready on ',
       }
     : {
         file: bin('vite'),
         args: ['preview', '--host', '127.0.0.1', '--port', server, '--strictPort'],
+        ready: 'Local:',
       };
 }
 

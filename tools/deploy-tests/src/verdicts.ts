@@ -1,5 +1,5 @@
 import type { Stopped } from './account/summary.ts';
-import type { Read, Verdict } from './judge.ts';
+import { incomplete, type Read, type Verdict } from './judge.ts';
 import type { Population } from './population.ts';
 import { isCompared } from './target.ts';
 
@@ -32,10 +32,11 @@ export function laneOf(target: string, node: string | undefined): string {
 
 /**
  * Whether a shard's verdict fails it: as `fails` has it, or where its runner did not finish. For
- * another adapter, run to compare with, a failure is a result: only a suite that left none fails it.
+ * another adapter, run to compare with, a failure is a result: only a suite that left none, or none
+ * that can be read, fails it.
  */
 export function shardFails(verdict: ShardVerdict, failed: (verdict: Verdict) => boolean): boolean {
-  const failure = isCompared(verdict.target) ? verdict.suites.missing.length > 0 : failed(verdict);
+  const failure = isCompared(verdict.target) ? incomplete(verdict) : failed(verdict);
   return failure || verdict.runnerFinished === false;
 }
 

@@ -196,7 +196,7 @@ $ gh workflow run deploy-tests.yaml --ref <branch> -f target=opennext -f tests=a
 To compare, dispatch `cloudflare` on the same commit with the same `nextjsRef`. Every run is read
 against the same [`REVIEWED.md`](REVIEWED.md), so a case that asks what only Vercel does is set apart
 for each adapter alike, and only where it fails the way recorded. A failure of theirs is a result and
-does not fail the shard; a suite that left no result does. The verdict also names the suites whose
+does not fail the shard; a suite that left no result, or none that can be read, does. The verdict also names the suites whose
 application was not built, or was built and not served. The results are the run's artifacts, for a
 month, and are not kept in Git.
 

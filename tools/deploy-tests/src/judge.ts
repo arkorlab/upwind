@@ -62,6 +62,17 @@ export function fails(verdict: Verdict): boolean {
   return verdict.unexplained.length > 0 || verdict.suites.missing.length > 0;
 }
 
+const UNREADABLE = "its result could not be read as Jest's";
+const INTERRUPTED = 'Jest said the run was interrupted';
+
+/** Whether a verdict lacks what a suite came to: it left no result, or none that says how it ended. */
+export function incomplete(verdict: Verdict): boolean {
+  return (
+    verdict.suites.missing.length > 0 ||
+    verdict.unexplained.some(({ why }) => why === UNREADABLE || why === INTERRUPTED)
+  );
+}
+
 /** Jest's statuses for a case that did not run. */
 const NOT_RUN: ReadonlySet<string> = new Set(['disabled', 'pending', 'skipped', 'todo']);
 
@@ -187,7 +198,7 @@ function outcomeOf(
  */
 function suiteFailure(suite: JestSuite): string | undefined {
   if (suite.interrupted) {
-    return 'Jest said the run was interrupted';
+    return INTERRUPTED;
   }
   if (suite.runtimeError) {
     return 'Jest reported an error of the file outside its cases (a hook, or the file itself)';
@@ -259,7 +270,7 @@ export function judge(
     if (suite === undefined) {
       missing.push(path);
     } else if (suite === 'unreadable') {
-      tally.unexplained.push({ suite: path, why: "its result could not be read as Jest's" });
+      tally.unexplained.push({ suite: path, why: UNREADABLE });
     } else {
       const passed = new Set(
         suite.cases.filter(({ status }) => status === 'passed').map(({ fullName }) => fullName),

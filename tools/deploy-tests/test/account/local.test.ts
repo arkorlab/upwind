@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { configurePreview, previewCommand } from '../../src/account/local.ts';
+import { addressIn } from '../../src/local-server.ts';
 
 const ENV = [{ name: 'FEATURE', value: 'on', secret: false }] as const;
 const PORTS = { server: 4001, inspector: 4002 };
@@ -54,5 +55,19 @@ describe('an application another adapter previews on this machine', () => {
       '--port',
       '4001',
     ]);
+  });
+
+  /** As wrangler 4.177.0 and Vite 8.4.5 print it, colours and all. */
+  it.each([
+    ['opennext', '⎔ Starting local server...\n[wrangler:info] Ready on http://127.0.0.1:4001\n'],
+    [
+      'vinext',
+      '  \u{1B}[32m➜\u{1B}[39m  \u{1B}[1mLocal\u{1B}[22m:   \u{1B}[36mhttp://127.0.0.1:\u{1B}[1m4001\u{1B}[22m/\u{1B}[39m\n',
+    ],
+  ] as const)('serves where %s itself says it does, and nowhere before', (target, said) => {
+    const { ready } = previewCommand(target, '/app', PORTS);
+
+    expect(new URL(addressIn(said, ready) ?? '').origin).toBe('http://127.0.0.1:4001');
+    expect(addressIn('Starting local server...\n', ready)).toBeUndefined();
   });
 });
