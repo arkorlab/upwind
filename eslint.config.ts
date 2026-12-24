@@ -152,6 +152,8 @@ export default defineConfig([
     // Cases copied out of Next.js's own suite, run inside its checkout by the deploy tests: its code,
     // kept as upstream wrote it (`tools/deploy-tests/src/population.ts`).
     'tools/deploy-tests/supplements/**',
+    // Applications a coding agent is asked to try upwind on, each installed where it is copied to.
+    'tools/agent-eval/cases/**',
     // What is copied beside a test application, and resolved there: nothing here has its packages.
     'tools/deploy-tests/adapters/**',
   ]),

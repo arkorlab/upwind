@@ -51,6 +51,7 @@ upwind/
 ├── web-site/      # www.stayingupwind.com — the project's own site, in English and Japanese,
 │                   #   written by create-upwind and built by the released upwind
 ├── tools/
+│   ├── agent-eval/    # applications a coding agent is asked to try upwind on, and what it left changed
 │   ├── next-matrix/   # builds those fixtures with each Next.js and checks what came out
 │   ├── deploy-tests/  # deploys Next.js's own deploy-mode applications for its suite to run
 │   ├── vocabulary/    # holds the packages that serve and deploy a deployment to words any host uses

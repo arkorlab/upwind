@@ -1,0 +1,5 @@
+packages:
+  - clients/*
+
+catalog:
+  next: 16.5.3
