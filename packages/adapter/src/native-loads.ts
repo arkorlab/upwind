@@ -31,7 +31,6 @@ const KIB = 1024;
 const MIB = KIB * KIB;
 const MAX_SOURCE_MIB = 32;
 const MAX_SOURCE_BYTES = MAX_SOURCE_MIB * MIB;
-const SOURCE_WORDS = ['bindings', 'node-gyp-build', 'process', 'dlopen', '.node', 'worker_threads'];
 const RESERVED_MARKER = 'reserved native analysis marker appears in application source';
 
 export interface NativeLoad {
@@ -107,14 +106,6 @@ function markerId(node: Extract<Node, { type: 'CallExpression' }>): string {
   const id = node.arguments.length === 1 ? stringOf(node.arguments[0]) : undefined;
   if (id === undefined) throw new AuditError('Malformed native capability marker');
   return id;
-}
-
-function canAnalyze(candidates: boolean, source: string, importer: string): boolean {
-  return (
-    candidates &&
-    /\.[cm]?[jt]sx?$/u.test(importer) &&
-    SOURCE_WORDS.some((word) => source.includes(word))
-  );
 }
 
 function applyEdits(source: string, edits: readonly NativeEdit[]): string {
@@ -229,15 +220,17 @@ export function nativeLoadsPlugin(
     plugin: {
       name: 'upwind-native-capabilities',
       async transform(source, importer) {
-        if (!canAnalyze(candidates, source, importer)) return null;
-        if (Buffer.byteLength(source) > MAX_SOURCE_BYTES)
-          throw new AuditError('native analysis source exceeds its limit');
+        if (!candidates || !/\.[cm]?[jt]sx?$/u.test(importer)) return null;
+        // Asked of every module, one that is not analysed included: a marker it spelled itself
+        // would stand in the chunk for a load of another's.
         if (source.includes(MARKER) || source.includes(CHILD_MARKER))
           throw new AuditError(RESERVED_MARKER);
-        // The words above are in most of a server. What the analysis acts on is rarer, and shows
-        // in the text (`native-source-scan.ts`): a module without it is not parsed. What the
-        // analysis reads of TypeScript and JSX is not their text, so those words are all it takes.
+        // What the analysis acts on is rare, and shows in the text (`native-source-scan.ts`): a
+        // module without it is not parsed. What the analysis reads of TypeScript and JSX is not
+        // their text, so they always are.
         if (!isLoweredBeforeAnalysis(importer) && !mayHoldNativeOperation(source)) return null;
+        if (Buffer.byteLength(source) > MAX_SOURCE_BYTES)
+          throw new AuditError('native analysis source exceeds its limit');
         const analysis = nativeSourceAnalysis(source, importer, {
           target: options.nodeTarget === true ? 'node' : 'worker',
         });
