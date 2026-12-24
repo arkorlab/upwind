@@ -2,7 +2,15 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { AVIF, GIF, JPEG, outputImageType, PNG, WEBP } from '@stayingupwind/core/images';
+import {
+  AVIF,
+  GIF,
+  isAnimatedPng,
+  JPEG,
+  outputImageType,
+  PNG,
+  WEBP,
+} from '@stayingupwind/core/images';
 import { sharpReadsAvif } from '@stayingupwind/core/next';
 import { validatorMatches } from '@stayingupwind/core/request';
 
@@ -13,7 +21,7 @@ import type {
   ImageValidator,
 } from '../image-encoder.ts';
 import { sanitizeExif } from './image-exif.ts';
-import { hasTooManyChunks, isAnimatedPng, undecodablePng } from './image-png.ts';
+import { hasTooManyChunks, undecodablePng } from './image-png.ts';
 
 /**
  * An image resized and re-encoded on the native target, which has no edge in front of it to do it

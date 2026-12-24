@@ -43,18 +43,6 @@ function viewOf(bytes: Uint8Array): Buffer {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-/** Whether a PNG is an animation: an `acTL` chunk ahead of its image data, as the format places one. */
-export function isAnimatedPng(source: Uint8Array): boolean {
-  const bytes = viewOf(source);
-  for (let at = SIGNATURE_BYTES; at + CHUNK_HEADER_BYTES <= bytes.length;) {
-    const type = bytes.readUInt32BE(at + TYPE_AT);
-    if (type === ANIMATION_CONTROL) return true;
-    if (type === IMAGE_DATA) return false;
-    at += bytes.readUInt32BE(at) + CHUNK_OVERHEAD_BYTES;
-  }
-  return false;
-}
-
 /** What has been met of a PNG's chunks, one after another (`hasTooManyChunks`). */
 interface Met {
   chunks: number;

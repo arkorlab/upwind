@@ -6,7 +6,9 @@ import {
   type ImageRequestParams,
   imageResponseHeaders,
   type ImagesConfig,
+  isAnimatedPng,
   outputImageType,
+  PNG,
   SVG,
   upstreamMaxAge,
 } from '@stayingupwind/core/images';
@@ -235,7 +237,10 @@ function judge(prefix: Uint8Array, config: ImagesConfig, requests: number): Verd
       error: invalidImage('"url" parameter is valid but image type is not allowed', requests),
     };
   }
-  if (BYPASS_IMAGE_TYPES.has(upstreamType)) {
+  // An animated PNG too, as Next.js passes every animation on: the service documents the frames of a
+  // GIF and of a WebP, and none of a PNG. Told from the bytes the type is told from, so one with a
+  // kilobyte of anything else ahead of its `acTL` goes to the service all the same.
+  if (BYPASS_IMAGE_TYPES.has(upstreamType) || (upstreamType === PNG && isAnimatedPng(prefix))) {
     return { kind: 'bypass', contentType: upstreamType };
   }
   return { kind: 'transform', upstreamType };

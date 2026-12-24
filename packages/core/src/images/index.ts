@@ -15,6 +15,7 @@ export {
   GIF,
   IMAGE_SIGNATURE_BYTES,
   imageExtension,
+  isAnimatedPng,
   JPEG,
   type OutputImageType,
   outputImageType,

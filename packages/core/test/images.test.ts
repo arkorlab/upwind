@@ -4,7 +4,12 @@ import { checkedImagesConfigSchema, imagesConfigFromNextManifest } from '../src/
 import { classifyImageRequest } from '../src/images/classify.ts';
 import { type ImagesConfig, imagesConfigSchema } from '../src/images/config.ts';
 import { allowedImageDestination } from '../src/images/destination.ts';
-import { BYPASS_IMAGE_TYPES, detectImageType, outputImageType } from '../src/images/detect.ts';
+import {
+  BYPASS_IMAGE_TYPES,
+  detectImageType,
+  isAnimatedPng,
+  outputImageType,
+} from '../src/images/detect.ts';
 import { imageFilename, imageResponseHeaders, upstreamMaxAge } from '../src/images/headers.ts';
 import { isLocalAddress } from '../src/images/local-address.ts';
 import { negotiateImageFormat } from '../src/images/negotiate.ts';
@@ -12,6 +17,7 @@ import { type ImageRequestResult, parseImageRequest } from '../src/images/params
 import { withoutTrailingDotSource } from '../src/images/trailing-dot-pattern.ts';
 import type { ProjectManifest } from '../src/manifest/schema.ts';
 import { unsafeSourcePatternReason } from '../src/request/pattern-safety.ts';
+import { concatBytes } from '../src/util/bytes.ts';
 
 /**
  * `/_next/image` as Next.js's own optimizer checks it: the same rules, the same refusals. The
@@ -653,6 +659,39 @@ describe('detectImageType', () => {
         'image/x-icon',
       ]),
     );
+  });
+});
+
+/** A PNG of these chunks, each with as many bytes of data as said, and no CRC that adds up. */
+function pngOf(...chunks: readonly (readonly [type: string, length: number])[]): Uint8Array {
+  const laid = chunks.map(([type, length]) => {
+    const chunk = new Uint8Array(length + 12);
+    new DataView(chunk.buffer).setUint32(0, length);
+    chunk.set(bytesOf(type), 4);
+    return chunk;
+  });
+  return concatBytes([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...laid]);
+}
+
+describe('isAnimatedPng', () => {
+  it('is one with an animation’s control ahead of its image data', () => {
+    expect(isAnimatedPng(pngOf(['IHDR', 13], ['acTL', 8], ['fcTL', 26], ['IDAT', 9]))).toBe(true);
+    expect(isAnimatedPng(pngOf(['IHDR', 13], ['iCCP', 700], ['acTL', 8]))).toBe(true);
+    expect(isAnimatedPng(pngOf(['IHDR', 13], ['IDAT', 9], ['acTL', 8]))).toBe(false);
+    expect(isAnimatedPng(pngOf(['IHDR', 13], ['tEXt', 4], ['IDAT', 9]))).toBe(false);
+  });
+
+  it('is told by the bytes there are, wherever they are of others', () => {
+    const animated = pngOf(['IHDR', 13], ['acTL', 8], ['IDAT', 9]);
+    const among = new Uint8Array(animated.length + 3);
+    among.set(animated, 3);
+
+    expect(isAnimatedPng(among.subarray(3))).toBe(true);
+    expect(isAnimatedPng(among.subarray(3, 3 + 41))).toBe(true);
+    // Cut within the chunk's type, within the chunk ahead of it, and within the signature.
+    expect(isAnimatedPng(among.subarray(3, 3 + 40))).toBe(false);
+    expect(isAnimatedPng(among.subarray(3, 3 + 20))).toBe(false);
+    expect(isAnimatedPng(among.subarray(3, 3 + 4))).toBe(false);
   });
 });
 
