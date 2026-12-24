@@ -88,6 +88,7 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
     ['strings', "allowBuilds: { esbuild: 'true', workerd: !!str false }\n"],
     ['YAML 1.1’s other booleans', '%YAML 1.1\n---\nallowBuilds: { esbuild: yes, workerd: no }\n'],
     ['another version alone', 'allowBuilds:\n  esbuild@0.1.0: true\n  workerd@1.0.0: false\n'],
+    ['a string for a list', 'onlyBuiltDependencies: esbuild\nignoredBuiltDependencies: workerd\n'],
     ['the names in a list that answers nothing', 'packages:\n  - esbuild\n  - workerd\n'],
     ['the answers under another key', `catalogs:\n  ${BOTH.replaceAll('\n', '\n  ')}\n`],
     ['every build refused', 'dangerouslyAllowAllBuilds: false\n'],
@@ -189,6 +190,15 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
     await expect(
       stepFor(withFields(MONOREPO, { pnpm }, `${app}/package.json`), app),
     ).resolves.toContain('`esbuild: true` and `workerd: false`');
+  });
+
+  it("goes by the manifest's list in place of the settings' of the same name", async () => {
+    const pnpm = { onlyBuiltDependencies: [] };
+    const fixture = withFields(PLAIN, { packageManager: 'pnpm@10.28.0', pnpm });
+
+    await expect(stepFor({ ...fixture, [SETTINGS]: LISTS })).resolves.toContain(
+      'set `esbuild: true` under',
+    );
   });
 
   it("goes by the workspace root's pin before the app's own", async () => {

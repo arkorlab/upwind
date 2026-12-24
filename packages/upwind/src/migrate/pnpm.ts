@@ -53,7 +53,9 @@ function listedIn(settings: Settings, names: readonly string[]): unknown[] {
   if (Array.isArray(settings['neverBuiltDependencies'])) {
     return [...names];
   }
-  return ['onlyBuiltDependencies', 'ignoredBuiltDependencies'].flatMap((key) => settings[key]);
+  return [settings['onlyBuiltDependencies'], settings['ignoredBuiltDependencies']]
+    .filter((list) => Array.isArray(list))
+    .flat();
 }
 
 /**
@@ -121,11 +123,11 @@ export async function pnpmBuildsStep(
   const root = (await manifestOf(path.join(projectDir, workspace)))?.value;
   // With no pnpm pinned the lists count: an app that has them runs one that reads them.
   const reads = readsLists(root) ?? readsLists(facts.packageJson?.value) ?? true;
-  // pnpm 10 read them from the settings and from the root manifest's own `pnpm` alike.
-  const lists = reads ? [held, root?.['pnpm']].filter((from) => isRecord(from)) : [];
+  // pnpm 10 read them from the root manifest's own `pnpm` too, a list there in place of the file's.
+  const own = isRecord(root?.['pnpm']) ? root['pnpm'] : {};
   const names = ANSWERS.map(([name]) => name);
+  const listed = new Set(reads ? listedIn({ ...held, ...own }, names) : []);
   const allowed = allowedIn(held);
-  const listed = new Set(lists.flatMap((from) => listedIn(from, names)));
   const missing = ANSWERS.filter(([name]) => !allowed.includes(name) && !listed.has(name));
   if (missing.length === 0) {
     return undefined;
