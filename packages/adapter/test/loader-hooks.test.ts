@@ -84,10 +84,10 @@ describe('the module-loader hooks a Worker has nothing to hook with', () => {
 });
 
 /**
- * `node:process`, which workerd's `require` does not find although its `import` does: a CommonJS
+ * `node:process`, which workerd's `require` did not always find although its `import` did: a CommonJS
  * bundle asking for it is handed the global, which is that very module.
  */
-describe("the process module workerd's require does not find", () => {
+describe('the process module a CommonJS bundle requires', () => {
   it('is the global, under either spelling, and nothing that only starts like it', () => {
     expect(isStubbedModule('process')).toBe(true);
     expect(isStubbedModule('node:process')).toBe(true);
@@ -119,8 +119,8 @@ function hookedResolveFilename(request: string): string {
 }
 
 /**
- * workerd's `createRequire`, as far as the stub is concerned: the `require` it makes finds every
- * built-in but `node:process`, under either spelling, which it says is no such module.
+ * A `createRequire` as workerd's once was, and what the stub is for: the `require` it makes finds
+ * every built-in but `node:process`, under either spelling, which it says is no such module.
  */
 function workerdRequire(from: string): MadeRequire {
   return Object.assign(
@@ -162,11 +162,11 @@ function loadModuleStub(
 }
 
 /**
- * `node:module`, whose `createRequire` makes a `require` of workerd's that does not find
+ * `node:module`, whose `createRequire` makes a `require` of workerd's, which did not always find
  * `node:process` either: a package that loads its built-ins through one at run time, as esbuild's
  * output does, is handed the global for it, and everything else as workerd gives it.
  */
-describe('node:module, whose createRequire makes a require that does not find node:process', () => {
+describe('node:module, whose createRequire makes a require that is handed the global', () => {
   it('stands in for either spelling, and nothing that only starts like it', () => {
     expect(isStubbedModule('module')).toBe(true);
     expect(isStubbedModule('node:module')).toBe(true);
