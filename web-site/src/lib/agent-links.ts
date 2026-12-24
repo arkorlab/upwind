@@ -51,6 +51,13 @@ export function agentLink(agent: Agent, prompt: string, repository?: string): st
 const UPWIND = 'arkorlab/upwind';
 
 /**
+ * What stands before `owner/name` in an address on GitHub: a URL, where a colon starts a port, or
+ * Git's `host:path` and a host with no scheme, where it starts the path.
+ */
+const ADDRESS =
+  /^(?:(?:https?|ssh):\/\/(?:[^/@\s]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?\/|(?:[^/@\s]*@)?(?:www\.)?github\.com[/:])/iu;
+
+/**
  * The repository a reader typed: `owner/name`, or its address on GitHub in any of the spellings Git
  * and a browser use. Only its owner and name are kept, so a token or a query pasted with an address
  * goes nowhere. `upwind` for this project's own repository, `invalid` for anything else.
@@ -62,9 +69,7 @@ export function readRepository(
   if (text === '') {
     return 'empty';
   }
-  const path = text
-    .replace(/^(?:https?:\/\/|ssh:\/\/)?(?:[^/@\s]*@)?(?:www\.)?github\.com[/:]/iu, '')
-    .replace(/[?#].*$/u, '');
+  const path = text.replace(ADDRESS, '').replace(/[?#].*$/u, '');
   const [, owner, name] =
     /^([a-z\d](?:[a-z\d-]{0,38}))\/([\w.-]{1,100}?)(?:\.git)?(?:\/.*)?$/iu.exec(path) ?? [];
   if (owner === undefined || name === undefined || name === '.' || name === '..') {

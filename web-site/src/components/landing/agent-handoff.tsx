@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 
 import { AgentLinks } from '@/components/agent-links.tsx';
 import { CopyButton } from '@/components/docs/copy-button.tsx';
@@ -14,13 +14,25 @@ import { CHECK_COMMAND, CREATE_COMMAND } from '@/lib/site.ts';
 const LABEL = 'text-sm font-semibold';
 const NOTE = 'mt-2 text-xs/relaxed text-muted';
 
+const subscribe = () => () => {};
+
+/** Whether the page's script runs: not in the HTML the server sent, and so not without JavaScript. */
+function useInteractive(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
+}
+
 /**
  * Hands the reader's own task to their coding agent: a goal, the prompt for it, and the ways to take
  * it — copied, by a link that opens an agent with it, or as the command to run without one.
  *
  * The prompt is on the page whole, exactly as it is copied and linked, so what would be sent, and
  * where, is read before anything is. The page is of use before its script runs, or without it: the
- * first goal's prompt, its links and the command are in the HTML.
+ * first goal's prompt, its links and the command are in the HTML. Until then the goals and the field
+ * are disabled: a goal picked there would leave another's prompt in the links.
  *
  * A repository is only ever words: it goes in the prompt and in the links, once it reads as one
  * (`readRepository`). Nothing is fetched for it, and no event holds it.
@@ -33,6 +45,7 @@ export function AgentHandoff({
   readonly docsPath: string;
 }): ReactNode {
   const id = useId();
+  const interactive = useInteractive();
   const [goal, setGoal] = useState<AgentGoal>(AGENT_GOALS[0]);
   const [typed, setTyped] = useState('');
   // What the field held when it was left: a name half typed is not yet a wrong one.
@@ -66,7 +79,7 @@ export function AgentHandoff({
       </p>
 
       <div className="mt-8 rounded-md border border-border p-5 sm:p-6">
-        <fieldset>
+        <fieldset disabled={!interactive}>
           <legend className={LABEL}>{copy.goalsLabel}</legend>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {AGENT_GOALS.map((item) => (
@@ -100,6 +113,7 @@ export function AgentHandoff({
             <input
               id={`${id}repository`}
               type="text"
+              disabled={!interactive}
               value={typed}
               placeholder="owner/name"
               autoComplete="off"
@@ -131,7 +145,9 @@ export function AgentHandoff({
           <h3 id={`${id}prompt-title`} className={LABEL}>
             {copy.promptLabel}
           </h3>
+          {/* Keyed by its text: a "Copied" is said of that text, and not of the next goal's. */}
           <CopyButton
+            key={prompt}
             value={prompt}
             variant="primary"
             size="md"
@@ -168,6 +184,7 @@ export function AgentHandoff({
             <code className="font-mono text-sm">{command}</code>
           </pre>
           <CopyButton
+            key={command}
             iconOnly
             value={command}
             textId={`${id}command`}

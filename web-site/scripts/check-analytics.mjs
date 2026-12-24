@@ -176,6 +176,9 @@ async function handOff(page, origin) {
   await section.getByRole('button', { name: 'Copy prompt' }).click();
   await section.getByRole('button', { name: 'Copied', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => globalThis.copiedText), shown);
+  // Said of the text that was copied, and not of the next one.
+  await field.fill(`${repository}2`);
+  assert.equal(await section.getByRole('button', { name: 'Copied', exact: true }).count(), 0);
   await arrived('landing:agent_prompt_copy');
 
   // By keyboard: the next goal, and a field that says what is wrong once it is left.
@@ -213,6 +216,21 @@ async function handOff(page, origin) {
   // Last: the browser asks whether to open the app, and takes no other click until it is answered.
   await card.getByRole('link', { name: 'Codex' }).click();
   await until('a third link to an agent', () => agentLinks().length === 3);
+}
+
+/** Without JavaScript: the first goal's prompt and its links, and no way to pick a goal they are not for. */
+async function withoutScript(browser, origin) {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  await page.goto(origin);
+  const section = page.locator('#content section[data-track-section="agent"]');
+  const shown = await section.getByRole('region', { name: 'The prompt' }).textContent();
+  const link = await section.getByRole('link', { name: 'Claude Code' }).getAttribute('href');
+  assert.equal(new URL(link).searchParams.get('q'), shown);
+  assert.ok(await section.getByRole('radio').first().isChecked());
+  for (const control of await section.locator('input').all()) {
+    assert.ok(await control.isDisabled(), 'a control that does nothing is disabled');
+  }
+  await page.close();
 }
 
 const agentLinks = () => events().filter(({ event }) => event === 'site:agent_link_click');
@@ -306,6 +324,7 @@ async function visit(origin) {
     await arrived('$$heatmap');
     await arrived('$web_vitals');
 
+    await withoutScript(browser, origin);
     await handOff(page, origin);
     await page.goto(`${origin}/docs/${SECRET}?x=${SECRET}`);
     await arrived('site:not_found_view');

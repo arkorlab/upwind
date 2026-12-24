@@ -35,6 +35,9 @@ test('reads a repository in any of its spellings, and nothing pasted along with 
     'git@github.com:acme/my.app.git',
     'ssh://git@github.com/acme/my.app.git',
     'www.github.com/acme/my.app',
+    'https://github.com:443/acme/my.app',
+    'ssh://git@github.com:22/acme/my.app.git',
+    'ssh://git@ssh.github.com:443/acme/my.app.git',
   ]) {
     assert.deepEqual(readRepository(typed), { repository: 'acme/my.app' }, typed);
   }
