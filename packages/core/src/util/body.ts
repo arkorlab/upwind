@@ -18,6 +18,67 @@ const MAX_ORIGIN_DOCUMENT_MIB = 8;
 /** Matches the proof sampler's `maxBodyBytes`, so eligibility and proof read the same document. */
 export const MAX_ORIGIN_DOCUMENT_BYTES = MAX_ORIGIN_DOCUMENT_MIB * MIB;
 
+/** The least and the most of a buffer that a body's small chunks are gathered in. */
+const LEAST_GATHERED_BYTES = KIB;
+const MOST_GATHERED_KIB = 64;
+const MOST_GATHERED_BYTES = MOST_GATHERED_KIB * KIB;
+
+/**
+ * A body's chunks as they are read, holding about twice their bytes at the most.
+ *
+ * A chunk is a view of a buffer made for the read it came from, four kibibytes in workerd however
+ * few bytes had arrived, and keeping the view keeps the whole buffer. A body sent a byte at a time
+ * held four thousand times its length that way, within every bound put on it, since those count its
+ * bytes. So a chunk that fills less than half of its buffer is copied out of it, beside the small
+ * ones before it. One that fills more, as those of a body that arrives as fast as it is read do, is
+ * kept as it came.
+ */
+class HeldChunks {
+  readonly #parts: Uint8Array[] = [];
+  #byteLength = 0;
+  /** A buffer of our own that small chunks are gathered in, and how much of it is filled. */
+  #gathered: Uint8Array | undefined;
+  #filled = 0;
+
+  #endGathering(): void {
+    if (this.#gathered === undefined) return;
+    const filled = this.#gathered.subarray(0, this.#filled);
+    // A buffer that a large chunk cut short is not kept for the little there is in it.
+    this.#parts.push(
+      2 * this.#filled < this.#gathered.byteLength ? new Uint8Array(filled) : filled,
+    );
+    this.#gathered = undefined;
+    this.#filled = 0;
+  }
+
+  get byteLength(): number {
+    return this.#byteLength;
+  }
+
+  push(chunk: Uint8Array): void {
+    const { byteLength } = chunk;
+    this.#byteLength += byteLength;
+    if (byteLength >= LEAST_GATHERED_BYTES && 2 * byteLength >= chunk.buffer.byteLength) {
+      this.#endGathering();
+      this.#parts.push(chunk);
+      return;
+    }
+    if (this.#gathered === undefined || this.#filled + byteLength > this.#gathered.byteLength) {
+      this.#endGathering();
+      const room = Math.min(Math.max(this.#byteLength, LEAST_GATHERED_BYTES), MOST_GATHERED_BYTES);
+      this.#gathered = new Uint8Array(Math.max(room, byteLength));
+    }
+    this.#gathered.set(chunk, this.#filled);
+    this.#filled += byteLength;
+  }
+
+  /** What was read, in order. */
+  parts(): readonly Uint8Array[] {
+    this.#endGathering();
+    return this.#parts;
+  }
+}
+
 export interface ReadPrefixOptions {
   readonly limit: number;
   /** Wall-clock budget for the whole read. Throws `DeadlineError` when it runs out. */
@@ -34,10 +95,9 @@ export async function readBodyPrefix(
   }
   const deadline = Date.now() + options.timeoutMs;
   const reader = body.getReader();
-  const parts: Uint8Array[] = [];
-  let total = 0;
+  const held = new HeldChunks();
   try {
-    while (total < options.limit) {
+    while (held.byteLength < options.limit) {
       const { done, value } = await withDeadline(
         reader.read(),
         deadline - Date.now(),
@@ -50,16 +110,15 @@ export async function readBodyPrefix(
       // and slicing afterwards leaves the oversized allocation behind the returned view, so the
       // bound the caller asked for is the bound on nothing: one chunk of an origin's choosing
       // sets how much of the isolate this holds.
-      const room = options.limit - total;
-      parts.push(value.byteLength > room ? value.subarray(0, room) : value);
-      total += value.byteLength;
+      const room = options.limit - held.byteLength;
+      held.push(value.byteLength > room ? value.subarray(0, room) : value);
     }
   } finally {
     // Never awaited: a socket that stopped sending may never acknowledge the cancel either, and
     // waiting for it here would hand back the very hang the deadline exists to bound.
     releaseStream(reader, 'prefix read complete');
   }
-  return concatBytes(parts);
+  return concatBytes(held.parts());
 }
 
 /**
@@ -171,21 +230,20 @@ export async function peekBody(
 ): Promise<PeekedBody> {
   const deadline = Date.now() + timeoutMs;
   const reader = body.getReader();
-  const parts: Uint8Array[] = [];
-  let total = 0;
+  const held = new HeldChunks();
   try {
-    while (total < length) {
+    while (held.byteLength < length) {
       const { done, value } = await withDeadline(reader.read(), deadline - Date.now(), 'body peek');
       if (done) {
         break;
       }
-      parts.push(value);
-      total += value.byteLength;
+      held.push(value);
     }
   } catch (error) {
     releaseStream(reader, 'body peek failed');
     throw error;
   }
+  const parts = held.parts();
   return { prefix: concatBytes(parts).subarray(0, length), body: resumeStream(parts, reader) };
 }
 
@@ -204,13 +262,12 @@ export async function readBoundedBody(
     return { kind: 'complete', bytes: new Uint8Array() };
   }
   const reader = body.getReader();
-  const parts: Uint8Array[] = [];
+  const held = new HeldChunks();
   const deadline = Date.now() + options.budgetMs;
-  let total = 0;
   try {
     // `<=`, so a body of exactly `limit` bytes is complete: one more read is what distinguishes it
     // from a body that has more to come.
-    while (total <= options.limit) {
+    while (held.byteLength <= options.limit) {
       // Whichever runs out first. A caller telling the two apart has only to compare how long it
       // waited with the budget it gave: the stall can only fire while there is budget left.
       const { done, value } = await withDeadline(
@@ -221,10 +278,9 @@ export async function readBoundedBody(
       if (done) {
         // Nothing to release: a body read to its end is closed, and the reader holding a lock on a
         // closed stream is holding nothing. The paths below let go of one still open.
-        return { kind: 'complete', bytes: concatBytes(parts) };
+        return { kind: 'complete', bytes: concatBytes(held.parts()) };
       }
-      parts.push(value);
-      total += value.byteLength;
+      held.push(value);
     }
   } catch (error) {
     // Not awaited, for the reason `readBodyPrefix` gives: a socket that stopped sending may never
@@ -232,5 +288,5 @@ export async function readBoundedBody(
     releaseStream(reader, 'bounded read failed');
     throw error;
   }
-  return { kind: 'over-limit', body: resumeStream(parts, reader) };
+  return { kind: 'over-limit', body: resumeStream(held.parts(), reader) };
 }
