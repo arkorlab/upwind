@@ -96,6 +96,8 @@ Each field is a comma-separated list of terms, and a term is one of:
 | `a-b/n` | Every `n`th value from `a` to `b` | `0 8-18/2 * * *`, 08:00, 10:00 … 18:00          |
 | `x,y,…` | Any of these terms                | `0 9,13 * * 1-5`, 09:00 and 13:00 on weekdays   |
 
+:badge[Next release]{tone="next"} `a/n` is every `n`th value from `a` to the field's last, so `0/5 * * * *` is every 5 minutes. Up to 0.8.0 it is read as `a` alone: `0/5 * * * *` is accepted, and fires once an hour. Write `*/5` there, or `5-59/20` to start later than the first minute.
+
 What is refused, and why:
 
 - **Not five fields.** `@daily`, `@hourly`, a seconds field and a year field are all refused: `expected 5 fields, found <n>`.

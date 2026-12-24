@@ -34,6 +34,7 @@ describe('a schedule as a Cloudflare Cron Trigger', () => {
   it.each([
     ['* * * * *', '* * * * *'],
     ['*/15 * * * *', '0,15,30,45 * * * *'],
+    ['0/15 * * * *', '0,15,30,45 * * * *'],
     ['0 9 * * 1', '0 9 * * 2'],
     ['0 9 * * 0', '0 9 * * 1'],
     ['0 9 * * 6', '0 9 * * 7'],
@@ -54,6 +55,14 @@ describe('a schedule as a Cloudflare Cron Trigger', () => {
   it('writes one trigger for two schedules that select the same minutes', () => {
     expect(cloudflareScheduleOf('0,30 * * * *')).toBe(cloudflareScheduleOf('*/30 * * * *'));
     expect(cloudflareScheduleOf('0 0 * * 1-5')).toBe(cloudflareScheduleOf('0 0 * * 1,2,3,4,5'));
+  });
+
+  it('selects the minutes Cloudflare does where a step is taken over one value', () => {
+    for (const schedule of ['0/5 * * * *', '7/20 3/6 * * *', '0 0 10/7 2/5 *', '30 1/1 * * *']) {
+      expect(firings(nextFireAfterExpression, schedule, 60)).toStrictEqual(
+        firings(nextCloudflareFireAfterExpression, schedule, 60),
+      );
+    }
   });
 
   it('refuses a schedule the dialect refuses, as the dialect does', () => {

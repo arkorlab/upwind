@@ -116,7 +116,7 @@ The cron jobs of the deployment. Each job is an HTTP `GET` of a path of your app
 * * * * *
 ```
 
-- Each field is a list of terms separated by commas. A term is `*`, a number `a`, a range `a-b`, or a step `*/n` or `a-b/n`.
+- Each field is a list of terms separated by commas. A term is `*`, a number `a`, a range `a-b`, or a step `*/n` or `a-b/n`. :badge[Next release]{tone="next"} Also `a/n`, every `n`th value from `a` on.
 - No names (`MON`, `JAN`), no `@daily`-style macros, no `?`, `L` or `#`.
 - **Day of month and day of week cannot both name days.** One of them must be `*`.
 - The schedule is in UTC.
