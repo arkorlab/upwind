@@ -67,12 +67,18 @@ export function refusePublicDistDir(projectDir: string, distDir: string): void {
 
 /**
  * The files of a build that hold its keys: the one Server Actions are encrypted with, in the
- * manifest of them and in the build's cache, and draft mode's, likewise — which the 16.6 canaries
- * also write to a file of their own, `server/preview-props.json`.
+ * manifest of them and in the build's cache, and draft mode's, likewise, which newer releases also
+ * write to a file of their own (`server/preview-props.json`: 16.5.3 does, 16.2.0 does not). Both are
+ * in `middleware-manifest.json` too, in the environment of each function on the edge runtime, and
+ * Turbopack writes one beside each of those functions as well.
+ *
+ * A bundler's cache in the build has been given them as well, under names that say nothing
+ * (webpack's `index.pack`). It is never without the files above, and they refuse the build.
  */
 const KEY_FILES: ReadonlySet<string> = new Set([
   '.previewinfo',
   '.rscinfo',
+  'middleware-manifest.json',
   'prerender-manifest.json',
   'preview-props.json',
   'server-reference-manifest.js',

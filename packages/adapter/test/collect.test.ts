@@ -1033,6 +1033,8 @@ describe('collectStaticFiles', () => {
     'build/server/preview-props.json',
     'build/server/server-reference-manifest.json',
     'build/server/server-reference-manifest.js',
+    'build/server/middleware-manifest.json',
+    'build/server/app/edge/page/middleware-manifest.json',
     'build/cache/.rscinfo',
     'build/cache/.previewinfo',
   ])('serves no file of a build that holds its keys: public/%s', async (name) => {

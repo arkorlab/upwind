@@ -99,8 +99,8 @@ An output that is `public/`, or inside it, however it is spelled or linked, is r
 writes to it, on every supported release: every file of `public/` is served, and the build's server
 code and keys would be with it. A static export is not asked this, as its `distDir` is where the
 finished site goes. A file of a build that holds its keys (`server-reference-manifest.json`,
-`prerender-manifest.json`, and their twins in the build's cache) is refused wherever it would be
-served from, as when an earlier `distDir` left a build in `public/`.
+`prerender-manifest.json`, `middleware-manifest.json`, and what the build's cache keeps of them) is
+refused wherever it would be served from, as when an earlier `distDir` left a build in `public/`.
 
 The Pages API template keeps its route module private in Next.js 16.4.2. For external outputs alone,
 the adapter rewrites that runtime's constructor to use the mount before any manifest is read;
