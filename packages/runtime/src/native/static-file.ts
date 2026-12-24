@@ -493,6 +493,8 @@ export function afterRouting(input: RoutedInput, response: Response): Response {
     }
   }
   if (answer.refusal) {
+    // Nor in any coding: no byte of the file goes out with a refusal, to be read by one.
+    headers.delete(CONTENT_ENCODING);
     keptByNobody(headers);
   }
   return response.body !== null && headers.has(CONTENT_LENGTH)

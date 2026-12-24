@@ -25,6 +25,7 @@ import {
   handleStaticFile,
   requestsOf,
   startFileRead,
+  STORED_CODING,
 } from './static-file.ts';
 
 export interface HostedStaticFileInput extends DeferredHostedGateInput {
@@ -74,7 +75,11 @@ function underRewriteStatus(response: Response, status: number): Response {
     headers.delete('content-length');
     return new Response(null, { status, headers });
   }
-  return new Response(response.body, { status, headers: response.headers });
+  return new Response(response.body, {
+    status,
+    headers: response.headers,
+    encodeBody: STORED_CODING,
+  });
 }
 
 async function answeredUnder(answered: Promise<Response>, status: number): Promise<Response> {

@@ -90,6 +90,7 @@ const SERVED_FROM_CACHE: ReadonlySet<string> = new Set(['hit', 'revalidated', 's
 const HTTP_OK = 200;
 const NOT_MODIFIED_STATUS = 304;
 const CONTENT_LENGTH = 'content-length';
+const CONTENT_ENCODING = 'content-encoding';
 const PARTIAL_CONTENT_STATUS = 206;
 const PRECONDITION_FAILED_STATUS = 412;
 const RANGE_NOT_SATISFIABLE_STATUS = 416;
@@ -97,6 +98,12 @@ const ONE_YEAR_SECONDS = 31_536_000;
 const IMMUTABLE_CACHE_CONTROL = `public, max-age=${ONE_YEAR_SECONDS}, immutable`;
 const CONTENT_RANGE = 'content-range';
 const ACCEPT_RANGES = 'accept-ranges';
+/**
+ * The bytes go out as storage holds them. A file compressed before the build is in the coding its
+ * rule names already, and a response made without this has the Workers runtime compress what it is
+ * given by that name: a browser undid the runtime's and was left the file's own.
+ */
+export const STORED_CODING = 'manual';
 /**
  * A file the middleware had a say on is what one visitor was allowed; a shared cache must not hand
  * it to the next, however immutable the bytes. The visitor's own cache may keep it, revalidated.
@@ -271,7 +278,7 @@ function storageFailure(input: StaticFileInput, reason: string): Response {
   const own = serviceUnavailableResponse(reason);
   const headers = new Headers();
   applicationHeaders(input, headers);
-  headers.delete('content-encoding');
+  headers.delete(CONTENT_ENCODING);
   headers.delete(EDGE_VALIDATED_HEADER);
   for (const [name, value] of own.headers) {
     headers.set(name, value);
@@ -300,8 +307,14 @@ function rangeAsked(input: StaticFileInput): BlobRange | null | undefined {
     : undefined;
 }
 
-function rangeNotSatisfiable(headers: Headers, file: StaticFileEntry): Response {
+/** No byte of the file goes out with a refusal, and so none of what its bytes are read by. */
+function withoutItsBytes(headers: Headers): void {
   headers.delete(CONTENT_LENGTH);
+  headers.delete(CONTENT_ENCODING);
+}
+
+function rangeNotSatisfiable(headers: Headers, file: StaticFileEntry): Response {
+  withoutItsBytes(headers);
   headers.set(CONTENT_RANGE, `bytes */${file.byteLength}`);
   // The file's lifetime is the file's, not this refusal's: a cache keyed on the URL alone would hand
   // the 416 to every request for the file, ranged or not, for as long as it keeps the file.
@@ -343,7 +356,7 @@ function preconditionFailed(input: StaticFileInput): boolean {
  */
 function preconditionFailure(input: StaticFileInput): Response {
   const headers = fileHeaders(input, 'manifest');
-  headers.delete(CONTENT_LENGTH);
+  withoutItsBytes(headers);
   keptByNobody(headers);
   return new Response(null, { status: PRECONDITION_FAILED_STATUS, headers });
 }
@@ -626,9 +639,17 @@ export async function handleStaticFile(
   if (range !== undefined) {
     headers.set(CONTENT_RANGE, `bytes ${range.start}-${range.end}/${input.file.byteLength}`);
     headers.set(CONTENT_LENGTH, String(range.end - range.start + 1));
-    return new Response(read.body, { status: PARTIAL_CONTENT_STATUS, headers });
+    return new Response(read.body, {
+      status: PARTIAL_CONTENT_STATUS,
+      headers,
+      encodeBody: STORED_CODING,
+    });
   }
-  return new Response(read.body, { status: statusOf(input), headers });
+  return new Response(read.body, {
+    status: statusOf(input),
+    headers,
+    encodeBody: STORED_CODING,
+  });
 }
 
 /**

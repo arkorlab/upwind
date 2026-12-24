@@ -33,6 +33,7 @@ import {
   selectionChanged,
 } from './file-decisions.ts';
 import {
+  acceptingItsCoding,
   type Decided,
   DID_NOT_RUN,
   expectationOf,
@@ -206,7 +207,8 @@ async function fileSampleVerdict(
   if (sampled.search !== undefined) {
     url.search = sampled.search;
   }
-  await using tracing = await traced(stack, sampled.headers);
+  const sent = acceptingItsCoding(stack, url, sampled.headers);
+  await using tracing = await traced(stack, sent);
   const { headers, trace } = tracing;
   // Its first bytes kept, which a range of it is held to (`rangeFailure`).
   const answer = await answerTo(url, {
@@ -226,7 +228,7 @@ async function fileSampleVerdict(
   // failed to serve, and a Function run every request pays for.
   const answered = answeredBy(answer);
   if (CLAIMED_HANDOFF.test(answered)) {
-    return await claimedVerdict(stack, answer, { trace, url, sent: sampled.headers });
+    return await claimedVerdict(stack, answer, { trace, url, sent });
   }
   if (!answered.startsWith(FROM_STORAGE)) {
     return failed(`not answered by the edge from storage (${EDGE_HEADER}: ${answered})`);
@@ -235,13 +237,13 @@ async function fileSampleVerdict(
   if (policy !== undefined) {
     return failed(policy);
   }
-  const decision = await decisionOf(stack, answer, { trace, url, sent: sampled.headers });
+  const decision = await decisionOf(stack, answer, { trace, url, sent });
   if ('failure' in decision) {
     return failed(decision.failure);
   }
   const read = {
     file,
-    headers: sampled.headers,
+    headers: sent,
     answer,
     middleware: decision.decided,
     followUps: asking.followUps,

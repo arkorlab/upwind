@@ -108,14 +108,17 @@ const CONTENT_LENGTH_HEADER = 'content-length';
 /**
  * What describes a shipped file's bytes on the wire, which no rule of `next.config` says otherwise
  * about, whether the edge judges the rule on the request or the manifest stores what it sets on the
- * file (`StaticFileEntry.headers`): the length, the coding, the range sent, the entity and whether
- * ranges of it are offered — every one the edge's own account of the bytes it sends from storage.
- * Not the type: a rule may set that, as Next.js's file server lets one (`send` sets a type only
- * where none is set), which is how an extensionless `public/` file is given one.
+ * file (`StaticFileEntry.headers`): the length, the range sent, the entity and whether ranges of it
+ * are offered — every one the edge's own account of the bytes it sends from storage.
+ *
+ * Neither the type nor the coding, which only the application knows. A rule may set the type, as
+ * Next.js's file server lets one (`send` sets a type only where none is set), which is how an
+ * extensionless `public/` file is given one. And a file compressed before the build,
+ * `public/data.json.br`, is told to a browser as what it is by a rule alone: without its
+ * `Content-Encoding` the page is handed the compressed bytes.
  */
 export const SHIPPED_FILE_ENTITY_HEADERS: ReadonlySet<string> = new Set([
   'accept-ranges',
-  'content-encoding',
   'content-range',
   CONTENT_LENGTH_HEADER,
   'etag',

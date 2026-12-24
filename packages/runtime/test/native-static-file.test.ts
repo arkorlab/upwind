@@ -334,6 +334,15 @@ describe('native static file delivery', () => {
       expect(kept.headers.get('cache-control')).toBe('private, no-store');
     });
 
+    it('refuses in no coding, whatever a rule names for the file', async () => {
+      const ask = asked({ 'if-match': '"other"' });
+      const refusal = requireResource(await staticFileResponse(ask, store, file(4), 200));
+      const refused = afterRouting(ask, routed(refusal, [['content-encoding', 'br']]));
+
+      expect(refused.status).toBe(412);
+      expect(refused.headers.has('content-encoding')).toBe(false);
+    });
+
     it('leaves an answer that is not its own as routing left it', () => {
       const other = new Response('page', { headers: { 'cache-control': 'public, max-age=60' } });
 

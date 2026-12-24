@@ -97,7 +97,8 @@ export interface FileExpectation {
   readonly etag: string;
   /**
    * The coding it is said to be in: none, as the edge stores a file and sends it to a request that
-   * accepts it as it is (`accept-encoding: identity`), but for one a rule of `next.config` names.
+   * accepts it as it is (`accept-encoding: identity`), but for one a rule of `next.config` names,
+   * which the request then accepts (`acceptingItsCoding`).
    */
   readonly encoding: string | undefined;
   readonly holding: Holding;
@@ -154,6 +155,24 @@ function appendRouterVary(
   if (requestHeaders.get(RSC_HEADER) === '1') {
     laid.append('vary', RSC_VARY);
   }
+}
+
+/**
+ * The request for a file accepting the coding a rule of `next.config` names for it, where one does:
+ * a file compressed before the build is served in it. Cloudflare's front line, and Miniflare in its
+ * place, undoes the coding of an answer for a client that does not accept it, and such an answer
+ * holds neither the file's bytes nor the word of how they are coded.
+ */
+export function acceptingItsCoding(
+  stack: CheckedStack,
+  url: URL,
+  headers: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  const laid = new Headers();
+  const configured = headerRulesFor(stack.manifest, url, routedReads(url, headers));
+  layStoredConfiguredOver(laid, configured, cookieScopeOf(stack), ENTITY_HEADERS);
+  const coding = laid.get(CONTENT_ENCODING);
+  return coding === null ? headers : { ...headers, 'accept-encoding': coding };
 }
 
 /**

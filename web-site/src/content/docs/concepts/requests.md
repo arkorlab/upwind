@@ -63,7 +63,7 @@ The middleware runs inside this, before the edge answers anything that depends o
 Static files are `/_next/static/*`, everything in `public/`, and the small files Next.js emits. Each is a blob in storage, named by its SHA-256, with the `contentType` the bundle recorded.
 
 - **Immutable files** — those whose name Next.js derived from their content (`immutable: true`) — are cached forever and can be shared between deployments. The adapter turns on `supportsImmutableAssets`, so from Next.js 16.3 Next.js writes them under `/_next/static/immutable/`.
-- **Other files** are served with the headers `next.config` gives them.
+- **Other files** are served with the headers `next.config` gives them. A file you compressed before the build, such as `public/data.json.br`, needs a rule that sets its `Content-Encoding`. :badge[Next release]{tone="next"} In 0.8.0 and earlier, that header is left off a file.
 - **When the middleware matches a file's path**, the edge runs it first, starting the file read beside it, and answers as the middleware decides — a rewrite to another file, a redirect, or the file under the rewrite's status.
 
 The `app` Function also carries `/404`, `/500`, and small files outside `/_next/`, so it can answer its own misses and a rewrite that lands on one.
@@ -192,6 +192,7 @@ Next.js forwards an action to the page that has it, and fetches the RSC payload 
 - **Redirects** are answered with the status and `Location` Next.js gives them, before the middleware runs.
 - **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
 - **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. The edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
+- **Every header a rule sets** goes out with whatever answers the path: a page, a file or a Function. Only what describes the bytes themselves is Upwind's to say, such as `Content-Length` and `ETag`, and the `Content-Encoding` of a page. :badge[Next release]{tone="next"} In 0.8.0 and earlier, a page opened in a browser carries only some of them: the common security headers, `Link` and a few others.
 - **A `Link` header** from the middleware replaces one from a header rule, and is sent ahead of the preloads a page names itself.
 - **A static export** follows no rewrites, as under Next.js.
 

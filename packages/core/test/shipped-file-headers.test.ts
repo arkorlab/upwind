@@ -168,10 +168,11 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
   /**
    * What describes the bytes on the wire is the edge's own account of what it sends from storage,
    * which a rule judged on the request does not replace either (`SHIPPED_FILE_ENTITY_HEADERS`): their
-   * length, coding, range and entity. Their type a rule may set, as Next.js's file server lets one —
-   * it sets a type only where none is — which is how an extensionless `public/` file is given one.
+   * length, range and entity. Their type a rule may set, as Next.js's file server lets one — it sets
+   * a type only where none is — which is how an extensionless `public/` file is given one; and their
+   * coding, which is all that says a file was compressed before the build.
    */
-  it('stores the type a rule sets, and nothing else that describes the bytes', () => {
+  it('stores the type and the coding a rule sets, and nothing else that describes the bytes', () => {
     const headerRules = [
       unlocalized('/en/.well-known/apple-app-site-association', {
         'Content-Type': 'application/json',
@@ -189,8 +190,12 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
     expect(
       storedOn({ i18n: true, headerRules }, '/.well-known/apple-app-site-association', PUBLIC_FILE),
     ).toStrictEqual([
-      { 'content-type': 'application/json', 'x-content-type-options': 'nosniff' },
-      { 'x-content-type-options': 'nosniff' },
+      {
+        'content-type': 'application/json',
+        'content-encoding': 'gzip',
+        'x-content-type-options': 'nosniff',
+      },
+      { 'content-encoding': 'gzip', 'x-content-type-options': 'nosniff' },
     ]);
   });
 
