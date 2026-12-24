@@ -328,11 +328,15 @@ async function visit(origin) {
     await handOff(page, origin);
     await page.goto(`${origin}/docs/${SECRET}?x=${SECRET}`);
     await arrived('site:not_found_view');
-    // The last page's own: every page before it has sent one already.
-    const leaves = () => events().filter(({ event }) => event === '$pageleave').length;
-    const before = leaves();
+    // The last page's own, by its address: every page before it has sent one already, or will.
+    const lastLeave = () =>
+      events().filter(
+        ({ event, properties }) =>
+          event === '$pageleave' && properties.$current_url === `${origin}/docs/(unknown)`,
+      ).length;
+    assert.equal(lastLeave(), 0);
     await page.goto('about:blank');
-    await until('the last $pageleave', () => leaves() > before);
+    await until('the last $pageleave', () => lastLeave() > 0);
   } finally {
     await browser.close();
   }

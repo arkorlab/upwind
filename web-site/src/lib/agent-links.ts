@@ -52,10 +52,11 @@ const UPWIND = 'arkorlab/upwind';
 
 /**
  * What stands before `owner/name` in an address on GitHub: a URL, where a colon starts a port, or
- * Git's `host:path` and a host with no scheme, where it starts the path.
+ * Git's `host:path` and a host with no scheme, where it starts the path — unless a number there has a
+ * whole `owner/name` after it.
  */
 const ADDRESS =
-  /^(?:(?:https?|ssh):\/\/(?:[^/@\s]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?\/|(?:[^/@\s]*@)?(?:www\.)?github\.com[/:])/iu;
+  /^(?:(?:https?|ssh):\/\/(?:[^/@\s]*@)?(?:www\.|ssh\.)?github\.com(?::\d+)?\/|(?:[^/@\s]*@)?(?:www\.)?github\.com(?::\d+(?=\/[^/]+\/[^/]))?[/:])/iu;
 
 /**
  * The repository a reader typed: `owner/name`, or its address on GitHub in any of the spellings Git

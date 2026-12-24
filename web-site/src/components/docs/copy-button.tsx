@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 
 import { currentPage, type PageProperties, track } from '@/lib/analytics/client.ts';
 import type { AnalyticsEvents } from '@/lib/analytics/events.ts';
@@ -76,16 +76,19 @@ export function CopyButton({
   readonly className?: string;
 }): ReactNode {
   const { status, copy } = useCopyFeedback();
+  const button = useRef<HTMLButtonElement>(null);
   const word = { idle: labels.copy, copied: labels.copied, failed: labels.failed }[status];
   const icon = status === 'copied' ? 'check' : 'copy';
   return (
     <button
+      ref={button}
       type="button"
       onClick={() => {
         // The page the copy was made on, whichever page the clipboard answers on.
         const page = currentPage();
         copy(value, (copied) => {
-          if (!copied && textId !== undefined) {
+          // Not once the button is gone: the text there is another by then, and so is the reader's focus.
+          if (!copied && textId !== undefined && button.current !== null) {
             selectText(textId);
           }
           if (tracking !== undefined) {
