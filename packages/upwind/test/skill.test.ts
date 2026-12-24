@@ -27,27 +27,31 @@ function field(name: string): string {
 }
 
 /** Each `upwind <command> …` the Skill has as code, in a block or a line, with its options. */
-function commandLines(): { command: string; options: string[] }[] {
+function commandLines(): { runs: boolean; command: string; options: string[] }[] {
   // The blocks first, then what is left between single backticks: the odd pieces of each split.
   const pieces = skill.split('```');
   const blocks = pieces.filter((_, index) => index % 2 === 1);
   const spans = pieces
     .filter((_, index) => index % 2 === 0)
     .flatMap((prose) => prose.split('`').filter((_, index) => index % 2 === 1));
-  return [...blocks, ...spans]
-    .flatMap((text) => text.split('\n'))
-    .flatMap((line) => {
-      const words = line.trim().split(' ');
-      const at = words.findLastIndex((word) => word === 'upwind' || word.startsWith('upwind@'));
-      const command = words[at + 1] ?? '';
+  return (
+    [...blocks, ...spans]
+      .flatMap((text) => text.split('\n'))
+      .map((line) => {
+        const words = line.trim().split(' ');
+        const at = words.findLastIndex((word) => word === 'upwind' || word.startsWith('upwind@'));
+        const options = words.slice(at + 2).filter((word) => word.startsWith('--'));
+        return {
+          // `create upwind` is another package's command.
+          runs: at !== -1 && words[at - 1] !== 'create',
+          command: words[at + 1] ?? '',
+          options: options.map((option) => option.slice('--'.length)),
+        };
+      })
       // The name alone, `<command>` and `--help` name no command. Anything else is held to be one, so
       // that a misspelt command is reported and not passed over.
-      if (at === -1 || words[at - 1] === 'create' || /^(?:$|<|--)/u.test(command)) {
-        return [];
-      }
-      const options = words.slice(at + 2).filter((word) => word.startsWith('--'));
-      return [{ command, options: options.map((option) => option.slice('--'.length)) }];
-    });
+      .filter(({ runs, command }) => runs && !/^(?:$|<|--)/u.test(command))
+  );
 }
 
 describe('the Agent Skill', () => {
