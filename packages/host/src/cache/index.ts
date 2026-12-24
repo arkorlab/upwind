@@ -232,6 +232,7 @@ export {
   MAX_SIGNALS_BYTES,
   RECENT_INVALIDATIONS_MS,
   type ScopeSignals,
+  signalledTags,
 } from './signals.ts';
 
 export {

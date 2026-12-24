@@ -47,8 +47,24 @@ export const IMPLICIT_TAG_PREFIX = '_N_T_';
 export function sharedShellTagOf(entryId: string): string {
   return `${IMPLICIT_TAG_PREFIX}upwind:shared-shell:${entryId}`;
 }
-/** Next.js's own limit on a tag's length (`NEXT_CACHE_TAG_MAX_LENGTH`). */
-export const MAX_TAG_LENGTH = 256;
+/** How long Next.js lets a tag be as it is written (`NEXT_CACHE_TAG_MAX_LENGTH`). */
+const WRITTEN_TAG_LENGTH = 256;
+/** And a path `revalidatePath` is given (`NEXT_CACHE_SOFT_TAG_MAX_LENGTH`). */
+const WRITTEN_PATH_LENGTH = 1024;
+/** The most Next.js makes of one UTF-16 code unit past ASCII, percent-encoded: `%E3%81%82`. */
+const ENCODED_UNIT_LENGTH = 9;
+/** The longest ending `revalidatePath` gives a path's tag. */
+const PATH_TAG_ENDING = '/layout';
+/**
+ * How long a tag may be: as long as the longest Next.js makes of anything it takes, the tag of a
+ * path's layout. Next.js measures what it was given and percent-encodes it after (`validateTags`,
+ * `revalidatePath`; from 16.2.7 on), so a tag it takes at the 256 characters it documents comes here
+ * nine times as long, and a page whose path has thirty Japanese characters is past 256 already.
+ *
+ * Nothing in storage is named by a tag's text: keys and rows are named by its id, a digest.
+ */
+export const MAX_TAG_LENGTH =
+  IMPLICIT_TAG_PREFIX.length + WRITTEN_PATH_LENGTH * ENCODED_UNIT_LENGTH + PATH_TAG_ENDING.length;
 /**
  * How many tags one call may name: Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`, which `validateTags`
  * applies to one `fetch` tag list or one `cacheTag()` call, not a complete `use cache` entry.
@@ -62,6 +78,24 @@ export const MAX_TAG_LENGTH = 256;
  */
 export const MAX_TAGS_PER_CALL = 128;
 /**
+ * How many characters the tags one call names may come to together: `MAX_TAGS_PER_CALL` tags as long
+ * as Next.js lets one be written. It keeps the body of a call short, however long one tag of it is:
+ * tags past either bound go in several calls (`tagCallsOf`).
+ */
+export const MAX_TAG_CHARACTERS_PER_CALL = MAX_TAGS_PER_CALL * WRITTEN_TAG_LENGTH;
+/**
+ * How many tags the value of one `fetch` or `unstable_cache` may carry: those of one call, and one
+ * more. `validateTags` counts a call's tags once it has taken the next, and leaves that one on.
+ */
+export const MAX_TAGS_PER_FETCH = MAX_TAGS_PER_CALL + 1;
+/**
+ * How many characters the tags of one data-cache value may come to together: the tags of one call,
+ * each as long as Next.js makes one. An authority keeps them in one row of its database, and a
+ * Durable Object's row may hold 2 MB: escaped by JSON at its longest, this many are 1.8 MB.
+ */
+export const MAX_TAG_CHARACTERS_PER_VALUE =
+  MAX_TAGS_PER_FETCH * WRITTEN_TAG_LENGTH * ENCODED_UNIT_LENGTH;
+/**
  * How many tags one cache record may carry, including a route generation or aggregated `use cache` entry.
  *
  * Not `MAX_TAGS_PER_CALL`, which is what Next.js allows one call: a generation carries what a whole
@@ -72,7 +106,7 @@ export const MAX_TAGS_PER_CALL = 128;
  *
  * Eight fully tagged calls' worth, which is past what a page reasonably writes and still small
  * enough to lay out. What actually stops a generation past this is the record's header: it may not
- * pass `MAX_PACK_HEADER_BYTES`, and a thousand tags of `MAX_TAG_LENGTH` are more than that on
+ * pass `MAX_PACK_HEADER_BYTES`, and a thousand tags of 256 characters are more than that on
  * their own, so a host refuses such a commit by the byte count rather than by this one. A quota a
  * host keeps for the tags an *invalidation* names is a different count, which the tags a generation
  * carries do not add to; what they cost it is one derived id each, per commit.
@@ -177,6 +211,37 @@ export const ARTIFACT_ID_PREFIX = 'blob';
 /** A blob's id within its scope: by content, so two outputs of the same bytes share one. */
 export function artifactIdFor(scopeId: string, sha256: string): Promise<string> {
   return createDerivedId(ARTIFACT_ID_PREFIX, `${scopeId}|${sha256}`);
+}
+
+/** `tags` as the calls that name them all, each of no more than one call may name. */
+export function tagCallsOf(tags: readonly string[]): string[][] {
+  const calls: string[][] = [];
+  let call: string[] = [];
+  let characters = 0;
+  for (const tag of tags) {
+    const full =
+      call.length === MAX_TAGS_PER_CALL || characters + tag.length > MAX_TAG_CHARACTERS_PER_CALL;
+    if (full && call.length > 0) {
+      calls.push(call);
+      call = [];
+      characters = 0;
+    }
+    call.push(tag);
+    characters += tag.length;
+  }
+  if (call.length > 0) {
+    calls.push(call);
+  }
+  return calls;
+}
+
+/**
+ * Whether `tag` is a path's that no `revalidatePath` can name. Next.js tags a page by the path a
+ * visitor asked for, however long it is, and turns away a call for a path past 1,024 characters: an
+ * entry is recorded without such a tag, rather than not recorded for it.
+ */
+export function isUnnameablePathTag(tag: string): boolean {
+  return tag.length > MAX_TAG_LENGTH && tag.startsWith(IMPLICIT_TAG_PREFIX);
 }
 
 /** A tag Next.js supplied: derived from the route when it carries the implicit prefix. */

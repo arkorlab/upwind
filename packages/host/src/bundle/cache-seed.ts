@@ -18,7 +18,7 @@ import {
   deriveEntry,
   generationResponseHeaders,
   implicitTagsFor,
-  MAX_TAG_LENGTH,
+  isUnnameablePathTag,
   MAX_TAGS_PER_ENTRY,
   parseCacheTagsHeader,
   policyFromBuild,
@@ -149,7 +149,9 @@ export function buildTagsOf(kind: RouteEntryKind, prerender: Prerender): Generat
   for (const value of implicit) {
     values.add(value);
   }
-  return [...values].map((value) => ({ kind: tagKindOf(value), value }));
+  return [...values]
+    .filter((value) => !isUnnameablePathTag(value))
+    .map((value) => ({ kind: tagKindOf(value), value }));
 }
 
 /**
@@ -184,12 +186,20 @@ function seededTagsOf(
 }
 
 /**
+ * The longest tag a manifest names. An entry's may be longer (`MAX_TAG_LENGTH`), and is recorded with
+ * the entry; but an edge from before those were taken reads no manifest that names one, and would
+ * lose every route of the deployment over it.
+ */
+const MAX_MANIFEST_TAG_LENGTH = 256;
+
+/**
  * A seed outside the authority's per-entry quota is still submitted for that entry's refusal,
  * without stopping the deployment. Its manifest must not truncate the membership or reject the
  * whole build: leave it unknown, as it was before build tags were recorded.
  */
 function manifestTagsOf(tags: GenerationTag[]): GenerationTag[] | undefined {
-  return tags.length > MAX_TAGS_PER_ENTRY || tags.some((tag) => tag.value.length > MAX_TAG_LENGTH)
+  return tags.length > MAX_TAGS_PER_ENTRY ||
+    tags.some((tag) => tag.value.length > MAX_MANIFEST_TAG_LENGTH)
     ? undefined
     : tags;
 }

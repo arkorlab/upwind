@@ -40,6 +40,7 @@ import {
   useCacheValidity,
 } from './revalidations.ts';
 import type { CacheRuntime } from './runtime.ts';
+import { carriedTags } from './tag-bounds.ts';
 import { callsBehind, callsWaitedOn } from './turns.ts';
 
 /**
@@ -273,9 +274,10 @@ function answeredFor(context: RequestContext, call: Promise<void>): Promise<void
 
 async function invalidateLogged(
   runtime: CacheRuntime,
-  tags: readonly string[],
+  named: readonly string[],
   durations: { expire?: number } | undefined,
 ): Promise<void> {
+  const tags = carriedTags(runtime, named);
   try {
     await invalidate(runtime, tags, durations);
   } catch (error) {

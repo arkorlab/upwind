@@ -6,10 +6,12 @@ import {
   entryDescriptorSchema,
   headerValuesSchema,
   invalidationStateSchema,
+  MAX_TAG_CHARACTERS_PER_VALUE,
   MAX_TAG_LENGTH,
   MAX_TAG_HISTORY,
   MAX_TAGS_PER_CALL,
   MAX_TAGS_PER_ENTRY,
+  MAX_TAGS_PER_FETCH,
   outputComputeSchema,
   outputResponseSchema,
   tagKindSchema,
@@ -450,6 +452,14 @@ const HANDLER_OF_KIND = {
   path: ['handler'],
 } as const;
 
+function charactersOf(tags: readonly string[]): number {
+  let characters = 0;
+  for (const tag of tags) {
+    characters += tag.length;
+  }
+  return characters;
+}
+
 export const dataEntryMetadataSchema = z
   .object({
     kind: z.enum(['data:fetch', DATA_USE_CACHE_KIND]),
@@ -463,8 +473,15 @@ export const dataEntryMetadataSchema = z
     revalidate: z.number().nonnegative(),
     dependencyCoverage: dependencyCoverageSchema,
   })
-  .refine((entry) => entry.kind === DATA_USE_CACHE_KIND || entry.tags.length <= MAX_TAGS_PER_CALL, {
-    message: `A fetch entry may carry at most ${MAX_TAGS_PER_CALL} tags`,
+  .refine(
+    (entry) => entry.kind === DATA_USE_CACHE_KIND || entry.tags.length <= MAX_TAGS_PER_FETCH,
+    {
+      message: `A fetch entry may carry at most ${MAX_TAGS_PER_FETCH} tags`,
+      path: ['tags'],
+    },
+  )
+  .refine((entry) => charactersOf(entry.tags) <= MAX_TAG_CHARACTERS_PER_VALUE, {
+    message: `The tags of an entry may have at most ${MAX_TAG_CHARACTERS_PER_VALUE} characters`,
     path: ['tags'],
   })
   .refine(namesItsHandler, HANDLER_OF_KIND);

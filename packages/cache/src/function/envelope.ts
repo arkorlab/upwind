@@ -1,4 +1,4 @@
-import { MAX_TAG_LENGTH, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
+import { MAX_TAG_CHARACTERS_PER_VALUE } from '@stayingupwind/core/cache';
 import { decodeUtf8, releaseStream } from '@stayingupwind/core/util';
 import { MAX_DATA_HANDLER_LENGTH, MAX_INLINE_DATA_VALUE_BYTES } from '@stayingupwind/host/cache';
 import { CacheHostError } from '@stayingupwind/runtime/cache-host';
@@ -22,10 +22,10 @@ const METADATA_BYTES = METADATA_KIB * KIB;
  */
 export const RECORD_ENVELOPE_BYTES =
   Math.ceil((RETURNED_RECORD_MIB * MIB) / BASE64_BYTES) * BASE64_CHARACTERS + MIB + METADATA_BYTES;
-/** The inline value, every tag at its existing bound, its handler, and the remaining metadata. */
+/** The inline value, its tags at their bound, its handler, and the remaining metadata. */
 export const DATA_ENVELOPE_BYTES =
   Math.ceil(MAX_INLINE_DATA_VALUE_BYTES / BASE64_BYTES) * BASE64_CHARACTERS +
-  JSON_ESCAPE_BYTES * (MAX_TAGS_PER_ENTRY * MAX_TAG_LENGTH + MAX_DATA_HANDLER_LENGTH) +
+  JSON_ESCAPE_BYTES * (MAX_TAG_CHARACTERS_PER_VALUE + MAX_DATA_HANDLER_LENGTH) +
   METADATA_BYTES;
 /** A gateway refusal has no record or value; an upstream's arbitrary error page is not its body. */
 export const FAILURE_ENVELOPE_BYTES = FAILURE_KIB * KIB;

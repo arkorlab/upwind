@@ -1,5 +1,5 @@
 import { sha256Hex } from '@stayingupwind/core/artifact';
-import { MAX_TAG_LENGTH, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
+import { MAX_TAG_CHARACTERS_PER_VALUE } from '@stayingupwind/core/cache';
 import { fromBase64 } from '@stayingupwind/core/util';
 import {
   currentDataRequestSchema,
@@ -64,11 +64,11 @@ const CARRIED_VALUE_BYTES = Math.min(CARRIED_VALUE_KIB * KIB, MAX_INLINE_DATA_VA
 const OTHER_FIELDS_BYTES = OTHER_FIELDS_KIB * KIB;
 /**
  * What a `PUT /data` body holds beside its value's base64, at most: the key, the handler's name and
- * every tag at their bounds, however JSON escaped them, and the rest of the metadata.
+ * the tags at their bounds, however JSON escaped them, and the rest of the metadata.
  */
 const BESIDE_VALUE_BYTES =
   JSON_BYTES_PER_CODE_UNIT *
-    (MAX_DATA_KEY_LENGTH + MAX_DATA_HANDLER_LENGTH + MAX_TAGS_PER_ENTRY * MAX_TAG_LENGTH) +
+    (MAX_DATA_KEY_LENGTH + MAX_DATA_HANDLER_LENGTH + MAX_TAG_CHARACTERS_PER_VALUE) +
   OTHER_FIELDS_BYTES;
 
 /**

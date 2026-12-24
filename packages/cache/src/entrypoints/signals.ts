@@ -4,6 +4,7 @@ import {
   MAX_RECENT_INVALIDATIONS,
   RECENT_INVALIDATIONS_MS,
   type ScopeSignals,
+  signalledTags,
 } from '@stayingupwind/host/cache';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 
@@ -121,8 +122,7 @@ export function cacheSignals(authority: AuthorityHost): CacheSignalsClass {
       return {
         revision: delta.latest?.revision ?? 0,
         invalidatedAt: delta.latest?.invalidatedAt ?? null,
-        tags: delta.tags,
-        truncated: delta.truncated,
+        ...signalledTags(delta.tags, delta.truncated),
         announced,
       };
     }

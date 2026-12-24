@@ -1,3 +1,4 @@
+import { MAX_TAG_LENGTH } from '@stayingupwind/core/cache';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { requestedEntryId } from '../../cache/src/function/entry-identity.ts';
@@ -238,6 +239,29 @@ describe('an invalidation every cache handler is handed', () => {
     );
     // What the tag carried, made before it, is not served in this isolate.
     await expect(handler.get('key', [])).resolves.toBeUndefined();
+  });
+
+  /**
+   * `revalidateTag` takes a tag of any length, and nothing can carry one past the longest an entry
+   * may: it is said once, and the tags named with it are invalidated without it.
+   */
+  it('invalidates the other tags of a call that names one longer than a tag may be', async () => {
+    const h = harness((tags) => Promise.resolve(invalidated(tags, Date.now())));
+    const request = requestKeeping(h.runtime, []);
+    const long = 'x'.repeat(MAX_TAG_LENGTH + 1);
+
+    await withRequestContext(request, async () => {
+      await everyHandler([long, 'feed']);
+      await everyHandler([long]);
+    });
+    await request.invalidated.recorded(INVALIDATIONS_RECORDED_WITHIN_MS);
+
+    expect(h.asked).toStrictEqual([['feed']]);
+    expect([...request.invalidated.tags]).toStrictEqual(['feed']);
+    expect(vi.mocked(h.runtime.log).mock.calls).toStrictEqual([
+      ['tag not invalidated: too long', { most: MAX_TAG_LENGTH }],
+      ['tag not invalidated: too long', { most: MAX_TAG_LENGTH }],
+    ]);
   });
 
   /**

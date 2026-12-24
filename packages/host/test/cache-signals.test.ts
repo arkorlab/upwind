@@ -5,37 +5,62 @@ import {
   MAX_RECENT_INVALIDATIONS,
   MAX_SIGNALS_BYTES,
   type ScopeSignals,
+  signalledTags,
+  type TagDeltaEntry,
 } from '../src/cache/index.ts';
 
 /** The widest a number in an answer is written. */
 const WIDEST = -Number.MAX_SAFE_INTEGER;
 
-describe('a scope signals answer', () => {
-  /**
-   * Every record the answer may hold, each of a tag as long as a tag may be in the character JSON
-   * writes longest, its id as long as one is, and each moment as wide as a number is written.
-   */
-  it('comes to no more than MAX_SIGNALS_BYTES as JSON, however long its tags', () => {
-    const signals: ScopeSignals = {
-      revision: WIDEST,
-      invalidatedAt: WIDEST,
-      tags: Array.from({ length: MAX_RECENT_INVALIDATIONS }, () => {
-        return {
-          tagId: `tag_${'x'.repeat(21)}`,
-          kind: 'platform-delivery',
-          value: '\0'.repeat(MAX_TAG_LENGTH),
-          revision: WIDEST,
-          staleAt: WIDEST,
-          hardExpireAt: WIDEST,
-          meaning: 'immediate',
-        } as const;
-      }),
-      truncated: true,
-      announced: false,
-    };
+/** An invalidation of `value`, its id as long as one is, and each moment as wide as a number is written. */
+function invalidated(value: string): TagDeltaEntry {
+  return {
+    tagId: `tag_${'x'.repeat(21)}`,
+    kind: 'platform-delivery',
+    value,
+    revision: WIDEST,
+    staleAt: WIDEST,
+    hardExpireAt: WIDEST,
+    meaning: 'immediate',
+  };
+}
 
-    expect(new TextEncoder().encode(JSON.stringify(signals)).byteLength).toBeLessThanOrEqual(
-      MAX_SIGNALS_BYTES,
+/** The bytes an answer that tells of `tags` comes to as JSON. */
+function bytesOf(tags: readonly TagDeltaEntry[]): number {
+  const signals: ScopeSignals = {
+    revision: WIDEST,
+    invalidatedAt: WIDEST,
+    ...signalledTags(tags, false),
+    announced: false,
+  };
+  return new TextEncoder().encode(JSON.stringify(signals)).byteLength;
+}
+
+describe('a scope signals answer', () => {
+  it('tells of every record it may hold, of tags of 256 characters JSON writes longest', () => {
+    const tags = Array.from({ length: MAX_RECENT_INVALIDATIONS }, () =>
+      invalidated('\0'.repeat(256)),
     );
+
+    expect(signalledTags(tags, false)).toStrictEqual({ tags, truncated: false });
+    expect(bytesOf(tags)).toBeLessThanOrEqual(MAX_SIGNALS_BYTES);
+  });
+
+  it('tells of the latest it has room for where its tags are longer, and that it left some out', () => {
+    const tags = Array.from({ length: MAX_RECENT_INVALIDATIONS }, (_, index) =>
+      invalidated(`${String(index).padStart(2, '0')}${'\0'.repeat(MAX_TAG_LENGTH - 2)}`),
+    );
+    const told = signalledTags(tags, false);
+
+    expect(told.truncated).toBe(true);
+    expect(told.tags.length).toBeGreaterThan(0);
+    expect(told.tags).toStrictEqual(tags.slice(-told.tags.length));
+    expect(bytesOf(tags)).toBeLessThanOrEqual(MAX_SIGNALS_BYTES);
+  });
+
+  it('says more were made where the authority counted more, however short its tags', () => {
+    const tags = [invalidated('posts')];
+
+    expect(signalledTags(tags, true)).toStrictEqual({ tags, truncated: true });
   });
 });

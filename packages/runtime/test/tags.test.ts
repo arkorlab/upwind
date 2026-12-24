@@ -1,3 +1,4 @@
+import { MAX_TAG_CHARACTERS_PER_CALL, MAX_TAG_LENGTH } from '@stayingupwind/core/cache';
 import { describe, expect, it } from 'vitest';
 
 import type { TagDelta, TagInvalidations } from '../src/cache/host.ts';
@@ -717,6 +718,51 @@ describe('what the tag view holds', () => {
     await tags.syncLocal(host, manyTags(PER_READ * 2 + 1), T0);
 
     expect(asked.map((batch) => batch.length)).toStrictEqual([PER_READ, PER_READ, 1]);
+  });
+
+  /** A host refuses a call past what one may name, and with it every tag the call named. */
+  it('asks for long tags in as many batches as their characters take', async () => {
+    const tags = tagState();
+    const long = Array.from({ length: 4 }, (_, index) => String(index).repeat(MAX_TAG_LENGTH));
+    const { host, asked } = hostSaying(long[3]!, { staleAt: T0, hardExpireAt: null });
+
+    await tags.syncLocal(host, ['home', ...long], T0);
+
+    expect(asked).toStrictEqual([['home', ...long.slice(0, 3)], long.slice(3)]);
+    expect(asked.every((batch) => batch.join('').length <= MAX_TAG_CHARACTERS_PER_CALL)).toBe(true);
+    expect(tags.validityOf([long[3]!], T0 - SECOND, T0)).toBe('stale');
+  });
+
+  /**
+   * Next.js asks for the tags of the page a visitor asked for, its path's among them, however long
+   * they made it. No invalidation can name such a tag, and the others are asked for without it.
+   */
+  it('asks the host nothing of a tag longer than one may be', async () => {
+    const tags = tagState();
+    const { host, asked } = hostSaying('home', { staleAt: T0, hardExpireAt: null });
+
+    await tags.syncLocal(host, ['home', 'x'.repeat(MAX_TAG_LENGTH + 1)], T0);
+    await tags.syncLocal(host, ['y'.repeat(MAX_TAG_LENGTH + 1)], T0);
+
+    expect(asked).toStrictEqual([['home']]);
+    expect(tags.validityOf(['home'], T0 - SECOND, T0)).toBe('stale');
+  });
+
+  /** As many tags as are held, each at its longest, would be tens of megabytes of an isolate. */
+  it('forgets the oldest once the tags it holds come to a mebibyte', async () => {
+    const tags = tagState();
+    const { host, asked } = hostSaying('home', { staleAt: T0, hardExpireAt: null });
+    const visited = Array.from({ length: 200 }, (_, index) =>
+      String(index).padStart(MAX_TAG_LENGTH, '/'),
+    );
+
+    await tags.syncLocal(host, ['home'], T0);
+    await tags.syncLocal(host, visited, T0);
+    asked.length = 0;
+    await tags.syncLocal(host, [visited[199]!], T0 + 1);
+    await tags.syncLocal(host, ['home'], T0 + 1);
+
+    expect(asked).toStrictEqual([['home']]);
   });
 
   it('forgets a tag and what it had checked about it together, and asks again', async () => {

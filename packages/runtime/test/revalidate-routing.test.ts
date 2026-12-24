@@ -39,6 +39,8 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 });
 
 const SCOPE = 'revalidate-routing';
+/** A path segment whose page's own tag is past what a tag may have. */
+const OVERSIZED = 'b'.repeat(MAX_TAG_LENGTH);
 const RENDER = {
   html: new Uint8Array(),
   postponed: undefined,
@@ -569,7 +571,7 @@ describe('manual revalidation of a shared terminal shell', () => {
   });
 
   it.each([
-    ['an oversized tag of its own', `/prefix/${'b'.repeat(500)}/foo`, ['b'.repeat(500), 'c']],
+    ['an oversized tag of its own', `/prefix/${OVERSIZED}/foo`, [OVERSIZED, 'c']],
     ['the shared shell named itself', '/prefix/b/[two]', ['b', 'c']],
   ] as const)(
     'invalidates nothing more after publishing a shared shell for %s',
@@ -582,7 +584,7 @@ describe('manual revalidation of a shared terminal shell', () => {
   );
 
   it('invalidates a long shared class through its bounded identity without an oversized pathname tag', async () => {
-    const prefix = 'b'.repeat(500);
+    const prefix = OVERSIZED;
     const store = terminalDeployment({}, true, [prefix, 'c']);
     vi.mocked(elsewhere).mockReturnValue('app-other');
     const descriptor = {
