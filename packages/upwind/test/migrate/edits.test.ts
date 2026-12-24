@@ -103,6 +103,18 @@ describe('what migrate edits, and what it leaves', () => {
     );
   });
 
+  it('edits the config Next.js loads where there are two', async () => {
+    const unread = PLAIN['next.config.ts'];
+    const dir = written({
+      ...PLAIN,
+      'next.config.js': 'module.exports = {\n  reactStrictMode: true,\n};\n',
+    });
+
+    await expect(runMigrate({ projectDir: dir, ...APPLY })).resolves.toBe(0);
+    expect(read(dir, 'next.config.js')).toContain("require.resolve('@stayingupwind/adapter')");
+    expect(read(dir, 'next.config.ts')).toBe(unread);
+  });
+
   it('leaves a config whose export it cannot tell to the person', async () => {
     const wrapped = [
       "import { withSentry } from '@sentry/nextjs';",

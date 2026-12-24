@@ -1,6 +1,7 @@
 import { applyEdits, type FormattingOptions, modify } from 'jsonc-parser';
 import { parseAst } from 'rolldown/parseAst';
 
+import { CATALOG } from './locked.ts';
 import type { ProjectFacts, ReadFile } from './project.ts';
 
 /**
@@ -96,10 +97,39 @@ interface ManifestEditing {
   readonly manual: string[];
 }
 
+/**
+ * What a specifier that stays as it is leaves to do, if anything: a workspace's own copy, a file, a
+ * link or a repository, which someone chose, and an entry of a catalog, whose version the
+ * workspace's packages share and one written here would leave. Nothing for one that is pinned here.
+ */
+function keptSpecifier(
+  name: string,
+  current: string,
+  version: string,
+  catalog: ProjectFacts['catalog'],
+): { readonly step?: string } | undefined {
+  if (LOCAL_SPECIFIER.test(current)) {
+    const other = name === ADAPTER ? 'upwind' : ADAPTER;
+    return {
+      step: `${name} is installed from \`${current}\`, which is left as it is: keep it at the same version as ${other}`,
+    };
+  }
+  if (catalog === undefined || !current.startsWith(CATALOG)) {
+    return undefined;
+  }
+  const given = name === ADAPTER ? catalog.adapter : catalog.upwind;
+  return given === version
+    ? {}
+    : {
+        step: `${name} is declared as \`${current}\`, which is left as it is: set ${name} to ${version} in that catalog, in ${catalog.file}, for every package that shares it`,
+      };
+}
+
 /** The two packages at this version, where each is from the registry; one from elsewhere stays. */
 function pinPackages(
   manifest: Readonly<Record<string, unknown>>,
   version: string,
+  catalog: ProjectFacts['catalog'],
   editing: ManifestEditing,
 ): void {
   const listed = (list: string): Readonly<Record<string, unknown>> => {
@@ -113,12 +143,10 @@ function pinPackages(
     if (current === version) {
       continue;
     }
-    // A workspace's own copy, a file, a link or a repository: someone chose it, and it stays.
-    if (typeof current === 'string' && LOCAL_SPECIFIER.test(current)) {
-      const other = name === ADAPTER ? 'upwind' : ADAPTER;
-      editing.manual.push(
-        `${name} is installed from \`${current}\`, which is left as it is: keep it at the same version as ${other}`,
-      );
+    const kept =
+      typeof current === 'string' ? keptSpecifier(name, current, version, catalog) : undefined;
+    if (kept !== undefined) {
+      editing.manual.push(...(kept.step === undefined ? [] : [kept.step]));
       continue;
     }
     editing.set([list, name], version);
@@ -165,7 +193,7 @@ function manifestEdit(
     what: [],
     manual,
   };
-  pinPackages(read.value, version, editing);
+  pinPackages(read.value, version, facts.catalog, editing);
   rewriteScripts(facts.scripts, editing);
   if (editing.what.length === 0) {
     return undefined;
