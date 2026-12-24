@@ -1941,6 +1941,25 @@ class ProcessTest(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
+    def test_says_which_port_it_cannot_listen_on(self) -> None:
+        with self.serving({}) as (root, _):
+            environment = {
+                "PATH": os.environ.get("PATH", ""),
+                "PORT": str(self.port),
+                "UPWIND_CONTROL_TOKEN": TOKEN,
+                "UPWIND_PYTHON_ROOT": root,
+                "UPWIND_PYTHON_ENTRIES": os.path.join(root, "entries.json"),
+            }
+            second = subprocess.run(
+                [sys.executable, "-I", "-B", os.path.join(HERE, "server.py")],
+                env=environment,
+                stderr=subprocess.PIPE,
+                timeout=10,
+            )
+            self.assertEqual(second.returncode, 1)
+            self.assertIn(f"cannot listen on port {self.port}: ".encode(), second.stderr)
+            self.assertNotIn(b"Traceback", second.stderr)
+
 
 class LifespanShutdownTest(unittest.TestCase):
     @contextlib.contextmanager

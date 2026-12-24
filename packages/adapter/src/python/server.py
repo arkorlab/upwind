@@ -1404,7 +1404,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     request_queue_size = BACKLOG
 
     def __init__(self, address: tuple[str, int], root: str, entries: dict[str, str], token: str) -> None:
-        super().__init__(address, Request)
+        super().__init__(address, Request, bind_and_activate=False)
         self.root = root
         self.token = token
         # A file is one function, under each pathname it answers (`/api/x`, `/api/x/index`).
@@ -1422,6 +1422,14 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.active = 0
         self.draining = False
         self.uploads: dict[socket.socket, float] = {}
+        # Last, when `server_close` has all it closes: the standard library calls it where it cannot
+        # bind, and it failed on what was not there yet, in place of saying that the port is taken.
+        try:
+            self.server_bind()
+            self.server_activate()
+        except BaseException:
+            self.server_close()
+            raise
 
     def server_close(self) -> None:
         super().server_close()
@@ -1517,7 +1525,11 @@ def main() -> None:
     if root in sys.path:
         sys.path.remove(root)
     sys.path.insert(0, root)
-    server = Server(("0.0.0.0", port), root, entries, token)
+    try:
+        server = Server(("0.0.0.0", port), root, entries, token)
+    except OSError as error:
+        log(f"cannot listen on port {port}: {error.strerror or error}")
+        sys.exit(1)
     stop_on_signals(server)
     log(f"listening on {port} for {len(entries)} function(s)")
     server.serve_forever()
