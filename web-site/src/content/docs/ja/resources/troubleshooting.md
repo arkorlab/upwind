@@ -124,6 +124,12 @@ upwind: Unexpected identifier 'handle'
 npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
 ```
 
+素の `next build` は、同じ Node.js を使って `-c` で実行します。
+
+```sh
+npx --yes -p "node@^24.10" -c "next build"
+```
+
 ## 開発サーバーの起動時
 
 ### バナーの直後に `failed to bridge Next cache module` と表示される

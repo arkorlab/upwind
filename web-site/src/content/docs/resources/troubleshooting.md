@@ -124,6 +124,12 @@ A plain `next build` meets the same where `next.config` names the adapter, as `S
 npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
 ```
 
+A plain build takes the same Node.js with `-c`:
+
+```sh
+npx --yes -p "node@^24.10" -c "next build"
+```
+
 ## Starting the dev server
 
 ### `failed to bridge Next cache module` right after the banner

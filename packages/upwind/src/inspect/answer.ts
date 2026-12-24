@@ -148,8 +148,9 @@ function outcomeOfStatus(status: number): Outcome {
 }
 
 /**
- * What an answer comes to. A 200 is sent before a page is finished: a document that never ends, or
- * a part React marked as failed (`document.ts`), is a page that did not work, whatever its status.
+ * What an answer comes to. A 200 is sent before a page is finished: a document that never ends, one
+ * the edge had to close, or a part React marked as failed (`document.ts`), is a page that did not
+ * work, whatever its status.
  */
 function outcomeOf(
   status: number,
@@ -158,6 +159,12 @@ function outcomeOf(
   const outcome = outcomeOfStatus(status);
   if (outcome !== 'answered' || document === undefined) {
     return { outcome, why: undefined };
+  }
+  if (document.recovered) {
+    return {
+      outcome: 'incomplete',
+      why: 'the page began from its stored shell, and the server never finished it: the browser is told to load it again',
+    };
   }
   if (document.failedParts > 0) {
     const parts = document.failedParts === 1 ? 'a part' : `${String(document.failedParts)} parts`;

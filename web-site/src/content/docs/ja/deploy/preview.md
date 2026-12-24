@@ -157,7 +157,7 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 2 of 2 deploy.
 
 `--check` と併用した **`--json`** は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `command`、`ok`、`exitCode`、`deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`（`path`、`expect`、`status`、`ok`、失敗した項目では `reason` も）です。チェックに失敗した場合は `diagnostics` も含まれます。進行状況とその他の行はすべて標準エラー出力に送ります。:badge[次のリリース]{tone="next"} `warnings` には[警告](#warnings)が配列で入ります。
 
-**ビルドが失敗した後。**:badge[次のリリース]{tone="next"} `upwind build` が失敗すると、`.arkor/` には 1 つ前のビルドが残ります。この場合、`--check` と `upwind inspect` は古いビルドの結果を報告せず、ビルドし直すよう示して終了コード `1` で停止します。配信するプレビューは、警告を表示したうえで古いビルドを配信します。
+**ビルドが失敗した後。**:badge[次のリリース]{tone="next"} アプリのコードのエラーなどで、`upwind build` が何も書き出さないうちに失敗すると、`.arkor/` には 1 つ前のビルドが残ります。この場合、`--check` と `upwind inspect` は古いビルドの結果を報告せず、ビルドし直すよう示して終了コード `1` で停止します。配信するプレビューは、警告を表示したうえで古いビルドを配信します。
 
 :::tip
 `--check` はブラウザーに配信せず、空きポートで待ち受けるので、開発サーバーや別のプレビューと並行して実行できます。CI で固定ポートが必要な場合だけ `--port` を指定してください。

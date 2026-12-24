@@ -61,7 +61,11 @@ function bindingsSnippet(items: readonly WranglerItem[], crons: number): string[
     '    },',
     '  };',
     // The first configuration file there is the only one read.
-    ...(crons > 0 ? ['and copy `crons` there from vercel.json, which is not read beside it'] : []),
+    ...(crons > 0
+      ? [
+          'and, unless it names `crons` already, copy them there from vercel.json, which is not read beside it',
+        ]
+      : []),
   ];
 }
 

@@ -63,7 +63,10 @@ export async function buildToServe(
   if (judged && (await failedSince(build.bundleDir))) {
     recordStage('build-failed');
     console.error(`upwind: ${FAILED_SINCE}`);
-    setJson({ error: { message: FAILED_SINCE } });
+    setJson({
+      error: { message: FAILED_SINCE },
+      warnings: await ageOf(projectDir, build),
+    });
     return undefined;
   }
   return build;

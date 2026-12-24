@@ -8,7 +8,7 @@ import {
 import type { CheckResult, LocalStack, StackOptions } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { noteFailedBuild } from '../../src/build/failed.ts';
+import { FAILED_SINCE, noteFailedBuild } from '../../src/build/failed.ts';
 import type { CheckResult as PathResult, DeployCheck } from '../../src/deploy/path-checks.ts';
 import { BUNDLE_PATH } from '../../src/deploy/preflight.ts';
 import { ownVersion } from '../../src/manifest.ts';
@@ -242,17 +242,15 @@ describe('a preview around its stack', () => {
   it('checks no build a later one failed over, and serves it with a warning', async () => {
     const dir = await project({ file: undefined });
     await noteFailedBuild(dir);
-    const failed =
-      'the last `upwind build` failed, and .arkor holds the build before it; build it again with `upwind build` once that is fixed';
 
     await expect(runPreview(checking(dir))).resolves.toBe(1);
-    expect(out).toContain(`error: upwind: ${failed}`);
+    expect(out).toContain(`error: upwind: ${FAILED_SINCE}`);
     expect(local.started).toStrictEqual([]);
 
     await expect(
       runPreview({ ...checking(dir), check: false }, { stopped: Promise.resolve() }),
     ).resolves.toBe(0);
-    expect(out).toContain(`warn: upwind: ${failed}`);
+    expect(out).toContain(`warn: upwind: ${FAILED_SINCE}`);
   });
 
   it('says a check that judged nothing says nothing', async () => {
