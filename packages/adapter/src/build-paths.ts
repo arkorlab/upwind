@@ -31,7 +31,7 @@ function refuseAncestor(projectDir: string, distDir: string): void {
   }
 }
 
-/** The project's directory whose every file the deployment serves, as Next.js's own server does. */
+/** The project's directory whose files the deployment serves: those Next.js's own server sends. */
 export const PUBLIC_DIR = 'public';
 
 /** The path `file` really has, its case included; what of it does not exist yet is kept as given. */
@@ -46,9 +46,9 @@ function realPath(file: string): string {
 
 /**
  * Refuse a build written where its files would be served: in `public/`, however the two are spelled
- * or linked. What is served there is every file, so the build's own would be — its server code, and
- * the keys Server Actions are encrypted and draft mode is signed with (GHSA-rq6j-fh97-5944). Next.js
- * refuses `public` as it is spelled, and from 16.5.2 wherever the path resolves to it.
+ * or linked. The files there are served, so the build's own would be: its server code, and the keys
+ * Server Actions are encrypted and draft mode is signed with (GHSA-rq6j-fh97-5944). Next.js refuses
+ * `public` as it is spelled, and from 16.5.2 wherever the path resolves to it.
  *
  * Not the legacy `static/`, which Next.js refuses with it: a deployment serves nothing from there.
  */
@@ -60,7 +60,7 @@ export function refusePublicDistDir(projectDir: string, distDir: string): void {
     beneath(realPath(publicDir), realPath(dist)) !== undefined
   ) {
     throw new AuditError(
-      `@stayingupwind/adapter: distDir must not be ${PUBLIC_DIR}/ or inside it, where every file is served: the build's server code and its keys would be public. Set distDir to a directory outside ${PUBLIC_DIR}/, and remove from ${PUBLIC_DIR}/ what an earlier build wrote there: ${dist}`,
+      `@stayingupwind/adapter: distDir must not be ${PUBLIC_DIR}/ or inside it, whose files are served: the build's server code and its keys would be public. Set distDir to a directory outside ${PUBLIC_DIR}/, and remove from ${PUBLIC_DIR}/ what an earlier build wrote there: ${dist}`,
     );
   }
 }

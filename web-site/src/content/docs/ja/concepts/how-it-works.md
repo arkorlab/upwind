@@ -73,7 +73,7 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 - **クライアントの計測コード。** ホストが渡した場合、ビルド成果物に書き込み、Next.js の `instrumentationClientInject` で指定します（Next.js 16.3 以降）。
 - **Workflow SDK の World。** アプリが SDK を使う場合、組み込みの World をエイリアスで差し替えます。Function ではファイルシステムも Vercel のキューも使えないためです。
 
-また、`distDir` が `public/` の中にある場合は、ビルドを始める前に失敗させます。`public/` のファイルはすべて配信されるためです。
+また、`distDir` が `public/` の中にある場合は、ビルドを始める前に失敗させます。`public/` のファイルは配信されるためです。
 
 `phase-development-server` では、`upwind dev` が前段にあるときに、開発サーバーのルーティングで `/__upwind` を予約します。[フロントドアと /\_\_upwind](/docs/concepts/front-door#the-prefix-is-reserved-twice)をご覧ください。[Rust のルートハンドラー](/docs/develop/rust)があるアプリでは、どちらのフェーズでもバンドラーをそのために設定します。
 
@@ -151,7 +151,7 @@ Function の実体は Worker です。エントリーモジュールとそこか
 
 リクエストが最初に届くのがエッジです。バンドルのルーティングテーブルを読み、リクエストごとにストレージから応答できるか、Function を起動する必要があるかを判断します。
 
-- **静的ファイル**（`/_next/static/` と `public/` の全ファイル、Next.js が出力する小さなファイル）は `staticFiles` に記載された blob をストレージから取得して配信します。
+- **静的ファイル**（`/_next/static/` と [`public/`](/docs/concepts/build-output#staticfiles) のファイル、Next.js が出力する小さなファイル）は `staticFiles` に記載された blob をストレージから取得して配信します。
 - **プリレンダリング済みページ**はストレージから配信します。Partial Prerendering では、エッジが静的シェルをすぐに送信し、Function がストリーミングで返す続きの部分を順次差し込みます。
 - **ミドルウェア**はリクエストがマッチャーに一致すると、ほかのどの処理よりも先に `middleware` Function で実行されます。
 - **`/_next/image`** ではバンドルの `images` 設定に従い、エッジで画像を最適化します。

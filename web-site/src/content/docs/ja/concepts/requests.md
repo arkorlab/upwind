@@ -60,7 +60,7 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 
 ## 静的ファイル
 
-静的ファイルには `/_next/static/*`、`public/` の全ファイル、Next.js が出力する小さなファイルが含まれます。各ファイルは SHA-256 を名前とする blob としてストレージに保存され、バンドルに記録された `contentType` を持ちます。
+静的ファイルには `/_next/static/*`、`public/` のファイル、Next.js が出力する小さなファイルが含まれます。各ファイルは SHA-256 を名前とする blob としてストレージに保存され、バンドルに記録された `contentType` を持ちます。`public/` のファイルのうち、ファイル名自体がドットで始まるものは[配信されません](/docs/concepts/build-output#staticfiles) :badge[次のリリース]{tone="next"}。
 
 - **不変ファイル**は、Next.js が内容から名前を生成したもの（`immutable: true`）です。無期限にキャッシュでき、デプロイ間で共有できます。アダプターが `supportsImmutableAssets` を有効にするので、Next.js 16.3 以降では `/_next/static/immutable/` 配下に出力されます。
 - **その他のファイル**は `next.config` で指定したヘッダーを付けて配信します。

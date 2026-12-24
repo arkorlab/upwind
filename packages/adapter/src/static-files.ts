@@ -1,6 +1,7 @@
 import path from 'node:path';
 
 import type { Route, Routing, SourceMapRef, StaticFile } from '@stayingupwind/core/bundle';
+import { compareCodeUnits } from '@stayingupwind/core/util';
 import type { AdapterOutput } from 'next';
 
 import { type BlobStore, contentTypeFor } from './blobs.ts';
@@ -28,9 +29,9 @@ import { staticFileContentType } from './static-content-type.ts';
  */
 
 /**
- * `_next/static` from the build output, plus everything under `public/`. Next.js names its own
- * outputs under the `basePath`; a public file is requested under it too (`/docs/manual.pdf`),
- * and is named so here.
+ * `_next/static` from the build output, plus the files under `public/` that Next.js's own server
+ * sends (`isDotfile`). Next.js names its own outputs under the `basePath`; a public file is
+ * requested under it too (`/docs/manual.pdf`), and is named so here.
  *
  * A static export is the whole site instead: `next build` hands over everything it wrote to
  * `out/`, `public/` copied in and all, so the directory is not walked a second time, and each file
@@ -48,6 +49,34 @@ export interface CollectedStaticFiles {
 }
 
 /**
+ * Whether Next.js's own server refuses to send this file of `public/`, so that a deployment does
+ * not serve it either: one whose own name starts with a dot. `next start` answers an error for it,
+ * by the default of the library it sends files with (`send`, whose `dotfiles` it does not set), and
+ * what is named so was seldom put there to be read: `.env`, `.htpasswd`, the `.DS_Store` that lists
+ * a directory. A dot in the name of a directory refuses nothing: `.well-known/` is served.
+ */
+function isDotfile(file: string): boolean {
+  return path.basename(file).startsWith('.');
+}
+
+/** The most files the build names when it says which ones are not served. */
+const MOST_NAMED = 10;
+
+/** Says which files of `public/` are not served: nothing else does, until one is asked for. */
+function reportDotfiles(dotfiles: readonly string[]): void {
+  if (dotfiles.length === 0) {
+    return;
+  }
+  const named = dotfiles.toSorted(compareCodeUnits).slice(0, MOST_NAMED);
+  if (dotfiles.length > named.length) {
+    named.push(`and ${String(dotfiles.length - named.length)} more`);
+  }
+  console.log(
+    `@stayingupwind/adapter: files of ${PUBLIC_DIR}/ whose names start with a dot are not served, as Next.js's own server does not serve them: ${named.join(', ')}`,
+  );
+}
+
+/**
  * What `public/` holds, each named as a URL names it: the edge and the runtime look a file up by
  * the request's own pathname. A static export needs none of this — `next build` copied the
  * directory into `out/` and handed every file over already.
@@ -62,21 +91,48 @@ async function publicFiles(
     return [];
   }
   const collected: StaticFile[] = [];
+  const dotfiles: string[] = [];
   const found = await walk(publicDir);
   for (const file of found) {
+    // Asked of a dotfile too: a build's own (`.rscinfo`) says what the files beside it are.
     refuseKeyFile(file);
-    const pathname = `/${path
-      .relative(publicDir, file)
-      .split(path.sep)
-      .map((segment) => encodeURIComponent(segment))
-      .join('/')}`;
+    const segments = path.relative(publicDir, file).split(path.sep);
+    if (isDotfile(file)) {
+      dotfiles.push(path.posix.join(PUBLIC_DIR, ...segments));
+      continue;
+    }
+    const pathname = `/${segments.map((segment) => encodeURIComponent(segment)).join('/')}`;
     collected.push({
       pathname: withBasePath(basePath, pathname),
       blob: await blobs.putFile(file, contentTypeFor(file)),
       immutable: false,
     });
   }
+  reportDotfiles(dotfiles);
   return collected;
+}
+
+/**
+ * The files the build hands over that are served: all of them, but for what a static export copied
+ * into `out/` from `public/` and `publicFiles` would leave out. Such a file is one that `public/` has
+ * under the path the export names it by (`id`). One that a route of the application answered,
+ * `app/.name/route.ts`, is the application's own.
+ */
+async function outputsServed(ctx: BuildContext): Promise<AdapterOutput['STATIC_FILE'][]> {
+  const publicDir = path.join(ctx.projectDir, PUBLIC_DIR);
+  const served: AdapterOutput['STATIC_FILE'][] = [];
+  const dotfiles: string[] = [];
+  for (const output of ctx.outputs.staticFiles) {
+    refuseKeyFile(output.filePath);
+    const exportedDotfile = isStaticExport(ctx.config) && isDotfile(output.filePath);
+    if (exportedDotfile && (await exists(path.join(publicDir, output.id)))) {
+      dotfiles.push(path.posix.join(PUBLIC_DIR, ...output.id.split(path.sep)));
+    } else {
+      served.push(output);
+    }
+  }
+  reportDotfiles(dotfiles);
+  return served;
 }
 
 /**
@@ -133,9 +189,8 @@ export async function collectStaticFiles(
   const maps = new Map<string, string>();
   /** The built JavaScript, for the same pass: only these carry a `sourceMappingURL`. */
   const scripts: { pathname: string; filePath: string }[] = [];
-  for (const output of ctx.outputs.staticFiles) {
-    // A static export is handed what `public/` held too.
-    refuseKeyFile(output.filePath);
+  const outputs = await outputsServed(ctx);
+  for (const output of outputs) {
     if (carryMaps && sorted(output, maps, scripts)) {
       continue;
     }

@@ -96,11 +96,16 @@ an output that is the project or its ancestor, overlaps `.arkor/`, or supplies d
 symlink escaping its output is refused before deployment.
 
 An output that is `public/`, or inside it, however it is spelled or linked, is refused before Next.js
-writes to it, on every supported release: every file of `public/` is served, and the build's server
-code and keys would be with it. A static export is not asked this, as its `distDir` is where the
+writes to it, on every supported release: the files of `public/` are served, and the build's server
+code and keys would be with them. A static export is not asked this, as its `distDir` is where the
 finished site goes. A file of a build that holds its keys (`server-reference-manifest.json`,
 `prerender-manifest.json`, `middleware-manifest.json`, and what the build's cache keeps of them) is
 refused wherever it would be served from, as when an earlier `distDir` left a build in `public/`.
+
+A file of `public/` whose own name starts with a dot (`.env`, `.DS_Store`) is not served, and the
+build says which those are: Next.js's own server refuses to send one. It asks that of the file's name
+alone, so `.well-known/security.txt` is served. A static export copies `public/` into its `out/`,
+and what it copied is left out likewise; a file a route of the application was exported to stays.
 
 The Pages API template keeps its route module private in Next.js 16.4.2. For external outputs alone,
 the adapter rewrites that runtime's constructor to use the mount before any manifest is read;
@@ -159,7 +164,7 @@ the bundle at all, so no consumer can come to depend on it by accident.
 | `config.cacheComponents`, `partialPrefetching`, `expireTime`, `cacheLife` (as resolved)                                                          | `config.*`                                                                                                                           | recorded (what a runtime lifetime by name means); the inspector shows them                                                                                                                                    |
 | `config.cacheHandler`, `cacheHandlers` (as `required-server-files.json` records them)                                                            | —                                                                                                                                    | each module bundled into the Function, not a static export's, and loaded by the `cache-handlers` patch; the build warns (`cache-handlers.ts`, and below)                                                      |
 | `outputs.staticFiles[]`: `pathname`, `filePath`, `immutableHash`                                                                                 | `staticFiles[]` (`pathname`, `blob`, `immutable`); the one named `/index` is offered under `/` too                                   | edge and control (served from storage); runtime (the small ones the Function carries)                                                                                                                         |
-| `public/` (from `projectDir`)                                                                                                                    | `staticFiles[]`, URL-encoded pathnames under the `basePath`                                                                          | as above; not walked for a static export, whose `out/` already holds it                                                                                                                                       |
+| `public/` (from `projectDir`), without the files whose own names start with a dot                                                                | `staticFiles[]`, URL-encoded pathnames under the `basePath`                                                                          | as above; not walked for a static export, whose `out/` already holds it                                                                                                                                       |
 | `UPWIND_ROUTE_GATES` in the build's environment: a JSON object of each route, as an entrypoint's `pathname`, to its gate's name                  | `gates`; a route the build does not have, a file, a rewrite's possible target, or a build with `i18n` or a middleware is refused     | the host (carried to the manifest, beside the pathnames and dynamic routes of each gated route); edge (asks the route's gate before it serves a request of it)                                                |
 
 Both routers are built the same way. What the Pages Router adds is `_next/data`: `next build`

@@ -60,7 +60,7 @@ The middleware runs inside this, before the edge answers anything that depends o
 
 ## Static files
 
-Static files are `/_next/static/*`, everything in `public/`, and the small files Next.js emits. Each is a blob in storage, named by its SHA-256, with the `contentType` the bundle recorded.
+Static files are `/_next/static/*`, the files in `public/`, and the small files Next.js emits. Each is a blob in storage, named by its SHA-256, with the `contentType` the bundle recorded. A file in `public/` whose own name starts with a dot is [not served](/docs/concepts/build-output#staticfiles) :badge[Next release]{tone="next"}.
 
 - **Immutable files** — those whose name Next.js derived from their content (`immutable: true`) — are cached forever and can be shared between deployments. The adapter turns on `supportsImmutableAssets`, so from Next.js 16.3 Next.js writes them under `/_next/static/immutable/`.
 - **Other files** are served with the headers `next.config` gives them.
