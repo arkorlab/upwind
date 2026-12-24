@@ -34,6 +34,7 @@ import {
   type PublicCacheGeneration,
   regenerationStateSchema,
   storageStateSchema,
+  tagDeltaEntrySchema,
 } from '@stayingupwind/host/cache';
 import { toZod } from '@stayingupwind/host/zod';
 import { z } from 'zod';
@@ -208,7 +209,16 @@ export interface AttemptArtifactRow extends Record<string, SqlStorageValue> {
 }
 
 const headersSchema = z.record(z.string(), z.string());
-const tagsSchema = z.array(toZod(generationTagSchema));
+/**
+ * A tag as a row has it, its length not judged again: that is a request's to be held to. A store
+ * can have taken a longer one, counted in code points, and a row refused here would stop for good
+ * whatever has to read it: its entry's regeneration, the withdrawal of its record once a tag of it
+ * is invalidated, the marks and the fences of every tag that stand behind its own.
+ */
+const storedTagValue = z.string().min(1);
+const tagsSchema = z.array(toZod(generationTagSchema).extend({ value: storedTagValue }));
+/** A tag's record as `meta` keeps it: a mark that waits to be written to KV, or a fence's. */
+export const storedTagRecordSchema = toZod(tagDeltaEntrySchema).extend({ value: storedTagValue });
 
 /** A schema that parses: zod's, or one core's validator made (`@stayingupwind/core/schema`). */
 interface Parsing<T> {

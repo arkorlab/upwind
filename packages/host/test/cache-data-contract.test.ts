@@ -22,6 +22,8 @@ import {
   tagsGetResponseSchema,
 } from '../src/cache/gateway-contract.ts';
 
+const REVALIDATED = { source: 'app-worker', api: 'revalidateTag' } as const;
+
 /** An entry's metadata: a `use cache` entry's under the handler that made it, a fetch entry's under none. */
 function entry(kind: 'data:fetch' | 'data:use-cache', count: number) {
   return {
@@ -389,7 +391,36 @@ describe("a tag's record in a delta or a tag read", () => {
   });
 });
 
-const REVALIDATED = { source: 'app-worker', api: 'revalidateTag' } as const;
+/** Every call that names a tag, and whether it may name this one. */
+const NAMING = [
+  {
+    call: 'a data write',
+    takes: (tag: string) => {
+      const metadata = { ...entry('data:fetch', 0), tags: [tag] };
+      return dataSetRequestSchema.safeParse({ key: 'key', entry: metadata, valueBase64: '' });
+    },
+  },
+  {
+    call: 'an invalidation',
+    takes: (tag: string) =>
+      invalidateRequestSchema.safeParse({ tags: [{ value: tag }], cause: REVALIDATED }),
+  },
+  {
+    call: 'a tag read',
+    takes: (tag: string) => tagsGetResponseSchema.safeParse({ tags: [tagRecord(tag)] }),
+  },
+  { call: 'the delta', takes: (tag: string) => tagDeltaEntrySchema.safeParse(tagRecord(tag)) },
+] as const;
+
+/** As Next.js counts it (`validateTags`): an emoji is two UTF-16 units, and one code point. */
+describe("a tag's length", () => {
+  it.each(NAMING)('is counted in UTF-16 units by $call', ({ takes }) => {
+    const longest = '😀'.repeat(MAX_TAG_LENGTH / '😀'.length);
+
+    expect(takes(longest).success).toBe(true);
+    expect(takes(`${longest}😀`).success).toBe(false);
+  });
+});
 
 /** An invalidation of one tag, stale for `expire` seconds. */
 function invalidationOf(expire: number) {

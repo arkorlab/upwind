@@ -6,7 +6,6 @@ import {
   entryDescriptorSchema,
   headerValuesSchema,
   invalidationStateSchema,
-  MAX_TAG_LENGTH,
   MAX_TAG_HISTORY,
   MAX_TAGS_PER_CALL,
   MAX_TAGS_PER_ENTRY,
@@ -282,7 +281,7 @@ export const commitOutputSchema = z.object({
 });
 export type CommitOutput = z.infer<typeof commitOutputSchema>;
 
-const tagValueSchema = z.string().min(1).max(MAX_TAG_LENGTH);
+const tagValueSchema = generationTagSchema.shape.value;
 const dependencyTargetInputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tag'), value: tagValueSchema }),
   z.object({ kind: z.literal('entry'), entryId: z.string().min(1) }),

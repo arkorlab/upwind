@@ -1,8 +1,7 @@
-import { tagDeltaEntrySchema, type TagDeltaEntry } from '@stayingupwind/host/cache';
-import { toZod } from '@stayingupwind/host/zod';
+import type { TagDeltaEntry } from '@stayingupwind/host/cache';
 import { z } from 'zod';
 
-import type { InvalidationRow } from './rows.ts';
+import { type InvalidationRow, storedTagRecordSchema } from './rows.ts';
 import { deleteMeta, readMeta, writeMeta } from './state.ts';
 
 /** A private absent tag needs an admission fence, not a permanent invalidation row of its own. */
@@ -18,7 +17,7 @@ const SWEEP_BATCH = 200;
 const CLOCK_DIGITS = 16;
 
 const fenceSchema = z.object({
-  tag: toZod(tagDeltaEntrySchema),
+  tag: storedTagRecordSchema,
   invalidationId: z.string(),
   cause: z.string(),
   recordedAt: z.number(),

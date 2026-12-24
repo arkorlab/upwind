@@ -11,13 +11,12 @@ import {
   type CommitRequest,
   invalidationMeaningSchema,
   type TagDeltaEntry,
-  tagDeltaEntrySchema,
   type TagRevision,
   type TagsDeltaResponse,
 } from '@stayingupwind/host/cache';
 
 import { recentFolds } from './folded-invalidations.ts';
-import type { InvalidationRow, TagRow } from './rows.ts';
+import { type InvalidationRow, storedTagRecordSchema, type TagRow } from './rows.ts';
 import { deleteMeta, readMeta, writeMeta } from './state.ts';
 import {
   ledgerHistory,
@@ -217,7 +216,7 @@ export function controlTagProjections(sql: SqlStorage, limit: number): ControlTa
       limit,
     )
     .toArray();
-  return rows.map((row) => ({ ...row, tag: tagDeltaEntrySchema.parse(JSON.parse(row.value)) }));
+  return rows.map((row) => ({ ...row, tag: storedTagRecordSchema.parse(JSON.parse(row.value)) }));
 }
 
 /** Own IDs captured at commit use primary-key reads, regardless of the size of older backlog. */
@@ -230,7 +229,7 @@ export function findControlTagProjection(
 
   return value === undefined
     ? undefined
-    : { key, value, tag: tagDeltaEntrySchema.parse(JSON.parse(value)) };
+    : { key, value, tag: storedTagRecordSchema.parse(JSON.parse(value)) };
 }
 
 export function finishControlTagProjection(
