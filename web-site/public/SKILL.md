@@ -100,9 +100,9 @@ It prints the copy's path at the end. If it does not, delete the directory it na
    ./node_modules/.bin/upwind preview --port 0 >"$log" 2>&1 & echo "$! $log"
    ```
 
-   It prints the process ID and the log's path. Wait for the `serving` line in the log, which has the address. In a workspace, the command can be in the `node_modules/.bin` of the root instead. If your Node.js is too old, do not put `npx --yes -p node@24 --` before this one: run `npx --yes -p node@24 -- which node`, and put the directory of the path it prints first in `PATH`.
+   It prints the process ID and the log's path. Wait for the `serving` line in the log, which has the address. In a workspace, the command can be in the `node_modules/.bin` of the root instead. If your Node.js is too old, do not put `npx --yes -p node@24 --` before this one: run `npx --yes -p node@24 -- node -p process.execPath`, and put the directory of the path it prints first in `PATH`.
 
-   Request a few pages that matter, a dynamic one among them. For each, check the status, that the body arrived whole (`curl` exits 0), and that text you expect from the source is in it. Then `kill` that process ID and check that the address no longer answers. Do not start this one through `npx` or `pnpm exec`: ending those leaves the server running. Where no `node_modules/.bin` has the command, as with Yarn Plug'n'Play, start it as `next` spells it, and at the end stop the process that listens on the port in the `serving` line. Stop nothing that you did not start.
+   Request a few pages that matter, a dynamic one among them. For each, check the status, that the body arrived whole (`curl` exits 0), and that text you expect from the source is in it. Then `kill` that process ID and check that the address no longer answers. Do not start this one through `npx` or `pnpm exec`: ending those leaves the server running. Where no `node_modules/.bin` has the command, as with Yarn Plug'n'Play, start it as `next` spells it, and at the end stop the process of `upwind preview` itself, which is the parent of the one that listens on the port: that one alone is started again. Stop nothing that you did not start.
 
 What these do not mean:
 
