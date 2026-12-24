@@ -23,6 +23,8 @@ const SLUG_ROUTE = {
   destination: '/docs/[slug]?nxtPslug=$nxtPslug',
 };
 const NO_BLOB = { sha256: '0'.repeat(64), byteLength: 1, contentType: 'text/html' };
+/** What a file of `public/` holds that is no page. */
+const PUBLIC_BLOB = { ...NO_BLOB, contentType: 'application/octet-stream' };
 /** A catch-all at the root, which matches any path the router is not handed by name. */
 const CATCH_ALL_ROUTE = {
   sourceRegex: '^/(?<nxtPall>.+?)(?:/)?$',
@@ -52,7 +54,7 @@ function manifestOf(trailingSlash: boolean): Parameters<typeof routerPathnames>[
     // A page with no data is a file of the build, as `public/` files are.
     staticFiles: [
       { pathname: '/docs/hello', blob: NO_BLOB, immutable: false },
-      { pathname: '/docs/robots.txt', blob: NO_BLOB, immutable: false },
+      { pathname: '/docs/robots.txt', blob: PUBLIC_BLOB, immutable: false },
     ],
   };
 }
@@ -825,7 +827,7 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       staticFiles: [
         ...manifest.staticFiles,
-        { pathname: '/docs/foo%20bar.txt', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/foo%20bar.txt', blob: PUBLIC_BLOB, immutable: false },
       ],
     });
 
@@ -840,9 +842,9 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       staticFiles: [
         ...manifest.staticFiles,
-        { pathname: '/docs/icon%402x.png', blob: NO_BLOB, immutable: false },
-        { pathname: '/docs/a%20b%402x.png', blob: NO_BLOB, immutable: false },
-        { pathname: '/docs/a%2520b.txt', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/icon%402x.png', blob: PUBLIC_BLOB, immutable: false },
+        { pathname: '/docs/a%20b%402x.png', blob: PUBLIC_BLOB, immutable: false },
+        { pathname: '/docs/a%2520b.txt', blob: PUBLIC_BLOB, immutable: false },
       ],
     });
     // Handed to the router whatever the request, for a rewrite whose destination is spelled so.
@@ -864,8 +866,8 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       config: { ...manifest.config, basePath: '' },
       staticFiles: [
-        { pathname: '/%5C%5B1%5D.png', blob: NO_BLOB, immutable: false },
-        { pathname: '/icon%402x.png', blob: NO_BLOB, immutable: false },
+        { pathname: '/%5C%5B1%5D.png', blob: PUBLIC_BLOB, immutable: false },
+        { pathname: '/icon%402x.png', blob: PUBLIC_BLOB, immutable: false },
       ],
     });
     const offered = pathnamesFor(store, new URL('https://docs.example/hello'));
@@ -880,7 +882,7 @@ describe('what a resolved route is looked up as', () => {
     const store = storeOf({
       ...manifest,
       config: { ...manifest.config, basePath: '/@app' },
-      staticFiles: [{ pathname: '/@app/icon%402x.png', blob: NO_BLOB, immutable: false }],
+      staticFiles: [{ pathname: '/@app/icon%402x.png', blob: PUBLIC_BLOB, immutable: false }],
     });
     // A rewrite to the file asks for another path, so the name is offered whatever the request.
     const offered = pathnamesFor(store, new URL('https://docs.example/@app/download'));
@@ -896,8 +898,8 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       config: { ...manifest.config, basePath: '/%40app' },
       staticFiles: [
-        { pathname: '/%40app/icon%402x.png', blob: NO_BLOB, immutable: false },
-        { pathname: '/%40app/file.txt', blob: NO_BLOB, immutable: false },
+        { pathname: '/%40app/icon%402x.png', blob: PUBLIC_BLOB, immutable: false },
+        { pathname: '/%40app/file.txt', blob: PUBLIC_BLOB, immutable: false },
       ],
     });
 

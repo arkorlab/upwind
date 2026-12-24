@@ -684,6 +684,15 @@ describe('the gates a build’s rewrites may reach', () => {
     },
   );
 
+  it('reads a rewrite to a file by its name unescaped, behind the slash its pages are kept', () => {
+    const file = { pathname: '/posts/notes%40v1', blob: FILE, immutable: false };
+    const bundle = bundleOf({ gates: GATES, staticFiles: [file] });
+    const slashed = { ...bundle, config: { ...bundle.config, trailingSlash: true } };
+    const reached = rerouted(slashed, 'fallback', [latest('/posts/notes@v1/')]);
+
+    expect(refusals(reached)).toStrictEqual([]);
+  });
+
   /**
    * A value a rewrite puts in the path may climb out of what it writes ahead of it: one a `has`
    * condition captured — from the query, a header, a cookie — may hold `/` and `..`, and reach any

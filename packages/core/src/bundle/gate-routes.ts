@@ -327,7 +327,7 @@ interface Reader {
    * route that also matches it (`landedRoute`, in the runtime).
    */
   readonly servesItself: (name: string) => boolean;
-  /** The file of `public/` a path is by its name unescaped (`unescapedFilesOf`). */
+  /** The file of `public/` a path is by its name unescaped (`unescapedFilesOf`), slash or none. */
   readonly fileSpelledBy: (path: string) => string | undefined;
   /** The routes the router may land a path on through its dynamic routes (`dynamicLandings`). */
   readonly landingsOf: (pathname: string) => string[];
@@ -610,7 +610,10 @@ function readerOf(build: BuildLandings): Reader {
   return {
     routeOf: routeOfPathname(build),
     servesItself: (name) => own.has(name),
-    fileSpelledBy: (path) => unescapedFiles.get(path),
+    fileSpelledBy: (path) => {
+      const name = unescapedFiles.get(path);
+      return name === undefined ? undefined : withoutTrailingSlash(name);
+    },
     landingsOf: dynamicLandings(build),
     optimizers: imageOptimizerNames(build.config),
   };
