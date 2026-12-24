@@ -4,6 +4,10 @@ import { gunzipSync } from 'node:zlib';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import {
+  FUNCTION_COMPATIBILITY_DATE,
+  FUNCTION_COMPATIBILITY_FLAGS,
+} from '../../adapter/src/function.ts';
 import { bundleInlineWorker } from './inline-worker.ts';
 
 // It starts workerd and Miniflare, which a loaded machine can take longer than the default to have
@@ -102,8 +106,8 @@ describe('a Node.js answer as workerd sends it', () => {
                 contents: bundled.outputFiles[0]!.text,
               },
             ],
-            compatibilityDate: '2026-09-15',
-            compatibilityFlags: ['nodejs_compat'],
+            compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+            compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
             unsafeDirectSockets: [{ proxy: false }],
           },
         ],

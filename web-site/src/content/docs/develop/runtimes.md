@@ -31,8 +31,9 @@ Every Function the adapter builds — `app`, `middleware`, and in a split build 
 | Compatibility date             | `2026-09-15` | Pinned, so a deployment's behaviour does not shift when Cloudflare moves its defaults.                                                                                                                                                                                                 |
 | `nodejs_compat`                | on           | Node.js built-ins (`node:buffer`, `node:crypto`, `node:stream`, `node:async_hooks`…) and `process`.                                                                                                                                                                                    |
 | `global_fetch_strictly_public` | on           | A `fetch()` to your own hostname goes out the front door and reaches your app, as it does from `next start`. Without it, Next.js's own requests to itself (a Server Action forwarded to its page, the RSC payload after a redirect) would go to the zone's origin and fail with `522`. |
+| `fetch_redirect_error`         | on           | :badge[Next release]{tone="next"} `fetch(url, { redirect: 'error' })` fails when the server redirects, as on Node.js. Without it, that `fetch()` always throws, before anything is sent.                                                                                               |
 
-The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. A Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
+`global_fetch_strictly_public` applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. A Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
 
 ### What the runtime provides
 

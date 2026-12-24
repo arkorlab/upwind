@@ -285,12 +285,12 @@ A Function in `bundle.json` is everything a host needs to upload one Worker:
 }
 ```
 
-| Field                | What it is                                                                                                                                                                                                                   |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mainModule`         | The entry module, `index.mjs` for every app and middleware Function                                                                                                                                                          |
-| `modules`            | `{ name, type, blob }` for each module. `type` is `esm`, `commonjs`, `text`, `json`, `wasm` or `data`                                                                                                                        |
-| `compatibilityDate`  | A `YYYY-MM-DD` date. The adapter pins `2026-09-15`. The schema refuses one before `2024-09-23`                                                                                                                               |
-| `compatibilityFlags` | `nodejs_compat` and `global_fetch_strictly_public`. The schema holds them to an allowlist of safe flags. A Go route adds `enable_request_signal`, and Go Proxy adds `enable_request_signal` and `request_signal_passthrough` |
+| Field                | What it is                                                                                                                                                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mainModule`         | The entry module, `index.mjs` for every app and middleware Function                                                                                                                                                                                                                        |
+| `modules`            | `{ name, type, blob }` for each module. `type` is `esm`, `commonjs`, `text`, `json`, `wasm` or `data`                                                                                                                                                                                      |
+| `compatibilityDate`  | A `YYYY-MM-DD` date. The adapter pins `2026-09-15`. The schema refuses one before `2024-09-23`                                                                                                                                                                                             |
+| `compatibilityFlags` | `nodejs_compat` and `global_fetch_strictly_public`, and `fetch_redirect_error` :badge[Next release]{tone="next"}. The schema holds them to an allowlist of safe flags. A Go route adds `enable_request_signal`, and Go Proxy adds `enable_request_signal` and `request_signal_passthrough` |
 
 The modules of an app Function:
 

@@ -245,7 +245,7 @@ A Node.js Function is configured through one variable instead, `ARKOR_NODE_RUNTI
 
 A request on `UPWIND_PYTHON` whose upload has no known length also carries `x-upwind-python-body: chunked`: the Function put the upload in chunks itself, inside the ones HTTP sends it in, and the server takes it out of them. The host passes the header and the body on as they are. :badge[Next release]{tone="next"}
 
-The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`; Go routes add `enable_request_signal`, and a Go Proxy adds that and `request_signal_passthrough`.
+The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`, and `fetch_redirect_error` :badge[Next release]{tone="next"}; Go routes add `enable_request_signal`, and a Go Proxy adds that and `request_signal_passthrough`.
 
 ## The manifest
 

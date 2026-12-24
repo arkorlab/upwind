@@ -23,6 +23,7 @@ export const WORKER_COMPATIBILITY_FLAGS = [
   'enable_nodejs_process_v2',
   'enable_request_signal',
   'fetch_iterable_type_support',
+  'fetch_redirect_error',
   'global_fetch_strictly_public',
   'nodejs_als',
   'nodejs_compat',

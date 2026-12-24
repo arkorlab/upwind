@@ -31,8 +31,9 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 | 互換日付                       | `2026-09-15` | Cloudflare が既定値を変えてもデプロイの挙動が変わらないよう固定                                                                                                                                                                               |
 | `nodejs_compat`                | 有効         | Node.js 組み込みモジュール（`node:buffer`、`node:crypto`、`node:stream`、`node:async_hooks` など）と `process` を提供                                                                                                                         |
 | `global_fetch_strictly_public` | 有効         | 自分のホスト名への `fetch()` が `next start` と同様にフロントドアを経由してアプリに届く。無効だと Next.js 自身へのリクエスト（ページに転送する Server Action、リダイレクト後の RSC ペイロード）がゾーンのオリジンに届き、`522` で失敗するため |
+| `fetch_redirect_error`         | 有効         | :badge[次のリリース]{tone="next"} `fetch(url, { redirect: 'error' })` が Node.js と同じく、サーバーがリダイレクトを返したときに失敗する。無効だと、この `fetch()` は何も送らずに必ず例外を投げるため                                          |
 
-このフラグはゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。[Go ルートまたは Go プロキシー](/docs/develop/go)を提供する Function では `enable_request_signal` も、Go プロキシーではさらに `request_signal_passthrough` も有効になります。
+`global_fetch_strictly_public` はゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。[Go ルートまたは Go プロキシー](/docs/develop/go)を提供する Function では `enable_request_signal` も、Go プロキシーではさらに `request_signal_passthrough` も有効になります。
 
 ### ランタイムが提供するもの
 

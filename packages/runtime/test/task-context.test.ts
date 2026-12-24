@@ -3,6 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  FUNCTION_COMPATIBILITY_DATE,
+  FUNCTION_COMPATIBILITY_FLAGS,
+} from '../../adapter/src/function.ts';
 import { bundleInlineWorker } from './inline-worker.ts';
 
 // The time each test had where this suite ran before: it starts workerd and Miniflare, which a
@@ -127,8 +131,8 @@ describe('task scheduling across Worker requests', () => {
                 contents: bundled.outputFiles[0]!.text,
               },
             ],
-            compatibilityDate: '2026-09-15',
-            compatibilityFlags: ['nodejs_compat'],
+            compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+            compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
             unsafeDirectSockets: [{ proxy: false }],
           },
         ],
