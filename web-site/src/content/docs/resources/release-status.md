@@ -78,6 +78,7 @@ Do not install, upgrade or remove anything, and do not change any file. Report t
 | Packages         | An app that imports a package both whole and by a subpath, such as `shiki` and `shiki/core`, no longer fails each server-rendered request on Cloudflare. A package left to the runtime as an ES module may import `node:process` — [Runtimes](/docs/develop/runtimes)                       |
 | `upwind migrate` | Reads `pnpm-workspace.yaml` as pnpm does, and says so when the file cannot be read                                                                                                                                                                                                          |
 | `upwind dev`     | A changed lockfile rebuilds local Workflows and Durable Objects in a pnpm workspace whose root has no `package.json` too                                                                                                                                                                    |
+| `upwind preview` | Holds a request that arrives before the build is deployed. It answered such a request with 404                                                                                                                                                                                              |
 | `create-upwind`  | Ctrl-C at the question cancels, and writes nothing — [create-upwind](/docs/reference/create-upwind)                                                                                                                                                                                         |
 | Windows          | The two faults that stopped a build on 0.7.0 are fixed — [Does it work on Windows?](/docs/resources/common-questions#does-it-work-on-windows)                                                                                                                                               |
 | For hosts        | A Function tells the edge what a request invalidated with a window, in `x-arkor-windowed-tags` and `x-arkor-windowed-revision`. An edge that does not know them behaves as before — [Protocol](/docs/reference/protocol)                                                                    |
@@ -360,7 +361,7 @@ Because every version is published with provenance, you can check that what you 
   npm audit signatures
   ```
 
-- **Against the GitHub Release.** The release for a tag attaches the same tarballs and both SBOMs, so you can compare a tarball's digest, or audit the dependency closure, without installing anything.
+- **Against the GitHub Release.** The release for a tag attaches the same tarballs and both SBOMs, so you can compare a tarball's digest, or audit the dependency closure, without installing anything. The release for 0.7.0 is the exception: it was published without them, and a published release cannot be changed.
 
 ## Try `main` before the release
 

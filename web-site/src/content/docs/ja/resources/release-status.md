@@ -78,6 +78,7 @@ $ curl -s localhost:3000/__upwind
 | パッケージ       | `shiki` と `shiki/core` のように、同じパッケージを全体とサブパスの両方でインポートするアプリで、サーバーレンダリングのリクエストが Cloudflare 上ですべて失敗する問題を修正しました。ES モジュールとしてランタイムに委ねるパッケージは `node:process` をインポートできます。[ランタイム](/docs/develop/runtimes)を参照 |
 | `upwind migrate` | `pnpm-workspace.yaml` を pnpm と同じように読み取り、読み取れない場合はそのことを示します                                                                                                                                                                                                                              |
 | `upwind dev`     | ルートに `package.json` のない pnpm ワークスペースでも、ロックファイルの変更時にローカルの Workflows と Durable Objects を再ビルドします                                                                                                                                                                              |
+| `upwind preview` | ビルドの配置が終わる前に届いたリクエストを、404 にせず待たせます                                                                                                                                                                                                                                                      |
 | `create-upwind`  | 入力を求められたときに Ctrl-C を押すと、何も書き込まずに取り消します。[create-upwind](/docs/reference/create-upwind) を参照                                                                                                                                                                                           |
 | Windows          | 0.7.0 でビルドを止めていた 2 つの不具合を修正しました。[Windows で動きますか？](/docs/resources/common-questions#does-it-work-on-windows)を参照                                                                                                                                                                       |
 | ホスト向け       | Function は、リクエストが猶予期間付きで無効化した内容を `x-arkor-windowed-tags` と `x-arkor-windowed-revision` でエッジに伝えます。このヘッダーに対応していないエッジの動作は変わりません。[プロトコル](/docs/reference/protocol)を参照                                                                               |
@@ -360,7 +361,7 @@ Upwind は 1.0 リリース前で、次の方針を明示しています。
   npm audit signatures
   ```
 
-- **GitHub Release と照合する。** タグごとのリリースには同じ tarball と両形式の SBOM が添付されているので、何もインストールせずに tarball のダイジェストを比較したり、間接依存を含む依存関係全体を監査したりできます。
+- **GitHub Release と照合する。** タグごとのリリースには同じ tarball と両形式の SBOM が添付されているので、何もインストールせずに tarball のダイジェストを比較したり、間接依存を含む依存関係全体を監査したりできます。ただし 0.7.0 のリリースだけは、これらを添付せずに公開されました。公開後のリリースは変更できないため、後から追加することもできません。
 
 ## リリース前に `main` を試す
 
