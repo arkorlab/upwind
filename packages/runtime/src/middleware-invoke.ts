@@ -35,6 +35,8 @@ const NEXT_HEADER = 'x-middleware-next';
  * What the invoker tells the router the middleware answered itself with: a rewrite to another
  * origin, which ends routing at once with what it collected ahead of the middleware
  * (`externalRewrite`, `resolvedHeaders`), where `bodySent` ends it with nothing at all. An origin no
+/** What a header a middleware sets on the request it hands on is named with ahead of its name. */
+const REQUEST_HEADER_PREFIX = 'x-middleware-request-';
  * request has (`null`), so it is never the request's own. Taken back before routing goes on
  * (`answeredItself`), and never sent anywhere.
  */
@@ -68,6 +70,28 @@ function withoutCookieCopy(response: Response): Response {
  * What routing collected ahead of the middleware that an answer of the middleware's own goes out
  * under: the headers of `next.config` the router laid as it matched its rules, on the URL it matched
  * them at and with the values it filled in. Not the platform's marks, nor the `Location` and
+/**
+ * What the middleware answered, without the headers it set to nothing. Next.js's router reads a
+ * middleware's header only where it holds something (`if (value)`, in `resolve-routes.ts`): an empty
+ * one leaves what a rule of `next.config` set, and what the client sent, and an empty rewrite or
+ * redirect is none. The router the Function runs, and the edge, take an empty value for the value.
+ * A header the middleware sets on the request it hands on may be empty, and stays. Copied only where
+ * there is one to take off.
+ */
+function withoutEmptyHeaders(response: Response): Response {
+  const empty: string[] = [];
+  for (const [name, value] of response.headers) {
+    if (value === '' && name !== SET_COOKIE && !name.startsWith(REQUEST_HEADER_PREFIX)) {
+      empty.push(name);
+    }
+  }
+  return empty.length === 0
+    ? response
+    : withHeadersChanged(response, (headers) => {
+        for (const name of empty) headers.delete(name);
+      });
+}
+
  * `Refresh` of a redirect the router held when the middleware answered in its place (its `status`):
  * the middleware's answer is no redirect of the rule's. `undefined` where nothing is left.
  */
@@ -136,7 +160,7 @@ export async function runMiddleware(
   if (handler === undefined) {
     return undefined;
   }
-  return handler(request, {
+  const response = await handler(request, {
     waitUntil: input.waitUntil,
     requestMeta: { relativeProjectDir: '.' },
   });
@@ -144,6 +168,7 @@ export async function runMiddleware(
 
 /** What the middleware left behind that the router does not hand back. */
 export interface MiddlewareTrace {
+  return withoutEmptyHeaders(response);
   /** Whether the middleware ran for this request, and so may still read its side of the body. */
   invoked: boolean;
   /** A whole response the middleware sent, to answer with as it is. */
