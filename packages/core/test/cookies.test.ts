@@ -18,6 +18,23 @@ describe('parseCookieHeader', () => {
     expect(parseCookieHeader(null)).toStrictEqual([]);
   });
 
+  it('trims only RFC 6265 whitespace (space and tab), not other Unicode whitespace', () => {
+    // Space and tab around a pair and its name are optional whitespace, so they are stripped; the
+    // value itself is kept raw.
+    expect(parseCookieHeader('\ta =1 ;\tb\t= 2')).toStrictEqual([
+      { name: 'a', value: '1' },
+      { name: 'b', value: ' 2' },
+    ]);
+    // A no-break space (and likewise other Unicode spaces or a BOM) is part of the name, not
+    // whitespace a cookie parser strips. A name carrying one stays distinct from the bare name, so a
+    // sibling host cannot fold its cookie onto a victim's `__Host-` cookie and collapse the pair.
+    expect(parseCookieHeader('\u00a0__Host-x=evil; __Host-x=real')).toStrictEqual([
+      { name: '\u00a0__Host-x', value: 'evil' },
+      { name: '__Host-x', value: 'real' },
+    ]);
+    expect(getCookieValue('\u00a0__Host-x=evil; __Host-x=real', '__Host-x')).toBe('real');
+  });
+
   it('strips and serialises', () => {
     expect(stripCookies('a=1; __arkor_edge_bypass=1; b=2', ['__arkor_edge_bypass'])).toBe(
       'a=1; b=2',
