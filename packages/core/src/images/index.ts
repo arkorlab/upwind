@@ -39,4 +39,9 @@ export {
   type OptimizerNamed,
   type OptimizerPaths,
 } from './optimizer-path.ts';
-export { type ImageRequestParams, type ImageRequestResult, parseImageRequest } from './params.ts';
+export {
+  type ImageRequestParams,
+  type ImageRequestResult,
+  type IsOwnUrl,
+  parseImageRequest,
+} from './params.ts';

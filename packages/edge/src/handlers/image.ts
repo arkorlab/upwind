@@ -37,15 +37,14 @@ import type { EdgeContext } from '../strategies/context.ts';
 import { IMAGE_OPTIMIZER_HEADERS, layImageConfiguredUnder } from './configured-headers.ts';
 import { lookupCache, storeCache } from './image-cache.ts';
 import { addImagePatternRequests } from './image-pattern-requests.ts';
+import { type SourceBody, type SourceError, sourceLimit } from './image-source-result.ts';
+import type { SiteSource } from './image-source-site.ts';
 import {
   fetchImageSource,
   type ImageSource,
   imageSourceId,
   isContentAddressed,
   resolveImageSource,
-  type SourceBody,
-  type SourceError,
-  sourceLimit,
 } from './image-source.ts';
 import { cuttable } from './image-stream.ts';
 import { imageHrefForLog, transformWithin, withinBudget } from './image-transform.ts';
@@ -87,9 +86,8 @@ export interface ImageAnswerInput {
   readonly middlewareMs?: number | undefined;
 }
 
-export interface ImageInput extends ImageAnswerInput {
+export interface ImageInput extends ImageAnswerInput, SiteSource {
   readonly manifest: ProjectManifest;
-  readonly params: ImageRequestParams;
   /**
    * The deployment the request names (`dpl`), where it names one: a build of a source kept from the
    * deployment before for its own requests alone is the source of no other (`resolveImageSource`).
@@ -267,8 +265,8 @@ type Judged =
  * or from the one that follows a failed transformation.
  */
 async function fetchJudged(input: ImageInput, imageSource: ImageSource): Promise<Judged> {
-  const { edge, config } = input;
-  const fetched = await fetchImageSource(edge, config, imageSource, {
+  const { sourceEdge, config } = input;
+  const fetched = await fetchImageSource(sourceEdge, config, imageSource, {
     manifest: input.manifest,
     signal: input.request.signal,
   });
@@ -547,14 +545,14 @@ export function handleImage(input: ImageInput): Promise<Response> {
 }
 
 async function optimizeImage(input: ImageInput): Promise<Response> {
-  const { edge, params } = input;
+  const { edge, sourceEdge, params } = input;
   const startedAt = edge.runtime.now();
-  const source = resolveImageSource(edge, input.manifest, params, input.dpl);
+  const source = resolveImageSource(sourceEdge, input.manifest, params, input.dpl);
   const availability = transformMode(edge.runtime.transformImage);
   const key = await cacheKey(
     edge.host.names.imageKeyOrigin,
     input.config,
-    `${availability}:${await imageSourceId(source, edge)}`,
+    `${availability}:${await imageSourceId(source, sourceEdge)}`,
     params,
   );
   // Validation reads nothing live traffic cached, as it writes nothing (below): the key names no

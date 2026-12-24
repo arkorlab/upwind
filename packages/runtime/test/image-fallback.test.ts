@@ -1,6 +1,6 @@
 import type { ImageRequestParams, ImagesConfig } from '@stayingupwind/core/images';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 
 import {
   applicationHosts,
@@ -258,6 +258,54 @@ describe('the Worker’s own answer for an image source', () => {
 
     expect(response.status).toBe(HTTP_BAD_REQUEST);
     await expect(response.text()).resolves.toBe("The requested resource isn't a valid image.");
+  });
+});
+
+describe('a source at a URL of the application itself', () => {
+  const allowing: ImagesConfig = {
+    ...IMAGES,
+    domains: ['shop.example', '127.0.0.1'],
+    dangerouslyAllowLocalIP: true,
+  };
+
+  /** What asking for `url` comes to, of a request that reached the application as `headers` say. */
+  function askedFor(url: string, headers: Readonly<Record<string, string>> = {}) {
+    const request = new Request('http://127.0.0.1:3000/_next/image', { headers });
+    return imageFallback(request, new URLSearchParams({ url, w: '64', q: '75' }), allowing);
+  }
+
+  it('is fetched as any other the configuration allows', () => {
+    expect(askedFor('http://127.0.0.1:3000/a.png')).toMatchObject({
+      kind: 'remote',
+      params: { href: 'http://127.0.0.1:3000/a.png' },
+    });
+  });
+
+  it.each([
+    ['http://127.0.0.1:3000/_next/image?url=%2Fa.png&w=64&q=75', {}],
+    [
+      'https://shop.example/_next/image?url=%2Fa.png&w=64&q=75',
+      { 'x-forwarded-host': 'shop.example' },
+    ],
+    [
+      'https://shop.example:8443/_next/image?url=%2Fa.png&w=64&q=75',
+      { 'x-forwarded-host': 'other.example, shop.example:8443' },
+    ],
+  ])('is refused where it is the optimizer’s own: %s', async (url, headers) => {
+    const refused = askedFor(url, headers);
+
+    assert(refused.kind === 'response');
+
+    expect(refused.response.status).toBe(HTTP_BAD_REQUEST);
+    await expect(refused.response.text()).resolves.toBe('"url" parameter cannot be recursive');
+  });
+
+  /** Another server of the machine is free to answer at `/_next/image`, as another host is. */
+  it('is another server’s at another port, and at a host this application is not named by', () => {
+    const optimizer = '/_next/image?url=%2Fa.png&w=64&q=75';
+
+    expect(askedFor(`http://127.0.0.1:4000${optimizer}`).kind).toBe('remote');
+    expect(askedFor(`https://shop.example${optimizer}`).kind).toBe('remote');
   });
 });
 

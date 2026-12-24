@@ -30,6 +30,7 @@ export type ImageRequestResult =
 const MAX_URL_LENGTH = 3072;
 const NOT_ALLOWED = '"url" parameter is not allowed';
 const INVALID_URL = '"url" parameter is invalid';
+const RECURSIVE = '"url" parameter cannot be recursive';
 const MAX_QUALITY = 100;
 /** Where the optimizer lives by default; Next.js refuses this as a source wherever it appears. */
 const RECURSIVE_IMAGE_PATH = /\/_next\/image(?:$|\/)/u;
@@ -208,35 +209,35 @@ function isRecursive(config: ImagesConfig, url: URL): boolean {
   return optimizer !== '' && (pathname === optimizer || pathname.startsWith(`${optimizer}/`));
 }
 
+/** Whether a URL is the application's own: at a host it answers on, whoever asks. */
+export type IsOwnUrl = (url: URL) => boolean;
+
 type Source =
   | Invalid
   | { readonly kind: 'ok'; readonly href: string; readonly isAbsolute: boolean };
 
-function sourceOf(config: ImagesConfig, url: string): Source {
-  if (url.length > MAX_URL_LENGTH) {
-    return invalid('"url" parameter is too long');
+/** A path of the application, as a source. */
+function pathSource(config: ImagesConfig, path: string): Source {
+  // Parsed once, as both checks below read it and the source is fetched by it. A path the parser
+  // cannot read — `/\ [`, which it takes for a host after two slashes — is refused, as an absolute
+  // URL that does not parse is (Sentry), where Next.js's own check would throw and answer 500.
+  let local: URL;
+  try {
+    local = new URL(path, LOCAL_BASE);
+  } catch {
+    return invalid(INVALID_URL);
   }
-  if (url.startsWith('//')) {
-    return invalid('"url" parameter cannot be a protocol-relative URL (//)');
+  if (isRecursive(config, local)) {
+    return invalid(RECURSIVE);
   }
-  if (url.startsWith('/')) {
-    // Parsed once, as both checks below read it and the source is fetched by it. A path the parser
-    // cannot read — `/\ [`, which it takes for a host after two slashes — is refused, as an absolute
-    // URL that does not parse is (Sentry), where Next.js's own check would throw and answer 500.
-    let local: URL;
-    try {
-      local = new URL(url, LOCAL_BASE);
-    } catch {
-      return invalid(INVALID_URL);
-    }
-    if (isRecursive(config, local)) {
-      return invalid('"url" parameter cannot be recursive');
-    }
-    if (!localAllowed(config, local)) {
-      return invalid(NOT_ALLOWED);
-    }
-    return { kind: 'ok', href: url, isAbsolute: false };
+  if (!localAllowed(config, local)) {
+    return invalid(NOT_ALLOWED);
   }
+  return { kind: 'ok', href: path, isAbsolute: false };
+}
+
+/** An absolute URL, as a source. */
+function urlSource(config: ImagesConfig, url: string, isOwn: IsOwnUrl | undefined): Source {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -251,12 +252,24 @@ function sourceOf(config: ImagesConfig, url: string): Source {
   if (local || !remoteAllowed(config, parsed)) {
     return invalid(NOT_ALLOWED);
   }
-  // No recursion check here, as Next.js has none for an absolute URL
-  // (`server/image-optimizer.js` tests the path of a relative one only). A path is the wrong
-  // thing to judge it by: an external image service is free to answer at `/_next/image`, and a
-  // URL that would reach this optimizer through itself is refused for its *host*, where the
-  // fetch is judged against this platform's own names.
+  // Next.js has no recursion check for an absolute URL (`server/image-optimizer.js` tests the path
+  // of a relative one only), and a path alone is the wrong thing to judge one by: an external image
+  // service is free to answer at `/_next/image`. On a host of the application's own that path is
+  // this optimizer, which would ask itself, once per level the URL nests.
+  if (isOwn?.(parsed) === true && isRecursive(config, parsed)) {
+    return invalid(RECURSIVE);
+  }
   return { kind: 'ok', href: parsed.href, isAbsolute: true };
+}
+
+function sourceOf(config: ImagesConfig, url: string, isOwn: IsOwnUrl | undefined): Source {
+  if (url.length > MAX_URL_LENGTH) {
+    return invalid('"url" parameter is too long');
+  }
+  if (url.startsWith('//')) {
+    return invalid('"url" parameter cannot be a protocol-relative URL (//)');
+  }
+  return url.startsWith('/') ? pathSource(config, url) : urlSource(config, url, isOwn);
 }
 
 function isStaticSource(config: ImagesConfig, url: string): boolean {
@@ -302,11 +315,15 @@ function digitsOf(search: URLSearchParams, name: string, errors: NumberErrors): 
   return { kind: 'ok', value };
 }
 
-/** The request's parameters, or the message Next.js would answer 400 with. */
+/**
+ * The request's parameters, or the message Next.js would answer 400 with. `isOwn` is the caller's
+ * word on the hosts the application answers at, where it knows them.
+ */
 export function parseImageRequest(
   search: URLSearchParams,
   accept: string | null,
   config: ImagesConfig,
+  isOwn?: IsOwnUrl,
 ): ImageRequestResult {
   const urls = search.getAll('url');
   const url = urls[0];
@@ -316,7 +333,7 @@ export function parseImageRequest(
   if (urls.length > 1) {
     return invalid('"url" parameter cannot be an array');
   }
-  const source = sourceOf(config, url);
+  const source = sourceOf(config, url, isOwn);
   if (source.kind === 'invalid') {
     return source;
   }

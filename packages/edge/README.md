@@ -27,6 +27,10 @@ apart, and an observer that is told what each answer cost. `EdgeRuntime` is how 
 what is outside it: a Function, the image transformer, the blob Worker, the clock, the isolate's
 memory, and whatever takes its reports. Everything else is the edge's.
 
+An image source named by a URL of the site is the site's own path, read or asked for as one named by
+its path is, and never fetched. The edge takes the hostname a request came in on for the site's; a
+host whose edge serves one site at several names them all in `EdgeHost.siteHostnames`.
+
 Hosts can supply `EdgeHost.tieredRecordCopies` alongside `recordCopies` for deployments that select
 `cacheApiRetention: "extended"`. On an anonymous HTML navigation, the edge waits for the selected
 public route and a regional miss before allowing a shared copy to compete with KV. It verifies the

@@ -88,7 +88,9 @@ export function imageFallback(
     });
     return { kind: 'response', response };
   }
-  const parsed = parseImageRequest(query, request.headers.get('accept'), images);
+  const parsed = parseImageRequest(query, request.headers.get('accept'), images, (url) =>
+    isApplicationUrl(request, url),
+  );
   if (parsed.kind === 'invalid') {
     return { kind: 'response', response: refusal(HTTP_BAD_REQUEST, parsed.errorMessage) };
   }
@@ -187,6 +189,22 @@ export function applicationHosts(request: Request): ReadonlySet<string> {
     }
   }
   return hosts;
+}
+
+/**
+ * Whether a URL is this application's: at a name it answers at (`applicationHosts`), and at the port
+ * the request reached it on, one it was forwarded from, or its scheme's own. Another port of the
+ * same name is another server, as an application's next to this one on a machine is.
+ */
+function isApplicationUrl(request: Request, url: URL): boolean {
+  const { port } = url;
+  const forwarded = request.headers.get(FORWARDED_HOST_HEADER)?.split(',') ?? [];
+  return (
+    (port === '' ||
+      port === new URL(request.url).port ||
+      forwarded.some((host) => host.trim().endsWith(`:${port}`))) &&
+    applicationHosts(request).has(normalizeImageHostname(url.hostname))
+  );
 }
 
 /** A URL of the internet, fetched: its bytes, or the refusal it amounted to. */

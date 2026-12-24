@@ -762,12 +762,16 @@ describe('the destination the optimizer may fetch', () => {
   });
 });
 
+/** Whether a URL is of an application that answers at `app.example`. */
+function atApp({ hostname }: URL): boolean {
+  return hostname === 'app.example';
+}
+
 describe('a source that names the optimizer itself', () => {
   /**
    * A path is the wrong thing to judge an absolute source by, and Next.js does not judge one that
    * way: `server/image-optimizer.js` tests the path of a relative URL only. An external image
-   * service is free to answer at `/_next/image`, and an absolute URL that would come back to the
-   * deployment is refused for its host, where the fetch itself is judged.
+   * service is free to answer at `/_next/image`.
    */
   it('accepts an allowed remote whose own path is the optimizer, as Next.js does', () => {
     const config = { ...configured(), domains: ['images.example'] };
@@ -783,6 +787,25 @@ describe('a source that names the optimizer itself', () => {
         config,
       ),
     ).toMatchObject({ kind: 'ok' });
+  });
+
+  /** On a host of the application's own that path is this optimizer, which would ask itself. */
+  it.each([
+    ['https://app.example/_next/image?url=%2Fa.png&w=64&q=75', '/_next/image'],
+    ['https://app.example/_next%2Fimage/?url=%2Fa.png&w=64&q=75', '/_next/image'],
+    ['https://app.example/img?url=%2Fa.png&w=64&q=75', '/img'],
+  ])('refuses %s of an application that answers at that host', (url, path) => {
+    const config = { ...configured(), path, domains: ['app.example', 'images.example'] };
+    const query = new URLSearchParams({ url, w: '64', q: '75' });
+
+    expect(parseImageRequest(query, null, config, atApp)).toStrictEqual({
+      kind: 'invalid',
+      errorMessage: '"url" parameter cannot be recursive',
+    });
+
+    query.set('url', url.replace('app.example', 'images.example'));
+
+    expect(parseImageRequest(query, null, config, atApp)).toMatchObject({ kind: 'ok' });
   });
 
   /** The relative form is the one a path can settle, and it is refused as Next.js refuses it. */

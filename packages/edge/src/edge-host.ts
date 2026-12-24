@@ -97,6 +97,13 @@ export interface EdgeHost {
    * be served from elsewhere: an image source on one is never fetched either. None, absent.
    */
   readonly ownHostnames?: readonly string[] | undefined;
+  /**
+   * Hostnames that all answer with the one site the edge serves, where a host has one: an image
+   * source at any of them is the site's own, asked of the application rather than fetched, as one at
+   * the hostname the request came in on is. Absent, that hostname alone is: a host of many sites
+   * names none here, since another's would be answered from this one.
+   */
+  readonly siteHostnames?: readonly string[] | undefined;
   readonly credentials: HostCredentials;
   /**
    * Whether a dispatch failed because the Function it named no longer exists — a deployment

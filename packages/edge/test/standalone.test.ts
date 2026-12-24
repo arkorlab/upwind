@@ -27,8 +27,8 @@ const SITE = 'site.example';
 const ALIAS = 'site-edge.example.workers.dev';
 /**
  * `next/image` as a build configures it: sources on the site, on a name beneath it, and on the
- * edge's own `workers.dev` hostname — allowed, so that only the edge's own refusal stands between
- * a request and a fetch from itself.
+ * edge's own `workers.dev` hostname — allowed, so that only what the edge knows of its own hostnames
+ * stands between a request and a fetch from itself.
  */
 const IMAGES: ImagesConfig = {
   path: '/_next/image',
@@ -64,6 +64,12 @@ function imageRequest(source: string, hostname: string): IncomingRequest {
   return new Request(`https://${hostname}/_next/image?${query}`, {
     headers: { accept: 'image/webp,image/*,*/*;q=0.8', 'sec-fetch-dest': 'image' },
   });
+}
+
+/** An image for whatever was asked, noted in `asked`. */
+function pngFor(request: Request, asked: string[]): Promise<Response> {
+  asked.push(request.url);
+  return Promise.resolve(new Response(PNG, { headers: { 'content-type': 'image/png' } }));
 }
 
 /** A runtime of the edge's own, with memory no other test held, and the Function `dispatch` is. */
@@ -263,25 +269,25 @@ describe('a standalone edge', () => {
     expect(body).toBe('User-agent: *');
   });
 
-  it('fetches no image source on a hostname it is routed, whichever one a request came in on', async () => {
+  it('asks its application for an image source on a hostname it is routed, whichever one a request came in on', async () => {
     const { pointer } = await seedSite({ document: pprDocument(), images: IMAGES });
     const site = { ...env, POINTER: JSON.stringify(pointer) };
     const fetched: string[] = [];
+    const asked: string[] = [];
     const runtime = standaloneRuntime(site, {
       memory: createEdgeMemory(() => Date.now()),
-      fetchImpl: (request): Promise<Response> => {
-        fetched.push(new Request(request).url);
-        return Promise.resolve(new Response(PNG, { headers: { 'content-type': 'image/png' } }));
-      },
+      fetchImpl: (request): Promise<Response> => pngFor(new Request(request), fetched),
+      dispatchApp: (_scriptName, request): Promise<Response> => pngFor(request, asked),
     });
 
     const alias = await serve(site, imageRequest(`https://${ALIAS}/a.png`, SITE), runtime);
     const own = await serve(site, imageRequest(`https://${SITE}/a.png`, ALIAS), runtime);
     const beneath = await serve(site, imageRequest(`https://cdn.${SITE}/a.png`, SITE), runtime);
 
-    expect(alias.response.status).toBe(400);
-    expect(own.response.status).toBe(400);
-    expect(beneath.response.status).toBe(200);
+    expect([alias, own, beneath].map(({ response }) => response.status)).toStrictEqual([
+      200, 200, 200,
+    ]);
+    expect(asked).toStrictEqual([`https://${ALIAS}/a.png`, `https://${SITE}/a.png`]);
     expect(fetched).toStrictEqual([`https://cdn.${SITE}/a.png`]);
   });
 
