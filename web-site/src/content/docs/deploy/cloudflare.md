@@ -59,7 +59,7 @@ This is a reduction, not a boundary: code running as the same user can still rea
 Deploy this Upwind app to my Cloudflare account with `upwind deploy`.
 
 1. Check the tools. Read the installed versions of `upwind` and `@stayingupwind/adapter` from their `package.json` under `node_modules` (not the ranges in the project's package.json), and check that they are the same: `upwind deploy` refuses an adapter of another version. If they are older than 0.5.0, stop and tell me to upgrade Upwind: 0.4.0 has no `upwind deploy`.
-2. Check the credentials without printing them: confirm `CLOUDFLARE_API_TOKEN` is set (for example `test -n "$CLOUDFLARE_API_TOKEN" && echo set`). If it is not, and `upwind` is 0.8.0 or later, a login of `cf` or Wrangler does instead: go on, and check that the dry run in step 5 prints `upwind: reaching the account with the` and the login's name. If it does not, or `upwind` is older, stop and ask me to set the token or to log in. Never write the token, or any secret value, into a file.
+2. Check the credentials without printing them: confirm `CLOUDFLARE_API_TOKEN` is set (for example `test -n "$CLOUDFLARE_API_TOKEN" && echo set`). If it is not, and `upwind` is 0.8.0 or later, a login of `cf` or Wrangler does instead: go on, and check that the dry run in step 5 prints `upwind: reaching the account with the` and the login's name. If it does not, stop and ask me to set the token or to log in. If `upwind` is older, it cannot use a login: stop and ask me to set the token. Never write the token, or any secret value, into a file.
 3. Open `upwind.config.ts` (create it at the project root if it does not exist, as `export default { … };`) and add a `deploy` section with `name` set to a name for the project on the account: 2 to 24 lowercase letters, digits and single hyphens, starting with a letter. If the project already has `upwind.jsonc` or `upwind.json`, edit that file instead — only the first of `upwind.config.ts`, `upwind.jsonc`, `upwind.json` is read. Keep any `crons` or other keys that are already there. If the project has none of these files but has a `vercel.json` with `crons`, copy those `crons` into the file you create: once an Upwind file exists, `vercel.json` is no longer read.
 4. If the app signs users in, or declares cron jobs, ask me which secrets it needs (for example `AUTH_SECRET`, `CRON_SECRET`), add their names to `deploy.secrets`, and ask me to set their values in the environment.
 5. Run `upwind deploy --dry-run`. It builds the project and prints the plan. If it lists problems, fix what is in the project and run it again; if a problem is about the account (no workers.dev subdomain, too many Workers, a name taken), stop and tell me.
@@ -97,7 +97,7 @@ Do not change application code, `next.config`, or any other file than the Upwind
 
    ::pm{type="exec" cmd="upwind deploy --dry-run"}
 
-   A dry run **builds the project**, checks the build and reads the account, and prints what a deploy would make — changing nothing and taking no lock. Without a token it still builds and checks, and says the account was not read:
+   A dry run **builds the project**, checks the build and reads the account, and prints what a deploy would make — changing nothing and taking no lock. Without a token or a login it still builds and checks, and says the account was not read:
 
    ```console nocopy
    upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
@@ -313,7 +313,7 @@ A deploy stopped part way can be run again: what it already wrote is found again
 
 | Flag                | Default                      | What it does                                                                                                                                                                              |
 | ------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`         | off                          | Build, check the build and read the account; print the plan; change nothing. Takes no lock. Without a token, the account is not read.                                                     |
+| `--dry-run`         | off                          | Build, check the build and read the account; print the plan; change nothing. Takes no lock. Without a token or a usable login, the account is not read.                                   |
 | `--build-only`      | off                          | Build for a deploy and stop. Prints `built <deployment> for a deploy; the account was not read, and nothing on it was checked`. Needs no credentials, and does not read `deploy.secrets`. |
 | `--prebuilt`        | off                          | Deploy what `--build-only` or `--dry-run` built, without building. Refused unless `.arkor/upwind-deploy.json` names the bundle in `.arkor/`. Cannot be combined with `--build-only`.      |
 | `--env-file <file>` | none                         | Give every variable in the file to every Function as a secret. May repeat; a later file wins. See [Secrets](#secrets).                                                                    |

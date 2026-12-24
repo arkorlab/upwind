@@ -92,7 +92,7 @@ export default {
 } satisfies UpwindConfig;
 ```
 
-`moduleResolution` has to be `bundler`, which Next.js writes in a new project's `tsconfig.json`, `node16` or `nodenext`: they read the `types` condition of the package's `exports`. Under `node10` (`node`) the import fails with `TS2307`, and with an adapter of 0.7.0 or earlier it fails with `TS7016`. Export a plain object there, without the type.
+`moduleResolution` has to be `bundler`, which Next.js writes in a new project's `tsconfig.json`, or `nodenext`: both read the `types` condition of the package's `exports`. `node16` does too, but in a project without `"type": "module"` it refuses this import with `TS1541`. Under `node10` (`node`) the import fails with `TS2307`, and with an adapter of 0.7.0 or earlier it fails with `TS7016`. Export a plain object there, without the type.
 
 ### `upwind.jsonc` and `upwind.json`
 

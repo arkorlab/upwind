@@ -92,7 +92,7 @@ export default {
 } satisfies UpwindConfig;
 ```
 
-`moduleResolution` は `bundler`（Next.js が新しいプロジェクトの `tsconfig.json` に書く値）、`node16`、`nodenext` のいずれかにしてください。これらはパッケージの `exports` にある `types` 条件を読みます。`node10`（`node`）ではインポートが `TS2307` で、アダプターが 0.7.0 以前の場合は `TS7016` で失敗します。その場合は、型を付けずに通常のオブジェクトをエクスポートしてください。
+`moduleResolution` は `bundler`（Next.js が新しいプロジェクトの `tsconfig.json` に書く値）か `nodenext` にしてください。どちらもパッケージの `exports` にある `types` 条件を読みます。`node16` も読みますが、`"type": "module"` のないプロジェクトではこのインポートが `TS1541` で失敗します。`node10`（`node`）ではインポートが `TS2307` で、アダプターが 0.7.0 以前の場合は `TS7016` で失敗します。その場合は、型を付けずに通常のオブジェクトをエクスポートしてください。
 
 ### `upwind.jsonc` と `upwind.json`
 

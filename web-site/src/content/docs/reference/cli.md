@@ -355,7 +355,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 
 | Option              | Type                       | Default                      | Description                                                                                                                                                                                              |
 | ------------------- | -------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`         | boolean                    | off                          | Build (unless `--prebuilt`), print the plan and change nothing on the account. Works without `CLOUDFLARE_API_TOKEN`; the account is then not read.                                                       |
+| `--dry-run`         | boolean                    | off                          | Build (unless `--prebuilt`), print the plan and change nothing on the account. Works without `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login; the account is then not read.                           |
 | `--build-only`      | boolean                    | off                          | Build for a deploy and stop. It needs no token, reads no account, and does not read `deploy.secrets`. Prints `upwind: built <id> for a deploy; the account was not read, and nothing on it was checked`. |
 | `--prebuilt`        | boolean                    | off                          | Deploy what `--build-only` or `--dry-run` built, without building again.                                                                                                                                 |
 | `--env-file <file>` | path, repeatable           | none                         | Every variable in the file becomes a secret of every Function. A later file wins.                                                                                                                        |
@@ -405,12 +405,12 @@ upwind: 2 things stop this deployment:
   - …
 ```
 
-| Exit  | When                                                                                                                                                                                                  |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`   | Deployed, or live already; or `--dry-run` with no problems; or `--build-only` finished.                                                                                                               |
-| `1`   | Any problem: no token without `--dry-run` or `--build-only`; `--prebuilt` with nothing built; a bundle that is not the one the build note names; a failed check; Cron Triggers that could not be set. |
-| `3`   | The edge was switched to the new deployment, and it was not confirmed in time.                                                                                                                        |
-| other | The exit code of a failed build.                                                                                                                                                                      |
+| Exit  | When                                                                                                                                                                                                                   |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | Deployed, or live already; or `--dry-run` with no problems; or `--build-only` finished.                                                                                                                                |
+| `1`   | Any problem: no token or usable login, without `--dry-run` or `--build-only`; `--prebuilt` with nothing built; a bundle that is not the one the build note names; a failed check; Cron Triggers that could not be set. |
+| `3`   | The edge was switched to the new deployment, and it was not confirmed in time.                                                                                                                                         |
+| other | The exit code of a failed build.                                                                                                                                                                                       |
 
 **Before the build.** A deploy stops before it builds when `CLOUDFLARE_API_TOKEN` is not set and there is no usable `cf` or Wrangler login (except with `--dry-run` or `--build-only`), when the adapter is missing or of another version, and when the `deploy` settings or `deploy.secrets` cannot be used. `--build-only` reads no secret: they are read by the `--prebuilt` deploy that takes its build. It prints each problem with its `fix:`, then `then run:`, and exits `1`.
 
