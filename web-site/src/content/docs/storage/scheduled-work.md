@@ -206,6 +206,8 @@ $ CRON_SECRET=… CLOUDFLARE_API_TOKEN=… upwind deploy
 
 The same secret reaches your Functions, where the route compares it. A deploy of a project with jobs and no `CRON_SECRET` warns: `the project declares cron jobs, and CRON_SECRET is not among the secrets with a value, so they are sent with no Authorization header; a route that checks it answers them 401 — name CRON_SECRET in deploy.secrets`.
 
+Use letters and digits alone. A job is sent the value in a header, which cannot hold a line break or, on every host, a character beyond ASCII, and which drops a space or a line break at its end, so that your route compares two different values and answers 401. :badge[Next release]{tone="next"} A deploy or a rollback of a project with jobs warns of such a value, `upwind preview --crons` refuses it, and neither prints it.
+
 A rollback reads `CRON_SECRET` the same way. Where neither the environment nor an `--env-file` sets it, the rollback keeps the value the edge's newest version holds, and says so. A deployment gone back to across a change of `CRON_SECRET` compares jobs against the value it was deployed with, and refuses them until it is deployed again.
 
 ## Elsewhere

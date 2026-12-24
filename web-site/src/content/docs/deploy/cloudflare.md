@@ -150,7 +150,7 @@ If you add a `package.json` script for it, avoid the name `deploy`: `pnpm deploy
 
 ### What a deploy prints
 
-**Before the build.** A deploy stops before it builds on what it can find without one: no `CLOUDFLARE_API_TOKEN` and no usable `cf` or Wrangler login for a deploy that reaches the account, an adapter that is missing or not the CLI's version, `deploy.workersDev: false` with no hostname, a binding name it cannot use, and a name in `deploy.secrets` that nothing sets. It says what is wrong, that nothing was built or changed, how to fix it, and what to run again. It never asks for the token or prints it. `--dry-run` and `--build-only` still run without either; they say the account was not read.
+**Before the build.** A deploy stops before it builds on what it can find without one: no `CLOUDFLARE_API_TOKEN` and no usable `cf` or Wrangler login for a deploy that reaches the account, an adapter that is missing or not the CLI's version, `deploy.workersDev: false` with no hostname, a binding name it cannot use, and a name in `deploy.secrets` that nothing sets. It says what is wrong, that nothing was built or changed, how to fix it, and what to run again. It never asks for the token or prints it. :badge[Next release]{tone="next"} That holds for a value no request can carry too, such as a token pasted with a second line, or a token set as `CLOUDFLARE_ACCOUNT_ID`: the run is refused before anything of yours runs, and names the variable alone. `--dry-run` and `--build-only` still run without either; they say the account was not read.
 
 ```console nocopy
 upwind: the deploy stopped before building: nothing was built, nothing on the account changed, and whatever is live stays live.
@@ -366,10 +366,11 @@ The names a deployment binds for itself are `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `
 
 **A new secret value reaches your Functions only with a new deployment.** Secrets are uploaded with each deployment's Functions. Run `upwind deploy` again — it builds a new deployment. Deploying the live build again with `--prebuilt` changes nothing; a rolled-back deployment keeps the values it was deployed with.
 
-Two warnings point at likely-missing secrets. They do not stop the deploy:
+Some warnings point at secrets that are likely missing or wrong. They do not stop the deploy:
 
 - A project that signs users in, with none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` among the secrets: unless its auth configuration names its secret itself, sign-in refuses to answer. See [Auth](/docs/storage/auth).
 - A project with cron jobs and no `CRON_SECRET`: the jobs are sent without an `Authorization` header, and a route that checks it answers them 401.
+- :badge[Next release]{tone="next"} A project with cron jobs and a `CRON_SECRET` that a header does not carry as it is written, such as one with a line break after it: see [Scheduled work](/docs/storage/scheduled-work#cron_secret).
 
 :::prompt{title="Add a secret to the deployed app" description="Paste into a coding agent in your project. Replace the name and say where the value comes from."}
 Give the deployed app a new secret named `STRIPE_SECRET_KEY` (replace with the real name).

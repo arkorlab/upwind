@@ -65,6 +65,21 @@ export interface EnvironmentCredentials {
   readonly accountId: string | undefined;
 }
 
+/** Visible ASCII, with nothing but spaces and tabs inside it. */
+const HEADER_VALUE = /^[\u{21}-\u{7E}](?:[\t\u{20}-\u{7E}]*[\u{21}-\u{7E}])?$/u;
+
+/**
+ * Whether a header carries a value as it is written. Asked before a secret is put in one: Node
+ * refuses a value with a line break in it by a message that holds the whole of it, and drops a
+ * space or a line break at either end.
+ */
+export function carriedByHeader(value: string): boolean {
+  return HEADER_VALUE.test(value);
+}
+
+/** What an account's id is made of, and how long one is at most: a token is longer. */
+const ACCOUNT_ID = /^[\w-]{1,32}$/u;
+
 function present(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed === undefined || trimmed === '' ? undefined : trimmed;
@@ -83,6 +98,24 @@ export function takeEnvironmentCredentials(
     Reflect.deleteProperty(env, name);
   }
   return { apiToken, accountId };
+}
+
+/**
+ * Why the environment's credentials can reach no account; nothing where they may. It names the
+ * variable, and never says what is in it: a token pasted with another line is a token all the same,
+ * and one set as the account's id would be in the path of every request, which failures are said by.
+ */
+export function credentialsProblem({
+  apiToken,
+  accountId,
+}: EnvironmentCredentials): string | undefined {
+  if (apiToken !== undefined && !carriedByHeader(apiToken)) {
+    return `${API_TOKEN_ENV} holds a character no request can carry in a header, such as a line break; set it to the token alone`;
+  }
+  if (accountId !== undefined && !ACCOUNT_ID.test(accountId)) {
+    return `${ACCOUNT_ID_ENV} does not hold an account's id, which is 32 letters and digits; set it to the id alone`;
+  }
+  return undefined;
 }
 
 /**

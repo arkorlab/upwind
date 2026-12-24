@@ -361,7 +361,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 
 **`--check`。** 実行中は、現在の段階と経過時間を標準エラー出力に表示します。最後に、判定した数、合格した数、失敗した数、判定しなかった数と、`deploy.checks` の各項目のステータスを表示します。出力と `--json` のフィールドは[ビルドをチェックする](/docs/deploy/preview#check-a-build)を参照してください。
 
-**cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。
+**cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。:badge[次のリリース]{tone="next"} `CRON_SECRET` の値がヘッダーでそのまま送れない場合は、配信を始めずに停止します（[スケジュール実行](/docs/storage/scheduled-work#cron_secret)）。
 
 **終了コード。** 手動停止またはチェック成功時は `0` です。チェックの失敗や未完了、バンドルの欠落、ポートの使用中、その他のエラーでは `1` です。起動中にシグナルを受けると `128 + n` で即座に終了します。配信開始後は最初の Ctrl-C で正常に停止し、2 回目で即座に終了します。
 

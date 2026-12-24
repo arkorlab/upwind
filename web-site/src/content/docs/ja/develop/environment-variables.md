@@ -145,6 +145,7 @@ pnpm exec upwind deploy --env-file .env.production.secrets
 
 - サインイン機能のあるプロジェクトで `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれにも値がない場合。
 - cron ジョブを宣言したプロジェクトで `CRON_SECRET` に値がない場合。このときジョブは `Authorization` ヘッダーなしで送信されます。
+- :badge[次のリリース]{tone="next"} cron ジョブを宣言したプロジェクトで、末尾に改行があるなど、`CRON_SECRET` の値がヘッダーでそのまま送れない場合。このときルートでの照合は一致しません。
 
 Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_EMAIL`、`CLOUDFLARE_API_USER_SERVICE_KEY` と上記の `CF_` で始まる 4 つの名前）は、デプロイ処理が `upwind.config.ts` を読んだりビルドを実行したりする前に環境変数から取り除きます。これは[露出を減らすための措置で、アクセスを遮断するものではありません](/docs/deploy/cloudflare#what-happens-to-your-credentials)。設定ファイルはデプロイ自身のプロセスで動作し、Linux では `/proc/self/environ` からトークンを含む起動時の環境を読み直せます。`upwind.config.ts` とそのすべてのインポート先にはトークンを預けてもよいコードだけを使い、[CI からのデプロイ](/docs/deploy/ci#build-without-credentials-deploy-with-them)のようにトークンのない環境でビルドしてください。
 

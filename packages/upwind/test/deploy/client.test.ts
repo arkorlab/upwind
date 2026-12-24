@@ -178,6 +178,21 @@ describe('the Cloudflare client', () => {
     expect(fake.requests).toStrictEqual([]);
   });
 
+  it('sends nothing with a token no header can carry, and does not say it', async () => {
+    const fake = fakeCloudflare();
+    const client = createCloudflareClient({
+      apiToken: () => Promise.resolve('secret-token\nsecond-line'),
+      fetch: fake.fetch,
+    });
+    const refused = client.request('GET', '/accounts/account-1/workers/subdomain');
+
+    await expect(refused).rejects.toBeInstanceOf(TokenUnavailableError);
+    await expect(refused).rejects.toThrow(
+      /^GET \/accounts\/account-1\/workers\/subdomain was not sent: the token holds a character no header can carry$/u,
+    );
+    expect(fake.requests).toStrictEqual([]);
+  });
+
   it('says what the attempt it sent came to where no token is given for the next', async () => {
     const fake = fakeCloudflare();
     fake.fail({ path: /\/workers\/subdomain$/u }, 503);

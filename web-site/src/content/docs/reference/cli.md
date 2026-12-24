@@ -361,7 +361,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 
 **`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for the output and the fields of `--json`.
 
-**Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC.
+**Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC. :badge[Next release]{tone="next"} A `CRON_SECRET` that a header does not carry as it is written stops the preview before it serves ([Scheduled work](/docs/storage/scheduled-work#cron_secret)).
 
 **Exit codes.** `0` for a stop you asked for or a check that passed. `1` for a check that failed, a check that could not finish, a missing bundle, a busy port or another error. A signal received while the preview is starting exits at once with `128 + n`. Once it serves, the first Ctrl-C stops it cleanly, and a second exits at once.
 

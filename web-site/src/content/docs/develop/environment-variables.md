@@ -145,6 +145,7 @@ And it warns:
 
 - When the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS` has a value.
 - When the project declares cron jobs and `CRON_SECRET` has no value: the jobs are then sent with no `Authorization` header.
+- :badge[Next release]{tone="next"} When the project declares cron jobs and `CRON_SECRET` holds what a header does not carry as it is written, such as a line break after it: the route then compares two different values.
 
 The Cloudflare credentials themselves (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_EMAIL`, `CLOUDFLARE_API_USER_SERVICE_KEY` and the four `CF_` names above) are taken out of the environment before the deploy reads `upwind.config.ts` or runs the build. That keeps them out of easy reach, not out of reach: [it is a reduction, not a boundary](/docs/deploy/cloudflare#what-happens-to-your-credentials). Your config runs in the deploy's own process, and on Linux a process can read its starting environment, token included, back from `/proc/self/environ`. Trust `upwind.config.ts` and everything it imports with the token, and build where no token is set, as [Deploy from CI](/docs/deploy/ci#build-without-credentials-deploy-with-them) shows.
 

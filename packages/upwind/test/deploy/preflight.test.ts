@@ -166,6 +166,18 @@ describe('checking a build before a deploy', () => {
 
     expect(secret.problems).toStrictEqual([]);
     expect(secret.warnings).toStrictEqual([]);
+
+    // Its last character is one a header drops: the route would compare another.
+    const cut = await preflight({
+      projectDir: dir,
+      settings: SETTINGS,
+      secrets: new Map([['CRON_SECRET', `${'s'.repeat(32)}\n`]]),
+    });
+
+    expect(cut.problems).toStrictEqual([]);
+    expect(cut.warnings).toStrictEqual([
+      expect.stringMatching(/CRON_SECRET holds what a header does not carry as it is written/u),
+    ]);
   });
 
   it('refuses an edge nothing would reach, and more Workers than an account holds', async () => {

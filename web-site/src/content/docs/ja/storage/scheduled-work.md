@@ -206,6 +206,8 @@ $ CRON_SECRET=… CLOUDFLARE_API_TOKEN=… upwind deploy
 
 同じシークレットが Function に届き、ルートで照合されます。ジョブがあるのに `CRON_SECRET` がないプロジェクトをデプロイすると、`the project declares cron jobs, and CRON_SECRET is not among the secrets with a value, so they are sent with no Authorization header; a route that checks it answers them 401 — name CRON_SECRET in deploy.secrets` と警告されます。
 
+値には英数字だけを使ってください。ジョブはこの値をヘッダーで受け取ります。ヘッダーに改行は入れられず、ASCII 以外の文字を送れるかどうかはホストによって異なります。末尾の空白や改行は送信時に取り除かれるため、ルートでの照合が一致せず 401 になります。:badge[次のリリース]{tone="next"} ジョブのあるプロジェクトの値がこれに当てはまると、デプロイとロールバックでは警告が出て、`upwind preview --crons` は停止します。どちらも値は表示しません。
+
 ロールバック時も同じ方法で `CRON_SECRET` を読みます。環境にも `--env-file` にも設定がなければ、エッジの最新バージョンが持つ値を維持し、その旨を表示します。`CRON_SECRET` の変更をまたいで以前のデプロイに戻すと、戻り先はデプロイ当時の値でジョブを照合するため、再デプロイするまでジョブを拒否します。
 
 ## その他の環境

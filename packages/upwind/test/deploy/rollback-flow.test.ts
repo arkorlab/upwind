@@ -310,6 +310,20 @@ describe('`upwind rollback` on an account', () => {
     expect(held.warnings).toStrictEqual([]);
   });
 
+  it('says where no job would be sent its secret as its route reads it', async () => {
+    const dir = await deployableProject(PROJECT, { secrets: ['CRON_SECRET'] });
+    const first = await secretDeployed(dir);
+    vi.stubEnv('CRON_SECRET', 'two\nlines');
+
+    await expect(
+      runRollback({ projectDir: dir, to: undefined }, account().credentials, account().io),
+    ).resolves.toBe(0);
+    expect(servedBy(account(), NAMES.edge)).toBe(first.deploymentId);
+    expect(held.warnings).toStrictEqual([
+      expect.stringMatching(/CRON_SECRET holds what a header does not carry as it is written/u),
+    ]);
+  });
+
   it('reads the secret from an --env-file, whatever else the file holds', async () => {
     const dir = await deployableProject(PROJECT, { secrets: ['CRON_SECRET'] });
     await secretDeployed(dir);

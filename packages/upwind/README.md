@@ -391,9 +391,10 @@ nothing, so a change is seen once the project is built again, and it deploys not
 - **Cron jobs fire only with `--crons`.** Each job of the build is then a GET of its path on its
   schedule, in UTC, sent as a deployment's edge sends it — `user-agent: upwind-cron/1.0`, the
   schedule in `x-vercel-cron-schedule`, and `CRON_SECRET` as a bearer token where the secrets hold
-  one — and each answer is printed. Without it, none fires: a preview beside a deployment of the
-  same project would run every job twice, against whatever both of them reach. A job is not tried
-  again, and one missed while the machine slept is not made up.
+  one — and each answer is printed. A `CRON_SECRET` no header carries as it is written, such as one
+  with a line break in it, stops the preview before it serves. Without `--crons`, none fires: a
+  preview beside a deployment of the same project would run every job twice, against whatever both of
+  them reach. A job is not tried again, and one missed while the machine slept is not made up.
 - **`--check` asks the build once and ends**, for a job in CI: every route and file of the build, as
   a deployment's edge has to answer it, and each of `deploy.checks`, as a deploy asks it before it
   switches. It ends with `1` where anything answered otherwise, and listens on a free port unless
@@ -458,12 +459,14 @@ proposal and remain untouched.
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
   with no secret among its secrets is warned of, since its auth configuration may name one itself;
-  so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
+  so is one with cron jobs and no `CRON_SECRET`, or one no header carries as it is written, since its
+  routes may check none.
 - **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` and no
   login of `cf` or Wrangler for a deploy that reaches the account, an adapter missing or of another version, settings no deploy
   could use, a secret `deploy.secrets` names that nothing sets (not for `--build-only`, whose
   build holds no secret). Each is said with how to fix it and what to run again; the token is never
-  asked for or printed. `--build-only` needs no token, looks for no login and reads no account.
+  asked for or printed, not even one no request can carry, which is refused by its variable's name.
+  `--build-only` needs no token, looks for no login and reads no account.
   `--dry-run` needs neither: without one it says the account was not read, and with one it reads
   the account, and changes nothing on it.
 - **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,

@@ -15,6 +15,7 @@ import { ciOf, isVersion, note } from '@stayingupwind/telemetry';
 
 import { authLayout } from '../auth/layout.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
+import { cronSecretProblem } from '../deploy/crons.ts';
 import { readSecrets, reservedNames } from '../deploy/env.ts';
 import { type CheckResult, type DeployCheck, describeResult } from '../deploy/path-checks.ts';
 import { AUTH_SECRETS, carriesCacheHost } from '../deploy/preflight.ts';
@@ -207,6 +208,16 @@ async function warnOfChecks(
 interface CronFiring {
   readonly jobs: readonly CronJob[];
   readonly secret: string | undefined;
+}
+
+/** The cron jobs a serving preview is asked to fire; nothing where it is not, or there are none. */
+function cronsToFire(
+  options: PreviewOptions,
+  build: Build,
+  secrets: ReadonlyMap<string, string>,
+): CronFiring | undefined {
+  const jobs = options.crons ? (build.bundle.crons ?? []) : [];
+  return jobs.length > 0 ? { jobs, secret: secrets.get(CRON_SECRET) } : undefined;
 }
 
 /** Fire the build's cron jobs on their schedules at the site, saying when the first fires. */
@@ -431,6 +442,12 @@ async function previewWith(
     env: process.env,
     reserved: reservedNames(settings.storage),
   });
+  const crons = cronsToFire(options, build, secrets);
+  const unsent = cronSecretProblem(crons?.secret);
+  if (unsent !== undefined) {
+    console.error(`upwind: ${unsent}`);
+    return 1;
+  }
   if (options.port !== 0 && (await answering(options.port))) {
     console.error(
       `upwind: something answers on port ${String(options.port)} already; serve on another with --port`,
@@ -478,8 +495,5 @@ async function previewWith(
   if (progress !== undefined) {
     return check(stackOptions, settings, progress);
   }
-  const jobs = build.bundle.crons ?? [];
-  const crons =
-    options.crons && jobs.length > 0 ? { jobs, secret: secrets.get(CRON_SECRET) } : undefined;
   return serve(stackOptions, settings, io, crons);
 }
