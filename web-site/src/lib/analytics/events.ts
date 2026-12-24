@@ -14,10 +14,14 @@
  * A change to what an event means is a new name (`…_v2`), not a new meaning under the old one:
  * insights built on the old name keep meaning what they did.
  *
+ * - **No property holds what a visitor typed, pasted or was sent**: no query, no address with one, no
+ *   path that is not a page's. Say which of a fixed list it was, or how many, or how long. A new
+ *   event or property is sent only once `sanitize.ts` names it too.
+ *
  * PostHog's own events come on top of these: `$pageview` and `$pageleave` (with how far the page
  * was scrolled), `$autocapture` for every click and form change, `$rageclick`, `$dead_click`,
- * `$copy_autocapture`, `$web_vitals`, `$exception`, and heatmaps. `before_send` adds the site's
- * context to all of them alike (`context.ts`).
+ * `$web_vitals`, `$exception`, and heatmaps. `before_send` adds the site's context to all of them
+ * alike (`context.ts`).
  */
 
 import type { Locale } from '@/i18n/locales.ts';
@@ -72,9 +76,7 @@ export interface AnalyticsEvents {
     readonly section_count: number;
   };
   /** The `pnpm create upwind` command was copied: the landing page's activation step. */
-  'landing:create_command_copy': {
-    readonly command: string;
-  };
+  'landing:create_command_copy': Readonly<Record<string, never>>;
   /**
    * A link that leaves this site was followed — to GitHub, to npm, to an assistant. The site's
    * conversion goal: what a reader does once the page has done its work.
@@ -82,7 +84,6 @@ export interface AnalyticsEvents {
   'site:outbound_link_click': {
     readonly link_target: OutboundTarget;
     readonly link_placement: LinkPlacement;
-    readonly destination_url: string;
     readonly destination_host: string;
     /** For `npm_package`: the package the link names. */
     readonly package_name?: string;
@@ -104,25 +105,30 @@ export interface AnalyticsEvents {
     readonly source_locale: Locale;
     readonly target_locale: Locale;
   };
-  /** A 404 was shown: a link somewhere, or a typed URL, that leads nowhere. */
-  'site:not_found_view': {
-    readonly requested_path: string;
-  };
+  /**
+   * A 404 was shown: a link somewhere, or a typed URL, that leads nowhere. Not which path, which can
+   * be anything; the pageview's referrer says which page of this site, or which other site, had the
+   * link.
+   */
+  'site:not_found_view': Readonly<Record<string, never>>;
   /** The documentation search dialog was opened. */
   'docs:search_dialog_view': {
     readonly search_trigger: 'button' | 'keyboard_shortcut';
   };
   /**
    * A query was typed and the reader paused on its results, once per query settled on. A count of
-   * zero is the documentation not having what a reader looked for under the words they used.
+   * zero is the documentation not having what a reader looked for. The words themselves are not sent:
+   * a search field takes whatever is pasted into it.
    */
   'docs:search_results_view': {
-    readonly search_query: string;
+    /** In characters. */
+    readonly search_query_length: number;
     readonly search_result_count: number;
   };
   /** A search result was chosen. */
   'docs:search_result_click': {
-    readonly search_query: string;
+    /** In characters. */
+    readonly search_query_length: number;
     readonly search_result_count: number;
     /** 1-based. */
     readonly search_result_position: number;
@@ -132,7 +138,8 @@ export interface AnalyticsEvents {
   };
   /** The search dialog was closed after a query without a result being chosen. */
   'docs:search_dialog_cancel': {
-    readonly search_query: string;
+    /** In characters. */
+    readonly search_query_length: number;
     readonly search_result_count: number;
   };
   /** The search index could not be fetched. */
