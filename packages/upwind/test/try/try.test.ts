@@ -621,10 +621,14 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
     expect(report.verdict).toBe('works');
 
-    await vi.waitFor(() => {
-      expect(() => process.kill(pid, 0)).toThrow('ESRCH');
-    });
-  });
+    // Ended by then, and gone once the system's first process has taken note.
+    await vi.waitFor(
+      () => {
+        expect(() => process.kill(pid, 0)).toThrow('ESRCH');
+      },
+      { timeout: 10_000, interval: 50 },
+    );
+  }, 15_000);
 
   it('ends what it runs when interrupted, removes the copy, and says so', async () => {
     const dir = repository(COMMITTED);
