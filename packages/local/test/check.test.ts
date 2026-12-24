@@ -13461,6 +13461,34 @@ describe('what the check makes of the middleware', () => {
       );
     });
 
+    it("carries a nameless cookie of another site's navigation through its redirects as it came", async () => {
+      const routes = [
+        await routeOf('/about', ABOUT, { complete: true }),
+        await routeOf('/login', finished, { complete: true }),
+      ];
+      answers.set('/about', {
+        status: 307,
+        headers: { location: '/login', 'x-arkor-edge': 'passthrough;reason=middleware;mw=hit' },
+        body: '',
+      });
+      answers.set('/login', finishedAnswer(finished, '/login'));
+      // The page claimed for a visitor without the two, which the check asks past with them.
+      const signedOut: ReservedRoute = {
+        sourceRegex: '^/about$',
+        beforeFiles: true,
+        missing: [{ type: 'header', key: 'cookie', value: 'sid=1; token' }],
+      };
+      await checkStack(stackOf(routes, {}, { reservedRoutes: [signedOut] }));
+      const fromAnotherSite = (askedHeadersEach.get('/login') ?? []).filter(
+        (headers) => headers['sec-fetch-site'] === 'cross-site',
+      );
+
+      // The redirect, asked with each set of the two the browser may have kept from the page.
+      expect(new Set(fromAnotherSite.map((headers) => headers.cookie))).toStrictEqual(
+        new Set(['sid=1', 'sid=1; token', 'token', undefined]),
+      );
+    });
+
     it("fails where a browser's navigation of the page redirects past as many as it follows", async () => {
       const routes = [await routeOf('/about', ABOUT, { complete: true })];
       // The middleware redirects the page to itself, and on.

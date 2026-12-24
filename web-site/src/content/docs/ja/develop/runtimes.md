@@ -243,6 +243,8 @@ class handler(BaseHTTPRequestHandler):
 
 それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。この一覧は、実際に使われる箇所で動作を確認できたものです。新たなインポートはリクエストが失敗する前にビルド時に確認できます。
 
+`process` がこの一覧にないのは、Function の `app.cjs` にはモジュールの代わりにグローバルの `process` を渡すため、外部モジュールとして残らないからです。:badge[次のリリース]{tone="next"} ビルド時に ES モジュールとしてランタイムに委ねるパッケージ（`serverExternalPackages` に指定したパッケージなど）からは、`process` をインポートできます。
+
 ### `vm` とローダーフック
 
 次のものがバンドルに残ると、Function が起動または応答できないため、ビルド時に検出します。

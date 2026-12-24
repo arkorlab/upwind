@@ -50,12 +50,13 @@ export interface KeptSuite {
 /**
  * The suites a `run-tests.js --print-tests` listing names, one a line, in its order. A path may hold
  * spaces: the generator templates under `{{ toFileName name }}` are suites the manifest runs too.
+ * One that steps up a directory is no suite of the checkout's, and a file is read by each.
  */
 export function listedSuites(listing: string): string[] {
   return listing
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => /^test\/.+\.test\.[jt]sx?$/u.test(line));
+    .filter((line) => /^test\/.+\.test\.[jt]sx?$/u.test(line) && !line.split('/').includes('..'));
 }
 
 function recordOf(value: unknown, what: string): Record<string, unknown> {

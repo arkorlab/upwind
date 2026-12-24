@@ -3,23 +3,33 @@
 #
 # The suite's harness runs this with the working directory set to an isolated copy of the test
 # application. It builds that application through this adapter and has it served — by a host, over the
-# host's public API, or on this machine on Cloudflare's runtime or on Node.js's (`ADAPTER_TEST_TARGET`,
-# `src/target.ts`) — and prints the URL it is served on: the only thing allowed on standard output.
+# host's public API; on a Cloudflare account, by this adapter or by another one to compare it with
+# (`ADAPTER_TEST_ADAPTER`); or on this machine on Cloudflare's runtime or on Node.js's
+# (`ADAPTER_TEST_TARGET`, `src/target.ts`) — and prints the URL it is served on: the only thing
+# allowed on standard output.
 set -euo pipefail
 
 # Where everything is, from this script's own place rather than from one another.
 tool_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Where the application is served: a host (the default), or this machine — Cloudflare's runtime, by a
-# local stack on workerd, or Node.js's, by the native server `upwind start` runs.
+# Where the application is served: a host (the default), a Cloudflare account, or this machine —
+# Cloudflare's runtime, by a local stack on workerd, or Node.js's, by the native server `upwind start`
+# runs.
 target="${ADAPTER_TEST_TARGET:-host}"
 case "$target" in
-  host | cloudflare | node) ;;
+  host | account | cloudflare | node) ;;
   *)
-    echo 'ADAPTER_TEST_TARGET must be host, cloudflare or node when set' >&2
+    echo 'ADAPTER_TEST_TARGET must be host, account, cloudflare or node when set' >&2
     exit 1
     ;;
 esac
+
+# How far this got, for a run on an account to tell a build an adapter does not take from a
+# deployment that failed (`src/account/record.ts`).
+stage=build
+if [ "$target" = account ]; then
+  trap 'node "${tool_dir}/src/account/record.ts" "$stage" || true' EXIT
+fi
 
 # The runtime cache a build for a host is given (`ADAPTER_TEST_CACHE`): none, the adapter alone as a
 # release gives it to a project (`none`, the default); or the cache as a host serves it from behind
@@ -116,9 +126,9 @@ export NEXT_DEPLOYMENT_ID="${NEXT_DEPLOYMENT_ID:-$(
 export NEXT_PRIVATE_TEST_MODE=e2e
 
 # What a build for the target is told beside the adapter, through the environment its default export
-# reads. For Cloudflare's runtime, what `upwind deploy` builds with: the runtime cache's host in every
-# Function — this checkout's own, as `upwind build` names it from its sources — and the prefetch segments
-# left out of them, for the prefetch Worker to serve. For Node.js, the native target, which writes
+# reads. For Cloudflare's runtime, on an account or on this machine, what `upwind deploy` builds with:
+# the runtime cache's host in every Function — this checkout's own, as `upwind build` names it from its
+# sources — and the prefetch segments left out of them, for the prefetch Worker to serve. For Node.js, the native target, which writes
 # `.arkor/node/` instead of Workers. A host builds with the adapter alone, unless the run asks for the
 # runtime cache a host serves behind its own edge (`ADAPTER_TEST_CACHE=hosted`): then its host goes
 # into every Function without the beacon a standalone cache's Functions keep, so that where the scope
@@ -144,7 +154,7 @@ case "$target" in
       fi
     fi
     ;;
-  cloudflare)
+  account | cloudflare)
     export UPWIND_CACHE_HOST_MODULE="${adapter_dir}/packages/cache/src/function/host.ts"
     export UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments
     if [ ! -f "$UPWIND_CACHE_HOST_MODULE" ]; then
@@ -176,16 +186,26 @@ esac
 fixture() {
   env -u ARKOR_API_URL -u ARKOR_API_TOKEN -u ARKOR_API_TOKEN_FILE -u ADAPTER_TEST_PROJECT_ID \
     -u ADAPTER_TEST_SETTLE_SECONDS -u ADAPTER_TEST_INSTALL_MANAGER -u ADAPTER_TEST_TARGET \
-    -u ADAPTER_TEST_CACHE -u ADAPTER_TEST_FUNCTION_LIMIT_BYTES \
+    -u ADAPTER_TEST_CACHE -u ADAPTER_TEST_FUNCTION_LIMIT_BYTES -u ADAPTER_TEST_ADAPTER \
+    -u ADAPTER_TEST_RELAY_URL -u ADAPTER_TEST_RECORDS_DIR -u ADAPTER_TEST_UPWIND_DIR \
     COREPACK_ENABLE_STRICT=0 COREPACK_DEFAULT_TO_LATEST=0 "$@"
 }
 
+# Another adapter, on an account, installs its own packages with the application's and has a build of its
+# own around it (`src/account/`): what is this adapter's below is not run for it.
+own_build=1
+if [ "$target" = account ] && [ "${ADAPTER_TEST_ADAPTER:-}" != upwind ]; then
+  own_build=0
+fi
+
 # Deploy mode makes the isolated copy with `skipInstall: true` (`test/lib/next-modes/next-deploy.ts`),
 # so the application arrives without its dependencies and installing them is this script's job.
-case "$install_manager" in
-  pnpm) fixture pnpm install --no-frozen-lockfile --prod=false >&2 ;;
-  npm) fixture node "${tool_dir}/src/install-npm.ts" >&2 ;;
-esac
+if [ "$own_build" = 1 ]; then
+  case "$install_manager" in
+    pnpm) fixture pnpm install --no-frozen-lockfile --prod=false >&2 ;;
+    npm) fixture node "${tool_dir}/src/install-npm.ts" >&2 ;;
+  esac
+fi
 
 # The harness writes the application's own build script and appends `&& pnpm post-build`
 # (`test/lib/next-modes/base.ts`). Run its build through pnpm, including prebuild and postbuild:
@@ -244,6 +264,40 @@ case "${JEST_SUITE_NAME:-}" in
     echo 'a fixture that leaves its cache to the deployment only on Vercel: built with VERCEL=1' >&2
     ;;
 esac
+
+# The deployment — on a host, on an account, or a server of this machine's that outlives this script,
+# whose own output goes to `.adapter-runtime.log` for the logs hook. The URL it prints is this script's
+# only standard output; its account of what it did goes to standard error as it happens, and into a
+# file for the logs hook as well — the arrangement the build's output has below, for the same reason.
+#
+# Standard error is the channel that reaches the suite's log when a fixture fails. The harness quotes
+# this script's standard output in its error, which is the URL's alone and so empty on a failure, and the
+# logs hook is not called when setup itself failed. Kept only in the file, the account never arrived: a
+# full run of the manifest reported every failed deployment as `Custom deploy script failed:  undefined
+# (1)`, with the reason sitting in a file nothing printed.
+#
+# A pipeline rather than `2> >(tee …)`: the shell waits for every part of a pipeline, and not for a
+# process substitution, so the last lines — the reason, when it failed — could be lost between the tool
+# exiting and `tee` writing them out. The descriptors are swapped so that standard error is what goes
+# through `tee` and standard output, on 3, is what the command substitution reads; `pipefail` keeps the
+# tool's exit status as the pipeline's, so a failed deployment still fails this script.
+serve() {
+  local url
+  stage=deploy
+  url="$(
+    { node "${tool_dir}/src/main.ts" deploy 2>&1 1>&3 | tee -a .adapter-server.log >&2; } 3>&1
+  )"
+  stage=served
+  printf '%s\n' "$url"
+}
+
+if [ "$own_build" = 0 ]; then
+  node "${tool_dir}/src/main.ts" build 2>&1 | tee .adapter-build-output.log >&2
+  # The markers first, as below: the harness reads the first of each.
+  cat .adapter-build-markers.log .adapter-build-output.log >.adapter-build.log
+  serve
+  exit 0
+fi
 
 # What the build says is what `next.cliOutput` is read from, so it has to be kept and not only shown:
 # `tee` writes it for the logs hook, and standard output stays reserved for the URL.
@@ -306,23 +360,4 @@ immutable_assets="$(
   cat .adapter-build-output.log
 } >.adapter-build.log
 
-# The deployment — on a host, or a server of this machine's that outlives this script, whose own output
-# goes to `.adapter-runtime.log` for the logs hook. The URL it prints is this script's only standard
-# output; its account of what it did goes to standard error as it happens, and into a file for the logs
-# hook as well — the arrangement the build's output has above, for the same reason.
-#
-# Standard error is the channel that reaches the suite's log when a fixture fails. The harness quotes
-# this script's standard output in its error, which is the URL's alone and so empty on a failure, and the
-# logs hook is not called when setup itself failed. Kept only in the file, the account never arrived: a
-# full run of the manifest reported every failed deployment as `Custom deploy script failed:  undefined
-# (1)`, with the reason sitting in a file nothing printed.
-#
-# A pipeline rather than `2> >(tee …)`: the shell waits for every part of a pipeline, and not for a
-# process substitution, so the last lines — the reason, when it failed — could be lost between the tool
-# exiting and `tee` writing them out. The descriptors are swapped so that standard error is what goes
-# through `tee` and standard output, on 3, is what the command substitution reads; `pipefail` keeps the
-# tool's exit status as the pipeline's, so a failed deployment still fails this script.
-url="$(
-  { node "${tool_dir}/src/main.ts" deploy 2>&1 1>&3 | tee -a .adapter-server.log >&2; } 3>&1
-)"
-printf '%s\n' "$url"
+serve
