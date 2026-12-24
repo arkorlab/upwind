@@ -29,9 +29,10 @@ import { recordPrefetchAudit } from './audit.ts';
  * migration audit writes a separate private witness; no request can choose its contents or key.
  *
  * Hosted Functions use `PrefetchForDeployment`: the host configures their accepted bundle's
- * digests as immutable binding props. Knowing another deployment's digest grants no access.
+ * digests as immutable binding props. Knowing another deployment's digest grants no access there.
  * The default entrypoint is retained only while existing bindings are migrated; it remains an
- * unscoped capability during that transition and must be disabled after the binding audit.
+ * unscoped capability during that transition — the digest of any deployment's blob reads it — and
+ * must be disabled after the binding audit.
  */
 
 /** What a sha256 looks like written down; anything else is not a key this Worker will build. */
