@@ -139,6 +139,33 @@ function migrateDryRun(dir: string): void {
   assert.equal(report.applied, false, 'upwind migrate --dry-run wrote nothing');
 }
 
+/** A Node.js older than any upwind runs on, that npm can bring for one run. */
+const OLD_NODE = 'node@22';
+
+/**
+ * The packed command on a Node.js too old for it, which npm and npx run it on with a warning: it has
+ * to say which one it needs and what to run, in its one JSON object too, rather than fail to parse.
+ */
+function refuseOldNode(dir: string): void {
+  const args = ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), 'migrate', dir, '--json'];
+  const result = spawnSync('npx', args, {
+    cwd: dir,
+    encoding: 'utf8',
+    env: process.env,
+    timeout: START_MS,
+  });
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+  process.stderr.write(result.stderr);
+  assert.equal(result.status, 1, `upwind migrate on ${OLD_NODE} exited ${String(result.status)}`);
+  const report = JSON.parse(result.stdout) as {
+    readonly diagnostics?: { readonly stage?: string; readonly next?: string };
+  };
+  assert.equal(report.diagnostics?.stage, 'unsupported-node');
+  assert.match(report.diagnostics.next ?? '', /^npx --yes -p node@/u);
+}
+
 /** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
 async function serveAndStop(dir: string): Promise<void> {
   // The CLI itself, not a launcher before it, so that the signal reaches the process that serves.
@@ -239,6 +266,8 @@ async function main(): Promise<void> {
   inspectOnce(dir);
   say('migrating, as a dry run');
   migrateDryRun(dir);
+  say(`running on ${OLD_NODE}`);
+  refuseOldNode(dir);
   say('serving it');
   await serveAndStop(dir);
 }

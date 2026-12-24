@@ -14,9 +14,10 @@ import type { Answer } from './command-args.ts';
 import { commandOf } from './commands.ts';
 import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
-import { describeDiagnostics, diagnosticsOf } from './diagnostics.ts';
+import { describeDiagnostics, diagnosticsOf, recordStage } from './diagnostics.ts';
 import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
+import { unsupportedNode } from './node-version.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
@@ -92,9 +93,15 @@ function asksForJson(command: string, args: readonly string[]): boolean {
 /**
  * How a command that reaches an account, or judges a build, ended: its exit code set, a failure's
  * summary printed (`diagnostics.ts`), and its `--json` result written. The summary names no path,
- * account or value, so it can be printed wherever the failure was.
+ * account or value, so it can be printed wherever the failure was. `next` is what to run next where
+ * the stage alone does not say it.
  */
-async function concluded(command: string, exitCode: number, error?: unknown): Promise<void> {
+async function concluded(
+  command: string,
+  exitCode: number,
+  error?: unknown,
+  next?: string,
+): Promise<void> {
   process.exitCode = exitCode;
   if (exitCode !== 0) {
     const diagnostics = diagnosticsOf({
@@ -102,6 +109,7 @@ async function concluded(command: string, exitCode: number, error?: unknown): Pr
       command,
       exitCode,
       error,
+      next,
     });
     console.error(describeDiagnostics(diagnostics));
     setJson({ diagnostics: toJson(diagnostics) });
@@ -536,6 +544,34 @@ async function startRun(command: string | undefined, rest: readonly string[]): P
   );
 }
 
+/**
+ * Whether this Node.js is too old to run the command asked for, which is then said and the run ended
+ * (`node-version.ts`). Not asked of help or of a version, which run on it.
+ */
+async function refusedByNode(argv: readonly string[]): Promise<boolean> {
+  const [command = '', ...rest] = argv;
+  if (!COMMANDS.has(command) || asksForHelp(argv)) {
+    return false;
+  }
+  const unsupported = await unsupportedNode(command, (await ownVersion()) ?? 'latest');
+  if (unsupported === undefined) {
+    return false;
+  }
+  try {
+    await startRun(command, rest);
+  } catch {
+    // Counted where this Node.js can count it: one old enough lacks what that is written with, too.
+  }
+  if (asksForJson(command, rest)) {
+    startJsonOutput(command);
+  }
+  recordStage('unsupported-node');
+  console.error(`upwind: ${unsupported.message}`);
+  setJson({ error: { message: unsupported.message } });
+  await concluded(command, 1, undefined, unsupported.next);
+  return true;
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const [command, ...rest] = argv;
@@ -598,7 +634,9 @@ async function main(): Promise<void> {
 }
 
 try {
-  await main();
+  if (!(await refusedByNode(process.argv.slice(2)))) {
+    await main();
+  }
 } catch (error) {
   // Reported before it is printed: the `exit` below is what delivers it.
   captureException(error);
