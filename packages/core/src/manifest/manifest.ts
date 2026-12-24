@@ -12,6 +12,7 @@ import { compareCodeUnits } from '../util/bytes.ts';
 import {
   escapedPathOf,
   memberValuesOf,
+  pagePathOf,
   type Reading,
   readablePathOf,
   requestPathOf,
@@ -92,6 +93,8 @@ export interface BuildProjectManifestInput {
   readonly headerRules?: readonly HeaderRule[] | undefined;
   /** How the deployment's Functions fill a header's `$` references, as its bundle says. */
   readonly routerReferences?: RouterReferences | undefined;
+  /** Whether they read a path as Next.js's own router does, as its bundle says. */
+  readonly routesAsWritten?: boolean | undefined;
   readonly foldedHeaderRules?: readonly HeaderRule[] | undefined;
   readonly images?: ImagesConfig | undefined;
   /** The application's `htmlLimitedBots`, as the build recorded it. */
@@ -317,6 +320,7 @@ export function buildProjectManifest(input: BuildProjectManifestInput): ProjectM
     ...(input.exactFunctions !== undefined && { exactFunctions: input.exactFunctions }),
     ...(input.headerRules !== undefined && { headerRules: input.headerRules }),
     ...(input.routerReferences !== undefined && { routerReferences: input.routerReferences }),
+    ...(input.routesAsWritten === true && { routesAsWritten: true as const }),
     ...(input.foldedHeaderRules !== undefined && { foldedHeaderRules: input.foldedHeaderRules }),
     ...(input.images !== undefined && { images: input.images }),
     ...crawlerFields(input),
@@ -363,11 +367,6 @@ const ERROR_DOCUMENT_STATUS: Readonly<Record<string, number>> = { '/404': 404, '
 const HTTP_OK = 200;
 
 /**
- * The status a shipped file is served with. Next.js writes its error documents as files named
- * `/404` and `/500` — under the `basePath`, as it names everything of a build, and once for each of
- * the `locales` of an application with `i18n` — and answers a request for either with the status it
- * stands for, never 200.
-/**
  * `pathname` without the base path, and without the one of `locales` it leads with there: the name
  * Next.js gives a page of a build, whose own pages it writes behind both. `undefined` for a path not
  * under the base path.
@@ -385,6 +384,11 @@ export function nameUnder(
   return locale === undefined ? name : name.slice(locale.length + 1) || '/';
 }
 
+/**
+ * The status a shipped file is served with. Next.js writes its error documents as files named
+ * `/404` and `/500` — under the `basePath`, as it names everything of a build, and once for each of
+ * the `locales` of an application with `i18n` — and answers a request for either with the status it
+ * stands for, never 200.
  *
  * A `trailingSlash` build writes the same document twice, the second time as `404/index.html`, and
  * that is the one a visitor who types the path is served. It is the same error page, so it goes out
@@ -581,10 +585,14 @@ function* routeReadings(
  * it, read the same way: one byte after another escaped, an escape's letters in either case, until
  * one none is named as (`spellingReaching`) — or by another reading of it (`routeReadings`).
  *
- * `undefined` where none is: no request reaches the route. A member a page of its own shadows
- * (`/docs/a%2Fb` beside the page `/docs/a/b`) is never served — Next.js, and the edge, find the page
- * first, for every path that names the member — nor is a route a file is found ahead of at every
- * spelling, and a name no path names reaches nothing at all.
+ * Where the deployment's Functions find a page of its own by one path alone (`routesAsWritten`), that
+ * path is the last asked by (`pagePathOf`): a name that holds an escape (`/docs/%41`, a folder named
+ * so) is its own path, and escaped again it is another page's.
+ *
+ * `undefined` where none is: no request reaches the route. A member an earlier adapter's deployment
+ * finds a page of its own ahead of (`/docs/a%2Fb` beside the page `/docs/a/b`) is never served, nor
+ * is a route a file is found ahead of at every spelling, and a name no path names reaches nothing at
+ * all.
  */
 export function routeRequestPathOf(manifest: RouteLookup, key: string): string | undefined {
   const member = requestPathOf(key);
@@ -598,7 +606,12 @@ export function routeRequestPathOf(manifest: RouteLookup, key: string): string |
       ? pageKeyOf(manifest.routes, pathname, manifest)
       : `${FILE_READING}${file}`;
   };
-  return spellingReaching(key, read, routeReadings(manifest, key, { member, own }));
+  const reaching = spellingReaching(key, read, routeReadings(manifest, key, { member, own }));
+  if (reaching !== undefined || manifest.routesAsWritten !== true) {
+    return reaching;
+  }
+  const written = pagePathOf(key);
+  return read(written) === key ? written : undefined;
 }
 
 /**

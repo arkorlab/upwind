@@ -4,7 +4,7 @@ import {
   type Alternatives,
   type Counted,
   nestingDepth,
-  parseAlternatives,
+  parsePattern,
   type PatternNode,
 } from './pattern-tree.ts';
 
@@ -619,7 +619,7 @@ function readAlternatives(source: string, flags: string): Alternatives | undefin
   ) {
     return undefined;
   }
-  return parseAlternatives(source, 0, source.length);
+  return parsePattern(source);
 }
 
 function costOf(alternatives: Alternatives, reading: Reading): PatternCost | undefined {

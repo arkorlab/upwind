@@ -1,10 +1,16 @@
 import { kvGenerationKey } from '@stayingupwind/core/cache';
+import { looksWithoutSlash } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_ONLY_HEADER,
   middlewareApplies,
   type MiddlewareResult,
+  withoutRewriteSlash,
 } from '@stayingupwind/core/paas';
-import { type CookieHostContext, rewriteSetCookieForPreview } from '@stayingupwind/core/request';
+import {
+  type CookieHostContext,
+  rewriteSetCookieForPreview,
+  routeFlagsOf,
+} from '@stayingupwind/core/request';
 import { readMiddlewareAnswer } from '@stayingupwind/edge/handlers/responses';
 
 import { read, type ReadOptions, type Reading } from './reading.ts';
@@ -250,7 +256,12 @@ export function middlewareCovers(
   return (
     matchers !== undefined &&
     stack.app.middlewareScriptName !== undefined &&
-    middlewareApplies(matchers, url, middlewareReads(stack.manifest, url, headers))
+    middlewareApplies(
+      matchers,
+      routeFlagsOf(stack.bundle),
+      url,
+      middlewareReads(stack.manifest, url, headers),
+    )
   );
 }
 
@@ -479,7 +490,8 @@ export async function keptOf(
   const client = edgeReads(headers);
   const handed = routedReads(url, headers);
   handed.set(MIDDLEWARE_ONLY_HEADER, '1');
-  const decided = readMiddlewareAnswer(answered, url, client, handed);
+  const said = readMiddlewareAnswer(answered, url, client, handed);
+  const decided = looksWithoutSlash(stack.manifest) ? withoutRewriteSlash(said, url) : said;
   return {
     ...kept,
     decided:

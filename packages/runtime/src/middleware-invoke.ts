@@ -3,7 +3,11 @@ import {
   type ResolveRoutesResult,
   responseToMiddlewareResult,
 } from '@next/routing';
-import { MIDDLEWARE_SET_COOKIE_HEADER, onLoopbackOrigin } from '@stayingupwind/core/paas';
+import {
+  MIDDLEWARE_SET_COOKIE_HEADER,
+  onLoopbackOrigin,
+  withoutTargetSlash,
+} from '@stayingupwind/core/paas';
 import {
   PLATFORM_HEADER_PREFIX,
   REDIRECT_STATUSES,
@@ -31,12 +35,12 @@ const DATA_SUFFIX = '.json';
 const REWRITE_HEADER = 'x-middleware-rewrite';
 /** What a middleware that lets the request continue answers with (`NextResponse.next`). */
 const NEXT_HEADER = 'x-middleware-next';
+/** What a header a middleware sets on the request it hands on is named with ahead of its name. */
+const REQUEST_HEADER_PREFIX = 'x-middleware-request-';
 /**
  * What the invoker tells the router the middleware answered itself with: a rewrite to another
  * origin, which ends routing at once with what it collected ahead of the middleware
  * (`externalRewrite`, `resolvedHeaders`), where `bodySent` ends it with nothing at all. An origin no
-/** What a header a middleware sets on the request it hands on is named with ahead of its name. */
-const REQUEST_HEADER_PREFIX = 'x-middleware-request-';
  * request has (`null`), so it is never the request's own. Taken back before routing goes on
  * (`answeredItself`), and never sent anywhere.
  */
@@ -67,10 +71,6 @@ function withoutCookieCopy(response: Response): Response {
 }
 
 /**
- * What routing collected ahead of the middleware that an answer of the middleware's own goes out
- * under: the headers of `next.config` the router laid as it matched its rules, on the URL it matched
- * them at and with the values it filled in. Not the platform's marks, nor the `Location` and
-/**
  * What the middleware answered, without the headers it set to nothing. Next.js's router reads a
  * middleware's header only where it holds something (`if (value)`, in `resolve-routes.ts`): an empty
  * one leaves what a rule of `next.config` set, and what the client sent, and an empty rewrite or
@@ -92,6 +92,10 @@ function withoutEmptyHeaders(response: Response): Response {
       });
 }
 
+/**
+ * What routing collected ahead of the middleware that an answer of the middleware's own goes out
+ * under: the headers of `next.config` the router laid as it matched its rules, on the URL it matched
+ * them at and with the values it filled in. Not the platform's marks, nor the `Location` and
  * `Refresh` of a redirect the router held when the middleware answered in its place (its `status`):
  * the middleware's answer is no redirect of the rule's. `undefined` where nothing is left.
  */
@@ -164,11 +168,11 @@ export async function runMiddleware(
     waitUntil: input.waitUntil,
     requestMeta: { relativeProjectDir: '.' },
   });
+  return withoutEmptyHeaders(response);
 }
 
 /** What the middleware left behind that the router does not hand back. */
 export interface MiddlewareTrace {
-  return withoutEmptyHeaders(response);
   /** Whether the middleware ran for this request, and so may still read its side of the body. */
   invoked: boolean;
   /** A whole response the middleware sent, to answer with as it is. */
@@ -268,6 +272,18 @@ function keptOnLoopback(result: MiddlewareResult, url: URL): void {
   result.responseHeaders?.set(REWRITE_HEADER, relative.startsWith('//') ? own.href : relative);
 }
 
+/**
+ * Where the middleware rewrote the request to on its own origin, read with no slash after the path
+ * (`withoutTargetSlash`), where the application's pages are under their names alone: routed with it,
+ * `/news/` was no page, and answered 404. What the client is told of the rewrite stays as said.
+ */
+function routedWithoutSlash(result: MiddlewareResult, url: URL, store: Store): void {
+  const { skipTrailingSlashRedirect, trailingSlash } = store.manifest.config;
+  if (!trailingSlash && !skipTrailingSlashRedirect && result.rewrite?.origin === url.origin) {
+    result.rewrite = withoutTargetSlash(result.rewrite);
+  }
+}
+
 /** What routing was handed for the request it may invoke the middleware for (`middlewareInvoker`). */
 export interface RoutedAt extends RoutedWith {
   /** A data request routed under the default locale it did not name (`localizedDataUrl`). */
@@ -318,6 +334,7 @@ export function middlewareInvoker(
       location !== null && location !== '' && !REDIRECT_STATUSES.has(response.status);
     const result = responseToMiddlewareResult(response, ctx.headers, ctx.url);
     keptOnLoopback(result, ctx.url);
+    routedWithoutSlash(result, ctx.url, store);
     // The routing helper passes a non-redirect Location through but leaves bodySent unset.
     // Next.js finishes with that response's body and status (resolve-routes.ts), before a
     // same-origin rewrite or next can continue. An external rewrite still takes precedence.

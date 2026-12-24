@@ -259,16 +259,22 @@ async function headerFields(stack: CheckedStack): Promise<Held[]> {
 }
 
 /**
- * The rest a deploy derives from the build: the default locales a file is found behind, what the
- * router reads of a path as written, the agents it sends blocking metadata to — its own list,
- * whether Next.js streams a page to its crawlers (`nextSupportOf`), and whether its routes leave
- * those agents to the stored document (`htmlLimitedBotPrerenders`) — the middleware's matchers, the
- * images it serves, and the scope its cache entries are under: the stack's deployment's, as the
- * stack deploys with a runtime cache.
+ * The rest a deploy derives from the build: how its Functions read a path, the default locales a
+ * file is found behind, what the router reads of a path as written, the agents it sends blocking
+ * metadata to — its own list, whether Next.js streams a page to its crawlers (`nextSupportOf`), and
+ * whether its routes leave those agents to the stored document (`htmlLimitedBotPrerenders`) — the
+ * middleware's matchers, the images it serves, and the scope its cache entries are under: the
+ * stack's deployment's, as the stack deploys with a runtime cache.
  */
 function buildFields(stack: CheckedStack): Held[] {
   const { bundle, manifest } = stack;
   return [
+    {
+      name: 'routesAsWritten',
+      held: manifest.routesAsWritten,
+      built: bundle.routesAsWritten === 1 ? true : undefined,
+      ordered: true,
+    },
     {
       name: 'staticFileLocales',
       held: manifest.staticFileLocales,

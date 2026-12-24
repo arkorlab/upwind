@@ -46,10 +46,9 @@ function prerenderOf(pathname: string, template: string, groupId = 1) {
   };
 }
 
-function manifestOf(
-  template: string,
-  prerendered: readonly string[],
-): Parameters<typeof routerPathnames>[0] {
+type Manifest = Parameters<typeof routerPathnames>[0];
+
+function manifestOf(template: string, prerendered: readonly string[]): Manifest {
   return {
     config: {
       basePath: '',
@@ -65,15 +64,15 @@ function manifestOf(
   };
 }
 
-/** A store as the Worker builds one from its manifest, as much of it as a route is looked up in. */
+/** A store of `PAGE`, and of the classes of it the build prerendered. */
 function storeOf(
   prerendered: readonly string[] = ['/en/docs/[[...slug]]', '/ja/docs/[[...slug]]'],
-  template = PAGE,
 ): Store {
-  return storeFrom(manifestOf(template, prerendered));
+  return storeFrom(manifestOf(PAGE, prerendered));
 }
 
-function storeFrom(manifest: Parameters<typeof routerPathnames>[0]): Store {
+/** A store as the Worker builds one from its manifest, as much of it as a route is looked up in. */
+function storeFrom(manifest: Manifest): Store {
   return {
     manifest: {
       ...manifest,
@@ -85,6 +84,27 @@ function storeFrom(manifest: Parameters<typeof routerPathnames>[0]): Store {
     staticFiles: new Map(),
     ...routerPathnames(manifest),
   } as unknown as Store;
+}
+
+/** What a page is handed of its parameters and its query apart from its URL. */
+function handed(...[store, route, target, asked]: Parameters<typeof resolvedOf>) {
+  const { url, parameters } = resolvedOf(store, route, target, asked);
+  return { url, params: parameters?.params, query: parameters?.query };
+}
+
+type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
+
+/** What the page of `manifest` is handed as an App Router page, and its URL as a Pages Router one. */
+function ofEachRouter(
+  manifest: Manifest,
+  ...[route, target, asked]: Tail<Parameters<typeof resolvedOf>>
+) {
+  const inPagesRouter = manifest.entrypoints.map((entry) => ({ ...entry, kind: 'pages' as const }));
+  const pages = storeFrom({ ...manifest, entrypoints: inPagesRouter });
+  return {
+    app: handed(storeFrom(manifest), route, target, asked),
+    pages: resolvedOf(pages, route, target, asked).url,
+  };
 }
 
 describe('the parameters sent to a Go route', () => {
@@ -159,38 +179,40 @@ describe('the parameters a class route holds in its path', () => {
     const store = storeOf();
     const { route, target } = await routed(store, '/en/docs');
 
-    const resolved = resolvedOf(store, route, target, {
+    const page = handed(store, route, target, {
       url: new URL('/docs', ORIGIN),
       rewrite: new URL('/en/docs', ORIGIN),
     });
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPlocale=en');
+    expect(page).toStrictEqual({ url: '/docs', params: { locale: 'en' }, query: {} });
   });
 
   it('names it beside the rest of the route’s parameters, deeper in', async () => {
     const store = storeOf();
     const { route, target } = await routed(store, '/ja/docs/getting-started/quickstart');
 
-    const resolved = resolvedOf(store, route, target, {
+    const page = handed(store, route, target, {
       url: new URL('/docs/getting-started/quickstart?ref=1', ORIGIN),
       rewrite: new URL('/ja/docs/getting-started/quickstart?ref=1', ORIGIN),
     });
 
-    expect(resolved.url).toBe(
-      '/docs/getting-started/quickstart?nxtPslug=getting-started%2Fquickstart&nxtPlocale=ja',
-    );
+    expect(page).toStrictEqual({
+      url: '/docs/getting-started/quickstart?ref=1',
+      params: { locale: 'ja', slug: ['getting-started', 'quickstart'] },
+      query: {},
+    });
   });
 
   it('names it for a page reached by a rewrite of the application’s own config', async () => {
     const store = storeOf();
     const { route, target } = await routed(store, '/en/docs');
 
-    const resolved = resolvedOf(store, route, target, {
+    const page = handed(store, route, target, {
       url: new URL('/manual?ref=1', ORIGIN),
       rewrite: undefined,
     });
 
-    expect(resolved.url).toBe('/manual?ref=1&nxtPslug=&nxtPlocale=en');
+    expect(page).toStrictEqual({ url: '/manual?ref=1', params: { locale: 'en' }, query: {} });
   });
 
   it('hands the path routing ended on as it was, which says the locale itself', async () => {
@@ -209,59 +231,59 @@ describe('the parameters a class route holds in its path', () => {
     const store = storeOf();
     const { route, target } = await routed(store, '/en/DOCS');
 
-    const resolved = resolvedOf(store, route, target, {
+    const page = handed(store, route, target, {
       url: new URL('/DOCS', ORIGIN),
       rewrite: new URL('/en/DOCS', ORIGIN),
     });
 
     expect(route).toBe('/en/docs/[[...slug]]');
-    expect(resolved.url).toBe('/DOCS?nxtPslug=&nxtPlocale=en');
+    expect(page).toStrictEqual({ url: '/DOCS', params: { locale: 'en' }, query: {} });
   });
 
-  it('adds nothing where the route’s own pattern named the locale', async () => {
+  it('names it alike where the route’s own pattern named the locale', async () => {
     const store = storeOf();
     const { route, target } = await routed(store, '/en/docs', [ROUTE]);
 
-    const resolved = resolvedOf(store, route, target, {
+    const page = handed(store, route, target, {
       url: new URL('/docs', ORIGIN),
       rewrite: new URL('/en/docs', ORIGIN),
     });
 
     expect(route).toBe(PAGE);
-    expect(resolved.url).toBe('/docs?nxtPlocale=en&nxtPslug=');
+    expect(page).toStrictEqual({ url: '/docs', params: { locale: 'en' }, query: {} });
   });
 
-  it('adds nothing where the path routing ended on holds another value', () => {
-    const resolved = resolvedOf(
+  it('names what the path routing ended on holds, where the class holds another value', () => {
+    const page = handed(
       storeOf(),
       '/en/docs/[[...slug]]',
       { pathname: '/fr/docs', query: { nxtPslug: '' } },
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/fr/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=');
+    expect(page).toStrictEqual({ url: '/docs', params: { locale: 'fr' }, query: {} });
   });
 
   it('names a value the build spelled in brackets, which is no placeholder', () => {
-    const resolved = resolvedOf(
+    const page = handed(
       storeOf(['/[en]/docs/[[...slug]]']),
       '/[en]/docs/[[...slug]]',
       { pathname: '/%5Ben%5D/docs', query: { nxtPslug: '' } },
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/%5Ben%5D/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPlocale=%5Ben%5D');
+    expect(page).toStrictEqual({ url: '/docs', params: { locale: '[en]' }, query: {} });
   });
 
   it('names the locale of a routed path that keeps a trailing slash', () => {
-    const resolved = resolvedOf(
+    const page = handed(
       storeOf(),
       '/en/docs/[[...slug]]',
       { pathname: '/en/docs/', query: { nxtPslug: '' } },
       { url: new URL('/docs/', ORIGIN), rewrite: new URL('/en/docs/', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs/?nxtPslug=&nxtPlocale=en');
+    expect(page).toStrictEqual({ url: '/docs/', params: { locale: 'en' }, query: {} });
   });
 });
 
@@ -273,129 +295,143 @@ describe('the parameters a class route holds in its path', () => {
  * of a route that lists every value, `parentFallbackMode: false`, is the one routing lands on by
  * name). A class leaves open every parameter it holds the placeholder of, whatever query its
  * entries vary on (`allowQuery`): Next.js 16.4 leaves out one it resumes for each request. A
- * catch-all is named only where Next.js will read its value back as the segments it is.
+ * catch-all is named in a URL only where Next.js will read its value back as the segments it is: a
+ * page of the Pages Router is handed its parameters there, and an App Router page apart from it.
  */
 describe('the values a prerendered route holds, whatever its parameter', () => {
   it('names a value whose slash the build keeps escaped', () => {
-    const resolved = resolvedOf(
-      storeOf(['/a%2Fb/docs/[[...slug]]'], '/[team]/docs/[[...slug]]'),
+    const page = ofEachRouter(
+      manifestOf('/[team]/docs/[[...slug]]', ['/a%2Fb/docs/[[...slug]]']),
       '/a%2Fb/docs/[[...slug]]',
       { pathname: '/a%2Fb/docs', query: { nxtPslug: '' } },
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/a%2Fb/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=a%2Fb');
+    expect(page.app).toStrictEqual({ url: '/docs', params: { team: 'a/b' }, query: {} });
+    expect(page.pages).toBe('/docs?nxtPslug=&nxtPteam=a%2Fb');
   });
 
   it('names a value whose percent sign the build keeps as it is, which a request escapes', () => {
-    const resolved = resolvedOf(
-      storeOf(['/100%/docs/[[...slug]]'], '/[team]/docs/[[...slug]]'),
+    const page = ofEachRouter(
+      manifestOf('/[team]/docs/[[...slug]]', ['/100%/docs/[[...slug]]']),
       '/100%/docs/[[...slug]]',
       { pathname: '/100%25/docs', query: { nxtPslug: '' } },
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/100%25/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=100%25');
+    expect(page.app).toStrictEqual({ url: '/docs', params: { team: '100%' }, query: {} });
+    expect(page.pages).toBe('/docs?nxtPslug=&nxtPteam=100%25');
   });
 
   it('decodes a value once, as routing decodes the values it names', () => {
-    const resolved = resolvedOf(
-      storeOf(['/%20/docs/[[...slug]]'], '/[team]/docs/[[...slug]]'),
+    const page = ofEachRouter(
+      manifestOf('/[team]/docs/[[...slug]]', ['/%20/docs/[[...slug]]']),
       '/%20/docs/[[...slug]]',
       { pathname: '/%2520/docs', query: { nxtPslug: '' } },
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/%2520/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=%2520');
+    expect(page.app).toStrictEqual({ url: '/docs', params: { team: '%20' }, query: {} });
+    expect(page.pages).toBe('/docs?nxtPslug=&nxtPteam=%2520');
   });
 
   it('names a parameter whose name has a period', () => {
-    const resolved = resolvedOf(
-      storeOf(['/acme/docs/[[...slug]]'], '/[user.id]/docs/[[...slug]]'),
+    const page = ofEachRouter(
+      manifestOf('/[user.id]/docs/[[...slug]]', ['/acme/docs/[[...slug]]']),
       '/acme/docs/[[...slug]]',
       { pathname: '/acme/docs', query: { nxtPslug: '' } },
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/acme/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPuser.id=acme');
+    expect(page.app).toStrictEqual({ url: '/docs', params: { 'user.id': 'acme' }, query: {} });
+    expect(page.pages).toBe('/docs?nxtPslug=&nxtPuser.id=acme');
   });
 
   it('names a catch-all’s value, every segment of it, for a member prerendered by name', () => {
-    const resolved = resolvedOf(
-      storeOf(['/docs/a/b'], '/docs/[...slug]'),
+    const page = ofEachRouter(
+      manifestOf('/docs/[...slug]', ['/docs/a/b']),
       '/docs/a/b',
       { pathname: '/docs/a/b', query: {} },
       { url: new URL('/alias', ORIGIN), rewrite: new URL('/docs/a/b', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/alias?nxtPslug=a%2Fb');
+    expect(page.app).toStrictEqual({ url: '/alias', params: { slug: ['a', 'b'] }, query: {} });
+    expect(page.pages).toBe('/alias?nxtPslug=a%2Fb');
   });
 
   it('names no catch-all one of whose segments holds a slash, which Next.js would read as two', () => {
-    const resolved = resolvedOf(
-      storeOf(['/docs/x/a%2Fb'], '/docs/[...slug]'),
+    const page = ofEachRouter(
+      manifestOf('/docs/[...slug]', ['/docs/x/a%2Fb']),
       '/docs/x/a%2Fb',
       { pathname: '/docs/x/a%2Fb', query: {} },
       { url: new URL('/alias', ORIGIN), rewrite: new URL('/docs/x/a%2Fb', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/alias');
+    expect(page.app).toStrictEqual({ url: '/alias', params: { slug: ['x', 'a/b'] }, query: {} });
+    expect(page.pages).toBe('/alias');
   });
 
   it('names an optional catch-all that holds nothing, as routing names one', () => {
-    const resolved = resolvedOf(
-      storeOf(['/docs'], '/docs/[[...slug]]'),
+    const page = ofEachRouter(
+      manifestOf('/docs/[[...slug]]', ['/docs']),
       '/docs',
       { pathname: '/docs', query: {} },
       { url: new URL('/manual', ORIGIN), rewrite: undefined },
     );
 
-    expect(resolved.url).toBe('/manual?nxtPslug=');
+    expect(page.app).toStrictEqual({ url: '/manual', params: {}, query: {} });
+    expect(page.pages).toBe('/manual?nxtPslug=');
   });
 
   it('names a member’s value spelled as its own placeholder, which the build says is a page', () => {
-    const manifest = manifestOf('/blog/[post]', []);
-    const store = storeFrom({
-      ...manifest,
+    const manifest: Manifest = {
+      ...manifestOf('/blog/[post]', []),
       prerenders: [{ ...prerenderOf('/blog/[post]', '/blog/[post]'), parentFallbackMode: false }],
-    });
+    };
 
-    const resolved = resolvedOf(
-      store,
+    const page = ofEachRouter(
+      manifest,
       '/blog/[post]',
       { pathname: '/blog/%5Bpost%5D', query: {} },
       { url: new URL('/alias', ORIGIN), rewrite: new URL('/blog/%5Bpost%5D', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/alias?nxtPpost=%5Bpost%5D');
+    expect(page.app).toStrictEqual({ url: '/alias', params: { post: '[post]' }, query: {} });
+    expect(page.pages).toBe('/alias?nxtPpost=%5Bpost%5D');
   });
 
   it('names nothing a class holds the placeholder of, though its entries do not vary on it', () => {
     const template = '/[lang]/[region]/posts/[id]';
-    const store = storeFrom({
+    const manifest: Manifest = {
       ...manifestOf(template, []),
       prerenders: [{ ...prerenderOf(template, template), allowQuery: ['nxtPlang', 'nxtPregion'] }],
-    });
+    };
 
-    const resolved = resolvedOf(
-      store,
+    const page = ofEachRouter(
+      manifest,
       template,
       { pathname: '/de/fr/posts/[id]', query: { nxtPlang: 'de', nxtPregion: 'fr' } },
       { url: new URL('/alias', ORIGIN), rewrite: new URL('/de/fr/posts/[id]', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/alias?nxtPlang=de&nxtPregion=fr');
+    expect(page.app).toStrictEqual({
+      url: '/alias',
+      params: { lang: 'de', region: 'fr', id: '[id]' },
+      query: {},
+    });
+    expect(page.pages).toBe('/alias?nxtPlang=de&nxtPregion=fr');
   });
 
   it('names nothing of a route whose static segments are not its template’s', () => {
-    const resolved = resolvedOf(
-      storeOf(['/en/guide/[[...slug]]']),
+    const page = ofEachRouter(
+      manifestOf(PAGE, ['/en/guide/[[...slug]]']),
       '/en/guide/[[...slug]]',
       { pathname: '/en/guide', query: { nxtPslug: '' } },
       { url: new URL('/guide', ORIGIN), rewrite: new URL('/en/guide', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/guide?nxtPslug=');
+    expect(page.app).toMatchObject({ url: '/guide', params: undefined });
+    expect(page.pages).toBe('/guide?nxtPslug=');
   });
 });
 

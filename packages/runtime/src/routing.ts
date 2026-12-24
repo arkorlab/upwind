@@ -310,8 +310,7 @@ export function missesInPlainText(
 /**
  * The pathnames the router resolves by name for a request: the store's, each with its escaped
  * spellings (`namesWithSpellings`), and the request's own spelling of one of them escaped
- * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). Next.js's
- * filesystem check looks a path up as it came and then decoded (`getItem`); `@next/routing`
+ * (`escapedNameOf`); a spelling resolves to the name it spells (`resolvedOf`). `@next/routing`
  * matches the names it is handed as they are, so a member of a route built with
  * `dynamicParams = false`, which resolves by its own name alone, asked for escaped —
  * `/sticks%20%26%20stones`, `/%E8%A8%98%E4%BA%8B` — answered 404 (`prerender-encoding`).
@@ -337,7 +336,7 @@ function isTemplate(pathname: string): boolean {
  * routes first (`checkDynamicRoutes` ahead of `matchesPathname`, in its `afterFiles` and `fallback`
  * phases), so a rewrite of `/rewrite-1` to `/ssr-page` was answered by `pages/[id].js`, which
  * matches `/ssr-page` as well. From 16.5 it looks the path up by name first (vercel/next.js#101934),
- * but by the names it is handed as they are, where Next.js's filesystem check finds a page decoded
+ * but by the names it is handed as they are, where Next.js's filesystem check finds a file decoded
  * as well (`getItem`): a path a rewrite spells as none of them — escaped otherwise than the runtime
  * spells a name (`namesWithSpellings`) — still lands on a dynamic route that matches it. A path that
  * names a page of its own — an entrypoint, or a file the build wrote for a page — is that page, and

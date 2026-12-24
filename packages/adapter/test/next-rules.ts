@@ -15,7 +15,7 @@ import { normalizeRepeatedSlashes } from 'next/dist/shared/lib/utils.js';
 
 import { routingRoutes } from '../../runtime/src/routing-routes.ts';
 import { withOptionalSlashes } from '../src/optional-parameters.ts';
-import { rulesAsRead } from '../src/routing-rules.ts';
+import { rulesAsRead, rulesWithCase } from '../src/routing-rules.ts';
 
 /**
  * The rules of `next.config` in a build made here as `build-complete.ts` makes one, what the router
@@ -83,8 +83,18 @@ interface Tables {
   readonly fallback: Route[];
 }
 
+/** The settings of `next.config` a build of rules reads. */
+export interface Settings {
+  readonly basePath?: string;
+  readonly caseSensitiveRoutes?: true;
+  readonly trailingSlash?: true;
+  readonly skipTrailingSlashRedirect?: true;
+}
+
 /** The tables of a build of these rules, as the bundle holds them. */
-export async function tablesOf(rules: Rules, basePath = ''): Promise<Tables> {
+export async function tablesOf(rules: Rules, settings: Settings = {}): Promise<Tables> {
+  const { basePath = '', caseSensitiveRoutes, trailingSlash, skipTrailingSlashRedirect } = settings;
+  const config = { basePath, trailingSlash, skipTrailingSlashRedirect };
   const { headers = [], redirects = [], rewrites = [] } = rules;
   const distDir = await mkdtemp(path.join(tmpdir(), 'upwind-routing-rules-'));
   await writeFile(
@@ -104,11 +114,10 @@ export async function tablesOf(rules: Rules, basePath = ''): Promise<Tables> {
     afterFiles: [],
     fallback: [],
   };
-  const ctx = { config: { basePath }, distDir, projectDir } as unknown as Parameters<
-    typeof rulesAsRead
-  >[1];
+  const ctx = { config, distDir, projectDir } as unknown as Parameters<typeof rulesAsRead>[1];
   const handedOver = routing as unknown as Parameters<typeof rulesAsRead>[0];
-  return withOptionalSlashes(await rulesAsRead(handedOver, ctx), ctx);
+  const read = withOptionalSlashes(await rulesAsRead(handedOver, ctx), ctx);
+  return rulesWithCase({ ...read, onMatch: [] }, { experimental: { caseSensitiveRoutes } });
 }
 
 export interface Asked {
@@ -125,9 +134,10 @@ export function urlOf(asked: Asked): URL {
 export async function routed(
   rules: Rules,
   asked: Asked,
-  basePath = '',
+  settings: Settings = {},
 ): Promise<ResolveRoutesResult> {
-  const tables = await tablesOf(rules, basePath);
+  const { basePath = '' } = settings;
+  const tables = await tablesOf(rules, settings);
   return resolveRoutes({
     url: urlOf(asked),
     buildId: 'build',

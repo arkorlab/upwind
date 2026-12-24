@@ -2,7 +2,9 @@ import {
   type CompiledRule,
   compiledRules,
   type Patterned,
+  type PatternFlags,
   patternOf,
+  routeFlagsOf,
 } from '../request/compiled-patterns.ts';
 import { conditionsHold } from '../request/conditions.ts';
 import { execWithin, testWithin } from '../request/pattern-budget.ts';
@@ -15,9 +17,9 @@ import {
   NO_HEADER_RULES,
   type RequestHeaderRules,
 } from './configured-headers.ts';
+import { applyHeaderSet, fillingOf, NO_CAPTURES } from './header-references.ts';
 import { findRouteEntry, namesNoFile, withoutAssetPrefix } from './manifest.ts';
 import { pageKeyOf } from './page-keys.ts';
-import { applyHeaderSet, fillingOf, NO_CAPTURES } from './header-references.ts';
 import { pathIsReserved } from './reserved.ts';
 import type { DynamicRoute, MemberRoute, ProjectManifest, RouteEntry } from './schema.ts';
 
@@ -88,8 +90,8 @@ function patternMatch(compiled: CompiledRule<Patterned>, pathname: string): RegE
   // As Next.js compiled it, without the unicode flag, under the flags it was compiled with
   // (`compiledRules`): with case where the edge serves a dynamic class — the runtime picks a class's
   // shell by a case-sensitive pattern, so a case variant is served by the Function rather than
-  // handed a shell built for another spelling — and without, as the router matches them, for the
-  // route it resolves (`RoutePatterns`) and for a rule of `next.config`.
+  // handed a shell built for another spelling — and as the deployment's router matches them for the
+  // route it resolves (`RoutePatterns`), and without case for a rule of `next.config`.
   return execWithin(patternOf(compiled), pathname);
 }
 
@@ -107,9 +109,10 @@ function patternMatches(compiled: CompiledRule<Patterned>, pathname: string): bo
 const DATA_ROUTE_MARKERS: readonly string[] = ['.rsc', '/_next/data/'];
 
 /**
- * A dynamic route's pattern twice over: as the deployment's router matches it, without regard to
- * case — the runtime leaves `@next/routing`'s `caseSensitive` unset — and with case, as the edge
- * serves the route's class only to the spelling it was built for (`dynamicRouteFor`).
+ * A dynamic route's pattern twice over: as the deployment's router matches it (`routeFlagsOf`), and
+ * with case, as the edge serves the route's class only to the spelling it was built for
+ * (`dynamicRouteFor`). The two are one for a deployment whose router matches with case, as Next.js's
+ * does; an earlier adapter's matches without regard to it.
  */
 type RoutePatterns = Readonly<Record<'routed' | 'cased', CompiledRule<DynamicRoute>>>;
 
@@ -120,7 +123,31 @@ interface DynamicRouteTable {
   readonly pages: readonly RoutePatterns[];
 }
 
-const dynamicRouteTables = new WeakMap<readonly DynamicRoute[], DynamicRouteTable>();
+/** What of a manifest says which dynamic route a path is a member of. */
+type Routed = Pick<ProjectManifest, 'dynamicRoutes' | 'routesAsWritten'>;
+
+const dynamicRouteTables: Readonly<
+  Record<PatternFlags, WeakMap<readonly DynamicRoute[], DynamicRouteTable>>
+> = { '': new WeakMap(), i: new WeakMap() };
+
+/** The dynamic routes of a manifest, compiled the first time a request asks them. */
+function dynamicRouteTable(
+  routes: readonly DynamicRoute[],
+  flags: PatternFlags,
+): DynamicRouteTable {
+  let table = dynamicRouteTables[flags].get(routes);
+  if (table === undefined) {
+    const cased = compiledRules(routes);
+    // The same list compiled twice over, each route at the same place in both.
+    const all = compiledRules(routes, flags).flatMap((routed, at) => {
+      const twin = cased[at];
+      return twin === undefined ? [] : [{ routed, cased: twin }];
+    });
+    table = { all, pages: all.filter(({ routed }) => !matchesOnlyData(routed)) };
+    dynamicRouteTables[flags].set(routes, table);
+  }
+  return table;
+}
 
 /**
  * Whether only a pathname that spells a data marker can match the route: proved of its pattern
@@ -141,22 +168,11 @@ function matchesOnlyData(compiled: CompiledRule<DynamicRoute>): boolean {
  * navigates to — of all but the routes it cannot match, which finds the same first match without
  * asking those.
  */
-function routedPatterns(
-  routes: readonly DynamicRoute[],
-  url: URL,
-  headers: Headers,
-): RoutePatterns | undefined {
-  let table = dynamicRouteTables.get(routes);
-  if (table === undefined) {
-    const cased = compiledRules(routes);
-    // The same list compiled twice over, each route at the same place in both.
-    const all = compiledRules(routes, 'i').flatMap((routed, at) => {
-      const twin = cased[at];
-      return twin === undefined ? [] : [{ routed, cased: twin }];
-    });
-    table = { all, pages: all.filter(({ routed }) => !matchesOnlyData(routed)) };
-    dynamicRouteTables.set(routes, table);
+function routedPatterns(manifest: Routed, url: URL, headers: Headers): RoutePatterns | undefined {
+  if (manifest.dynamicRoutes === undefined) {
+    return undefined;
   }
+  const table = dynamicRouteTable(manifest.dynamicRoutes, routeFlagsOf(manifest));
   const { pathname } = url;
   const spelled = pathname.toLowerCase();
   const data = DATA_ROUTE_MARKERS.some((marker) => spelled.includes(marker));
@@ -240,27 +256,31 @@ export function dynamicRouteFor(
   if (isReserved(manifest, url, headers, false)) {
     return undefined;
   }
-  return casedDynamicRouteFor(manifest.dynamicRoutes, url, headers);
+  return casedDynamicRouteFor(manifest, url, headers);
 }
 
 /** The case-sensitive class, once the reader has handled earlier rules and exact paths. */
 export function casedDynamicRouteFor(
-  routes: readonly DynamicRoute[],
+  manifest: Routed,
   url: URL,
   headers: Headers,
 ): DynamicRoute | undefined {
-  const cased = routedPatterns(routes, url, headers)?.cased;
-  // `/POSTS/a` is `/posts/[slug]`'s to the router, and none of `/[category]/[slug]`'s, which its
-  // spelling matches.
-  return cased !== undefined && patternMatches(cased, url.pathname) ? cased.rule : undefined;
+  const found = routedPatterns(manifest, url, headers);
+  if (found === undefined) {
+    return undefined;
+  }
+  const { cased, routed } = found;
+  // `/POSTS/a` is `/posts/[slug]`'s to a router that matches without regard to case, and none of
+  // `/[category]/[slug]`'s, which its spelling matches. One that matches with case asked just this.
+  return cased === routed || patternMatches(cased, url.pathname) ? cased.rule : undefined;
 }
 
 /**
- * The dynamic route the deployment's router resolves a pathname to, as it matches them: the first
- * whose pattern holds without regard to case — the runtime leaves `@next/routing`'s
- * `caseSensitive` unset — and whose conditions hold, one trailing slash admitted. Where the edge
- * hands a class's shell only to the spelling it was built for (`dynamicRouteFor`), the router
- * resolves `/POSTS/a` to `/posts/[slug]` all the same. No rule of `next.config` is asked here: what
+ * The dynamic route the deployment's router resolves a pathname to, as it matches them
+ * (`routeFlagsOf`): the first whose pattern and conditions hold, one trailing slash admitted. Where
+ * the edge hands a class's shell only to the spelling it was built for (`dynamicRouteFor`), the
+ * router of an earlier adapter's deployment resolves `/POSTS/a` to `/posts/[slug]` all the same. No
+ * rule of `next.config` is asked here: what
  * claims the request ahead of the dynamic routes is the reader's to ask. `undefined` for none, and
  * for a pathname the edge leaves alone (`isCanonicalPathname`).
  */
@@ -272,7 +292,7 @@ export function routedDynamicRouteFor(
   if (manifest.dynamicRoutes === undefined || !isCanonicalPathname(url.pathname, true)) {
     return undefined;
   }
-  return routedPatterns(manifest.dynamicRoutes, url, headers)?.routed.rule;
+  return routedPatterns(manifest, url, headers)?.routed.rule;
 }
 
 /**
@@ -360,6 +380,7 @@ function configuredHeaders(
     const conditioned = rule.has !== undefined || rule.missing !== undefined;
     const set = forDocument ? (rule.documentHeaders ?? rule.headers) : rule.headers;
     const recoverySources = forDocument ? rule.documentRecoverySources : undefined;
+    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers });
     const forms = ahead !== undefined && rule.phase === 'beforeMiddleware' ? [all, ahead] : [all];
     for (const form of forms) {
       form.conditioned ||= conditioned;
@@ -373,7 +394,6 @@ function configuredHeaders(
  * The headers `next.config` sets on this request, in rule order, judged against the request as
  * the application's router would judge them — the later of two rules naming one header wins.
  * Nothing for a manifest that carries no rule.
-    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers });
  */
 export function headerRulesFor(
   manifest: Pick<ProjectManifest, 'headerRules' | 'routerReferences'>,
@@ -407,6 +427,7 @@ export function requestHeaderRulesFor(
       continue;
     }
     const conditioned = rule.has !== undefined || rule.missing !== undefined;
+    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers });
     const forms =
       ahead !== undefined && rule.phase === 'beforeMiddleware'
         ? [{ response, document }, ahead]
@@ -426,7 +447,6 @@ export function requestHeaderRulesFor(
         applyHeaderSet(form.response.headers, rule.headers, filling);
         applyHeaderSet(
           form.document.headers,
-    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers });
           rule.documentHeaders,
           filling,
           undefined,
@@ -461,6 +481,7 @@ export function foldedHeadersFor(
       continue;
     }
     const set = compiled.rule.documentHeaders ?? compiled.rule.headers;
+    // Folded into the page's route, so conditioned on nothing: there is no value of one to fill in.
     applyHeaderSet(
       out,
       set,
@@ -480,7 +501,6 @@ export function documentHeaderRulesFor(
   manifest: ProjectManifest,
   url: URL,
   headers: Headers,
-    // Folded into the page's route, so conditioned on nothing: there is no value of one to fill in.
 ): ConfiguredHeaders {
   return configuredHeaders(manifest, url, headers, true);
 }

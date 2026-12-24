@@ -28,6 +28,8 @@ export {
   type MiddlewareResult,
   onLoopbackOrigin,
   readMiddlewareResponse,
+  withoutRewriteSlash,
+  withoutTargetSlash,
 } from './middleware.ts';
 export {
   CACHE_ENTRY_HEADER,

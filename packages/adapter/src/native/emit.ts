@@ -31,7 +31,7 @@ import { readKeptMaps } from '../kept-maps.ts';
 import { withOptionalSlashes } from '../optional-parameters.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
 import { readProjectConfig } from '../project-config.ts';
-import { rulesAsRead } from '../routing-rules.ts';
+import { routesAsWritten, rulesAsRead, rulesWithCase } from '../routing-rules.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
@@ -418,19 +418,18 @@ export async function emitNativeDeployment(
   const generatedAt = new Date().toISOString();
   const bypassToken = bypassTokenOf(ctx.outputs);
   const images = await imagesConfig(ctx);
+  const rules = await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx);
   const base = {
     v: ONE_PASS_BUNDLE_VERSION as number,
     routerReferences: 'one-pass' as const,
+    ...routesAsWritten(exported),
     resourceChanges: 1 as const,
     deploymentId: id,
     buildId: ctx.buildId,
     nextVersion: ctx.nextVersion,
     generatedAt,
     config: bundleConfig(ctx.config, images, options.botPrerenders),
-    routing: withOptionalSlashes(
-      await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx),
-      ctx,
-    ),
+    routing: rulesWithCase(withOptionalSlashes(rules, ctx), ctx.config),
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints,
     prerenders,

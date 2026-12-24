@@ -6,6 +6,7 @@ import {
   validationPathnameFor,
 } from '@stayingupwind/core/manifest';
 import { middlewareApplies } from '@stayingupwind/core/paas';
+import { routeFlagsOf } from '@stayingupwind/core/request';
 
 import {
   answerTo,
@@ -166,7 +167,12 @@ function pathnameFor(stack: CheckedStack, prover: string): string | undefined {
   const headers = proverNavigation(prover);
   return candidates.find((pathname) => {
     const url = new URL(pathname, stack.site);
-    return middlewareApplies(matchers, url, middlewareReads(manifest, url, headers));
+    return middlewareApplies(
+      matchers,
+      routeFlagsOf(bundle),
+      url,
+      middlewareReads(manifest, url, headers),
+    );
   });
 }
 

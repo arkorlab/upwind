@@ -257,7 +257,7 @@ Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arko
 | 9          | コンパクトなテーブル                      | 必要時       |
 | 10         | 完全一致のルーティング                    | 必要時       |
 
-エッジがルーティングに使うフィールドには `dynamicRoutes`、`trailingSlash`、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`routerReferences`、`images`、`htmlLimitedBots`、`htmlLimitedBotPrerenders`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`documentRewriteHints`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
+エッジがルーティングに使うフィールドには `dynamicRoutes`、`trailingSlash`、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`routerReferences`、`routesAsWritten`、`images`、`htmlLimitedBots`、`htmlLimitedBotPrerenders`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`documentRewriteHints`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
 
 ### ルートゲートのヘッダー
 

@@ -11,7 +11,7 @@ import {
   FALLBACK,
   markedRewrites,
 } from './rewritten-path.ts';
-import { matcherRoutes, routingRoutes } from './routing-routes.ts';
+import { dynamicRoutes, matcherRoutes, routingRoutes } from './routing-routes.ts';
 import type { Store } from './store.ts';
 
 type RoutingTables = ResolveRoutesParams['routes'];
@@ -61,6 +61,7 @@ const beforeFiles = markedAs(BEFORE_FILES);
 const afterFiles = markedAs(AFTER_FILES);
 const fallback = markedAs(FALLBACK);
 const matchers = onceForEach(matcherRoutes);
+const cased = onceForEach(dynamicRoutes);
 const unmarked = onceForEach(routingRoutes);
 
 /** The rules ahead of the middleware with some of them left out, for each way of leaving them. */
@@ -127,7 +128,7 @@ export function routingTables(
     middlewareMatchers: skipMiddleware ? [] : matchers(routing.middlewareMatchers),
     beforeFiles: beforeFiles(routing.beforeFiles),
     afterFiles: afterFiles(routing.afterFiles),
-    dynamicRoutes: unmarked(store.dynamicRoutes),
+    dynamicRoutes: cased(store.dynamicRoutes),
     onMatch: unmarked(routing.onMatch),
     fallback: fallback(routing.fallback),
     shouldNormalizeNextData: routing.shouldNormalizeNextData,

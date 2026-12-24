@@ -160,8 +160,8 @@ describe('router-state rules that can affect the requested payload', () => {
       clientIp: undefined,
     });
 
-    expect(middlewareApplies([rule], PAGE, browser)).toBe(false);
-    expect(middlewareApplies([rule], PAGE, routed)).toBe(true);
+    expect(middlewareApplies([rule], '', PAGE, browser)).toBe(false);
+    expect(middlewareApplies([rule], '', PAGE, routed)).toBe(true);
     expect(stateTreeUnproved(withRule(kind, rule), PAGE, HEADERS)).toContain(
       'a rule of next.config asks',
     );
@@ -199,8 +199,8 @@ describe('router-state rules that can affect the requested payload', () => {
       });
       const rule = { sourceRegex: '^/about$', has: [VISITOR_TREE, condition] };
 
-      expect(middlewareApplies([rule], PAGE, browser)).not.toBe(
-        middlewareApplies([rule], PAGE, routed),
+      expect(middlewareApplies([rule], '', PAGE, browser)).not.toBe(
+        middlewareApplies([rule], '', PAGE, routed),
       );
       expect(stateTreeUnproved(withRule('headers', rule), PAGE, headers)).toContain(
         'a rule of next.config asks',
@@ -338,11 +338,11 @@ describe('router-state rules that can affect the requested payload', () => {
       const stack = behindMiddleware(kind, rule);
       const browser = visitorHeaders(new Headers(HEADERS));
 
-      expect(middlewareApplies([rule], PAGE, browser)).toBe(false);
-      expect(middlewareApplies([rule], decided.url, visitorHeaders(decided.requestHeaders))).toBe(
-        true,
-      );
-      expect(middlewareApplies([rule], decided.url, decided.requestHeaders)).toBe(false);
+      expect(middlewareApplies([rule], '', PAGE, browser)).toBe(false);
+      expect(
+        middlewareApplies([rule], '', decided.url, visitorHeaders(decided.requestHeaders)),
+      ).toBe(true);
+      expect(middlewareApplies([rule], '', decided.url, decided.requestHeaders)).toBe(false);
       expect(stateTreeUnproved(stack, PAGE, HEADERS)).toContain('a rule of next.config asks');
     },
   );
@@ -360,11 +360,11 @@ describe('router-state rules that can affect the requested payload', () => {
       const stack = behindMiddleware(kind, rule);
       const browser = visitorHeaders(new Headers(HEADERS));
 
-      expect(middlewareApplies([rule], PAGE, browser)).toBe(false);
-      expect(middlewareApplies([rule], decided.url, visitorHeaders(decided.requestHeaders))).toBe(
-        true,
-      );
-      expect(middlewareApplies([rule], decided.url, decided.requestHeaders)).toBe(false);
+      expect(middlewareApplies([rule], '', PAGE, browser)).toBe(false);
+      expect(
+        middlewareApplies([rule], '', decided.url, visitorHeaders(decided.requestHeaders)),
+      ).toBe(true);
+      expect(middlewareApplies([rule], '', decided.url, decided.requestHeaders)).toBe(false);
       expect(stateTreeUnproved(stack, PAGE, HEADERS)).toContain('a rule of next.config asks');
     },
   );

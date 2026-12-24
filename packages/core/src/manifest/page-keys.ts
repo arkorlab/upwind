@@ -1,6 +1,6 @@
 import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
 import { testWithin } from '../request/pattern-budget.ts';
-import { builtNameOf } from './built-names.ts';
+import { builtNameOf, pagePathOf } from './built-names.ts';
 import { literalDocumentPath } from './rewrite-path.ts';
 import type { DynamicRoute, ProjectManifest, RouteEntry } from './schema.ts';
 import { spellsPrefixOf } from './spelled-prefix.ts';
@@ -9,13 +9,29 @@ import { spellsPrefixOf } from './spelled-prefix.ts';
  * What of a manifest tells a page of its own from a member of a dynamic route, and what its router
  * reads of a path as written.
  */
-type PagesOfTheirOwn = Pick<ProjectManifest, 'dynamicRoutes' | 'filesystemPages' | 'spelledPrefix'>;
+type PagesOfTheirOwn = Pick<
+  ProjectManifest,
+  'dynamicRoutes' | 'filesystemPages' | 'routesAsWritten' | 'spelledPrefix'
+>;
 
 /**
  * Finding a page Next.js built by the path a request asks for it by, as Next.js finds it: in the
  * records of what it built that the edge reads — its routes, the pathnames it resolves exactly,
  * the Functions those are in.
  */
+
+/**
+ * Whether the deployment's Functions look for the path a middleware rewrites to with no slash after
+ * it (`withoutTargetSlash`), so that the edge looks for it so: their pages are under their names
+ * alone, where the application neither keeps them behind the slash nor leaves out the redirect that
+ * takes it off (`staticFileTrailingSlash`). A deployment from before they read a path as Next.js does
+ * (`routesAsWritten`) routes the path as the middleware wrote it.
+ */
+export function looksWithoutSlash(
+  manifest: Pick<ProjectManifest, 'routesAsWritten' | 'staticFileTrailingSlash'>,
+): boolean {
+  return manifest.routesAsWritten === true && manifest.staticFileTrailingSlash !== true;
+}
 
 /** `pathname` decoded whole, or `undefined` where an escape in it is no escape. */
 function decodedWhole(pathname: string): string | undefined {
@@ -59,7 +75,16 @@ function isOwnPage(manifest: PagesOfTheirOwn, key: string): boolean {
 }
 
 /**
- * The key `record` holds a pathname under, as Next.js finds the page it asks for. Where no
+ * The key `record` holds a pathname under, as the deployment's Functions find the page it asks for.
+ *
+ * They find it as Next.js does (`routesAsWritten`): a page as spelled, or at the one path a URL writes
+ * its name as (`pagePathOf`); and a member of a dynamic route by its built name (`builtNameOf`) as
+ * well, where the path writes the segments the route itself writes as a URL writes them
+ * (`memberSpelledBy`) — the route's pattern is matched with the path as it came, and only what it
+ * takes for a parameter is decoded. `/%61bout` is no page, whatever `/about` is, and
+ * `/docs/h%65llo` the member `/docs/hello`, unless `/docs/hello` is a page of its own.
+ *
+ * A deployment an earlier adapter built is read as its Functions read a path. Where no
  * delimiter is escaped, the path is read as spelled and then decoded, as it always was. Where one
  * is, the readings differ, and the order is Next.js's: its filesystem check finds a page of its
  * own (`isOwnPage`) as spelled and then decoded whole, ahead of any dynamic route (`getItem`,
@@ -86,12 +111,74 @@ export function pageKeyOf(
   if (!pathname.includes('%')) {
     return Object.hasOwn(record, pathname) ? pathname : undefined;
   }
-  const key = decodedPageKey(record, pathname, manifest);
+  const key =
+    manifest.routesAsWritten === true
+      ? writtenPageKey(record, pathname, manifest)
+      : decodedPageKey(record, pathname, manifest);
   return key === undefined ||
     key === pathname ||
     spellsPrefixOf(manifest.spelledPrefix, pathname, key)
     ? key
     : undefined;
+}
+
+/** The same, of a deployment whose Functions read a path as it is written (`routesAsWritten`). */
+function writtenPageKey(
+  record: Readonly<Record<string, unknown>>,
+  pathname: string,
+  manifest: PagesOfTheirOwn,
+): string | undefined {
+  if (Object.hasOwn(record, pathname)) {
+    return pathname;
+  }
+  const decoded = decodedWhole(pathname);
+  if (decoded !== undefined && Object.hasOwn(record, decoded) && pagePathOf(decoded) === pathname) {
+    return decoded;
+  }
+  const built = builtNameOf(pathname);
+  return built !== undefined &&
+    Object.hasOwn(record, built) &&
+    memberSpelledBy(manifest, pathname, built)
+    ? built
+    : undefined;
+}
+
+/** The first of the dynamic routes whose pattern matches a path, whatever its conditions. */
+function firstMatching(
+  dynamicRoutes: readonly DynamicRoute[],
+  pathname: string,
+): DynamicRoute | undefined {
+  return compiledRules(dynamicRoutes).find((compiled) => testWithin(patternOf(compiled), pathname))
+    ?.rule;
+}
+
+/**
+ * Whether a path asks for `name`, which its segments decode to, as a member of a dynamic route: the
+ * route that name is a member of is the one the path itself is matched by. A segment the path writes
+ * as a URL writes it is read as the name's, since a pattern is of the route's own text
+ * (`/%E6%97%A5%E6%9C%AC/…` for a route at `/日本/[slug]`). Not a page of its own, nor a path no pattern
+ * can be asked of here, which is the Function's to route; a pattern that would cost more than a
+ * request is allowed is refused, as the class of the path is then too.
+ */
+function memberSpelledBy(manifest: PagesOfTheirOwn, pathname: string, name: string): boolean {
+  const { dynamicRoutes, filesystemPages } = manifest;
+  if (
+    dynamicRoutes === undefined ||
+    filesystemPages === undefined ||
+    Object.hasOwn(filesystemPages, name)
+  ) {
+    return false;
+  }
+  const named = name.split('/');
+  const asked = pathname
+    .split('/')
+    .map((segment, at) => {
+      const own = named[at] ?? '';
+      return own !== '' && pagePathOf(`/${own}`) === `/${segment}` ? own : segment;
+    })
+    .join('/');
+  const route = firstMatching(dynamicRoutes, asked);
+  return route !== undefined && route === firstMatching(dynamicRoutes, name);
 }
 
 /** The key `pageKeyOf` finds a pathname with an escape in it under, before the prefix is asked. */

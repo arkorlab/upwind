@@ -3,6 +3,7 @@ import { middlewareApplies } from '@stayingupwind/core/paas';
 import {
   NEXT_ROUTER_STATE_TREE_HEADER,
   PatternBudgetExceededError,
+  type PatternFlags,
   RSC_CACHE_BUSTING_QUERY,
 } from '@stayingupwind/core/request';
 import { readsForwarding } from '@stayingupwind/edge/internal/handlers/routing-headers.ts';
@@ -59,6 +60,9 @@ interface StateStack {
   readonly app: Pick<CheckedStack['app'], 'middlewareScriptName'>;
 }
 
+/** The flags Next.js's router matches its patterns under, one rule or another. */
+const FLAGS: readonly PatternFlags[] = ['', 'i'];
+
 interface StateRule {
   readonly sourceRegex: string;
   readonly has?: readonly RouteHas[] | undefined;
@@ -69,7 +73,8 @@ interface StateRule {
  * Leave the unknown tree/digest and forwarding-controlled values open in either polarity, but
  * require the source and every known condition. The standalone host has no host credentials;
  * forwarding can still replace or remove a field before the edge judges the application's rules.
- * The shared matcher preserves Next.js's case-insensitive patterns and escaped-path fallback.
+ * The shared matcher preserves Next.js's escaped-path fallback; a rule of either case is asked, as
+ * some are matched with regard to it and some without.
  */
 function ruleCouldApply(rule: StateRule, url: URL, headers: Headers): boolean {
   const has = rule.has ?? [];
@@ -82,7 +87,7 @@ function ruleCouldApply(rule: StateRule, url: URL, headers: Headers): boolean {
     ),
   };
   try {
-    return middlewareApplies([known], url, headers);
+    return FLAGS.some((flags) => middlewareApplies([known], flags, url, headers));
   } catch (error) {
     // A rule whose matching cannot be judged is no proof that the unknown state is unseen.
     if (error instanceof SyntaxError || error instanceof PatternBudgetExceededError) {

@@ -85,7 +85,7 @@ describe('the headers used for pre-middleware rule and matcher checks', () => {
     const headers = middlewareReads({}, URL_OF_FILE, clientHeaders());
     const matcher = { sourceRegex: '^/a[.]txt$', has: example.has, missing: example.missing };
 
-    expect(middlewareApplies([matcher], URL_OF_FILE, headers)).toBe(example.expected);
+    expect(middlewareApplies([matcher], '', URL_OF_FILE, headers)).toBe(example.expected);
     expect(headers.get('rsc')).toBe('1');
   });
 

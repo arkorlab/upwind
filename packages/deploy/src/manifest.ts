@@ -567,6 +567,9 @@ async function assembleWithin(
     // How the deployment's Functions fill a header's `$` references, which is how the edge fills
     // them for it. A bundle an earlier adapter wrote says nothing, and is filled as it always was.
     ...(bundle.routerReferences !== undefined && { routerReferences: bundle.routerReferences }),
+    // Whether they find a page by its name as a URL writes it, and match with case, as the edge then
+    // does for it; an earlier adapter's find one decoded whole.
+    routesAsWritten: bundle.routesAsWritten === 1,
     ...(bundle.config.images !== undefined && { images: bundle.config.images }),
     // The agents the application sends blocking metadata to — its own list, or Next.js's where it
     // names none: Next.js renders their pages whole, so the edge serves them no shell.

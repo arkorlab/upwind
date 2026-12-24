@@ -1,3 +1,5 @@
+import { requestSpelling } from './pages-data-prefix.ts';
+
 /**
  * The name Next.js gives what it builds, read off the path a request asks by: one reading for the
  * edge's lookups of what the build named and for the deployment's runtime, so that the two find the
@@ -33,6 +35,19 @@ export function builtNameOf(path: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** What a URL keeps in a path set on it, and reads otherwise in one: a `%` of no escape, and a `\`. */
+const READ_OTHERWISE = /%(?![\da-f]{2})|\\/giu;
+
+/**
+ * The one path a page of its own is asked for by: its name, as a URL writes it (`/about%20us` for
+ * `/about us`, `/caf%C3%A9`). Next.js finds a page the build named by the path as it came, and
+ * answers any other spelling of it 404 (`getItem`, `server/lib/router-utils/filesystem.ts`): the
+ * path a Proxy, a matcher or a rule of `next.config` reads is the page that answers it.
+ */
+export function pagePathOf(name: string): string {
+  return requestSpelling(name.replaceAll(READ_OTHERWISE, (found) => encodeURIComponent(found)));
 }
 
 /** What a URL keeps in a path as it is written and `encodeURIComponent` escapes. */

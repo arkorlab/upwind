@@ -273,6 +273,7 @@ function blogDeployment(): Store {
     ]),
     pathnames: [route],
     slashSpellings: new Map(),
+    staticFiles: new Map(),
   } as unknown as Store;
 }
 
@@ -330,6 +331,7 @@ function terminalDeployment(
     ]),
     pathnames: shells.map((shell) => shell.pathname),
     slashSpellings: new Map(),
+    staticFiles: new Map(),
   } as unknown as Store;
 }
 

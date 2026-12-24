@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { routesAsWritten, rulesWithCase } from '../src/routing-rules.ts';
 import {
   type Asked,
   type Condition,
@@ -151,7 +152,7 @@ describe('a redirect', () => {
     ['/docs', '/docs/_next/static/chunks/app.js'],
   ])('leaves what is under /_next alone (base path %j, %s)', async (basePath, asked) => {
     const rule = { ...closed, source: `${basePath}${closed.source}` };
-    const location = locationOf(await routed({ redirects: [rule] }, { path: asked }, basePath));
+    const location = locationOf(await routed({ redirects: [rule] }, { path: asked }, { basePath }));
 
     expect(location).toBeUndefined();
   });
@@ -164,7 +165,7 @@ describe('a redirect', () => {
     ['/docs', '/docs/a/_next/x'],
   ])('still takes every other path (base path %j, %s)', async (basePath, asked) => {
     const rule = { ...closed, source: `${basePath}${closed.source}` };
-    const location = locationOf(await routed({ redirects: [rule] }, { path: asked }, basePath));
+    const location = locationOf(await routed({ redirects: [rule] }, { path: asked }, { basePath }));
 
     expect(location).toBe('/maintenance');
   });
@@ -179,7 +180,7 @@ describe('a redirect', () => {
     'of a source that cannot reach /_next is left as it came (%j, %s)',
     async (basePath, source) => {
       const rule: Written = { source, destination: '/page', permanent: false };
-      const { beforeMiddleware } = await tablesOf({ redirects: [rule] }, basePath);
+      const { beforeMiddleware } = await tablesOf({ redirects: [rule] }, { basePath });
       // eslint-disable-next-line security/detect-non-literal-regexp -- the rule's own pattern
       const holds = new RegExp(beforeMiddleware[0]?.sourceRegex ?? '', 'iu').test(
         `${basePath}/_next/static/a.js`,
@@ -269,5 +270,134 @@ describe('a build whose rules say all there is to say', () => {
 
     expect(tables.beforeMiddleware).toStrictEqual([handed('headers', header)]);
     expect(tables.beforeFiles).toStrictEqual([handed('rewrites', rewrite)]);
+  });
+});
+
+/**
+ * Next.js looks for a page without the slash a path ends in, so a rewrite may be written with one, and
+ * the page is served at the path asked for. Looked for as it is written, it named no page.
+ */
+describe('a rewrite to a path written with a slash after it', () => {
+  it.each([
+    { source: '/a', destination: '/page/', path: '/a', page: '/page', query: {} },
+    {
+      source: '/a',
+      destination: '/page/?from=a',
+      path: '/a?x=1',
+      page: '/page',
+      query: { from: 'a', x: '1' },
+    },
+    { source: '/opt/:path*', destination: '/page/:path*/', path: '/opt', page: '/page', query: {} },
+    { source: '/opt/:path*', destination: '/:path*/', path: '/opt/page', page: '/page', query: {} },
+    {
+      source: '/a/:id',
+      destination: '/dyn/:id/',
+      path: '/a/7',
+      page: '/dyn/[id]',
+      query: { nxtPid: '7' },
+    },
+    { source: '/a', destination: '/', path: '/a', page: '/', query: {} },
+  ])('$source to $destination takes $path to $page', async (example) => {
+    const { source, destination, path, page, query } = example;
+    const rule: Written = { source, destination };
+    const result = await routed({ rewrites: [rule] }, { path });
+
+    expect(result.resolvedPathname).toBe(page);
+    expect(queryOf(result.resolvedQuery)).toStrictEqual(query);
+  });
+
+  it('finds the root of a base path, which the build writes with one', async () => {
+    const rule: Written = { source: '/docs/a', destination: '/docs/' };
+    const { beforeFiles } = await tablesOf({ rewrites: [rule] }, { basePath: '/docs' });
+
+    expect(beforeFiles[0]?.destination).toBe('/docs');
+  });
+
+  /** Such an application has its pages' names with a slash after them as well, or alone. */
+  it.each([{ trailingSlash: true } as const, { skipTrailingSlashRedirect: true } as const])(
+    'keeps it where the pages are found behind one: %j',
+    async (settings) => {
+      const rule: Written = { source: '/a', destination: '/page/' };
+      const { beforeFiles } = await tablesOf({ rewrites: [rule] }, settings);
+
+      expect(beforeFiles).toStrictEqual([handed('rewrites', rule)]);
+    },
+  );
+
+  it('keeps it for another origin, and for the client a redirect sends there', async () => {
+    const away: Written = { source: '/a', destination: 'https://api.example.com/v1/' };
+    const redirect: Written = { source: '/a', destination: '/page/', permanent: false };
+    const sent = await routed({ redirects: [redirect] }, { path: '/a' });
+
+    expect((await routed({ rewrites: [away] }, { path: '/a' })).externalRewrite?.href).toBe(
+      'https://api.example.com/v1/',
+    );
+    expect(locationOf(sent)).toBe('/page/');
+  });
+});
+
+/**
+ * An application may have its rules matched with case (`experimental.caseSensitiveRoutes`). The
+ * adapter is handed the same patterns either way, and the router runs them without regard to case:
+ * Next.js answers `/Docs/a` with the page there, where the deployment redirected it.
+ */
+describe('the rules of an application that has them matched with case', () => {
+  const settings = { caseSensitiveRoutes: true } as const;
+  const redirect: Written = { source: '/docs/:slug', destination: '/page', permanent: false };
+  const header: Written = { source: '/docs/:slug*', headers: [{ key: 'x-docs', value: ':slug*' }] };
+  const rewrite: Written = { source: '/docs/:slug', destination: '/dyn/:slug' };
+
+  it('hold for a path in the case they are written in alone', async () => {
+    const written = await routed({ redirects: [redirect] }, { path: '/docs/a' }, settings);
+    const otherwise = await routed({ redirects: [redirect] }, { path: '/Docs/a' }, settings);
+    const without = await routed({ redirects: [redirect] }, { path: '/Docs/a' });
+
+    expect(locationOf(written)).toBe('/page');
+    expect(locationOf(otherwise)).toBeUndefined();
+    expect(locationOf(without)).toBe('/page');
+  });
+
+  it('name what they match still', async () => {
+    const written = await routed({ headers: [header] }, { path: '/docs/a/B' }, settings);
+    const otherwise = await routed({ headers: [header] }, { path: '/DOCS/a/B' }, settings);
+
+    expect(written.resolvedHeaders?.get('x-docs')).toBe('a/B');
+    expect(otherwise.resolvedHeaders?.has('x-docs')).toBe(false);
+  });
+
+  /** Next.js compiles the rewrites ahead of the filesystem without the setting. */
+  it('are all but the rewrites ahead of the filesystem', async () => {
+    const result = await routed({ rewrites: [rewrite] }, { path: '/Docs/7' }, settings);
+
+    expect(result.resolvedPathname).toBe('/dyn/[id]');
+
+    const tables = {
+      beforeMiddleware: [handed('redirects', redirect)],
+      beforeFiles: [handed('rewrites', rewrite)],
+      afterFiles: [handed('rewrites', rewrite)],
+      fallback: [handed('rewrites', rewrite)],
+      onMatch: [handed('headers', header)],
+    } as unknown as Parameters<typeof rulesWithCase>[0];
+    const cased = rulesWithCase(tables, { experimental: settings });
+    const matches = (table: keyof typeof tables, path: string): boolean =>
+      // The rules written in this test, as a reader compiles them.
+      // eslint-disable-next-line security/detect-non-literal-regexp
+      cased[table].some(({ sourceRegex }) => new RegExp(sourceRegex, 'iu').test(path));
+
+    expect(cased.beforeFiles).toStrictEqual(tables.beforeFiles);
+
+    for (const table of ['beforeMiddleware', 'afterFiles', 'fallback', 'onMatch'] as const) {
+      expect(matches(table, '/docs/7')).toBe(true);
+      expect(matches(table, '/Docs/7')).toBe(false);
+    }
+
+    expect(rulesWithCase(tables, {})).toBe(tables);
+  });
+});
+
+describe('how the Functions of a build read a path', () => {
+  it('is said of a build that has some, and never of an export', () => {
+    expect(routesAsWritten(false)).toStrictEqual({ routesAsWritten: 1 });
+    expect(routesAsWritten(true)).toStrictEqual({});
   });
 });

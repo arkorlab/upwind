@@ -4,7 +4,9 @@ import {
   mergeMiddlewareResponseHeaders,
   middlewareApplies,
   readMiddlewareResponse,
+  withoutRewriteSlash,
 } from '../src/paas/middleware.ts';
+import { routeFlagsOf } from '../src/request/index.ts';
 
 const REQUEST_URL = new URL('https://app.example.app/?utm=1');
 
@@ -201,6 +203,44 @@ describe('readMiddlewareResponse', () => {
   });
 });
 
+/** Where a middleware's rewrite to `target` is looked for, and whether it is one. */
+function lookedForAt(target: string) {
+  const result = read({ 'x-middleware-rewrite': target });
+  const { url, rewritten } = withoutRewriteSlash(result, REQUEST_URL) as Extract<
+    typeof result,
+    { kind: 'continue' }
+  >;
+  return { target: `${url.pathname}${url.search}`, rewritten };
+}
+
+describe('withoutRewriteSlash', () => {
+  it.each([
+    ['/news/', '/news'],
+    ['/news/?page=2', '/news?page=2'],
+    ['/news', '/news'],
+    ['/news//', '/news/'],
+    ['/', '/'],
+  ])('looks for %s at %s', (target, expected) => {
+    expect(lookedForAt(target)).toStrictEqual({ target: expected, rewritten: true });
+  });
+
+  it('is no rewrite where the request’s own path is left', () => {
+    const own = new URL('https://app.example.app/news?page=2');
+    const answer = new Response(null, { headers: { 'x-middleware-rewrite': '/news/?page=2' } });
+    const result = withoutRewriteSlash(readMiddlewareResponse(answer, own, new Headers()), own);
+
+    expect(result).toMatchObject({ kind: 'continue', rewritten: false, url: own });
+  });
+
+  it('leaves another origin’s path, and a request the middleware let on', () => {
+    const away = read({ 'x-middleware-rewrite': 'https://api.example.com/v1/' });
+    const on = read({ 'x-middleware-next': '1' });
+
+    expect(withoutRewriteSlash(away, REQUEST_URL)).toBe(away);
+    expect(withoutRewriteSlash(on, REQUEST_URL)).toBe(on);
+  });
+});
+
 describe('middlewareApplies', () => {
   const matchers = [
     {
@@ -212,6 +252,7 @@ describe('middlewareApplies', () => {
   function applies(path: string, headers: Record<string, string> = {}): boolean {
     return middlewareApplies(
       matchers,
+      '',
       new URL(`https://app.example.app${path}`),
       new Headers(headers),
     );
@@ -224,6 +265,22 @@ describe('middlewareApplies', () => {
     expect(applies('/_next/static/x.js')).toBe(false);
     expect(applies('/favicon.ico')).toBe(false);
     expect(applies('/', { 'x-prerender-revalidate': 'x' })).toBe(false);
+  });
+
+  /**
+   * `/API/report` is a member of `/[...path]`, and none of `/api`: a middleware that leaves the API
+   * out runs for it. Matched without regard to case it was left out, and the page was served with
+   * the middleware unasked. The Functions of an earlier adapter match so, and for one of its builds
+   * the edge does as well.
+   */
+  it('matches with case, but for a deployment whose Functions do not', () => {
+    const url = new URL('https://app.example.app/API/report');
+
+    expect(applies('/API/report')).toBe(true);
+    expect(middlewareApplies(matchers, 'i', url, new Headers())).toBe(false);
+    expect(routeFlagsOf({ routesAsWritten: true })).toBe('');
+    expect(routeFlagsOf({ routesAsWritten: 1 })).toBe('');
+    expect(routeFlagsOf({})).toBe('i');
   });
 
   /**
@@ -242,7 +299,7 @@ describe('middlewareApplies', () => {
     const asked = new URL('https://app.example.app/private');
 
     const skipping = (value: string): boolean =>
-      middlewareApplies(guarded, asked, new Headers({ 'x-skip': value }));
+      middlewareApplies(guarded, '', asked, new Headers({ 'x-skip': value }));
 
     expect(skipping('trusted')).toBe(false);
     expect(skipping('other')).toBe(true);
@@ -259,7 +316,7 @@ describe('middlewareApplies', () => {
     ];
     const asked = new URL('https://app.example.app/private');
     const bearing = (value: string): boolean =>
-      middlewareApplies(guarded, asked, new Headers({ authorization: value }));
+      middlewareApplies(guarded, '', asked, new Headers({ authorization: value }));
 
     expect(bearing('Bearer short')).toBe(true);
     expect(bearing('Basic short')).toBe(false);
@@ -270,13 +327,23 @@ describe('middlewareApplies', () => {
     const named = [{ sourceRegex: String.raw`^\/vercel copy\.svg[\/#\?]?$` }];
 
     expect(
-      middlewareApplies(named, new URL('https://app.example.app/vercel copy.svg'), new Headers()),
+      middlewareApplies(
+        named,
+        '',
+        new URL('https://app.example.app/vercel copy.svg'),
+        new Headers(),
+      ),
     ).toBe(true);
     expect(
-      middlewareApplies(named, new URL('https://app.example.app/vercel%20copy.svg'), new Headers()),
+      middlewareApplies(
+        named,
+        '',
+        new URL('https://app.example.app/vercel%20copy.svg'),
+        new Headers(),
+      ),
     ).toBe(true);
     expect(
-      middlewareApplies(named, new URL('https://app.example.app/vercel%2'), new Headers()),
+      middlewareApplies(named, '', new URL('https://app.example.app/vercel%2'), new Headers()),
     ).toBe(false);
   });
 
@@ -295,7 +362,7 @@ describe('middlewareApplies', () => {
       },
     ];
     const runs = (matcher: typeof having | typeof lacking, query: string): boolean =>
-      middlewareApplies(matcher, new URL(`https://app.example.app/api${query}`), new Headers());
+      middlewareApplies(matcher, '', new URL(`https://app.example.app/api${query}`), new Headers());
 
     for (const query of [
       '?resource=private&resource=public',
@@ -326,9 +393,9 @@ describe('middlewareApplies', () => {
     ];
     const url = new URL('https://app.example.app/x?v=2');
 
-    expect(middlewareApplies(conditioned, url, new Headers({ cookie: 'beta=yes' }))).toBe(true);
-    expect(middlewareApplies(conditioned, url, new Headers({ cookie: 'beta=no' }))).toBe(false);
-    expect(middlewareApplies(conditioned, url, new Headers())).toBe(false);
+    expect(middlewareApplies(conditioned, '', url, new Headers({ cookie: 'beta=yes' }))).toBe(true);
+    expect(middlewareApplies(conditioned, '', url, new Headers({ cookie: 'beta=no' }))).toBe(false);
+    expect(middlewareApplies(conditioned, '', url, new Headers())).toBe(false);
   });
 });
 

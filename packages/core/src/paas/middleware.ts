@@ -1,5 +1,10 @@
 import type { MiddlewareMatcher } from '../manifest/schema.ts';
-import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
+import {
+  type CompiledRule,
+  compiledRules,
+  type PatternFlags,
+  patternOf,
+} from '../request/compiled-patterns.ts';
 import { matcherConditionsHold } from '../request/conditions.ts';
 import { matcherHolds } from './payload-matcher.ts';
 
@@ -179,6 +184,32 @@ export function onLoopbackOrigin(target: URL, request: URL): URL | undefined {
 }
 
 /**
+ * Where a middleware rewrote a request to on its own origin, with no slash after the path. Next.js
+ * takes one off before it looks for what is there (`getItem`, `server/lib/router-utils/
+ * filesystem.ts`), so a rewrite to `/news/` is the page `/news`. Asked only where an application's
+ * pages are under their names alone: one that keeps them behind the slash, or has no redirect take
+ * it off, has them under both spellings.
+ */
+export function withoutTargetSlash(target: URL): URL {
+  if (target.pathname === '/' || !target.pathname.endsWith('/')) {
+    return target;
+  }
+  const settled = new URL(target);
+  settled.pathname = target.pathname.slice(0, -1);
+  return settled;
+}
+
+/** `result` with a rewrite on the request's own origin read so (`withoutTargetSlash`). */
+export function withoutRewriteSlash(result: MiddlewareResult, requested: URL): MiddlewareResult {
+  if (result.kind !== 'continue' || !result.rewritten) {
+    return result;
+  }
+  const url = withoutTargetSlash(result.url);
+  const rewritten = url.pathname !== requested.pathname || url.search !== requested.search;
+  return url === result.url ? result : { ...result, url, rewritten };
+}
+
+/**
  * Read what a middleware Function's response asks for.
  *
  * `requestUrl` is the request the middleware was given; a rewrite is resolved against it, and a
@@ -240,15 +271,11 @@ export function readMiddlewareResponse(
   };
 }
 
-function matchesAny(
-  matchers: readonly MiddlewareMatcher[],
-  pathname: string,
-  url: URL,
-  headers: Headers,
-): boolean {
-  // Case-insensitive, as Next.js matches them, and without the unicode flag, as it compiled them;
-  // compiled once for the list rather than on every request (`compiledRules`).
-  return compiledRules(matchers, 'i').some((compiled) => {
+/** The matchers compiled, once for the list rather than on every request. */
+type Matchers = readonly CompiledRule<MiddlewareMatcher>[];
+
+function matchesAny(matchers: Matchers, pathname: string, url: URL, headers: Headers): boolean {
+  return matchers.some((compiled) => {
     if (!matcherHolds(patternOf(compiled), pathname)) {
       return false;
     }
@@ -272,7 +299,9 @@ function decodedPathname(pathname: string): string | undefined {
  * Whether the application's middleware would run for this request: any matcher whose pattern the
  * pathname matches, and whose `has` conditions all hold and `missing` conditions all fail, a query
  * key the request repeats read by every value of it (`matcherConditionsHold`). The patterns are the
- * ones Next.js compiled for its own router, matched as it matches them.
+ * ones Next.js compiled for its own router, without the unicode flag, matched under the flags the
+ * deployment's Functions match them under (`routeFlagsOf`): with case, as Next.js does, so that
+ * `/((?!api).*)` covers `/API/report`, which is a member of `/[...path]` and none of `/api`.
  *
  * A matcher is written as a path reads (`/vercel copy.svg`), and a request carries it escaped
  * (`/vercel%20copy.svg`), so a pathname that matches none as it came is tried again decoded, as
@@ -280,14 +309,16 @@ function decodedPathname(pathname: string): string | undefined {
  */
 export function middlewareApplies(
   matchers: readonly MiddlewareMatcher[],
+  flags: PatternFlags,
   url: URL,
   headers: Headers,
 ): boolean {
-  if (matchesAny(matchers, url.pathname, url, headers)) {
+  const compiled = compiledRules(matchers, flags);
+  if (matchesAny(compiled, url.pathname, url, headers)) {
     return true;
   }
   const decoded = decodedPathname(url.pathname);
-  return decoded !== undefined && matchesAny(matchers, decoded, url, headers);
+  return decoded !== undefined && matchesAny(compiled, decoded, url, headers);
 }
 
 /**

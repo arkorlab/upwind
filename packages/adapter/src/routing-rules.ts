@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import type { Route } from '@stayingupwind/core/bundle';
+import type { DeploymentBundle, Route } from '@stayingupwind/core/bundle';
 
 import type { BuildContext } from './collect.ts';
 import { exists } from './fs.ts';
@@ -117,6 +117,39 @@ function withoutInternalLocale(route: Route): Route {
     .filter((pair) => !ADDED_LOCALE.test(pair));
   const settled = pairs.length === 0 ? target : `${target}?${pairs.join('&')}`;
   return { ...route, destination: [settled, ...hash].join('#') };
+}
+
+/** What ends the path of a destination: its query, or its fragment. */
+const PATH_END = /[#?]/u;
+
+/** Whether an application's pages are under their names alone, and a redirect takes a slash off. */
+function keepsNoSlash(config: BuildContext['config']): boolean {
+  return !config.trailingSlash && !config.skipTrailingSlashRedirect;
+}
+
+/**
+ * A rewrite with no slash at the end of a path of this origin it goes to. Next.js takes it off before
+ * it looks for what is there (`getItem`, `server/lib/router-utils/filesystem.ts`); the router here
+ * looks the path up as it is, and answered `/news/`, or `/news/:path*` written with one after it, 404.
+ * An application that keeps its pages behind the slash, or has no redirect take it off, has its
+ * pages' names with one as well.
+ */
+function withoutTrailingSlash(route: Route, config: BuildContext['config']): Route {
+  const { destination = '' } = route;
+  const end = destination.search(PATH_END);
+  const target = end === -1 ? destination : destination.slice(0, end);
+  const own = target.startsWith('/') && !target.startsWith('//');
+  if (
+    !own ||
+    target === '/' ||
+    !target.endsWith('/') ||
+    isRedirect(route) ||
+    !keepsNoSlash(config)
+  ) {
+    return route;
+  }
+  const settled = `${target.slice(0, -1)}${destination.slice(target.length)}`;
+  return { ...route, destination: settled };
 }
 
 function hasGroups(condition: Condition): boolean {
@@ -240,6 +273,34 @@ function hasOtherNames(rule: Pick<WrittenRule, 'has'>): boolean {
   return rule.has?.some((condition) => namedOtherwise(condition)) === true;
 }
 
+/** `table` with each of its patterns in a group matched with case, whatever flags it is run under. */
+function matchedWithCase(table: readonly Route[]): Route[] {
+  return table.map((route) => ({ ...route, sourceRegex: `(?-i:${route.sourceRegex})` }));
+}
+
+/**
+ * The rules of an application that has them matched with case (`experimental.caseSensitiveRoutes`),
+ * each in a group matched so whatever flags its reader compiles it under: the adapter is handed the
+ * patterns and not the flags `next start` runs them with, and `/Docs` was redirected by a rule for
+ * `/docs`. All but the rewrites ahead of the filesystem, which Next.js compiles without the setting
+ * (`buildCustomRoute`, `server/lib/router-utils/filesystem.ts`).
+ */
+export function rulesWithCase<T extends Pick<BuildContext['routing'], 'onMatch'> & Routing>(
+  routing: T,
+  config: { readonly experimental?: { readonly caseSensitiveRoutes?: boolean | undefined } },
+): T {
+  if (config.experimental?.caseSensitiveRoutes !== true) {
+    return routing;
+  }
+  return {
+    ...routing,
+    beforeMiddleware: matchedWithCase(routing.beforeMiddleware),
+    afterFiles: matchedWithCase(routing.afterFiles),
+    onMatch: matchedWithCase(routing.onMatch),
+    fallback: matchedWithCase(routing.fallback),
+  };
+}
+
 /** The routing tables of a build, each rule of `next.config` in them as `next start` reads it. */
 export async function rulesAsRead<T extends Routing>(
   routing: T,
@@ -261,7 +322,8 @@ export async function rulesAsRead<T extends Routing>(
           ? convertedAgain(route, rule, converters())
           : route;
       const reached = outsideNextPaths(named, ctx.config.basePath);
-      return withLocationEscaped(withoutInternalLocale(reached));
+      const settled = withoutTrailingSlash(withoutInternalLocale(reached), ctx.config);
+      return withLocationEscaped(settled);
     });
   };
   return {
@@ -271,4 +333,13 @@ export async function rulesAsRead<T extends Routing>(
     afterFiles: read('afterFiles'),
     fallback: read('fallback'),
   };
+}
+
+/**
+ * How the Functions of a build read a path: as Next.js's own router does
+ * (`DeploymentBundle.routesAsWritten`), which every Function this adapter writes carries. An export
+ * has none, and its files are found decoded, as any static host finds them.
+ */
+export function routesAsWritten(exported: boolean): Pick<DeploymentBundle, 'routesAsWritten'> {
+  return exported ? {} : { routesAsWritten: 1 };
 }

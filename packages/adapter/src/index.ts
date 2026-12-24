@@ -74,7 +74,7 @@ import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
-import { rulesAsRead } from './routing-rules.ts';
+import { routesAsWritten, rulesAsRead, rulesWithCase } from './routing-rules.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { securityNotice } from './security-notice.ts';
@@ -271,7 +271,7 @@ async function onBuildComplete(
   );
 
   const rules = await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx);
-  const routing = withOptionalSlashes(rules, ctx);
+  const routing = rulesWithCase(withOptionalSlashes(rules, ctx), ctx.config);
   // A Go-specific entry owns user condition checks, including the difference between an invalid
   // request and a matcher miss. The shared router can still skip unrelated paths.
   if (placement.candidates !== undefined) routing.middlewareMatchers = placement.candidates;
@@ -279,6 +279,7 @@ async function onBuildComplete(
     // One-pass, as the bundle says below: a host that knows nothing of that refuses the version.
     v: (hasGoProxy ? GO_PROXY_BUNDLE_VERSION : ONE_PASS_BUNDLE_VERSION) as number,
     routerReferences: 'one-pass' as const,
+    ...routesAsWritten(exported),
     resourceChanges: 1 as const,
     deploymentId: id,
     nextVersion: ctx.nextVersion,

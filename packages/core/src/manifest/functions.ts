@@ -2,7 +2,7 @@ import { PRIMARY_FUNCTION } from '../bundle/function-name.ts';
 import { pageOfPagesData } from '../bundle/pages-data.ts';
 import { isImageOptimizerPath } from '../images/optimizer-path.ts';
 import { middlewareApplies } from '../paas/middleware.ts';
-import { type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
+import { type CompiledRule, patternOf, routeFlagsOf } from '../request/compiled-patterns.ts';
 import { execWithin } from '../request/pattern-budget.ts';
 import {
   casedDynamicRouteFor,
@@ -68,7 +68,7 @@ export function functionFor(
   if (reserved !== undefined) {
     return method === 'GET' ? rewriteFunction(manifest, url, headers, reserved) : undefined;
   }
-  const dynamic = casedDynamicRouteFor(manifest.dynamicRoutes, url, headers);
+  const dynamic = casedDynamicRouteFor(manifest, url, headers);
   return dynamic === undefined ? undefined : (dynamic.function ?? PRIMARY_FUNCTION);
 }
 
@@ -109,7 +109,7 @@ function rewriteFunction(
   }
   if (
     manifest.middleware !== undefined &&
-    middlewareApplies(manifest.middleware.matchers, url, headers)
+    middlewareApplies(manifest.middleware.matchers, routeFlagsOf(manifest), url, headers)
   ) {
     return undefined;
   }

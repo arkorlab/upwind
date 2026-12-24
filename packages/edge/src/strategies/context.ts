@@ -1,4 +1,8 @@
-import type { AppRuntime, ProjectManifest } from '@stayingupwind/core/manifest';
+import {
+  type AppRuntime,
+  looksWithoutSlash,
+  type ProjectManifest,
+} from '@stayingupwind/core/manifest';
 import { type ForwardingContext, isAnonymousDocumentNavigation } from '@stayingupwind/core/request';
 import type { CspNonceMode, DeliveryPolicy } from '@stayingupwind/host/delivery';
 
@@ -64,6 +68,8 @@ export interface EdgeContext {
   readonly app: AppRuntime | undefined;
   /** The URL the client asked for, when a middleware rewrote the request being served. */
   readonly originalUrl: string | undefined;
+  /** A path the middleware rewrites to is looked for with no slash after it (`looksWithoutSlash`). */
+  readonly looksWithoutSlash?: boolean | undefined;
   readonly policy: DeliveryPolicy;
   /** The project handed CSP nonces to the edge, so every document gets one minted here. */
   readonly cspNonce: boolean;
@@ -151,6 +157,7 @@ export function edgeContextFor(
     forwarding,
     app: state.app,
     originalUrl: undefined,
+    looksWithoutSlash: looksWithoutSlash(manifest),
     policy: state.policy,
     cspNonce: state.cspNonce,
     cspNonceMode: state.cspNonceMode,

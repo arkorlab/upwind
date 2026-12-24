@@ -19,10 +19,23 @@ export interface Patterned {
 }
 
 /**
- * `''` as the dynamic routes are matched; `'i'` as Next.js's router matches the rules of
- * `next.config` (`sensitive: false`) and a middleware's matchers.
+ * `''` as Next.js's router matches the dynamic routes and a middleware's matchers; `'i'` as it
+ * matches the rules of `next.config` (`sensitive: false`).
  */
-type PatternFlags = '' | 'i';
+export type PatternFlags = '' | 'i';
+
+/**
+ * The flags a deployment's Functions match a dynamic route and a middleware's matcher under: none, as
+ * Next.js's own router does, for a build that says they do (`routesAsWritten`, of its bundle or its
+ * manifest). Those an earlier adapter built match without regard to case, and what reads such a
+ * deployment has to match as they do: it would take a request for another route than the one that
+ * answers it.
+ */
+export function routeFlagsOf(deployment: {
+  readonly routesAsWritten?: true | 1 | undefined;
+}): PatternFlags {
+  return deployment.routesAsWritten === undefined ? 'i' : '';
+}
 
 export interface CompiledRule<T extends Patterned> {
   readonly rule: T;

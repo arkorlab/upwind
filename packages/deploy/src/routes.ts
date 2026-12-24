@@ -23,6 +23,7 @@ import type {
 import {
   allowRecoveryScript,
   permitsAnyInlineScript,
+  routeFlagsOf,
   sandboxBlocksRecovery,
 } from '@stayingupwind/core/request';
 import { BuildTagBudget, bundleGeneratedAtMs, seedRouteFor } from '@stayingupwind/host/bundle';
@@ -68,17 +69,19 @@ function isTemplate(pathname: string): boolean {
  * its hints, which is the same answer as for the every-path matcher a build usually has.
  */
 function middlewareCovers(
-  matchers: readonly MiddlewareMatcher[],
+  context: Pick<ManifestContext, 'bundle' | 'matchers'>,
   pathname: string,
   patterns: BuildPatternMatcher,
 ): boolean {
+  const { bundle, matchers } = context;
   if (isTemplate(pathname)) {
     return matchers.length > 0;
   }
-  // The flags `middlewareApplies` runs them under at the edge: case-insensitive, as Next.js
-  // matches them, and without the unicode flag, as it compiled them. A route this read as
-  // uncovered and the edge reads as covered is a route with hints nothing there will use.
-  return matchers.some((matcher) => patterns.test(matcher.sourceRegex, 'i', pathname));
+  // The flags `middlewareApplies` runs them under at the edge, without the unicode flag, as Next.js
+  // compiled them. A route this read as uncovered and the edge reads as covered is a route with
+  // hints nothing there will use.
+  const flags = routeFlagsOf(bundle);
+  return matchers.some((matcher) => patterns.test(matcher.sourceRegex, flags, pathname));
 }
 
 /**
@@ -337,7 +340,7 @@ export function routeEntryOf(
   // The spelling a request asks for the page by, behind the slash where the application keeps its
   // pages there; a class shell under its template. The matchers are asked about that request.
   const pathname = routePathnameOf(bundle, prerender);
-  const named = middlewareCovers(context.matchers, pathname, context.patterns)
+  const named = middlewareCovers(context, pathname, context.patterns)
     ? []
     : (context.preloads[prerender.body.sha256] ?? []);
   // And what the route's own policies forbid or quieten goes out with it: a hint replayed as a

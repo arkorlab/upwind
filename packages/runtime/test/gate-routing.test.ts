@@ -86,7 +86,12 @@ function deployment(options: Deployment = {}): Store {
         groupId: 1,
       };
     }),
-    staticFiles: (options.files ?? []).map((pathname) => ({ pathname })),
+    staticFiles: (options.files ?? []).map((pathname) => {
+      return {
+        pathname,
+        blob: { contentType: 'text/plain' },
+      };
+    }),
   };
   return {
     manifest,
@@ -140,6 +145,14 @@ async function servedPage(store: Store, path: string): Promise<string | undefine
   return store.slashSpellings.get(unescaped) ?? unescaped;
 }
 
+/** A deployment with a page of its own at `/sticks & stones`, and a rewrite of `/alias`. */
+function rewrittenTo(destination: string): Store {
+  return deployment({
+    pages: ['/sticks & stones'],
+    afterFiles: [{ sourceRegex: '^/alias$', destination }],
+  });
+}
+
 describe('where the router lands a request a gate is asked of', () => {
   it.each([
     [LOG_CORRELATION_HEADER, POST],
@@ -188,21 +201,23 @@ describe('where the router lands a request a gate is asked of', () => {
     },
   );
 
-  it('matches a class without regard to case', async () => {
-    await expect(landing(deployment(), '/POSTS/abc')).resolves.toBe(POST);
+  it('matches a class with case, as Next.js does', async () => {
+    await expect(landing(deployment(), '/POSTS/abc')).resolves.toBe(ALL);
   });
 
   /**
    * The router lands it on the spelling the runtime hands it (`namesWithSpellings`), ahead of the
-   * catch-all that also matches it, and the page served is the one that spelling names.
+   * catch-all that also matches it, and the page served is the one that spelling names. A page is
+   * found by the path a URL writes its name as alone: written with an escape it has no need of, it
+   * is no page's, and the class behind takes it.
    */
-  it('lands a rewrite to a page of its own written escaped on that page', async () => {
-    const store = deployment({
-      afterFiles: [{ sourceRegex: '^/alias$', destination: '/private%2Farea' }],
-    });
+  it('lands a rewrite to a page of its own as a URL writes it on that page', async () => {
+    const written = rewrittenTo('/sticks%20&%20stones');
 
-    await expect(landing(store, '/alias')).resolves.toBe('/private%2Farea');
-    await expect(servedPage(store, '/alias')).resolves.toBe('/private/area');
+    await expect(landing(written, '/alias')).resolves.toBe('/sticks%20&%20stones');
+    await expect(servedPage(written, '/alias')).resolves.toBe('/sticks & stones');
+    await expect(landing(rewrittenTo('/private%2Farea'), '/alias')).resolves.toBe(ALL);
+    await expect(landing(rewrittenTo('/%70rivate'), '/alias')).resolves.toBe(ALL);
   });
 
   /**
@@ -240,7 +255,7 @@ describe('where the router lands a request a gate is asked of', () => {
    */
   it.each([
     ['behind a trailing slash', '/private/', '/private', true],
-    ['escaped', '/sticks%20%26%20stones', '/sticks & stones', false],
+    ['escaped', '/sticks%20&%20stones', '/sticks & stones', false],
   ])(
     'lands a dynamic route on a page it names spelled %s',
     async (_, destination, page, trailingSlash) => {
@@ -284,7 +299,8 @@ describe('where the router lands a request a gate is asked of', () => {
     ].flatMap((path) => pathnamesFor(store, new URL(path, 'https://app.test')));
     const beyond = handed.filter((name) => !named.has(name));
 
-    expect(beyond).toContain('/caf%c3%A9');
+    expect(beyond).toContain('/caf%C3%A9');
+    expect(beyond).not.toContain('/caf%c3%A9');
     expect(beyond.filter((name) => namesSpelledBy(name, named).length === 0)).toStrictEqual([]);
   });
 

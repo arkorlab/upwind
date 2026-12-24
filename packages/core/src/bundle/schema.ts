@@ -469,6 +469,15 @@ const bundleSchema = z.object({
    * bundle an earlier adapter wrote, whose Functions route with the router before.
    */
   routerReferences: routerReferencesSchema.optional(),
+  /**
+   * This deployment's Functions find a page of its own by the one path a URL writes its name as
+   * (`pagePathOf`), and match a dynamic route and a middleware's matcher with case: what Next.js's
+   * own router does. The edge finds and matches them alike for it (`ProjectManifest.routesAsWritten`).
+   * Absent from a bundle an earlier adapter wrote, whose Functions find a page decoded as well and
+   * match without regard to case: the edge has to read a path as they do, or it would judge a request
+   * for one page and be answered with another.
+   */
+  routesAsWritten: z.literal(1).optional(),
   buildId: z.string().min(1),
   /** The Next.js project directory relative to the repository root (`apps/site`, say). */
   projectDir: z.string(),

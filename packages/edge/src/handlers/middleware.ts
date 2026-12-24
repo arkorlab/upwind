@@ -12,12 +12,14 @@ import {
   MIDDLEWARE_ONLY_HEADER,
   middlewareApplies,
   type MiddlewareResult,
+  withoutRewriteSlash,
 } from '@stayingupwind/core/paas';
 import {
   dataRequestHeaders,
   EDGE_DEBUG_HEADER,
   sanitizePassthroughHeaders,
   keptByNobody,
+  routeFlagsOf,
   unsharedUnlessPublic,
   connectionRefusesSharing,
 } from '@stayingupwind/core/request';
@@ -282,12 +284,14 @@ export function middlewareMatches(
     return false;
   }
   const { matchers } = manifest.middleware;
+  const flags = routeFlagsOf(manifest);
   if (!rulesReadHeaders(matchers)) {
-    return middlewareApplies(matchers, url, headers);
+    return middlewareApplies(matchers, flags, url, headers);
   }
   const handed = handedHeaders(edge, headers);
   return middlewareApplies(
     matchers,
+    flags,
     url,
     isPagesDataRequestPath(manifest.pagesDataBasePath ?? '', url.pathname)
       ? dataRequestHeaders(handed)
@@ -503,9 +507,10 @@ async function runMiddlewareIn(
   // is the only way every one of them is covered, including the next one somebody adds. A copy,
   // because a `Request`'s own headers are immutable.
   const client = withoutHostCredentials(new Headers(request.headers), edge.host.credentials);
+  const asked = new URL(request.url);
   let result: MiddlewareResult;
   try {
-    result = readMiddlewareAnswer(response, new URL(request.url), client, forwarded.headers);
+    result = readMiddlewareAnswer(response, asked, client, forwarded.headers);
   } catch (error) {
     // An answer that says in the middleware's own headers what no request can be — a rewrite to no
     // URL at all, an override naming no header — is the middleware failing as surely as a throw:
@@ -516,7 +521,8 @@ async function runMiddlewareIn(
   if (result.kind !== 'responded') {
     releaseStream(response.body, 'middleware');
   }
-  return { ...decided(result, response), middlewareMs };
+  const settled = edge.looksWithoutSlash === true ? withoutRewriteSlash(result, asked) : result;
+  return { ...decided(settled, response), middlewareMs };
 }
 
 type ExternalRewrite = Extract<MiddlewareResult, { kind: 'external-rewrite' }>;

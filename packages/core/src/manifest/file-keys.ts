@@ -1,4 +1,4 @@
-import { encodedNameOf, isPageFile } from './built-names.ts';
+import { encodedNameOf, isPageFile, pagePathOf } from './built-names.ts';
 import {
   type ProjectManifest,
   REQUEST_FILE_KEYS_SCHEMA_VERSION,
@@ -10,6 +10,7 @@ import { spellsPrefixOf } from './spelled-prefix.ts';
 /** What of a manifest finds a file the build shipped (`staticFileKey`). */
 export type FileLookup = Pick<
   ProjectManifest,
+  | 'routesAsWritten'
   | 'staticFiles'
   | 'staticFileLocales'
   | 'staticFileAssetPrefix'
@@ -43,28 +44,31 @@ export function keyOf(
   const encoded = encodedNameOf(pathname, manifest.spelledPrefix?.basePath);
   return encoded !== undefined &&
     Object.hasOwn(record, encoded) &&
-    isFoundEscaped(encoded, record[encoded]) &&
+    isFile(encoded, record[encoded]) &&
     writesPrefixOf(pathname, encoded, prefix, manifest)
     ? encoded
     : undefined;
 }
 
 /**
- * Whether the entry under `key` is a file a path finds by escaping it: no page of the build, and no
- * rewrite's source, which only the paths its rule matches ask for (`/download%40latest`, never
- * `/download@latest`). The entry of a rewrite always says its status, 200 included
- * (`staticFilesWithoutHeadersOf`), and a file's says one only for an error document, a page.
+ * Whether the entry under `key` is a file Next.js finds by a path that escapes it otherwise than its
+ * name does: no page of the build, and no rewrite's source, which only the paths its rule matches
+ * ask for (`/download%40latest`, never `/download@latest`). The entry of a rewrite always says its
+ * status, 200 included (`staticFilesWithoutHeadersOf`), and a file's says one only for an error
+ * document, a page.
  */
-function isFoundEscaped(key: string, entry: StaticFileEntry | undefined): boolean {
+function isFile(key: string, entry: StaticFileEntry | undefined): boolean {
   return entry !== undefined && entry.status === undefined && !isPageFile(key, entry.contentType);
 }
 
 /**
  * The key a record of files holds a pathname under decoded whole, where the path writes what stands
- * in front of the file as written (`writesPrefixOf`).
+ * in front of the file as written (`writesPrefixOf`). A page the build wrote as a file, and what a
+ * rewrite is answered with, only by the one path a URL writes the name as (`pagePathOf`), where the
+ * deployment's Functions find a page so (`routesAsWritten`, as in `pageKeyOf`).
  */
 function decodedKeyOf(
-  record: Readonly<Record<string, unknown>>,
+  record: Readonly<Record<string, StaticFileEntry>>,
   pathname: string,
   prefix: SpelledPrefix | undefined,
   manifest: FileLookup,
@@ -78,7 +82,11 @@ function decodedKeyOf(
   } catch {
     return undefined;
   }
-  return Object.hasOwn(record, decoded) && writesPrefixOf(pathname, decoded, prefix, manifest)
+  return Object.hasOwn(record, decoded) &&
+    (manifest.routesAsWritten !== true ||
+      isFile(decoded, record[decoded]) ||
+      pagePathOf(decoded) === pathname) &&
+    writesPrefixOf(pathname, decoded, prefix, manifest)
     ? decoded
     : undefined;
 }

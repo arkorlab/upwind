@@ -126,6 +126,9 @@ function probeHeaders(url: URL): Headers {
   });
 }
 
+/** With case, as a matcher is read, and without, as most rules are. */
+const READINGS = ['', 'i'] as const;
+
 /**
  * Whether a `HEAD` of this URL would come back with the file's own digest, as far as the bundle says.
  *
@@ -137,12 +140,13 @@ function probeHeaders(url: URL): Headers {
  * weakest thing it can rest on.
  *
  * Used for the rules as well as the matchers, because the shape is the same one. The rules get the
- * decoded retry too, which the host would not give them; it can only make this answer more cautious, and
- * the alternative is a second reading of the same patterns kept in step with the host's by hand.
+ * decoded retry too, which the host would not give them, and each is read both ways (`READINGS`): that can
+ * only make this answer more cautious, and the alternative is a second reading of the same patterns kept
+ * in step with the host's by hand.
  */
 function showsTheDigest(could: readonly MiddlewareMatcher[], url: URL, headers: Headers): boolean {
   try {
-    return !middlewareApplies(could, url, headers);
+    return READINGS.every((flags) => !middlewareApplies(could, flags, url, headers));
   } catch {
     // A pattern this engine will not take. The schema refuses what is unsafe to run, and every ordinary
     // one compiles, so this is the last resort — read as applying, which loses a candidate rather than

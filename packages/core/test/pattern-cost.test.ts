@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { compiledRules, patternOf } from '../src/request/compiled-patterns.ts';
 import { anyConditionHolds } from '../src/request/conditions.ts';
 import {
   budgetPatterns,
@@ -73,6 +74,42 @@ describe('a repetition after a group of segments', () => {
     expect(costOf(String.raw`^(?:[^/]+\/)*[^/]+$`, 'u')?.degree).toBe(2);
     // The class takes the pair the group's repetitions end with, half of which it seems not to.
     expect(costOf(ASTRAL, 'u')?.degree).toBe(2);
+  });
+});
+
+/**
+ * An adapter wraps the rules of an application that has them matched with case in a group that is so
+ * whatever flags it is compiled under (`experimental.caseSensitiveRoutes`).
+ */
+describe('a pattern in a group matched with case', () => {
+  const SOURCE = String.raw`^\/docs(?:\/([^\/]+?))(?:\/)?$`;
+  const cased = `(?-i:${SOURCE})`;
+
+  it('is matched so without regard to the flags, and costs what the pattern does', () => {
+    const patterns = compiledRules([{ sourceRegex: cased }], 'i').map((rule) => patternOf(rule));
+
+    expect(patterns.map((pattern) => testWithin(pattern, '/docs/Intro'))).toStrictEqual([true]);
+    expect(patterns.map((pattern) => testWithin(pattern, '/Docs/Intro'))).toStrictEqual([false]);
+    expect(patterns.map((pattern) => execWithin(pattern, '/docs/Intro')?.[1])).toStrictEqual([
+      'Intro',
+    ]);
+    expect(costOf(cased, 'i')).toStrictEqual(costOf(SOURCE, 'i'));
+    // Within a pattern, it is a group like any other.
+    expect(costOf(`^/a${cased}$`, 'i')?.degree).toBe(1);
+  });
+
+  it('has the literal every match takes', () => {
+    expect(literalGate(cased, 'i', true)).toStrictEqual(literalGate(SOURCE, 'i', true));
+    expect(literalGate(cased, 'i', true)?.literal).toBe('/docs');
+  });
+
+  it('is a source a build may write, and a group of any other modifier none', () => {
+    expect(unsafeSourcePatternReason(cased)).toBeUndefined();
+    expect(unsafeRoutePatternReason(cased)).toBeUndefined();
+
+    for (const opening of ['(?i:', '(?s-i:', '(?-im:']) {
+      expect(unsafeRoutePatternReason(`${opening}${SOURCE})`)).toBeDefined();
+    }
   });
 });
 

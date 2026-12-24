@@ -121,7 +121,29 @@ function isPattern(source: string): boolean {
 }
 
 /**
- * A middleware's matchers as the router takes them: a rule's conditions, but for the patterns of
+ * A pattern matched with case, whatever flags the router compiles it under: it has one setting for
+ * every table (`caseSensitive`), where Next.js's own server matches the rules of `next.config`
+ * without regard to case, and a dynamic route and a middleware's matcher with it. Matched without, a
+ * request for `/API/report` was left out of `/((?!api).*)`, the Proxy it is meant to run in
+ * unasked, and then rendered by `/[...path]`.
+ */
+function withCase(sourceRegex: string): string {
+  return `(?-i:${sourceRegex})`;
+}
+
+/** The dynamic routes as the router takes them, each matched with case (`withCase`). */
+export function dynamicRoutes(routes: readonly Route[]): RoutingRoute[] {
+  return routingRoutes(routes).map((route) => {
+    return {
+      ...route,
+      sourceRegex: withCase(route.sourceRegex),
+    };
+  });
+}
+
+/**
+ * A middleware's matchers as the router takes them, each matched with case (`withCase`): a rule's
+ * conditions, but for the patterns of
  * what they ask to be missing, which are closed in a group (`wholeValueOnly`), for the middleware to
  * be passed over only by a value one of the alternatives covers. The edge judges them the same
  * (`matcherConditionsHold`).
@@ -129,9 +151,13 @@ function isPattern(source: string): boolean {
 export function matcherRoutes(matchers: readonly Route[]): RoutingRoute[] {
   return routingRoutes(matchers).map((route, index) => {
     const missing = matchers[index]?.missing;
-    return missing === undefined
-      ? route
-      : { ...route, missing: missing.map((condition) => routingHas(condition, missingPattern)) };
+    return {
+      ...route,
+      sourceRegex: withCase(route.sourceRegex),
+      ...(missing !== undefined && {
+        missing: missing.map((condition) => routingHas(condition, missingPattern)),
+      }),
+    };
   });
 }
 

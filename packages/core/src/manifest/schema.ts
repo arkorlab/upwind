@@ -544,11 +544,11 @@ const exactPathnamesSchema = z.record(z.string().startsWith('/'), z.literal(true
 const exactFunctionsSchema = z.record(z.string().startsWith('/'), splitFunctionNameSchema);
 /**
  * The pages of their own — routes that are no template — that a dynamic route's pattern also
- * matches, under each spelling the router finds one by. Next.js's filesystem check finds such a
- * page decoded whole, ahead of that route (`getItem`), where a member of the route is found by the
- * route itself; the pattern alone cannot tell the two apart. Read only for a pathname that escapes
- * a delimiter, where the readings differ (`pageKeyOf`): a page no dynamic route's pattern matches
- * is one of its own without being listed.
+ * matches, under each spelling the router finds one by. Next.js finds such a page by its name, ahead
+ * of that route (`getItem`), where a member of the route is found by the route itself; the pattern
+ * alone cannot tell the two apart. Read only for a pathname that escapes something, where the
+ * readings differ (`pageKeyOf`): a page no dynamic route's pattern matches is one of its own without
+ * being listed.
  *
  * Present, empty or not, on every manifest of a build whose routing the edge reproduces. A manifest
  * from before it was published has none, and its reader finds a page as spelled and then decoded
@@ -676,6 +676,17 @@ const projectFields = {
    * whose headers the edge fills the way that router did.
    */
   routerReferences: routerReferencesSchema.optional(),
+  /**
+   * Whether the deployment's Functions read a path as Next.js's own router does
+   * (`DeploymentBundle.routesAsWritten`): a page of its own found by the one path a URL writes its
+   * name as (`pagePathOf`), a dynamic route and a middleware's matcher matched with case. The edge
+   * then finds a page, its gate and its middleware so. Absent on a manifest of a deployment whose
+   * Functions find a page decoded whole and match without regard to case, which the edge reads the
+   * same way: read otherwise, the edge would judge a request by one page and hand it to a Function
+   * that answers with another. A reader that does not know the field drops it, and reads every path
+   * as it did — so no schema version turns on it.
+   */
+  routesAsWritten: z.literal(true).optional(),
   /**
    * The unconditional header rules of a build whose routing the edge does not reproduce (one with
    * `i18n`, and in a manifest from before the edge routed it, one with a `basePath`), which

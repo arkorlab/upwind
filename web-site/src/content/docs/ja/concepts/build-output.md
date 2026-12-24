@@ -55,6 +55,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `resourceChanges`    | `1`                 | Function が D1 の変更の検知と信頼済みのバックグラウンド再生成に対応                                                                                                                       |
 | `aiInference`        | `1`                 | ランタイムが推論専用の Workers AI バインディングを公開可能。AI を有効にしたデプロイを公開する前にホスト側で必ず確認                                                                       |
 | `routerReferences`   | `"one-pass"`        | Function がヘッダーの `$` 参照を展開する方法（`@next/routing` 16.4 以降）。エッジも同じ方法で展開するために使用                                                                           |
+| `routesAsWritten`    | `1`                 | Function がページを URL の表記どおりのパスだけで見つけ、ルートと matcher の大文字と小文字を区別。エッジも同じ方法で判定 :badge[次のリリース]{tone="next"}                                 |
 | `routeBodyPrivacy`   | `1` または `2`      | `1` はルートの本文に対するプライバシー上の配信禁止条件を記録。`2` は特定の対象に対する変換禁止条件も記録                                                                                  |
 | `staticPagesPrivacy` | `1`、`2` または `3` | Pages Router の出力が静的であることを示す根拠のうち、ランタイムが対応するもの                                                                                                             |
 | `buildId`            | string              | Next.js のビルド ID                                                                                                                                                                       |
