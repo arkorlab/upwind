@@ -1000,7 +1000,8 @@ waits up to 30 seconds for the requests in flight, still taking new ones, and an
 none is left and 503 when some are, with the tasks: a host asks it after each request to learn when
 the container is idle. A request with it is a function's: the URL must be http or https, without
 credentials or a fragment (400 otherwise), and `x-upwind-python-entry`, percent-decoded, must name
-an entry of the table (404 otherwise). Every `x-upwind-*` header
+an entry of the table (404 otherwise). An upload that `x-upwind-python-body` says is in chunks is
+taken out of them. Every `x-upwind-*` header
 is taken off before the function sees the request, and `host` is the URL's. SIGTERM and SIGINT
 stop the server taking requests (503), wait up to 30 seconds for those in flight, and stop it. Once
 none is left in flight, every ASGI lifespan is ended first, all at once, within 10 seconds (one
@@ -1039,14 +1040,31 @@ error, as does a function that fails before it writes anything or sets a header 
 could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all) or
 holds a character Latin-1 lacks, or
 a status whose code is not three digits or whose reason could end the status line (a line break or
-another control character but a tab).
+another control character but a tab). An exit is a failure as any other, wherever it is raised:
+`sys.exit()`, which `argparse` calls for arguments it cannot read, or a `KeyboardInterrupt`. It fails
+its own request, with its traceback on standard error, and the server goes on with every other: the
+event loop the ASGI applications share goes on too, past an exit in a task or a callback one of them
+left on it. An ASGI application whose lifespan exits as it starts answers 500, and starts afresh on
+the next request.
+
+A body that stops short of its length, or of its last chunk, is never handed to a function as a whole
+one. A read of it raises `ConnectionResetError` in a handler class and in a WSGI application, an ASGI
+one receives `http.disconnect`, and where the function has not answered, or has not handled the
+error, the client is answered 400 (408 where it stopped sending without closing). The answer of an
+ASGI application that took the disconnect for the end of the body is not sent.
+
+A function may answer without reading its request's body, or a part of it. The server then ends the
+response and reads on what the client still sends, before it closes the connection: a connection
+closed with data unread is reset, and the client could lose the answer to that. It stops once the
+client closes the connection, or sends nothing for 2 seconds, after 30 seconds, or after 100 MiB.
 
 For a handler class, a request with a known length streams straight through. On Workers, the
 runtime preserves that length with a `FixedLengthStream` when routing split the body for
 middleware. If the server receives a chunked request for a handler class, it reads the chunks
 before invoking the handler and supplies their decoded byte count as `Content-Length`, removing
 `Transfer-Encoding` and `Trailer`. It keeps up to 1 MiB in memory, spills larger bodies to a
-temporary file and answers 413 above 20 MiB. The server accepts 16 such uploads at once
+temporary file, and answers 413 above 20 MiB, and 400 to one cut short, without calling the handler.
+The server accepts 16 such uploads at once
 (503 when full) and gives each 60 seconds in total to arrive (408 on timeout). These limits
 apply only while receiving chunks for replay. WSGI and ASGI continue to read chunks as they
 arrive.

@@ -183,6 +183,8 @@ class handler(BaseHTTPRequestHandler):
 - **`handler`** は `BaseHTTPRequestHandler` のサブクラスです。**`app` と `application`** は WSGI または ASGI のアプリケーションです。ASGI アプリケーションへの WebSocket リクエストには対応していません。
 - **Python のデフォルトは 3.12** で、3.13 と 3.14 も選べます。最も近い `.python-version`、なければ `requires-python`、それもなければ `Pipfile.lock` で決まります。依存関係は、最も近いマニフェスト（`pyproject.toml`、`Pipfile.lock`、`Pipfile`、`requirements.txt` とその一般的な別名）のものを使います。どちらもすべての関数で一致している必要があります。
 - **`next.config` のヘッダー、リダイレクト、リライトとミドルウェア**は、ほかのルートと同じように関数にも適用されます。
+- **失敗または終了した関数**は、`sys.exit()` による終了も含めて 500 を返し、トレースバックをログに残します。ほかの関数は動き続けます。:badge[次のリリース]{tone="next"}
+- **途中で切れたアップロード**が完全なものとして扱われることはありません。読み取ると `ConnectionResetError` が発生し、ASGI アプリケーションは `http.disconnect` を受け取ります。:badge[次のリリース]{tone="next"}
 - **ビルドは次のものを拒否します。** 動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、同じパスに応答する 2 つの関数、Next.js アプリも応答するパスです。
 
 関数はコンテナーで動きます。ビルドは成功しますが、Containers を実行できるホストが必要です。
