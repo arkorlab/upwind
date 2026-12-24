@@ -132,7 +132,7 @@ function functionsContext(
     routes: [],
     shipped: EVERY,
     staticBlobs: [],
-    files: { app: [], middleware: [] },
+    files: { app: { files: [] }, middleware: { files: [] } },
     workflowSdk: false,
     previewData: false,
     ...layout,

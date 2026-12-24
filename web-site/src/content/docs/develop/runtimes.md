@@ -96,7 +96,8 @@ const config: NextConfig = {
 
 - **pnpm's links are followed.** A package pnpm keeps in its store and links into `node_modules` is held at `node_modules/<name>`, and its dependencies where TypeScript's upward walk finds them.
 - **Only what the trace lists is held.** Nothing is added that the trace did not name.
-- **Not handled, by decision:** npm installs keep packages under their own path (so a nested app's own `node_modules` is not reached from `/bundle`); npm aliases and links out of the repository; a held package that imports `typescript` itself; `/// <reference types>`, which resolves from the project's type roots; relative references out of a relocated package (`../shared/types.d.ts`). The [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) lists all fifteen cases.
+- **A package's `.d.mts` and `.d.cts` files are held only if something may read them.** :badge[Next release]{tone="next"} Next.js also lists them for routes that never open one, and for a Node.js route that imports a `.wasm` file, or one written in Rust, it lists those of every installed package. They are held when one of your patterns reaches them, or when your server code names a declaration file, such as `index.d.cts`. Version 0.8.0 holds them all, and an npm alias among them (`"zod-v3": "npm:zod@^3"`) fails the build.
+- **Not handled, by decision:** npm installs keep packages under their own path (so a nested app's own `node_modules` is not reached from `/bundle`); npm aliases installed with pnpm, and links out of the repository; a held package that imports `typescript` itself; `/// <reference types>`, which resolves from the project's type roots; relative references out of a relocated package (`../shared/types.d.ts`). The [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) lists all fifteen cases.
 
 ## The edge runtime
 

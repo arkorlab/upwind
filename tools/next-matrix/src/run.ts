@@ -29,6 +29,7 @@ import { twoslashHolds } from './twoslash.ts';
 import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
 import { webpackHolds } from './webpack.ts';
 import { websocketHolds } from './websocket.ts';
+import { workerApp } from './worker-function.ts';
 import { workflowRuns } from './workflow-run.ts';
 
 /**
@@ -139,6 +140,8 @@ interface Fixture extends FixtureCoverage {
 }
 
 const DATA_ROUTE = '/_next/data/';
+/** A type declaration of a package's, as a Function carries one for TypeScript to read. */
+const PACKAGE_DECLARATION = /^node_modules\/.+\.d\.[cm]?ts$/u;
 
 /** Every kind of output the Routers have between them, from one application. */
 function minimalHolds(bundle: DeploymentBundle): string[] {
@@ -160,6 +163,13 @@ function minimalHolds(bundle: DeploymentBundle): string[] {
   }
   if (bundle.prerenders.every((one) => !one.pathname.includes(DATA_ROUTE))) {
     problems.push('no `_next/data` prerender: `getStaticProps` should have made one');
+  }
+  // From 16.3, the trace of its Node.js route that imports a `.wasm` lists all of `node_modules`.
+  const unread = workerApp(bundle).modules.filter((one) => PACKAGE_DECLARATION.test(one.name));
+  if (unread.length > 0) {
+    problems.push(
+      `the app Function carries type declarations nothing reads: ${unread.map((one) => one.name).join(', ')}`,
+    );
   }
   return problems;
 }

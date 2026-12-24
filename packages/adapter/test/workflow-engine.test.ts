@@ -305,7 +305,7 @@ async function built(
   } as unknown as FunctionsContext;
   return buildWorkflowFunction(await workflowOf(ctx), context, {
     runtimeManifest: { routing: {} },
-    files: [],
+    files: { files: [] },
   });
 }
 

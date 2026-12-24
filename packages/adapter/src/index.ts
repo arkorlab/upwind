@@ -88,7 +88,7 @@ import {
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
-import { type TracedFile, tracedFiles } from './traced-files.ts';
+import { type FilesRead, filesReadBy } from './stray-declarations.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
@@ -137,9 +137,9 @@ function filesRead(
     readonly exported: boolean;
   },
 ): {
-  readonly app: readonly TracedFile[];
-  readonly middleware: readonly TracedFile[];
-  readonly workflow: readonly TracedFile[];
+  readonly app: FilesRead;
+  readonly middleware: FilesRead;
+  readonly workflow: FilesRead;
 } {
   const own = build.middleware === undefined ? [] : [build.middleware];
   const hook = [{ assets: build.hookAssets }];
@@ -147,18 +147,10 @@ function filesRead(
   const { appPages, appRoutes, pages, pagesApi } = outputs;
   return {
     app: build.exported
-      ? []
-      : tracedFiles(
-          [...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook],
-          ctx.projectDir,
-          ctx.distDir,
-          ctx.repoRoot,
-        ),
-    middleware: tracedFiles([...own, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
-    workflow:
-      flow === undefined
-        ? []
-        : tracedFiles([flow, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
+      ? { files: [] }
+      : filesReadBy([...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook], ctx),
+    middleware: filesReadBy([...own, ...hook], ctx),
+    workflow: flow === undefined ? { files: [] } : filesReadBy([flow, ...hook], ctx),
   };
 }
 

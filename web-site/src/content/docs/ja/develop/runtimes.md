@@ -96,7 +96,8 @@ const config: NextConfig = {
 
 - **pnpm のリンクをたどります。** pnpm がストアに保存し `node_modules` にリンクするパッケージは `node_modules/<name>` に置きます。その依存関係は TypeScript が親ディレクトリーをたどって見つけられる位置に置きます。
 - **トレースに記載されたものだけを保持します。** トレースにないファイルは追加されません。
-- **仕様上の対象外。** npm でインストールしたパッケージは元のパスに残るため、入れ子のアプリ独自の `node_modules` には `/bundle` から到達できません。npm のエイリアス、リポジトリー外へのリンク、`typescript` 自体をインポートする同梱パッケージ、プロジェクトの型ルートから解決する `/// <reference types>`、再配置したパッケージの外へ向かう相対参照（`../shared/types.d.ts`）も対象外です。[アダプターの README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) に全 15 ケースを記載しています。
+- **パッケージの `.d.mts` と `.d.cts` は、読まれる可能性があるものだけを保持します。** :badge[次のリリース]{tone="next"} Next.js はこれらを、開くことのないルートのトレースにも記載します。`.wasm` をインポートする Node.js ルートや Rust で書いたルートでは、インストール済みの全パッケージの分が記載されます。保持するのは、指定したパターンが対象とするものと、サーバーコードが `index.d.cts` のような型宣言のファイル名を含む場合です。0.8.0 ではすべて保持し、その中に npm のエイリアス（`"zod-v3": "npm:zod@^3"`）があるとビルドが失敗します。
+- **仕様上の対象外。** npm でインストールしたパッケージは元のパスに残るため、入れ子のアプリ独自の `node_modules` には `/bundle` から到達できません。pnpm でインストールした npm のエイリアス、リポジトリー外へのリンク、`typescript` 自体をインポートする同梱パッケージ、プロジェクトの型ルートから解決する `/// <reference types>`、再配置したパッケージの外へ向かう相対参照（`../shared/types.d.ts`）も対象外です。[アダプターの README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) に全 15 ケースを記載しています。
 
 ## エッジランタイム
 

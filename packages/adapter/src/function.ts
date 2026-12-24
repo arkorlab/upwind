@@ -59,6 +59,7 @@ import {
   type SourceMapsOption,
   sourcemapOutput,
 } from './source-maps.ts';
+import { carriedFiles, type FilesRead } from './stray-declarations.ts';
 import type { TracedFile } from './traced-files.ts';
 import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource, wasmModuleName } from './wasm.ts';
 
@@ -102,7 +103,7 @@ export interface EntryModule {
  */
 export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
-export interface BuildFunctionInput {
+export interface BuildFunctionInput extends FilesRead {
   readonly goRoutes?: boolean | undefined;
   readonly pythonRoutes?: boolean | undefined;
   readonly rustStatusFiles?: RustStatusFiles | undefined;
@@ -138,8 +139,6 @@ export interface BuildFunctionInput {
   readonly requireBundleBlobReader?: boolean | undefined;
   /** Blobs to ship inside the Function (prerendered bodies and postponed states). */
   readonly blobs: readonly { sha256: string; bytes: Uint8Array }[];
-  /** The files the entries read through `node:fs`, at their paths in the project (`traced-files.ts`). */
-  readonly files: readonly TracedFile[];
   readonly blobStore: BlobStore;
   /**
    * Carry a map from this Function's bundle back to the sources it was built from; `'project'`, to
@@ -427,7 +426,7 @@ async function linkedSource(linked: LinkedExternals): Promise<string> {
 async function addFunctionData(
   input: BuildFunctionInput,
   modules: FunctionModule[],
-  applied: readonly AppliedPatch[],
+  carried: { readonly applied: readonly AppliedPatch[]; readonly files: readonly TracedFile[] },
 ): Promise<void> {
   const name = nameOf(input);
   for (const manifest of input.manifests) {
@@ -464,7 +463,7 @@ async function addFunctionData(
   }
   // `next/og`'s fallback font, when the bundle carries the library that reads it. Only then: it
   // is 126 KiB an application that renders no image never has to carry.
-  const font = await ogFallbackFont(applied);
+  const font = await ogFallbackFont(carried.applied);
   if (font !== undefined) {
     modules.push({
       name: OG_FONT_MODULE,
@@ -474,8 +473,8 @@ async function addFunctionData(
   }
   // A file the application reads is found at its path in the project, which no module of the
   // Function's own may hold as well (`auditTracedFiles`).
-  auditTracedFiles(name, modules, input.files);
-  for (const file of input.files) {
+  auditTracedFiles(name, modules, carried.files);
+  for (const file of carried.files) {
     modules.push({
       name: file.name,
       type: 'data',
@@ -552,7 +551,15 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     },
     ...(await linkedModules(input.blobStore, linked)),
   ];
-  await addFunctionData(input, modules, app.trace.patches);
+  const sources = {
+    app: await readFile(appFile, 'utf8'),
+    ...(edge !== undefined && { edge: await readFile(edge.outFile, 'utf8') }),
+    ...(linked !== undefined && { linked: await linkedSource(linked) }),
+  };
+  await addFunctionData(input, modules, {
+    applied: app.trace.patches,
+    files: carriedFiles(input, Object.values(sources)),
+  });
   const { distDir } = input.patch;
   const size = await functionSize(input.outDir, modules);
   const dependencies: FunctionDependencies = {
@@ -565,11 +572,6 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     }),
   };
   auditWasmLoader(name, input.patch, app.trace.patches);
-  const sources = {
-    app: await readFile(appFile, 'utf8'),
-    ...(edge !== undefined && { edge: await readFile(edge.outFile, 'utf8') }),
-    ...(linked !== undefined && { linked: await linkedSource(linked) }),
-  };
   if (app.native.length > 0) {
     auditNativePlacement(name, sources, dependencies, outputNameOf(input.projectDir, distDir));
     if (input.kind !== 'app')

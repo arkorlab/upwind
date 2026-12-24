@@ -674,6 +674,15 @@ them in its in-memory file system under `/bundle`, the project's directory, wher
 and does not travel this way. Only the declarations a trace lists do, with the `package.json` of a
 package held under a link.
 
+Not all of those are read. Next.js leaves a `.d.ts` out of a trace unless the project includes it, and
+forgets `.d.mts` and `.d.cts`; and from 16.3, where Turbopack's WebAssembly loader became a module of
+its own, the trace of a Node.js route that imports a `.wasm`, or of a Rust route, lists every file of
+`node_modules`. So a package's `.d.mts` or `.d.cts` goes up only where a pattern of
+`outputFileTracingIncludes` may have named it, or where the Function's code says the name of a
+declaration file, as a route that opens one and TypeScript itself do
+(`src/stray-declarations.ts`). Otherwise the Function of an application with six dependencies
+carried 1,944 of them, among 1,979 modules.
+
 The Function's file system has no links. pnpm keeps each package in its store and links it into
 `node_modules`, so a declaration goes up under the name TypeScript finds its package by from
 `/bundle`:
@@ -704,9 +713,10 @@ What this does not do, by decision. Each case is left as described; a review tha
 them again is answered by this list.
 
 1. **npm installs.** A package an npm install keeps in a real directory travels under its own path,
-   so a nested npm app's own `node_modules` is not reached from `/bundle`.
-2. **Aliases and links out of the repository** are never held. A `virtualStoreDir` outside the
-   repository is such a case.
+   an alias (`"zod-v3": "npm:zod@^3"`) among them, so a nested npm app's own `node_modules` is not
+   reached from `/bundle`.
+2. **A linked alias, and a link out of the repository,** are never held. A `virtualStoreDir` outside
+   the repository is such a case.
 3. **TypeScript as a dependency.** A held package that imports `typescript` does not find it.
    `lib/typescript.d.ts` is in the library directory `@typescript/vfs` requires to be the only one,
    and a second mount of it is refused.

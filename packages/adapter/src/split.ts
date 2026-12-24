@@ -23,7 +23,7 @@ import {
 } from './plan.ts';
 import type { ProjectConfig, ProjectSplit } from './project-config.ts';
 import { codeModules } from './source-maps.ts';
-import { tracedFiles } from './traced-files.ts';
+import { type Build, filesReadBy } from './stray-declarations.ts';
 
 /**
  * Splitting an application's routes across app Functions: when to, on what budgets, and what each
@@ -188,7 +188,7 @@ export interface BasePart {
 }
 
 /** What the planner is handed, beyond the routes and the budgets. */
-export interface SplitInput {
+export interface SplitInput extends Build {
   readonly routes: readonly RouteCode[];
   readonly shipped: readonly ShippedBlob[];
   /**
@@ -204,9 +204,6 @@ export interface SplitInput {
   readonly every: ReadonlySet<string>;
   /** What every Function carries besides its routes. */
   readonly base: readonly BasePart[];
-  readonly projectDir: string;
-  readonly repoRoot?: string | undefined;
-  readonly distDir: string;
   readonly budget: PlanBudget;
   readonly reservedFunctions?: number | undefined;
 }
@@ -395,13 +392,8 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
     pieces.push(name);
     weights.items.set(name, { bytes: await sizeOf(file), code: true });
   }
-  const read = tracedFiles(
-    [{ assets: route.assets }],
-    input.projectDir,
-    input.distDir,
-    input.repoRoot,
-  );
-  for (const file of read) {
+  const read = filesReadBy([{ assets: route.assets }], input);
+  for (const file of read.files) {
     const name = `f:${file.name}`;
     pieces.push(name);
     weights.items.set(name, { bytes: await sizeOf(file.filePath), code: false });

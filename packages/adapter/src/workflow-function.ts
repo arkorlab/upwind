@@ -10,7 +10,7 @@ import {
   workflowQuickjsWasmPatch,
 } from './patches/workflow-quickjs.ts';
 import { carriesMaps } from './source-maps.ts';
-import type { TracedFile } from './traced-files.ts';
+import type { FilesRead } from './stray-declarations.ts';
 import { collectWasm } from './wasm.ts';
 import {
   carryEngine,
@@ -113,7 +113,7 @@ export interface WorkflowFunctionInput {
     readonly routing: Readonly<Record<string, unknown>>;
   };
   /** What the flow route and the instrumentation hook read through `node:fs` (`filesRead`). */
-  readonly files: readonly TracedFile[];
+  readonly files: FilesRead;
 }
 
 /**
@@ -219,7 +219,7 @@ export async function buildWorkflowFunction(
       keptMaps: context.keptMaps,
     }),
     blobs: [],
-    files: input.files,
+    ...input.files,
     blobStore: context.blobs,
     workflowSdk: true,
     // The flow route is the World's to call, with what its queue delivers: no visitor's cookie, and
