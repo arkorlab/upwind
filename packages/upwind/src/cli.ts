@@ -19,6 +19,7 @@ import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
 import { unsupportedNode } from './node-version.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
+import { stopWithRunner } from './runner.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
 /**
@@ -500,6 +501,9 @@ const RUN: ReadonlyMap<string, (rest: readonly string[]) => Promise<void>> = new
 
 const COMMANDS: ReadonlySet<string> = new Set([...RUN.keys(), 'dev']);
 
+/** What runs until it is stopped, and `try`, which leaves nothing once it is. */
+const SERVING: ReadonlySet<string> = new Set(['dev', 'preview', 'start', 'try']);
+
 /** The command a run is reported as: a word of this CLI's own, never what was typed instead. */
 function reportedCommand(command: string | undefined): string {
   if (command === undefined || HELP_FLAGS.has(command)) {
@@ -573,6 +577,9 @@ async function main(): Promise<void> {
   if (VERSION_FLAGS.has(command)) {
     await answer('version');
     return;
+  }
+  if (SERVING.has(command)) {
+    stopWithRunner();
   }
   const runCommand = RUN.get(command);
   if (runCommand !== undefined) {
