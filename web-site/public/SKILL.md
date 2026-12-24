@@ -27,7 +27,7 @@ Run `node -v` first. In the directory of the app, the one whose `package.json` l
 ```sh
 app="$PWD"
 (
-  cd "$(mktemp -d)" || exit 1
+  empty="$(mktemp -d)" && cd "$empty" || exit 1
   npx --yes upwind@latest migrate "$app" --dry-run --json
 )
 ```
@@ -40,7 +40,7 @@ On an older Node.js the CLI can stop with a bare `SyntaxError`. This line in pla
 npx --yes -p node@24 -p upwind@latest upwind migrate "$app" --dry-run --json
 ```
 
-On such a machine, use the same form for `migrate` in step 3, and put `npx --yes -p node@24 --` before every other command of that step, the install included.
+On such a machine, `migrate` in step 3 is `npx --yes -p node@24 -p upwind@latest upwind migrate --apply --json`. Put `npx --yes -p node@24 --` before every other command of that step, the install included.
 
 The diagnosis edits nothing in the project, installs nothing into it, runs none of its code and signs in nowhere. npx downloads the CLI to its own cache, and the CLI sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.
 
@@ -88,7 +88,7 @@ It prints the copy's path at the end. If it does not, stop there: do not go on i
 
 ## 3. Build it and check it, in the copy
 
-1. `npx --yes upwind@latest migrate --apply --json`. Then do the `manual` steps that the install or the build needs, if any.
+1. In the copy, `npx --yes upwind@latest migrate --apply --json`, with no path: `$app` is the user's own project, and `--apply` would edit it. Then do the `manual` steps that the install or the build needs, if any.
 2. Read the scripts this trial runs: `build`, and those the package manager runs by itself (`preinstall`, `install`, `postinstall`, `prepare`, `prebuild`, `postbuild`). Take out of the copy's `package.json` any step that writes outside the copy, such as a database migration or a release upload. Then install with the project's own package manager, as `next` in the JSON spells it. The lockfile changes, in the copy only.
 3. Build with the project's own `build` script, through its package manager (`npm run build`), so that what the script does before and after Next.js happens too. `migrate` turned a plain `next build` in it into `upwind build`. It leaves a script that does more, or that passes a flag `upwind build` does not take, to you: put `upwind build` where `next build` was, or keep `next build` with its flags, such as `--webpack`, and see that `adapterPath` in the copy's `next.config` names Upwind: `migrate` leaves it out of a Vercel project, and without it that build writes nothing for Upwind to serve. Without a `build` script, run the `upwind build` command from `next`.
 4. Run `upwind preview --check --json`, through the package manager as `next` spells it. It serves the build in the local Workers runtime and asks its routes, files and Functions. Exit code 0 means none failed; still read `failures` and `notJudged`, which lists what it did not judge.
