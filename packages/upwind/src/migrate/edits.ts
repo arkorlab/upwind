@@ -358,18 +358,33 @@ function exportedObject(program: Program): AstNode | undefined {
   return isAstNode(object) && object.type === 'ObjectExpression' ? object : undefined;
 }
 
+/** How a text ends its lines: as its first one does. */
+function lineEndOf(text: string): '\n' | '\r\n' {
+  return /\r?\n/u.exec(text)?.[0] === '\r\n' ? '\r\n' : '\n';
+}
+
 /**
- * Where a line goes into the object: at the end of the line its `{` opens, where nothing follows the
- * brace on that line. Nothing for an object written on one line, which a line added to would leave
- * oddly shaped.
+ * The text with `line` first in the object: on a line of its own after the one its `{` opens, where
+ * nothing follows the brace there, or between the braces of an empty one. Nothing for an object with
+ * its settings on that same line, which a line added to would leave oddly shaped.
  */
-function insertionAt(text: string, object: AstNode): number | undefined {
-  const start = object['start'];
-  if (typeof start !== 'number' || text[start] !== '{') {
+function withLineIn(text: string, object: AstNode, line: string): string | undefined {
+  const { start, end } = object;
+  if (typeof start !== 'number' || typeof end !== 'number' || text[start] !== '{') {
     return undefined;
   }
-  const lineEnd = text.indexOf('\n', start);
-  return lineEnd !== -1 && text.slice(start + 1, lineEnd).trim() === '' ? lineEnd : undefined;
+  const eol = lineEndOf(text);
+  const inside = text.slice(start + 1, end - 1);
+  if (inside.trim() === '') {
+    return `${text.slice(0, start)}{${eol}  ${line}${eol}}${text.slice(end)}`;
+  }
+  const opening = /^[\t ]*\r?\n/u.exec(inside)?.[0];
+  if (opening === undefined) {
+    return undefined;
+  }
+  const at = start + 1 + opening.length;
+  const indent = /^[\t ]+/u.exec(text.slice(at))?.[0] ?? '  ';
+  return `${text.slice(0, at)}${indent}${line}${eol}${text.slice(at)}`;
 }
 
 /**
@@ -387,10 +402,13 @@ function spreadsAnother(object: AstNode): boolean {
 /** `next.config`: the adapter named, where the config's object can be found and Vercel does not build it. */
 function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undefined {
   const read: ReadFile | undefined = facts.nextConfig;
+  // Vercel sets VERCEL on every build of its own, which an adapter named there would take over. A
+  // project deployed to it may say so nowhere in its files.
   const line = (module: boolean): string => {
-    return module
-      ? `adapterPath: createRequire(import.meta.url).resolve('${ADAPTER}'),`
-      : `adapterPath: require.resolve('${ADAPTER}'),`;
+    const resolved = module
+      ? `createRequire(import.meta.url).resolve('${ADAPTER}')`
+      : `require.resolve('${ADAPTER}')`;
+    return `...(process.env.VERCEL ? {} : { adapterPath: ${resolved} }),`;
   };
   if (read === undefined) {
     manual.push(
@@ -416,10 +434,10 @@ function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undef
   const module = kind !== 'cjs';
   const program = parsedConfig(read.file, read.text, kind);
   const object = program === undefined ? undefined : exportedObject(program);
-  const end = object === undefined ? undefined : insertionAt(read.text, object);
+  const edited = object === undefined ? undefined : withLineIn(read.text, object, line(module));
   const reach = program !== undefined && module ? createRequireIn(program, read.text) : 'imported';
   const withImport = module ? ", with `import { createRequire } from 'node:module';`" : '';
-  if (object === undefined || end === undefined || reach === 'unclear' || kind === 'unclear') {
+  if (object === undefined || edited === undefined || reach === 'unclear' || kind === 'unclear') {
     manual.push(
       `${read.file} has no one object this can add to safely: add \`${line(module)}\` to the config it exports${withImport}`,
     );
@@ -431,16 +449,19 @@ function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undef
     );
     return undefined;
   }
-  const indent = /\n([\t ]+)\S/u.exec(read.text.slice(end))?.[1] ?? '  ';
-  let after = `${read.text.slice(0, end)}\n${indent}${line(module)}${read.text.slice(end)}`;
-  if (reach === 'add') {
-    after = `import { createRequire } from 'node:module';\n${after.startsWith('import') ? '' : '\n'}${after}`;
-  }
+  const eol = lineEndOf(read.text);
+  const apart = edited.startsWith('import') ? '' : eol;
+  const after =
+    reach === 'add'
+      ? `import { createRequire } from 'node:module';${eol}${apart}${edited}`
+      : edited;
   return {
     file: read.file,
     before: read.text,
     after,
-    what: [`adapterPath names ${ADAPTER}, so a plain \`next build\` writes the same bundle`],
+    what: [
+      `adapterPath names ${ADAPTER}, so a plain \`next build\` writes the same bundle — but on Vercel, whose builds stay its own`,
+    ],
   };
 }
 
@@ -458,16 +479,17 @@ function gitignoreEdit(facts: ProjectFacts): FileEdit | undefined {
   if (missing.length === 0) {
     return undefined;
   }
-  const added = missing.map(({ entry, comment }) => `${comment}\n${entry}`).join('\n');
+  const eol = lineEndOf(text);
+  const added = missing.map(({ entry, comment }) => `${comment}${eol}${entry}`).join(eol);
   // A blank line between what was there and what is added; a newline first where it had none.
   let lead = '';
   if (text !== '') {
-    lead = text.endsWith('\n') ? '\n' : '\n\n';
+    lead = text.endsWith('\n') ? eol : `${eol}${eol}`;
   }
   return {
     file: '.gitignore',
     before: facts.gitignore?.text,
-    after: `${text}${lead}${added}\n`,
+    after: `${text}${lead}${added}${eol}`,
     what: missing.map(({ entry }) => `${entry} ignored`),
   };
 }

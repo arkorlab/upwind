@@ -95,7 +95,9 @@ Each command records `command started` and `command completed`. The latter adds:
     many paths `--check` asked, how many failed and how many it skipped, and how many of
     `deploy.checks` there were and failed.
   - `inspect`: the number of `--env-file`s.
-  - `migrate` and `init`: whether `--dry-run` or `--apply` was given.
+  - `migrate` and `init`: whether `--dry-run` or `--apply` was given; where it stopped before a plan,
+    which of its own fixed reasons it gave (`not-an-app`, `next-unsupported`, `next-unknown`,
+    `node-pin-unsupported`, `wrangler-unreadable`), never the versions or files they were about.
   - `deploy`: which of its options were given, with the number for `--keep`; whether it had
     credentials; whether the project has an Upwind configuration file; whether `workers.dev`,
     Cloudflare Images, logs and a CSP nonce (and in which mode) are on; how many deployments it

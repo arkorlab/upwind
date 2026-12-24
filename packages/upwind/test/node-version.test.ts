@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import manifest from '../package.json' with { type: 'json' };
-import { MIN_NODE } from '../src/migrate/project.ts';
+import { MIN_NODE } from '../src/migrate/versions.ts';
 import { minimumOf, unsupportedNode } from '../src/node-version.ts';
 
 /** The versions a process on this Node.js says, `process.versions` as upwind reads it. */

@@ -83,6 +83,21 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 `--dry-run` も `--apply` も指定しない場合、ターミナルでは `[y/N]` で確認し、それ以外の環境では何も書き込みません。Next.js や Node.js が対応していないバージョンの場合、Next.js を持たないワークスペースのルートで実行した場合、読み取れない Wrangler ファイル（シンボリックリンクになっているものを含む）がある場合、書き込む前にファイルが変更された場合は、何も変更せずに `1` で終了します。読み取るのはプロジェクト内の通常のファイルだけで、シンボリックリンクはたどりません。そのため、チェックアウトに含まれるリンクを通じて、マシン上の別の場所にあるファイルが表示内容に入り込むことはありません。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#let-upwind-migrate-do-it)を参照してください。
 
+:badge[次のリリース]{tone="next"} JSON のレポートには次に何をするかも含まれるので、スクリプトやコーディングエージェントが表示文を解釈する必要はありません。
+
+- `next` は、次に実行するコマンドを順番に並べた配列です。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
+- `deployPlan` には、最初のデプロイの前に実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
+- `manual` は自分で行う手順、`changes` は各ファイルとその差分です。`applied` は書き込みを行ったかどうかを示します。
+- `blockers` は停止した場合だけ含まれ、すべての理由をまとめて示します。それぞれに `code`、`message`、`needsDecision` があり、アプリの所有者が決める必要がある場合、`needsDecision` は `true` です。`found`、`supported`、`apps`、`next` は該当する場合だけ付きます。
+
+| `code`                 | 停止した理由                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `not-an-app`           | ディレクトリーに Next.js の宣言がない。下の階層にあるアプリは `apps` に入る   |
+| `next-unsupported`     | Upwind がビルドできない Next.js のバージョン。アップグレードは行わない        |
+| `next-unknown`         | インストールするまで Next.js のバージョンを判断できない                       |
+| `node-pin-unsupported` | `.nvmrc` や `engines.node` などで、Upwind には古すぎる Node.js を指定している |
+| `wrangler-unreadable`  | Wrangler ファイルを読み取れない                                               |
+
 ## `upwind dev`
 
 Upwind のフロントドアとプロジェクトの Next.js 開発サーバーを 1 つのポートで動かします。`/__upwind` は Upwind 自身が処理し、このプレフィックスへのリクエストは Next.js に届きません。その他はすべて Next.js に渡され、Turbopack、Fast Refresh、エラーオーバーレイもそのまま使えます。仕組みは[開発サーバー](/docs/develop/dev-server)で説明しています。

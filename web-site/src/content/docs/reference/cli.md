@@ -83,6 +83,21 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
+:badge[Next release]{tone="next"} The JSON report says what follows, so that a script or a coding agent does not have to read the text:
+
+- `next` is an array of commands to run, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
+- `deployPlan` has the `command` to run before a first deploy and a `note` on what it reads. It is not part of `next`.
+- `manual` lists the steps left to you, and `changes` each file with its diff. `applied` says whether anything was written.
+- `blockers` is there only when it stopped, with every reason at once. Each has a `code`, a `message` and `needsDecision`, which is `true` where the app's owner has to choose. `found`, `supported`, `apps` and `next` are there where they apply.
+
+| `code`                 | It stopped because                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `not-an-app`           | The directory declares no Next.js. `apps` lists the apps below it.                            |
+| `next-unsupported`     | The Next.js version is one Upwind does not build. It upgrades nothing.                        |
+| `next-unknown`         | The version cannot be told before an install.                                                 |
+| `node-pin-unsupported` | The project asks for a Node.js too old for Upwind, in `.nvmrc` or `engines.node` for example. |
+| `wrangler-unreadable`  | The Wrangler file cannot be read.                                                             |
+
 ## `upwind dev`
 
 Runs the project's own Next.js development server behind Upwind's front door, on one port. Upwind answers `/__upwind` itself; no request for that prefix ever reaches Next.js. Everything else goes to Next.js, with Turbopack, Fast Refresh and the error overlay unchanged. The [dev server](/docs/develop/dev-server) page explains the model.
