@@ -6,7 +6,7 @@ import {
 } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
 import type { ProjectNames } from './names.ts';
-import { AGENT_PATHS } from './workers/protocol.ts';
+import { AGENT_CALL_HEADER, AGENT_FAILED_HEADER, AGENT_PATHS } from './workers/protocol.ts';
 
 const CLIENT_ERROR = 400;
 const SERVER_ERROR = 500;
@@ -20,6 +20,11 @@ const SERVER_ERROR = 500;
  * A write with an unknown outcome also keeps the lock: a rejected promise does not prove the
  * server stopped writing. The guarded account client and agent fetch record these even where a
  * caller catches the failure (such as agent cleanup), and refuse subsequent writes and retries.
+ *
+ * A 500 to an agent write is not such an outcome. Cloudflare answers one where the agent just
+ * uploaded is not there yet, and that write reached nothing. The agent answers one itself, marked,
+ * after what it is bound to failed it: the same write made again finds what the first may have left,
+ * and settles it by being taken. One no attempt of its call settled keeps the lock like any other.
  *
  * There is no timeout or takeover. A lost create answer or a stopped process leaves the bucket for
  * an operator to remove, after every command using it has stopped. A read of its presence cannot
@@ -47,6 +52,14 @@ export interface LockedProject {
   readonly scope: AccountScope;
   /** The agent's requests, observed even when its caller catches a failed write. */
   readonly fetch: typeof fetch;
+}
+
+/** The writes whose outcome nothing says. */
+interface Unsettled {
+  /** Those that may still be running: no write is made after one. */
+  readonly uncertain: Set<string>;
+  /** Those the agent failed at, by the call each is an attempt of, until an attempt is taken. */
+  readonly failed: Map<string, string>;
 }
 
 function writes(method: string): boolean {
@@ -81,7 +94,7 @@ function writeOptions(
 function guardedProject(
   scope: AccountScope,
   send: typeof fetch,
-  uncertain: Set<string>,
+  { uncertain, failed }: Unsettled,
 ): LockedProject {
   const refuseAfterUncertainty = (): void => {
     if (uncertain.size > 0) {
@@ -120,22 +133,29 @@ function guardedProject(
     const write =
       writes(request.method) &&
       !(request.method === 'POST' && url.pathname === AGENT_PATHS.missing);
-    if (write) {
-      refuseAfterUncertainty();
+    if (!write) {
+      return send(request);
     }
+    refuseAfterUncertainty();
+    const operation = `${request.method} ${url.host}${url.pathname}`;
+    const call = request.headers.get(AGENT_CALL_HEADER) ?? operation;
     let response: Response;
     try {
       response = await send(request);
     } catch (error) {
-      if (!write) {
-        throw error;
-      }
-      const operation = `${request.method} ${url.host}${url.pathname}`;
       uncertain.add(operation);
       throw new ProjectWriteUncertainError(`${operation} has an unknown outcome`, { cause: error });
     }
-    if (write && response.status >= SERVER_ERROR) {
-      const operation = `${request.method} ${url.host}${url.pathname}`;
+    if (response.status === SERVER_ERROR) {
+      if (response.headers.has(AGENT_FAILED_HEADER)) {
+        failed.set(call, operation);
+      }
+      return response;
+    }
+    if (response.ok) {
+      failed.delete(call);
+    }
+    if (response.status > SERVER_ERROR) {
       uncertain.add(operation);
       try {
         await response.body?.cancel();
@@ -177,14 +197,15 @@ export async function withProjectLock<T>(
       { cause: error },
     );
   }
-  const uncertain = new Set<string>();
-  const held = guardedProject(scope, io.fetch ?? fetch, uncertain);
+  const unsettled: Unsettled = { uncertain: new Set(), failed: new Map() };
+  const held = guardedProject(scope, io.fetch ?? fetch, unsettled);
   try {
     return await run(held);
   } finally {
-    if (uncertain.size > 0) {
+    const writesLeft = [...unsettled.uncertain, ...unsettled.failed.values()];
+    if (writesLeft.length > 0) {
       console.warn(
-        `upwind: retained the project lock ${bucket}: a mutating request may still be running (${[...uncertain].join('; ')}). Confirm its provider-side outcome has settled before manual recovery; a negative read is not proof that it finished; ${recovery(bucket)}`,
+        `upwind: retained the project lock ${bucket}: a mutating request may still be running (${writesLeft.join('; ')}). Confirm its provider-side outcome has settled before manual recovery; a negative read is not proof that it finished; ${recovery(bucket)}`,
       );
     } else {
       try {

@@ -641,6 +641,10 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   release can leave the bucket. An unknown outcome of any mutating API or agent request also keeps
   the lock, stops further writes and disables retries of that write: a timed-out request can still
   commit after its caller stops waiting. A caught cleanup error cannot silently release this lock.
+  A `500` to an agent request is not one of those. On a first deploy Cloudflare can answer it where
+  the Workers and stores just made are not there yet, so the request is made again for up to two
+  minutes, or 30 seconds where the agent answered it itself; it keeps the lock only if the agent
+  failed at it and never took it.
   First stop every deploy, rollback and destroy of this project on every host, including CI jobs
   that may resume. For an uncertain write, confirm its provider-side outcome has settled; a negative
   read alone does not prove an old operation finished. Then confirm the named bucket is empty and delete

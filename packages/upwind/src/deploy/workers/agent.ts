@@ -9,6 +9,7 @@ import {
 } from '@stayingupwind/host/cache';
 
 import {
+  AGENT_FAILED_HEADER,
   AGENT_KEY_MIN_LENGTH,
   AGENT_PATHS,
   DESTROY_MODE,
@@ -62,6 +63,7 @@ const HTTP_CONFLICT = 409;
 const HTTP_LENGTH_REQUIRED = 411;
 const HTTP_TOO_LARGE = 413;
 const HTTP_UNPROCESSABLE = 422;
+const HTTP_FAILED = 500;
 const HTTP_UNAVAILABLE = 503;
 
 /**
@@ -88,6 +90,8 @@ const CACHE_PATHS: ReadonlySet<string> = new Set([
   AGENT_PATHS.seedScope,
 ]);
 
+/** How much of why it failed the agent says. */
+const MAX_REASON = 500;
 /** How many objects one purge deletes. */
 const PURGE_BATCH = 1000;
 
@@ -361,7 +365,25 @@ async function answer(request: Request, env: AgentEnv): Promise<Response> {
   return pathname === AGENT_PATHS.purge ? purge(env) : empty(HTTP_NOT_FOUND);
 }
 
+/** What the agent says where a store or the cache failed it: why, and that it is the agent saying so. */
+function failed(error: unknown): Response {
+  const reason = error instanceof Error ? error.message : String(error);
+  return new Response(reason.slice(0, MAX_REASON), {
+    status: HTTP_FAILED,
+    headers: { [AGENT_FAILED_HEADER]: '1' },
+  });
+}
+
 export default {
-  fetch: async (request, env): Promise<Response> =>
-    (await refusal(request, env)) ?? answer(request, env),
+  fetch: async (request, env): Promise<Response> => {
+    const refused = await refusal(request, env);
+    if (refused !== undefined) {
+      return refused;
+    }
+    try {
+      return await answer(request, env);
+    } catch (error) {
+      return failed(error);
+    }
+  },
 } satisfies ExportedHandler<AgentEnv>;

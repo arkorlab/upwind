@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { agentClient, KEY_POLL_MS, KEY_WAIT_MS } from '../../src/deploy/agent-client.ts';
-import { AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
+import {
+  agentClient,
+  FAILED_WAIT_MS,
+  KEY_POLL_MS,
+  KEY_WAIT_MS,
+} from '../../src/deploy/agent-client.ts';
+import {
+  AGENT_CALL_HEADER,
+  AGENT_FAILED_HEADER,
+  AGENT_PATHS,
+} from '../../src/deploy/workers/protocol.ts';
 
 /**
  * What the deploy agent's client makes of a 401: a place the run's upload has not reached yet,
@@ -38,6 +47,28 @@ function answering(statuses: readonly number[], clock?: Clock, latencyMs = 0): A
       return Promise.resolve(new Response(null, { status }));
     },
     asked: () => count,
+  };
+}
+
+/** An agent that fails the first requests itself, saying why, and takes those after. */
+function failing(times: number): Agent & { readonly calls: Set<string | null> } {
+  const calls = new Set<string | null>();
+  let count = 0;
+  return {
+    calls,
+    asked: () => count,
+    fetch: (input, init) => {
+      count += 1;
+      calls.add(new Request(input, init).headers.get(AGENT_CALL_HEADER));
+      return Promise.resolve(
+        count > times
+          ? new Response(null, { status: 204 })
+          : new Response('the bucket is not there', {
+              status: 500,
+              headers: { [AGENT_FAILED_HEADER]: '1' },
+            }),
+      );
+    },
   };
 }
 
@@ -171,5 +202,54 @@ describe('a 404 where the deploy agent should be', () => {
 
     await expect(clientOf(agent, []).call('GET', AGENT_PATHS.blob)).resolves.toBeUndefined();
     expect(agent.asked()).toBe(1);
+  });
+});
+
+describe('a 500 to a call of the deploy agent', () => {
+  it.each(['GET', 'PUT'])(
+    'has a %s made again where the agent is not there yet',
+    async (method) => {
+      const agent = answering([500, 404, 500, 204]);
+      const waits: number[] = [];
+      const client = clientOf(agent, waits);
+      // A read's 404 is an answer, so only a write meets one among the others.
+      const answer = await client.call(method, AGENT_PATHS.blob);
+
+      expect(answer?.status).toBe(method === 'GET' ? undefined : 204);
+      expect(agent.asked()).toBe(method === 'GET' ? 2 : 4);
+      expect(new Set(waits)).toStrictEqual(new Set([KEY_POLL_MS]));
+    },
+  );
+
+  it('is given up for no longer than the agent may take to be everywhere', async () => {
+    const waits: number[] = [];
+
+    await expect(
+      clientOf(answering([500, 404]), waits).call('PUT', AGENT_PATHS.blob, { body: 'hi' }),
+    ).rejects.toThrow(/the deploy agent answered 404 to PUT/u);
+    expect(waits).toHaveLength(KEY_WAIT_MS / KEY_POLL_MS);
+  });
+
+  it('has a call made again where the agent was failed itself, each time as the same call', async () => {
+    const agent = failing(3);
+    const waits: number[] = [];
+    const client = clientOf(agent, waits);
+
+    expect((await client.call('POST', AGENT_PATHS.seedScope, { body: '{}' }))?.status).toBe(204);
+    expect(agent.asked()).toBe(4);
+    expect(agent.calls.size).toBe(1);
+
+    await client.call('POST', AGENT_PATHS.seedScope, { body: '{}' });
+
+    expect(agent.calls.size).toBe(2);
+  });
+
+  it('is given up sooner where the agent keeps being failed, with what it said', async () => {
+    const waits: number[] = [];
+
+    await expect(
+      clientOf(failing(Infinity), waits).call('PUT', AGENT_PATHS.blob, { body: 'hi' }),
+    ).rejects.toThrow('the deploy agent answered 500 to PUT /v1/blob/: the bucket is not there');
+    expect(waits).toHaveLength(FAILED_WAIT_MS / KEY_POLL_MS);
   });
 });

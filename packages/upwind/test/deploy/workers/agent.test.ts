@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { AGENT_PATHS } from '../../../src/deploy/workers/protocol.ts';
+import { AGENT_FAILED_HEADER, AGENT_PATHS } from '../../../src/deploy/workers/protocol.ts';
 import { AGENT_KEY, type RunningStack, runStack } from './stack.ts';
 
 function sha256(text: string): string {
@@ -94,6 +94,15 @@ describe('the deploy agent', () => {
     });
 
     await expect(missing.json()).resolves.toStrictEqual({ missing: [absent] });
+  });
+
+  it('says why it failed, and that it was the agent that did', async () => {
+    const answer = await ask(AGENT_PATHS.seedScope, { method: 'POST', body: 'not JSON' });
+
+    expect(answer.status).toBe(500);
+    expect(answer.headers.has(AGENT_FAILED_HEADER)).toBe(true);
+    await expect(answer.text()).resolves.toMatch(/JSON/u);
+    expect((await ask(AGENT_PATHS.health)).headers.has(AGENT_FAILED_HEADER)).toBe(false);
   });
 
   it('writes a build once, and deletes only for a project being destroyed', async () => {
