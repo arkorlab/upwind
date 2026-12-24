@@ -40,8 +40,15 @@ import { arkorWasmGlobal, type WasmCollector } from './wasm.ts';
  * one before any route asks for it (`writeWorldRegistration`).
  */
 
-/** The SDK's flow route, under the project's `basePath`. */
+/** The SDK's flow route, under the project's `basePath` and its route prefix (`ROUTE_PREFIX`). */
 export const WORKFLOW_FLOW_PATH = '/.well-known/workflow/v1/flow';
+
+/**
+ * The path a project may have the SDK write its routes under, beside `basePath`, or nothing:
+ * `workflows.experimentalRoutePrefix`, for an application that is not sent `/.well-known/`. The SDK
+ * takes plain segments alone, and refuses `[slug]`, `(group)` and what needs escaping.
+ */
+const ROUTE_PREFIX = /^(?:\/[\w.~-]+)*$/u;
 
 /** The first release with an engine that does not need `node:vm`. */
 const MINIMUM_SDK_MAJOR = 5;
@@ -79,15 +86,38 @@ export function embeddedWasmLiterals(source: string): string[] {
 
 type AppRouteOutput = AdapterOutput['APP_ROUTE'];
 
-/** The flow route among a build's outputs, when the project uses the SDK. */
+/** Whether the path of a route, under `basePath`, is the flow route's. */
+function isFlowPath(pathname: string, basePath: string): boolean {
+  const own = pathname.slice(basePath.length);
+  return (
+    pathname.startsWith(basePath) &&
+    own.endsWith(WORKFLOW_FLOW_PATH) &&
+    ROUTE_PREFIX.test(own.slice(0, -WORKFLOW_FLOW_PATH.length))
+  );
+}
+
+/**
+ * The flow route among a build's outputs, when the project uses the SDK, wherever the project had
+ * it written: missed, it would be a route of the application like any other, which a visitor can
+ * call and which runs no workflow.
+ *
+ * There is one. The queue delivers to one route, and a second is a copy an earlier build left under
+ * another prefix, which the SDK removes, but not a release from before it had the prefix.
+ */
 export function flowRouteOf(
   appRoutes: readonly (AppRouteOutput | GoRouteOutput)[],
   basePath: string,
 ): AppRouteOutput | undefined {
-  const pathname = `${basePath}${WORKFLOW_FLOW_PATH}`;
-  return appRoutes.find(
-    (output): output is AppRouteOutput => output.runtime !== 'go' && output.pathname === pathname,
+  const flows = appRoutes.filter(
+    (output): output is AppRouteOutput =>
+      output.runtime !== 'go' && isFlowPath(output.pathname, basePath),
   );
+  if (flows.length > 1) {
+    throw new Error(
+      `@stayingupwind/adapter: this build has more than one flow route of the Workflow SDK, and a deployment runs workflows on one: ${flows.map((flow) => flow.pathname).join(', ')}. Delete every \`.well-known/workflow\` directory in the project's app directory, and build again: \`withWorkflow\` writes the one it needs.`,
+    );
+  }
+  return flows[0];
 }
 
 /**
