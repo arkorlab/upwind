@@ -64,8 +64,10 @@ describe('workspace dependency watches', () => {
   it("watches a pnpm workspace at the filesystem's root", () => {
     const { root } = path.parse(dir);
     said.add(path.join(root, 'pnpm-workspace.yaml'));
+    // Right under the root, and not under the temporary directory, which may be in a workspace itself.
+    const app = path.join(root, path.basename(dir));
     const watched = new Set<string>();
-    watchDependencies(dir, watched, new Map());
+    watchDependencies(app, watched, new Map());
 
     expect(watched.has(path.join(root, 'pnpm-lock.yaml'))).toBe(true);
   });
