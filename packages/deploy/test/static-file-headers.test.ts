@@ -5,6 +5,7 @@ import {
   parseProjectManifest,
   type ProjectManifest,
   type StaticFileEntry,
+  staticFileKey,
 } from '@stayingupwind/core/manifest';
 import { describe, expect, it } from 'vitest';
 
@@ -49,6 +50,12 @@ const NEXT_STATIC: Route = {
   source: '/_next/static/:path*',
   sourceRegex: String.raw`^\/_next\/static${ANY_PATH}`,
   headers: { 'Cross-Origin-Resource-Policy': 'same-origin' },
+};
+/** `{ source: '/report@2026.html' }`, the name a browser asks for `/report%402026.html` by. */
+const REPORT: Route = {
+  source: '/:nextInternalLocale(en|fr)/report@2026.html',
+  sourceRegex: String.raw`^${LOCALE}\/report@2026\.html(?:\/)?$`,
+  headers: { 'X-Frame-Options': 'DENY' },
 };
 
 const GENERATED_AT = '2026-11-17T00:00:00.000Z';
@@ -247,6 +254,31 @@ describe("the files of a build's manifest, with the headers its rules set on the
 
     expect(fitFileHeaders(small)).toMatchObject({ manifest: small, leftOut: false });
     expect(fitFileHeaders(none)).toStrictEqual({ ...fitBuildTags(none), leftOut: false });
+  });
+
+  it('are judged on the name a file of public/ is asked for by, escaped or not', () => {
+    const bundle = fixtureBundle({ i18n: true, headerRules: [EVERY_LOCALIZED_PATH, REPORT] });
+    const blob = { sha256: 'c'.repeat(64), byteLength: 3, contentType: 'text/html; charset=utf-8' };
+    bundle.staticFiles = [
+      { pathname: '/report%402026.html', blob, immutable: false },
+      { pathname: '/icon%402x.png', blob: { ...blob, contentType: 'image/png' }, immutable: false },
+    ];
+    const files = staticFilesOf(bundle, undefined, new BuildPatternBudget());
+    const manifest = manifestOf(files);
+    const framed = (pathname: string): string | undefined =>
+      files[staticFileKey(manifest, pathname) ?? '']?.headers?.['x-frame-options'];
+
+    expect(framed('/report@2026.html')).toBe('DENY');
+    expect(framed('/report%402026.html')).toBeUndefined();
+    expect(files['/report@2026.html']?.headers).toMatchObject({
+      'x-content-type-options': 'nosniff',
+    });
+    // The rules set both names of this one alike, so one entry answers both.
+    expect(Object.keys(files)).toStrictEqual([
+      '/report%402026.html',
+      '/report@2026.html',
+      '/icon%402x.png',
+    ]);
   });
 
   it('travel through the manifest the edge reads', async () => {

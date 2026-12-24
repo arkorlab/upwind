@@ -4,8 +4,10 @@ import {
   type BuildPatternMatcher,
   type DeploymentBundle,
   edgeServedRewrites,
+  routerPathnames,
   shippedFileHeadersOf,
   staticFileAssetPrefixOf,
+  unescapedFilesOf,
 } from '@stayingupwind/core/bundle';
 import {
   type StaticFileAssetPrefix,
@@ -391,6 +393,10 @@ function withSets(
  * for a file of the build's `_next`, under the asset prefix it is asked for by as well
  * (`assetPrefixSpelling`).
  *
+ * A file of `public/` is asked for by its name unescaped as well (`/report@2026.html` for the file
+ * `/report%402026.html`, `unescapedFilesOf`), and Next.js judges the rules on whichever is asked.
+ * Where they set that name something else, it is an entry of its own, found as spelled.
+ *
  * Every rule against every file is matched within an allowance of its own (`headerPatterns`), and
  * past it no file stores any, as none did before the field: what the files lose is the improvement,
  * where spending the manifest's own allowance on it would refuse a deployment that was published
@@ -406,6 +412,9 @@ function withStoredHeaders(
     return { files, fileHeaders: { kind: 'not-applicable' } };
   }
   const stored: Record<string, StaticFileEntry> = {};
+  const unescaped = new Map(
+    [...unescapedFilesOf(bundle, routerPathnames(bundle))].map(([asked, name]) => [name, asked]),
+  );
   let storing = 0;
   try {
     for (const [pathname, entry] of Object.entries(files)) {
@@ -413,7 +422,12 @@ function withStoredHeaders(
       const alias = judgement.prefixedSpelling?.(pathname);
       const file = withSets(entry, headers, alias === undefined ? headers : headersOf(alias));
       stored[pathname] = file;
-      storing += file === entry ? 0 : 1;
+      const asked = unescaped.get(pathname);
+      const own = asked === undefined || Object.hasOwn(files, asked) ? headers : headersOf(asked);
+      if (asked !== undefined && own !== headers) {
+        stored[asked] = withSets(entry, own, own);
+      }
+      storing += file === entry && own === undefined ? 0 : 1;
     }
   } catch (error) {
     if (error instanceof BuildPatternBudgetExceededError) {
