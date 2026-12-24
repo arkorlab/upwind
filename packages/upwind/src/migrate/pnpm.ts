@@ -83,12 +83,15 @@ function pinnedPnpm({ devEngines, packageManager }: Settings): unknown {
 
 /**
  * Whether the pnpm a manifest pins reads the lists; `undefined` for one that pins none. A range goes
- * by the first version it names: one that may take either (`>=10`) is pnpm 10's in an app that has
- * the lists, as pnpm 11 would have stopped at the builds they alone answer.
+ * by the first version it starts from, not one it stops short of (`<11`): one that may take either
+ * (`>=10`) is pnpm 10's in an app that has the lists, as pnpm 11 would have stopped at the builds
+ * they alone answer.
  */
 function readsLists(manifest: Settings | undefined): boolean | undefined {
   const pinned = manifest === undefined ? undefined : pinnedPnpm(manifest);
-  const major = typeof pinned === 'string' ? /\d+/u.exec(pinned)?.[0] : undefined;
+  const versions = typeof pinned === 'string' ? pinned.split(' ') : [];
+  const from = versions.find((version) => !version.startsWith('<'));
+  const major = /\d+/u.exec(from ?? '')?.[0];
   return major === undefined ? undefined : Number(major) < ALLOW_BUILDS_ALONE;
 }
 

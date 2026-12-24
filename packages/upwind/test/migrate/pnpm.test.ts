@@ -154,6 +154,8 @@ describe('the build scripts migrate tells a pnpm app to answer', () => {
     [{ name: 'pnpm', version: '^11.0.0' }, 'pnpm@10.28.0', true],
     [[{ name: 'npm' }, { name: 'pnpm', version: '>=12' }], undefined, true],
     [{ name: 'pnpm', version: '>=10.28.0 <11' }, undefined, false],
+    [{ name: 'pnpm', version: '<11' }, undefined, false],
+    [{ name: 'pnpm', version: '<=12.18.0 >=11.0.0' }, undefined, true],
     // Either may run, and an app pnpm 11 installs would have answered under `allowBuilds` already.
     [{ name: 'pnpm', version: '>=10' }, undefined, false],
     [{ name: 'pnpm', version: '^10.28.0' }, undefined, false],
