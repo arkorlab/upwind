@@ -75,6 +75,7 @@ upwind/
     │                                    # that compiled Pages application, once for each Next.js
     ├── workflows/benchmark.yaml         # those measurements, on a schedule
     ├── workflows/benchmark-publish.yaml # and what records them, apart from what takes them
+    ├── workflows/build-comparison.yaml  # builds by plain Next.js, Upwind, OpenNext and vinext, every night
     ├── workflows/release.yaml           # where a release enters; npm's trusted publisher names this file
     ├── workflows/publish.yaml           # what a release does
     ├── workflows/actions.lock           # every action those use, at its commit

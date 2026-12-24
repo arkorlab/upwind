@@ -80,6 +80,12 @@ runtime and the core they share), and everything else stays at the version their
 tables say which commit was packed, and whether the checkout had uncommitted changes
 under `packages/` when it was.
 
+The [Build comparison workflow](../../.github/workflows/build-comparison.yaml) does this every night
+with the commit `main` is at, and fails where a build that is known to work does not. Its summary holds
+the tables, and its artifact, kept for 90 days, the results and the logs. Nothing is committed.
+GitHub's machines differ from night to night, so compare a target with `next` in the same run, not
+its seconds with another night's.
+
 To probe a server you started yourself:
 
 ```sh
