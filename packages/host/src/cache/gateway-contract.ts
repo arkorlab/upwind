@@ -654,7 +654,11 @@ export const tagsDeltaResponseSchema = z
   .object({
     /** The scope's revision the delta was read at: the next `since`. */
     revision: z.number().int().nonnegative(),
-    /** The oldest revision still answerable; a `since` below it means a full resync. */
+    /**
+     * The oldest revision still answerable; a `since` below it means a full resync. Past 0 once the
+     * scope has let go of a tag to make room for another: the delta says nothing more of that tag,
+     * whose own record in KV still does.
+     */
     floor: z.number().int().nonnegative(),
     truncated: z.boolean(),
     tags: z.array(tagDeltaEntrySchema).max(MAX_DELTA_PAGE_TAGS),

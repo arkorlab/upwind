@@ -21,11 +21,14 @@ import { scopeStub } from '../../src/scope/stub.ts';
 const HTML = 'text/html; charset=utf-8';
 const ONE_HOUR = 3600;
 
-interface Render {
-  /** When Next.js says the page was made: now, where it is left out. */
+interface Made {
+  /** When Next.js says the page or the value was made: now, where it is left out. */
   readonly made?: number;
-  readonly expire?: number;
   readonly tag?: string;
+}
+
+interface Render extends Made {
+  readonly expire?: number;
 }
 
 function pageOf(pathname: string) {
@@ -75,6 +78,8 @@ interface Held extends Record<string, SqlStorageValue> {
 
 /** What a render or a write comes to is `published`, or the code it was refused with. */
 export interface FullScope {
+  readonly scopeId: string;
+  readonly stub: ReturnType<typeof scopeStub>;
   /** Lease a page and end the attempt as failed, or leave the lease standing. */
   readonly begin: (pathname: string, end?: 'failed') => Promise<string>;
   /** An immediate invalidation: nothing made under the tag before it is served again. */
@@ -94,7 +99,7 @@ export interface FullScope {
   /** The object's alarm, brought to `at`, and everything it does settled. */
   readonly tick: (at?: number) => Promise<void>;
   /** One write of the fetch cache, its value uploaded first as the gateway uploads it. */
-  readonly write: (key: string, value: string) => Promise<string>;
+  readonly write: (key: string, value: string, options?: Made) => Promise<string>;
 }
 
 /**
@@ -202,7 +207,7 @@ export async function fullScope(ceilings: Partial<vars.ScopeLimits>): Promise<Fu
     return lease.kind;
   }
 
-  async function write(key: string, value: string): Promise<string> {
+  async function write(key: string, value: string, options: Made = {}): Promise<string> {
     const now = Date.now();
     const bytes = encodeUtf8(value);
     const sha256 = await sha256Hex(bytes);
@@ -214,9 +219,9 @@ export async function fullScope(ceilings: Partial<vars.ScopeLimits>): Promise<Fu
         value: { sha256, byteLength: bytes.byteLength, contentType: 'text/plain', storageRef },
         entry: {
           kind: 'data:fetch',
-          tags: [],
+          tags: options.tag === undefined ? [] : [options.tag],
           stale: 0,
-          timestamp: now,
+          timestamp: options.made ?? now,
           expire: ONE_HOUR,
           revalidate: 1,
           dependencyCoverage: 'complete',
@@ -271,5 +276,19 @@ export async function fullScope(ceilings: Partial<vars.ScopeLimits>): Promise<Fu
     await stub.tick(at);
   }
 
-  return { begin, expireTag, held, kept, render, seedPage, served, sql, stored, tick, write };
+  return {
+    scopeId,
+    stub,
+    begin,
+    expireTag,
+    held,
+    kept,
+    render,
+    seedPage,
+    served,
+    sql,
+    stored,
+    tick,
+    write,
+  };
 }

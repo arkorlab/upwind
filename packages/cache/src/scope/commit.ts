@@ -37,6 +37,7 @@ import {
 } from './rows.ts';
 import { isRefusal, type Refusal, refuse, requireActiveScope } from './state.ts';
 import { runtimeStaticPageOutputsOf } from './static-page-privacy.ts';
+import { tagsLetGoThrough } from './tag-history.ts';
 import {
   condemnationOf,
   replaceEntryTags,
@@ -410,6 +411,19 @@ export function advancePreparedCommit(
   return advanceCommitRepair(input, job, publish);
 }
 
+/**
+ * What the renderer's view of the tags held (`viewHeld`), of a render whose reads may be `behind`.
+ * Nothing where the scope has let go of a tag invalidated since then (`tag-room.ts`): no delta the
+ * view pulled after named that one, and what it says it held of its tags does not say so.
+ */
+function viewHeldThrough(
+  { sql }: TxInput,
+  plan: CommitPlan,
+  behind: number,
+): ReturnType<typeof viewHeld> {
+  return behind < tagsLetGoThrough(sql) ? undefined : viewHeld(plan.request, plan.tagRefs);
+}
+
 function applyCommit(input: TxInput, plan: CommitPlan): CommitOutcome | Refusal | RepairPending {
   const { sql, now } = input;
   const scope = requireActiveScope(sql);
@@ -477,8 +491,8 @@ function applyCommit(input: TxInput, plan: CommitPlan): CommitOutcome | Refusal 
     return refuse('quota_exceeded', 'the scope holds as many bytes as it may');
   }
   const tagIds = plan.tagRefs.map((ref) => ref.tagId);
-  const held = viewHeld(plan.request, plan.tagRefs);
   const behind = Math.min(attempt.dependency_revision, plan.request.observedTagRevision);
+  const held = viewHeldThrough(input, plan, behind);
   const floor = controlFenceFloorInvalidations(sql, { tagIds, afterRevision: behind });
   if (floor.length > 0) return refuseStale(input, attempt, entry, floor);
   // A tag's invalidation at or before what the renderer's view held of the tag (`viewHeld`) is one

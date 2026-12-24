@@ -1,8 +1,9 @@
 import type { ScopeLimits } from '../env.ts';
-import { raiseFoldedThrough } from './folded-invalidations.ts';
+import { raiseControlFenceFloor } from './control-fences.ts';
+import { type FoldedThrough, raiseFoldedThrough } from './folded-invalidations.ts';
 import type { InvalidationRow } from './rows.ts';
 import { deleteMeta, readMeta, writeMeta } from './state.ts';
-import { keepTagHistory } from './tag-history.ts';
+import { keepTagHistory, tagsLetGoThrough } from './tag-history.ts';
 import { findTag } from './tags.ts';
 
 /**
@@ -25,8 +26,13 @@ import { findTag } from './tags.ts';
  *   the tags the change invalidated (`headTagIds`). Rows at a head's revision are never folded, and
  *   a head's rows are as many as its change named: two at the most.
  * - A tag invalidated before histories were kept has its history upgraded from its rows by the next
- *   invalidation of it (`legacyHistory`). The fold stores that history first, as the upgrade would
+ *   invalidation of it (`ledgerHistory`). The fold stores that history first, as the upgrade would
  *   (`keepTagHistory`), before any row of the tag goes.
+ *
+ * A tag the scope has let go of (`tag-room.ts`) gets no fold: kept for each, the folds would be the row
+ * for every tag ever invalidated that letting go of them is to spare. Its invalidations go, and the
+ * floor that refuses what was made before them stands for them (`raiseControlFenceFloor`): a render
+ * begun, or a value made, before the history window.
  *
  * A batch of candidates at a time, oldest first: even a batch a head keeps leaves the rest to a run
  * within a second (`RetentionPlan.more`). Its position survives a restart; a finished pass returns
@@ -185,6 +191,14 @@ function foldInto(sql: SqlStorage, tagId: string, fold: Folded): void {
   );
 }
 
+/** The latest revision among `rows`, and the latest moment one of them took effect. */
+function reachOf(rows: readonly InvalidationRow[]): FoldedThrough {
+  return {
+    revision: Math.max(...rows.map((row) => row.revision)),
+    staleAt: Math.max(...rows.map((row) => row.stale_at)),
+  };
+}
+
 /**
  * Examine the next bounded page before the history window and fold what no resource head keeps,
  * inside retention's transaction; whether the candidate page was full, and more is left.
@@ -199,14 +213,22 @@ export function foldInvalidations(input: FoldInput): boolean {
     return more;
   }
   const byTag = Map.groupBy(rows, (row) => row.target_id);
+  const letsGo = tagsLetGoThrough(sql) > 0;
+  const gone: InvalidationRow[] = [];
   for (const [tagId, folded] of byTag) {
-    keepTagHistory(sql, tagId, findTag(sql, tagId));
-    foldInto(sql, tagId, foldOf(folded));
+    const tag = findTag(sql, tagId);
+    if (tag === undefined && letsGo) {
+      gone.push(...folded);
+    } else {
+      keepTagHistory(sql, tagId, tag);
+      foldInto(sql, tagId, foldOf(folded));
+    }
   }
-  raiseFoldedThrough(sql, {
-    revision: Math.max(...rows.map((row) => row.revision)),
-    staleAt: Math.max(...rows.map((row) => row.stale_at)),
-  });
+  if (gone.length > 0) {
+    const { revision, staleAt } = reachOf(gone);
+    raiseControlFenceFloor(sql, { revision, timestamp: staleAt });
+  }
+  raiseFoldedThrough(sql, reachOf(rows));
   sql.exec(
     `DELETE FROM invalidations WHERE invalidation_id IN (SELECT value FROM json_each(?))`,
     JSON.stringify(rows.map((row) => row.invalidation_id)),

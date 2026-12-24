@@ -26,6 +26,7 @@ const fenceSchema = z.object({
 });
 type Fence = z.infer<typeof fenceSchema>;
 const floorSchema = z.object({ revision: z.number(), timestamp: z.number() });
+type ControlFenceFloor = z.infer<typeof floorSchema>;
 
 function expiryKey(fence: Fence): string {
   return `${EXPIRY_PREFIX}${String(fence.expiresAt).padStart(CLOCK_DIGITS, '0')}:${fence.tag.tagId}`;
@@ -45,16 +46,24 @@ function fenceCount(sql: SqlStorage): number {
   return count === undefined ? 0 : Number(count);
 }
 
-function forgetFence(sql: SqlStorage, fence: Fence): void {
+/**
+ * Have the floor stand for an invalidation the scope no longer keeps: a fence collected here, or what
+ * was left of a tag it let go of (`tag-room.ts`, `invalidation-fold.ts`).
+ */
+export function raiseControlFenceFloor(sql: SqlStorage, gone: ControlFenceFloor): void {
   const floor = readControlFenceFloor(sql);
   writeMeta(
     sql,
     FLOOR,
     JSON.stringify({
-      revision: Math.max(floor.revision, fence.tag.revision),
-      timestamp: Math.max(floor.timestamp, fence.tag.staleAt),
+      revision: Math.max(floor.revision, gone.revision),
+      timestamp: Math.max(floor.timestamp, gone.timestamp),
     }),
   );
+}
+
+function forgetFence(sql: SqlStorage, fence: Fence): void {
+  raiseControlFenceFloor(sql, { revision: fence.tag.revision, timestamp: fence.tag.staleAt });
   deleteMeta(sql, FENCE_PREFIX + fence.tag.tagId);
   deleteMeta(sql, expiryKey(fence));
   writeMeta(sql, COUNT, String(fenceCount(sql) - 1));
@@ -146,7 +155,7 @@ export function queueControlFence(sql: SqlStorage, tag: TagDeltaEntry, row: Inva
 }
 
 /** Fixed-size evidence survives collection, including an old live lease renewed indefinitely. */
-export function readControlFenceFloor(sql: SqlStorage): z.infer<typeof floorSchema> {
+export function readControlFenceFloor(sql: SqlStorage): ControlFenceFloor {
   const value = readMeta(sql, FLOOR);
   return value === undefined ? { revision: 0, timestamp: 0 } : floorSchema.parse(JSON.parse(value));
 }

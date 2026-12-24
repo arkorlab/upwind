@@ -20,7 +20,7 @@ import {
   type WarmJobRow,
 } from './rows.ts';
 import { isRefusal, readScope, type Refusal, refuse, requireActiveScope } from './state.ts';
-import { findTag } from './tags.ts';
+import { tagStanding } from './tags.ts';
 import type { Apply, TxInput } from './tx.ts';
 
 /**
@@ -313,7 +313,7 @@ function notYetQueued(
  * revision the change committed at, which no other change commits at. Those are the tag it names
  * and any it took the place of (`replacedTags`), whose entries seeded since show the resource as it
  * was too. Retention folds none of the invalidations at a head's revision (`invalidation-fold.ts`):
- * they are here however long ago the change was.
+ * they are here however long ago the change was, and though the scope has let go of the tags' rows.
  */
 function headTagIds(sql: SqlStorage, head: ResourceHeadRow, tagId: string): string[] {
   const tagIds = [tagId];
@@ -346,7 +346,7 @@ function reconcile(
   for (const id of headTagIds(sql, head, tagId)) {
     reconcileTag(input, {
       tagId: id,
-      tag: findTag(sql, id),
+      tag: tagStanding(sql, id),
       tagRevision: head.tag_revision,
       affected,
       outdated: outdatedEntryIds,

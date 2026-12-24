@@ -14,7 +14,7 @@ interface OutdatedRow extends Record<string, SqlStorageValue> {
 
 interface Reconciliation {
   readonly tagId: string;
-  readonly tag: TagRow | undefined;
+  readonly tag: Pick<TagRow, 'revision' | 'stale_at' | 'hard_expire_at'> | undefined;
   readonly tagRevision: number;
   readonly affected: Set<string>;
   readonly outdated: Set<string>;
