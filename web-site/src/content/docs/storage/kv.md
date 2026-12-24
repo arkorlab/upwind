@@ -29,7 +29,7 @@ Add a site-wide notice to this Next.js app, stored in Upwind's built-in KV names
 1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing. Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first.
 2. If `lib/admin.ts` does not exist, create it exporting `adminSession(requestHeaders: Headers)`: it returns `await auth.api.getSession({ headers: requestHeaders })` only when that session is not `null`, `session.user.emailVerified` is true, and `session.user.email`, lowercased, is one of the comma-separated addresses in the `ADMIN_EMAILS` environment variable (trimmed, lowercased, empty entries ignored); otherwise `null`.
 3. Create `lib/notice.ts` with `readNotice()` and `saveNotice(text, hours)`. Import the default export of `@stayingupwind/sdk/kv` as `store`. `readNotice()` returns `store.getWithMetadata<{ savedAt: string }>('site:notice', 'text')`. `saveNotice()` calls `store.put('site:notice', text, { expirationTtl: hours * 3600, metadata: { savedAt: new Date().toISOString() } })`; reject `hours` below 1.
-4. Create `app/notice/page.tsx`: a Server Component that awaits `connection()` from `next/server`, reads the notice, and shows its text and `savedAt` (or "No notice") to everyone. Only when `await adminSession(await headers())` (`headers` from `next/headers`) is not `null`, it also shows a form whose Server Action (`'use server'`) reads `text` and `hours` from the form data, calls `saveNotice()`, and calls `revalidatePath('/notice')`, and a second button whose action calls `store.delete('site:notice')` and `revalidatePath('/notice')`. Each of the two actions begins by awaiting `adminSession(await headers())` itself and throwing `new Error('Not allowed')` when it is `null`, before it writes: a Server Action can be called directly, whatever the page shows.
+4. Create `app/notice/page.tsx`: a page that renders, under `<Suspense>`, a Server Component that awaits `connection()` from `next/server`, reads the notice, and shows its text and `savedAt` (or "No notice") to everyone. Only when `await adminSession(await headers())` (`headers` from `next/headers`) is not `null`, it also shows a form whose Server Action (`'use server'`) reads `text` and `hours` from the form data, calls `saveNotice()`, and calls `revalidatePath('/notice')`, and a second button whose action calls `store.delete('site:notice')` and `revalidatePath('/notice')`. Each of the two actions begins by awaiting `adminSession(await headers())` itself and throwing `new Error('Not allowed')` when it is `null`, before it writes: a Server Action can be called directly, whatever the page shows.
 5. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, and fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables). Then fetch `http://localhost:3000/notice` without signing in and confirm it answers 200 and its HTML has no `<form`. Stop the server.
 
 Do not change any other page, layout or configuration file, and do not let either action write without the check. Report the files you created and anything the dev server printed starting with `upwind:`, and tell me to put my address in `ADMIN_EMAILS` in `.env.local` and sign in to see the form.
@@ -188,6 +188,8 @@ Reads from KV are not tagged in `"use cache"` scopes, and writes to KV revalidat
 ```tsx title="app/layout.tsx"
 import store from '@stayingupwind/sdk/kv';
 import { cacheTag } from 'next/cache';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
 async function notice() {
   'use cache';
@@ -195,12 +197,19 @@ async function notice() {
   return store.get('site:notice');
 }
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
+async function Notice() {
+  await connection(); // The build of a deployment has no KV to fill the cache from.
   const text = await notice();
+  return text === null ? null : <p role="status">{text}</p>;
+}
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        {text !== null && <p role="status">{text}</p>}
+        <Suspense>
+          <Notice />
+        </Suspense>
         {children}
       </body>
     </html>

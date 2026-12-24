@@ -577,8 +577,11 @@ An app gets a D1 database, a KV namespace and an R2 bucket without writing a lin
 
 ```tsx
 import db from '@stayingupwind/sdk/db';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
-export default async function Page() {
+async function Posts() {
+  await connection(); // Read when a visitor asks: the build of a deployment has no storage.
   const { results } = await db
     .prepare('select id, title from posts order by id desc')
     .all<{ id: number; title: string }>();
@@ -589,6 +592,14 @@ export default async function Page() {
         <li key={post.id}>{post.title}</li>
       ))}
     </ul>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense>
+      <Posts />
+    </Suspense>
   );
 }
 ```

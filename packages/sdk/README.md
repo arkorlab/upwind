@@ -260,11 +260,14 @@ capability is separate from the `workflow` package's `"use workflow"` API.
 An application's own resource and service bindings, with nothing to configure in the SDK.
 
 ```ts
+// app/api/posts/route.ts
 import db from '@stayingupwind/sdk/db';
+import { connection } from 'next/server';
 
-export default async function Page() {
-  const { n } = (await db.prepare('select 1 as n').first<{ n: number }>()) ?? { n: 0 };
-  return <p>{n}</p>;
+export async function GET() {
+  await connection(); // At request time: the build of a deployment has no storage to read.
+  const { results } = await db.prepare('select id, title from posts').all();
+  return Response.json(results);
 }
 ```
 

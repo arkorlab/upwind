@@ -292,8 +292,11 @@ slugs out of D1 is the case this is for — and `upwind build` is what makes tha
 the process that renders a runtime bound to `.upwind/`, the same one `upwind dev` uses, and tells the
 adapter to render in one process because a directory of storage belongs to one runtime at a time.
 
-Two consequences worth knowing before you meet them.
+Three consequences worth knowing before you meet them.
 
+- **`upwind dev` does not do the same for `generateStaticParams`.** Next.js's dev server calls it in
+  a process of its own, to which no storage is published, and a read that throws there fails the
+  page. Return a list that needs no storage where `process.env.NODE_ENV` is `development`.
 - **A plain `next build` publishes no storage.** It still produces the same bundle, with the adapter
   named in `next.config`; what it cannot do is prerender a page that reads storage, and
   `@stayingupwind/sdk` says exactly that when it happens.
@@ -301,7 +304,7 @@ Two consequences worth knowing before you meet them.
   you can override the count with `experimental.cpus`, but only the first process can access
   the storage. On Bun the adapter always uses one rendering worker for this build.
 
-Neither applies to a project that never reads storage: without `@stayingupwind/sdk` installed, a
+None applies to a project that never reads storage: without `@stayingupwind/sdk` installed, a
 build is exactly what it was.
 
 It is a convenience, not a requirement. A project whose `next.config` names the adapter itself —

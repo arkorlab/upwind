@@ -31,7 +31,7 @@ export async function postBySlug(slug: string) {
 
 1. `package.json` から `upwind dev` と `upwind build` が実行され、`@stayingupwind/sdk` が `upwind` と同じバージョンでインストールされていることを確認してください。未インストールならプロジェクトのパッケージマネージャーでインストールしてください。アプリが `@stayingupwind/auth` によるサインインに対応し、`auth.ts` が `app` と同じ階層にあり `auth` をエクスポートしていることを確認してください。なければ作業を止め、先にサインイン機能を追加するよう知らせてください。
 2. `lib/schema.ts` を作成して `ensureSchema()` をエクスポートしてください。`db.batch([...])` に `create table if not exists notes (id integer primary key autoincrement, user_id text not null, body text not null, created_at text not null default (datetime('now')))` と `create index if not exists notes_user on notes (user_id, id)` を渡して実行する Promise をメモ化します。`db` は `@stayingupwind/sdk/db` のデフォルトエクスポートとしてインポートします。バッチが失敗したら Promise を破棄し、次の呼び出しで再試行するようにしてください。
-3. `app/notes/page.tsx` に Server Component を作成してください。`connection()`（`next/server` からインポート）を await し、`await auth.api.getSession({ headers: await headers() })` でセッションを取得します（`headers` は `next/headers` からインポート）。セッションがなければサインインを促す 1 行だけを表示します。あれば `ensureSchema()` を await し、`select id, body, created_at from notes where user_id = ? order by id desc` に `session.user.id` をバインドして `.all<…>()` で読み取り、行の一覧と Server Action（`'use server'`）で処理するフォームを表示します。Server Action は公開エンドポイントなので、アクション内でセッションを再取得し、`null` の場合は書き込まずに終了してください。次に `formData.get('body')` の前後の空白を取り除き、空なら無視し、最大 2,000 文字に切り詰めます。`ensureSchema()` を await し、`db.prepare('insert into notes (user_id, body) values (?, ?)').bind(session.user.id, body).run()` で挿入し、`revalidatePath('/notes')` を呼び出してください。
+3. `app/notes/page.tsx` にページを作成し、`<Suspense>` の内側で Server Component をレンダリングしてください。この Server Component は `connection()`（`next/server` からインポート）を await し、`await auth.api.getSession({ headers: await headers() })` でセッションを取得します（`headers` は `next/headers` からインポート）。セッションがなければサインインを促す 1 行だけを表示します。あれば `ensureSchema()` を await し、`select id, body, created_at from notes where user_id = ? order by id desc` に `session.user.id` をバインドして `.all<…>()` で読み取り、行の一覧と Server Action（`'use server'`）で処理するフォームを表示します。Server Action は公開エンドポイントなので、アクション内でセッションを再取得し、`null` の場合は書き込まずに終了してください。次に `formData.get('body')` の前後の空白を取り除き、空なら無視し、最大 2,000 文字に切り詰めます。`ensureSchema()` を await し、`db.prepare('insert into notes (user_id, body) values (?, ?)').bind(session.user.id, body).run()` で挿入し、`revalidatePath('/notes')` を呼び出してください。
 4. 値は必ず `.bind()` でバインドし、ユーザー入力から SQL を組み立てないでください。ユーザー ID はフォームから受け取らず、セッションから取得してください。
 5. 開発スクリプトをバックグラウンドで起動し、`http://localhost:3000/__upwind/health` が 200 を返すまで待ち、`http://localhost:3000/__upwind/auth/get-session` に 1 回アクセスしてください（新規プロジェクトではこのリクエストでサインイン用テーブルが作成されます）。その後 `http://localhost:3000/notes` にアクセスし、200 が返りページに `<form` が含まれないことを確認してください。サーバーを停止してください。
 
@@ -194,10 +194,11 @@ export function ensureSchema(): Promise<void> {
 ```tsx title="app/posts/page.tsx"
 import db from '@stayingupwind/sdk/db';
 import { connection } from 'next/server';
+import { Suspense } from 'react';
 
 import { ensureSchema } from '@/lib/schema';
 
-export default async function Posts() {
+async function PostList() {
   await connection();
   await ensureSchema();
   const { results } = await db
@@ -209,6 +210,14 @@ export default async function Posts() {
         <li key={post.slug}>{post.title}</li>
       ))}
     </ul>
+  );
+}
+
+export default function Posts() {
+  return (
+    <Suspense fallback={<p>読み込み中…</p>}>
+      <PostList />
+    </Suspense>
   );
 }
 ```
@@ -274,6 +283,8 @@ D1 データベースが 1 つだけ公開されている場合、Upwind は自�
 import db from '@stayingupwind/sdk/db';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
 import { adminSession } from '@/lib/admin';
 
@@ -298,15 +309,24 @@ async function addPost(formData: FormData) {
   redirect('/posts');
 }
 
-export default async function Posts() {
+async function Titles() {
+  await connection(); // デプロイのためのビルドにはデータベースがなく、キャッシュを作れない。
   const titles = await postTitles();
   return (
+    <ul>
+      {titles.map((title) => (
+        <li key={title}>{title}</li>
+      ))}
+    </ul>
+  );
+}
+
+export default function Posts() {
+  return (
     <>
-      <ul>
-        {titles.map((title) => (
-          <li key={title}>{title}</li>
-        ))}
-      </ul>
+      <Suspense fallback={<p>読み込み中…</p>}>
+        <Titles />
+      </Suspense>
       <form action={addPost}>
         <input name="title" />
         <button type="submit">追加</button>

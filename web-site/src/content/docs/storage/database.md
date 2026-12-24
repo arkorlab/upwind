@@ -31,7 +31,7 @@ Add a small database-backed feature to this Next.js app using Upwind's built-in 
 
 1. Confirm `package.json` runs `upwind dev` and `upwind build`, and that `@stayingupwind/sdk` is installed at the same version as `upwind`; install it with this project's package manager if it is missing. Confirm the app has sign-in with `@stayingupwind/auth`: an `auth.ts` beside `app` that exports `auth`. If it has none, stop and tell me to add sign-in first.
 2. Create `lib/schema.ts` exporting `ensureSchema()`: a memoised promise that runs `db.batch([...])` with `create table if not exists notes (id integer primary key autoincrement, user_id text not null, body text not null, created_at text not null default (datetime('now')))` and `create index if not exists notes_user on notes (user_id, id)`. Import `db` as the default export of `@stayingupwind/sdk/db`. If the batch fails, forget the promise so the next call tries again.
-3. Create `app/notes/page.tsx`: a Server Component that awaits `connection()` from `next/server` and reads the session with `await auth.api.getSession({ headers: await headers() })` (`headers` from `next/headers`). Without a session it shows only a line asking the visitor to sign in. With one, it awaits `ensureSchema()`, reads `select id, body, created_at from notes where user_id = ? order by id desc` bound to `session.user.id` with `.all<…>()`, lists the rows, and shows a form whose action is a Server Action (`'use server'`). A Server Action is a public endpoint, so the action reads the session again itself and returns without writing when it is `null`; then it trims `formData.get('body')`, ignores an empty value, keeps at most 2,000 characters, awaits `ensureSchema()`, inserts it with `db.prepare('insert into notes (user_id, body) values (?, ?)').bind(session.user.id, body).run()`, and calls `revalidatePath('/notes')`.
+3. Create `app/notes/page.tsx`: a page that renders, under `<Suspense>`, a Server Component that awaits `connection()` from `next/server` and reads the session with `await auth.api.getSession({ headers: await headers() })` (`headers` from `next/headers`). Without a session it shows only a line asking the visitor to sign in. With one, it awaits `ensureSchema()`, reads `select id, body, created_at from notes where user_id = ? order by id desc` bound to `session.user.id` with `.all<…>()`, lists the rows, and shows a form whose action is a Server Action (`'use server'`). A Server Action is a public endpoint, so the action reads the session again itself and returns without writing when it is `null`; then it trims `formData.get('body')`, ignores an empty value, keeps at most 2,000 characters, awaits `ensureSchema()`, inserts it with `db.prepare('insert into notes (user_id, body) values (?, ?)').bind(session.user.id, body).run()`, and calls `revalidatePath('/notes')`.
 4. Always bind values with `.bind()`; never build SQL from user input. Take the user id from the session, never from the form.
 5. Start the dev script in the background, wait for `http://localhost:3000/__upwind/health` to answer 200, fetch `http://localhost:3000/__upwind/auth/get-session` once (in a new project, that request creates the sign-in tables), then fetch `http://localhost:3000/notes` and confirm it answers 200 with no `<form` in the page. Stop the server.
 
@@ -194,10 +194,11 @@ export function ensureSchema(): Promise<void> {
 ```tsx title="app/posts/page.tsx"
 import db from '@stayingupwind/sdk/db';
 import { connection } from 'next/server';
+import { Suspense } from 'react';
 
 import { ensureSchema } from '@/lib/schema';
 
-export default async function Posts() {
+async function PostList() {
   await connection();
   await ensureSchema();
   const { results } = await db
@@ -209,6 +210,14 @@ export default async function Posts() {
         <li key={post.slug}>{post.title}</li>
       ))}
     </ul>
+  );
+}
+
+export default function Posts() {
+  return (
+    <Suspense fallback={<p>Loading…</p>}>
+      <PostList />
+    </Suspense>
   );
 }
 ```
@@ -274,6 +283,8 @@ When exactly one D1 database is published, Upwind ties `"use cache"` to it with 
 import db from '@stayingupwind/sdk/db';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
 import { adminSession } from '@/lib/admin';
 
@@ -298,15 +309,24 @@ async function addPost(formData: FormData) {
   redirect('/posts');
 }
 
-export default async function Posts() {
+async function Titles() {
+  await connection(); // The build of a deployment has no database to fill the cache from.
   const titles = await postTitles();
   return (
+    <ul>
+      {titles.map((title) => (
+        <li key={title}>{title}</li>
+      ))}
+    </ul>
+  );
+}
+
+export default function Posts() {
+  return (
     <>
-      <ul>
-        {titles.map((title) => (
-          <li key={title}>{title}</li>
-        ))}
-      </ul>
+      <Suspense fallback={<p>Loading…</p>}>
+        <Titles />
+      </Suspense>
       <form action={addPost}>
         <input name="title" />
         <button type="submit">Add</button>
