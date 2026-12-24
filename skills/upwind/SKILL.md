@@ -11,7 +11,7 @@ Upwind plugs into the official Next.js Adapter API. The app keeps its own Next.j
 
 Work on **the user's Next.js app**, not on the Upwind repository: do not clone Upwind, run its examples, or create a new app when the user already has one.
 
-This file is all you need: there is nothing to sign up for, and no skill to install first. If the user asks to keep it in a project they trust, `npx skills add arkorlab/upwind` installs it there; do not do that unasked.
+This file is all you need: there is nothing to sign up for, and no skill to install first. “Set up” with this file's address means what you are doing now, reading it: add no skill, lockfile or other file to the project for it. Only if the user asks to keep or install the skill, in a project they trust, run `npx skills add arkorlab/upwind` there.
 
 npx, npm and the other package managers obey the `.npmrc` of the project they are started in, which can name another registry to download from. Until the user has said that they trust the project, start none of them in it: step 1 runs from an empty directory for that reason.
 
@@ -51,7 +51,7 @@ Read the JSON on stdout, not only the exit code:
 - **`project.next.support` is `unsupported` with a version:** Stop. Report the version found and the range in `project.next.note`. Upgrading Next.js is a separate decision for the user: do not do it unasked.
 - **`project.next.support` is `unknown`:** Not a yes. Find the resolved version in the lockfile or the workspace catalog, or run the diagnosis again after the install in step 2.
 - **The workspace root, and `project.workspaceApps` lists one app:** Run it again in that directory.
-- **`project.workspaceApps` lists several:** Ask the user which one. Ask nothing else.
+- **`project.workspaceApps` lists several:** Ask the user which one, and nothing else. If you cannot ask, try each in the copy and say so.
 - **`project.workspaceApps` is empty:** Read the workspace globs in `package.json` or `pnpm-workspace.yaml` and look there for a `package.json` with `next`. It does not mean there is no app.
 - **No `package.json`, or no Next.js anywhere:** Ask where the app is. Do not create one.
 - **`changes`:** The edits it would make, as diffs.
@@ -92,11 +92,19 @@ It prints the copy's path at the end. If it does not, stop there: do not go on i
 2. Read the scripts this trial runs: `build`, and those the package manager runs by itself (`preinstall`, `install`, `postinstall`, `prepare`, `prebuild`, `postbuild`). Take out of the copy's `package.json` any step that writes outside the copy, such as a database migration or a release upload. Then install with the project's own package manager, as `next` in the JSON spells it. The lockfile changes, in the copy only.
 3. Build with the project's own `build` script, through its package manager (`npm run build`), so that what the script does before and after Next.js happens too. `migrate` turned a plain `next build` in it into `upwind build`. It leaves a script that does more, or that passes a flag `upwind build` does not take, to you: put `upwind build` where `next build` was, or keep `next build` with its flags, such as `--webpack`, and see that `adapterPath` in the copy's `next.config` names Upwind: `migrate` leaves it out of a Vercel project, and without it that build writes nothing for Upwind to serve. Without a `build` script, run the `upwind build` command from `next`.
 4. Run `upwind preview --check --json`, through the package manager as `next` spells it. It serves the build in the local Workers runtime and asks its routes, files and Functions. Exit code 0 means none failed; still read `failures` and `notJudged`, which lists what it did not judge.
-5. Look at real pages. Start `upwind preview --port 3100` in the background and wait for its `serving` line. Request a few pages that matter, a dynamic one among them. For each, check the status, that the body arrived whole (`curl` exits 0), and that text you expect from the source is in it. Then stop the server: `npx` starts several processes, so check that nothing answers on the port any more.
+5. Look at real pages. Start the preview in the background, on a port the system picks, and keep its process ID:
+
+   ```sh
+   ./node_modules/.bin/upwind preview --port 0 >"$log" 2>&1 & echo $!
+   ```
+
+   `$log` is a file outside the copy. Wait for the `serving` line in it, which has the address. In a workspace, the command can be in the `node_modules/.bin` of the root instead. If your Node.js is too old, put the directory of the one that `npx --yes -p node@24 -- which node` prints first in `PATH`.
+
+   Request a few pages that matter, a dynamic one among them. For each, check the status, that the body arrived whole (`curl` exits 0), and that text you expect from the source is in it. Then `kill` that process ID and check that the address no longer answers. Do not start this one through `npx` or `pnpm exec`: ending those leaves the server running. If you had to, end only the process that listens on that port. Stop nothing that you did not start.
 
 What these do not mean:
 
-- `upwind inspect /path` exits 0 for any answer it gets, a 404 or a 500 included. Read `answers[].status`.
+- `upwind inspect /path` can exit 0 for a page that does not work: a 404, and in 0.8.0 a 500 too. Read `answers[].status`.
 - A `deployChecks` entry with no `expect` passes on any status below 500, so a 404 passes.
 - A 200 does not show that caching, revalidation, sign-in or real Cloudflare bindings work. Call those untested unless you saw them work.
 
