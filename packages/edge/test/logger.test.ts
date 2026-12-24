@@ -21,4 +21,18 @@ describe('a warning logged', () => {
       ['{"level":"warn","message":"record copy write failed","key":"k"}'],
     ]);
   });
+
+  it('caps a long field so one crafted request cannot grow a line without bound', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Read below, not printed.
+    });
+
+    const long = 'x'.repeat(5000);
+    logWarn('image fetch failed', { href: long });
+
+    const parsed = JSON.parse(String(warn.mock.calls[0]?.[0])) as { href: string };
+    expect(parsed.href.startsWith('x'.repeat(1024))).toBe(true);
+    expect(parsed.href).toContain('(+3976)');
+    expect(parsed.href.length).toBeLessThan(long.length);
+  });
 });
