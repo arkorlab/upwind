@@ -76,6 +76,8 @@ Do not read the gap between Upwind and OpenNext as a win: it is about as large a
 
 None of this says how fast a deployed app answers. Nothing was deployed.
 
+**Next.js's own tests.** We run Next.js's deployment test suite against Upwind, and [publish the results](https://www.arkor.dev/adapter-api), with how they are counted. We have not run that suite against OpenNext or vinext, so it does not rank the three.
+
 ## Try Upwind beside what you have
 
 `upwind migrate --dry-run` reports what would change in your app, and changes no file in it:

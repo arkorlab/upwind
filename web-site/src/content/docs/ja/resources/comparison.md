@@ -76,6 +76,8 @@ Upwind と OpenNext の差を Upwind の優位と読まないでください。O
 
 これらの数値は、デプロイしたアプリの応答速度を示すものではありません。デプロイは行っていません。
 
+**Next.js 自身のテスト。** Next.js のデプロイ用テストスイートを Upwind で実行し、数え方とともに[結果を公開しています](https://www.arkor.dev/adapter-api)。OpenNext と vinext では同じスイートを実行していないため、3 つの優劣を示すものではありません。
+
 ## 現在の構成を残したまま Upwind を試す
 
 `upwind migrate --dry-run` は、アプリのどこが変わるかを報告します。アプリのファイルは変更しません。
