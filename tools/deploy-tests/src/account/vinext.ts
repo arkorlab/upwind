@@ -2,7 +2,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
-import { type Adapter, type Deployed, type Deployment, markerPath } from './adapter.ts';
+import {
+  type Adapter,
+  type BuildOptions,
+  type Deployed,
+  type Deployment,
+  markerPath,
+} from './adapter.ts';
 import {
   depend,
   dependencyOf,
@@ -86,7 +92,10 @@ function filesOf(appDir: string): string[] {
   return existsSync(path.join(appDir, 'src', 'app')) ? [...files, 'src/app'] : files;
 }
 
-async function build(appDir: string, deadline: number | undefined): Promise<{ buildId: string }> {
+async function build(
+  appDir: string,
+  { deadline, images }: BuildOptions,
+): Promise<{ buildId: string }> {
   // The harness reads this as it cleans up, and only `next build` writes one.
   mkdirSync(path.join(appDir, '.next'), { recursive: true });
   writeFileSync(path.join(appDir, '.next', 'trace'), '');
@@ -106,8 +115,8 @@ async function build(appDir: string, deadline: number | undefined): Promise<{ bu
       '--platform=cloudflare',
       '--cdn-cache=data-cache',
       '--data-cache=kv',
-      // The Images binding reaches every image the account keeps, so no application is given it.
-      '--image-optimization=none',
+      // The Images binding reaches every image an account keeps, so no application is given it there.
+      `--image-optimization=${images ? 'cloudflare-images' : 'none'}`,
       '--no-install',
       '--skip-check',
       '--skip-css-modules',
@@ -156,11 +165,16 @@ export function namedOutput(
   };
 }
 
-async function deploy(deployment: Deployment): Promise<Deployed> {
-  const { appDir, name, relay, deadline } = deployment;
+/** Rewrite the built Worker's configuration in place (`namedOutput`). */
+export function nameOutput(appDir: string, name: string, env: readonly EnvEntry[]): void {
   const file = path.join(appDir, OUTPUT, 'worker.config.json');
   const config = JSON.parse(readFileSync(file, 'utf8')) as Readonly<Record<string, unknown>>;
-  writeFileSync(file, JSON.stringify(namedOutput(config, name, deployment.env)));
+  writeFileSync(file, JSON.stringify(namedOutput(config, name, env)));
+}
+
+async function deploy(deployment: Deployment): Promise<Deployed> {
+  const { appDir, name, relay, deadline } = deployment;
+  nameOutput(appDir, name, deployment.env);
   // Served without the Worker, as everything below `/_next/static/` is.
   const marker = markerPath(name);
   mkdirSync(path.join(appDir, OUTPUT, 'assets', path.dirname(marker)), { recursive: true });

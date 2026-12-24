@@ -8,6 +8,7 @@ import {
   type Adapter,
   type AdapterName,
   adapterName,
+  type BuildOptions,
   type Built,
   type Readiness,
 } from './adapter.ts';
@@ -71,12 +72,16 @@ async function served(host: string, ready: Readiness, deadline: number | undefin
 }
 
 /** Install and build an application, for the adapters whose build is not the hook's own. */
-export async function buildForAccount(appDir: string, deadline: number | undefined): Promise<void> {
-  const { build } = ADAPTERS[adapterName()];
+export async function buildWith(
+  name: AdapterName,
+  appDir: string,
+  options: BuildOptions,
+): Promise<void> {
+  const { build } = ADAPTERS[name];
   if (build === undefined) {
-    throw new Error(`${adapterName()} is built by the hook itself`);
+    throw new Error(`${name} is built by the hook itself`);
   }
-  const { buildId }: Built = await build(appDir, deadline);
+  const { buildId }: Built = await build(appDir, options);
   if (buildId === '') {
     throw new Error('the build names no build id');
   }
@@ -85,6 +90,10 @@ export async function buildForAccount(appDir: string, deadline: number | undefin
     path.join(appDir, MARKERS_FILE),
     `BUILD_ID: ${buildId}\nDEPLOYMENT_ID: ${process.env['NEXT_DEPLOYMENT_ID'] ?? ''}\nNEXT_SUPPORTS_IMMUTABLE_ASSETS: 0\n`,
   );
+}
+
+export async function buildForAccount(appDir: string, deadline: number | undefined): Promise<void> {
+  await buildWith(adapterName(), appDir, { deadline, images: false });
 }
 
 export async function deployToAccount(options: {

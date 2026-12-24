@@ -1,6 +1,7 @@
 import { failureOf, type JestSuite } from './results.ts';
-import type { NodeLine, Reading, ReviewedCase, RunnerTarget } from './reviewed.ts';
+import { type NodeLine, type Reading, type ReviewedCase, runsOn } from './reviewed.ts';
 import type { Symptom } from './symptoms.ts';
+import type { LocalTarget } from './target.ts';
 
 /**
  * A shard's results on this machine's targets, judged against the reviewed cases (`reviewed.ts`):
@@ -11,7 +12,7 @@ import type { Symptom } from './symptoms.ts';
 
 /** What a run measured: where, under which Node.js, and which release of Next.js. */
 export interface Measured {
-  readonly target: RunnerTarget;
+  readonly target: LocalTarget;
   /**
    * The major version of the Node.js the applications were built and served under, where the run
    * names one (its lane). Absent in a verdict from before there were lanes.
@@ -95,7 +96,7 @@ function reviewedFor(
       entry.next.version === measured.next.version &&
       entry.next.commit === measured.next.commit &&
       entry.suite === suite &&
-      (entry.targets === undefined || entry.targets.includes(measured.target)) &&
+      (entry.targets === undefined || entry.targets.includes(runsOn(measured.target))) &&
       (entry.nodes === undefined ||
         (measured.node !== undefined && entry.nodes.includes(measured.node)))
     );

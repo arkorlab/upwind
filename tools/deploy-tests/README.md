@@ -2,8 +2,8 @@
 
 Runs Next.js's own deploy-mode test suite against this adapter: each test application is built and
 served by the whole of what serves a deployment of it — on a host, deployed over that host's public API,
-on this machine, on Cloudflare's runtime or on Node.js's, or on a Cloudflare account (below). There, the
-same suite runs against OpenNext and vinext too.
+on this machine, on Cloudflare's runtime or on Node.js's, or on a Cloudflare account (below). On
+Cloudflare's runtime here, and on an account, the same suite runs against OpenNext and vinext too.
 
 That is the only honest way to run that suite against an adapter. What the adapter produces is a
 deployment bundle; serving one — its static files, its prerendered shells, the routing in front of the
@@ -16,12 +16,13 @@ deployment it is.
 
 `ADAPTER_TEST_TARGET` names it:
 
-| Target           | What serves each application                                                                                                                                                       |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host` (default) | A host, deployed to over its public API: the variables below                                                                                                                       |
-| `cloudflare`     | Cloudflare's runtime, on this machine: the local stack `upwind preview` serves on — the edge, the runtime cache, the prefetch Worker and the Functions, on workerd                 |
-| `node`           | Node.js, on this machine: the native server `upwind start` runs                                                                                                                    |
-| `account`        | Cloudflare itself: a Worker per application on an account, deployed by `upwind deploy`, by OpenNext's command or by vinext's ([On a Cloudflare account](#on-a-cloudflare-account)) |
+| Target               | What serves each application                                                                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host` (default)     | A host, deployed to over its public API: the variables below                                                                                                                       |
+| `cloudflare`         | Cloudflare's runtime, on this machine: the local stack `upwind preview` serves on — the edge, the runtime cache, the prefetch Worker and the Functions, on workerd                 |
+| `node`               | Node.js, on this machine: the native server `upwind start` runs                                                                                                                    |
+| `account`            | Cloudflare itself: a Worker per application on an account, deployed by `upwind deploy`, by OpenNext's command or by vinext's ([On a Cloudflare account](#on-a-cloudflare-account)) |
+| `opennext`, `vinext` | Cloudflare's runtime, on this machine, by the preview of the adapter named, which builds the application too ([To compare with](#to-compare-with))                                 |
 
 `cloudflare` and `node`, on this machine, need no credential and no project. For `cloudflare`, the build is the one
 `upwind deploy` makes — the runtime cache's host in every Function, the prefetch segments left to the
@@ -175,6 +176,33 @@ stands.
 A failure that is not this adapter's is recorded in `REVIEWED.md` and in `src/reviewed.ts`
 together, and a test holds the two to each other. A run of another release of Next.js reads nothing
 there until its failures have been read again.
+
+### To compare with
+
+`opennext` and `vinext` build each application with that adapter, at the versions `adapters/` pins,
+and serve it by the adapter's own local preview: `opennextjs-cloudflare preview`, which fills a local
+R2 and runs `wrangler dev`, and `vite preview` with Cloudflare's plugin. Both run on workerd with every
+binding simulated beside it, as `cloudflare` does for this adapter, and none needs an account. The
+project is set up as [on an account](#on-a-cloudflare-account): as each adapter's documentation says,
+with what vinext's own script for this suite gives an application, and no undocumented option. Images are transformed by the local stand-in for
+Cloudflare Images, as `cloudflare`'s are.
+
+They are dispatched by hand alone, one at a time: no pull request and no night's run takes them.
+
+```console
+$ gh workflow run deploy-tests.yaml --ref <branch> -f target=opennext -f tests=all
+```
+
+To compare, dispatch `cloudflare` on the same commit with the same `nextjsRef`. Every run is read
+against the same [`REVIEWED.md`](REVIEWED.md), so a case that asks what only Vercel does is set apart
+for each adapter alike, and only where it fails the way recorded. A failure of theirs is a result and
+does not fail the shard; a suite that left no result does. The verdict also names the suites whose
+application was not built, or was built and not served. The results are the run's artifacts, for a
+month, and are not kept in Git.
+
+What it does not say: how an adapter does once deployed. A local preview has one isolate and one
+location, and a failure can be the preview's own; read the shard's log before calling it the
+adapter's. Only a run on an account answers for a deployment.
 
 ### What Next.js skips in deploy mode
 

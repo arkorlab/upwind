@@ -137,6 +137,15 @@ describe('a shard judged against the reviewed cases', () => {
     expect(judged([native], ON_NODE).unexplained[0]?.why).toBe('not reviewed');
   });
 
+  it('holds what was read on Cloudflare’s runtime for another adapter there, if it fails the same', () => {
+    const native = jestCase('feed native', 'failed', ['the app Function would not run']);
+    const otherwise = jestCase('feed native', 'failed', ['Received: 500']);
+    const onVinext = { ...ON_CLOUDFLARE, target: 'vinext' } as const;
+
+    expect(judged([native], onVinext).cases.reviewed.environment).toBe(1);
+    expect(judged([otherwise], onVinext).cases.failed).toBe(1);
+  });
+
   it('prefers a case’s own reading to its suite’s', () => {
     const header = jestCase('feed header', 'failed', ['Received: null']);
 
@@ -1343,7 +1352,17 @@ describe('a shard judged by the workflow', () => {
     results: Record<string, unknown>,
     listed = Object.keys(results),
     runnerFinished = true,
-    { ended = [], population = '' }: { ended?: readonly string[]; population?: string } = {},
+    {
+      ended = [],
+      population = '',
+      target = 'node',
+      records = [],
+    }: {
+      ended?: readonly string[];
+      population?: string;
+      target?: string;
+      records?: readonly { readonly suite: string; readonly stage: string }[];
+    } = {},
   ) {
     const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-judge-results-'));
     dirs.push(base);
@@ -1364,11 +1383,17 @@ describe('a shard judged by the workflow', () => {
       mkdirSync(path.join(nextDir, path.dirname(suite)), { recursive: true });
       writeFileSync(path.join(nextDir, `${suite}.results.json`), JSON.stringify(body));
     }
-    const run = spawnSync(process.execPath, [script, '--next-dir', nextDir, '--results', output], {
+    const recorded = path.join(base, 'deploy-records');
+    mkdirSync(recorded);
+    for (const [index, record] of records.entries()) {
+      writeFileSync(path.join(recorded, `${String(index)}.json`), JSON.stringify(record));
+    }
+    const args = [script, '--next-dir', nextDir, '--results', output, '--records', recorded];
+    const run = spawnSync(process.execPath, args, {
       encoding: 'utf8',
       env: {
         PATH: process.env['PATH'],
-        TARGET: 'node',
+        TARGET: target,
         SHARD: '3',
         NEXT_COMMIT: RELEASE.commit,
         GITHUB_STEP_SUMMARY: summary,
@@ -1471,6 +1496,41 @@ describe('a shard judged by the workflow', () => {
     expect(run.status).toBe(1);
     expect(text).toContain(`- \`${GATED}\` › expire-time something else: not reviewed (shard 3)`);
     expect(text).toContain('- `test/e2e/never-started.test.ts`: left no result (shard 3)');
+  });
+
+  const UNREAD = {
+    ...GATED_CASE,
+    fullName: 'expire-time something else',
+    failureMessages: ['Error: 500'],
+  };
+
+  it('names what another adapter failed, and what it did not build, without failing its shard', () => {
+    const { run, output, summary } = shard({ [GATED]: gatedResult([UNREAD]) }, [GATED], true, {
+      target: 'opennext',
+      records: [
+        { suite: GATED, stage: 'build' },
+        { suite: 'test/e2e/of-another-shard.test.ts', stage: 'build' },
+      ],
+    });
+    const verdict = JSON.parse(
+      readFileSync(path.join(output, 'verdict.json'), 'utf8'),
+    ) as ShardVerdict;
+    const text = readFileSync(summary, 'utf8');
+
+    expect(run.status).toBe(0);
+    expect(verdict).toMatchObject({ target: 'opennext', cases: { failed: 1 } });
+    expect(verdict.stopped).toStrictEqual({ [GATED]: 'build' });
+    expect(text).toContain(`- \`${GATED}\` › expire-time something else: not reviewed (shard 3)`);
+    expect(text).toContain(`- \`${GATED}\`: not built (shard 3)`);
+  });
+
+  it('fails another adapter’s shard where a suite left no result, which says nothing of it', () => {
+    const listed = [GATED, 'test/e2e/never-started.test.ts'];
+    const { run } = shard({ [GATED]: gatedResult([GATED_CASE]) }, listed, true, {
+      target: 'vinext',
+    });
+
+    expect(run.status).toBe(1);
   });
 });
 

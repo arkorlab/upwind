@@ -1,0 +1,72 @@
+import path from 'node:path';
+
+import type { EnvEntry } from '../client.ts';
+import type { ComparedTarget } from '../target.ts';
+import { writeConfig } from './opennext.ts';
+import { nameOutput } from './vinext.ts';
+
+/**
+ * An application another adapter built, served on this machine by that adapter's own local preview:
+ * OpenNext's fills a local R2 and runs `wrangler dev`, and vinext's is Vite's, with Cloudflare's
+ * plugin. Both serve on workerd, with every binding simulated beside it, as `upwind preview` does
+ * for this adapter, and with no account.
+ */
+
+/** What the Worker is called: nothing of it leaves the machine. */
+const NAME = 'dt';
+
+export interface Preview {
+  readonly file: string;
+  readonly args: readonly string[];
+}
+
+/** Give the built application its variables. */
+export function configurePreview(
+  target: ComparedTarget,
+  appDir: string,
+  env: readonly EnvEntry[],
+): void {
+  if (target === 'opennext') {
+    writeConfig(appDir, NAME, env, true);
+  } else {
+    nameOutput(appDir, NAME, env);
+  }
+}
+
+/** The adapter's preview command, on the ports given. */
+export function previewCommand(
+  target: ComparedTarget,
+  appDir: string,
+  ports: { readonly server: number; readonly inspector: number },
+): Preview {
+  const bin = (name: string): string => path.join(appDir, 'node_modules', '.bin', name);
+  const server = String(ports.server);
+  return target === 'opennext'
+    ? {
+        file: bin('opennextjs-cloudflare'),
+        args: [
+          'preview',
+          '--ip',
+          '127.0.0.1',
+          '--port',
+          server,
+          '--inspector-port',
+          String(ports.inspector),
+        ],
+      }
+    : {
+        file: bin('vite'),
+        args: ['preview', '--host', '127.0.0.1', '--port', server, '--strictPort'],
+      };
+}
+
+/** What a preview starts with beside what any server here does: nothing of it asks Cloudflare. */
+export const PREVIEW_ENV: Readonly<Record<string, string>> = {
+  CI: '1',
+  CLOUDFLARE_CF_FETCH_ENABLED: 'false',
+  WRANGLER_SEND_METRICS: 'false',
+  WRANGLER_HIDE_BANNER: 'true',
+  // OpenNext's preview starts wrangler through pnpm, in an application that may pin another manager.
+  COREPACK_ENABLE_STRICT: '0',
+  COREPACK_DEFAULT_TO_LATEST: '0',
+};

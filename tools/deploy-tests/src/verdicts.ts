@@ -1,5 +1,7 @@
+import type { Stopped } from './account/summary.ts';
 import type { Read, Verdict } from './judge.ts';
 import type { Population } from './population.ts';
+import { isCompared } from './target.ts';
 
 /** A shard's verdict, as `judge-results.ts` writes it beside its results (`verdict.json`). */
 export interface ShardVerdict extends Verdict {
@@ -14,6 +16,11 @@ export interface ShardVerdict extends Verdict {
    * (`runner-watchdog.ts`). Their results stand; the job's log holds what the processes were doing.
    */
   readonly ended?: readonly string[];
+  /**
+   * The suites with an application another adapter did not build, or did not serve once built
+   * (`account/records.ts`): why every case of theirs that needed it failed. Absent for upwind's.
+   */
+  readonly stopped?: Readonly<Record<string, Stopped>>;
   /** What Next.js skips in deploy mode, where the run took that (`population.ts`); absent otherwise. */
   readonly population?: 'skipped';
 }
@@ -23,9 +30,13 @@ export function laneOf(target: string, node: string | undefined): string {
   return node === undefined ? target : `${target}, Node.js ${node}`;
 }
 
-/** Whether a shard's verdict fails it: as `fails` has it, or where its runner did not finish. */
+/**
+ * Whether a shard's verdict fails it: as `fails` has it, or where its runner did not finish. For
+ * another adapter, run to compare with, a failure is a result: only a suite that left none fails it.
+ */
 export function shardFails(verdict: ShardVerdict, failed: (verdict: Verdict) => boolean): boolean {
-  return failed(verdict) || verdict.runnerFinished === false;
+  const failure = isCompared(verdict.target) ? verdict.suites.missing.length > 0 : failed(verdict);
+  return failure || verdict.runnerFinished === false;
 }
 
 /** As much of a commit as a summary names it by. */
@@ -111,6 +122,19 @@ export function describe(
     lines.push(
       '',
       `**${counted(stopped.length, 'shard')} whose runner did not finish:** ${shards}. Its job's log names the suite it was still running.`,
+    );
+  }
+  const never = verdicts.flatMap(({ shard, stopped: suites = {} }) => {
+    return Object.entries(suites).map(([suite, stage]) =>
+      failureLine(shard, suite, undefined, stage === 'build' ? 'not built' : 'not served'),
+    );
+  });
+  if (never.length > 0) {
+    lines.push(
+      '',
+      `**${counted(never.length, 'suite')} with no application to test:**`,
+      '',
+      ...never,
     );
   }
   const unexplained = verdicts.flatMap(({ shard, unexplained: list }) =>
