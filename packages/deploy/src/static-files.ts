@@ -362,35 +362,42 @@ function assetPrefixSpelling(
   };
 }
 
-/** A set for a spelling that the rules set nothing on, where the file's own name is set some. */
-const NONE: Readonly<Record<string, string>> = {};
+type HeaderSet = Readonly<Record<string, string>>;
 
-/** What the rules set on a file by each spelling it is asked for by; `undefined` for nothing. */
-interface SpellingSets {
-  readonly headers: Readonly<Record<string, string>> | undefined;
-  readonly prefixed: Readonly<Record<string, string>> | undefined;
-  readonly unescaped: Readonly<Record<string, string>> | undefined;
+/** A set for the prefixed spelling that the rules set nothing on, where its own name is set some. */
+const NONE: HeaderSet = {};
+
+/** What the rules set on a file by one of its names, and on that name under the asset prefix. */
+interface NameSets {
+  readonly headers: HeaderSet | undefined;
+  readonly prefixed: HeaderSet | undefined;
 }
 
 /**
- * An entry with what is stored for each spelling it is asked for by: its own name's set, and the
- * prefixed spelling's and the unescaped name's only where those are others (`assetPrefixHeaders`,
- * `unescapedHeaders`). Sets are one object for equal headers (`shippedFileHeadersOf`), so telling
+ * What is stored of a name's sets: its own, and the prefixed spelling's only where that is another
+ * (`assetPrefixHeaders`). Sets are one object for equal headers (`shippedFileHeadersOf`), so telling
  * them apart is telling the objects apart.
  */
-function withSets(
-  entry: StaticFileEntry,
-  { headers, prefixed, unescaped }: SpellingSets,
-): StaticFileEntry {
-  if (headers === undefined && prefixed === undefined && unescaped === undefined) {
-    return entry;
-  }
+function storedSets({
+  headers,
+  prefixed,
+}: NameSets): Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers'> {
   return {
-    ...entry,
     ...(headers !== undefined && { headers }),
     ...(prefixed !== headers && { assetPrefixHeaders: prefixed ?? NONE }),
-    ...(unescaped !== headers && { unescapedHeaders: unescaped ?? NONE }),
   };
+}
+
+/**
+ * An entry with what is stored for each spelling it is asked for by: its own name's sets, and those
+ * of its name unescaped only where they are others (`unescaped`).
+ */
+function withSets(entry: StaticFileEntry, own: NameSets, unescaped: NameSets): StaticFileEntry {
+  const apart = own.headers !== unescaped.headers || own.prefixed !== unescaped.prefixed;
+  if (!apart && own.headers === undefined && own.prefixed === undefined) {
+    return entry;
+  }
+  return { ...entry, ...storedSets(own), ...(apart && { unescaped: storedSets(unescaped) }) };
 }
 
 /**
@@ -418,6 +425,11 @@ function withStoredHeaders(
   if (headersOf === undefined) {
     return { files, fileHeaders: { kind: 'not-applicable' } };
   }
+  const setsOf = (pathname: string): NameSets => {
+    const alias = judgement.prefixedSpelling?.(pathname);
+    const headers = headersOf(pathname);
+    return { headers, prefixed: alias === undefined ? headers : headersOf(alias) };
+  };
   const stored: Record<string, StaticFileEntry> = {};
   const unescaped = new Map(
     [...unescapedFilesOf(bundle, routerPathnames(bundle))].map(([asked, name]) => [name, asked]),
@@ -425,14 +437,9 @@ function withStoredHeaders(
   let storing = 0;
   try {
     for (const [pathname, entry] of Object.entries(files)) {
-      const headers = headersOf(pathname);
-      const alias = judgement.prefixedSpelling?.(pathname);
+      const own = setsOf(pathname);
       const asked = unescaped.get(pathname);
-      const file = withSets(entry, {
-        headers,
-        prefixed: alias === undefined ? headers : headersOf(alias),
-        unescaped: asked === undefined ? headers : headersOf(asked),
-      });
+      const file = withSets(entry, own, asked === undefined ? own : setsOf(asked));
       stored[pathname] = file;
       storing += file === entry ? 0 : 1;
     }

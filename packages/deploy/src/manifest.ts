@@ -187,7 +187,7 @@ function withoutFileHeaders(manifest: ProjectManifest): ProjectManifest {
     const plain = { ...file };
     delete plain.headers;
     delete plain.assetPrefixHeaders;
-    delete plain.unescapedHeaders;
+    delete plain.unescaped;
     staticFiles[pathname] = plain;
   }
   const unsaid = { ...manifest, staticFiles };

@@ -299,20 +299,26 @@ describe('a file of the build asked for under the asset prefix', () => {
 
 /**
  * A file of `public/` is asked for by its name escaped or not, and the rules are judged on the name
- * asked: an entry stores the unescaped name's set apart where the two differ (`unescapedHeaders`).
+ * asked: an entry stores the unescaped name's sets apart where the two differ (`unescaped`).
  */
 describe('a file of public/ asked for by its name unescaped', () => {
   const report = '/report%402026.html';
   const icon = '/icon%402x.png';
+  const media = '/_next/static/media/logo%402x.png';
   const asked = { 'x-frame-options': 'DENY' };
 
   async function unescapedSite(): Promise<EdgePointer> {
     const { pointer } = await seedSite({
       document: pprDocument(),
-      files: { [report]: 'report', [icon]: 'icon' },
+      files: { [report]: 'report', [icon]: 'icon', [media]: 'media' },
       fileHeaders: { [icon]: { 'x-canonical': 'yes' } },
-      fileUnescapedHeaders: { [report]: asked },
+      fileUnescapedHeaders: {
+        [report]: { headers: asked },
+        [media]: { headers: { 'x-canonical': 'yes' }, assetPrefixHeaders: asked },
+      },
       foldedHeaderRules: [FOLDED],
+      // Written with a character the escaping writes otherwise, which is no part of a file's name.
+      staticFileAssetPrefix: { basePath: '', assetPrefix: '/@assets' },
     });
     return pointer;
   }
@@ -326,6 +332,27 @@ describe('a file of public/ asked for by its name unescaped', () => {
     expect([unescaped.body, escaped.body]).toStrictEqual(['report', 'report']);
     expect(unescaped.response.headers.get('x-frame-options')).toBe('DENY');
     expect(escaped.response.headers.get('x-frame-options')).toBeNull();
+  });
+
+  it('answers each name under the asset prefix with the set stored for it', async () => {
+    const pointer = await unescapedSite();
+    const names = ['x-canonical', 'x-frame-options'];
+    const under = '/_next/static/media/logo@2x.png';
+
+    const unescaped = await serve(pointer, under);
+    const prefixed = await serve(pointer, `/@assets${under}`);
+    const escaped = await serve(pointer, `/@assets${media}`);
+
+    expect(picked(unescaped.response, names)).toStrictEqual({
+      'x-canonical': 'yes',
+      'x-frame-options': null,
+    });
+    expect(picked(prefixed.response, names)).toStrictEqual({ 'x-canonical': null, ...asked });
+    expect(escaped.body).toBe('media');
+    expect(picked(escaped.response, names)).toStrictEqual({
+      'x-canonical': null,
+      'x-frame-options': null,
+    });
   });
 
   it('answers both names of a file that stores one set with it', async () => {

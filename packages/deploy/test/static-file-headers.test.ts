@@ -229,7 +229,7 @@ describe("the files of a build's manifest, with the headers its rules set on the
       '/a.txt': { ...PLAIN_FILE, headers: { link: 'x'.repeat(MAX_MANIFEST_BYTES) } },
       '/b.txt': { ...PLAIN_FILE, headers: { 'x-frame-options': 'DENY' } },
       '/c.txt': PLAIN_FILE,
-      '/%40d.txt': { ...PLAIN_FILE, unescapedHeaders: { 'x-frame-options': 'DENY' } },
+      '/%40d.txt': { ...PLAIN_FILE, unescaped: { headers: { 'x-frame-options': 'DENY' } } },
     });
 
     const fitted = fitFileHeaders(built);
@@ -258,7 +258,7 @@ describe("the files of a build's manifest, with the headers its rules set on the
   });
 
   /**
-   * The second set is the entry's own, and no entry is added for the name: one would be found by
+   * Both names' sets are on the file's one entry, and no entry is added for the name: one would be found by
    * every path that decodes to it, and would stay behind where the manifest has no room for headers.
    */
   it('are judged on the name a file of public/ is asked for by, escaped or not', () => {
@@ -274,12 +274,11 @@ describe("the files of a build's manifest, with the headers its rules set on the
     expect(Object.keys(files)).toStrictEqual(['/report%402026.html', '/icon%402x.png']);
     expect(report?.headers).toMatchObject({ 'x-content-type-options': 'nosniff' });
     expect(report?.headers).not.toHaveProperty('x-frame-options');
-    expect(report?.unescapedHeaders).toStrictEqual({
-      ...report?.headers,
-      'x-frame-options': 'DENY',
+    expect(report?.unescaped).toStrictEqual({
+      headers: { ...report?.headers, 'x-frame-options': 'DENY' },
     });
     // The rules set both names of this one alike, so one set answers both.
-    expect(files['/icon%402x.png']).not.toHaveProperty('unescapedHeaders');
+    expect(files['/icon%402x.png']).not.toHaveProperty('unescaped');
   });
 
   it('are stored for the unescaped name alone, where the rules set nothing on the other', () => {
@@ -289,8 +288,8 @@ describe("the files of a build's manifest, with the headers its rules set on the
     const files = staticFilesOf(bundle, undefined, new BuildPatternBudget());
 
     expect(files['/report%402026.html']).not.toHaveProperty('headers');
-    expect(files['/report%402026.html']?.unescapedHeaders).toStrictEqual({
-      'x-frame-options': 'DENY',
+    expect(files['/report%402026.html']?.unescaped).toStrictEqual({
+      headers: { 'x-frame-options': 'DENY' },
     });
   });
 
@@ -404,6 +403,34 @@ describe('the files of a build asked for under its asset prefix', () => {
     });
     // A `public/` file is asked for by its own name alone.
     expect(files['/hello.txt']).not.toHaveProperty('assetPrefixHeaders');
+  });
+
+  /** A file whose name the build escaped is asked for unescaped as well, under the prefix or not. */
+  it('stores what a rule for the unescaped name under the prefix sets on it alone', () => {
+    const bundle = prefixed([
+      {
+        source: '/assets/_next/static/media/logo@2x.png',
+        sourceRegex: String.raw`^\/assets\/_next\/static\/media\/logo@2x\.png(?:\/)?$`,
+        headers: { 'X-Frame-Options': 'DENY' },
+      },
+    ]);
+    const blob = { sha256: 'c'.repeat(64), byteLength: 3, contentType: 'image/png' };
+    const logo = '/_next/static/media/logo%402x.png';
+    const files = staticFilesOf(
+      { ...bundle, staticFiles: [{ pathname: logo, blob, immutable: false }] },
+      undefined,
+      new BuildPatternBudget(),
+    );
+
+    // The year-long lifetime `next build` gives its hashed files matches every spelling.
+    const lifetime = { 'cache-control': IMMUTABLE };
+
+    expect(files[logo]?.headers).toStrictEqual(lifetime);
+    expect(files[logo]).not.toHaveProperty('assetPrefixHeaders');
+    expect(files[logo]?.unescaped).toStrictEqual({
+      headers: lifetime,
+      assetPrefixHeaders: { 'x-frame-options': 'DENY', ...lifetime },
+    });
   });
 
   /** The usual case: a rule over every path sets both spellings alike, and one set is stored. */

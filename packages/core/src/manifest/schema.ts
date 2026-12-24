@@ -373,6 +373,12 @@ const staticFileBytesSchema = z.object({
   contentType: z.string().min(1),
 });
 
+/** What the rules set on a file's name unescaped (`StaticFileEntry.unescaped`). */
+const unescapedNameHeadersSchema = z.object({
+  headers: z.record(z.string(), z.string()).optional(),
+  assetPrefixHeaders: z.record(z.string(), z.string()).optional(),
+});
+
 /**
  * A file the edge serves from storage without asking anyone: `_next/static`, `public/`, 404 pages.
  *
@@ -441,12 +447,12 @@ export const staticFileEntrySchema = staticFileBytesSchema
      */
     assetPrefixHeaders: z.record(z.string(), z.string()).optional(),
     /**
-     * The same, for a file asked for by its name unescaped (`encodedNameOf`): `/report@2026.html`
-     * for the file `/report%402026.html`, which a rule written for either names alone. Present only
-     * where the two names are set different headers, an empty record where the unescaped one is set
-     * none.
+     * What the two above are for the file asked for by its name unescaped (`encodedNameOf`):
+     * `/report@2026.html` for the file `/report%402026.html`, where a rule may be written for either
+     * name alone. Present only where the rules set the two names different headers, and then it is
+     * all they set on this one: `headers` absent is nothing.
      */
-    unescapedHeaders: z.record(z.string(), z.string()).optional(),
+    unescaped: unescapedNameHeadersSchema.optional(),
   })
   .superRefine((entry, ctx) => {
     // On the manifest's own build, `dplOnly` would name no deployment to answer, and a reader that
@@ -742,7 +748,7 @@ const projectFields = {
   staticFileTrailingSlash: z.literal(true).optional(),
   /**
    * Some file stores the headers the rules set on it (`StaticFileEntry.headers`, and those of its
-   * other spellings, `assetPrefixHeaders` and `unescapedHeaders`), and a stored manifest names them
+   * other spellings, `assetPrefixHeaders` and `unescaped`), and a stored manifest names them
    * by their place in its `tables`: what a reader asks before it looks at any file, so that a
    * manifest whose files store none — every one but a build with `i18n`'s, and every one from before
    * the field — costs its reading and its charge nothing more than it did (`fromStoredManifest`,

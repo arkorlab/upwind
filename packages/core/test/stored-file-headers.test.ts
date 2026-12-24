@@ -165,7 +165,7 @@ describe("a shipped file's stored headers", () => {
    * The set a file's spelling under the asset prefix is given where it differs from its own name's
    * (`assetPrefixHeaders`) is held in the same table, after the file's own, and read back as built —
    * and a manifest says its files store headers for a file that stores only that one. So is the set
-   * its name unescaped is given (`unescapedHeaders`).
+   * its name unescaped is given (`unescaped`).
    */
   it("hold a file's prefixed spelling's set in the same table", () => {
     const own = { 'x-canonical': 'yes' };
@@ -186,15 +186,23 @@ describe("a shipped file's stored headers", () => {
     expect(parseProjectManifest(serializeManifest(two))).toStrictEqual(two);
   });
 
-  it("hold an unescaped name's set in the same table", () => {
-    const unescaped = { 'x-unescaped': 'yes' };
-    const one = site({ '/icon%402x.png': { ...file('a'), unescapedHeaders: unescaped } });
-    const stored = JSON.parse(serializeManifest(one)) as Stored;
+  it("hold an unescaped name's sets in the same table", () => {
+    const own = { 'x-canonical': 'yes' };
+    const unescaped = { headers: { 'x-unescaped': 'yes' }, assetPrefixHeaders: own };
+    const two = site({
+      '/_next/static/%40a.js': { ...file('a', own), unescaped },
+      '/icon%402x.png': { ...file('b'), unescaped: { headers: own } },
+      '/logo%402x.png': { ...file('c', own), unescaped: {} },
+    });
+    const stored = JSON.parse(serializeManifest(two)) as Stored;
 
-    expect(one.staticFileHeaders).toBe(true);
-    expect(stored.tables.headers).toStrictEqual([ROUTE.headers, unescaped]);
-    expect(stored.staticFiles['/icon%402x.png']).toMatchObject({ unescapedHeaders: 1 });
-    expect(parseProjectManifest(serializeManifest(one))).toStrictEqual(one);
+    expect(two.staticFileHeaders).toBe(true);
+    expect(stored.tables.headers).toStrictEqual([ROUTE.headers, own, unescaped.headers]);
+    expect(stored.staticFiles['/_next/static/%40a.js']).toMatchObject({
+      headers: 1,
+      unescaped: { headers: 2, assetPrefixHeaders: 1 },
+    });
+    expect(parseProjectManifest(serializeManifest(two))).toStrictEqual(two);
   });
 
   it('refuse a file that names a place its table does not hold', () => {

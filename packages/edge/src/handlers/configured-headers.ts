@@ -91,31 +91,30 @@ export function withStoredFileHeaders(
  * two apart is reading whether the path begins with the prefix, for an entry that has a second set
  * at all — and nothing for one that has none, which is every entry but those.
  *
- * And for a request that writes the file's name unescaped, the set judged on that name
- * (`unescapedHeaders`), where the entry stores one. Such an entry is filed under its name escaped,
- * so a path that holds what the escaping writes otherwise (`encodedNameOf`) found it by that name.
+ * And both of them those of the file's name unescaped (`unescaped`), for a request that writes it so
+ * and an entry that stores them. Such an entry is filed under its name escaped, so a path that holds
+ * behind the prefix or the base path what the escaping writes otherwise (`encodedNameOf`) found it
+ * by its name unescaped.
  */
 export function storedAsAsked(
-  file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers' | 'unescapedHeaders'>,
+  file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers' | 'unescaped'>,
   manifest: Pick<ProjectManifest, 'spelledPrefix' | 'staticFileAssetPrefix'>,
   pathname: string,
 ): Readonly<Record<string, string>> | undefined {
-  const { headers, assetPrefixHeaders, unescapedHeaders } = file;
-  if (assetPrefixHeaders === undefined && unescapedHeaders === undefined) {
-    return headers;
+  if (file.assetPrefixHeaders === undefined && file.unescaped === undefined) {
+    return file.headers;
   }
   const assetPrefix = manifest.staticFileAssetPrefix?.assetPrefix;
-  if (
+  const prefixed =
     assetPrefix !== undefined &&
     pathname.startsWith(assetPrefix) &&
-    pathname.startsWith(NEXT_DIR, assetPrefix.length)
-  ) {
-    return assetPrefixHeaders ?? headers;
-  }
-  return unescapedHeaders === undefined ||
-    encodedNameOf(pathname, manifest.spelledPrefix?.basePath) === undefined
-    ? headers
-    : unescapedHeaders;
+    pathname.startsWith(NEXT_DIR, assetPrefix.length);
+  const base = prefixed ? assetPrefix : manifest.spelledPrefix?.basePath;
+  const { headers, assetPrefixHeaders = headers } =
+    file.unescaped === undefined || encodedNameOf(pathname, base) === undefined
+      ? file
+      : file.unescaped;
+  return prefixed ? assetPrefixHeaders : headers;
 }
 
 /** Coding, framing and entity tags describe the optimizer's bytes; it does not offer ranges. */
