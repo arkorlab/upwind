@@ -35,10 +35,15 @@ import { typescriptVfsPlugin } from './vfs-typescript.ts';
  * left as it was.
  */
 
-/** `a.y("esm-package1-1bee965fe4e3c79d/entry")`: the name a chunk imports a linked package by. */
-const LINKED_IMPORT =
-  // eslint-disable-next-line sonarjs/super-linear-regex -- run once per build over a chunk `next build` wrote, never over anything a request carries
-  /[\w$]+\.y\("(?<id>(?:@[\w.-]+\/)?[\w.-]+-[0-9a-f]{16}(?:\/[^"\\]*)?)"\)/gu;
+/**
+ * `a.y("esm-package1-1bee965fe4e3c79d/entry")`: the name a chunk imports a linked package by.
+ *
+ * Of the context it is read off, only the last character is asked for. A repetition there is tried
+ * from every character of whatever word a chunk holds, and a build stood still over an image
+ * written into it as text: 22 seconds for 100,000 characters.
+ */
+export const LINKED_IMPORT =
+  /(?<=[\w$])\.y\("(?<id>(?:@[\w.-]+\/)?[\w.-]+-[0-9a-f]{16}(?:\/[^"\\]*)?)"\)/gu;
 
 /** The names a chunk's code imports linked packages by, each once, in the order they appear. */
 export function linkedImportsIn(code: string): string[] {
