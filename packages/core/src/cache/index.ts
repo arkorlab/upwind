@@ -58,7 +58,7 @@ export {
   tagIdFor,
   tagKindOf,
 } from './keys.ts';
-export { hostTagOf, isLongTag, longTagName } from './long-tags.ts';
+export { hostTagOf, isLongTag, isLongTagName, longTagName } from './long-tags.ts';
 export {
   COMPACT_PACK_SCHEMA_VERSION,
   isSupportedPackSchemaVersion,

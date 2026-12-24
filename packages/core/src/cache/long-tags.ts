@@ -33,6 +33,13 @@ export function longTagName(value: string, digest: string): string {
   return `${prefix}${LONG_TAG_PREFIX}${digest}`;
 }
 
+/** Whether `name` is of the form a host keeps a long tag under (`longTagName`). */
+export function isLongTagName(name: string): boolean {
+  return (
+    name.startsWith(LONG_TAG_PREFIX) || name.startsWith(`${IMPLICIT_TAG_PREFIX}${LONG_TAG_PREFIX}`)
+  );
+}
+
 /**
  * The name a host keeps `value` under. Its digest is waited for, which a Function's reads and
  * invalidations do not do: the runtime takes it with `node:crypto`.

@@ -384,3 +384,48 @@ describe('a `fetch` value under a tag longer than a host takes', () => {
     expect(first.logged).toStrictEqual([]);
   });
 });
+
+describe('a `use cache` value under a tag longer than a host takes', () => {
+  afterEach(() => {
+    configureCacheHandlers(undefined);
+  });
+
+  it('is read back as Next.js handed it over, by the tags it was given', async () => {
+    const gateway = new Gateway();
+    const first = isolate(gateway);
+    await keepUseCache(first.runtime, ['cms', LONG_TAG]);
+    const { runtime, logged } = isolate(gateway);
+
+    const found = await readUseCache(runtime);
+
+    // Next.js looks for a tag its request has just invalidated on the value by the tag's own name.
+    expect(found?.tags).toStrictEqual(['cms', LONG_TAG]);
+    await expect(new Response(found?.value).text()).resolves.toBe('kept');
+    expect(gateway.refused).toStrictEqual([]);
+    expect([...first.logged, ...logged]).toStrictEqual([]);
+  });
+
+  it.each(['here', 'in another isolate'])('is invalidated by that tag, %s', async (at) => {
+    const gateway = new Gateway();
+    const first = isolate(gateway);
+    await keepUseCache(first.runtime, [LONG_TAG]);
+    await aMomentOn();
+
+    await inRequest(first.runtime, () => useCacheHandler('default').updateTags([LONG_TAG]));
+    const { runtime } = at === 'here' ? first : isolate(gateway);
+
+    await expect(readUseCache(runtime)).resolves.toBeUndefined();
+  });
+
+  it('is told from a value of an application that names its tags as digests itself', async () => {
+    const gateway = new Gateway();
+    const tags = [await hostTagOf(LONG_TAG)];
+    await keepUseCache(isolate(gateway).runtime, tags);
+    const { runtime } = isolate(gateway);
+
+    const found = await readUseCache(runtime);
+
+    expect(found?.tags).toStrictEqual(tags);
+    await expect(new Response(found?.value).text()).resolves.toBe('kept');
+  });
+});

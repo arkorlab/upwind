@@ -5,6 +5,7 @@ import {
   IMPLICIT_TAG_PREFIX,
   implicitTagsFor,
   isLongTag,
+  isLongTagName,
   MAX_TAG_LENGTH,
   sharedShellTagOf,
   tagKindOf,
@@ -59,7 +60,8 @@ describe('what a host keeps a tag under', () => {
       sharedShellTagOf('ent_a'),
     ];
 
-    expect(others).not.toContain(await hostTagOf(LONG_PATH));
-    expect(others.some((tag) => tag.startsWith('_N_T_upwind:long-tag:'))).toBe(false);
+    expect(others.filter((tag) => isLongTagName(tag))).toStrictEqual([]);
+    expect(isLongTagName(await hostTagOf(LONG_PATH))).toBe(true);
+    expect(isLongTagName(await hostTagOf(LONGER))).toBe(true);
   });
 });

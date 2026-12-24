@@ -36,4 +36,13 @@ describe('readWithin', () => {
 
     await expect(readWithin(body, bytes.byteLength)).resolves.toStrictEqual(bytes);
   });
+
+  it('keeps what it is given to go behind a body within the limit, and counts it', async () => {
+    const body = new Blob(['within']);
+    const tail = new TextEncoder().encode(' and behind');
+    const whole = new TextEncoder().encode('within and behind');
+
+    await expect(readWithin(body.stream(), whole.byteLength, tail)).resolves.toStrictEqual(whole);
+    await expect(readWithin(body.stream(), whole.byteLength - 1, tail)).resolves.toBeUndefined();
+  });
 });

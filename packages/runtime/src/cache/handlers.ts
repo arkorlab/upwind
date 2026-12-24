@@ -30,6 +30,7 @@ import {
 } from './held-writes.ts';
 import { hostTagsOf, mergeTags } from './host-tags.ts';
 import type { DataEntryMetadata, InvalidateOutcome, InvalidateRequest } from './host.ts';
+import { nextValueOf, tagsTail } from './next-tags.ts';
 import * as ownMarks from './own-marks.ts';
 import {
   fetchedAgainBehind,
@@ -611,9 +612,10 @@ async function getUseCache(
   if (validity === 'stale') {
     holdForRevalidation(runtime, useCacheStore(kind), cacheKey);
   }
+  const { bytes, tags } = nextValueOf(judged.held);
   return {
-    value: new Blob([judged.held.bytes as BlobPart]).stream(),
-    tags: [...entry.tags],
+    value: new Blob([bytes as BlobPart]).stream(),
+    tags,
     stale: entry.stale,
     timestamp: entry.timestamp,
     expire: entry.expire,
@@ -693,7 +695,7 @@ async function setUseCache(
       releaseStream(entry.value, 'use cache value not stored');
       return;
     }
-    const bytes = await readWithin(entry.value, MAX_VALUE_BYTES);
+    const bytes = await readWithin(entry.value, MAX_VALUE_BYTES, tagsTail(entry.tags));
     if (bytes === undefined) {
       runtime.log('use cache value not stored: too large', { key: cacheKey });
       return;
@@ -701,7 +703,7 @@ async function setUseCache(
     const metadata: DataEntryMetadata = {
       kind: USE_CACHE,
       handler: kind,
-      tags: [...entry.tags],
+      tags: [...hostTagsOf(entry.tags)],
       stale: entry.stale,
       // Floor Next's fractional milliseconds before applying the request's own marks: the wire
       // keeps integer milliseconds, and a value must never appear newer than a later invalidation.
