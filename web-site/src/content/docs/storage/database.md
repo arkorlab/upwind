@@ -370,7 +370,11 @@ A host other than `upwind deploy` attaches its own database; the SDK reads it th
 
 ## PostgreSQL
 
-An app that keeps its data in PostgreSQL uses the driver it already has. On Workers a connection belongs to the request that opened it, so a pool kept at module scope would fail the second request that reaches it. In a Function built for Cloudflare, a module-scope client of `postgres` (postgres.js 3.x) or a `Pool` of `pg` serves each request from a client of its own, made from the options your code gave. The code those drivers document needs no change:
+An app that keeps its data in PostgreSQL uses the driver it already has. On Workers a connection belongs to the request that opened it, so a pool kept at module scope would fail the second request that reaches it. In a Function built for Cloudflare, a module-scope client of `postgres` (postgres.js 3.x) or a `Pool` of `pg` serves each request from a client of its own, made from the options your code gave. The code those drivers document needs no change.
+
+For postgres.js, name the major version as you install it, because `postgres` alone is 4.x since October 2026:
+
+::pm{type="install" pkg="postgres@3 drizzle-orm"}
 
 ```ts title="db/postgres.ts"
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -380,7 +384,8 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
 - **A request's connections are its own.** Its queries, its transactions and the work `after()` runs use them, and they close when the request is done. Where the database limits connections, reach it through a connection pooler.
-- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request.
+- **Left as it is: a `pg` `Client` you connect yourself.** Make it inside the request.
+- **Left as it is too: postgres.js 4.x.** A client of it at module scope fails the second request, so call `postgres(…)` inside the request. From postgres.js 4.2.0, a build for Cloudflare fails up to Upwind 0.8.0: `the app Function would not run: a load the bundler could not follow: postgres/src/startup.js`. Stay on 3.x, which still gets fixes.
 - **`postgres` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`: its clients are then not served per request.
 - **`next dev`, prerendering and the Node.js target** use the drivers as they are.
 
