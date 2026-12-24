@@ -68,9 +68,13 @@ describe('the tasks of a prerender', () => {
 
   it('knows a route runtime by a Windows path too', () => {
     const windows = String.raw`C:\app\node_modules\next\dist\compiled\next-server\app-route.runtime.prod.js`;
-    const edits = (root?: string): number =>
-      taskTimersPatch.apply(readFileSync(runtimeFile('app-route', root), 'utf8'), windows, context)
-        .edits;
+    const edits = (root?: string): number => {
+      return taskTimersPatch.apply(
+        readFileSync(runtimeFile('app-route', root), 'utf8'),
+        windows,
+        context,
+      ).edits;
+    };
 
     expect(edits()).toBe(3);
     expect(edits(NEXT_16_4)).toBe(0);
