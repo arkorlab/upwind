@@ -244,6 +244,24 @@ describe('a 500 to a call of the deploy agent', () => {
     expect(agent.calls.size).toBe(2);
   });
 
+  it('ends a call that is told not to wait, for its caller to ask again', async () => {
+    const waits: number[] = [];
+    const agent = answering([500]);
+    const client = agentClient({
+      url: AGENT_URL,
+      key: KEY,
+      fetch: agent.fetch,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+      waits: false,
+    });
+
+    await expect(client.call('GET', AGENT_PATHS.health)).rejects.toThrow(/answered 500 to GET/u);
+    expect(waits).toStrictEqual([500, 1000, 2000]);
+  });
+
   it('is given up sooner where the agent keeps being failed, with what it said', async () => {
     const waits: number[] = [];
 

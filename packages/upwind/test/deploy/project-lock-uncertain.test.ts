@@ -313,11 +313,14 @@ describe('uncertain writes keep project exclusion', () => {
       expect(warning).not.toHaveBeenCalled();
     });
 
-    it('releases the lock where no agent was ever there: nothing was written', async () => {
+    it('retains the lock where Cloudflare never stops: it may answer for an agent that began', async () => {
       const { fake, send } = answered([absent]);
+      vi.spyOn(console, 'warn').mockImplementation(() => {
+        // Keep the expected warning out of the test output.
+      });
 
       await expect(underLock(send, put)).rejects.toThrow('blobs/example: no such Worker here');
-      expect(fake.buckets.has(BUCKET)).toBe(false);
+      expect(fake.buckets.has(BUCKET)).toBe(true);
     });
 
     it('retains the lock where the agent never took it, whatever another call was answered', async () => {

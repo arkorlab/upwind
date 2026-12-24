@@ -20,11 +20,13 @@ import { AGENT_CALL_HEADER, AGENT_FAILED_HEADER, AGENT_PATHS } from './workers/p
  *
  * A 404 is nothing there only to a read. The agent answers no write with one, so a write's is from a
  * place its `workers.dev` name has not reached yet, where nothing was written: it is made again for
- * as long, and fails the call after, since taken for an answer it would leave out what it sent. Such
- * a place answers with a 500 as well, which the agent's own handling had no part in.
+ * as long, and fails the call after, since taken for an answer it would leave out what it sent.
  *
- * A 500 the agent answers itself says so (`AGENT_FAILED_HEADER`): a store or the cache failed it, as
- * those made moments before it do until they too are everywhere. That is waited out for less long.
+ * Cloudflare answers with a 500 there too, and that is waited out as long. It may answer one as well
+ * for an agent it stopped half way, so one that ends a write leaves its outcome unknown
+ * (`project-lock.ts`). A 500 the agent answers itself says so (`AGENT_FAILED_HEADER`): a store or the
+ * cache failed it, as those made moments before it do until they too are everywhere. That is waited
+ * out for less long.
  */
 
 const MAX_ATTEMPTS = 4;
@@ -64,6 +66,11 @@ export interface AgentClientOptions {
    * too. Without it, every 401 is taken as another run's key.
    */
   readonly replaced?: (() => Promise<boolean>) | undefined;
+  /**
+   * Whether a call waits for what is not everywhere yet, as it does unless told not to: a caller
+   * that asks over and over, until a time of its own, has each call end with what it was answered.
+   */
+  readonly waits?: boolean | undefined;
 }
 
 /** What was said in the agent's place, or by it, for a message: Cloudflare says it in a whole page. */
@@ -218,7 +225,10 @@ export function agentClient(options: AgentClientOptions): AgentClient {
         if (error instanceof ProjectWriteUncertainError) {
           throw error;
         }
-        const awaited = response === undefined ? undefined : awaitedOf(method, response);
+        const awaited =
+          response === undefined || options.waits === false
+            ? undefined
+            : awaitedOf(method, response);
         if (response !== undefined && awaited !== undefined) {
           await waitOut(awaited, response, what, since);
           continue;

@@ -6,7 +6,7 @@ import {
 } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
 import type { ProjectNames } from './names.ts';
-import { AGENT_CALL_HEADER, AGENT_FAILED_HEADER, AGENT_PATHS } from './workers/protocol.ts';
+import { AGENT_CALL_HEADER, AGENT_PATHS } from './workers/protocol.ts';
 
 const CLIENT_ERROR = 400;
 const SERVER_ERROR = 500;
@@ -21,10 +21,11 @@ const SERVER_ERROR = 500;
  * server stopped writing. The guarded account client and agent fetch record these even where a
  * caller catches the failure (such as agent cleanup), and refuse subsequent writes and retries.
  *
- * A 500 to an agent write is not such an outcome. Cloudflare answers one where the agent just
- * uploaded is not there yet, and that write reached nothing. The agent answers one itself, marked,
- * after what it is bound to failed it: the same write made again finds what the first may have left,
- * and settles it by being taken. One no attempt of its call settled keeps the lock like any other.
+ * A 500 to an agent write is an answer, so nothing of that request is waited for any more, and one a
+ * first deploy meets: from Cloudflare, where the agent just uploaded is not there yet, or from the
+ * agent, where what it is bound to is not. Every write the agent takes may be made twice
+ * (`agent-client.ts`), so its call makes it again: the attempt that is taken finds, or leaves, what
+ * the others may have written, and settles them. A call no attempt of settled keeps the lock.
  *
  * There is no timeout or takeover. A lost create answer or a stopped process leaves the bucket for
  * an operator to remove, after every command using it has stopped. A read of its presence cannot
@@ -58,7 +59,7 @@ export interface LockedProject {
 interface Unsettled {
   /** Those that may still be running: no write is made after one. */
   readonly uncertain: Set<string>;
-  /** Those the agent failed at, by the call each is an attempt of, until an attempt is taken. */
+  /** Those answered with a 500, by the call each is an attempt of, until an attempt is taken. */
   readonly failed: Map<string, string>;
 }
 
@@ -147,9 +148,7 @@ function guardedProject(
       throw new ProjectWriteUncertainError(`${operation} has an unknown outcome`, { cause: error });
     }
     if (response.status === SERVER_ERROR) {
-      if (response.headers.has(AGENT_FAILED_HEADER)) {
-        failed.set(call, operation);
-      }
+      failed.set(call, operation);
       return response;
     }
     if (response.ok) {
