@@ -4,7 +4,7 @@ sidebar: Go Route Handlers
 description: Serve Next.js's experimental `route.go` Route Handlers from a Worker — the adapter recompiles them for `js/wasm` and runs each request in a Go program of its own.
 ---
 
-Next.js 16.5 can run a Route Handler written in Go: a `route.go` beside your pages, with Go's own `net/http` request and response. Next.js runs it as a native executable, which a Worker cannot run. The adapter therefore compiles the same Go packages a second time, for `GOOS=js GOARCH=wasm`, and the deployment runs that WebAssembly in a Worker. This page is for anyone with Go code — a library, an encoder, an algorithm — they want behind a URL of their Next.js app on Cloudflare, and covers what Upwind adds to [Next.js's own `route.go` reference](https://github.com/vercel/next.js/blob/v16.5.0/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx).
+Next.js 16.5 can run a Route Handler written in Go: a `route.go` beside your pages, with Go's own `net/http` request and response. Next.js runs it as a native executable, which a Worker cannot run. The adapter therefore compiles the same Go packages a second time, for `GOOS=js GOARCH=wasm`, and the deployment runs that WebAssembly in a Worker. This page is for anyone with Go code — a library, an encoder, an algorithm — they want behind a URL of their Next.js app on Cloudflare, and covers what Upwind adds to [Next.js's own `route.go` reference](https://github.com/vercel/next.js/blob/v16.5.3/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx).
 
 :::caution[Experimental]
 Go Route Handlers are experimental twice over: `experimental.goRoutes` is an experiment of Next.js's, and Upwind's support for it is experimental too. Both may change in a minor release.

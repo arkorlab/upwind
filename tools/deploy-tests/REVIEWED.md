@@ -292,7 +292,7 @@ create-next-app's prompts, `no-double-tailwind-execution`, and the compression s
 time. None of them has a reading. These readings are read from the sources alone, and the supported
 release (`NIGHTLY_NEXTJS_REF`) stayed at 16.4.5 then: the compression suite asks every deployment
 for gzip, which the runner's targets leave to the edge they do not have, so a run at 16.4.6 is to be
-read before a night's run or a pull request's is held to it.
+read before a night's run is held to it.
 
 ## Next.js 16.4.5
 

@@ -13,7 +13,7 @@ import {
   PREVIEW_DATA_MODULE,
   stubSourceFor,
 } from './loader-hooks.ts';
-import type { Patch, PatchContext, PatchResult } from './types.ts';
+import { type Patch, type PatchContext, type PatchResult, targets } from './types.ts';
 import { OTEL_API, VENDORED_OTEL_API } from './vendored-otel.ts';
 
 /**
@@ -45,8 +45,11 @@ export function patchesPlugin(
       // Tested against the id with `/` separators, whatever the platform's; so are the targets.
       filter: { id: enabled.map((patch) => patch.target) },
       async handler(id) {
+        // The handler is given the id as the platform writes it, `\`-separated on Windows, where
+        // the filter above read it with `/`: `targets` reads it as the filter did. `matchesFile`
+        // and `apply` are handed the id as it is, since they pass it to `node:path` and `node:fs`.
         const matching = enabled.filter(
-          (candidate) => candidate.target.test(id) && (candidate.matchesFile?.(id, ctx) ?? true),
+          (candidate) => targets(candidate, id) && (candidate.matchesFile?.(id, ctx) ?? true),
         );
         if (matching.length === 0) {
           return null;

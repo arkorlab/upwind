@@ -13,7 +13,7 @@ Upwind は、プロジェクトの `next build` の中で動き、1 つのデプ
 
 | パッケージ                                                | 役割                                                                                                              | 実行場所・タイミング                     | npm での公開                                                |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
-| `upwind`                                                  | CLI。`upwind dev`、`upwind build`、`preview`、`deploy`、`start`、デプロイの管理                                   | 手元のマシン、CI                         | 公開                                                        |
+| `upwind`                                                  | CLI。`upwind dev`、`upwind build`、`preview`、`inspect`、`deploy`、`start`、`migrate`、デプロイの管理             | 手元のマシン、CI                         | 公開                                                        |
 | `create-upwind`                                           | `pnpm create upwind` と、生成されるアプリ                                                                         | 作成時に 1 回                            | 公開                                                        |
 | `@stayingupwind/adapter`                                  | `next build` の中で `.arkor/` を書き出し、Function をビルド                                                       | `next build` の中                        | 公開                                                        |
 | `@stayingupwind/runtime`                                  | すべての Function が実行するコード。アダプターが各 Function に組み込むため、自分でのインストールは不要            | Function の中                            | 公開                                                        |
@@ -21,6 +21,7 @@ Upwind は、プロジェクトの `next build` の中で動き、1 つのデプ
 | `@stayingupwind/sdk`                                      | アプリのコードから D1、KV、R2、Workers AI、Durable Objects にアクセスするための SDK                               | アプリのコード                           | 公開                                                        |
 | `@stayingupwind/auth`                                     | 設定なしで使える Better Auth                                                                                      | アプリのコード                           | 公開                                                        |
 | `@stayingupwind/edge`、`cache`、`host`、`deploy`、`local` | Upwind 独自のエッジ、ランタイムキャッシュ、両者の共通仕様、デプロイ時の構成の組み立て、1 台のマシンで動く実行環境 | `upwind preview` と `upwind deploy` の中 | 非公開。ワークスペース内のパッケージで、`upwind` CLI に同梱 |
+| `@stayingupwind/telemetry`                                | `upwind` と `create-upwind` の[利用状況の送信](/docs/reference/cli#upwind-telemetry)と、その無効化                | `upwind` と `create-upwind` の中         | 非公開。ワークスペース内のパッケージで、両方に同梱          |
 
 アプリには `upwind` と `@stayingupwind/adapter` を開発用の依存関係として追加します。ストレージを使う場合は `@stayingupwind/sdk`、ログイン機能を使う場合は `@stayingupwind/auth` も追加します。全パッケージのバージョン番号は共通です。エントリーポイントの一覧は[パッケージ](/docs/reference/packages)をご覧ください。
 
@@ -32,6 +33,8 @@ Next.js 16.2 で [Adapter API](https://nextjs.org/docs/app/api-reference/adapter
 | --------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------- |
 | `modifyConfig(config, { phase })` | 各フェーズで 1 回。ビルドや開発サーバーが解決済みの `next.config` を使う前 | ビルドに使う設定を調整（後述）                 |
 | `onBuildComplete(context)`        | `next build` が `.next/` を書き出した後                                    | Next.js が渡す情報を読み、`.arkor/` を書き出す |
+
+Next.js 16.5 では `getCapabilities` も呼び出します。`modifyConfig` の後、出力を書き出す前に 1 回だけです。Upwind はここで、デプロイが条件なしで配信できるプリレンダリング結果を伝えます。詳しくは[アダプターが Next.js から読み取る内容](/docs/reference/adapter#what-the-adapter-reads-from-nextjs)をご覧ください。
 
 `onBuildComplete` が受け取るコンテキストには、アプリ全体の情報が含まれています。`routing`（ルートテーブルの全フェーズを正規表現にコンパイルしたもの）、`outputs`（各ページ、ルートハンドラー、API ルート、ミドルウェア、プリレンダリング結果、静的ファイルと、それぞれに必要なファイル）、解決済みの `config`、`distDir`、`projectDir`、`repoRoot`、`buildId`、`nextVersion` です。Upwind はこの情報からバンドルを書き出すので、`.next/` を解析してアプリの構成を推測する必要はありません。
 
@@ -61,15 +64,18 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 
 ### ビルド前の `modifyConfig`
 
-`phase-production-build` では、アダプターは必要な項目だけを変更します。
+`phase-production-build` では、アダプターは必要な項目だけを変更します。主な変更は次のとおりです。全項目は[アダプターのリファレンス](/docs/reference/adapter#what-the-adapter-changes-in-your-config)をご覧ください。
 
 - **内容で識別するアセット。** `supportsImmutableAssets` を設定し、Next.js が無期限にキャッシュできる `/_next/static/immutable/*` のファイルを書き出すようにします。Next.js 16.2 ではこの設定は無視されます。[Next.js の対応状況](/docs/concepts/nextjs-support#what-a-build-before-163-does-not-carry)をご覧ください。
-- **ストレージをバインドする場合はレンダリングを 1 プロセスに制限。** `upwind build` がプロジェクトのローカルストレージをバインドし（`UPWIND_LOCAL_RESOURCES=1` を設定）、`experimental.cpus` を明示的に指定していない場合、アダプターは `experimental.cpus` を `1` に設定し、その旨を表示します。ローカルストレージのディレクトリーを同時に使えるランタイムは 1 つだけなので、プリレンダリング中にストレージを読むページは 1 つを除くすべてのプロセスで失敗するためです。別の値を使うには `experimental.cpus` を明示的に指定します。
+- **ストレージをバインドする場合はレンダリングを 1 プロセスに制限。** `upwind build` がプロジェクトのローカルストレージをバインドし（`UPWIND_LOCAL_RESOURCES=1` を設定）、`experimental.cpus` を明示的に指定していない場合、アダプターは `experimental.cpus` を `1` に設定し、その旨を表示します。ローカルストレージのディレクトリーを同時に使えるランタイムは 1 つだけなので、プリレンダリング中にストレージを読むページは 1 つを除くすべてのプロセスで失敗するためです。別の値を使うには `experimental.cpus` を明示的に指定します。Bun では、指定した値にかかわらず常に 1 プロセスです。
+- **サーバーのチャンクに含めないパッケージ。** Cloudflare ターゲットでは、`postgres` と `@modelcontextprotocol/server` を `serverExternalPackages` に追加します。すでにそこか `transpilePackages` に指定してあるものは追加しません。これにより Function のバンドラーがそれぞれのインポートを認識でき、[リクエストごとに動作する PostgreSQL クライアント](/docs/storage/database#postgresql)と、コードを生成せずにスキーマを検証する MCP サーバーが使えるようになります。
 - **ソースマップ。** ホストが要求した場合、`productionBrowserSourceMaps` と `experimental.serverSourceMaps` を有効にします。デプロイ時にソースが公開されないよう、後で `.map` ファイルをすべて静的ファイルから除外します。
 - **クライアントの計測コード。** ホストが渡した場合、ビルド成果物に書き込み、Next.js の `instrumentationClientInject` で指定します（Next.js 16.3 以降）。
 - **Workflow SDK の World。** アプリが SDK を使う場合、組み込みの World をエイリアスで差し替えます。Function ではファイルシステムも Vercel のキューも使えないためです。
 
-`phase-development-server` での処理は、開発サーバーのルーティングで `/__upwind` を予約することだけです。これは `upwind dev` が前段にあるときに行います。[フロントドアと /\_\_upwind](/docs/concepts/front-door#the-prefix-is-reserved-twice)をご覧ください。
+また、`distDir` が `public/` の中にある場合は、ビルドを始める前に失敗させます。`public/` のファイルはすべて配信されるためです。
+
+`phase-development-server` では、`upwind dev` が前段にあるときに、開発サーバーのルーティングで `/__upwind` を予約します。[フロントドアと /\_\_upwind](/docs/concepts/front-door#the-prefix-is-reserved-twice)をご覧ください。[Rust のルートハンドラー](/docs/develop/rust)があるアプリでは、どちらのフェーズでもバンドラーをそのために設定します。
 
 ### ビルド後の `onBuildComplete`
 
@@ -80,7 +86,7 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 3. **デプロイ ID を決めます。** `NEXT_DEPLOYMENT_ID` が設定されていればその値を使い、正しいデプロイ ID（`dpl_…`）でなければビルドを失敗させます。未設定なら ID を生成し、アセットに ID が付かないことを警告します。
 4. **アプリの構成要素を集めます。** 全エントリーポイント、プリレンダリング結果、静的ファイル、`public/` ディレクトリー、Next.js のマニフェスト、プリレンダリング済みページの本文が対象です。
 5. **全ファイルを blob として書き出します。** 保存先は `.arkor/blobs/` で、各ファイルのバイト列の SHA-256 を名前にします。
-6. **Function をビルドします。** `app` Function は必ず作成します。`middleware` Function は `proxy.ts` または `middleware.ts` がある場合に、`workflow` Function は Workflow SDK を使う場合に作成します。さらにホストが登録した Durable Object クラスごとに 1 つずつ作成し、大規模なアプリの分割をホストが許可していれば app Function を追加します。
+6. **Function をビルドします。** `app` Function は必ず作成します。`middleware` Function は `proxy.ts` または `middleware.ts` がある場合に、`workflow` Function は Workflow SDK を使う場合に、`goProxy` Function は [Go Proxy](/docs/develop/go-proxy) のマッチャーに条件がある場合に作成します。さらにホストが登録した Durable Object クラスごとに 1 つずつ作成し、大規模なアプリの分割をホストが許可していれば app Function を追加します。[Python Functions](/docs/develop/runtimes#python-functions) はバンドルせず、ホストのコンテナーで動かすためのアーカイブにまとめます。
 7. **各 Function を検査し**（後述）、実行できないものがあればビルドを失敗させます。
 8. **`bundle.json` を書き出します。** 書き出す前に `@stayingupwind/core` のバンドルスキーマに従って検証します。`dependencies.json` も書き出します。
 9. **書き出した内容を報告します。**
@@ -89,7 +95,7 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 @stayingupwind/adapter: wrote .arkor/bundle.json (12 prerenders, 48 static files, 73 blobs)
 ```
 
-ビルドに認証情報は不要で、外部サービスへの呼び出しもありません。生成される全ファイルについては[ビルド出力](/docs/concepts/build-output)をご覧ください。
+アダプターに認証情報は不要で、外部サービスを呼び出すこともありません。ビルドを実行する `upwind` CLI は、[無効にしない限り](/docs/reference/cli#upwind-telemetry)匿名の利用状況を送信します。生成される全ファイルについては[ビルド出力](/docs/concepts/build-output)をご覧ください。
 
 ### パッチの内容と理由
 
@@ -113,7 +119,7 @@ Function は複数のモジュールをまとめてアップロードしたも�
 - **実行できないコード。** `require("vm")` や `runInNewContext`、ランタイムが `nodejs_compat` で提供する一覧にない Node.js 組み込みモジュール、バンドラーが解決できないモジュール、バンドルに含まれないものをエラー処理なしで動的に読み込む `require` が該当します。`try` 内での動的な読み込みは `catch` が失敗を処理する場合に限り許可され、`guardedRequires` に記録されます。
 - **大きすぎる Function。** 非圧縮で 64 MiB を超えるとビルドは失敗し、サイズの大きなモジュール名が表示されます。`upwind build` または `upwind deploy` でビルドすると、先に[大きなプリレンダリング済みページを Function から除外](/docs/develop/large-apps#large-prerendered-pages)します。参考として gzip 圧縮後のサイズも `dependencies.json` に記録されます。
 - **ファイル名の衝突。** `runtime.json` など、Function が自分のモジュールに使っている名前と、アプリが実行時に読むファイルの名前が重複する場合です。
-- **プロジェクト外への出力。** `distDir` がプロジェクトディレクトリーの外にあり、Function 内のどのモジュール名からも参照できない場合です。静的エクスポートは例外です。
+- **デプロイできない `distDir`。** `public/` の中にあり、ビルドのサーバーコードと鍵まで配信されてしまう場合や、プロジェクトディレクトリー自体またはその親ディレクトリーである場合です。プロジェクトの外にある `distDir` は問題ありません。Function には [`.upwind-build/` の下](/docs/concepts/build-output)に含めます。
 
 ## Function
 

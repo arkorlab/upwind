@@ -21,6 +21,7 @@ import type { NodeFunctionProof } from './node-proof.ts';
 import { fetchCacheWaitUntilPatch } from './patches/fetch-cache-wait-until.ts';
 import { resourceCacheBridgePatch } from './patches/resource-cache-bridge.ts';
 import type { AppliedPatch } from './patches/rolldown.ts';
+import { targets } from './patches/types.ts';
 
 /** Only shared-cache/render semantics. No Worker loader, VM, native, fs or process substitutes. */
 const NODE_PATCHES = [fetchCacheWaitUntilPatch, resourceCacheBridgePatch];
@@ -128,7 +129,7 @@ function rewrittenNextFile(
   let contents = certified ?? source;
   if (certified === undefined) {
     for (const patch of NODE_PATCHES) {
-      if (patch.target.test(original) && (patch.marker === undefined || patch.marker(contents)))
+      if (targets(patch, original) && (patch.marker === undefined || patch.marker(contents)))
         contents = patch.apply(contents, original, patchContext).contents;
     }
   }

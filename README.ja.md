@@ -51,7 +51,7 @@ Next.js を Vercel にデプロイすると、何もしなくても動きます�
 <a id="status"></a>
 
 > [!NOTE]
-> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.6.0** で、`upwind dev`、`build`、`preview`、`deploy`、`deployments`、`rollback`、`destroy`、`start` の 8 つのコマンドがすべて使えます。各リリースの内容と 1.0 までのバージョンの扱いは、[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)に記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
+> **Upwind は 1.0 リリース前です。** デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。**npm で公開中のリリースは 0.7.0** で、`upwind dev`、`build`、`preview`、`inspect`、`start`、`deploy`、`deployments`、`rollback`、`destroy`、`migrate`、`telemetry` の 11 個のコマンドが使えます。各リリースの内容と 1.0 までのバージョンの扱いは、[リリース状況](https://www.stayingupwind.com/ja/docs/resources/release-status)に記載しています。開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば、[教えてください](https://github.com/arkorlab/upwind/issues/new)。
 
 ## 仕組み
 
@@ -63,6 +63,7 @@ Upwind は、Next.js 公式の Adapter API に沿ったオープンソースの�
 - **`upwind dev`** は、プロジェクトの Next.js の開発サーバーを Upwind の背後で動かします。Turbopack、HMR、エラーオーバーレイはそのまま使えます。
 - **`upwind build`** は、アダプターを組み込んで通常の `next build` を実行し、`.arkor/` に `bundle.json`、内容のハッシュで識別するプリレンダー済みの出力と静的ファイルの blob、アプリを配信する Function を書き出します。Function は `app` と、`proxy.ts` または `middleware.ts` があれば `middleware` です。
 - **`upwind preview`** は、ビルドをデプロイ先と同じ構成（前段にエッジ、背後にランタイムキャッシュ）でローカルに配信します。ビルドもデプロイも行いません。
+- **`upwind inspect /path`** は、同じ構成で配信したビルドに 1 つのパスをリクエストし、ステータス、Next.js のキャッシュ、エッジの判断とその理由など、どう応答したかを表示します。
 - **`upwind deploy`** は、アプリをビルドし、[自分が管理する Cloudflare アカウント](#cloudflare-にデプロイする)にデプロイします。
 - **`upwind start`** は、`--target=node` でビルドしたアプリを[通常の Node.js サーバー](#nodejs-で動かす)として配信します。
 
@@ -159,7 +160,9 @@ yarn create upwind my-app
 bun create upwind my-app
 ```
 
-依存パッケージは、`create upwind` を実行したパッケージマネージャーでインストールされます。別のものを使うなら `--use-npm`、`--use-pnpm`、`--use-yarn`、`--use-bun` のいずれかを付けてください。`--skip-install` はアプリを書き出すだけで何もインストールせず、`--no-git` は最初のコミットを作りません。
+依存パッケージは、`create upwind` を実行したパッケージマネージャーでインストールされます。別のものを使うなら `--use-npm`、`--use-pnpm`、`--use-yarn`、`--use-bun` のいずれかを付けてください。`--skip-install` はアプリを書き出すだけで何もインストールせず、`--no-git` は Git リポジトリーを作らず、`--no-telemetry` はその実行の利用状況データを送りません。
+
+Upwind 自体を Node.js ではなく Bun で動かすには、`bun --bun upwind dev` と `bun --bun upwind build`（`--target=node` も可）を使います。実験的な機能です。詳細は [CLI の README](packages/upwind/README.md#experimental-bun-builds)（英語）を参照してください。
 
 </details>
 
@@ -176,6 +179,7 @@ my-app
 │   └── page.tsx
 ├── next.config.ts     # adapterPath を設定。直接 `next build` を実行しても同じバンドルを生成
 ├── package.json       # "dev": "upwind dev", "build": "upwind build", "preview": "upwind preview"
+├── pnpm-workspace.yaml  # pnpm の場合のみ。インストールスクリプトの実行を許可する依存パッケージを指定
 ├── postcss.config.mjs
 ├── tsconfig.json
 └── README.md
@@ -187,7 +191,15 @@ my-app
 
 ### 既存のアプリに Upwind を入れる
 
-[対応範囲](#対応する-nextjs)の Next.js を使ってください。
+[対応範囲](#対応する-nextjs)の Next.js を使ってください。アプリのディレクトリーで次のコマンドを実行します。
+
+```bash
+npx upwind@latest migrate
+```
+
+プロジェクトを調べ、各ファイルに加える変更と、手作業で残る項目を表示します。確認に yes と答えるまでは何も書き込みません。`--dry-run` は表示だけを行い、`--apply` は確認せずに書き込みます。`upwind init` も同じコマンドです。
+
+自分で変更する場合は、次の手順で進めます。
 
 1. CLI とアダプターをインストールします。
 
@@ -233,6 +245,8 @@ Webpack を使うには、上の例のように `adapterPath` を設定し、`pn
 ### Cloudflare にデプロイする
 
 `upwind deploy` は、自分が管理する Cloudflare アカウントにデプロイします。アプリをビルドして `.arkor/` をアップロードし、エッジを Function の前段に、ランタイムキャッシュを背後に配置します。新しいデプロイが応答できることを確認してから切り替えます。アプリの [cron ジョブ](#定期実行)もスケジュールします。カスタムドメインの関連付けは自分で行います。
+
+トークンがない、アダプターのバージョンが違うなど、ビルドしなくてもわかる問題があれば、ビルドの前に停止します。`--dry-run` は計画を表示するだけで何も変更せず、`--json` は結果を 1 つの JSON オブジェクトで出力します。アカウントに既にあるリソース（Hyperdrive、別の Worker、別の Worker が所有する Durable Object の名前空間、Secrets Store のシークレット、Images）を使うには、[`deploy.bindings`](https://www.stayingupwind.com/ja/docs/reference/configuration) に指定します。デプロイはそれらをバインドするだけで、作成、変更、削除はしません。
 
 - `upwind preview` は同じ構成でローカルに配信し、デプロイは行いません。
 - `upwind deployments` でデプロイの一覧を確認できます。
@@ -335,6 +349,7 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 | Go Proxy（実験的）                                                                      | 専用 Worker で実行。条件付き [matcher](#workers-で-go-proxy-を実行する) に対応                 |
 | Python Functions、`api/**/*.py`（実験的）                                               | ホストが動かすコンテナーで実行（[下記](#python-functions)を参照）                              |
 | モジュールスコープで 1 度だけ作る PostgreSQL クライアント（`postgres`、`pg` の `Pool`） | リクエストごとに分けて使う（[PostgreSQL](#postgresql)を参照）                                  |
+| MCP の Route Handler（`@next/mcp`）                                                     | ツールのスキーマを MCP SDK の Workers 用バリデーターで検証                                     |
 | `instrumentation.ts`、Draft Mode                                                        |                                                                                                |
 | `basePath`、`trailingSlash`、`i18n`                                                     |                                                                                                |
 | 静的エクスポート（`output: 'export'`）                                                  | サーバー側の成果物を含まない、同じ形式のバンドル                                               |
@@ -364,9 +379,9 @@ Upwind がポートで待ち受け、Next.js は同じプロセス内で、公�
 
 制限は次のとおりです。
 
-- **512 文字。** アプリ独自のリストをエッジが判定するのは、512 文字までの User-Agent です。それより長いものはボットとみなして Function に任せ、Function が Next.js と同じ方法で判定します。Next.js 自身のリストは長さを問わず判定します。
-- **1024 文字。** 16.5 以降の Next.js は、これより長い User-Agent をボットとみなしません。Function も同様です。
-- **4096 バイト。** 16.5 でも、UTF-8 で 4096 バイトを超えるリストは 16.3–16.4 の動作のままです。エッジ自身が実行できないリスト（コンパイルできないものや、User-Agent の長さで実行コストが抑えられない形のもの）も同様です。このようなリストでは、エッジは User-Agent を送る訪問者をすべて Function に渡し、Function が Next.js と同じようにリストを照合します。リストに当たるボットにはページ全体をレンダリングし、それ以外の訪問者には保存済みのシェルと残りの部分を返します。
+- **512 文字。** アプリ独自のリストをエッジが判定するのは、512 文字までの User-Agent です。それより長いものはボットとみなして Function に任せます。Next.js 自身のリストは長さを問わず判定します。
+- **1024 文字。** アプリ独自のリストを Function が判定するのは、1024 文字までの User-Agent です。16.5 以降の Next.js は、これより長いものをボットとみなしません。Function も同様です。16.5 より前では、これより長い場合に Function がページ全体をレンダリングし、メタデータを先に送るかどうかは Next.js がアプリのリストで判断します。
+- **4096 バイト。** 16.5 でも、UTF-8 で 4096 バイトを超えるリストは 16.3–16.4 の動作のままです。エッジ自身が実行できないリスト（コンパイルできないものや、User-Agent の長さで実行コストが抑えられない形のもの）も同様です。このようなリストでは、エッジは User-Agent を送る訪問者をすべて Function に渡し、Function が Next.js と同じようにリストを照合します。リストに当たるボットにはページ全体をレンダリングし、それ以外の訪問者には保存済みのシェルと残りの部分を返します。Function でも判定できない場合（1024 文字を超える User-Agent や、判定コストが高すぎるリスト。後者を受け入れるのは `upwind start` だけです）は、その訪問者にページ全体をレンダリングします。
 
 **どのページが対象になるかは、レスポンスで確認できます。** メタデータなしでシェルが送り出されたドキュメントのレスポンスには、Next.js と同じく `x-next-prelude-metadata: 0` が付きます。不足しているメタデータは、ほかの訪問者にはシェルの後にストリーミングされます。
 
@@ -462,7 +477,6 @@ Next.js `16.5.3`（`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.5` でも検証�
 
 Next.js `16.5.3`（`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.5`、`16.5.0-rc.6` でも検証済み）で `experimental.goRoutes` を有効にし、
 App Router の `app` と同じ階層に `proxy.go` を置きます。プロジェクト直下と `src` に対応します。
-公開中の 0.6.0 が Go Proxy をビルドできるのは `16.5.1` 以前だけで、`16.5.2` と `16.5.3` には次の Upwind リリースが必要です。
 Turbopack と Go の要件は Go Route Handler と共通です。Proxy 単独でも Go Route Handler と併用しても動作します。
 次の例はアカウントページの応答にヘッダーを付けます。
 
@@ -567,7 +581,7 @@ export default async function Page() {
 
 - **種類ごとに 1 つなら、名前の指定は不要です。** D1 データベースが 1 つだけの場合、`db` でそのデータベースにアクセスできます。複数ある場合は、利用可能な名前の一覧を含む例外が発生します。`d1('ORDERS')` のように、利用するデータベースを名前で指定してください。
 - **SDK にストレージの型が含まれています。** `@cloudflare/workers-types` の `D1Database`、`KVNamespace`、`R2Bucket` を利用するために、プロジェクトの `tsconfig` を変更する必要はありません。
-- **プリレンダー中もストレージにアクセスできます。** SDK をインストールしたプロジェクトでは、`upwind build` がプリレンダー中も同じストレージを提供するため、`generateStaticParams` で D1 からスラッグを取得できます。ストレージのディレクトリーを同時に開けるランタイムは 1 つだけなので、プリレンダーにはビルドワーカーを 1 つだけ使います。ただし、プロジェクトが `experimental.cpus` を明示している場合はその値が優先され、ストレージにアクセスするページのプリレンダーは、1 つを除くすべてのワーカーで失敗します。`next build` を直接実行した場合はストレージが提供されず、SDK はその旨をエラーで通知します。
+- **プリレンダー中もストレージにアクセスできます。** SDK をインストールしたプロジェクトでは、`upwind build` がプリレンダー中も同じストレージを提供するため、`generateStaticParams` で D1 からスラッグを取得できます。ストレージのディレクトリーを同時に開けるランタイムは 1 つだけなので、プリレンダーにはビルドワーカーを 1 つだけ使います。ただし、プロジェクトが `experimental.cpus` を明示している場合はその値が優先され、ストレージにアクセスするページのプリレンダーは、1 つを除くすべてのワーカーで失敗します。Bun で動かすビルドでは、この設定にかかわらずワーカーは 1 つです。`next build` を直接実行した場合はストレージが提供されず、SDK はその旨をエラーで通知します。
 - **ローカルのデータを初期化するには `.upwind/` を削除してください。** ここに保存されるデータはローカル専用で、デプロイ先からは参照されません。
 
 ### Durable Objects
@@ -723,7 +737,7 @@ pnpm check:agent-rules
 
 これはローカルで実行できる事前確認の一例で、CI の実行順そのものではありません。CI では lint と Vitest を複数の shard に分け、デプロイ契約のチェックも複数のジョブに分けて実行します。また、用語、Durable Objects、Cloudflare Workflows、AI のチェックも行います。Next.js の対応範囲とフィクスチャーのマトリクスは、別の毎日実行ワークフローで確認します。CI は lint に 8 GB のヒープを割り当てるため（`NODE_OPTIONS=--max-old-space-size=8192`）、ローカルでも同じ設定が必要になることがあります。
 
-**セキュリティーの問題を見つけたら**、公開の Issue ではなく [security@arkor.ai](mailto:security@arkor.ai) にメールしてください。48 時間以内に受領をお知らせします。
+**セキュリティーの問題を見つけたら**、公開の Issue は作成せず、[SECURITY.md](SECURITY.md)（英語）の手順に従って報告してください。
 
 <a href="https://github.com/arkorlab/upwind/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=arkorlab/upwind" alt="Upwind のコントリビューター">

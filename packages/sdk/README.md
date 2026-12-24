@@ -274,17 +274,21 @@ it the same way in both places.
 
 ## What there is
 
-| Import                                                | What it is                                                |
-| ----------------------------------------------------- | --------------------------------------------------------- |
-| `import db from '@stayingupwind/sdk/db'`              | the project's D1 database, if exactly one is published    |
-| `import kv from '@stayingupwind/sdk/kv'`              | the project's KV namespace, likewise                      |
-| `import blob from '@stayingupwind/sdk/blob'`          | the project's R2 bucket, likewise                         |
-| `d1(name)`, `kv(name)`, `blob(name)`                  | storage by the name it was bound under                    |
-| `service(name)`                                       | a private service by its published binding name           |
-| `published()`                                         | everything published, and the names it is published under |
-| `setLogContext()` from `@stayingupwind/sdk/logs`      | developer-defined identifiers for runtime logs            |
-| `captureException()` from `@stayingupwind/sdk/errors` | a caught exception sent to the host's reporter            |
-| `setErrorFilter()` from `@stayingupwind/sdk/errors`   | which errors the host's reporter leaves out               |
+| Import                                                      | What it is                                                |
+| ----------------------------------------------------------- | --------------------------------------------------------- |
+| `import db from '@stayingupwind/sdk/db'`                    | the project's D1 database, if exactly one is published    |
+| `import kv from '@stayingupwind/sdk/kv'`                    | the project's KV namespace, likewise                      |
+| `import blob from '@stayingupwind/sdk/blob'`                | the project's R2 bucket, likewise                         |
+| `import ai from '@stayingupwind/sdk/ai'`                    | the project's Workers AI binding, likewise                |
+| `import workflow from '@stayingupwind/sdk/workflow'`        | the project's Cloudflare Workflow, likewise               |
+| `d1(name)`, `kv(name)`, `blob(name)`                        | storage by the name it was bound under                    |
+| `ai(name)`, `workflow(name)`, `durableObject(name)`         | those by name, and a Durable Object namespace likewise    |
+| `service(name)`                                             | a private service by its published binding name           |
+| `published()`                                               | everything published, and the names it is published under |
+| `handleNodeWebSocket()` from `@stayingupwind/sdk/websocket` | a `ws` server's upgrade, answered by a Route Handler      |
+| `setLogContext()` from `@stayingupwind/sdk/logs`            | developer-defined identifiers for runtime logs            |
+| `captureException()` from `@stayingupwind/sdk/errors`       | a caught exception sent to the host's reporter            |
+| `setErrorFilter()` from `@stayingupwind/sdk/errors`         | which errors the host's reporter leaves out               |
 
 The default exports are lazy: nothing is resolved until the first time one is used, because a
 module is evaluated before there is any storage to be. Everything else is a plain function.

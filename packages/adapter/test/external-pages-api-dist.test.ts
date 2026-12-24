@@ -12,7 +12,7 @@ import {
   externalPagesApiDistPatch,
 } from '../src/patches/external-pages-api-dist.ts';
 import { patchesPlugin } from '../src/patches/rolldown.ts';
-import { type PatchContext, PatchError } from '../src/patches/types.ts';
+import { type PatchContext, PatchError, targets } from '../src/patches/types.ts';
 
 const EXTERNAL: PatchContext = {
   projectDir: '/workspace/apps/web',
@@ -49,7 +49,7 @@ describe('the private Pages API route output directory', () => {
       const source = await readFile(file, 'utf8');
       const result = externalPagesApiDistPatch.apply(source, file, EXTERNAL);
 
-      expect(externalPagesApiDistPatch.target.test(file)).toBe(true);
+      expect(targets(externalPagesApiDistPatch, file)).toBe(true);
       expect(result.edits).toBe(1);
       expect(result.contents).toContain('this.distDir=".upwind-build",this.relativeProjectDir=');
     },

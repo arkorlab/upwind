@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 import { describe, expect, it } from 'vitest';
 
-import { type PatchContext, PatchError } from '../src/patches/types.ts';
+import { type PatchContext, PatchError, targets } from '../src/patches/types.ts';
 import { useCacheCrossRequestPatch } from '../src/patches/use-cache-cross-request.ts';
 
 const CONTEXT: PatchContext = {
@@ -91,7 +91,7 @@ describe('the "use cache" wrapper Next.js ships', () => {
   it.each([CJS, ESM])('is claimed in %s', async (relative) => {
     const { file, source } = await installed(relative);
 
-    expect(useCacheCrossRequestPatch.target.test(file)).toBe(true);
+    expect(targets(useCacheCrossRequestPatch, file)).toBe(true);
     expect(useCacheCrossRequestPatch.marker?.(source)).toBe(true);
   });
 

@@ -71,7 +71,7 @@ Each job has exactly two fields:
 - **A mistake fails the build**, naming the file and where in it: `@stayingupwind/adapter: upwind.config.ts: crons.1.schedule: invalid cron expression "*/15 * * * * *": expected 5 fields, found 6`. Several mistakes are listed together, separated by `; `.
 - **Other keys are ignored.** A `vercel.json` full of Vercel's settings is fine; only `crons` is read from it.
 
-The published adapter ships no type declarations for its main entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` does not resolve outside the repository. Write the object without it, as above.
+The 0.7.0 adapter ships no type declarations for its main entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` does not resolve outside the repository. Write the object without it, as above. :badge[Next release]{tone="next"} The next release ships them.
 
 ## The schedule syntax
 
