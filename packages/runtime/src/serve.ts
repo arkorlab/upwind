@@ -338,6 +338,11 @@ export async function externalRewrite(request: Request, target: URL): Promise<Re
       headers,
       body: request.body,
       redirect: 'manual',
+      // Ended when the client leaves, whatever the method, as `next start` ends the request it
+      // proxies (`proxy-request.js`): left to run, the origin works for nobody. On Workers this ends
+      // nothing: workerd leaves the signal of an incoming request out of what is asked in its turn
+      // (`request_signal_passthrough`), and a Function's date is from before it has one.
+      signal: request.signal,
     });
   } catch {
     releaseStream(request.body, 'rewrite failed: handler body unused');

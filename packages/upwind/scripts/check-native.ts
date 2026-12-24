@@ -12,7 +12,7 @@ import { gzipSync } from 'node:zlib';
 
 import { cliOf, packAll, succeed } from './check-deploy-build.ts';
 import { actionRedirects, formAction } from './check-native-actions.ts';
-import { headOfStream, ownPort } from './check-native-answers.ts';
+import { clientThatLeaves, HELD_REWRITE, headOfStream, ownPort } from './check-native-answers.ts';
 
 /** Published packages and a relocated Node-only artifact, with no account or remote deployment. */
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -376,6 +376,9 @@ async function probe(out: string, source: string | undefined, runtime: string): 
         response.end(bytes);
         break;
       }
+      case HELD_REWRITE: {
+        break;
+      }
       case '/dynamic': {
         if (dynamic.released) response.end('released');
         else dynamic.pending.add(response);
@@ -419,6 +422,7 @@ async function probe(out: string, source: string | undefined, runtime: string): 
   try {
     const first = await runServer(runtime, [path.join(native, 'server.mjs')], deployed, env);
     children.add(first);
+    await clientThatLeaves(first.site, control);
     await basicRoutes(first.site, actionMarker);
     await ownPort(first.site);
     await actionRedirects(first.site, control);

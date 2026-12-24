@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import {
+  type IncomingMessage,
+  request as httpRequest,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const REQUEST_MS = 20_000;
@@ -46,4 +52,37 @@ export async function ownPort(site: URL): Promise<void> {
   const response = await ask(site, '/api/port', 'GET');
   const data = (await response.json()) as { readonly port: string | null };
   assert.equal(data.port, site.port, 'PORT must name the port the server bound');
+}
+
+/** What the check's control server leaves unanswered, for the client to leave before its answer. */
+export const HELD_REWRITE = '/rewrite/held';
+
+/**
+ * A client that leaves while the origin a rewrite leads to is asked for its answer: the request made
+ * of the origin ends with it, and the server goes on. Asked before any route, whose module brings
+ * Next.js's own listeners for what nothing catches.
+ */
+export async function clientThatLeaves(site: URL, control: Server): Promise<void> {
+  const ended = Promise.withResolvers<undefined>();
+  const client = httpRequest(new URL(HELD_REWRITE, site));
+  client.once('error', () => {
+    // The connection the check closes itself.
+  });
+  const held = ({ url }: IncomingMessage, response: ServerResponse): void => {
+    if (url !== HELD_REWRITE) return;
+    response.once('close', () => {
+      ended.resolve(undefined);
+    });
+    client.destroy();
+  };
+  control.on('request', held);
+  const late = sleep(REQUEST_MS, 'late', { ref: false });
+  try {
+    client.end();
+    const how = await Promise.race([ended.promise, late]);
+    assert.equal(how, undefined, 'the origin must not be left working for a client that has gone');
+  } finally {
+    control.off('request', held);
+  }
+  await (await ask(site, '/native.txt', 'GET')).body?.cancel();
 }
