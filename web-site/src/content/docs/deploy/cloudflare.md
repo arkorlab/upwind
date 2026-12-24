@@ -614,20 +614,21 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 ## Limits
 
-| Limit                                | Value                     | Source                                                                                                                          |
-| ------------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Workers per account                  | 500                       | Workers Paid; a deploy refuses to go past it.                                                                                   |
-| Variables and secrets per Function   | 128                       | Workers Paid.                                                                                                                   |
-| Size of one variable or secret       | 5,120 bytes               | Cloudflare.                                                                                                                     |
-| Size of one Function, unpacked       | 64 MiB (67,108,864 bytes) | Cloudflare, which sets no limit on the compressed size. The adapter splits a large app into several Functions to stay under it. |
-| Edge versions Cloudflare keeps       | the newest 100            | Older deployments cannot be rolled back to, whatever `keep` says.                                                               |
-| Cron Triggers per account            | 5 (Free), 1,000 (Paid)    | Cloudflare.                                                                                                                     |
-| `deploy.keep` / `--keep`             | 0–50                      | Upwind.                                                                                                                         |
-| `deploy.hostnames`, `deploy.secrets` | 100 each                  | Upwind.                                                                                                                         |
-| `deploy.bindings`                    | 64                        | Upwind.                                                                                                                         |
-| `deploy.checks`                      | 1–20                      | Upwind.                                                                                                                         |
-| `--message`                          | 200 characters            | Upwind.                                                                                                                         |
-| Cron jobs per project                | 100                       | Upwind.                                                                                                                         |
+| Limit                                | Value                     | Source                                                                                                                                        |
+| ------------------------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers per account                  | 500                       | Workers Paid; a deploy refuses to go past it.                                                                                                 |
+| Variables and secrets per Function   | 128                       | Workers Paid.                                                                                                                                 |
+| Size of one variable or secret       | 5,120 bytes               | Cloudflare.                                                                                                                                   |
+| Size of one Function, unpacked       | 64 MiB (67,108,864 bytes) | Cloudflare, which sets no limit on the compressed size. The adapter splits a large app into several Functions to stay under it.               |
+| CPU time of one request              | 30 s (Paid), 10 ms (Free) | Cloudflare's default. Waiting uses none, and there is [no limit on how long a request lasts](/docs/develop/runtimes#time-limits-and-regions). |
+| Edge versions Cloudflare keeps       | the newest 100            | Older deployments cannot be rolled back to, whatever `keep` says.                                                                             |
+| Cron Triggers per account            | 5 (Free), 1,000 (Paid)    | Cloudflare.                                                                                                                                   |
+| `deploy.keep` / `--keep`             | 0–50                      | Upwind.                                                                                                                                       |
+| `deploy.hostnames`, `deploy.secrets` | 100 each                  | Upwind.                                                                                                                                       |
+| `deploy.bindings`                    | 64                        | Upwind.                                                                                                                                       |
+| `deploy.checks`                      | 1–20                      | Upwind.                                                                                                                                       |
+| `--message`                          | 200 characters            | Upwind.                                                                                                                                       |
+| Cron jobs per project                | 100                       | Upwind.                                                                                                                                       |
 
 The project lock uses one R2 bucket while a command holds it, and two more management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Cloudflare bills Workers, KV, R2, D1 and Images usage on your account as it bills any other.
 

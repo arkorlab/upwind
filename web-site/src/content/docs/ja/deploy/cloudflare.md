@@ -614,20 +614,21 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 ## 上限
 
-| 項目                                    | 上限                        | 根拠                                                                                                                         |
-| --------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| アカウントあたりの Worker 数            | 500                         | Workers Paid。超える場合はデプロイを拒否します。                                                                             |
-| Function あたりの変数とシークレット     | 128                         | Workers Paid。                                                                                                               |
-| 変数またはシークレット 1 個のサイズ     | 5,120 バイト                | Cloudflare。                                                                                                                 |
-| 展開後の Function 1 個のサイズ          | 64 MiB（67,108,864 バイト） | Cloudflare。圧縮後のサイズには制限がありません。アダプターはこの範囲に収まるよう大きなアプリを複数の Function に分割します。 |
-| Cloudflare が保持するエッジのバージョン | 最新 100 件                 | `keep` の設定にかかわらず、それより古いデプロイにはロールバックできません。                                                  |
-| アカウントあたりの Cron Triggers        | 5（Free）、1,000（Paid）    | Cloudflare。                                                                                                                 |
-| `deploy.keep` / `--keep`                | 0～50                       | Upwind。                                                                                                                     |
-| `deploy.hostnames`、`deploy.secrets`    | 各 100 件                   | Upwind。                                                                                                                     |
-| `deploy.bindings`                       | 64 件                       | Upwind。                                                                                                                     |
-| `deploy.checks`                         | 1～20 件                    | Upwind。                                                                                                                     |
-| `--message`                             | 200 文字                    | Upwind。                                                                                                                     |
-| プロジェクトあたりの cron ジョブ        | 100                         | Upwind。                                                                                                                     |
+| 項目                                    | 上限                        | 根拠                                                                                                                            |
+| --------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| アカウントあたりの Worker 数            | 500                         | Workers Paid。超える場合はデプロイを拒否します。                                                                                |
+| Function あたりの変数とシークレット     | 128                         | Workers Paid。                                                                                                                  |
+| 変数またはシークレット 1 個のサイズ     | 5,120 バイト                | Cloudflare。                                                                                                                    |
+| 展開後の Function 1 個のサイズ          | 64 MiB（67,108,864 バイト） | Cloudflare。圧縮後のサイズには制限がありません。アダプターはこの範囲に収まるよう大きなアプリを複数の Function に分割します。    |
+| 1 リクエストの CPU 時間                 | 30 秒（Free は 10 ms）      | Cloudflare の既定値。待ち時間は含まれず、[リクエストの長さに制限はありません](/docs/develop/runtimes#time-limits-and-regions)。 |
+| Cloudflare が保持するエッジのバージョン | 最新 100 件                 | `keep` の設定にかかわらず、それより古いデプロイにはロールバックできません。                                                     |
+| アカウントあたりの Cron Triggers        | 5（Free）、1,000（Paid）    | Cloudflare。                                                                                                                    |
+| `deploy.keep` / `--keep`                | 0～50                       | Upwind。                                                                                                                        |
+| `deploy.hostnames`、`deploy.secrets`    | 各 100 件                   | Upwind。                                                                                                                        |
+| `deploy.bindings`                       | 64 件                       | Upwind。                                                                                                                        |
+| `deploy.checks`                         | 1～20 件                    | Upwind。                                                                                                                        |
+| `--message`                             | 200 文字                    | Upwind。                                                                                                                        |
+| プロジェクトあたりの cron ジョブ        | 100                         | Upwind。                                                                                                                        |
 
 プロジェクトのロックは、コマンドが保持している間 R2 バケットを 1 個使い、コマンドごとに管理 API リクエストを 2 回追加で消費します。[R2 の上限](https://developers.cloudflare.com/r2/platform/limits/) に含まれます。Workers、KV、R2、D1、Images の利用料は通常どおり自分のアカウントに請求されます。
 

@@ -74,7 +74,7 @@ export type MiddlewareOutput =
   | AdapterOutput['MIDDLEWARE']
   | (Omit<AdapterOutput['MIDDLEWARE'], 'runtime'> & { runtime: 'go' });
 
-const RSC_SUFFIX = '.rsc';
+export const RSC_SUFFIX = '.rsc';
 
 /**
  * A build that keeps no server: `next build` writes `out/` and calls the adapter with nothing but
@@ -112,7 +112,7 @@ const PAGES_HOME_ID = '/index';
  * so a root the Function had to render — `getServerSideProps`, or a `getStaticProps` page not served
  * from the build — was answered with the not-found page. It is collected under the URL it answers.
  */
-function entryIdOf(output: RouteOutput): string {
+export function entryIdOf(output: RouteOutput): string {
   const home =
     entrypointKind(output) === 'pages' &&
     output.id === PAGES_HOME_ID &&

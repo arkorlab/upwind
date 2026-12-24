@@ -76,6 +76,7 @@ import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
+import { warnOfRouteConfigNotApplied } from './route-config-not-applied.ts';
 import { routesAsWritten, rulesAsRead, rulesWithCase } from './routing-rules.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
@@ -754,12 +755,10 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           replaceDeploymentId(config);
           checkCustomWebpackChunks(config);
           renderInOneProcessForStorage(config);
-        }
-        // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
-        if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
-        // postgres.js reaches the Function's bundler, which serves its clients per request; so does
-        // the MCP server, whose JSON Schema validator it resolves to the Workers one.
-        if (target === 'cloudflare') {
+          // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
+          await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
+          // postgres.js reaches the Function's bundler, which serves its clients per request; so
+          // does the MCP server, whose JSON Schema validator it resolves to the Workers one.
           externalizeDatabaseDrivers(config);
           externalizeMcpServer(config);
         }
@@ -791,9 +790,10 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');
         await emitNativeDeployment(ctx, { ...options, botPrerenders });
-        return;
+      } else {
+        await onBuildComplete(ctx, options, edgeHosts, botPrerenders);
       }
-      await onBuildComplete(ctx, options, edgeHosts, botPrerenders);
+      warnOfRouteConfigNotApplied(ctx.outputs, target);
     },
   };
 }

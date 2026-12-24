@@ -282,6 +282,8 @@ WantedBy=multi-user.target
 
 ルーティング、ミドルウェアと `proxy.ts`、ストリーミングと部分的プリレンダリング、Server Actions、React Server Components、ISR とタグの無効化、画像最適化、プロジェクト自身の `instrumentation.ts` には対応しています。
 
+ルートセグメント設定の `maxDuration` と `preferredRegion` は、`next start` と同じく適用されません。[時間の制限とリージョン](/docs/develop/runtimes#time-limits-and-regions)をご覧ください。
+
 手前に Cloudflare のエッジはなく、サーバー間の連携もありません。ロードバランサーの背後に複数のサーバーを置いても、各サーバーが独自にキャッシュを保持するため、1 台でタグを無効にしても他のサーバーには反映されません。[独自の `cacheHandler` や `cacheHandlers`](/docs/concepts/caching#your-own-cache-handlers) を使えばデータは全サーバーで共有できますが、ページは共有できません。
 
 Node 用の成果物は `upwind deploy` ではデプロイできず（``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``）、`upwind deploy` が Node 用の成果物をビルドすることもありません（``a native Node artifact is started with `upwind start`, not uploaded as Workers``）。

@@ -53,6 +53,22 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/database#postgresql)はリクエストごとに用意されるため、そのまま動きます。
 - **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
 
+### 時間の制限とリージョン
+
+Next.js は、ルートセグメント設定の `maxDuration` と `preferredRegion` の扱いをプラットフォームに任せています。Upwind は、Cloudflare でも Node.js でもどちらも適用しません。
+
+- **リクエストの長さに制限はありません。** クライアントが接続している間は続けられます。Cloudflare が制限するのは CPU 時間です。データベース、モデル、他のサーバーの応答を待つ時間は含まれません。1 リクエストあたり Workers Paid では 30 秒、Workers Free では 10 ミリ秒です。これは [Cloudflare の既定値](https://developers.cloudflare.com/workers/platform/limits/#cpu-time)で、`upwind deploy` が独自の制限を設定することはありません。
+- **レスポンス後の処理は 30 秒までです。** レスポンスを送り終えるかクライアントが切断した後、`after()` と `waitUntil` の処理を Cloudflare が続けさせるのはこの時間までです。
+- **Function は特定のリージョンではなく、各訪問者の近くで動きます。** Cloudflare は Worker 全体を特定のリージョンの近くに配置できますが、ルートごとには配置できません。`upwind deploy` は配置を指定しません。
+
+[Node.js ターゲット](/docs/deploy/node)では `next start` と同じく、リクエストは処理が終わるまで続き、サーバーは起動した場所で動きます。どちらのターゲットでも、遅い処理を打ち切るには `fetch(url, { signal: AbortSignal.timeout(5000) })` のようにルート自身で制限してください。
+
+:badge[次のリリース]{tone="next"} ビルドは、どちらかを設定しているルートを表示します。
+
+```text nocopy
+@stayingupwind/adapter: `maxDuration` is not applied: on Cloudflare a request may last as long as its client waits, and its CPU time is what is limited. Set for /api/chat, /reports/[id].
+```
+
 ### ライブラリーが参照するグローバル値
 
 1 つの isolate で多数のリクエストを同時に処理するため、ライブラリーがグローバルから読み取る次の 2 つの値は処理中のリクエストに応じて返します。

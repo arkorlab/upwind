@@ -282,6 +282,8 @@ Upwind's storage — the databases, key-value stores and buckets in [Storage](/d
 
 What does work: routing, middleware and `proxy.ts`, streaming and Partial Prerendering, Server Actions, React Server Components, ISR and tag invalidation, image optimization, and your project's own `instrumentation.ts`.
 
+The route segment config `maxDuration` and `preferredRegion` is not applied, as under `next start`. See [Time limits and regions](/docs/develop/runtimes#time-limits-and-regions).
+
 There is no Cloudflare edge in front and no coordination between servers. Several servers behind a load balancer each keep their own cache, and a tag invalidated on one is not invalidated on the others. A [`cacheHandler` or `cacheHandlers` of your own](/docs/concepts/caching#your-own-cache-handlers) can keep data where they all read it, but not pages.
 
 A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``), and `upwind deploy` never builds one (``a native Node artifact is started with `upwind start`, not uploaded as Workers``).

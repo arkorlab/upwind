@@ -53,6 +53,22 @@ Every Function the adapter builds — `app`, `middleware`, and in a split build 
 - **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged.
 - **No listening sockets.** Nothing in a Function can `listen()`.
 
+### Time limits and regions
+
+Next.js leaves the route segment config `maxDuration` and `preferredRegion` to the platform. Upwind applies neither, on Cloudflare or on Node.js:
+
+- **A request has no time limit.** It may last as long as its client stays connected. What Cloudflare limits is its CPU time, and waiting for a database, a model or another server uses none: 30 seconds a request on Workers Paid, 10 milliseconds on Workers Free. These are [Cloudflare's defaults](https://developers.cloudflare.com/workers/platform/limits/#cpu-time); `upwind deploy` sets no limit of its own.
+- **Work after the response has 30 seconds.** That is how long Cloudflare lets `after()` and `waitUntil` go on once the response is sent, or the client has gone.
+- **A Function runs near each visitor**, not in a region. Cloudflare can place a whole Worker near a region, but not one of its routes, and `upwind deploy` asks for no placement.
+
+On the [Node.js target](/docs/deploy/node), a request may last as long as it takes and the server runs where you start it, as with `next start`. To stop slow work on either, give it a limit in the route itself, such as `fetch(url, { signal: AbortSignal.timeout(5000) })`.
+
+:badge[Next release]{tone="next"} The build names the routes that set one of the two:
+
+```text nocopy
+@stayingupwind/adapter: `maxDuration` is not applied: on Cloudflare a request may last as long as its client waits, and its CPU time is what is limited. Set for /api/chat, /reports/[id].
+```
+
 ### What libraries find on the global
 
 Two things libraries look for on the global are answered for the request being served, since one isolate serves many requests at once:
