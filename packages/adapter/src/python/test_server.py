@@ -79,6 +79,15 @@ FILES = {
             yield f"{environ['PATH_INFO']}?{environ['QUERY_STRING']} {environ['HTTP_HOST']} ".encode()
             yield body
     """,
+    "api/environ.py": """
+        import json
+
+        def app(environ, start_response):
+            body = environ["wsgi.input"].read(int(environ.get("CONTENT_LENGTH") or 0))
+            start_response("200 OK", [("content-type", "application/json")])
+            seen = {key: value for key, value in environ.items() if isinstance(value, str)}
+            return [json.dumps({"environ": seen, "body": body.decode()}).encode()]
+    """,
     "api/asgi.py": """
         import asyncio
 
@@ -572,6 +581,7 @@ FILES = {
 ENTRIES = {
     "/api/alias": "api/alias/index.py",
     "/api/alias/index": "api/alias/index.py",
+    "/api/environ": "api/environ.py",
     "/api/terminated": "api/terminated.py",
     "/api/raises": "api/raises.py",
     "/api/injected": "api/injected.py",
@@ -1104,6 +1114,48 @@ class ServerTest(unittest.TestCase):
             (status, headers["x-seen"], headers["x-reserved"], body),
             (200, "yes", "", b"/api/wsgi?a=b example.com "),
         )
+
+    def test_leaves_a_header_named_with_an_underscore_out_of_the_environ(self) -> None:
+        # In an environ, `X_Forwarded_For` is `X-Forwarded-For`: the header a host sets and an
+        # application believes, which its visitor would otherwise add to, or bring where there is none.
+        status, _, answered = self.request(
+            "POST",
+            "/x",
+            entry="/api/environ",
+            body=b"payload",
+            headers={
+                "X-Forwarded-For": "203.0.113.7",
+                "X_Forwarded_For": "198.51.100.1",
+                "X-Forwarded_Proto": "http",
+                "X_User": "somebody",
+                "x_upwind_other": "no",
+                "Content-Type": "application/json",
+                "Content_Type": "text/plain",
+                "Content_Length": "0",
+            },
+        )
+        self.assertEqual(status, 200)
+        seen = json.loads(answered)
+        environ = seen["environ"]
+        self.assertEqual(environ["HTTP_X_FORWARDED_FOR"], "203.0.113.7")
+        self.assertEqual(environ["CONTENT_TYPE"], "application/json")
+        # The length of the body is the one it was sent with, so all of it is there to read.
+        self.assertEqual((environ["CONTENT_LENGTH"], seen["body"]), ("7", "payload"))
+        others = {"HTTP_X_FORWARDED_PROTO", "HTTP_X_USER", "HTTP_X_UPWIND_OTHER"}
+        self.assertEqual(others & environ.keys(), set())
+
+    def test_joins_the_values_of_a_header_sent_twice(self) -> None:
+        connection = http.client.HTTPConnection("127.0.0.1", self.instance.server_address[1], timeout=10)
+        connection.putrequest("GET", "/x")
+        connection.putheader(server.CONTROL_TOKEN_HEADER, TOKEN)
+        connection.putheader(server.ENTRY_HEADER, "/api/environ")
+        connection.putheader(server.REQUEST_URL_HEADER, "http://example.com/x")
+        connection.putheader("X-Seen", "one")
+        connection.putheader("x-seen", "two")
+        connection.endheaders()
+        environ = json.loads(connection.getresponse().read())["environ"]
+        connection.close()
+        self.assertEqual(environ["HTTP_X_SEEN"], "one,two")
 
     def test_serves_asgi_streaming_after_its_lifespan_started(self) -> None:
         status, _, body = self.request("POST", "/x", entry="/api/asgi", url="https://example.com/api/asgi", body=b"payload")

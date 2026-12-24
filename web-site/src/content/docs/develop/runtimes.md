@@ -180,7 +180,7 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(b'Hello from Python')
 ```
 
-- **`handler`** is a `BaseHTTPRequestHandler` subclass. **`app` or `application`** is a WSGI or an ASGI application. WebSocket requests to an ASGI application are not served.
+- **`handler`** is a `BaseHTTPRequestHandler` subclass. **`app` or `application`** is a WSGI or an ASGI application. WebSocket requests to an ASGI application are not served. :badge[Next release]{tone="next"} A WSGI application does not see a request header with an underscore in its name: `X_User` would read as `X-User`, so it is left out, as gunicorn and Django's own server do.
 - **Python 3.12** by default, or 3.13 or 3.14: the nearest `.python-version` says which, else the nearest `requires-python`, else the nearest `Pipfile.lock`. The dependencies are those of the nearest manifest: `pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.txt` or one of its usual variants. Every function must agree on both.
 - **`next.config`'s headers, redirects and rewrites, and the middleware**, apply to a function as to any route.
 - **The build refuses** a dynamic segment (`api/users/[id].py`), `basePath`, a static export, two functions that answer one path, and a path the Next.js app answers too.

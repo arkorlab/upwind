@@ -180,7 +180,7 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(b'Hello from Python')
 ```
 
-- **`handler`** は `BaseHTTPRequestHandler` のサブクラスです。**`app` と `application`** は WSGI または ASGI のアプリケーションです。ASGI アプリケーションへの WebSocket リクエストには対応していません。
+- **`handler`** は `BaseHTTPRequestHandler` のサブクラスです。**`app` と `application`** は WSGI または ASGI のアプリケーションです。ASGI アプリケーションへの WebSocket リクエストには対応していません。:badge[次のリリース]{tone="next"} 名前にアンダースコアを含むリクエストヘッダーは WSGI アプリケーションには渡されません。`X_User` は `X-User` と区別できなくなるためで、gunicorn や Django 付属のサーバーも同じように取り除きます。
 - **Python のデフォルトは 3.12** で、3.13 と 3.14 も選べます。最も近い `.python-version`、なければ `requires-python`、それもなければ `Pipfile.lock` で決まります。依存関係は、最も近いマニフェスト（`pyproject.toml`、`Pipfile.lock`、`Pipfile`、`requirements.txt` とその一般的な別名）のものを使います。どちらもすべての関数で一致している必要があります。
 - **`next.config` のヘッダー、リダイレクト、リライトとミドルウェア**は、ほかのルートと同じように関数にも適用されます。
 - **ビルドは次のものを拒否します。** 動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、同じパスに応答する 2 つの関数、Next.js アプリも応答するパスです。

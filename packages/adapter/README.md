@@ -998,8 +998,11 @@ none is left and 503 when some are, with the tasks: a host asks it after each re
 the container is idle. A request with it is a function's: the URL must be http or https, without
 credentials or a fragment (400 otherwise), and `x-upwind-python-entry`, percent-decoded, must name
 an entry of the table (404 otherwise). Every `x-upwind-*` header
-is taken off before the function sees the request, and `host` is the URL's. SIGTERM and SIGINT
-stop the server taking requests (503), wait up to 30 seconds for those in flight, and stop it. Once
+is taken off before the function sees the request, and `host` is the URL's. A WSGI application's
+`environ` has no header whose name holds an underscore: `X_Forwarded_For` would be the same key as
+the `X-Forwarded-For` a host sets, so it is left out, as gunicorn, waitress and Django's own server
+leave it out. A handler class and an ASGI application see it under the name it was sent by. SIGTERM
+and SIGINT stop the server taking requests (503), wait up to 30 seconds for those in flight, and stop it. Once
 none is left in flight, every ASGI lifespan is ended first, all at once, within 10 seconds (one
 still ending then is cancelled); with requests still in flight after 30 seconds, none is, so a host
 cannot count on every lifespan's shutdown. Each connection carries one request, the response ending when the server
