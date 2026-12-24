@@ -236,7 +236,7 @@ export function nativeLoadsPlugin(
           throw new AuditError(RESERVED_MARKER);
         // The words above are in most of a server. What the analysis acts on is rarer, and shows
         // in the text (`native-source-scan.ts`): a module without it is not parsed. What the
-        // analysis reads of TypeScript and JSX is not their text, so they always are.
+        // analysis reads of TypeScript and JSX is not their text, so those words are all it takes.
         if (!isLoweredBeforeAnalysis(importer) && !mayHoldNativeOperation(source)) return null;
         const analysis = nativeSourceAnalysis(source, importer, {
           target: options.nodeTarget === true ? 'node' : 'worker',
