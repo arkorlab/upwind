@@ -134,7 +134,10 @@ async function targetOf(
     return `${record.deploymentId}'s edge version is older than the 100 a deployment of the edge can choose from`;
   }
   const pointer = await pointerOf(scope, names.edge, record.versionId);
-  if (pointer?.manifestId === undefined) {
+  if (pointer === undefined) {
+    return `${record.deploymentId}'s edge version holds no pointer this version of upwind can read; where a newer one deployed it, roll back with that`;
+  }
+  if (pointer.manifestId === undefined) {
     return `${record.deploymentId}'s edge version has no pointer to a manifest`;
   }
   if (!functionsRemain(history, pointer)) {

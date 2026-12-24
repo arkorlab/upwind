@@ -531,10 +531,11 @@ again changes nothing, so a new secret's value reaches the Functions with a new 
 
 Once a deployment is live, a deploy keeps it, every deployment the edge's traffic is with, and the
 newest `deploy.keep` others (`--keep`, for one run) whose version of the edge can still be given
-the traffic again; the rest lose their Functions, and their scope of the runtime cache. Cloudflare
-keeps the newest hundred versions of the edge for a deployment to choose among, so nothing older can
-be gone back to, whatever is kept. Every deployment's files stay in the bucket. One deploy of a
-project runs at a time.
+the traffic again; the rest lose their Functions, and their scope of the runtime cache. One whose
+version of the edge this version of upwind cannot read, as a newer one may make it, is left as it
+is, and said. Cloudflare keeps the newest hundred versions of the edge for a deployment to choose
+among, so nothing older can be gone back to, whatever is kept. Every deployment's files stay in the
+bucket. One deploy of a project runs at a time.
 
 The token needs, on the account: **Workers Scripts: Edit**, **Workers KV Storage: Edit**, **Workers
 R2 Storage: Edit**, and **D1: Edit** where `deploy.storage` names a database. A custom domain is
@@ -579,10 +580,11 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 
 - **`upwind deployments`** lists the project's deployments, the one deployed most recently first: the
   live one, one held at none of the traffic while a run checks it, those kept — their edge version
-  and Functions still there, so a rollback tries them — those whose Functions are gone, and those
-  deployed before the runtime cache's key was reset (`key reset`). It reads the Workers API alone
-  and changes nothing on the account, so a deployment it lists as kept may still be refused by a
-  rollback, for a bundle the bucket no longer keeps or a cache scope a stopped cleanup retired.
+  and Functions still there, so a rollback tries them — those whose Functions are gone, those
+  deployed before the runtime cache's key was reset (`key reset`), and those a newer version of
+  upwind made that this one cannot read (`unreadable`). It reads the Workers API alone and changes
+  nothing on the account, so a deployment it lists as kept may still be refused by a rollback, for a
+  bundle the bucket no longer keeps or a cache scope a stopped cleanup retired.
 - **`upwind rollback`** gives the edge's traffic back to an older deployment — one first deployed
   before the live one, the one live most recently among those first, or the one `--to` names. Run
   again, it goes further back: a deployment gone back to is no newer for it. One that cannot be

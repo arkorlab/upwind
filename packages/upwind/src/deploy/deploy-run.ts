@@ -156,6 +156,11 @@ async function cleanUp(
         `left the Functions of ${retention.left.join(', ')} to the next deploy: live when this one began`,
       );
     }
+    if (retention.unread.length > 0) {
+      say(
+        `left ${retention.unread.join(', ')} alone: the edge's version for each holds no pointer this version of upwind can read, as where a newer one deployed it`,
+      );
+    }
     if (retention.orphans.length > 0) {
       say(`deleted ${retention.orphans.join(', ')}, which no deployment named`);
     }

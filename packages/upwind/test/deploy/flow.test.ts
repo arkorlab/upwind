@@ -21,7 +21,7 @@ import {
 } from '../../src/deploy/workers/protocol.ts';
 import { finishJson, resetJsonOutput, startJsonOutput } from '../../src/output.ts';
 import { bundleOf, deployableFunction, projectDir, writeBundle } from './bundle.ts';
-import { LONG_AGO, uploadVersion } from './edge-history.ts';
+import { LONG_AGO, ofALaterRelease, uploadVersion } from './edge-history.ts';
 import { fakeCloudflare, textBindings } from './fake-cloudflare.ts';
 import {
   buildIn,
@@ -844,6 +844,24 @@ describe('what a deploy lets go of through its agent', () => {
     expect(said).toContain(`upwind: deleted the Functions of ${broken}`);
     expect(fake.scripts.has(middleware)).toBe(false);
     await expect(seedAgain(broken)).resolves.toBe('conflict');
+  });
+
+  it('is no deployment a later release made, whatever is kept: it is said to be left', async () => {
+    const said: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((text: string) => {
+      said.push(text);
+    });
+    const newer = await deployed();
+    ofALaterRelease(scriptOn(account(), NAMES.edge).versions[0]);
+    await deployed();
+    await deployed(0);
+
+    expect(errors()).toStrictEqual([]);
+    expect(said).toContain(
+      `upwind: left ${newer} alone: the edge's version for each holds no pointer this version of upwind can read, as where a newer one deployed it`,
+    );
+    expect(account().fake.scripts.has(appOf(newer))).toBe(true);
+    await expect(seedAgain(newer)).resolves.toBe('already-seeded');
   });
 });
 

@@ -34,6 +34,7 @@ Each line is a deployment, its status, the edge version that serves it (with Clo
 | `kept`         | Its edge version and all its Functions are still there, so a rollback can try it.                                                                           |
 | `cleaned up`   | Its Functions are gone. It cannot be rolled back to; deploy its build again instead.                                                                        |
 | `key reset`    | Deployed before `--reset-cache-key` gave the runtime cache a new key. Its Functions hold a token the cache no longer takes, so it cannot be rolled back to. |
+| `unreadable`   | :badge[Next release]{tone="next"} A newer Upwind made it, in a form this one cannot read. A deploy leaves it alone; roll back to it with that version.      |
 | `out of reach` | Its edge version is older than the newest 100 that Cloudflare lets a deployment of a Worker choose from.                                                    |
 
 `upwind deployments` reads the Workers API and **changes nothing**. It takes no lock, so it runs even while a deploy does. It does not read the bucket or the runtime cache, so a deployment it lists as `kept` can still be refused by a rollback — for a bundle the bucket no longer keeps, or a cache scope a stopped cleanup retired. The rollback then says why.
@@ -51,6 +52,8 @@ After a new deployment goes live, the deploy keeps:
 - and the newest `deploy.keep` others that a rollback could still go back to, in the order a rollback would try them: those the edge served most recently first, then the newest deployed.
 
 Every other deployment first loses its scope of the runtime cache, then its Functions. The run prints `kept …` and `deleted the Functions of …`. Functions that no edge version names — left by a deploy that stopped after uploading them — are deleted once they are an hour old (`deleted …, which no deployment named`), so a run still in progress keeps its own.
+
+:badge[Next release]{tone="next"} A deployment that this version of Upwind cannot read, because a newer one made it, is left as it is whatever `keep` says, and the run prints `left <deployment> alone: …`. The version that made it cleans it up.
 
 | Setting                            | Values | Default       | What it does                                                         |
 | ---------------------------------- | ------ | ------------- | -------------------------------------------------------------------- |
@@ -96,7 +99,7 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV is live at https://shop-edge.example.workers.d
 
 A deployment that cannot be rolled back to is **passed over** when you did not name it, and **refused** when you did. It cannot be rolled back to when:
 
-- its edge version is older than the 100 Cloudflare keeps, or holds no pointer;
+- its edge version is older than the 100 Cloudflare keeps, or holds no pointer that this version of Upwind can read;
 - its Functions are no longer on the account (`cleaned up`);
 - it was deployed before `--reset-cache-key` (`key reset`);
 - the bucket keeps no bundle of it, or one this version of Upwind cannot read;

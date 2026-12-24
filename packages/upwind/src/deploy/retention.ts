@@ -41,6 +41,10 @@ import { deploymentOfScript, type ProjectNames } from './names.ts';
  * be let go of that was live when the run began — with some of its Functions gone, say — is left as
  * it is, and is the next run's.
  *
+ * A deployment whose pointer this version cannot read, as a newer one may write, is left as it is
+ * too, beside the `keep` others and whatever that is: whether its Functions are all there, and
+ * whether they are what the edge sends its requests to, is for a version that reads it to say.
+ *
  * Functions no edge version names — a run stopped after it uploaded them and before it uploaded the
  * edge's version — are deleted as well, once they are an hour old: a run that is still going has
  * its own, and they are younger than that. Their names are all that says they are the project's, so
@@ -74,6 +78,8 @@ export interface Retention {
   readonly deleted: readonly string[];
   /** The deployments to be deleted that this run may not retire, left to the next. */
   readonly left: readonly string[];
+  /** The deployments left as they are, beside those kept: this version cannot read their pointer. */
+  readonly unread: readonly string[];
   /** Function Workers deleted that no edge version named. */
   readonly orphans: readonly string[];
 }
@@ -122,11 +128,11 @@ async function heldScripts(
   return held;
 }
 
-/** Which deployments stay, and which lose their Functions. */
+/** Which deployments stay, which lose their Functions, and which this version knows nothing of. */
 async function sorted(
   input: RetentionInput,
   history: EdgeHistory,
-): Promise<{ readonly kept: string[]; readonly doomed: string[] }> {
+): Promise<{ readonly kept: string[]; readonly doomed: string[]; readonly unread: string[] }> {
   const kept = [
     ...new Set([
       ...history.deployments
@@ -136,23 +142,28 @@ async function sorted(
     ]),
   ];
   const doomed: string[] = [];
+  const unread: string[] = [];
   let room = input.keep;
   for (const record of history.deployments.toSorted(wayBackOrder)) {
-    if (kept.includes(record.deploymentId) || !history.functions.has(record.deploymentId)) {
+    const { deploymentId } = record;
+    if (kept.includes(deploymentId) || !history.functions.has(deploymentId)) {
       continue;
     }
-    const pointer =
-      room > 0 && record.reachable
-        ? await pointerOf(input.scope, input.names.edge, record.versionId)
-        : undefined;
-    if (pointer !== undefined && functionsRemain(history, pointer)) {
-      kept.push(record.deploymentId);
+    if (!record.reachable) {
+      doomed.push(deploymentId);
+      continue;
+    }
+    const pointer = await pointerOf(input.scope, input.names.edge, record.versionId);
+    if (pointer === undefined) {
+      unread.push(deploymentId);
+    } else if (room > 0 && functionsRemain(history, pointer)) {
+      kept.push(deploymentId);
       room -= 1;
     } else {
-      doomed.push(record.deploymentId);
+      doomed.push(deploymentId);
     }
   }
-  return { kept, doomed };
+  return { kept, doomed, unread };
 }
 
 /** Function Workers no edge version names, an hour old and more, by their deployment. */
@@ -236,7 +247,7 @@ async function remove(
 export async function retainDeployments(input: RetentionInput): Promise<Retention> {
   const history = await readHistory(input.scope, input.names);
   const began = history.current;
-  const { kept, doomed } = await sorted(input, history);
+  const { kept, doomed, unread } = await sorted(input, history);
   const deleted = doomed.filter((deploymentId) => input.lettable.has(deploymentId));
   for (const deploymentId of deleted) {
     await remove(input, began, deploymentId, history.functions.get(deploymentId) ?? []);
@@ -254,5 +265,5 @@ export async function retainDeployments(input: RetentionInput): Promise<Retentio
     }
   }
   const left = doomed.filter((deploymentId) => !input.lettable.has(deploymentId));
-  return { kept, deleted, left, orphans };
+  return { kept, deleted, left, unread, orphans };
 }
