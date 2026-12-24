@@ -152,7 +152,15 @@ export interface BoundedReadOptions {
    * all, and giving up first is what leaves an outcome to record.
    */
   readonly budgetMs: number;
+  /**
+   * Asked every second the read goes on for, with how many bytes have come: the read fails once it
+   * answers `false`. For a caller that would sooner let a slow body go than hold what it holds for it.
+   */
+  readonly goesOn?: ((byteLength: number) => boolean) | undefined;
 }
+
+/** How often a caller that wants to be is asked whether a read goes on (`BoundedReadOptions.goesOn`). */
+const ASK_AGAIN_MS = 1000;
 
 /** Thrown into a limited body's stream once it passes its limit; the reader sees why it ended. */
 class BodyLimitError extends Error {
@@ -247,6 +255,30 @@ export async function peekBody(
   return { prefix: concatBytes(parts).subarray(0, length), body: resumeStream(parts, reader) };
 }
 
+/** The caller of a read, asked every second of it whether it goes on (`BoundedReadOptions.goesOn`). */
+class AskedCaller {
+  readonly #timer: ReturnType<typeof setInterval>;
+  /** Whether it has said no, and the body is cancelled. */
+  calledOff = false;
+
+  constructor(
+    goesOn: (byteLength: number) => boolean,
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    held: HeldChunks,
+  ) {
+    this.#timer = setInterval(() => {
+      if (!goesOn(held.byteLength)) {
+        this.calledOff = true;
+        releaseStream(reader, 'bounded read called off');
+      }
+    }, ASK_AGAIN_MS);
+  }
+
+  stop(): void {
+    clearInterval(this.#timer);
+  }
+}
+
 /**
  * Read a body to its end, or give up once it passes `limit`.
  *
@@ -264,6 +296,8 @@ export async function readBoundedBody(
   const reader = body.getReader();
   const held = new HeldChunks();
   const deadline = Date.now() + options.budgetMs;
+  const caller =
+    options.goesOn === undefined ? undefined : new AskedCaller(options.goesOn, reader, held);
   try {
     // `<=`, so a body of exactly `limit` bytes is complete: one more read is what distinguishes it
     // from a body that has more to come.
@@ -275,6 +309,10 @@ export async function readBoundedBody(
         Math.min(options.stallMs, deadline - Date.now()),
         'origin body read',
       );
+      if (caller?.calledOff === true) {
+        // Cancelled under a read that waited, which workerd fails, and others end as they do a body.
+        throw new Error('the read was called off');
+      }
       if (done) {
         // Nothing to release: a body read to its end is closed, and the reader holding a lock on a
         // closed stream is holding nothing. The paths below let go of one still open.
@@ -287,6 +325,8 @@ export async function readBoundedBody(
     // acknowledge the cancel either.
     releaseStream(reader, 'bounded read failed');
     throw error;
+  } finally {
+    caller?.stop();
   }
   return { kind: 'over-limit', body: resumeStream(held.parts(), reader) };
 }

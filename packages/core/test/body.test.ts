@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type BoundedBody, peekBody, readBodyPrefix, readBoundedBody } from '../src/util/body.ts';
 import { encodeUtf8 } from '../src/util/bytes.ts';
@@ -353,6 +353,73 @@ describe.each(Object.entries(HANDING_ON))('what %s holds of a body', (_name, han
     expect(same).toHaveLength(chunks.length);
     expect(same.every((chunk) => sent.has(chunk))).toBe(true);
   });
+});
+
+/** A body of ten bytes, and then nothing until `end` is called. */
+function pausingBody() {
+  const cancel = vi.fn<() => void>();
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(10));
+    },
+    async pull(controller) {
+      await promise;
+      controller.close();
+    },
+    cancel,
+  });
+  return {
+    body,
+    cancel,
+    end: () => {
+      resolve(undefined);
+    },
+  };
+}
+
+describe('a bounded read whose caller is asked whether it goes on', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const waits = { stallMs: READ_BUDGET_MS, budgetMs: READ_BUDGET_MS };
+
+  it('fails, and lets go of the body, once the caller says no', async () => {
+    vi.useFakeTimers();
+    const { body, cancel } = pausingBody();
+    const goesOn = vi.fn<(byteLength: number) => boolean>(() => false).mockReturnValueOnce(true);
+    const outcome = Promise.allSettled([readBoundedBody(body, { limit: 100, ...waits, goesOn })]);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(goesOn).toHaveBeenCalledWith(10);
+    expect(cancel).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await expect(outcome).resolves.toMatchObject([
+      { status: 'rejected', reason: { message: 'the read was called off' } },
+    ]);
+    expect(goesOn).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([100, 5])(
+    'is asked nothing once it is over, whichever way: a limit of %d',
+    async (limit) => {
+      vi.useFakeTimers();
+      const { body, end } = pausingBody();
+      const goesOn = vi.fn<(byteLength: number) => boolean>(() => true);
+      const read = readBoundedBody(body, { limit, ...waits, goesOn });
+      end();
+      await vi.advanceTimersByTimeAsync(0);
+      await releaseRest(await read);
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(goesOn).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('a body of small chunks among large', () => {
