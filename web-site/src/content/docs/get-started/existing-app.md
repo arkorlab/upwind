@@ -24,22 +24,18 @@ App Router and Pages Router are both served, in any mix. So are `proxy.ts` and t
 Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.7.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
-:::prompt{title="Add Upwind to this Next.js app" description="Paste into a coding agent working in the app's directory. It installs Upwind, wires the scripts and next.config, and checks that the bundle is written."}
-Add Upwind (the Next.js deployment adapter) to the Next.js app in this directory. Do not change any page, route, component or style: Upwind needs none of them changed.
+:::prompt{title="Try Upwind on this app, in a copy" description="Paste into a coding agent working in the app's directory. It diagnoses the app, builds a disposable copy, checks real pages, and leaves your project as it is."}
+Find out whether this Next.js app runs on Upwind (the Next.js deployment adapter, https://github.com/arkorlab/upwind) by trying it in a disposable copy. Do not change this project, sign in anywhere, deploy or push.
 
-1. Check the project. `next` must be a dependency of this app and the installed version must be 16.2 or a later 16.x release; Node.js must be 24.10 or later. If either is not true, stop and tell me.
-2. With the package manager this project already uses (look at the lockfile), install `upwind` and `@stayingupwind/adapter` as dev dependencies, at the same version as each other.
-3. In package.json, set the `dev` script to `upwind dev` and the `build` script to `upwind build`. If the old scripts passed `-p`/`--port` or `-H`/`--hostname`, keep those flags on `upwind dev`. Drop `--turbopack` (Turbopack is already the default). If they pass any other flag (`--webpack`, `--experimental-https`, `--inspect`, `--debug`, `--profile`, `--no-lint`), stop and tell me instead of dropping it. Leave every other script alone.
-4. In the Next.js config file, add `adapterPath`:
-   - next.config.ts or next.config.mjs: `import { createRequire } from 'node:module';` and `adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter')`.
-   - CommonJS next.config.js: `adapterPath: require.resolve('@stayingupwind/adapter')`.
-   - If the app also deploys to Vercel (a vercel.json, a .vercel directory, or the README says so), set it only when `process.env.VERCEL` is unset or empty.
-     Keep every existing option exactly as it is.
-5. Add `.arkor/` and `.upwind/` to .gitignore if they are not there.
-6. Start the dev script in the background, wait until `http://localhost:3000/__upwind/health` answers 200 (use the port the script uses), fetch `/__upwind` and check that its `adapter` field is not null, then fetch `/` and confirm the app answers as before. Stop the dev server.
-7. Run the build script and confirm that `.arkor/bundle.json` exists.
+1. Run `node -v`, then `npx --yes upwind@latest migrate --dry-run --json` in the app's directory. It writes nothing. If Node.js is older than 24.10, run `npx --yes -p node@24 -p upwind@latest upwind migrate --dry-run --json` instead, and put `npx --yes -p node@24 --` before the later commands.
+2. Read the JSON. If `project.workspaceApps` lists one app, run it again in that directory; if it lists several, ask me which one. Otherwise, if `blocked` is set or `project.next.support` is `unsupported`, stop and tell me why: do not upgrade Next.js. If the support is `unknown`, find the installed version before you call it supported.
+3. Clone the repository's last commit into a new temporary directory, remove the clone's `origin`, and work in the same subdirectory there. Tell me if I have uncommitted changes, which the copy does not have. Do not copy secrets into it, and run nothing in it from a shell that has production secrets exported: the build and the preview read the environment too. If the repository has submodules, a clone leaves them empty: fill them from my checkout.
+4. In the copy, run the same `migrate` command with `--apply` in place of `--dry-run`, do the steps under `manual` that the install or the build needs, and run the commands under `next` in order, except the one with `deploy`. In place of `upwind build`, run the project's own `build` script if it has one, so that its other steps and flags count too. If it still runs `next build`, put `upwind build` there first; if it passes a flag `upwind build` does not take, such as `--webpack`, keep it and name the adapter in the copy's `next.config` as https://www.stayingupwind.com/docs/get-started/existing-app.md shows. Before the install, read `build` and the scripts the package manager runs by itself, such as `postinstall` and `postbuild`, and take out of the copy any step that writes outside it, such as a database migration. Add `--json` to `upwind preview --check`.
+5. Serve the copy with `upwind preview --port 3100` and request a few real pages, a dynamic one among them. Check the status, that the body arrived whole, and that it has the text you expect. Stop the server.
+6. If the build failed, install and run the original `build` script in a second copy without `migrate`, with the same steps taken out, to see whether the app builds without Upwind.
+7. Delete the copies.
 
-Report which files you changed, the versions you installed, and every line the build printed that starts with `upwind:` or `@stayingupwind/adapter:`. A warning that NEXT_DEPLOYMENT_ID is not set is expected for a local build.
+Report the versions, which pages answered and with what, every failure and manual step with its file, and what stays untested, such as sign-in, revalidation and real bindings. Do not call anything working that you did not see work.
 :::
 
 ## Let `upwind migrate` do it
@@ -72,7 +68,9 @@ Run `npx upwind@latest migrate --dry-run` in this Next.js app, whichever package
 1. Report what it printed under "project", every Wrangler item it marked manual or not supported, and the change it shows for each file.
 2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.
 3. Ask me before running it again with `--apply`. Do not answer its question yourself.
-4. After I agree and it has written the changes, run the checks it listed at the end, in order, and report each one's result. Do not change application code to make a check pass unless I ask.
+4. After I agree and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed at the end, in order, and report each one's result. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
+5. If this app deploys to Vercel and has no `vercel.json` or `.vercel/`, tell me before you keep an `adapterPath` in next.config: it has to be conditional on the `VERCEL` environment variable.
+6. Do not change application code to make a check pass unless I ask.
 :::
 
 ## Add Upwind

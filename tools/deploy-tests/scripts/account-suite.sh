@@ -61,8 +61,10 @@ case "${1:-}" in
     cd "$adapter"
     pnpm install --frozen-lockfile
     if [ "$ADAPTER_TEST_ADAPTER" = 'upwind' ]; then
+      # By its path: the workspace's root is named `upwind` too, and its `build` is every package's, so
+      # the adapter was built twice at once, and one build emptied the `dist/` the other was writing.
       pnpm --filter @stayingupwind/core --filter @stayingupwind/runtime \
-        --filter @stayingupwind/adapter --filter upwind build
+        --filter @stayingupwind/adapter --filter ./packages/upwind build
       node "${source_dir}/account/install-upwind.ts" --out "$ADAPTER_TEST_UPWIND_DIR"
     fi
     ;;

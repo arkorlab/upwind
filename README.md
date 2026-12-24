@@ -8,6 +8,10 @@
 
 Upwind turns the `next build` you already run into one self-contained deployment, and serves it. No fork of Next.js, no rewrite of your app.
 
+**Already have a Next.js app?** In its directory, with Node.js 24.10 or later, `npx upwind@latest migrate --dry-run` says whether it fits and what would change, and writes nothing. [Then try it locally](#add-upwind-to-an-existing-app), with no Cloudflare account. **Starting a new one?** `pnpm create upwind`
+
+**Working with a coding agent?** Tell it `Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project`. Agents: read [SKILL.md](skills/upwind/SKILL.md) before the first command, and work in the user's app, not in this repository. Until the user agrees to more, try it in a disposable copy, ask which app when there are several, do not upgrade Next.js, and run nothing with `deploy` in it, `--dry-run` included.
+
 [![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#which-nextjs)
 [![Node.js](https://img.shields.io/node/v/upwind?logo=nodedotjs&logoColor=white&label=Node.js&color=0a0a0a)](https://nodejs.org/)
@@ -199,6 +203,18 @@ npx upwind@latest migrate
 
 It reads the project, shows the changes it would make to each file and what is left for you, and writes nothing until you answer yes. `--dry-run` only shows them, and `--apply` writes them without asking. `upwind init` is the same command.
 
+Then install with your package manager, build, and check the build in the local Workers runtime. None of it needs a Cloudflare account:
+
+```bash
+pnpm install
+pnpm upwind build
+pnpm upwind preview --check   # asks every route and file of the build, and exits 1 if any fails
+pnpm upwind preview           # serves it at http://localhost:3000, to look at your own pages
+```
+
+- **To leave your project as it is while you try**, do all of this in a second clone of it. [The Agent Skill](skills/upwind/SKILL.md) has a coding agent do exactly that, and `npx skills add arkorlab/upwind` keeps the Skill in your project.
+- **If the app stays on Vercel**, it can: on Vercel, `upwind build` runs your plain `next build`. Do not let `next.config` name the adapter there, as step 3 below says; `migrate` leaves it out where it finds a `vercel.json` or `.vercel/`.
+
 To make the changes yourself instead:
 
 1. Install the CLI and the adapter:
@@ -287,7 +303,7 @@ A host of another kind can take `.arkor/` instead, and provide the scheduling. W
 - **Answers when nothing else does.** `/__upwind` is answered by the front door, not by your application, so it responds while the app compiles — and while its compile fails.
 - **Releases you can verify.** Every release is published by CI from a signed tag on `main`, and every package carries an [npm provenance](https://www.npmjs.com/package/upwind#provenance) attestation.
 - **Storage with nothing to configure.** A D1 database, a KV namespace and an R2 bucket, run locally on the runtime a deployment uses and read with `import db from '@stayingupwind/sdk/db'`. [More below](#storage).
-- **Ready for coding agents.** New projects get Next.js's own `AGENTS.md`, and `upwind dev` keeps it current the way `next dev` does. [More in the FAQ](#faq).
+- **Ready for coding agents.** [An Agent Skill](skills/upwind/SKILL.md) takes one from a read-only diagnosis of your app to a checked local build. New projects get Next.js's own `AGENTS.md`, and `upwind dev` keeps it current the way `next dev` does. [More in the FAQ](#faq).
 
 ## Upwind and Next.js
 
