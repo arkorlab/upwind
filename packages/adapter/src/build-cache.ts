@@ -100,11 +100,7 @@ function prune(directory: string, now: number): void {
     if (!file.isFile()) continue;
     const days = file.name.endsWith(WRITING) ? WRITING_DAYS : KEPT_DAYS;
     const at = path.join(directory, file.name);
-    try {
-      if (now - statSync(at).mtimeMs > days * DAY_MS) unlinkSync(at);
-    } catch {
-      // Gone since it was listed: another build's, moved into place or dropped by it.
-    }
+    if (now - statSync(at).mtimeMs > days * DAY_MS) unlinkSync(at);
   }
 }
 
@@ -127,14 +123,6 @@ function read(file: string, key: string): Entry | undefined {
   return entry;
 }
 
-function discard(file: string): void {
-  try {
-    unlinkSync(file);
-  } catch {
-    // Never made, or not to be removed: a later build drops it (`prune`).
-  }
-}
-
 function write(file: string, entry: Entry): void {
   // Written beside and moved into place, so that a build stopped half way, or another writing the
   // same answer, leaves a whole entry or none.
@@ -143,9 +131,7 @@ function write(file: string, entry: Entry): void {
     writeFileSync(writing, JSON.stringify(entry));
     renameSync(writing, file);
   } catch {
-    // A cache that cannot be written is a build that works everything out, as it did before. What
-    // was written of the entry goes: where the disk is full, every answer would leave its own.
-    discard(writing);
+    // A cache that cannot be written is a build that works everything out, as it did before.
   }
 }
 

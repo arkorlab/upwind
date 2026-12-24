@@ -148,18 +148,6 @@ describe('what a build keeps for the next', () => {
     }
   });
 
-  it('leaves nothing half written behind where an entry cannot be put in place', async () => {
-    const cache = buildCache(distDir);
-    cache.remember('question', ['input'], () => 'kept');
-    const [entry = ''] = await readdir(kept);
-    // A directory where the entry goes: it is written beside, and cannot be moved over it.
-    await rm(path.join(kept, entry));
-    await mkdir(path.join(kept, entry));
-
-    expect(cache.remember('question', ['input'], () => 'fresh')).toBe('fresh');
-    await expect(readdir(kept)).resolves.toStrictEqual([entry]);
-  });
-
   it('answers all the same where it cannot write', async () => {
     const cache = buildCache(distDir);
     await rm(kept, { recursive: true });

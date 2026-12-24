@@ -26,13 +26,11 @@ const IDENTIFIER_CHARACTERS = /[A-Za-z_$]/u;
 /** The properties of the loader that resolve nothing (`PASSIVE_PROPERTIES` in `dynamic-loads.ts`). */
 const PASSIVE =
   /^\.(?:cache|extensions|length|main|name|toString)(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
-/** After `typeof require`: what leaves it the whole of what is looked at, and not `++`, a call or `<!--`. */
-const LOOKED_AT = /^(?:[!&),:;=>\]|}]|<(?!!)|\?(?!\.)|\+(?!\+)|-(?!-)|$)/u;
+/** After `typeof require`: what leaves it the whole of what is looked at, and not `++` or a call. */
+const LOOKED_AT = /^(?:[!&),:;<=>\]|}]|\?(?!\.)|\+(?!\+)|-(?!-)|$)/u;
 /** `import.meta`, and not `import.defer(…)`, which loads. */
 const IMPORT_META = /^\.\s*meta(?=[\s!%&()*+,\-./:;<=>?[\]^{|}~]|$)/u;
 const LINE_END = /[\n\r\u{2028}\u{2029}]/u;
-/** What a comment that ends with its line may begin with: a script has HTML's two, and `#!`. */
-const LINE_COMMENT = /\/\/|<!--|-->|#!/u;
 /** The words before `.require` that make it a module object's own loader. */
 const MODULE_OBJECTS: ReadonlySet<string> = new Set(['main', 'mainModule', 'module']);
 /** One module's name and nothing else: a string with no escape in it, then the end of the argument. */
@@ -53,7 +51,7 @@ function before(source: string, at: number): number {
     if (LINE_END.test(source[index] ?? '')) {
       let start = index;
       while (start > 0 && !LINE_END.test(source[start - 1] ?? '')) start -= 1;
-      if (LINE_COMMENT.test(source.slice(start, index))) return -1;
+      if (source.slice(start, index).includes('//')) return -1;
     }
     index -= 1;
   }
@@ -81,19 +79,7 @@ function isOrdinaryMethod(source: string, dot: number): boolean {
   let end = before(source, dot);
   if (source[end] === '?') end = before(source, end);
   const object = wordEndingAt(source, end);
-  // The dot of `1.` is the number's own, and what comes after it is another statement.
-  return /^\D/u.test(object) && !MODULE_OBJECTS.has(object);
-}
-
-/**
- * Whether `word`, which ends at `end`, is the operator, and not a member that goes by its name:
- * not after a dot, nor where a comment could stand between it and one.
- */
-function isTypeof(source: string, end: number, word: string): boolean {
-  if (word !== 'typeof') return false;
-  const start = end - word.length + 1;
-  const previous = before(source, start);
-  return previous === -1 ? start === 0 : source[previous] !== '.' && source[previous] !== '/';
+  return object !== '' && !MODULE_OBJECTS.has(object);
 }
 
 /** Whether the `require` that starts at `at` is one of the uses the record leaves out. */
@@ -110,14 +96,14 @@ function isPlainRequire(source: string, at: number): boolean {
   if (rest.startsWith(':') && source[previous] === '{') return true;
   if (rest.startsWith('(')) return word !== 'new' && ONE_NAME.test(rest);
   if (rest.startsWith('.')) return PASSIVE.test(rest);
-  return isTypeof(source, previous, word) && LOOKED_AT.test(rest);
+  return word === 'typeof' && LOOKED_AT.test(rest);
 }
 
 /** Whether the `import` that starts at `at` is anything but an `import()` of something computed. */
 function isPlainImport(source: string, at: number): boolean {
   const rest = source.slice(after(source, at + 'import'.length));
   // A comment may stand before a parenthesis, for all this reads.
-  if (/^(?:\/|<!--|-->)/u.test(rest)) return false;
+  if (rest.startsWith('/')) return false;
   if (rest.startsWith('.')) return IMPORT_META.test(rest);
   return !rest.startsWith('(') || ONE_NAME.test(rest);
 }

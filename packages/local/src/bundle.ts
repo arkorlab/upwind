@@ -25,8 +25,8 @@ const OWN_SCOPE = '@stayingupwind/';
  *
  * Minified, because such a Worker is uploaded wherever a build is deployed and read by every
  * isolate that starts, and over two fifths of it as written is whitespace and the comments of these
- * packages, which run long on purpose. The five Workers upwind's own deploy ships came to 2.76 MB
- * (764 kB through `gzip -9`), and come to 1.51 MB (386 kB) like this.
+ * packages, which run long on purpose. The five Workers upwind's own deploy ships came to 2,747,658
+ * bytes (757,939 through `gzip -9`), and come to 1,507,089 (382,406) like this.
  *
  * Names kept, because a Worker that fails where it is deployed is read from what it left there: a
  * stack trace as V8 wrote it, with no map to read it back through, and the module that was
@@ -34,8 +34,8 @@ const OWN_SCOPE = '@stayingupwind/';
  * column reads as the source does. `compress.keepNames` is for the one name the compressor still
  * takes otherwise: a function or class expression's own, where nothing in the module reads it.
  *
- * Renaming as well would bring the five to about 1.0 MB (300 kB), and renaming everything but
- * functions and classes to about 1.1 MB (322 kB). It is also what the pinned minifier gets wrong in
+ * Renaming as well would bring the five to 1,004,452 bytes (299,809), and renaming everything but
+ * functions and classes to 1,142,879 (321,996). It is also what the pinned minifier gets wrong in
  * places, each of which the adapter looks a module over for before it renames anything in it
  * (`mangle-packages.ts` there): a check not worth carrying here for a fifth off what is uploaded.
  */

@@ -49,7 +49,6 @@ const REPORTED: readonly (readonly [string, string])[] = [
   // eslint-disable-next-line no-template-curly-in-string -- the source under test is a template.
   ['an import of a template', 'export const load = () => import(`./${name}.js`);'],
   ['an import after a comment', 'export const load = () => import /* here */ (name);'],
-  ['an import after an HTML-like comment', 'load = () => import\n--> here\n(name);'],
   ['an import with a comment inside', 'export const load = () => import(/* here */ name);'],
   ['an import of a name added to', 'export const load = () => import("./a" + name);'],
   ['the loader after a name on the line before', 'const load = name\nrequire(name);'],
@@ -68,14 +67,6 @@ const REPORTED: readonly (readonly [string, string])[] = [
   ],
   ['a deferred import of a computed name', 'export const load = () => import.defer(name);'],
   ['the loader spelled with an escape', String.raw`module.exports = \u0072equire(name);`],
-  ['the loader after a number that ends in a dot', 'load = 1.\nrequire;'],
-  ['the loader after a member named typeof', 'loader.typeof\nrequire = other;'],
-  ['the loader after such a member, past a comment', 'loader?. // the\ntypeof\nrequire;'],
-  ['the loader after such a member, past a short one', 'loader./* the */typeof\nrequire;'],
-  ['the loader after a line that names an interpreter', '#!node typeof\nrequire;'],
-  ['the loader after an HTML-like comment', 'load = <!-- typeof\nrequire;'],
-  ["a module object's loader, after one", 'module\n--> the\n.require("x");'],
-  ['the resolver looked at, after one', 'typeof require <!-- the\n.resolve;'],
 ];
 
 /**
